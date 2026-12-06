@@ -1,0 +1,105 @@
+// Reviewable version-1 schema fixtures: complete manifests, maps, facades and inventories.
+import { afterEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+    emitBoundary,
+    memoryInputMaterializer,
+    parseArtifactDescription,
+    writeEmittedArtifact,
+} from '../../src/boundary/index.ts';
+import { buildRich } from './rich.ts';
+import { goNativeTarget } from './helpers.ts';
+const roots: string[] = [];
+afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+describe('version-1 host binding and artifact contract snapshots', () => {
+    for (const profile of ['c-native', 'go-native'] as const)
+        it(profile, () => {
+            const fixture = buildRich(
+                profile,
+                profile === 'go-native' ? goNativeTarget : undefined,
+            );
+            const manifest =
+                profile === 'c-native'
+                    ? `schema_version = 1
+[targets.c-native]
+sources = ["host/main.c"]
+source_roots = ["host"]
+include_roots = []
+bindings = "bindings.json"
+assets = [{ source = "help.txt", destination = "assets/help.txt" }]
+output = "executable"
+`
+                    : `schema_version = 1
+[targets.go-native]
+module = "host"
+bindings = "bindings.json"
+assets = [{ source = "help.txt", destination = "assets/help.txt" }]
+output = "executable"
+`;
+            fixture.spec.assembly = {
+                root: '/assembly',
+                profile,
+                manifest: { path: 'assembly.toml', text: manifest },
+            };
+            const checked = fixture.validate();
+            if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
+            const emitted = emitBoundary(checked.value);
+            const root = mkdtempSync(join(tmpdir(), 'boundary-contracts-'));
+            roots.push(root);
+            const bindings = emitted.files.find((f) => f.path.endsWith('bindings.json'))!.text;
+            const host =
+                profile === 'c-native'
+                    ? { 'host/main.c': 'int main(void) { return 0; }\n' }
+                    : {
+                          'host/main.go': 'package main\nfunc main(){}\n',
+                          'host/go.mod': 'module host\n\ngo 1.24\n',
+                          'host/go.sum': '',
+                      };
+            const files = { ...host, 'bindings.json': bindings, 'help.txt': 'help' };
+            const result = writeEmittedArtifact(emitted, {
+                destination: join(root, 'artifact'),
+                inputs: memoryInputMaterializer({
+                    files: Object.entries(files).map(([path, text]) => ({
+                        path,
+                        bytes: new TextEncoder().encode(text!),
+                    })),
+                }),
+                environment: {},
+            });
+            if (!result.ok) throw Error(JSON.stringify(result.diagnostics));
+            const executable = {
+                path: 'bin/program',
+                role: 'executable',
+                sha256: '0'.repeat(64),
+                executable: true,
+            };
+            const built = {
+                ...result.value.description,
+                state: 'built',
+                files: [...result.value.files, executable],
+                execution: { command: 'bin/program', args: [], cwd: '.' },
+                requirements: {
+                    toolchain: {
+                        id: profile === 'c-native' ? 'clang' : 'go',
+                        fingerprint: 'sha256:' + '0'.repeat(64),
+                    },
+                    runtime: ['native'],
+                },
+            };
+            expect(parseArtifactDescription(built).ok).toBe(true);
+            expect({
+                manifest,
+                bindings: JSON.parse(bindings),
+                facade: emitted.files.find((f) =>
+                    f.path.endsWith(profile === 'c-native' ? 'bindings.h' : 'bindings.go'),
+                )!.text,
+                recipe: emitted.recipe,
+                emitted: result.value.description,
+                built,
+            }).toMatchSnapshot();
+        });
+});

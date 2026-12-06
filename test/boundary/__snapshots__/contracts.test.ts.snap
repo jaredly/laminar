@@ -1,0 +1,1059 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
+{
+  "bindings": {
+    "abiVersion": 1,
+    "exports": [
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40run",
+        "symbol": "app_0",
+      },
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40recover",
+        "symbol": "app_1",
+      },
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40throwOwn",
+        "symbol": "app_2",
+      },
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40fatal",
+        "symbol": "app_3",
+      },
+      {
+        "definition": "module/%2Fapp%2FSecret%2Elm/definition/%40%252Fapp%252FSecret%252Elm%40revealSecret",
+        "symbol": "app_4",
+      },
+    ],
+    "hosted": [
+      {
+        "operation": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40Host.transform",
+        "symbol": "host_0",
+      },
+      {
+        "operation": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40Host.failWith",
+        "symbol": "host_1",
+      },
+      {
+        "operation": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40Host.noop",
+        "symbol": "host_2",
+      },
+    ],
+    "schemaVersion": 1,
+  },
+  "built": {
+    "abiFingerprint": "sha256:3c8772f4198fecce4620d7b8d4e4a1081f38c7e5502a30a7015a6f4aae2a08c3",
+    "abiVersion": 1,
+    "adapterId": "c-native",
+    "execution": {
+      "args": [],
+      "command": "bin/program",
+      "cwd": ".",
+    },
+    "exports": [
+      "app_0",
+      "app_1",
+      "app_2",
+      "app_3",
+      "app_4",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "106a5842fc5fce6f663176285ed1516dbb1e3d15c05abab12fdca46d60b539b7",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "9c28580e75649f8b275a6111b9f98ad3f037cc18212d6a0a108e297813cbf8fc",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.c",
+        "role": "binding",
+        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.h",
+        "role": "binding",
+        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.json",
+        "role": "binding",
+        "sha256": "92066129845dce72707875a6fd1fca0093cc2bc875dd034ead712fa03f9f85a2",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings_internal.h",
+        "role": "binding",
+        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+      },
+      {
+        "executable": false,
+        "path": "generated/program.c",
+        "role": "source",
+        "sha256": "90befd97d3b53792a052579d4c4c5bb0a81dcbf102b0ae980df107e662595649",
+      },
+      {
+        "executable": false,
+        "path": "host/bindings.json",
+        "role": "binding",
+        "sha256": "92066129845dce72707875a6fd1fca0093cc2bc875dd034ead712fa03f9f85a2",
+      },
+      {
+        "executable": false,
+        "path": "host/host/main.c",
+        "role": "source",
+        "sha256": "2ad75d95660563887d8d3f1d0ae1dcf18c2379cbd83a5c72f5ab276351ee6949",
+      },
+      {
+        "executable": true,
+        "path": "bin/program",
+        "role": "executable",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      },
+    ],
+    "kind": "native-executable",
+    "ownerId": "unknown",
+    "profile": "c-native",
+    "requirements": {
+      "runtime": [
+        "native",
+      ],
+      "toolchain": {
+        "fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "id": "clang",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "built",
+    "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","test","native",[]]",
+  },
+  "emitted": {
+    "abiFingerprint": "sha256:3c8772f4198fecce4620d7b8d4e4a1081f38c7e5502a30a7015a6f4aae2a08c3",
+    "abiVersion": 1,
+    "adapterId": "c-native",
+    "exports": [
+      "app_0",
+      "app_1",
+      "app_2",
+      "app_3",
+      "app_4",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "106a5842fc5fce6f663176285ed1516dbb1e3d15c05abab12fdca46d60b539b7",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "9c28580e75649f8b275a6111b9f98ad3f037cc18212d6a0a108e297813cbf8fc",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.c",
+        "role": "binding",
+        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.h",
+        "role": "binding",
+        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings.json",
+        "role": "binding",
+        "sha256": "92066129845dce72707875a6fd1fca0093cc2bc875dd034ead712fa03f9f85a2",
+      },
+      {
+        "executable": false,
+        "path": "generated/bindings_internal.h",
+        "role": "binding",
+        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+      },
+      {
+        "executable": false,
+        "path": "generated/program.c",
+        "role": "source",
+        "sha256": "90befd97d3b53792a052579d4c4c5bb0a81dcbf102b0ae980df107e662595649",
+      },
+      {
+        "executable": false,
+        "path": "host/bindings.json",
+        "role": "binding",
+        "sha256": "92066129845dce72707875a6fd1fca0093cc2bc875dd034ead712fa03f9f85a2",
+      },
+      {
+        "executable": false,
+        "path": "host/host/main.c",
+        "role": "source",
+        "sha256": "2ad75d95660563887d8d3f1d0ae1dcf18c2379cbd83a5c72f5ab276351ee6949",
+      },
+    ],
+    "kind": "native-executable",
+    "ownerId": "unknown",
+    "profile": "c-native",
+    "requirements": {
+      "runtime": [
+        "native",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "clang",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","test","native",[]]",
+  },
+  "facade": 
+"/* Generated by the Laminar host-boundary generator. Do not edit. */
+#ifndef LAMINAR_BOUNDARY_BINDINGS_H
+#define LAMINAR_BOUNDARY_BINDINGS_H
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+typedef struct lm_instance lm_instance;
+typedef uint32_t lm_status;
+#define LM_STATUS_OK 0u
+#define LM_STATUS_DECLARED_ERROR 1u
+#define LM_STATUS_FATAL 2u
+#define LM_STATUS_LIFECYCLE_ERROR 3u
+
+typedef struct { const uint8_t *data; uint64_t length; } lm_view;
+typedef struct {
+    void *context;
+    void (*release)(void *context);
+} lm_owner;
+typedef struct { const char *code; const char *message; } lm_failure;
+
+/* wire record 0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 */
+/* field map: (empty record) */
+typedef struct lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 {
+    uint8_t reserved; /* empty record placeholder */
+} lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773;
+
+/* wire record a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c */
+/* field map: f_78=x */
+typedef struct lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c {
+    uint32_t f_78;/* x */
+} lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c;
+
+/* wire record 6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 */
+/* field map: f_62=b, f_6279746573=bytes, f_656d707479=empty, f_66=f, f_69=i, f_696e6e6572=inner, f_73=s, f_753332=u32, f_753634=u64, f_7538=u8 */
+typedef struct lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 {
+    uint8_t f_62;/* b */
+    lm_view f_6279746573;/* bytes */
+    lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 f_656d707479;/* empty */
+    double f_66;/* f */
+    int64_t f_69;/* i */
+    lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c f_696e6e6572;/* inner */
+    lm_view f_73;/* s */
+    uint32_t f_753332;/* u32 */
+    uint64_t f_753634;/* u64 */
+    uint8_t f_7538;/* u8 */
+} lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5;
+
+/* wire record e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 */
+/* field map: f_636f6465=code, f_6d657373616765=message */
+typedef struct lm_t_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 {
+    uint32_t f_636f6465;/* code */
+    lm_view f_6d657373616765;/* message */
+} lm_t_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65;
+
+/* wire record 6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a */
+/* field map: f_636f6465=code, f_6d657373616765=message, f_6f6b=ok */
+typedef struct lm_t_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a {
+    int64_t f_636f6465;/* code */
+    lm_view f_6d657373616765;/* message */
+    uint8_t f_6f6b;/* ok */
+} lm_t_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a;
+
+/* wire record d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd */
+/* field map: f_78=x */
+typedef struct lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd {
+    int64_t f_78;/* x */
+} lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd;
+
+/* checked-error row 2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 */
+typedef struct lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 {
+    uint32_t tag; /* one-based case discriminator; zero is invalid */
+    union {
+        struct { lm_t_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 v0; } c1;/* BadRecord */
+        struct { uint8_t reserved; } c2;/* Empty */
+    } as;
+} lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76;
+
+typedef struct lm_0_2_outcome {
+    lm_status status;
+    union {
+        struct { lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 value; } ok;
+        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_0_2_outcome;
+
+typedef struct lm_1_2_outcome {
+    lm_status status;
+    union {
+        struct { uint8_t value; } ok;
+        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_1_2_outcome;
+
+typedef struct lm_2_2_outcome {
+    lm_status status;
+    union {
+        struct { uint8_t value; } ok;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_2_2_outcome;
+
+typedef struct lm_0_args {
+    lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 a0;/* parameter 0 */
+} lm_0_args;
+
+typedef struct lm_0_outcome {
+    lm_status status;
+    union {
+        struct { lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 value; } ok;
+        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_0_outcome;
+
+typedef struct lm_1_args {
+    uint32_t a0;/* parameter 0 */
+} lm_1_args;
+
+typedef struct lm_1_outcome {
+    lm_status status;
+    union {
+        struct { lm_t_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a value; } ok;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_1_outcome;
+
+typedef struct lm_2_args {
+    uint32_t a0;/* parameter 0 */
+} lm_2_args;
+
+typedef struct lm_2_outcome {
+    lm_status status;
+    union {
+        struct { uint32_t value; } ok;
+        struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_2_outcome;
+
+typedef struct lm_3_outcome {
+    lm_status status;
+    union {
+        struct { uint8_t value; } ok;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_3_outcome;
+
+typedef struct lm_4_args {
+    int64_t a0;/* parameter 0 */
+} lm_4_args;
+
+typedef struct lm_4_outcome {
+    lm_status status;
+    union {
+        struct { lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd value; } ok;
+        lm_failure failure;
+    } as;
+    lm_owner owner;
+} lm_4_outcome;
+
+/* The host supplies one implementation and one borrowed context per instance. */
+typedef struct {
+    void *context;
+    lm_status (*host_0)(void *context, const lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 *a0, lm_0_2_outcome *out);
+    lm_status (*host_1)(void *context, uint32_t a0, lm_1_2_outcome *out);
+    lm_status (*host_2)(void *context, lm_2_2_outcome *out);
+} lm_host;
+
+/* Copies the table and context; returns NULL in \`out\` on failure. */
+lm_status lm_create(const lm_host *host, lm_instance **out, lm_failure *failure);
+/* Allowed from Ready, Finished and Failed. Frees the instance. */
+lm_status lm_destroy(lm_instance *instance);
+lm_status app_0(lm_instance *instance, const lm_0_args *args, lm_0_outcome *out);
+lm_status app_1(lm_instance *instance, const lm_1_args *args, lm_1_outcome *out);
+lm_status app_2(lm_instance *instance, const lm_2_args *args, lm_2_outcome *out);
+lm_status app_3(lm_instance *instance, lm_3_outcome *out);
+lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out);
+
+#endif
+"
+,
+  "manifest": 
+"schema_version = 1
+[targets.c-native]
+sources = ["host/main.c"]
+source_roots = ["host"]
+include_roots = []
+bindings = "bindings.json"
+assets = [{ source = "help.txt", destination = "assets/help.txt" }]
+output = "executable"
+"
+,
+  "recipe": {
+    "abiFingerprint": "sha256:3c8772f4198fecce4620d7b8d4e4a1081f38c7e5502a30a7015a6f4aae2a08c3",
+    "abiVersion": 1,
+    "additionalFingerprints": [],
+    "assets": [
+      {
+        "destination": "assets/help.txt",
+        "source": "help.txt",
+      },
+    ],
+    "bindings": "generated/bindings.json",
+    "executable": "bin/program",
+    "generated": [
+      {
+        "path": "generated/bindings.h",
+        "role": "binding",
+        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+      },
+      {
+        "path": "generated/bindings_internal.h",
+        "role": "binding",
+        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+      },
+      {
+        "path": "generated/bindings.c",
+        "role": "binding",
+        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+      },
+      {
+        "path": "generated/program.c",
+        "role": "source",
+        "sha256": "90befd97d3b53792a052579d4c4c5bb0a81dcbf102b0ae980df107e662595649",
+      },
+      {
+        "path": "generated/bindings.json",
+        "role": "binding",
+        "sha256": "92066129845dce72707875a6fd1fca0093cc2bc875dd034ead712fa03f9f85a2",
+      },
+    ],
+    "generatorVersion": 1,
+    "includeRoots": [
+      "generated",
+    ],
+    "inputs": {
+      "bindings": "bindings.json",
+      "includeRoots": [],
+      "sourceRoots": [
+        "host",
+      ],
+      "sources": [
+        "host/main.c",
+      ],
+    },
+    "kind": "c-native",
+    "loweringFingerprint": "sha256:d0e3db7661e25c64b0dc5524c69ca32b914a6f8c4a4aaeb829745f7ae9b9e933",
+    "output": "executable",
+    "profile": "c-native",
+    "schemaVersion": 1,
+    "sourceRoots": [
+      "generated",
+      "host/host",
+    ],
+    "sources": [
+      "generated/program.c",
+      "generated/bindings.c",
+      "host/host/main.c",
+    ],
+    "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","test","native",[]]",
+  },
+}
+`;
+
+exports[`version-1 host binding and artifact contract snapshots go-native 1`] = `
+{
+  "bindings": {
+    "abiVersion": 1,
+    "exports": [
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40run",
+        "symbol": "Run",
+      },
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40recover",
+        "symbol": "Recover",
+      },
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40throwOwn",
+        "symbol": "ThrowOwn",
+      },
+      {
+        "definition": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40fatal",
+        "symbol": "FatalEntry",
+      },
+      {
+        "definition": "module/%2Fapp%2FSecret%2Elm/definition/%40%252Fapp%252FSecret%252Elm%40revealSecret",
+        "symbol": "RevealSecret",
+      },
+    ],
+    "hosted": [
+      {
+        "operation": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40Host.transform",
+        "symbol": "Op0",
+      },
+      {
+        "operation": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40Host.failWith",
+        "symbol": "Op1",
+      },
+      {
+        "operation": "module/%2Fapp%2FHost%2Elm/definition/%40%252Fapp%252FHost%252Elm%40Host.noop",
+        "symbol": "Op2",
+      },
+    ],
+    "schemaVersion": 1,
+  },
+  "built": {
+    "abiFingerprint": "sha256:e7e6ea3ce39f4d58ea1731c04561a8ace1d49cb55f0515db04042969109f18ea",
+    "abiVersion": 1,
+    "adapterId": "go-native",
+    "execution": {
+      "args": [],
+      "command": "bin/program",
+      "cwd": ".",
+    },
+    "exports": [
+      "FatalEntry",
+      "Recover",
+      "RevealSecret",
+      "Run",
+      "ThrowOwn",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "106a5842fc5fce6f663176285ed1516dbb1e3d15c05abab12fdca46d60b539b7",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "d676056ab56fec2c04eb2c88bbfad3aa2d8dcfbe5a81d688ac442ae160c7202c",
+      },
+      {
+        "executable": false,
+        "path": "host/bindings.json",
+        "role": "binding",
+        "sha256": "74777a319dba1b260089f57f203a2a79e25b371dfe97155a4e3acebad2b9490b",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go.mod",
+        "role": "source",
+        "sha256": "9dc74391381147e8c87878ad1004bd1233a1e34feeddb9a7c5a628099148a55a",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go.sum",
+        "role": "source",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      },
+      {
+        "executable": false,
+        "path": "host/host/laminar_generated/bindings/bindings.go",
+        "role": "binding",
+        "sha256": "534291f9c37bc130b7ce06b10200f2f00ca4eaa560c5f727b37e38b95be190ad",
+      },
+      {
+        "executable": false,
+        "path": "host/host/laminar_generated/bindings/bindings.json",
+        "role": "binding",
+        "sha256": "74777a319dba1b260089f57f203a2a79e25b371dfe97155a4e3acebad2b9490b",
+      },
+      {
+        "executable": false,
+        "path": "host/host/laminar_generated/bindings/program.go",
+        "role": "source",
+        "sha256": "2b5481acaa63fe983b472e7fef96b22ce5d5e984d7f369aa8cb17f66128409b1",
+      },
+      {
+        "executable": false,
+        "path": "host/host/main.go",
+        "role": "source",
+        "sha256": "a774e3c1f96c0cb6e9acc84245f2cc3f7a03e298a4848f957bd0b4828d929631",
+      },
+      {
+        "executable": true,
+        "path": "bin/program",
+        "role": "executable",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      },
+    ],
+    "kind": "native-executable",
+    "ownerId": "unknown",
+    "profile": "go-native",
+    "requirements": {
+      "runtime": [
+        "native",
+      ],
+      "toolchain": {
+        "fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "id": "go",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "built",
+    "targetKey": "[1,"native-go",64,"little","go","go","test","go",[]]",
+  },
+  "emitted": {
+    "abiFingerprint": "sha256:e7e6ea3ce39f4d58ea1731c04561a8ace1d49cb55f0515db04042969109f18ea",
+    "abiVersion": 1,
+    "adapterId": "go-native",
+    "exports": [
+      "FatalEntry",
+      "Recover",
+      "RevealSecret",
+      "Run",
+      "ThrowOwn",
+    ],
+    "files": [
+      {
+        "executable": false,
+        "path": "assets/help.txt",
+        "role": "asset",
+        "sha256": "106a5842fc5fce6f663176285ed1516dbb1e3d15c05abab12fdca46d60b539b7",
+      },
+      {
+        "executable": false,
+        "path": "build/recipe.json",
+        "role": "recipe",
+        "sha256": "d676056ab56fec2c04eb2c88bbfad3aa2d8dcfbe5a81d688ac442ae160c7202c",
+      },
+      {
+        "executable": false,
+        "path": "host/bindings.json",
+        "role": "binding",
+        "sha256": "74777a319dba1b260089f57f203a2a79e25b371dfe97155a4e3acebad2b9490b",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go.mod",
+        "role": "source",
+        "sha256": "9dc74391381147e8c87878ad1004bd1233a1e34feeddb9a7c5a628099148a55a",
+      },
+      {
+        "executable": false,
+        "path": "host/host/go.sum",
+        "role": "source",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      },
+      {
+        "executable": false,
+        "path": "host/host/laminar_generated/bindings/bindings.go",
+        "role": "binding",
+        "sha256": "534291f9c37bc130b7ce06b10200f2f00ca4eaa560c5f727b37e38b95be190ad",
+      },
+      {
+        "executable": false,
+        "path": "host/host/laminar_generated/bindings/bindings.json",
+        "role": "binding",
+        "sha256": "74777a319dba1b260089f57f203a2a79e25b371dfe97155a4e3acebad2b9490b",
+      },
+      {
+        "executable": false,
+        "path": "host/host/laminar_generated/bindings/program.go",
+        "role": "source",
+        "sha256": "2b5481acaa63fe983b472e7fef96b22ce5d5e984d7f369aa8cb17f66128409b1",
+      },
+      {
+        "executable": false,
+        "path": "host/host/main.go",
+        "role": "source",
+        "sha256": "a774e3c1f96c0cb6e9acc84245f2cc3f7a03e298a4848f957bd0b4828d929631",
+      },
+    ],
+    "kind": "native-executable",
+    "ownerId": "unknown",
+    "profile": "go-native",
+    "requirements": {
+      "runtime": [
+        "go",
+      ],
+      "toolchain": {
+        "fingerprint": null,
+        "id": "go",
+      },
+    },
+    "schemaVersion": 1,
+    "state": "emitted",
+    "targetKey": "[1,"native-go",64,"little","go","go","test","go",[]]",
+  },
+  "facade": 
+"// Generated by the Laminar host-boundary generator. Do not edit.
+package bindings
+
+import (
+	"reflect"
+	"sync/atomic"
+	"unicode/utf8"
+)
+
+type Status uint32
+
+const (
+	StatusOk Status = 0
+	StatusDeclaredError Status = 1
+	StatusFatal Status = 2
+	StatusLifecycleError Status = 3
+)
+
+type Fatal struct {
+	Code string
+	Message string
+}
+
+type Outcome[T any, E any] struct {
+	Status Status
+	Value T
+	Error E
+	Failure *Fatal
+}
+
+// wire record 0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773
+type Lm_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 struct {
+}
+
+// wire record a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c
+type Lm_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c struct {
+	F_78 uint32 // x
+}
+
+// wire record 6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5
+type Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 struct {
+	F_62 bool // b
+	F_6279746573 []byte // bytes
+	F_656d707479 Lm_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 // empty
+	F_66 float64 // f
+	F_69 int64 // i
+	F_696e6e6572 Lm_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c // inner
+	F_73 string // s
+	F_753332 uint32 // u32
+	F_753634 uint64 // u64
+	F_7538 uint8 // u8
+}
+
+// wire record e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65
+type Lm_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 struct {
+	F_636f6465 uint32 // code
+	F_6d657373616765 string // message
+}
+
+// wire record 6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a
+type Lm_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a struct {
+	F_636f6465 int64 // code
+	F_6d657373616765 string // message
+	F_6f6b bool // ok
+}
+
+// wire record d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd
+type Lm_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd struct {
+	F_78 int64 // x
+}
+
+// checked-error row 2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76
+type LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 struct {
+	Case uint32 // one-based case discriminator; zero is invalid
+	C1V0 Lm_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 // BadRecord
+}
+
+type LmOp0Outcome = Outcome[Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmOp1Outcome = Outcome[struct{}, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmOp2Outcome = Outcome[struct{}, struct{}]
+type LmRunOutcome = Outcome[Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmRecoverOutcome = Outcome[Lm_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a, struct{}]
+type LmThrowOwnOutcome = Outcome[uint32, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmFatalEntryOutcome = Outcome[struct{}, struct{}]
+type LmRevealSecretOutcome = Outcome[Lm_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd, struct{}]
+
+type Host interface {
+	Op0(a0 Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5) LmOp0Outcome
+	Op1(a0 uint32) LmOp1Outcome
+	Op2() LmOp2Outcome
+}
+
+type LmRunArgs struct {
+	A0 Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 // parameter 0
+}
+
+type LmRecoverArgs struct {
+	A0 uint32 // parameter 0
+}
+
+type LmThrowOwnArgs struct {
+	A0 uint32 // parameter 0
+}
+
+type LmRevealSecretArgs struct {
+	A0 int64 // parameter 0
+}
+
+const (
+	lmStateReady int32 = 0
+	lmStateRunning int32 = 1
+	lmStateFinished int32 = 2
+	lmStateFailed int32 = 3
+	lmStateDestroyed int32 = 4
+)
+
+type Instance struct {
+	host Host
+	state int32
+	program *lmBoundaryProgram
+}
+
+// New rejects nil and typed-nil hosts and captures the implementation for the instance.
+func New(host Host) (*Instance, *Fatal) {
+	if host == nil {
+		return nil, &Fatal{Code: "invalid-value", Message: "New requires a host implementation"}
+	}
+	value := reflect.ValueOf(host)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:
+		if value.IsNil() {
+			return nil, &Fatal{Code: "invalid-value", Message: "New requires a non-nil host implementation"}
+		}
+	}
+	instance := &Instance{host: host, state: lmStateReady}
+	instance.program = lmBoundaryNewProgram(instance)
+	return instance, nil
+}
+
+func (i *Instance) enter() bool {
+	return atomic.CompareAndSwapInt32(&i.state, lmStateReady, lmStateRunning)
+}
+
+func (i *Instance) complete(completed bool) {
+	state := lmStateFailed
+	if completed {
+		state = lmStateFinished
+	}
+	atomic.StoreInt32(&i.state, int32(state))
+}
+
+// Destroy is idempotent and is rejected while an entry is running.
+func (i *Instance) Destroy() *Fatal {
+	if i == nil {
+		return &Fatal{Code: "lifecycle", Message: "nil instance"}
+	}
+	for {
+		state := atomic.LoadInt32(&i.state)
+		if state == lmStateDestroyed {
+			return nil
+		}
+		if state == lmStateRunning {
+			return &Fatal{Code: "lifecycle", Message: "cannot destroy a running instance"}
+		}
+		if atomic.CompareAndSwapInt32(&i.state, state, lmStateDestroyed) {
+			i.program = nil
+			i.host = nil
+			return nil
+		}
+	}
+}
+
+func lmBoundaryLifecycle[T any, E any]() Outcome[T, E] {
+	return Outcome[T, E]{Status: StatusLifecycleError, Failure: &Fatal{Code: "lifecycle", Message: "entry is not available"}}
+}
+
+func lmBoundaryFatalCode(code string) bool {
+	switch code {
+	case "invalid-value", "host-fault", "allocation", "panic", "deferred-type-error", "lifecycle":
+		return true
+	}
+	return false
+}
+
+func (i *Instance) Run(args LmRunArgs) (out LmRunOutcome) {
+	if i == nil || !i.enter() {
+		return lmBoundaryLifecycle[Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]()
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			i.complete(false)
+			code, message := lmBoundaryPanicInfo(recovered)
+			if !lmBoundaryFatalCode(code) { code = "host-fault" }
+			if !utf8.ValidString(message) { message = "host operation failed" }
+			out = LmRunOutcome{Status: StatusFatal, Failure: &Fatal{Code: code, Message: message}}
+		}
+	}()
+	out = i.program.lmBoundaryRun0(args)
+	if out.Status > StatusFatal {
+		out = LmRunOutcome{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid outcome status"}}
+	}
+	i.complete(out.Status != StatusFatal)
+	return
+}
+
+func (i *Instance) Recover(args LmRecoverArgs) (out LmRecoverOutcome) {
+	if i == nil || !i.enter() {
+		return lmBoundaryLifecycle[Lm_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a, struct{}]()
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			i.complete(false)
+			code, message := lmBoundaryPanicInfo(recovered)
+			if !lmBoundaryFatalCode(code) { code = "host-fault" }
+			if !utf8.ValidString(message) { message = "host operation failed" }
+			out = LmRecoverOutcome{Status: StatusFatal, Failure: &Fatal{Code: code, Message: message}}
+		}
+	}()
+	out = i.program.lmBoundaryRun1(args)
+	if out.Status > StatusFatal {
+		out = LmRecoverOutcome{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid outcome status"}}
+	}
+	i.complete(out.Status != StatusFatal)
+	return
+}
+
+func (i *Instance) ThrowOwn(args LmThrowOwnArgs) (out LmThrowOwnOutcome) {
+	if i == nil || !i.enter() {
+		return lmBoundaryLifecycle[uint32, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]()
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			i.complete(false)
+			code, message := lmBoundaryPanicInfo(recovered)
+			if !lmBoundaryFatalCode(code) { code = "host-fault" }
+			if !utf8.ValidString(message) { message = "host operation failed" }
+			out = LmThrowOwnOutcome{Status: StatusFatal, Failure: &Fatal{Code: code, Message: message}}
+		}
+	}()
+	out = i.program.lmBoundaryRun2(args)
+	if out.Status > StatusFatal {
+		out = LmThrowOwnOutcome{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid outcome status"}}
+	}
+	i.complete(out.Status != StatusFatal)
+	return
+}
+
+func (i *Instance) FatalEntry() (out LmFatalEntryOutcome) {
+	if i == nil || !i.enter() {
+		return lmBoundaryLifecycle[struct{}, struct{}]()
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			i.complete(false)
+			code, message := lmBoundaryPanicInfo(recovered)
+			if !lmBoundaryFatalCode(code) { code = "host-fault" }
+			if !utf8.ValidString(message) { message = "host operation failed" }
+			out = LmFatalEntryOutcome{Status: StatusFatal, Failure: &Fatal{Code: code, Message: message}}
+		}
+	}()
+	out = i.program.lmBoundaryRun3()
+	if out.Status > StatusFatal {
+		out = LmFatalEntryOutcome{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid outcome status"}}
+	}
+	i.complete(out.Status != StatusFatal)
+	return
+}
+
+func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutcome) {
+	if i == nil || !i.enter() {
+		return lmBoundaryLifecycle[Lm_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd, struct{}]()
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			i.complete(false)
+			code, message := lmBoundaryPanicInfo(recovered)
+			if !lmBoundaryFatalCode(code) { code = "host-fault" }
+			if !utf8.ValidString(message) { message = "host operation failed" }
+			out = LmRevealSecretOutcome{Status: StatusFatal, Failure: &Fatal{Code: code, Message: message}}
+		}
+	}()
+	out = i.program.lmBoundaryRun4(args)
+	if out.Status > StatusFatal {
+		out = LmRevealSecretOutcome{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid outcome status"}}
+	}
+	i.complete(out.Status != StatusFatal)
+	return
+}
+"
+,
+  "manifest": 
+"schema_version = 1
+[targets.go-native]
+module = "host"
+bindings = "bindings.json"
+assets = [{ source = "help.txt", destination = "assets/help.txt" }]
+output = "executable"
+"
+,
+  "recipe": {
+    "abiFingerprint": "sha256:e7e6ea3ce39f4d58ea1731c04561a8ace1d49cb55f0515db04042969109f18ea",
+    "abiVersion": 1,
+    "additionalFingerprints": [],
+    "assets": [
+      {
+        "destination": "assets/help.txt",
+        "source": "help.txt",
+      },
+    ],
+    "bindings": "host/host/laminar_generated/bindings/bindings.json",
+    "executable": "bin/program",
+    "generated": [
+      {
+        "path": "host/host/laminar_generated/bindings/bindings.go",
+        "role": "binding",
+        "sha256": "534291f9c37bc130b7ce06b10200f2f00ca4eaa560c5f727b37e38b95be190ad",
+      },
+      {
+        "path": "host/host/laminar_generated/bindings/program.go",
+        "role": "source",
+        "sha256": "2b5481acaa63fe983b472e7fef96b22ce5d5e984d7f369aa8cb17f66128409b1",
+      },
+      {
+        "path": "host/host/laminar_generated/bindings/bindings.json",
+        "role": "binding",
+        "sha256": "74777a319dba1b260089f57f203a2a79e25b371dfe97155a4e3acebad2b9490b",
+      },
+    ],
+    "generatorVersion": 1,
+    "inputs": {
+      "bindings": "bindings.json",
+      "module": "host",
+    },
+    "kind": "go-native",
+    "loweringFingerprint": "sha256:6de97cd016eba2f340cdf9f518366361e61386ecc7b93527ead7c6c0520294bd",
+    "module": "host/host",
+    "output": "executable",
+    "profile": "go-native",
+    "schemaVersion": 1,
+    "targetKey": "[1,"native-go",64,"little","go","go","test","go",[]]",
+  },
+}
+`;

@@ -858,7 +858,7 @@ ${joinCode(
         const parameters = abi.arguments.map((id, i) => goText`arg${i} ${type(id)}`).join(', ');
         const signature = goText`func ${name}(_ any${parameters ? goText`, ${parameters}` : ''}) ${returns(abi)}`;
         const body: Statement[] = [
-            'instance := lmBoundaryCurrentInstance()',
+            '// Host dispatch captures the instance in the program closure.',
             {
                 head: 'if instance == nil',
                 body: [
@@ -5221,7 +5221,7 @@ ${joinCode(
             ],
         });
         functions.push(...helpers, ...boundaryHelpers);
-        return reachableGo(
+        const live = reachableGo(
             {
                 packageName: options.boundary.packageName,
                 imports: [
@@ -5239,6 +5239,41 @@ ${joinCode(
             },
             [...options.boundary.exports.map((entry) => entry.runFunction), 'lmBoundaryPanicInfo'],
         );
+        // Bind the executable graph once per instance. Forward function variables support
+        // recursion and first-class functions naturally capture this instance; no goroutine
+        // identifier or process-global current host is needed.
+        const localFunctions = live.functions!.filter(
+            (f) => !f.signature.startsWith('func lmBoundaryPanicInfo('),
+        );
+        const parts = localFunctions.map((f) => {
+            const match = /^func ([A-Za-z_]\w*)([\s\S]*)$/.exec(f.signature)!;
+            return { name: match[1]!, suffix: match[2]!, body: f.body };
+        });
+        const entryNames = new Set(options.boundary.exports.map((e) => e.runFunction));
+        const entries = parts.filter((f) => entryNames.has(f.name));
+        return {
+            ...live,
+            declarations: [
+                ...live.declarations!,
+                `type lmBoundaryProgram struct {\n${entries.map((f) => `\t${f.name} func${f.suffix}`).join('\n')}\n}`,
+            ],
+            functions: [
+                ...live.functions!.filter((f) =>
+                    f.signature.startsWith('func lmBoundaryPanicInfo('),
+                ),
+                {
+                    signature: 'func lmBoundaryNewProgram(instance *Instance) *lmBoundaryProgram',
+                    body: [
+                        ...parts.map((f) => `var ${f.name} func${f.suffix}`),
+                        ...parts.map((f) => ({
+                            head: `${f.name} = func${f.suffix}`,
+                            body: f.body,
+                        })),
+                        `return &lmBoundaryProgram{${entries.map((f) => `${f.name}:${f.name}`).join(', ')}}`,
+                    ],
+                },
+            ],
+        };
     }
     const mainBody: Statement[] = [];
     /** Run one entry and print what it returns. */

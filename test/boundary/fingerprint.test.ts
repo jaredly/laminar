@@ -158,3 +158,33 @@ describe('ABI fingerprint', () => {
             ).toBe(true);
     });
 });
+
+// Lowering keys encode IR float constants independently of structural metadata numbers.
+describe('checked program lowering constants', () => {
+    it('preserves integer precision, binary64 signed zero, infinities and canonical NaN', async () => {
+        const { canonicalCheckedProgram } = await import('../../src/boundary/fingerprint.ts');
+        expect(canonicalCheckedProgram({ op: 'constant', value: 1 })).toEqual({
+            op: 'constant',
+            value: { float64Bits: '3ff0000000000000' },
+        });
+        expect(
+            canonicalCheckedProgram({ op: 'constant', value: { int: '18446744073709551615' } }),
+        ).toEqual({ op: 'constant', value: { integer: '18446744073709551615' } });
+        expect(canonicalCheckedProgram({ op: 'constant', value: { number: '-0' } })).toEqual({
+            op: 'constant',
+            value: { float64Bits: '8000000000000000' },
+        });
+        expect(canonicalCheckedProgram({ op: 'constant', value: { number: 'NaN' } })).toEqual({
+            op: 'constant',
+            value: { float64Bits: '7ff8000000000000' },
+        });
+        expect(canonicalCheckedProgram({ op: 'constant', value: { number: 'Infinity' } })).toEqual({
+            op: 'constant',
+            value: { float64Bits: '7ff0000000000000' },
+        });
+        expect(canonicalCheckedProgram({ schemaVersion: 1, parameters: 2 })).toEqual({
+            schemaVersion: 1,
+            parameters: 2,
+        });
+    });
+});

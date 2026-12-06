@@ -1,6 +1,6 @@
 # Plan: host bindings and artifacts
 
-Status: in progress (2026-12-05); stage 1 gate completed and verified. Extracted from the
+Status: done (2026-12-05); all four implementation gates completed and verified. Extracted from the
 [platforms plan](platforms-plan.md#plan-breakdown-before-implementation) as a bounded prerequisite:
 implement synchronous C/Go host bindings and artifact assembly, then hand the completed machinery
 to the parent for platform integration. Names and schemas below are proposed implementation
@@ -592,6 +592,12 @@ fields produce field-qualified diagnostics. Aliases preserve canonical identity.
 
 ### 2. Generate both synchronous native boundaries
 
+Status: done (2026-12-05). Both generated facades run the shared native fixture, including
+exact scalars, copied UTF-8/bytes, nested/empty records, checked errors in both directions,
+fatal outcomes and lifecycle guards. Stage-4 conformance additionally verifies stable C view
+storage, threaded/nested instance isolation, producer-owner release on malformed errors/fatal data, destruction after traps, and
+instance-scoped Go dispatch across concurrent/nested distinct instances and first-class hosts.
+
 Implement explicit entry roots, first-class operation stubs, marshalling and outcome conversion for
 C/native and Go/native. Generate reviewable headers/facades and invoke them from ordinary foreign
 startup. Exercise checked host errors in both call directions. Handle the current `compileLibrary`
@@ -607,6 +613,11 @@ failed instances permit only destruction. Opaque conversion wrappers preserve ow
 
 ### 3. Assemble and describe complete artifacts
 
+Status: done (2026-12-05). The shared TOML/path/materialization API emits complete version-1
+inventories without tools, builds/runs both native fixtures, preserves relocated assets and
+rejects incomplete dependencies, unsafe paths, collisions and non-runnable inventories. Failed
+tools retain staging and never publish built artifacts; low-level library emission is preserved.
+
 Implement assembly-section validation, declarative C/Go recipes, source staging, tool invocation and
 versioned output inventories. Expose separate generation and assembly APIs; adapt existing build
 callers deliberately. Keep tool failures distinct from boundary validation failures.
@@ -618,6 +629,28 @@ are rejected by the runner. Failed assembly never publishes a completed artifact
 emission remains usable.
 
 ### 4. Complete caching, conformance and the parent handoff
+
+Status: done (2026-12-05). Assembly cache entries retain the complete canonical inventory,
+its separate digest, all companion bytes and executable bits. Missing/corrupt inventories,
+bindings/assets/binaries or permission mismatches are misses; restoration uses fresh sibling
+staging and atomic publication. Keys cover canonical checked-program lowering identity,
+compiler/policy/optimization/generated inputs, complete host/include/module/vendor trees,
+assets, ABI/binding/generator versions, target/toolchain/SDK and sanitized environment/options.
+Build reuse requires a resolver attestation that implicit inputs are completely tracked; the
+default version-only local resolver deliberately bypasses assembly reuse. Emitted caching needs
+no toolchain. Untracked source/tool inputs bypass builds as documented.
+
+The full gate is `bun test test/boundary`: 95 tests, 2 contract snapshots, 0 failures, using
+real clang and Go on this host. The matrix covers both profiles, pure/dual ownership,
+ordinary/optimized lowering, recoverable deferred traps, strict rejection and repeated fresh
+instances. C runs with AddressSanitizer/UndefinedBehaviorSanitizer; distinct-instance Go
+conformance also passes race instrumentation. `bunx tsc --noEmit` passes. Full TOML/maps/facades
+and emitted/built inventory fixtures are reviewed in
+`test/boundary/__snapshots__/contracts.test.ts.snap`; production integration and resolver/cache
+obligations are documented in [host-bindings-api.md](../host-bindings-api.md),
+[host-bindings-codegen.md](../host-bindings-codegen.md) and
+[host-bindings-assembly.md](../host-bindings-assembly.md). No parent platform work remains in
+this project's completion boundary.
 
 Track generated and host source, transitive includes, Go dependency locks, assets, binding/ABI
 versions, target, compiler, toolchain, flags and relevant environment. Bypass builds with untracked

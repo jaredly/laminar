@@ -12,6 +12,8 @@ export type GeneratedInputFingerprint = {
 
 /** Emission options: optimization plus caller-known extra generated inputs. */
 export type EmitOptions = {
+    /** Stable compiler build identity supplied by production integration. */
+    readonly compilerFingerprint?: string;
     readonly optimization?: OptimizationOptions;
     readonly additionalFingerprints?: readonly GeneratedInputFingerprint[];
 };
@@ -63,7 +65,7 @@ export type RecipeInputs = {
 
 /**
  * The declarative assembly recipe. Stage 2 keeps it as a typed object; stage 3 serializes it as
- * TOML at `build/recipe.json`, stages the declared host inputs and invokes tools. `sources` and
+ * JSON at `build/recipe.json`, stages the declared host inputs and invokes tools. `sources` and
  * `sourceRoots` include the generated program source, so the recipe is useful even before the
  * caller supplies host sources.
  */
@@ -74,6 +76,7 @@ export type AssemblyRecipe = {
     readonly abiVersion: number;
     readonly generatorVersion: number;
     readonly abiFingerprint: string;
+    readonly loweringFingerprint: string;
     readonly output: 'executable';
     /** Artifact-relative path of the generated canonical binding map. */
     readonly bindings: string;
@@ -109,6 +112,7 @@ export type EmittedBoundary = {
     readonly abiVersion: number;
     readonly generatorVersion: number;
     readonly abiFingerprint: string;
+    readonly loweringFingerprint: string;
     /** Caller-owned identities carried into `artifact.json`. */
     readonly ownerId: string;
     readonly adapterId: string;

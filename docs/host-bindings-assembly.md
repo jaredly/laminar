@@ -1,10 +1,11 @@
-# Host bindings assembly: stage 3
+# Host bindings assembly and cache
 
 Status: implemented for stage 3 of
 [host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md). Stage 1 validates the
 boundary, stage 2 emits C/Go code, and stage 3 validates the assembly manifest, stages host
 inputs and generated files, invokes only the selected profile's tools, and publishes a versioned
-artifact inventory. Stage 4 (cache storage/restore) is not implemented.
+artifact inventory. Stage 4 adds complete verified cache storage/restoration and the native
+conformance corpus.
 
 See [host-bindings-api.md](host-bindings-api.md) and
 [host-bindings-codegen.md](host-bindings-codegen.md) for the earlier stages.
@@ -35,13 +36,13 @@ emission remain pure.
 
 ### Manifest parsing during validation
 
-`validatedAssemblySection` is a new field on `ValidatedBoundary`. When
+`assemblySection` is a field on `ValidatedBoundary`. When
 `BoundarySpec.assembly.manifest` is supplied, `validateBoundary` parses the TOML and validates the
 caller-selected profile's section. Manifest diagnostics use `stage: 'backend'` and codes beginning
 with `assembly/`, so boundary/manifest validation stays distinct from tool failures. Without a
 manifest, stage-2 emission is unchanged.
 
-`BoundarySpec.assembly.files` remains the in-memory input list; `AssemblyMaterializer` (below)
+`BoundarySpec.assembly.files` remains the in-memory input list; `InputMaterializer`
 decides how bytes are read. `BoundarySpec.assembly.assets` is a legacy fallback used only when no
 manifest is present.
 
@@ -56,7 +57,7 @@ manifest is present.
 | `environment`    | Build environment. Explicit injection variables are rejected.                                   |
 | `optimization`   | C compiler optimization: `0`, `1`, `2`, `3` or `'s'` (default `0`).                             |
 | `sanitizers`     | C sanitizer list (`address`, `undefined`, `thread`, `memory`). Accepted for Go but not applied. |
-| `cache`          | Shape-only placeholder; stage 4 owns storage.                                                   |
+| `cache`          | Opt-in `{ mode: 'enabled', directory, salt? }`; defaults disabled.                                                   |
 | `mode`           | `emit` or `build`; the two exported entrypoints force this.                                     |
 
 `assembleArtifact` and `writeEmittedArtifact` return:
@@ -71,6 +72,7 @@ type CompletedArtifact = {
     description: ArtifactDescriptionV1;
     files: ArtifactFileEntry[];
     assemblyFingerprint: string;
+    cacheStatus?: 'hit' | 'miss' | 'disabled' | 'bypassed';
 };
 ```
 
@@ -211,7 +213,7 @@ name an inventoried executable, resolves `cwd` inside the artifact, appends call
 using `writeLibrarySourceArtifact({ destination, files, ownerId, adapterId, … })`: it publishes a
 `library-source` artifact in state `emitted` with no execution descriptor and no tool invocation.
 
-## Assembly fingerprint (stage-4 handoff)
+## Assembly fingerprint and complete cache
 
 `CompletedArtifact.assemblyFingerprint` (also `computeAssemblyFingerprint`) is a deterministic
 `sha256:` over canonical JSON containing:
@@ -222,10 +224,14 @@ using `writeLibrarySourceArtifact({ destination, files, ownerId, adapterId, … 
 - assets (source, destination, content hash);
 - profile, `targetKey`, ABI/generator versions and ABI fingerprint;
 - selected toolchain and SDK fingerprints (may be null for emitted artifacts);
-- mode, optimization, sanitizers and a hash of the sanitized build environment.
+- mode, optimization, sanitizers and a hash of the sanitized build environment;
+- owner/adapter/export and runtime requirement metadata, plus optional cache salt.
 
-It deliberately excludes built binary bytes. Stage 4 consumes this key; stage 3 does not store or
-restore cache entries. Explicit build-environment injection variables (`CFLAGS`, `CPATH`, `GOFLAGS`,
+The recipe includes the lowering fingerprint (checked program, compiler build identity,
+ownership/type-error policy, optimization and generated inputs).
+
+It deliberately excludes built binary bytes; the cache verifies those against the stored inventory
+before reuse. Explicit build-environment injection variables (`CFLAGS`, `CPATH`, `GOFLAGS`,
 `GOWORK`, `GOTOOLCHAIN`, …) are rejected when the caller supplies an environment; defaults from
 `process.env` are scrubbed.
 
@@ -245,4 +251,31 @@ restore cache entries. Explicit build-environment injection variables (`CFLAGS`,
   `go build`.
 - **Binary reproducibility** is not promised: toolchains may embed host metadata. The assembly
   fingerprint and inventory paths/roles are deterministic.
-- **No cache, conformance corpus or remote distribution.** Stage 4 remains outstanding.
+- **Remote distribution** remains outside this version.
+
+### Eligibility and restoration
+
+Enable caching with `cache: { mode: 'enabled', directory }`. Both build and emit return a
+`cacheStatus`; caching never changes the caller's absent/empty destination requirement. Emitted
+inventories can be cached without probing tools. A built artifact can be reused only when its
+`ResolvedToolchain` sets `cacheable: true`. This is an explicit resolver obligation: fingerprint
+compiler and linker bytes, the complete selected SDK/system-header inputs (C) or distribution (Go),
+and all implicit tool inputs. A version string or SDK path alone is insufficient. The default
+local resolver reports a build identity but cannot attest those complete inputs, so it deliberately
+returns `bypassed` for builds. This conservative fallback is part of the supported cache policy.
+
+Time/file macros, unusual C preprocessing, assembly inputs and Go link/cgo directives bypass
+build reuse. Every declared C source/include file and every Go module/vendor file is hashed,
+including unused nested headers and dependency locks; assets and generated binding/recipe files
+are included too. Explicit environment injection (`CFLAGS`, include paths, Go flags/workspaces,
+module/target/distribution overrides and SDK selection) is rejected; inherited injection settings
+are scrubbed. Effective controlled Go settings include `GOENV=off`, `GO111MODULE=on`,
+`GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off` and `CGO_ENABLED=0`.
+
+Each local entry contains the canonical inventory, its separate SHA-256 digest, and every listed
+file with its executable bit. Restoration checks the entry version/key, inventory digest/schema,
+all relative paths, regular-file/symlink policy, file hashes and executable bits before copying
+into a fresh sibling stage. Missing or corrupt companions are cache misses. Only a complete
+stage is renamed into the destination; generated bindings, host snapshots and assets are restored
+alongside the executable. Cache writes are best effort; cache failures cannot turn a successful
+build into a failure. No raw build environment values are stored in cache metadata.

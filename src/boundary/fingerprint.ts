@@ -242,3 +242,37 @@ export function abiFingerprint(input: AbiFingerprintInput): string {
     };
     return `sha256:${stableHash(canonicalJson(canonical))}`;
 }
+
+/** Canonical checked IR constants for lowering keys. IR metadata numbers remain JSON integers. */
+export function canonicalCheckedProgram(value: unknown): unknown {
+    if (typeof value === 'bigint') return encodeInteger(value);
+    if (typeof value === 'number')
+        return Number.isInteger(value) && !Object.is(value, -0) ? value : encodeFloat(value);
+    if (Array.isArray(value)) return value.map(canonicalCheckedProgram);
+    if (!value || typeof value !== 'object') return value;
+    const node = value as Record<string, unknown>;
+    if (typeof node.int === 'string') return encodeInteger(node.int);
+    if (typeof node.word === 'string') return { ...encodeInteger(node.word), wordType: node.type };
+    if (typeof node.number === 'string')
+        return encodeFloat(
+            node.number === 'NaN'
+                ? NaN
+                : node.number === 'Infinity'
+                  ? Infinity
+                  : node.number === '-Infinity'
+                    ? -Infinity
+                    : -0,
+        );
+    return Object.fromEntries(
+        Object.entries(node)
+            .filter(([, v]) => v !== undefined)
+            .map(([k, v]) => [
+                k,
+                k === 'value' &&
+                (node.op === 'constant' || node.kind === 'literal') &&
+                typeof v === 'number'
+                    ? encodeFloat(v)
+                    : canonicalCheckedProgram(v),
+            ]),
+    );
+}

@@ -453,7 +453,8 @@ export function lowerC(
             ? [
                   ...options.boundary.headers.map((header) => `#include "${header}"`),
                   '#include <string.h>',
-                  'typedef struct { unsigned char *base; size_t length; size_t capacity; } lm_arena;',
+                  'typedef struct lm_arena_block { struct lm_arena_block *previous; unsigned char bytes[]; } lm_arena_block;',
+                  'typedef struct { lm_arena_block *last; size_t length; } lm_arena;',
                   'enum { LM_CONV_OK = 0, LM_CONV_INVALID = 1, LM_CONV_ALLOC = 2 };',
               ]
             : []),
@@ -1429,37 +1430,26 @@ export function lowerC(
                 body: [
                     { head: 'if (!length)', body: ['return NULL;'] },
                     {
-                        head: 'if (length > SIZE_MAX - arena->length)',
+                        head: 'if (length > SIZE_MAX - sizeof(lm_arena_block) || length > SIZE_MAX - arena->length)',
                         body: ['return NULL;'],
                     },
-                    {
-                        head: 'if (arena->length + length > arena->capacity)',
-                        body: [
-                            'size_t capacity = arena->capacity ? arena->capacity : 64;',
-                            {
-                                head: 'while (capacity < arena->length + length)',
-                                body: [
-                                    'capacity = capacity > SIZE_MAX / 2 ? arena->length + length : capacity * 2;',
-                                ],
-                            },
-                            'unsigned char *grown = realloc(arena->base, capacity);',
-                            { head: 'if (!grown)', body: ['return NULL;'] },
-                            'arena->base = grown;',
-                            'arena->capacity = capacity;',
-                        ],
-                    },
-                    'void *result = arena->base + arena->length;',
+                    'lm_arena_block *block = malloc(sizeof *block + length);',
+                    { head: 'if (!block)', body: ['return NULL;'] },
+                    'block->previous = arena->last;',
+                    'arena->last = block;',
                     'arena->length += length;',
-                    'return result;',
+                    'return block->bytes;',
                 ],
             },
             {
                 signature: 'void lm_arena_reset(lm_arena *arena)',
                 body: [
-                    'free(arena->base);',
-                    'arena->base = NULL;',
+                    'while (arena->last) {',
+                    '    lm_arena_block *previous = arena->last->previous;',
+                    '    free(arena->last);',
+                    '    arena->last = previous;',
+                    '}',
                     'arena->length = 0;',
-                    'arena->capacity = 0;',
                 ],
             },
             {
@@ -1819,20 +1809,23 @@ export function lowerC(
             const resultType = type(abi.result);
             const result = wireVar('result');
             const releaseOutcome: Statement = cc`if (${outcome}.owner.release) ${outcome}.owner.release(${outcome}.owner.context);`;
-            const failHost = (code: string): Statement[] => [
-                releaseOutcome,
+            const failHost = (_code: string): Statement[] => [
                 {
                     head: `if (${status} == LM_STATUS_FATAL)`,
                     body: [
-                        `const char *failureCode = ${outcome}.as.failure.code;`,
-                        `const char *failureMessage = ${outcome}.as.failure.message;`,
-                        `if (!${use('lm_boundary_code_ok')}(failureCode)) failureCode = ${JSON.stringify(code)};`,
-                        `if (failureMessage && !${use('lm_utf8_valid')}((const uint8_t *)failureMessage, strlen(failureMessage))) failureMessage = "host operation failed";`,
-                        'lm_boundary_fail(failureCode, failureMessage ? failureMessage : "host operation failed");',
+                        `lm_boundary_host_fail(${outcome}.as.failure.code, ${outcome}.as.failure.message, ${outcome}.owner);`,
                     ],
                 },
+                releaseOutcome,
                 cc`lm_boundary_fail("invalid-value", "invalid host outcome status");`,
             ];
+            body.push({
+                head: `if (${status} != ${outcome}.status)`,
+                body: [
+                    releaseOutcome,
+                    'lm_boundary_fail("invalid-value", "inconsistent host outcome status");',
+                ],
+            });
             if (abi.error) {
                 const errorType = type(abi.error);
                 const err = wireVar('error');
@@ -1915,6 +1908,7 @@ export function lowerC(
                         head: `if (${outcome}.status == LM_STATUS_DECLARED_ERROR)`,
                         body: [
                             ...arms,
+                            releaseOutcome,
                             cc`lm_boundary_fail("invalid-value", "invalid declared error tag");`,
                         ],
                     },
@@ -1983,6 +1977,7 @@ export function lowerC(
                         'return LM_STATUS_LIFECYCLE_ERROR;',
                     ],
                 },
+                'lm_instance *previous_instance = lm_current();',
                 'lm_set_current(instance);',
                 'jmp_buf jump;',
                 'instance->jump = &jump;',
@@ -1990,14 +1985,21 @@ export function lowerC(
                     head: 'if (setjmp(jump))',
                     body: [
                         'instance->jump = NULL;',
-                        'lm_set_current(NULL);',
+                        'lm_set_current(previous_instance);',
                         'lm_complete(instance, 1);',
                         cc`out->status = LM_STATUS_FATAL;`,
                         'out->as.failure = instance->pending;',
+                        'out->owner = (lm_owner){instance->failure_message, free};',
+                        'instance->failure_message = NULL;',
                         'return LM_STATUS_FATAL;',
                     ],
                 },
             ];
+            if (entry.argsType)
+                body.push({
+                    head: 'if (!args)',
+                    body: ['lm_boundary_fail("invalid-value", "null entry arguments");'],
+                });
             const concreteArgs: Statement[] = [];
             const callArgs: string[] = [];
             entry.signature.parameters.forEach((parameter, index) => {
@@ -2020,7 +2022,7 @@ export function lowerC(
             const call = cc`${use(codes.get(code.id)!)}(NULL${callArgs.map((a) => cc`, ${a}`).join('')})`;
             const finish = (statusExpr: string): Statement[] => [
                 'instance->jump = NULL;',
-                'lm_set_current(NULL);',
+                'lm_set_current(previous_instance);',
                 cc`lm_complete(instance, ${statusExpr} == LM_STATUS_FATAL);`,
                 cc`return ${statusExpr};`,
             ];
@@ -5139,10 +5141,10 @@ export function lowerC(
     // Runtime functions declare what they call; the allocator mentions the counter.
     runtime?.functions.forEach((f) => refs.within(f.name, () => f.uses.forEach(use)));
     refs.within('allocate_context', () => {
-        use('live_contexts');
+        if (!options.boundary) use('live_contexts');
         use('laminar_out_of_memory');
     });
-    refs.within('release_context', () => use('live_contexts'));
+    if (!options.boundary) refs.within('release_context', () => use('live_contexts'));
     refs.within('reuse_context', () => {
         use('allocate_context');
         use('release_context');
@@ -5180,6 +5182,7 @@ export function lowerC(
             name: 'laminar_out_of_memory',
             signature: 'void laminar_out_of_memory(const char *operation)',
             body: [
+                ...(options.boundary ? ['lm_boundary_fail("allocation", operation);'] : []),
                 'fflush(stdout);',
                 `fprintf(stderr, "${outOfMemoryPrefix}%s\\n", operation);`,
                 `exit(${outOfMemoryExitStatus});`,
@@ -5196,9 +5199,11 @@ export function lowerC(
                     head: 'if (size > SIZE_MAX - 2 * sizeof(size_t))',
                     body: ['laminar_out_of_memory("a heap allocation");'],
                 },
-                'size_t *context = malloc(size + 2 * sizeof *context);',
+                options.boundary
+                    ? 'size_t *context = lm_runtime_alloc(size + 2 * sizeof *context);'
+                    : 'size_t *context = malloc(size + 2 * sizeof *context);',
                 { head: 'if (!context)', body: ['laminar_out_of_memory("a heap allocation");'] },
-                '++live_contexts;',
+                ...(options.boundary ? [] : ['++live_contexts;']),
                 '*context = 1;',
                 'return context + 2;',
             ],
@@ -5227,11 +5232,16 @@ export function lowerC(
             name: 'release_context',
             signature: 'void release_context(void *context)',
             body: [
-                { head: 'if (!context || live_contexts == 0)', body: ['abort();'] },
+                {
+                    head: options.boundary
+                        ? 'if (!context)'
+                        : 'if (!context || live_contexts == 0)',
+                    body: ['abort();'],
+                },
                 'size_t *refs = (size_t *)context - 2;',
                 { head: 'if (--*refs)', body: ['return;'] },
-                '--live_contexts;',
-                'free(refs);',
+                ...(options.boundary ? [] : ['--live_contexts;']),
+                options.boundary ? 'lm_runtime_free(refs);' : 'free(refs);',
             ],
         },
     );

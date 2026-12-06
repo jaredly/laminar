@@ -6,7 +6,7 @@ import { lowerC } from '../../backends/c/lower.ts';
 import { printC } from '../../backends/c/syntax.ts';
 import { lowerGo } from '../../backends/go/lower.ts';
 import { printGo } from '../../backends/go/syntax.ts';
-import { compareCodePoints } from '../fingerprint.ts';
+import { canonicalCheckedProgram, canonicalJson, compareCodePoints } from '../fingerprint.ts';
 import type {
     AssemblyCNativeSection,
     AssemblyGoNativeSection,
@@ -77,6 +77,17 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
+    const loweringFingerprint = `sha256:${stableHash(
+        canonicalJson({
+            schemaVersion: 1,
+            compiler: options.compilerFingerprint ?? 'laminar-boundary-compiler-v1',
+            abiFingerprint: boundary.abiFingerprint,
+            program: canonicalCheckedProgram(boundary.program),
+            optimization: { optimize: options.optimization?.optimize !== false },
+            languagePolicy: boundary.languagePolicy,
+            additionalFingerprints: options.additionalFingerprints ?? [],
+        }),
+    )}`;
     const compiled = compileBoundary(boundary, options);
     const bindingsJson = JSON.stringify(
         {
@@ -119,6 +130,7 @@ export function emitBoundary(
             abiVersion: boundary.abiVersion,
             generatorVersion: boundary.generatorVersion,
             abiFingerprint: boundary.abiFingerprint,
+            loweringFingerprint,
             output: 'executable',
             bindings: 'generated/bindings.json',
             executable,
@@ -155,6 +167,7 @@ export function emitBoundary(
             abiVersion: boundary.abiVersion,
             generatorVersion: boundary.generatorVersion,
             abiFingerprint: boundary.abiFingerprint,
+            loweringFingerprint,
             output: 'executable',
             module: moduleStage,
             bindings: remap('laminar_generated/bindings/bindings.json'),
@@ -183,6 +196,7 @@ export function emitBoundary(
         abiVersion: boundary.abiVersion,
         generatorVersion: boundary.generatorVersion,
         abiFingerprint: boundary.abiFingerprint,
+        loweringFingerprint,
         ownerId: boundary.ownerId ?? 'unknown',
         adapterId: boundary.adapterId ?? boundary.profile,
         exports: boundary.bindings.exports.map((entry) => entry.symbol).sort(compareCodePoints),

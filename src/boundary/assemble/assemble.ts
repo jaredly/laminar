@@ -45,6 +45,7 @@ import {
     type MaterializedTree,
 } from './inputs.ts';
 import { computeAssemblyFingerprint } from './fingerprint.ts';
+import { restoreAssemblyCache, storeAssemblyCache } from './cache.ts';
 import {
     collidesWithReserved,
     findPathCollisions,
@@ -67,7 +68,7 @@ export type AssemblyMode = 'emit' | 'build';
 export type AssemblyOptimization = 0 | 1 | 2 | 3 | 's';
 export type AssemblySanitizer = 'address' | 'undefined' | 'thread' | 'memory';
 
-/** Placeholder cache policy: stage 4 owns storage/reuse. Kept explicit in the API shape. */
+/** Assembly cache is opt-in and requires an explicit storage directory. */
 export type CachePolicy = {
     readonly mode?: 'disabled' | 'enabled';
     readonly directory?: string;
@@ -112,6 +113,7 @@ export type CompletedArtifact = {
     readonly files: readonly ArtifactFileEntry[];
     /** Deterministic assembly key; stage 4 consumes this instead of re-reading inputs. */
     readonly assemblyFingerprint: string;
+    readonly cacheStatus?: 'hit' | 'miss' | 'disabled' | 'bypassed';
 };
 
 export type AssemblyFailure = {
@@ -450,6 +452,26 @@ function invocationDiagnostic(
     );
 }
 
+function cCompilerFlags(options: BuildOptions): string[] {
+    const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
+    // Apple SDK headers use Clang nullability extensions under strict C11.
+    if (process.platform === 'darwin')
+        args.push(
+            '-Wno-nullability-extension',
+            '-Wno-nullability-completeness',
+            '-Wno-expansion-to-defined',
+        );
+    args.push(`-O${options.optimization ?? 0}`);
+    const sanitizers = [...(options.sanitizers ?? [])];
+    if (sanitizers.length)
+        args.push(
+            `-fsanitize=${[...new Set(sanitizers)].join(',')}`,
+            '-fno-omit-frame-pointer',
+            '-fno-sanitize-recover=all',
+        );
+    return args;
+}
+
 function invokeC(
     emitted: EmittedBoundary,
     toolchain: ResolvedToolchain,
@@ -462,15 +484,7 @@ function invokeC(
     const output = join(stage, recipe.executable);
     mkdirSync(dirname(output), { recursive: true });
     const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
-    const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
-    args.push(`-O${options.optimization ?? 0}`);
-    const sanitizers = [...(options.sanitizers ?? [])];
-    if (sanitizers.length)
-        args.push(
-            `-fsanitize=${[...new Set(sanitizers)].join(',')}`,
-            '-fno-omit-frame-pointer',
-            '-fno-sanitize-recover=all',
-        );
+    const args = cCompilerFlags(options);
     for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
     for (const source of recipe.sources) args.push(join(stage, source));
     args.push('-o', output, '-lm');
@@ -752,7 +766,39 @@ function assembleInternal(
         optimization: options.optimization ?? 0,
         sanitizers: options.sanitizers ?? [],
         environmentFingerprint: environment.fingerprint,
+        buildFlags:
+            emitted.profile === 'c-native'
+                ? [...cCompilerFlags(options), '-lm']
+                : [
+                      'build',
+                      '-trimpath',
+                      '-buildvcs=false',
+                      materialized.vendored ? '-mod=vendor' : '-mod=readonly',
+                  ],
+        cacheSalt: options.cache?.salt ?? '',
+        runtime: [...runtime],
+        ownerId: emitted.ownerId,
+        adapterId: emitted.adapterId,
+        exports: emitted.exports,
     });
+
+    const cacheEnabled = options.cache?.mode === 'enabled' && !!options.cache.directory;
+    // A resolver must attest that system headers, linker, SDK/distribution and implicit inputs
+    // are fully tracked. The default version probe cannot establish that, so bypass reuse.
+    const untrackedInputs = materialized.entries.some((entry) => {
+        if (entry.role === 'asset' || entry.role === 'recipe' || entry.role === 'binding')
+            return false;
+        const text = new TextDecoder().decode(entry.bytes);
+        if (emitted.profile === 'c-native')
+            return /\b__(?:FILE|BASE_FILE|DATE|TIME|TIMESTAMP)__\b|\\\r?\n|%:|\?\?=|#\s*(?:include_next|import)|\.incbin/.test(
+                text,
+            );
+        return (
+            /\.(?:s|S|syso|o|a)$/.test(entry.stagedPath) || /\/\/go:(?:linkname|cgo_)/.test(text)
+        );
+    });
+    const cacheEligible = mode === 'emit' || (toolchain?.cacheable === true && !untrackedInputs);
+    const cacheStatus = !cacheEnabled ? 'disabled' : !cacheEligible ? 'bypassed' : 'miss';
 
     // 3. Stage into a fresh sibling directory.
     let stage: string;
@@ -769,6 +815,27 @@ function assembleInternal(
         ]);
     }
 
+    if (cacheEnabled && cacheEligible) {
+        const restored = restoreAssemblyCache(
+            options.cache!.directory!,
+            assemblyFingerprint,
+            stage,
+        );
+        if (restored) {
+            const problem = publish(stage, destination);
+            if (problem) return failure([diag('assembly/publish', problem, 'publish')], stage);
+            return {
+                ok: true,
+                value: {
+                    root: destination,
+                    description: restored,
+                    files: restored.files,
+                    assemblyFingerprint,
+                    cacheStatus: 'hit',
+                },
+            };
+        }
+    }
     const expected = new Map<string, ArtifactFileRole>();
     try {
         for (const entry of materialized.entries) {
@@ -878,6 +945,13 @@ function assembleInternal(
         if (publishProblem)
             return failure([diag('assembly/publish', publishProblem, 'publish')], stage);
 
+        if (cacheEnabled && cacheEligible)
+            storeAssemblyCache(
+                options.cache!.directory!,
+                assemblyFingerprint,
+                destination,
+                checked.value,
+            );
         return {
             ok: true,
             value: {
@@ -885,6 +959,7 @@ function assembleInternal(
                 description: checked.value,
                 files: checked.value.files,
                 assemblyFingerprint,
+                cacheStatus,
             },
         };
     } catch (error) {

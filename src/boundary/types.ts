@@ -44,6 +44,7 @@ export type BoundaryProfile = 'c-native' | 'go-native';
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
     typeErrors: 'strict' | 'defer';
+    mode?: 'pure' | 'dual';
 };
 
 /**

@@ -300,7 +300,10 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
         target: input.target,
         abiVersion: input.abiVersion ?? SUPPORTED_ABI_VERSION,
         ...(input.assembly ? { assembly: input.assembly } : {}),
-        languagePolicy: input.languagePolicy ?? { typeErrors: input.typeErrors ?? 'strict' },
+        languagePolicy: {
+            mode: input.mode ?? 'pure',
+            ...(input.languagePolicy ?? { typeErrors: input.typeErrors ?? 'strict' }),
+        },
         sources: checked.graph.sources,
         ...(input.adapterId !== undefined ? { adapterId: input.adapterId } : {}),
         ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),

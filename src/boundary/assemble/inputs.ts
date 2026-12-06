@@ -338,7 +338,19 @@ export function scanCIncludes(input: IncludeScanInput): InputProblem[] {
             const match = /^\s*#\s*include\s*(.*)$/.exec(line);
             if (!match) return;
             const directive = match[1]!.split('//')[0]!.trim();
-            if (directive.startsWith('<') && directive.endsWith('>')) return; // toolchain system header
+            if (directive.startsWith('<') && directive.endsWith('>')) {
+                const header = directive.slice(1, -1);
+                if (
+                    header.startsWith('/') ||
+                    header.includes('\\') ||
+                    header.split('/').includes('..')
+                )
+                    problems.push({
+                        code: 'assembly/include-unresolved',
+                        message: `${path}:${index + 1}: system header must be relative to the selected SDK`,
+                    });
+                return;
+            }
             if (!(directive.startsWith('"') && directive.endsWith('"'))) {
                 problems.push({
                     code: 'assembly/unsupported-include',

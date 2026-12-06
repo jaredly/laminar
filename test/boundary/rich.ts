@@ -68,13 +68,19 @@ export const MAIN_MODULE = `import Host
 import Secret
 ()`;
 
-export function buildRich(profile: 'c-native' | 'go-native' = 'c-native', target = cTarget) {
+export function buildRich(
+    profile: 'c-native' | 'go-native' = 'c-native',
+    target = cTarget,
+    mode: 'pure' | 'dual' = 'pure',
+) {
     const fixture = buildBoundaryFixture({
         root: '/app/main.lm',
         modules: {
             '/app/main.lm': MAIN_MODULE,
-            '/app/Host.lm': HOST_MODULE,
-            '/app/Secret.lm': SECRET_MODULE,
+            '/app/Host.lm':
+                mode === 'dual' ? HOST_MODULE.replace('dup(~n)', 'dup(n)') : HOST_MODULE,
+            '/app/Secret.lm':
+                mode === 'dual' ? SECRET_MODULE.replace('dup(~x)', 'dup(x)') : SECRET_MODULE,
         },
         operations: [
             { module: '/app/Host.lm', name: 'Host.transform', ownerId: 'fixture' },
@@ -90,7 +96,7 @@ export function buildRich(profile: 'c-native' | 'go-native' = 'c-native', target
         ],
         profile,
         target,
-        mode: 'pure',
+        mode,
     });
     fixture.spec.bindings = {
         kind: 'parsed',

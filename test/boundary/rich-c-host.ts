@@ -7,6 +7,7 @@ export const C_HOST = String.raw`
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 Payload;
 typedef lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c Inner;
@@ -84,9 +85,20 @@ static lm_status host_transform(void *raw, const Payload *a0, lm_0_2_outcome *ou
         out->status = LM_STATUS_OK;
         return LM_STATUS_OK;
     }
+    if (same(a0->f_73, "owned-fatal")) {
+        char *failure = malloc(64);
+        assert(failure);
+        strcpy(failure, "host-fault");
+        strcpy(failure + 16, "owned failure");
+        out->status = LM_STATUS_FATAL;
+        out->as.failure = (lm_failure){failure, failure + 16};
+        out->owner = (lm_owner){failure, free};
+        return LM_STATUS_FATAL;
+    }
     if (same(a0->f_73, "bad-error")) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 9;
+        out->owner = (lm_owner){context, release_counted};
         return LM_STATUS_DECLARED_ERROR;
     }
     if (same(a0->f_73, "error")) {
@@ -266,6 +278,7 @@ int main(void) {
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(context.host_calls == 1);
         out.owner.release(out.owner.context);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -312,6 +325,7 @@ int main(void) {
         lm_0_outcome again = {0};
         assert(app_0(instance, &args, &again) == LM_STATUS_LIFECYCLE_ERROR);
         assert(again.status == LM_STATUS_LIFECYCLE_ERROR);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -322,6 +336,7 @@ int main(void) {
         lm_0_args args = {boundary_payload()};
         lm_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
         out.owner.release(out.owner.context);
     }
@@ -341,6 +356,7 @@ int main(void) {
         assert(view_equals(out.as.declared.error.as.c1.v0.f_6d657373616765, HOST_MESSAGE, sizeof HOST_MESSAGE));
         assert(context->releases == 1);
         out.owner.release(out.owner.context);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -362,6 +378,7 @@ int main(void) {
                 assert(view_equals(out.as.ok.value.f_6d657373616765, HOST_MESSAGE, sizeof HOST_MESSAGE));
             }
             out.owner.release(out.owner.context);
+            if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
             expect_destroy(instance);
         }
     }
@@ -398,6 +415,7 @@ int main(void) {
         assert(app_4(instance, &args, &out) == LM_STATUS_OK);
         assert(out.as.ok.value.f_78 == 0);
         out.owner.release(out.owner.context);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -428,6 +446,7 @@ int main(void) {
             assert(context->host_calls == 0);
             lm_0_outcome again = {0};
             assert(app_0(instance, &args, &again) == LM_STATUS_LIFECYCLE_ERROR);
+            if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
             expect_destroy(instance);
         }
     }
@@ -441,6 +460,7 @@ int main(void) {
         assert(strcmp(out.as.failure.code, "host-fault") == 0);
         lm_3_outcome again = {0};
         assert(app_3(instance, &again) == LM_STATUS_LIFECYCLE_ERROR);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -454,6 +474,7 @@ int main(void) {
         assert(strcmp(out.as.failure.code, "host-fault") == 0);
         assert(strcmp(out.as.failure.message, "host operation failed") == 0);
         noop_bad_fatal = 0;
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -466,6 +487,7 @@ int main(void) {
         assert(app_3(instance, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "invalid-value") == 0);
         noop_status = LM_STATUS_FATAL;
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -480,19 +502,22 @@ int main(void) {
         assert(app_0(instance, &args, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "invalid-value") == 0);
         assert(context->releases == 1);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
     /* The exported wrapper rejects an unknown host error discriminator. */
     {
         lm_instance *instance = NULL;
-        make_instance(&instance);
+        Context *context = make_instance(&instance);
         Payload p = boundary_payload();
         p.f_73 = (lm_view){(const uint8_t *)"bad-error", 9};
         lm_0_args args = {p};
         lm_0_outcome out = {0};
         assert(app_0(instance, &args, &out) == LM_STATUS_FATAL);
         assert(strcmp(out.as.failure.code, "invalid-value") == 0);
+        assert(context->releases == 1);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -507,6 +532,7 @@ int main(void) {
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(context->destroy_status == LM_STATUS_LIFECYCLE_ERROR);
         out.owner.release(out.owner.context);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
@@ -521,9 +547,41 @@ int main(void) {
         assert(app_0(instance, &args, &out) == LM_STATUS_OK);
         assert(context->reentry_status == LM_STATUS_LIFECYCLE_ERROR);
         out.owner.release(out.owner.context);
+        if (out.status == LM_STATUS_FATAL && out.owner.release) out.owner.release(out.owner.context);
         expect_destroy(instance);
     }
 
+    /* Repeated fresh instances reclaim abandoned runtime allocations and stable view arenas. */
+    for (int n = 0; n < 100; n++) {
+        lm_instance *instance = NULL;
+        make_instance(&instance);
+        Payload p = boundary_payload();
+        p.f_7538 = 1;
+        unsigned char large[200];
+        memset(large, 'x', sizeof large);
+        p.f_73 = (lm_view){large, sizeof large};
+        p.f_6279746573 = (lm_view){large, sizeof large};
+        lm_0_args args = {p};
+        lm_0_outcome out = {0};
+        assert(app_0(instance, &args, &out) == LM_STATUS_OK);
+        assert(view_equals(out.as.ok.value.f_73, large, sizeof large));
+        assert(view_equals(out.as.ok.value.f_6279746573, large, sizeof large));
+        expect_destroy(instance);
+        out.owner.release(out.owner.context);
+    }
+    {
+        lm_instance *instance = NULL;
+        make_instance(&instance);
+        Payload p = boundary_payload();
+        p.f_73 = (lm_view){(const uint8_t *)"owned-fatal", 11};
+        lm_0_args args = {p};
+        lm_0_outcome out = {0};
+        assert(app_0(instance, &args, &out) == LM_STATUS_FATAL);
+        expect_destroy(instance);
+        assert(strcmp(out.as.failure.code, "host-fault") == 0);
+        assert(strcmp(out.as.failure.message, "owned failure") == 0);
+        out.owner.release(out.owner.context);
+    }
     /* Destruction while running is rejected: the host attempts it re-entrantly. */
     printf("OK\n");
     return 0;

@@ -12,6 +12,12 @@ export type AssemblyFingerprintFile = {
 };
 
 export type AssemblyFingerprintInput = {
+    readonly buildFlags?: readonly string[];
+    readonly cacheSalt?: string;
+    readonly runtime?: readonly string[];
+    readonly ownerId?: string;
+    readonly adapterId?: string;
+    readonly exports?: readonly string[];
     readonly profile: string;
     readonly targetKey: string;
     readonly abiVersion: number;
@@ -40,6 +46,11 @@ export type AssemblyFingerprintInput = {
 export function computeAssemblyFingerprint(input: AssemblyFingerprintInput): string {
     const payload = {
         schemaVersion: 1,
+        cacheSalt: input.cacheSalt ?? '',
+        runtime: input.runtime ?? [],
+        ownerId: input.ownerId ?? '',
+        adapterId: input.adapterId ?? '',
+        exports: input.exports ?? [],
         profile: input.profile,
         targetKey: input.targetKey,
         abiVersion: input.abiVersion,
@@ -65,6 +76,7 @@ export function computeAssemblyFingerprint(input: AssemblyFingerprintInput): str
         sdk: input.sdk ? { id: input.sdk.id, fingerprint: input.sdk.fingerprint } : null,
         mode: input.mode,
         compilerOptions: {
+            buildFlags: input.buildFlags ?? [],
             optimization: input.optimization,
             sanitizers: [...input.sanitizers].sort(compareCodePoints),
         },

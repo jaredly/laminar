@@ -13,6 +13,8 @@ import type { BoundaryProfile } from '../types.ts';
 
 export type ResolvedToolchain = {
     /** Stable selected-toolchain identity, e.g. `clang` or `go`. */
+    /** True only when compiler/linker, SDK or Go distribution and implicit inputs are tracked. */
+    readonly cacheable?: boolean;
     readonly id: string;
     /** The executable invoked with argument arrays. */
     readonly compiler: string;
@@ -141,10 +143,25 @@ const INJECTION_VARIABLES = [
     'CGO_ENABLED',
     'GO111MODULE',
     'GOEXPERIMENT',
+    'GOROOT',
+    'GOPATH',
+    'GOOS',
+    'GOARCH',
+    'GOAMD64',
+    'GOARM64',
+    'GOARM',
+    'SDKROOT',
+    'DEVELOPER_DIR',
+    'LD_PRELOAD',
+    'DYLD_INSERT_LIBRARIES',
+    'DYLD_LIBRARY_PATH',
+    'CL',
+    '_CL_',
 ] as const;
 
 /** Values that cannot inject untracked inputs because assembly enforces them anyway. */
 const SAFE_INJECTION_VALUES: Readonly<Record<string, string>> = {
+    GOENV: 'off',
     GOWORK: 'off',
     GOTOOLCHAIN: 'local',
     GOPROXY: 'off',
@@ -154,7 +171,7 @@ const SAFE_INJECTION_VALUES: Readonly<Record<string, string>> = {
 };
 
 const ENVIRONMENT_KEYS =
-    /^(PATH|HOME|GO[A-Z0-9_]*|CGO[A-Z0-9_]*|CC$|CXX$|CFLAGS$|CPPFLAGS$|CXXFLAGS$|LDFLAGS$|LIBRARY_PATH$|COMPILER_PATH$|GCC_EXEC_PREFIX$|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$|IPHONEOS_DEPLOYMENT_TARGET$|TMPDIR$|TMP$|TEMP$|LANG$|LC_[A-Z]*$|SOURCE_DATE_EPOCH$)/;
+    /^(PATH|HOME|GO[A-Z0-9_]*|CGO[A-Z0-9_]*|CC$|CXX$|CFLAGS$|CPPFLAGS$|CXXFLAGS$|LDFLAGS$|LIBRARY_PATH$|COMPILER_PATH$|GCC_EXEC_PREFIX$|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$|IPHONEOS_DEPLOYMENT_TARGET$|TMPDIR$|TMP$|TEMP$|LANG$|LC_[A-Z]*$|SOURCE_DATE_EPOCH$|SystemRoot$|SYSTEMROOT$|WINDIR$|PATHEXT$|USERPROFILE$)/;
 
 /**
  * Sanitize the environment and hash the build-affecting subset. When the caller explicitly
@@ -165,7 +182,15 @@ export function sanitizeEnvironment(
     profile: BoundaryProfile,
     supplied: NodeJS.ProcessEnv | undefined,
 ): SanitizedEnvironment {
-    const env: NodeJS.ProcessEnv = { ...(supplied ?? process.env) };
+    // Only this allowlist reaches foreign tools. Unknown shell/runtime variables cannot
+    // secretly influence a build while remaining absent from its environment fingerprint.
+    const env: NodeJS.ProcessEnv = Object.fromEntries(
+        Object.entries(supplied ?? process.env).filter(
+            ([key]) =>
+                ENVIRONMENT_KEYS.test(key) ||
+                INJECTION_VARIABLES.includes(key as (typeof INJECTION_VARIABLES)[number]),
+        ),
+    );
     const problems: EnvironmentProblem[] = [];
     if (supplied) {
         for (const name of INJECTION_VARIABLES) {
@@ -189,6 +214,8 @@ export function sanitizeEnvironment(
         env.GOSUMDB = 'off';
         env.CGO_ENABLED = '0';
         env.GOFLAGS = '';
+        env.GOENV = 'off';
+        env.GO111MODULE = 'on';
     }
     const relevant = Object.fromEntries(
         Object.entries(env)

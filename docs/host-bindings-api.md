@@ -1,15 +1,10 @@
-# Host bindings API: stage 1
+# Host bindings API
 
-Status: implemented for stage 1 of
-[host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md) only. This document
-describes the internal input API, its validation rules and the fixture builder. Stage 1 chooses
-the types later stages build on; it does not emit or assemble anything.
-
-Stage 2 generation now consumes this representation: see
-[host-bindings-codegen.md](host-bindings-codegen.md) for `emitBoundary`, the generated C/Go
-interfaces, the outcome/lifecycle protocol and the declarative recipe. See
-[host-bindings-assembly.md](host-bindings-assembly.md) for the existing stage-3 assembly API.
-Caching is stage 4.
+Status: complete for synchronous C/native and Go/native host bindings and artifact assembly.
+The parent supplies checked platform inputs to the same production validator, generator and
+assembler used by the fixtures. See [host-bindings-codegen.md](host-bindings-codegen.md) for
+foreign interfaces and [host-bindings-assembly.md](host-bindings-assembly.md) for assembly,
+complete artifact caching and runner integration.
 
 ## Entry point
 
@@ -42,8 +37,8 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
 | `abiVersion`            | Boundary ABI version. Version 1 is the only supported value.                                                                                                                                                               |
-| `assembly`              | Assembly inputs: `{ root, profile, manifest?, files?, assets? }`. Stage 3 now parses/validates `manifest` during validation (paths only, no I/O); see [host-bindings-assembly.md](host-bindings-assembly.md).              |
-| `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
+| `assembly`              | Assembly inputs: `{ root, profile, manifest?, files?, assets? }`. The validator parses/validates `manifest` during validation (paths only, no I/O); see [host-bindings-assembly.md](host-bindings-assembly.md).              |
+| `languagePolicy`        | Carries optional `mode: pure \| dual` and `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
 | `authorizedOpaqueTypes` | Deprecated compatibility input; never permits an opaque transfer. Use checked conversion wrappers.                                                                                                                                             |
 | `suspendingEffects`     | Additional suspending effect names. Compiler-known `Channel`, `Sleep`, `Spawn`, `Stdin` effects are always rejected.                                                                                      |
@@ -62,11 +57,11 @@ sealing helper). It retains:
 - the resolved binding map, selected profile, resolved target, `targetKey`, ABI and generator
   versions;
 - effects, ownership and checked-error metadata, both per entry and in lookup maps;
-- the assembly input placeholder and language policy;
+- the assembly input declarations and language policy;
 - the canonical ABI fingerprint.
 
-Every selected wrapper is rooted before optimization; this stage records the root and its checked
-signature. Dead-code elimination and code generation belong to stage 2.
+Every selected wrapper is rooted before optimization. Emission preserves its checked signature
+and generates both direct hosted calls and first-class hosted stubs from the same operation IDs.
 
 ## Transfer subset
 
@@ -95,7 +90,7 @@ never transferable; owner-authored checked wrappers convert them to public wire 
 
 ### Outcomes and lifecycle constants
 
-The validated model encodes the version-1 protocol even though no code is generated:
+The validated model encodes the version-1 protocol before code generation:
 
 - statuses `Ok = 0`, `DeclaredError = 1`, `Fatal = 2`, `LifecycleError = 3`;
 - fatal codes `invalid-value`, `host-fault`, `allocation`, `panic`, `deferred-type-error`,
@@ -137,8 +132,8 @@ Foreign symbol rules:
 
 Generated internal names use `lm_`/`Lm` plus full SHA-256 fingerprints; generated readable
 aliases always start with those prefixes. Reserving the prefixes and the exact generated API
-names therefore reserves every generated alias. Record fields will use `f_`/`F_` plus lowercase
-UTF-8 hex in later stages.
+names therefore reserves every generated alias. Record fields use `f_`/`F_` plus lowercase
+UTF-8 hex in generated facades.
 
 `parseBindingFile(text, source?)` exposes the parser; `validateBindingFile(file, expected)`
 checks it against the selected operations/wrappers and backend; `resolveBindings(input,
@@ -215,8 +210,8 @@ its authorized platform contracts. The hook introduces no source syntax or ambie
 | `bindings`               | Parsed test JSON/text                                             | Caller-resolved identity maps from the profile manifest             |
 | `profile`, `target`      | Test constants (`c-native`, `go-native`)                          | Selected adapter/profile and resolved `TargetConfig`                |
 | `abiVersion`             | 1                                                                 | Selected host ABI version                                           |
-| `assembly`               | Unused placeholder                                                | Assembly manifest and host input files                              |
-| `languagePolicy`         | Fixture/convenience setting                                       | Parent's `--type-errors` policy                                     |
+| `assembly`               | Explicit TOML and declared file bytes                                                | Assembly manifest and host input files                              |
+| `languagePolicy`         | Fixture/convenience setting                                       | Parent's ownership mode and `--type-errors` policy                                     |
 | Opaque representations | Checked conversion wrappers over public wire records | Owner-authored checked conversion wrappers |
 | `sources`                | Fixture module sources                                            | Parent's source registry                                            |
 
@@ -269,7 +264,7 @@ fixture.spec.bindings = {
 const result = fixture.validate(); // { ok: true, value: ValidatedBoundary }
 ```
 
-The C fixture validates without any C compiler; stage 2 will generate `bindings.h/c` and
+The C fixture validates without any C compiler; `emitBoundary` generates `bindings.h/c` and
 `lm_*` internals from this representation.
 
 ## Example: Go input
@@ -297,7 +292,7 @@ fixture.spec.bindings = {
 const result = fixture.validate(); // same validated model, different ABI fingerprint
 ```
 
-The Go fixture validates without `go` installed; stage 2 will emit the `bindings` package.
+The Go fixture validates without `go` installed; `emitBoundary` emits the `bindings` package.
 
 ## Stage-1 handoff notes
 
@@ -308,7 +303,49 @@ The Go fixture validates without `go` installed; stage 2 will emit the `bindings
 - Production must establish declaration authority and opaque representation visibility. This
   validator checks structural consistency and never grants package authority.
 - Assembly inputs are typed. Stage 3 parses and path-validates the manifest in
-  `validateBoundary`, then emits a declarative recipe and assembles inventories; caching remains
-  stage 4. See [host-bindings-assembly.md](host-bindings-assembly.md).
+  `validateBoundary`, then emits a declarative recipe and assembles inventories with complete
+  verified cache restoration. See [host-bindings-assembly.md](host-bindings-assembly.md).
 - The ABI fingerprint excludes the type-error policy and assembly inputs; the plan assigns those
   to the lowering and assembly keys.
+
+## Production integration handoff
+
+```typescript
+const checked = validateBoundary(program, spec);
+if (!checked.ok) return checked; // render source-linked diagnostics
+const emitted = emitBoundary(checked.value, {
+    optimization: { optimize: true },
+    compilerFingerprint: compilerBuildIdentity,
+    additionalFingerprints: generatedInputFingerprints,
+});
+const built = assembleArtifact(emitted, {
+    destination,
+    inputs: memoryInputMaterializer({ files: hostFiles }),
+    resolver: selectedToolchainResolver,
+    cache: { mode: 'enabled', directory: assemblyCacheDirectory },
+});
+if (!built.ok) return built; // report retained stagingPath for failed tools
+return runArtifact(built.value, { args: runtimeArgs, environment: runtimeEnvironment });
+```
+
+Use the same pipeline for either profile; profile selection is explicit in `spec`, and the
+resolver receives the already validated `TargetConfig`. For emit-only commands call
+`writeEmittedArtifact(emitted, options)` instead of assembly. Runtime args/environment are never
+assembly inputs. A production compiler build identity belongs in `compilerFingerprint`; the
+internal default is the versioned boundary compiler identity used by local fixtures.
+
+`EmittedBoundary.loweringFingerprint` and the recipe cover checked program content, the ABI,
+compiler identity, optimization, ownership/type-error policy and extra generated inputs. Checked
+IR constants use canonical decimal integers and binary64 bit strings. Assembly hashes the emitted
+recipe too, so a policy/compiler/generated-input change invalidates the assembled artifact even
+when its executable source happens to remain identical.
+
+Reviewable version-1 manifests, maps, full C/Go facades and emitted/built artifact descriptions are
+snapshotted in `test/boundary/__snapshots__/contracts.test.ts.snap`. Native gate fixtures in
+`rich.ts`, `rich-c-host.ts` and `rich-go-host.ts` cover ordinary foreign startup and the complete
+transfer subset. `conformance.test.ts` adds deferred traps, strict checking and instance isolation;
+`cache.test.ts` exercises invalidation, corruption, complete restoration and runnable products.
+
+The parent still owns platform/package authorization, requirement matching, wrapper construction
+and adapter selection. It replaces fixture construction, then runs its platform/application gates;
+no platform syntax, compatibility migration or async driver is required by this completed API.

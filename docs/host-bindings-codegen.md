@@ -1,11 +1,11 @@
-# Host bindings code generation: stage 2
+# Host bindings code generation
 
-Status: implemented for stage 2 of
+Status: implemented and verified for
 [host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md). This document
 describes the generated C and Go interfaces, generated names, the outcome/lifecycle protocol,
-copy/release ownership, and what stage 3 assembles. It does not describe stage 3 itself: no
+copy/release ownership, and the declarative recipe consumed by assembly. No
 manifest parsing, file staging, toolchain invocation or caching happens in `emitBoundary`.
-Stage 3 is documented in [host-bindings-assembly.md](host-bindings-assembly.md).
+Assembly and complete caching are documented in [host-bindings-assembly.md](host-bindings-assembly.md).
 
 See [host-bindings-api.md](host-bindings-api.md) for the stage-1 validated boundary model.
 
@@ -238,29 +238,29 @@ Bool accepts only 0/1 in C.
 - The recipe carries `profile`, `targetKey`, ABI/generator versions and fingerprint, `output`,
   `bindings`, `assets`, generated file hashes and `additionalFingerprints`. C adds `sources`,
   `sourceRoots` and `includeRoots`; Go adds `module`.
-- Stage 2 has no parsed manifest, so C `sources` currently contains only `generated/program.c`
-  and roots `generated`; Go `module` is `"."`. Stage 3 replaces those placeholders with the
-  caller's declared host sources/module while keeping the generated entries.
+- Without an assembly manifest, C sources/roots contain generated inputs and the Go module is
+  `"."`. With a manifest, emission includes the selected host source/module declarations.
 - Generated `.c`/`.go` files must be compiled together with their bindings; C needs the
   `generated/` include root, and Go needs the generated package inside its module.
 - Stage 3 must not re-emit or rewrite generated names; their fingerprints are part of the ABI.
 
-## Deviations from the plan
+## Runtime isolation and cleanup
 
-- **Current instance transport.** The existing compiler core does not thread an instance
-  context through generated function bodies. C uses a `_Thread_local` current-instance pointer
-  and Go uses a package-level current instance, both set only for the duration of a synchronous
-  exported call. The host implementation and context are still per-instance and captured at
-  creation; there is no global registration API. C supports concurrent distinct instances on
-  distinct threads. Go does not support concurrent calls on _distinct_ instances in this stage;
-  concurrent entry on the same instance is rejected by the atomic guard as required.
-- **C trap cleanup.** Turning a C trap into a fatal outcome necessarily jumps over generated
-  cleanup. The plan allows this where the runtime supports it; C reports the fatal outcome but
-  does not promise to release every runtime allocation made before the trap.
-- **Host failure strings.** Fatal codes/messages supplied by a C host are used directly (and
-  immediately) in the fatal outcome; only generated failures use static storage.
-- **Helper linkage.** Generated conversion helpers are emitted with external linkage and are not
-  dead-code eliminated, so an unused helper never trips `-Wunused-function` under `-Werror`.
-  Stage 4 may remove them when it formalizes reachability/caching.
-- **No artifact/cache/assembly work.** There is no `artifact.json`, TOML parsing, staging,
-  toolchain probe, tool invocation or caching in this stage.
+Go builds an instance-owned graph of closures at creation. Direct calls, recursive functions and
+first-class hosted stubs capture the same host implementation; concurrent distinct instances and
+nested calls to a different instance remain isolated. The atomic per-instance entry guard rejects
+re-entry and concurrent entry on the same instance. Destruction releases the host/program graph.
+
+C uses thread-local dispatch, saving/restoring the previous instance around nested distinct-instance
+calls. Runtime allocations are linked to the owning instance; ordinary releases unlink them and
+destruction reclaims any remaining allocations, including ones abandoned by a fatal `longjmp`.
+Facade arenas use stable non-moving blocks, so nested views survive later allocations. Producer
+owners are released once even on malformed status/error payloads. Fatal strings are validated and
+copied before their host owner is released; the returned failure owner can be released after
+instance destruction. Foreign hosts must release every non-null returned owner, including fatal
+outcomes, exactly once.
+
+The conformance gate runs both backends in pure/dual and ordinary/optimized configurations. C uses
+AddressSanitizer and UndefinedBehaviorSanitizer where supported; the Go instance-isolation fixture
+also runs with the race detector when a native instrumentation toolchain is present. Version-1
+contract snapshots include both complete public facades, maps, TOML and artifact descriptions.
