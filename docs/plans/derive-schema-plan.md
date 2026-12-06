@@ -370,8 +370,9 @@ the interface, not every ownership mode.
   failures are collected in declaration order. `expected` is a shape description for presentation
   layers, never a rendered user message.
 - Stable core codes are `shape`, `type`, `missing`, `duplicate`, `unknown`, `canonical-integer`,
-  `enum-case`, `option-tag` and `unsupported`. Consumer tokenization may add codes before Input is
-  built (`bool-token` and `missing-value` in the CLI prototype); those are not schema-core codes.
+  `enum-case`, `option-tag`, `integer-range`, `non-finite` and `unsupported`. Consumer
+  tokenization may add codes before Input is built (`bool-token` and `missing-value` in the
+  CLI prototype); those are not schema-core codes.
 - Descriptor nodes are `BoolKind`, `StringKind`, `IntegerKind`, `FloatKind`, `RecordKind`,
   `EnumKind`, `OptionKind` and `NominalKind`. A record's fields and an enum's cases carry a
   source `key` and an optional `description: Option(String)`. A nominal carries its type's
@@ -425,10 +426,12 @@ descriptor or another nominal schema in that position; missing/unknown/duplicate
 exact 64-bit integer tokens preserved as text; duplicate JSON keys preserved by the syntax tree;
 nested options with an explicit `tag` encoding; and JSON mapping that does not bypass decoding.
 
-Still deferred to later stages: Int/U64/Float checking, sorted unknown-key errors, full decimal
-float parsing and formatting, every backend, and both ownership modes. The JSON parser is a
-bounded stage 1 grammar with a documented escape set; production limits, complete Unicode
-formatting and policy selection belong to the staged JSON work.
+Still deferred to later stages: the Int range check, full decimal float parsing and formatting,
+every backend, and both ownership modes. The JSON parser is a bounded stage 1 grammar with a
+documented escape set; production limits, complete Unicode formatting and policy selection
+belong to the staged JSON work. Stage 3 additionally rejects non-finite Float values in schema
+decoding, sorts unknown-field errors by key, and range-checks the unsigned integer scalars;
+`integer-range` and `non-finite` are new schema-core codes.
 
 ### Stage 2 decisions and evidence
 
@@ -464,9 +467,11 @@ Status: done (2026-12-04); see [`test/schema-stage2.test.ts`](../../test/schema-
   `eq` and `schema` requests are reported independently.
 - **Mode.** Derivation requires dual mode; a pure program reports `schema-mode` rather than
   reaching an ownership error in the library. Pure ownership is stage 4.
-- **Deferred to stage 3.** Exact integer and float parsing, finite-float rejection,
-  sorted unknown keys, and full decimal formatting. Stage 2 rejects
-  non-canonical integer text and non-canonical enum cases but does not yet range-check values.
+- **Stage 3 additions.** The unsigned integer scalars are range-checked against their maximum
+  when their text is decoded, non-finite Float values are rejected in schema decoding, and
+  unknown-field errors are sorted by key. Stage 2 rejects non-canonical integer text and
+  non-canonical enum cases. The Int range check and full decimal float parsing and formatting
+  remain deferred.
 
 ## Delivery stages and acceptance gates
 
@@ -502,12 +507,18 @@ produce useful source-linked diagnostics. The feature works without selecting a 
 
 ### 3. Add metadata and common validation
 
+Status: done (2026-12-05); stage 2/4 description work (type, record field and enum case
+descriptions) landed earlier; this stage adds the U8/U32/U64 range checks, non-finite Float
+rejection in schema decoding, sorted unknown-field errors by key, and the stage-3 fixture tests
+([`test/schema-stage3.test.ts`](../../test/schema-stage3.test.ts)).
+
 Descriptions come from attached documentation comments. Complete the exact integer and decimal float parsing contract. Publish one backend-independent fixture corpus of
 valid inputs, canonical outputs and expected validation codes/paths.
 
 Gate: nested omissions, unknown/duplicate keys, invalid enum cases, owner conversion failures
 and encode/decode domain rules pass the same corpus. Invalid descriptions are rejected at
-their declaration, not while rendering a form.
+their declaration, not while rendering a form. The Int range check and full decimal float
+parsing and formatting remain deferred.
 
 ### 4. Generate JS and prove backend parity
 

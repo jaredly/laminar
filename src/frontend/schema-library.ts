@@ -185,23 +185,76 @@ impl Schema {
         }
     }
 
-    // Unknown keys in their input order; stage 3 sorts these by key.
+    fn collectUnknownKeys(
+        fields: List(Field),
+        entries: List((String, t)),
+        keys: List(String),
+    ): List(String) {
+        match entries {
+            [] -> keys
+            [(key, _), ...rest] -> {
+                if knownKey(key, fields) then { collectUnknownKeys(fields, rest, keys) } else {
+                    collectUnknownKeys(fields, rest, append(keys, key))
+                }
+            }
+        }
+    }
+
+    fn charsLess(a: List(Char), b: List(Char)): Bool {
+        match a {
+            [] -> true
+            [c, ...rest] -> match b {
+                [] -> false
+                [d, ...restB] -> {
+                    if Char.code(c) < Char.code(d) then { true } else {
+                        if Char.code(c) > Char.code(d) then { false } else { charsLess(rest, restB) }
+                    }
+                }
+            }
+        }
+    }
+
+    fn keyLess(a: String, b: String): Bool {
+        charsLess(String.charList(a), String.charList(b))
+    }
+
+    fn insertKey(sorted: List(String), key: String): List(String) {
+        match sorted {
+            [] -> [key]
+            [s, ...rest] -> {
+                if keyLess(key, s) then { [key, s, ...rest] } else { [s, ...insertKey(rest, key)] }
+            }
+        }
+    }
+
+    fn sortKeys(keys: List(String), sorted: List(String)): List(String) {
+        match keys {
+            [] -> sorted
+            [first, ...rest] -> sortKeys(rest, insertKey(sorted, first))
+        }
+    }
+
+    fn unknownErrorsFor(keys: List(String), path: List(String)): List(ValidationError) {
+        match keys {
+            [] -> []
+            [key, ...rest] -> {
+                [
+                    error(child(path, key), "unknown", "no such field"),
+                    ...unknownErrorsFor(rest, path),
+                ]
+            }
+        }
+    }
+
+    // Unknown keys, sorted by key (stage 3 sorts these by key).
     fn unknownErrors(
         fields: List(Field),
         path: List(String),
         entries: List((String, t)),
     ): List(ValidationError) {
-        match entries {
-            [] -> []
-            [(key, _), ...rest] -> {
-                if knownKey(key, fields) then { unknownErrors(fields, path, rest) } else {
-                    [
-                        error(child(path, key), "unknown", "no such field"),
-                        ...unknownErrors(fields, path, rest),
-                    ]
-                }
-            }
-        }
+        let keys = collectUnknownKeys(fields, entries, [])
+        let sorted = sortKeys(keys, [])
+        unknownErrorsFor(sorted, path)
     }
 
     // Presentation is a library concern; this is the plain debug rendering.
@@ -256,7 +309,11 @@ impl Schema {
 
     fn decodeFloat(found: Lookup(Input), path: List(String)): Result(Float, List(ValidationError)) {
         match found {
-            Lookup.Found(Input.IFloat(value)) -> Result.Ok(value)
+            Lookup.Found(Input.IFloat(value)) -> {
+                if value * 0 == 0 then { Result.Ok(value) } else {
+                    Result.Err([error(path, "non-finite", "a finite value")])
+                }
+            }
             Lookup.Found(_) -> Result.Err([error(path, "type", "Float")])
             Lookup.Missing -> Result.Err([error(path, "missing", "Float")])
             Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Float")])
@@ -264,7 +321,8 @@ impl Schema {
     }
 
     // Canonical base-10 text: optional \`-\`, no leading \`+\`, no leading zeros except \`0\`, and
-    // no negative zero. Exact range checking for each scalar belongs to stage 3.
+    // no negative zero. The unsigned scalars are additionally range-checked against their
+    // maximum when their text is decoded.
     fn isDigit(char: Char): Bool {
         let code = Char.code(char)
         code >= Char.code('0') && code <= Char.code('9')
@@ -354,23 +412,70 @@ impl Schema {
         }
     }
 
+    fn charCount(chars: List(Char)): Int {
+        match chars {
+            [] -> 0
+            [_, ...rest] -> 1 + charCount(rest)
+        }
+    }
+
+    fn charAtMost(a: List(Char), b: List(Char)): Bool {
+        match a {
+            [] -> true
+            [c, ...rest] -> match b {
+                [] -> false
+                [d, ...restB] -> {
+                    if Char.code(c) < Char.code(d) then { true } else {
+                        if Char.code(c) > Char.code(d) then { false } else { charAtMost(rest, restB) }
+                    }
+                }
+            }
+        }
+    }
+
+    fn integerFits(text: String, maxText: String): Bool {
+        let digits = String.charList(text)
+        let bound = String.charList(maxText)
+        if charCount(digits) > charCount(bound) then { false } else {
+            if charCount(digits) < charCount(bound) then { true } else { charAtMost(digits, bound) }
+        }
+    }
+
     fn decodeU8(found: Lookup(Input), path: List(String)): Result(U8, List(ValidationError)) {
         match integerText(found, path, true) {
-            Result.Ok(text) -> Result.Ok(U8.fromInteger(accumulateInt(0, String.charList(text))))
+            Result.Ok(text) -> {
+                if integerFits(text, "255") then {
+                    Result.Ok(U8.fromInteger(accumulateInt(0, String.charList(text))))
+                } else {
+                    Result.Err([error(path, "integer-range", "value out of range")])
+                }
+            }
             Result.Err(errors) -> Result.Err(errors)
         }
     }
 
     fn decodeU32(found: Lookup(Input), path: List(String)): Result(U32, List(ValidationError)) {
         match integerText(found, path, true) {
-            Result.Ok(text) -> Result.Ok(U32.fromInteger(accumulateInt(0, String.charList(text))))
+            Result.Ok(text) -> {
+                if integerFits(text, "4294967295") then {
+                    Result.Ok(U32.fromInteger(accumulateInt(0, String.charList(text))))
+                } else {
+                    Result.Err([error(path, "integer-range", "value out of range")])
+                }
+            }
             Result.Err(errors) -> Result.Err(errors)
         }
     }
 
     fn decodeU64(found: Lookup(Input), path: List(String)): Result(U64, List(ValidationError)) {
         match integerText(found, path, true) {
-            Result.Ok(text) -> Result.Ok(accumulateU64(U64.fromInteger(0), String.charList(text)))
+            Result.Ok(text) -> {
+                if integerFits(text, "18446744073709551615") then {
+                    Result.Ok(accumulateU64(U64.fromInteger(0), String.charList(text)))
+                } else {
+                    Result.Err([error(path, "integer-range", "value out of range")])
+                }
+            }
             Result.Err(errors) -> Result.Err(errors)
         }
     }
