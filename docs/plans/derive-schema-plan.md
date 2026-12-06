@@ -1,6 +1,6 @@
 # Plan: `derive schema`
 
-Status: stages 1–2 complete (2026-12-04); stages 3–5 proposed. Extracted from the
+Status: stages 1–4 complete (2026-12-05); stage 5 proposed. Extracted from the
 [platforms plan](platforms-plan.md#type-directed-configuration-derivation), before its phase 5.
 The owner-authorized `derive schema` capability is settled there; the API names, metadata syntax
 and encoding choices below are implementation recommendations, not existing language features.
@@ -466,12 +466,59 @@ Status: done (2026-12-04); see [`test/schema-stage2.test.ts`](../../test/schema-
   root-relative paths, and nested schema errors are prefixed with the field path. Duplicate
   `eq` and `schema` requests are reported independently.
 - **Mode.** Derivation requires dual mode; a pure program reports `schema-mode` rather than
-  reaching an ownership error in the library. Pure ownership is stage 4.
+  reaching an ownership error in the library. Pure ownership remains deferred: the capability
+  stores callables and the generated decoder reuses ordered input, which needs the explicit
+  sharing rules of dual mode. Stage 4 does not claim pure-mode parity.
 - **Stage 3 additions.** The unsigned integer scalars are range-checked against their maximum
   when their text is decoded, non-finite Float values are rejected in schema decoding, and
   unknown-field errors are sorted by key. Stage 2 rejects non-canonical integer text and
-  non-canonical enum cases. The Int range check and full decimal float parsing and formatting
-  remain deferred.
+  non-canonical enum cases. Full decimal float parsing and formatting remain deferred; the Int
+  range check landed in stage 4.
+
+### Stage 4 decisions and evidence
+
+Status: done (2026-12-05); see [`test/schema-stage4.test.ts`](../../test/schema-stage4.test.ts).
+
+- **External artifacts.** [`schema-js.ts`](../../src/schema-js.ts) generates a TypeScript
+  declaration and a self-contained runtime validator from the same checked shape the codec
+  uses. The checked shapes are published as `ModuleInterface.schemaShapes`, keyed by canonical
+  identity, with nominal references already resolved so nested private types can be inlined
+  without exposing constructor access. `generateSchemaArtifact(interfaces, identity, options)`
+  returns `{typeName, declaration, runtime, decode, encode, module}`. The default external name
+  is `<Type>Input`; stage 5 passes `ConfigInput` explicitly.
+- **Canonical external encodings.** `U8`/`U32` are finite integral `number`s checked against
+  their bounds; `Int`/`U64` are canonical base-10 strings; `Float` is a finite `number` and
+  preserves signed zero; options are `{tag: "None"}` or `{tag: "Some", value}`; a missing
+  option field is allowed on input and canonical output includes every field. Records may be
+  ordinary or null-prototype objects; class instances, arrays, symbol keys, accessors, cycles
+  and extra properties are rejected. Own property descriptors are inspected without invoking
+  getters, and `__proto__` is written as an own data property so decoding never mutates a
+  prototype. Reflective failures become a `shape` error at the boundary.
+- **Validation codes and order.** The validator uses the same stable codes as the Laminar
+  library (`shape`, `type`, `missing`, `unknown`, `canonical-integer`, `enum-case`,
+  `option-tag`, `integer-range`, `non-finite`) plus the same declaration-order field errors and
+  key-sorted unknown-field errors. Duplicate keys cannot occur in a JavaScript object, so
+  `duplicate` is only produced by the `Input` algebra.
+- **Integer policy.** `derive schema` does not require exact integers. With default integers the
+  schema's admitted `Int` domain is the range a JavaScript number represents exactly,
+  ±(2^53−1), on every backend, so native, Go and TypeScript agree; values outside it are an
+  `integer-range` error rather than a rounded or trapped value. `// laminar: ints exact` (or
+  `ints: 'exact'`) gives the full 64-bit domain, and the generated JavaScript artifact takes
+  the same choice. The compiler-supplied `Schema` library is emitted for the program's integer
+  policy, so no program is rejected merely for choosing default integers. The library prints
+  negative `Int` values by remainder rather than negation, so `Int`'s minimum has no overflow
+  special case.
+- **Backend parity.** The stage-4 tests run one checked program on the reference evaluator, C
+  at `-O0` under ASan/UBSan and at `-O2`, Go and TypeScript. They compare canonical records,
+  exact `Int`/`U64` text, `Float` signed zero, Unicode strings, nested options, unknown and
+  missing field errors, and repeat a failing decode forty times so the sanitized C build checks
+  released intermediates. The stage also fixed `Schema.field`/`Schema.enumCase` to construct
+  their nominal records as `Field.{...}`/`Case.{...}`; the bare structural literal left an
+  aggregate of shared values owned, which concrete-IR verification rejects.
+- **Still deferred.** Pure ownership, Wasm/browser glue and a host ABI that transfers a
+  canonical external value into the compiled constructor remain with the host-bindings and
+  platforms plans. The generated validator deliberately stops at the canonical external value;
+  the checked Laminar decoder remains the only way to construct the nominal type.
 
 ## Delivery stages and acceptance gates
 
@@ -517,10 +564,13 @@ valid inputs, canonical outputs and expected validation codes/paths.
 
 Gate: nested omissions, unknown/duplicate keys, invalid enum cases, owner conversion failures
 and encode/decode domain rules pass the same corpus. Invalid descriptions are rejected at
-their declaration, not while rendering a form. The Int range check and full decimal float
-parsing and formatting remain deferred.
+their declaration, not while rendering a form. The Int range check landed in stage 4; full
+decimal float parsing and formatting remain deferred.
 
 ### 4. Generate JS and prove backend parity
+
+Status: done (2026-12-05); see [Stage 4 decisions and evidence](#stage-4-decisions-and-evidence).
+Pure ownership remains deferred, as recorded there.
 
 Generate external TypeScript shapes and runtime validation. Run checked schema operations on
 reference, C/native, Go and TypeScript paths, plus C/Emscripten browser glue when host bindings are

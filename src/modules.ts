@@ -367,7 +367,7 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
         const schemaUnit = visit({
             id: schemaModuleId,
             path: schemaModulePath,
-            text: schemaLibrarySource,
+            text: schemaLibrarySource(ints),
         });
         order.splice(order.indexOf(schemaUnit), 1);
         order.unshift(schemaUnit);

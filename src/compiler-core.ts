@@ -5,6 +5,9 @@ import type { OptimizedProgram, OptimizationOptions } from './optimized-ir/optim
 import { analyzeProgram } from './modules.ts';
 import { lowerCheckedProgram } from './module-check.ts';
 export { analyzeProgram, checkProgram, checkProgramTests, MemoryModuleHost } from './modules.ts';
+export { generateSchemaArtifact } from './schema-js.ts';
+export type { SchemaArtifact } from './schema-js.ts';
+export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { SourceRegistry } from './sources.ts';

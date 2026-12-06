@@ -28,6 +28,7 @@ import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
+import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
 export type ModuleInterface = {
@@ -38,6 +39,11 @@ export type ModuleInterface = {
     checked: CheckedInterface;
     /** Type identities that publish a schema, with the identity of their `schema` member. */
     schemaMembers: ReadonlyMap<string, string>;
+    /**
+     * Each authorized type's checked shape, by canonical identity. This includes nested
+     * private types, so an external artifact can inline the shape its owner published.
+     */
+    schemaShapes: ReadonlyMap<string, CheckedSchema>;
 };
 
 /** Check each file in its own scope, publishing successful interfaces only. */
@@ -707,6 +713,29 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 const member = memberOf(definition, path, new Set());
                 if (member !== undefined) schemaMembers.set(exp.identity, member);
             }
+            // A generated shape refers to an imported capability by its `schema` member;
+            // external artifacts need the type identity that member belongs to.
+            const typeBySchemaMember = new Map<string, string>();
+            for (const dependency of interfaces.values())
+                for (const [typeIdentity, member] of dependency.schemaMembers)
+                    typeBySchemaMember.set(member, typeIdentity);
+            const schemaShapes = new Map<string, CheckedSchema>();
+            for (const [local, summary] of checked.schemaShapes ?? []) {
+                const localIdentity = (name: string) =>
+                    declarationIdentity(unit.source.id, name.split('.'));
+                const shape = resolveSchemaShape(summary.shape, localIdentity, (placeholder) => {
+                    const member = summary.placeholders.get(placeholder);
+                    return member === undefined ? undefined : typeBySchemaMember.get(member);
+                });
+                if (!shape) continue;
+                schemaShapes.set(localIdentity(local), {
+                    name: summary.name,
+                    ...(summary.description !== undefined
+                        ? { description: summary.description }
+                        : {}),
+                    shape,
+                });
+            }
             const published: CheckedInterface = {
                 values: new Map(
                     [...checked.interface.values].filter(([name]) => publicValues.has(name)),
@@ -735,6 +764,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 poisoned: unpublished,
                 checked: published,
                 schemaMembers,
+                schemaShapes,
             });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;

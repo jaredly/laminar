@@ -1453,6 +1453,7 @@ function analyze(
         effectSightings: checker.effectSightingsSnapshot,
         names: prepared.names,
         docs,
+        ...(prepared.schemaShapes ? { schemaShapes: prepared.schemaShapes } : {}),
     };
 }
 

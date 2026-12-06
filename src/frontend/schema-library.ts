@@ -14,7 +14,55 @@
 export const schemaModulePath = '/laminar/Schema.lm';
 export const schemaModuleId = 'laminar:schema';
 
-export const schemaLibrarySource = `// laminar: dual
+/**
+ * The library source for a program's integer representation. With default integers a
+ * JavaScript number holds Int exactly only to 2^53, so the schema's admitted Int domain is
+ * that shared safe range; `// laminar: ints exact` gives the full 64-bit domain. Either way
+ * the same program admits the same values on every backend.
+ */
+export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): string {
+    const maxInt = ints === 'exact' ? '9223372036854775807' : '9007199254740991';
+    const maxNegativeMagnitude = ints === 'exact' ? '9223372036854775808' : '9007199254740991';
+    const decodeInt =
+        ints === 'exact'
+            ? `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
+        match integerText(found, path, false) {
+            Result.Ok(text) -> {
+                if intTextFits(text) then {
+                    match String.charList(text) {
+                        ['-', ...digits] -> {
+                            if digitsAtMost(digits, "9223372036854775807") then {
+                                Result.Ok(0 - accumulateInt(0, digits))
+                            } else {
+                                // The magnitude is 2^63, whose negation is Int's minimum.
+                                Result.Ok(0 - 9223372036854775807 - 1)
+                            }
+                        }
+                        digits -> Result.Ok(accumulateInt(0, digits))
+                    }
+                } else {
+                    outOfRange(path)
+                }
+            }
+            Result.Err(errors) -> Result.Err(errors)
+        }
+    }`
+            : `    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
+        match integerText(found, path, false) {
+            Result.Ok(text) -> {
+                if intTextFits(text) then {
+                    match String.charList(text) {
+                        ['-', ...digits] -> Result.Ok(0 - accumulateInt(0, digits))
+                        digits -> Result.Ok(accumulateInt(0, digits))
+                    }
+                } else {
+                    outOfRange(path)
+                }
+            }
+            Result.Err(errors) -> Result.Err(errors)
+        }
+    }`;
+    return `// laminar: dual
 // The schema capability: descriptor algebra, portable Input algebra, structured validation
 // errors and the typed decode/encode bridge.
 
@@ -99,10 +147,10 @@ impl Schema {
         Descriptor.NominalKind(name, description, inner)
     }
     fn field(key: String, description: Option(String), schema: Descriptor): Field {
-        {key: key, description: description, schema: schema}
+        Field.{key: key, description: description, schema: schema}
     }
     fn enumCase(key: String, description: Option(String)): Case {
-        {key: key, description: description}
+        Case.{key: key, description: description}
     }
 
     // Validation helpers shared by generated codecs and descriptor-directed consumers.
@@ -402,15 +450,11 @@ impl Schema {
         }
     }
 
-    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
-        match integerText(found, path, false) {
-            Result.Ok(text) -> match String.charList(text) {
-                ['-', ...rest] -> Result.Ok(0 - accumulateInt(0, rest))
-                digits -> Result.Ok(accumulateInt(0, digits))
-            }
-            Result.Err(errors) -> Result.Err(errors)
-        }
+    fn outOfRange(path: List(String)): Result(Int, List(ValidationError)) {
+        Result.Err([error(path, "integer-range", "value out of range")])
     }
+
+${decodeInt}
 
     fn charCount(chars: List(Char)): Int {
         match chars {
@@ -433,11 +477,23 @@ impl Schema {
         }
     }
 
-    fn integerFits(text: String, maxText: String): Bool {
-        let digits = String.charList(text)
+    fn digitsAtMost(digits: List(Char), maxText: String): Bool {
         let bound = String.charList(maxText)
         if charCount(digits) > charCount(bound) then { false } else {
             if charCount(digits) < charCount(bound) then { true } else { charAtMost(digits, bound) }
+        }
+    }
+
+    fn integerFits(text: String, maxText: String): Bool {
+        digitsAtMost(String.charList(text), maxText)
+    }
+
+    // The admitted Int domain. In exact mode it is 64-bit; otherwise it is the largest range
+    // a JavaScript number represents exactly, so every backend admits the same values.
+    fn intTextFits(text: String): Bool {
+        match String.charList(text) {
+            ['-', ...digits] -> digitsAtMost(digits, "${maxNegativeMagnitude}")
+            digits -> digitsAtMost(digits, "${maxInt}")
         }
     }
 
@@ -487,9 +543,17 @@ impl Schema {
         if n < 10 then "\${digitChar(n)}" else "\${showNonNegativeInt(n / 10)}\${digitChar(n % 10)}"
     }
 
+    // Prints a negative value without negating it, so Int's minimum needs no special case:
+    // its leading digit comes from the remainder, which is always small enough to negate.
+    fn showNegativeInt(n: Int): String {
+        if n > -10 then { "-\${digitChar(0 - n)}" } else {
+            "\${showNegativeInt(n / 10)}\${digitChar(0 - (n % 10))}"
+        }
+    }
+
     fn showInt(value: Int): String {
         try {
-            if value < 0 then "-\${showNonNegativeInt(0 - value)}" else showNonNegativeInt(value)
+            if value < 0 then showNegativeInt(value) else showNonNegativeInt(value)
         } catch {
             _ -> "0"
         }
@@ -509,3 +573,4 @@ impl Schema {
     }
 }
 `;
+}

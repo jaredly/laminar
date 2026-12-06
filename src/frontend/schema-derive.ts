@@ -43,20 +43,39 @@ export type SchemaDeriveRequest = {
 };
 
 export type SchemaDerivation =
-    | { source: string; placeholders: ReadonlyMap<string, string> }
+    | {
+          source: string;
+          placeholders: ReadonlyMap<string, string>;
+          /** The same checked shape, for generating external declarations and validators. */
+          shape: SchemaShape;
+      }
     | { error: TypeDiagnostic };
 
-type Scalar = 'Bool' | 'String' | 'U8' | 'U32' | 'Int' | 'U64' | 'Float';
+export type Scalar = 'Bool' | 'String' | 'U8' | 'U32' | 'Int' | 'U64' | 'Float';
 const scalars = new Set<Scalar>(['Bool', 'String', 'U8', 'U32', 'Int', 'U64', 'Float']);
 const scalar = (name: string): name is Scalar => scalars.has(name as Scalar);
 
 type NominalRef = { kind: 'local'; name: string } | { kind: 'imported'; placeholder: string };
-type Shape =
+/**
+ * The checked shape of one authorized type. A nominal node is a reference: its own shape is
+ * published beside it, keyed by canonical identity, so external generators inline it.
+ */
+export type SchemaShape =
     | { kind: 'scalar'; name: Scalar }
-    | { kind: 'option'; inner: Shape }
-    | { kind: 'record'; fields: { key: string; description?: string; shape: Shape }[] }
+    | { kind: 'option'; inner: SchemaShape }
+    | { kind: 'record'; fields: { key: string; description?: string; shape: SchemaShape }[] }
     | { kind: 'enum'; cases: { name: string; description?: string }[] }
     | { kind: 'nominal'; ref: NominalRef; name: string };
+type Shape = SchemaShape;
+
+/** One generated capability's checked shape, with the identities its nominal references use. */
+export type SchemaSummary = {
+    name: string;
+    description?: string;
+    shape: SchemaShape;
+    /** Imported schema member identities, by the placeholder the shape refers to. */
+    placeholders: ReadonlyMap<string, string>;
+};
 
 /** A generated source text and the canonical identities it refers to. */
 type Out = {
@@ -410,7 +429,8 @@ export function deriveSchema(
             `    Schema.make(descriptor, decode, encode)`,
             `}`,
         ].join('\n');
-        return { source, placeholders };
+        // The published descriptor describes the wire type, so external shapes describe it too.
+        return { source, placeholders, shape: wireShape };
     }
 
     if (!request.backing)
@@ -441,7 +461,7 @@ export function deriveSchema(
         `    Schema.make(descriptor, decode, encode)`,
         `}`,
     ].join('\n');
-    return { source, placeholders };
+    return { source, placeholders, shape };
 }
 
 const indent = (text: string, spaces: number): string =>

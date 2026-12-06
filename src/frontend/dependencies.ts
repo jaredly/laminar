@@ -76,6 +76,8 @@ export type Prepared = {
     typeGroups: TypeNode[][];
     /** Functions that refer to each other, each group after the ones it refers to. */
     functionGroups: FunctionNode[][];
+    /** Each accepted `derive schema`, by the type's full local name. */
+    schemaShapes?: ReadonlyMap<string, import('./schema-derive.ts').SchemaSummary>;
 };
 
 /** An alias for effects is a type the signature depends on. */
@@ -294,6 +296,7 @@ export function prepareFile(
         sources: expanded.sources,
         errors: expanded.errors,
         names: expanded.names,
+        ...(expanded.schemaShapes ? { schemaShapes: expanded.schemaShapes } : {}),
         ...(orphan ? { orphan } : {}),
         types,
         functions,

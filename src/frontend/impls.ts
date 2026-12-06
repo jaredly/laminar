@@ -31,7 +31,12 @@ import { similarName } from './similar-name.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
-import { deriveSchema, schemaCycle, type SchemaDerivation } from './schema-derive.ts';
+import {
+    deriveSchema,
+    schemaCycle,
+    type SchemaDerivation,
+    type SchemaSummary,
+} from './schema-derive.ts';
 import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { parseSource } from '../parse.ts';
 
@@ -74,6 +79,11 @@ export type Expansion = {
     /** In the order of the source. */
     errors: ImplError[];
     names: Names;
+    /**
+     * Each accepted `derive schema`, by the type's full local name. The compiler keeps this
+     * so external declarations and validators come from the same checked shape as the codec.
+     */
+    schemaShapes?: ReadonlyMap<string, SchemaSummary>;
 };
 
 /** What each plain name of a member means, where it is visible. */
@@ -785,6 +795,7 @@ export function expandImpls(
             }
         }
     }
+    const schemaShapes = new Map<string, SchemaSummary>();
     for (const pending of schemaRequests) {
         const derivation = derivations.get(pending.type);
         if (!derivation || 'error' in derivation || failedSchemaTypes.has(pending.type)) continue;
@@ -818,6 +829,15 @@ export function expandImpls(
             scope: pending.block.scope,
             name,
             source: pending.source,
+        });
+        // The published shape is the same one the generated codec checks. A wire conversion
+        // publishes the wire type's shape, which is what its descriptor describes.
+        const description = docs ? descriptionAt(docs, pending.declared.loc) : undefined;
+        schemaShapes.set(pending.type, {
+            name: pending.type.slice(pending.type.lastIndexOf('.') + 1),
+            ...(description !== undefined ? { description } : {}),
+            shape: derivation.shape,
+            placeholders: derivation.placeholders,
         });
     }
 
@@ -862,6 +882,7 @@ export function expandImpls(
         }),
         sources,
         errors: errors.sort((a, b) => a.source - b.source || a.error.loc - b.error.loc),
+        ...(schemaShapes.size ? { schemaShapes } : {}),
         names: {
             types: new Map([
                 ...[...types].map(([name, item]) => [name, item.loc] as const),
