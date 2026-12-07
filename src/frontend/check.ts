@@ -43,6 +43,7 @@ import {
     type Ty,
 } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
+import { literalToLinear } from './literal-data.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import {
     OPENED,
@@ -959,9 +960,18 @@ export class Checker {
             if (type?.tag !== 'plain' || type.value.tag !== 'record') return undefined;
             return type.value.rest ? Infinity : type.value.fields.length;
         };
+        const defaults = new Map(
+            (stored.elaboration.recordDefaults ?? []).map((d) => [d.node, d.fields]),
+        );
+        const fieldDefaults = (node: object) => {
+            const found = defaults.get((node as { nodeId: string }).nodeId);
+            if (!found) return undefined;
+            const loc = (node as { loc?: number }).loc ?? 0;
+            return found.map((f) => ({ name: f.name, value: literalToLinear(f.value, loc) }));
+        };
         return linearToExpr(
             { scope, counter: { current: 0 } },
-            desugarRecords(stored.ast, fieldCount),
+            desugarRecords(stored.ast, fieldCount, fieldDefaults),
         );
     }
     lowerTyped(expression: CheckedExpression): IRUnit {

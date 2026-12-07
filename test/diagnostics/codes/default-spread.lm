@@ -1,0 +1,3 @@
+type P := {x: Int = 1, y: Int}
+fn f(r: {z: Int}): P { P.{...r, y: 9} }
+f({z: 5})

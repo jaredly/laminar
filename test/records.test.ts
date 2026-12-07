@@ -239,6 +239,87 @@ type X := {
     });
 });
 
+describe('records: applying field defaults', () => {
+    it('fills the fields an explicit construction omits', () => {
+        const settings = `type S := {w: U32 = 800, h: U32 = 600, t: String = "Untitled"}
+{let s = S.{w: 1024}
+(s.w, s.h, s.t)}`;
+        expect(run(settings)).toEqual([1024, 600, 'Untitled']);
+    });
+    it('fills a contextual literal and construction through an alias', () => {
+        const src = `type P := {x: Int = 1, y: Int = 2, req: Int}
+type A = P
+fn make(): A { {req: 3} }
+{let a = make()
+(a.x, a.y, a.req)}`;
+        expect(run(src)).toEqual([1, 2, 3]);
+    });
+    it('fills nested defaults', () => {
+        const src = `type Inner := {a: Int = 1, b: Int = 2}
+type Outer := {inner: Inner = Inner.{a: 3}, c: Int = 4}
+{let o = Outer.{c: 5}
+(o.inner.a, o.inner.b, o.c)}`;
+        expect(run(src)).toEqual([3, 2, 5]);
+    });
+    it('lets an explicit value win, including zero, false and None', () => {
+        const src = `type C := {a: Int = 1, b: Bool = true, o: Option(Int) = None, n: Int}
+{let c = C.{a: 0, b: false, o: Some(9), n: 1}
+(c.a, c.b, match c.o { None -> 0; Some(x) -> x })}`;
+        expect(run(src)).toEqual([0, false, 9]);
+    });
+    it('still requires a field without a default', () => {
+        expect(code('type C := {a: Int = 1, b: Int}\nfn f() { C.{a: 2} }')).toBe('type-mismatch');
+    });
+    it('never falls back for an explicit value that does not check', () => {
+        expect(code('type C := {a: Int = 1, b: Int}\nfn f() { C.{a: true, b: 2} }')).toBe(
+            'type-mismatch',
+        );
+    });
+    it('lowers values of every literal shape', () => {
+        const src = `type Color := [Red, Green]
+type C := {
+    color: Color = Color.Green,
+    opt: Option(Int) = Some(7),
+    list: List(Int) = [1, 2],
+    tup: (Int, Bool) = (3, true),
+    rec: {a: Int} = {a: 9},
+    n: Int,
+}
+{let c = C.{n: 0}
+(match c.color { Red -> 0; Green -> 1 },
+ match c.opt { None -> 0; Some(x) -> x },
+ match c.list { [] -> 0; [h, ..._] -> h },
+ c.tup,
+ c.rec.a)}`;
+        expect(run(src)).toEqual([1, 7, 1, [3, true], 9]);
+    });
+    it('refuses to rely on a default through a spread', () => {
+        expect(
+            code(`type P := {x: Int = 1, y: Int}
+fn f(r: {z: Int}): P { P.{...r, y: 9} }
+f({z: 5})`),
+        ).toBe('default-spread');
+    });
+    it('allows a spread that supplies every defaulted field', () => {
+        const src = `type P := {x: Int = 1, y: Int = 2}
+fn bump(p: P): P { P.{...p, y = 9} }
+{let p = P.{x: 5}
+let q = bump(p)
+(q.x, q.y)}`;
+        expect(run(src)).toEqual([5, 9]);
+    });
+    it('agrees with the legacy decomposition', () => {
+        const ir = checkFile(
+            parseFile(`type P := {x: Int = 1, y: Int}
+{let {x, y} = P.{y: 2}
+(x, y)}`),
+        ).ir;
+        // The tuple is the constructed record in name order: the default x then the written y.
+        expect(JSON.stringify(ir)).toContain('"value":1');
+        expect(JSON.stringify(ir)).toContain('"value":2');
+    });
+});
+
 describe('records: reference evaluation', () => {
     it('builds, destructures and updates', () => {
         // Evaluated as name-sorted tuples.

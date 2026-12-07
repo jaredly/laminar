@@ -19,7 +19,7 @@ import {
     UNWRAP,
 } from './elaborated.ts';
 import { captureUses } from './captures.ts';
-import { nonLiteral } from './literal-data.ts';
+import { nonLiteral, type LiteralValue } from './literal-data.ts';
 import { vectorImports } from './normalize-vectors.ts';
 import { stronglyConnected, typeNames } from './dependencies.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
@@ -324,29 +324,6 @@ export type AbstractNominalDefinition = {
         schema?: boolean;
     };
 };
-/**
- * A checked field default: closed literal data without source positions or local spellings,
- * so it survives cloning and means the same thing in another module. Constructors name
- * their canonical type identity; `tag` is only for a structural union case.
- */
-export type LiteralValue =
-    | { kind: 'bool'; value: boolean }
-    /** A `Char` literal's one code point. */
-    | { kind: 'char'; value: string }
-    | { kind: 'string'; value: string }
-    /** An integer keeps the digits it was written as, and the scalar type it stands for. */
-    | { kind: 'int'; text: string; scalar: string }
-    /** A finite binary64 value; `-0` is preserved. */
-    | { kind: 'float'; value: number }
-    | { kind: 'tuple'; items: LiteralValue[] }
-    | { kind: 'record'; fields: { name: string; value: LiteralValue }[] }
-    | { kind: 'list'; items: LiteralValue[] }
-    | { kind: 'vector'; items: LiteralValue[] }
-    | { kind: 'option'; value: LiteralValue | null }
-    | { kind: 'constructor'; type: string; tag: string; args: LiteralValue[] }
-    /** A tag of a structural union, whose identity is its shape rather than a name. */
-    | { kind: 'tag'; name: string; args: LiteralValue[] };
-
 /** `type Name := Backing`: a type of its own, wrapping its backing type. */
 export type NominalDefinition = {
     kind: 'nominal';
@@ -548,6 +525,11 @@ export class Inferencer {
      * A node that is a case of a structural union is there too, with none.
      */
     private resolved = new WeakMap<object, string | undefined>();
+    /**
+     * The nominal record an explicit `Name.{...}` wrapper builds. Its inner record fills the
+     * type's defaults itself; the wrapper constructor is recorded on the outer node only.
+     */
+    private recordNominal = new WeakMap<object, string>();
     /**
      * The type whose cases each bare pattern means, going by the other arms of its match:
      * the one a qualified arm names, or the prelude's for a `Some` or `None`.
@@ -2165,13 +2147,22 @@ export class Inferencer {
                     kind: 'vector',
                     items: node.items.map((item) => this.canonicalLiteral(item)),
                 };
-            case 'record':
+            case 'record': {
+                // Construction inside a default applies defaults too, so the canonical value
+                // has the fields that construction filled.
+                const filled =
+                    this.builder.recordDefaults.find((d) => d.node === nodeId(node))?.fields ?? [];
+                const fields = node.fields
+                    .map((f) => ({ name: f.name, value: this.canonicalLiteral(f.value) }))
+                    .sort((a, b) => (a.name < b.name ? -1 : 1));
+                for (const field of filled)
+                    if (!fields.some((f) => f.name === field.name))
+                        fields.push({ name: field.name, value: field.value });
                 return {
                     kind: 'record',
-                    fields: node.fields
-                        .map((f) => ({ name: f.name, value: this.canonicalLiteral(f.value) }))
-                        .sort((a, b) => (a.name < b.name ? -1 : 1)),
+                    fields: fields.sort((a, b) => (a.name < b.name ? -1 : 1)),
                 };
+            }
             case 'constructor': {
                 const key = this.resolved.get(node);
                 if (key === undefined)
@@ -4144,6 +4135,36 @@ export class Inferencer {
         this.requireRepresentation(name, node.loc ?? NOWHERE);
         return name !== undefined && this.nominalRecord(name) ? name : undefined;
     }
+    /**
+     * A record built with a spread cannot yet lean on defaults: the spread's field set has
+     * to be statically known for that. Refuse only a defaulted field the expression neither
+     * writes nor certainly receives from a closed spread.
+     */
+    private refuseSpreadDefaults(n: Linear & { type: 'constructor' }): void {
+        if (!(n as { wrapper?: true }).wrapper) return;
+        const key = this.resolved.get(n);
+        const name = key ? typeOf(key) : undefined;
+        const definition = name ? this.typeDefinitions.get(name) : undefined;
+        if (definition?.kind !== 'nominal' || !definition.defaults) return;
+        const update = n.args.find((arg) => arg.type === 'update');
+        if (update?.type !== 'update') return;
+        const provided = new Set<string>();
+        for (const item of update.items)
+            if (item.kind === 'field' && item.name) provided.add(item.name);
+        const type = this.valueTypes.get(update);
+        const record = type && this.solver.prune(type);
+        if (record?.tag === 'record') for (const f of record.fields) provided.add(f.name);
+        const missing = Object.keys(definition.defaults).filter((field) => !provided.has(field));
+        if (!missing.length) return;
+        this.error(
+            'default-spread',
+            update.loc,
+            `A record built with \`...\` cannot rely on field defaults yet; give ${listed(
+                missing.map((field) => `\`${field}\``),
+                'and',
+            )} explicitly`,
+        );
+    }
     private nominalUnion(name: string): NominalDefinition | undefined {
         const definition = this.typeDefinitions.get(name);
         return definition?.kind === 'nominal' && !definition.wraps ? definition : undefined;
@@ -4780,7 +4801,30 @@ export class Inferencer {
                     env,
                     (i) => fieldHint(this.solver, backing, n.fields[i]!.name),
                 );
-                const made = record(n.fields.map((f, i) => ({ name: f.name, type: values[i]! })));
+                const written = new Set(n.fields.map((f) => f.name));
+                // A nominal record fills the fields it omits from the type's own defaults,
+                // whether it is written bare here or inside an explicit `Name.{...}` wrapper.
+                const nominalName = wrapper ?? this.recordNominal.get(n);
+                const definition = nominalName ? this.typeDefinitions.get(nominalName) : undefined;
+                const nominal = definition?.kind === 'nominal' ? definition : undefined;
+                const filled = nominal?.defaults
+                    ? Object.entries(nominal.defaults).filter(([name]) => !written.has(name))
+                    : [];
+                const fields = n.fields.map((f, i) => ({ name: f.name, type: values[i]! }));
+                if (filled.length) {
+                    const declared = this.solver.prune(nominal!.backing);
+                    if (declared.tag !== 'record')
+                        throw new Error('A nominal record has no record');
+                    const made: { name: string; type: Ty; value: LiteralValue }[] = [];
+                    for (const [name, value] of filled) {
+                        const field = declared.fields.find((f) => f.name === name);
+                        if (!field) throw new Error(`A default names no field ${name}`);
+                        fields.push({ name, type: field.type });
+                        made.push({ name, type: field.type, value });
+                    }
+                    this.builder.recordDefaults.push({ node: this.builder.node(n), fields: made });
+                }
+                const made = record(fields);
                 if (!wrapper) return made;
                 const result = this.solver.fresh();
                 this.constructorType(wrapper, [made], result, n.loc, n);
@@ -4817,7 +4861,15 @@ export class Inferencer {
                 }
             }
             case 'constructor': {
+                if ((n as { wrapper?: true }).wrapper) {
+                    const key = this.constructorFor(n, n.name, expected);
+                    const name = key ? typeOf(key) : undefined;
+                    // The record inside `Name.{...}` fills that type's defaults, not the node.
+                    if (name && n.args.length === 1 && n.args[0]!.type === 'record')
+                        this.recordNominal.set(n.args[0]!, name);
+                }
                 const args = this.operands(n.args, env, this.payloadHints(n, n.name, expected));
+                this.refuseSpreadDefaults(n);
                 const result = this.solver.fresh();
                 this.constructorType(
                     n.name,

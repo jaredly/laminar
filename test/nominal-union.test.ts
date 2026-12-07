@@ -363,6 +363,15 @@ type Line := {from: Point, to: Point}
 `;
     const taking = (body: string, result = 'Float', param = 'Line') =>
         `${types}f :: (${param}) => ${result}\nfn f(l) {\n    ${body}\n}`;
+    it('fills defaults when constructing in dual mode too', () => {
+        expect(
+            dualTypeOf(`type P := {x: Int = 1, y: Int}
+fn f() {
+    let p = P.{y: 2}
+    (p.x, p.y)
+}`),
+        ).toBe('() ={![]}> (Int, Int)');
+    });
     it('reads, assigns and lenses them where the type is known, in both modes', () => {
         for (const check of [typeOf, dualTypeOf])
             expect(() => check(taking('l.from.x + l.to.y'))).not.toThrow();

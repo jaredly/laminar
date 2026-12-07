@@ -1,0 +1,5 @@
+type error [default-spread]: A record built with `...` cannot rely on field defaults yet; give `x` explicitly
+  --> codes/default-spread.lm:2:26
+    |
+  2 | fn f(r: {z: Int}): P { P.{...r, y: 9} }
+    |                          ^

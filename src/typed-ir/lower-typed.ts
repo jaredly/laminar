@@ -6,6 +6,7 @@ import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isWordType } from '../scalars.ts';
 import type { Linear, Lens, Pat } from '../frontend/ast.ts';
+import type { LiteralValue } from '../frontend/literal-data.ts';
 import type {
     Elaboration,
     SemanticFlow,
@@ -616,6 +617,152 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         ).id;
         return emit(b, n, { op: 'scope', body: nested });
     };
+    /** The specialization of a constructor or native named by `definition`. */
+    const specialize = (definition: string, args: SemanticType[]): Instance => {
+        const scheme =
+            imports.find((i) => i.definition === definition) ??
+            fail(`Missing definition ${definition}`, e.source);
+        if (scheme.quantified.length !== args.length)
+            fail(`Wrong specialization arity for ${definition}`, e.source);
+        const filled = new Map(scheme.quantified.map((parameter, i) => [parameter, args[i]!]));
+        return {
+            definition,
+            arguments: scheme.quantified.map((parameter, i) => ({
+                parameter,
+                type: args[i]!,
+            })),
+            type: mapSemantic(scheme.type, (id) => filled.get(id)),
+        };
+    };
+    const constructorInstance = (typeName: string, tag: string, args: SemanticType[]): Instance =>
+        specialize(`constructor/${typeName}/${tag}`, args);
+    const constructorArgumentTypes = (instance: Instance): SemanticType[] => {
+        if (instance.type.tag !== 'fn') return fail('A constructor is not a function', e.source);
+        return instance.type.args.map((argument) =>
+            argument.tag === 'plain'
+                ? argument.value
+                : fail('A constructor argument is not plain', e.source),
+        );
+    };
+    /**
+     * A checked field default, built as an ordinary value: no backend sees a default-specific
+     * operation. `expected` is the declared type of the field it fills.
+     */
+    const defaultValue = (
+        value: LiteralValue,
+        expected: SemanticType,
+        b: IRBlock,
+        origin: string,
+    ): ValueId => {
+        const out = irPlain(expected);
+        const emitDefault = (operation: Operation, result = out) =>
+            emitAt(b, origin, operation, result);
+        switch (value.kind) {
+            case 'bool':
+                return emitDefault({ op: 'constant', value: value.value }).id;
+            case 'char':
+                return emitDefault({ op: 'constant', value: { char: value.value } }).id;
+            case 'string':
+                return emitDefault({ op: 'string', head: value.value, parts: [] }).id;
+            case 'float':
+                return emitDefault({ op: 'constant', value: encodeNumber(value.value) }).id;
+            case 'int':
+                return emitDefault({
+                    op: 'constant',
+                    value: numberValue({ value: Number(value.text), int: value.text }, expected),
+                }).id;
+            case 'tuple': {
+                if (expected.tag !== 'tuple')
+                    return fail('A tuple default does not match its field type', e.source);
+                const items = value.items.map((item, i) =>
+                    defaultValue(item, expected.items[i]!, b, origin),
+                );
+                return emitDefault({ op: 'tuple', items }).id;
+            }
+            case 'record': {
+                if (expected.tag !== 'record')
+                    return fail('A record default does not match its field type', e.source);
+                const written = new Map(value.fields.map((f) => [f.name, f.value]));
+                const items = expected.fields.map((field) => {
+                    const item = written.get(field.name);
+                    if (!item) return fail(`A record default lacks field ${field.name}`, e.source);
+                    return defaultValue(item, field.type, b, origin);
+                });
+                return emitDefault({ op: 'tuple', items }).id;
+            }
+            case 'option': {
+                if (expected.tag !== 'con' || expected.name !== 'Option')
+                    return fail('An option default does not match its field type', e.source);
+                const element = expected.args[0]!;
+                const tag = value.value === null ? 'None' : 'Some';
+                const instance = constructorInstance('Option', tag, [element]);
+                const items =
+                    value.value === null ? [] : [defaultValue(value.value, element, b, origin)];
+                return emitDefault({ op: 'construct', name: tag, items, instance }).id;
+            }
+            case 'list': {
+                if (expected.tag !== 'con' || expected.name !== 'List')
+                    return fail('A list default does not match its field type', e.source);
+                const element = expected.args[0]!;
+                let list = emitDefault({
+                    op: 'construct',
+                    name: 'nil',
+                    items: [],
+                    instance: constructorInstance('List', 'nil', [element]),
+                }).id;
+                for (let i = value.items.length - 1; i >= 0; i--) {
+                    const head = defaultValue(value.items[i]!, element, b, origin);
+                    list = emitDefault({
+                        op: 'construct',
+                        name: 'cons',
+                        items: [head, list],
+                        instance: constructorInstance('List', 'cons', [element]),
+                    }).id;
+                }
+                return list;
+            }
+            case 'vector': {
+                if (expected.tag !== 'con' || expected.name !== 'Vector')
+                    return fail('A vector default does not match its field type', e.source);
+                const element = expected.args[0]!;
+                const call = (native: '[::]' | '[:push:]', args: ValueId[]): ValueId => {
+                    const instance = specialize(`native/${native}`, [element]);
+                    const callee = emitAt(
+                        b,
+                        origin,
+                        { op: 'global', instance },
+                        irPlain(instance.type),
+                    );
+                    return emitAt(b, origin, { op: 'call', callee: callee.id, args }, out).id;
+                };
+                let vector = call('[::]', []);
+                for (const item of value.items)
+                    vector = call('[:push:]', [vector, defaultValue(item, element, b, origin)]);
+                return vector;
+            }
+            case 'constructor': {
+                if (expected.tag !== 'con')
+                    return fail('A constructor default does not match its field type', e.source);
+                const instance = constructorInstance(value.type, value.tag, expected.args);
+                const argumentTypes = constructorArgumentTypes(instance);
+                const items = value.args.map((item, i) =>
+                    defaultValue(item, argumentTypes[i]!, b, origin),
+                );
+                return emitDefault({ op: 'construct', name: value.tag, items, instance }).id;
+            }
+            case 'tag': {
+                if (expected.tag !== 'union' || expected.row.tag !== 'record')
+                    return fail('A tag default does not match its field type', e.source);
+                const payload = expected.row.fields.find((f) => f.name === value.name)?.type;
+                if (payload?.tag !== 'tuple')
+                    return fail(`The union has no case ${value.name}`, e.source);
+                const items = value.args.map((item, i) =>
+                    defaultValue(item, payload.items[i]!, b, origin),
+                );
+                return emitDefault({ op: 'variant', name: value.name, items }).id;
+            }
+        }
+    };
     /** How the program uses the one constructor of the wrapper `t`. */
     const wrapperInstance = (t: SemanticType & { tag: 'con' }): Instance => {
         const definition = `constructor/${t.name}/${t.name}`;
@@ -709,9 +856,14 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
                 );
             }
             case 'record': {
+                const wrapper = declared(n) ? instance(n) : undefined;
                 // Evaluate in source order, then lay the values out in name order.
                 const values = new Map(n.fields.map((f) => [f.name, linear(f.value, b).id]));
-                const wrapper = declared(n) ? instance(n) : undefined;
+                // A nominal record fills what it omits from its type's checked defaults.
+                const filled = e.recordDefaults?.find((d) => d.node === id(n));
+                if (filled)
+                    for (const field of filled.fields)
+                        values.set(field.name, defaultValue(field.value, field.type, b, id(n)));
                 const made = emit(
                     b,
                     n,

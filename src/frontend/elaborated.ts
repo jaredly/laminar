@@ -3,6 +3,7 @@ import type { Bound } from './constraints.ts';
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear } from './ast.ts';
+import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import type { EffectEntry } from '../effects.ts';
 import { type FlowTy, type RowConstraint, type Scheme, type Solver, type Ty } from './types.ts';
@@ -262,6 +263,14 @@ export type Elaboration = {
         type: SemanticType;
         arguments: { parameter: TypeVariableId; type: SemanticType }[];
     }[];
+    /**
+     * Fields a record construction omits but fills from its nominal type's declared
+     * defaults, in declaration order. Lowering inserts them beside the written fields.
+     */
+    recordDefaults?: {
+        node: NodeId;
+        fields: { name: string; type: SemanticType; value: LiteralValue }[];
+    }[];
     captures: { node: NodeId; from: BindingId; to: BindingId; type: SemanticType }[];
     /**
      * Bindings that give their owned lens away. `node` is the lens argument, or the closure
@@ -418,6 +427,10 @@ export class ElaborationBuilder {
         arguments: { parameter: TypeVariableId; type: Ty }[];
         /** A use within the recursion group, whose arguments `finish` is given. */
         recursive?: true;
+    }[] = [];
+    readonly recordDefaults: {
+        node: NodeId;
+        fields: { name: string; type: Ty; value: LiteralValue }[];
     }[] = [];
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
@@ -661,6 +674,18 @@ export class ElaborationBuilder {
                     : i.arguments.map((a) => ({ ...a, type: type(a.type) })),
             })),
             captures: this.captures.map((c) => ({ ...c, type: type(c.type) })),
+            ...(this.recordDefaults.length
+                ? {
+                      recordDefaults: this.recordDefaults.map((d) => ({
+                          node: d.node,
+                          fields: d.fields.map((f) => ({
+                              name: f.name,
+                              type: type(f.type),
+                              value: f.value,
+                          })),
+                      })),
+                  }
+                : {}),
             discards: this.discards,
             ...(this.traps.length ? { traps: structuredClone(this.traps) } : {}),
             lensMoves: this.lensMoves.map((m) => {

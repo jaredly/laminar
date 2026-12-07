@@ -10,6 +10,9 @@ import type { Linear } from './ast.ts';
 export function desugarRecords(
     source: Linear,
     fieldCount: (pattern: object) => number | undefined,
+    /** The defaults a nominal record construction omits, with their values. */
+    fieldDefaults: (node: object) => { name: string; value: Linear }[] | undefined = () =>
+        undefined,
 ): Linear {
     const visit = (n: unknown): unknown => {
         if (!n || typeof n !== 'object') return n;
@@ -28,11 +31,22 @@ export function desugarRecords(
             throw new Error('Record updates are not supported by the legacy decomposition');
         if (node.type !== 'record' || !node.fields) return node;
         const count = fieldCount(n);
-        if (node.rest || (count !== undefined && count !== node.fields.length))
+        const defaults = fieldDefaults(n) ?? [];
+        if (node.rest || (count !== undefined && count !== node.fields.length + defaults.length))
             throw new Error(
                 'Partial or open record patterns are not supported by the legacy decomposition',
             );
-        const sorted = [...node.fields].sort((a, b) => (a.name < b.name ? -1 : 1));
+        const fields = [
+            ...node.fields,
+            ...defaults.map((d) => ({
+                name: d.name,
+                value: visit(d.value),
+                pat: undefined,
+                type: undefined,
+                loc: node.loc,
+            })),
+        ];
+        const sorted = fields.sort((a, b) => (a.name < b.name ? -1 : 1));
         const items = sorted.map((f) => f.value ?? f.pat ?? f.type);
         return { type: 'tuple', items, loc: node.loc };
     };

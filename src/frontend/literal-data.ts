@@ -1,5 +1,92 @@
 import type { Linear } from './ast.ts';
 
+/**
+ * A checked field default: closed literal data without source positions or local spellings,
+ * so it survives cloning and means the same thing in another module. Constructors name
+ * their canonical type identity; `tag` is only for a structural union case.
+ */
+export type LiteralValue =
+    | { kind: 'bool'; value: boolean }
+    /** A `Char` literal's one code point. */
+    | { kind: 'char'; value: string }
+    | { kind: 'string'; value: string }
+    /** An integer keeps the digits it was written as, and the scalar type it stands for. */
+    | { kind: 'int'; text: string; scalar: string }
+    /** A finite binary64 value; `-0` is preserved. */
+    | { kind: 'float'; value: number }
+    | { kind: 'tuple'; items: LiteralValue[] }
+    | { kind: 'record'; fields: { name: string; value: LiteralValue }[] }
+    | { kind: 'list'; items: LiteralValue[] }
+    | { kind: 'vector'; items: LiteralValue[] }
+    | { kind: 'option'; value: LiteralValue | null }
+    | { kind: 'constructor'; type: string; tag: string; args: LiteralValue[] }
+    /** A tag of a structural union, whose identity is its shape rather than a name. */
+    | { kind: 'tag'; name: string; args: LiteralValue[] };
+
+/** The syntax of a checked default, for the legacy decomposition's records. */
+export function literalToLinear(value: LiteralValue, loc: number): Linear {
+    switch (value.kind) {
+        case 'bool':
+            return { type: 'bool', value: value.value, loc };
+        case 'char':
+            return { type: 'char', value: value.value, loc };
+        case 'string':
+            return { type: 'string', head: value.value, interp: [], loc };
+        case 'int':
+            return { type: 'number', value: Number(value.text), int: value.text, loc };
+        case 'float':
+            return { type: 'number', value: value.value, loc };
+        case 'tuple':
+            return { type: 'tuple', items: value.items.map((v) => literalToLinear(v, loc)), loc };
+        case 'record':
+            return {
+                type: 'record',
+                fields: value.fields.map((f) => ({
+                    name: f.name,
+                    value: literalToLinear(f.value, loc),
+                    loc,
+                })),
+                loc,
+            };
+        case 'vector':
+            return { type: 'vector', items: value.items.map((v) => literalToLinear(v, loc)), loc };
+        case 'list': {
+            let list: Linear = { type: 'constructor', name: 'nil', args: [], loc };
+            for (let i = value.items.length - 1; i >= 0; i--)
+                list = {
+                    type: 'constructor',
+                    name: 'cons',
+                    args: [literalToLinear(value.items[i]!, loc), list],
+                    loc,
+                };
+            return list;
+        }
+        case 'option': {
+            const name = value.value === null ? 'None' : 'Some';
+            return {
+                type: 'constructor',
+                name,
+                args: value.value === null ? [] : [literalToLinear(value.value, loc)],
+                loc,
+            };
+        }
+        case 'constructor':
+            return {
+                type: 'constructor',
+                name: value.tag,
+                args: value.args.map((v) => literalToLinear(v, loc)),
+                loc,
+            };
+        case 'tag':
+            return {
+                type: 'constructor',
+                name: value.name,
+                args: value.args.map((v) => literalToLinear(v, loc)),
+                loc,
+            };
+    }
+}
+
 /** A value expression that is not literal data, and why the compiler cannot embed it. */
 export type NonLiteral = { node: Linear; reason: string };
 
