@@ -45,6 +45,20 @@ export type PlatformAdapter = {
     operations?: Readonly<Record<string, string>>;
     runtimeServices?: RuntimeServiceTable;
     exports?: Readonly<Record<string, string>>;
+    /**
+     * Host source snapshots, relative to the package root. They are the only host bytes an
+     * assembly sees; the assembly manifest names which of them each target compiles.
+     */
+    hostFiles?: readonly string[];
+    /** `embedded` products need an external embedding host and cannot be run by `laminar run`. */
+    product?: 'executable' | 'embedded';
+};
+/** Source that links an application to the platform's entry wrappers. */
+export type PlatformLink = {
+    /** Modules (from the package inventory) imported into the application root. */
+    imports: readonly string[];
+    /** Package-relative Laminar source appended to the application root. */
+    source: string;
 };
 export type LocalPlatform = {
     id: string;
@@ -54,6 +68,9 @@ export type LocalPlatform = {
     adapters: readonly PlatformAdapter[];
     modules?: readonly string[];
     entries?: readonly string[];
+    link?: PlatformLink;
+    /** Package-relative version-1 assembly manifest. */
+    assembly?: string;
 };
 function fail(source: SourceUnit, code: string, message: string): never {
     throw CompileError.inSources(new SourceRegistry([source]), [
@@ -99,6 +116,14 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 list === undefined ||
                 (Array.isArray(list) && list.every((name) => typeof name === 'string')),
         ) ||
+        (data.assembly !== undefined && typeof data.assembly !== 'string') ||
+        (data.link !== undefined &&
+            !(
+                data.link &&
+                typeof data.link.source === 'string' &&
+                Array.isArray(data.link.imports) &&
+                data.link.imports.every((x: unknown) => typeof x === 'string')
+            )) ||
         !Array.isArray(data.adapters) ||
         !data.adapters.every(
             (x: any) =>
@@ -106,6 +131,14 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 typeof x.id === 'string' &&
                 ['c-native', 'go-native'].includes(x.profile) &&
                 Number.isInteger(x.abiVersion) &&
+                (x.hostFiles === undefined ||
+                    (Array.isArray(x.hostFiles) &&
+                        x.hostFiles.every(
+                            (f: unknown) => typeof f === 'string' && f.length > 0,
+                        ))) &&
+                (x.product === undefined ||
+                    x.product === 'executable' ||
+                    x.product === 'embedded') &&
                 [x.operations, x.exports].every(
                     (map) =>
                         map === undefined ||
@@ -298,7 +331,7 @@ export function checkPlatformApplication(
 // Source-level package coordinator. Contract semantics live in platform.lm; JSON only selects
 // the local source inventory and adapters. Foreign bindings remain the boundary API's concern.
 
-function headerItems(source: SourceUnit): HeaderItem[] {
+export function headerItems(source: SourceUnit): HeaderItem[] {
     const parsed = parseSource(source.text);
     if (parsed.diagnostics.length)
         throw CompileError.inSources(
@@ -339,6 +372,8 @@ export type PlatformProjectInput = {
     assembly?: AssemblyInput;
     mode?: 'pure' | 'dual';
     typeErrors?: 'strict' | 'defer';
+    /** Called with deferred diagnostics, so the caller can report what recovery accepted. */
+    onTypeErrors?: (errors: CompileError) => void;
 };
 
 export function preparePlatformProject(input: PlatformProjectInput) {
@@ -451,6 +486,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     };
     options.mode = input.mode;
     options.typeErrors = input.typeErrors ?? 'strict';
+    options.onTypeErrors = input.onTypeErrors;
     // Contract type names resolve in the platform scope, independently of application
     // spelling. Fresh compiler-only aliases cannot be named by application source.
     let contractPrefix = 'PlatformContract';
@@ -710,6 +746,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         exports,
         spec,
         runtimeAuthority,
+        /** Module-graph options of this selection, for callers that check more source with it. */
+        moduleOptions: options,
         selection: freezePlatformSelection({
             kind: 'explicit' as const,
             ownerId: platform.id,

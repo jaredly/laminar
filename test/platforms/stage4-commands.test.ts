@@ -1,0 +1,390 @@
+// Stage 4 gates: normal explicit-platform commands, assembly and cache integration.
+import { afterAll, describe, expect, test } from 'bun:test';
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { CompileError } from '../../src/frontend.ts';
+import {
+    buildArtifact,
+    emitArtifact,
+    isPlatformApplication,
+    prepareProject,
+    runProject,
+} from '../../src/platform-project.ts';
+import { backendAvailable } from '../backend/backends.ts';
+import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
+
+const roots: string[] = [];
+afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+const examples = join(import.meta.dir, '../../examples/platforms');
+
+const APP = `app { pf: platform "../pf" }
+import pf.Console
+
+fn main() {
+    Console.line("hello from stage 4")
+}
+`;
+
+/** A private copy of the example package and an application, with its own cache. */
+function workspace(options: { app?: string; manifest?: (json: any) => void } = {}) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-stage4-')));
+    roots.push(root);
+    cpSync(join(examples, 'portable-cli'), join(root, 'pf'), { recursive: true });
+    mkdirSync(join(root, 'app'));
+    writeFileSync(join(root, 'app/main.lm'), options.app ?? APP);
+    if (options.manifest) {
+        const path = join(root, 'pf/platform.json');
+        const json = JSON.parse(readFileSync(path, 'utf8'));
+        options.manifest(json);
+        writeFileSync(path, JSON.stringify(json));
+    }
+    const file = join(root, 'app/main.lm');
+    const request = (target: string, extra = {}) => ({
+        file,
+        text: readFileSync(file, 'utf8'),
+        sourceId: file,
+        target,
+        typeErrors: 'strict' as const,
+        ...extra,
+    });
+    const cache = { mode: 'enabled' as const, directory: join(root, 'cache') };
+    return { root, file, request, cache, destination: (name: string) => join(root, name) };
+}
+
+const toolFree = (profile: string) => (profile === 'c-native' ? cNativeTarget : goNativeTarget);
+const hasGo = backendAvailable('go');
+const hasC = backendAvailable('native');
+const cli = (...args: string[]) =>
+    spawnSync(process.execPath, [join(import.meta.dir, '../../cli/laminar.ts'), ...args], {
+        encoding: 'utf8',
+        env: { ...process.env, LAMINAR_ASSEMBLY_CACHE_DIR: join(tmpdir(), 'laminar-stage4-cli') },
+    });
+
+describe('explicit platform detection', () => {
+    test('only an app header selects a platform', () => {
+        expect(isPlatformApplication(APP)).toBe(true);
+        expect(isPlatformApplication('fn main() { 1 }\n')).toBe(false);
+        expect(isPlatformApplication('fn (((')).toBe(false);
+    });
+});
+
+describe('tool-free emission', () => {
+    test('stages generated bindings, host snapshots and recipes without any toolchain', () => {
+        for (const [target, profile] of [
+            ['native', 'c-native'],
+            ['go', 'go-native'],
+        ] as const) {
+            const w = workspace();
+            const project = prepareProject(w.request(target, { resolveTarget: toolFree }));
+            expect(project.profile).toBe(profile);
+            const artifact = emitArtifact(project, { destination: w.destination('out') });
+            expect(artifact.description.state).toBe('emitted');
+            const paths = artifact.files.map((f) => f.path);
+            expect(paths.some((p) => p.endsWith('bindings.json'))).toBe(true);
+            expect(paths).toContain('build/recipe.json');
+            expect(paths.some((p) => p.startsWith('host/'))).toBe(true);
+            // No tool ran, so there is no executable.
+            expect(artifact.files.some((f) => f.role === 'executable')).toBe(false);
+        }
+    });
+
+    test('check and emit never resolve a target before the adapter is available', () => {
+        const w = workspace({
+            manifest: (json) => {
+                json.adapters = json.adapters.filter((a: any) => a.profile === 'go-native');
+            },
+        });
+        let probed = false;
+        const attempt = () =>
+            prepareProject(
+                w.request('native', {
+                    resolveTarget: () => {
+                        probed = true;
+                        return cNativeTarget;
+                    },
+                }),
+            );
+        expect(attempt).toThrow(/Select exactly one adapter|platform\/unsupported-adapter/);
+        try {
+            attempt();
+        } catch (error) {
+            expect((error as CompileError).diagnostics[0]!.code).toBe(
+                'platform/unsupported-adapter',
+            );
+        }
+        expect(probed).toBe(false);
+        // Go-only still prepares for Go.
+        expect(() => prepareProject(w.request('go', { resolveTarget: toolFree }))).not.toThrow();
+    });
+
+    test('unknown targets and adapters fail before probing', () => {
+        const w = workspace();
+        expect(() => prepareProject(w.request('wasm32'))).toThrow(/native or go/);
+        expect(() =>
+            prepareProject(w.request('go', { adapterId: 'nope', resolveTarget: toolFree })),
+        ).toThrow(/adapter/);
+    });
+});
+
+describe('embedding hosts', () => {
+    test('run refuses an embedded product before building anything', () => {
+        const w = workspace({
+            manifest: (json) => {
+                for (const a of json.adapters) a.product = 'embedded';
+            },
+        });
+        const project = prepareProject(w.request('go', { resolveTarget: toolFree }));
+        const destination = w.destination('never');
+        expect(() => runProject(project, { destination, cache: w.cache })).toThrow(
+            /embedding host/,
+        );
+        expect(existsSync(destination)).toBe(false);
+        // The same product can still be emitted.
+        expect(
+            emitArtifact(project, { destination: w.destination('emitted') }).files.length,
+        ).toBeGreaterThan(0);
+    });
+});
+
+describe.skipIf(!hasGo)('production application on Go', () => {
+    for (const optimize of [false, true]) {
+        test(`runs and catches checked output failure (optimize=${optimize})`, () => {
+            const w = workspace();
+            const project = prepareProject(w.request('go', { optimize }));
+            const ok = runProject(project, { optimize, cache: w.cache });
+            expect(ok.stdout).toBe('hello from stage 4\n');
+            expect(ok.status).toBe(0);
+            const failed = runProject(project, {
+                optimize,
+                cache: w.cache,
+                args: ['--fail-output'],
+            });
+            expect(failed.stdout).toBe('');
+            expect(failed.status).toBe(74);
+        });
+    }
+});
+
+describe.skipIf(!hasC)('production application on C', () => {
+    for (const optimize of [false, true]) {
+        test(`runs and catches checked output failure (optimize=${optimize})`, () => {
+            const w = workspace();
+            const project = prepareProject(w.request('native', { optimize }));
+            const ok = runProject(project, { optimize, cache: w.cache });
+            expect(ok.stdout).toBe('hello from stage 4\n');
+            expect(ok.status).toBe(0);
+            const failed = runProject(project, {
+                optimize,
+                cache: w.cache,
+                args: ['--fail-output'],
+            });
+            expect(failed.stdout).toBe('');
+            expect(failed.status).toBe(74);
+        });
+    }
+});
+
+describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
+    const build = (w: ReturnType<typeof workspace>, name: string) =>
+        buildArtifact(prepareProject(w.request('go')), {
+            destination: w.destination(name),
+            cache: w.cache,
+        });
+
+    test('unchanged inputs restore a complete artifact', () => {
+        const w = workspace();
+        const first = build(w, 'a');
+        const second = build(w, 'b');
+        expect(first.cacheStatus).toBe('miss');
+        expect(second.cacheStatus).toBe('hit');
+        expect(second.assemblyFingerprint).toBe(first.assemblyFingerprint);
+        expect(second.files.map((f) => f.sha256)).toEqual(first.files.map((f) => f.sha256));
+        for (const file of second.files)
+            expect(existsSync(join(w.destination('b'), file.path))).toBe(true);
+    });
+
+    test('a host-only change invalidates the build', () => {
+        const w = workspace();
+        const before = build(w, 'a');
+        const host = join(w.root, 'pf/host/go/main.go');
+        writeFileSync(host, readFileSync(host, 'utf8') + '\n// host-only change\n');
+        const after = build(w, 'b');
+        expect(after.cacheStatus).toBe('miss');
+        expect(after.assemblyFingerprint).not.toBe(before.assemblyFingerprint);
+        expect(build(w, 'c').cacheStatus).toBe('hit');
+    });
+
+    test('a binding-only change invalidates the build', () => {
+        const w = workspace();
+        const before = build(w, 'a');
+        const path = join(w.root, 'pf/platform.json');
+        const json = JSON.parse(readFileSync(path, 'utf8'));
+        const go = json.adapters.find((a: any) => a.profile === 'go-native');
+        // Same host source and same checked operation; only the symbol the binding names changes.
+        go.operations['Console.line'] = 'Line2';
+        writeFileSync(path, JSON.stringify(json));
+        const host = join(w.root, 'pf/host/go/main.go');
+        writeFileSync(
+            host,
+            readFileSync(host, 'utf8')
+                .replace(/LmLineOutcome/g, 'LmLine2Outcome')
+                .replace(/\) Line\(/, ') Line2('),
+        );
+        const after = build(w, 'b');
+        expect(after.assemblyFingerprint).not.toBe(before.assemblyFingerprint);
+        expect(after.cacheStatus).toBe('miss');
+    });
+
+    test('platform declaration, runtime-service and manifest changes invalidate separately', () => {
+        const base = workspace();
+        const original = build(base, 'a').assemblyFingerprint;
+        const changed = (edit: (root: string) => void) => {
+            const w = workspace();
+            edit(w.root);
+            return build(w, 'a').assemblyFingerprint;
+        };
+        const declaration = changed((root) =>
+            writeFileSync(
+                join(root, 'pf/Console.lm'),
+                readFileSync(join(root, 'pf/Console.lm'), 'utf8') + '\n// declaration metadata\n',
+            ),
+        );
+        const assembly = changed((root) =>
+            writeFileSync(
+                join(root, 'pf/assembly.toml'),
+                readFileSync(join(root, 'pf/assembly.toml'), 'utf8') + '\n# recipe note\n',
+            ),
+        );
+        const services = changed((root) => {
+            const path = join(root, 'pf/platform.json');
+            const json = JSON.parse(readFileSync(path, 'utf8'));
+            for (const a of json.adapters) a.runtimeServices = { schemaVersion: 1, operations: {} };
+            writeFileSync(path, JSON.stringify(json));
+        });
+        const fingerprints = new Set([original, declaration, assembly, services]);
+        expect(fingerprints.size).toBe(4);
+    });
+
+    test('an incomplete cache entry is a miss and is repaired', () => {
+        const w = workspace();
+        build(w, 'a');
+        const entries = readdirSync(w.cache.directory);
+        expect(entries.length).toBeGreaterThan(0);
+        const entry = join(w.cache.directory, entries[0]!);
+        // Remove a stored file from the entry: it must never be restored half-complete.
+        const stored = readdirSync(entry, { recursive: true, withFileTypes: true }).find(
+            (e) => e.isFile() && e.name !== 'artifact.json',
+        )!;
+        rmSync(join(stored.parentPath, stored.name));
+        const recovered = build(w, 'b');
+        expect(recovered.cacheStatus).toBe('miss');
+        expect(existsSync(join(w.destination('b'), recovered.description.execution!.command))).toBe(
+            true,
+        );
+        expect(build(w, 'c').cacheStatus).toBe('hit');
+    });
+
+    test('a cache entry from one platform selection is not reused by another', () => {
+        const w1 = workspace();
+        const w2 = workspace({
+            manifest: (json) => {
+                json.id = 'local:other-cli';
+            },
+        });
+        // Rewrite the contract identity too, so only the selection differs.
+        const contract = join(w2.root, 'pf/platform.lm');
+        writeFileSync(
+            contract,
+            readFileSync(contract, 'utf8').replace('local:portable-cli', 'local:other-cli'),
+        );
+        const shared = { ...w1.cache };
+        const first = buildArtifact(prepareProject(w1.request('go')), {
+            destination: w1.destination('a'),
+            cache: shared,
+        });
+        const second = buildArtifact(prepareProject(w2.request('go')), {
+            destination: w2.destination('a'),
+            cache: shared,
+        });
+        expect(second.assemblyFingerprint).not.toBe(first.assemblyFingerprint);
+        expect(second.cacheStatus).toBe('miss');
+    });
+});
+
+describe('command line', () => {
+    test('check accepts a platform application and strict mode rejects errors', () => {
+        const ok = cli('check', join(examples, 'hello-cli/main.lm'));
+        expect(ok.stdout).toContain(': ok');
+        expect(ok.status).toBe(0);
+        const w = workspace({
+            app: `${APP.split('\n').slice(0, 2).join('\n')}\nfn unused() { 1 + "x" }\nfn main() { Console.line("ok") }\n`,
+        });
+        expect(cli('check', w.file).status).toBe(1);
+    });
+
+    test('platform applications get no compatibility globals', () => {
+        const w = workspace({
+            app: `${APP.split('\n').slice(0, 2).join('\n')}\nfn main() { print("hi") }\n`,
+        });
+        const result = cli('check', w.file);
+        expect(result.status).toBe(1);
+    });
+
+    test('tests run against the selected platform and pure tests pass', () => {
+        const w = workspace({
+            app: `${APP}
+test "adds" {
+    assertEqual(1 + 1, 2)
+}
+`,
+        });
+        const result = cli('test', w.file);
+        expect(result.stdout).toContain('1 passed');
+        expect(result.status).toBe(0);
+    });
+
+    test('unsupported targets, adapters and artifact destinations are usage errors', () => {
+        const hello = join(examples, 'hello-cli/main.lm');
+        expect(cli('run', hello, '--target', 'js').status).toBe(1);
+        expect(cli('emit', hello, '--target', 'go').stderr).toContain('-o');
+        expect(cli('check', hello, '--adapter', 'nope').status).toBe(1);
+        const plain = workspace({ app: 'fn main() { 1 }\n' });
+        expect(cli('check', plain.file, '--adapter', 'x').status).toBe(1);
+    });
+
+    test.skipIf(!hasGo)('run exits with the platform convention', () => {
+        const hello = join(examples, 'hello-cli/main.lm');
+        const ok = cli('run', hello, '--target', 'go');
+        expect(ok.stdout).toBe('hello from Laminar — C and Go\n');
+        expect(ok.status).toBe(0);
+        const failed = cli('run', hello, '--target', 'go', '--', '--fail-output');
+        expect(failed.stdout).toBe('');
+        expect(failed.status).toBe(74);
+    });
+
+    test('deferred type errors in an unreached helper still build and run', () => {
+        const w = workspace({
+            app: `${APP.split('\n').slice(0, 2).join('\n')}\nfn unused() { 1 + "x" }\nfn main() { Console.line("ok") }\n`,
+        });
+        const project = prepareProject(
+            w.request('go', { typeErrors: 'defer', resolveTarget: toolFree }),
+        );
+        expect(
+            emitArtifact(project, { destination: w.destination('out') }).files.length,
+        ).toBeGreaterThan(0);
+    });
+});

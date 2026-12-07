@@ -1,22 +1,52 @@
 {
   "id": "local:portable-cli",
   "root": ".",
-  "modules": ["Console", "Driver"],
-  "entries": ["platformRun"],
+  "modules": [
+    "Console",
+    "Driver"
+  ],
+  "entries": [
+    "platformRun"
+  ],
+  "link": {
+    "imports": [
+      "Driver"
+    ],
+    "source": "entry.lm"
+  },
+  "assembly": "assembly.toml",
   "adapters": [
     {
       "id": "local:portable-cli/c-native",
       "profile": "c-native",
       "abiVersion": 1,
-      "operations": { "Console.line": "host_line" },
-      "exports": { "platformRun": "app_run" }
+      "operations": {
+        "Console.line": "host_line"
+      },
+      "exports": {
+        "platformRun": "app_run"
+      },
+      "hostFiles": [
+        "host/c/main.c"
+      ],
+      "product": "executable"
     },
     {
       "id": "local:portable-cli/go-native",
       "profile": "go-native",
       "abiVersion": 1,
-      "operations": { "Console.line": "Line" },
-      "exports": { "platformRun": "Run" }
+      "operations": {
+        "Console.line": "Line"
+      },
+      "exports": {
+        "platformRun": "Run"
+      },
+      "hostFiles": [
+        "host/go/main.go",
+        "host/go/go.mod",
+        "host/go/go.sum"
+      ],
+      "product": "executable"
     }
   ]
 }

@@ -60,7 +60,7 @@ Each adapter selects one compiler-defined profile, host ABI version and complete
 symbol maps. `preparePlatformProject` checks the source contract and application before adapter
 selection or lowering. Callers supply canonical source snapshots and a `ModuleHost`; checking
 needs no filesystem, C compiler or Go toolchain. Normal CLI integration and host-input cache
-invalidation remain phase 3 work.
+invalidation are implemented in the normal commands (see below).
 
 The example linker supplies the application's `app { pf: platform "./platform" }` header and
 `pf.Driver` import, then appends the ordinary Laminar `entry.lm` wrapper. `main.lm` imports
@@ -93,3 +93,19 @@ roots, strict callback typing, tool-free emission and early Go-only rejection. I
 both hosts with ordinary and optimized lowering, checking success and checked failure through the
 same artifact inventory. The shared boundary corpus covers transfer conversions, deferred errors,
 unsupported suspension and lifecycle/cleanup behavior in more depth.
+
+## Normal commands
+
+`../hello-cli/main.lm` is an ordinary application with an `app` header selecting this package.
+`platform.json` also declares the entry `link` (imports and `entry.lm`), the `assembly` manifest,
+and each adapter's `hostFiles` and `product`. From `ts/`:
+
+```sh
+bun cli/laminar.ts check examples/platforms/hello-cli/main.lm
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target go --optimize
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target native -- --fail-output   # exit 74
+bun cli/laminar.ts emit examples/platforms/hello-cli/main.lm --target native -o /tmp/hello-emit
+bun cli/laminar.ts build examples/platforms/hello-cli/main.lm --target go -o /tmp/hello-build
+```
+
+Builds and runs use the assembly cache; set `LAMINAR_BUILD_CACHE=0` to disable it.

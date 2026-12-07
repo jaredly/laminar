@@ -75,6 +75,13 @@ import {
     runtimeExportNames,
 } from '../src/backends/ts/runtimeExportNames.ts';
 import { format as formatTypeScript } from 'oxfmt';
+import {
+    buildArtifact,
+    emitArtifact,
+    isPlatformApplication,
+    prepareProject,
+    runProject,
+} from '../src/platform-project.ts';
 
 const usage = `usage: laminar check <file> [--published]
        laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
@@ -83,6 +90,10 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> --target ts [--i ./some/runtime/dir] [--ints default|exact]
        laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
+       explicit platform (an app header): [--target native|go] [--adapter <id>]
+           [-o <artifact-directory>] (emit, build; absent or empty); run passes -- <args> through.
+           check/test use the platform's checked contract; emit stages generated bindings, host
+           snapshots and recipes without invoking a foreign tool; build/run assemble and cache.
        emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
        test: [--dependencies] (include reached modules once, dependency first)
        all: [--source-root <directory>] (default: entry directory)
@@ -115,10 +126,20 @@ function parseArgs(argv: string[]) {
         time: undefined as true | undefined,
         published: false,
         typeErrors: undefined as TypeErrorMode | undefined,
+        adapter: undefined as string | undefined,
+        programArgs: [] as string[],
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
-        if (arg === '--source-root') {
+        if (arg === '--') {
+            flags.programArgs = rest.slice(i + 1);
+            break;
+        }
+        if (arg === '--adapter') {
+            flags.adapter = rest[++i];
+            if (!flags.adapter)
+                throw new CompileError('usage', 'usage', `--adapter needs an adapter id\n${usage}`);
+        } else if (arg === '--source-root') {
             const root = rest[++i];
             if (!root || root.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--source-root needs a directory');
@@ -323,6 +344,13 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
+        const platformApp = isPlatformApplication(source);
+        if (args.adapter && !platformApp)
+            throw new CompileError(
+                'usage',
+                'usage',
+                '--adapter needs an application with an app header',
+            );
         // `check` is strict; the commands that execute or emit defer unless told otherwise.
         const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
         /** Deferred errors stay errors to whoever reads them, though the command goes on. */
@@ -335,6 +363,84 @@ async function main(argv: string[]): Promise<number> {
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
         };
+        /** Explicit platforms: the package selects the host, so no compatibility globals apply. */
+        async function runPlatformCommand(): Promise<number> {
+            if (args.published)
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    '--published is not supported for platform applications',
+                );
+            const supported = ['native', 'go'];
+            const target = args.command === 'test' ? undefined : (args.target ?? 'native');
+            if (target && !supported.includes(target))
+                throw new CompileError(
+                    'usage',
+                    'platform/unsupported-target',
+                    `Explicit platforms support --target native or go, not ${target}`,
+                );
+            const request = {
+                file,
+                text: source,
+                sourceId: canonical,
+                target: target ?? 'native',
+                adapterId: args.adapter,
+                typeErrors,
+                mode: args.mode,
+                optimize: args.optimize,
+                onTypeErrors,
+            };
+            if (args.command === 'test') {
+                const project = prepareProject({
+                    ...request,
+                    resolveTarget: (profile) =>
+                        detectTarget(profile === 'c-native' ? 'native' : 'go'),
+                });
+                const reports = runTests(project.root.text, {
+                    ...project.moduleOptions,
+                    platformSelection: project.selection,
+                    source: { id: canonical, path: resolve(file) },
+                    typeErrors,
+                    onTypeErrors,
+                    dependencies: args.dependencies,
+                    filter: args.filter,
+                    ...nodeHost(),
+                });
+                process.stdout.write(formatReports(reports, file));
+                return reports.some((r) => r.failure) ? 1 : 0;
+            }
+            const project = prepareProject(request);
+            if (args.command === 'check') {
+                console.log(`${file}: ok`);
+                return 0;
+            }
+            if (args.command === 'run') {
+                const result = runProject(project, {
+                    optimize: args.optimize,
+                    destination: args.output,
+                    args: args.programArgs,
+                });
+                process.stdout.write(result.stdout);
+                process.stderr.write(result.stderr);
+                return result.status;
+            }
+            if (!args.output)
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    `${args.command} of a platform application needs -o <artifact-directory>`,
+                );
+            const options = { destination: args.output, optimize: args.optimize };
+            const artifact =
+                args.command === 'emit'
+                    ? emitArtifact(project, options)
+                    : buildArtifact(project, options);
+            console.log(
+                `${artifact.root} (${artifact.description.state}, cache ${artifact.cacheStatus ?? 'disabled'})`,
+            );
+            return 0;
+        }
+        if (platformApp) return await runPlatformCommand();
         if (args.command === 'check') {
             checkSource(source, { ...programOptions, published: args.published });
             console.log(`${file}: ok`);

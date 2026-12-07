@@ -1,0 +1,6 @@
+app { pf: platform "../portable-cli" }
+import pf.Console
+
+fn main() {
+    Console.line("hello from Laminar — C and Go")
+}

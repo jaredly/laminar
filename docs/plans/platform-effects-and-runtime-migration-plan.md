@@ -1,10 +1,10 @@
 # Plan: platform effects and runtime migration
 
-Status: stages 1–3 complete (2026-12-06); stages 4–5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
+Status: stages 1–4 complete (2026-12-06); stage 5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
 implementation sequence. Associated effect declarations and canonical identities are implemented;
-selected-platform runtime-service routing and compatibility runtime/entry migration are implemented;
-normal explicit-platform command assembly and cache integration remain proposed.
+selected-platform runtime-service routing, compatibility runtime/entry migration and normal
+explicit-platform command assembly/cache integration are implemented; legacy cleanup remains proposed.
 
 ## Goal and completion boundary
 
@@ -457,6 +457,48 @@ Gate: the same production platform application succeeds and catches checked outp
 C and Go, ordinary and optimized. Go-only selection rejects C early. Host-only and binding-only
 changes invalidate builds; unchanged inputs restore complete artifacts. Tool-free emission,
 embedding-only run rejection and incomplete-cache recovery work through normal commands.
+
+Stage 4 implementation (2026-12-06):
+
+- An application whose root has an `app` header is an explicit-platform project in the normal
+  `check`, `emit`, `build`, `run` and `test` commands ([`platform-project.ts`](../../src/platform-project.ts),
+  [`cli/laminar.ts`](../../cli/laminar.ts)); no header keeps the compatibility path. `--target native|go`
+  selects the c-native or go-native adapter, `--adapter <id>` a specific one, `-o <dir>` the artifact
+  directory for `emit`/`build` (absent or empty), and `run` passes arguments after `--` to the program,
+  returning the program's own status (the portable example's 0/74/70 convention).
+- The package is read as immutable snapshots using canonical real paths. Manifest fields beyond
+  adapters are data only: `link` (modules imported into the application root and a package-relative
+  Laminar wrapper appended to it), `assembly` (the existing version-1 assembly TOML, validated by the
+  existing schema; no second recipe language) and, per adapter, `hostFiles` (the only host bytes an
+  assembly sees) and `product` (`executable` or `embedded`). The version-1 binding file is generated
+  from the coordinator's checked operation and entry IDs and added to the inputs; host files cannot
+  supply it. The portable CLI example and a `hello-cli` application use this path.
+- Adapter selection happens before target resolution, so an unsupported adapter (Go-only platform
+  asked for C), unknown target or unknown adapter fails with `platform/unsupported-adapter` before any
+  tool probe, emission or output creation. `emit` writes generated bindings, host snapshots, assets
+  and recipes with no foreign tool; callers may supply `resolveTarget` for fully tool-free emission.
+  `run` rejects `product: "embedded"` adapters (`platform/embedding-host`) before building anything.
+- Build/run use the existing complete, content-verified assembly cache, enabled by default for normal
+  commands (`LAMINAR_ASSEMBLY_CACHE_DIR`, `LAMINAR_BUILD_CACHE=0`, `LAMINAR_BUILD_CACHE_SALT`). The
+  command resolver attests the probed toolchain identity so reuse is permitted; untracked-input
+  detection still bypasses. Emission carries additional fingerprints for package contract, manifest,
+  module and wrapper source, assembly manifest, adapter runtime-service table, the effect-interface
+  version and compiler-supplied compatibility declaration content, on top of the existing emitted
+  inventory, host bytes, binding, adapter/owner, target, toolchain and flag identities. Host-only,
+  binding-only, declaration, runtime-service and assembly-recipe changes each produce a new key; a
+  different platform identity never reuses another selection's entry; a partial entry is a miss and is
+  rewritten. Checking has no persistent cache, so there are no separate checking keys to extend.
+- `check` and `test` use the selected platform's checked contract (strict for `check`); `test` runs
+  pure tests on the reference evaluator with the platform selection and module options of the
+  prepared project, so hosted operations have no reference implementation. Deferred type errors keep
+  the CLI default and `--type-errors strict`; platform applications receive no compatibility globals.
+
+Stage 4 verification: `test/platforms/stage4-commands.test.ts` (21 tests) covers the same production
+application running and catching checked output failure on C and Go, ordinary and optimized; Go-only
+rejection of C before target resolution; tool-free emission; embedded-run rejection; unchanged-input
+cache restoration; host-only, binding-only, declaration, runtime-service and recipe invalidation; cross-
+selection isolation; incomplete-cache recovery; and the CLI check/test/run/exit-status paths. The
+platform/boundary/checked-host suites (214 tests) and `bunx tsc --noEmit` pass.
 
 ### Stage 5 Remove legacy effect authority and close the migration
 

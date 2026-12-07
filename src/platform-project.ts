@@ -1,0 +1,371 @@
+// Normal command integration for explicit platforms (`app { pf: platform "./dir" }`).
+//
+// This is the node-side driver around the toolchain-free coordinator in `platform.ts`: it reads
+// the package as immutable snapshots, selects the adapter before any target or tool probing,
+// links the application to the platform's entry wrappers, and feeds the validated boundary into
+// the existing emit, assemble, cache and artifact-runner APIs. No foreign code is compiled by
+// `check`, `emit` or `test`; host files are explicit content snapshots, never injected snippets.
+import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { detectTarget } from './backend/host.ts';
+import type { TargetConfig } from './backend/target.ts';
+import {
+    assembleArtifact,
+    canonicalJson,
+    emitBoundary,
+    localToolchainResolver,
+    memoryInputMaterializer,
+    runArtifact,
+    validateAssemblyManifest,
+    writeEmittedArtifact,
+    type AssemblyFile,
+    type AssemblyResult,
+    type BoundaryProfile,
+    type CachePolicy,
+    type EmittedBoundary,
+    type ToolchainResolver,
+} from './boundary/index.ts';
+import {
+    COMPATIBILITY_PLATFORM_VERSION,
+    bundledDeclarationSources,
+} from './compatibility-platform.ts';
+import { EFFECT_INTERFACE_VERSION } from './effects.ts';
+import { CompileError, type TypeErrorMode } from './frontend.ts';
+import type { Mode } from './frontend/mode.ts';
+import { createFilesystemModuleHost } from './module-filesystem.ts';
+import { parseSource } from './parse.ts';
+import {
+    headerItems,
+    loadPlatformConfig,
+    preparePlatformProject,
+    selectPlatformAdapter,
+    type LocalPlatform,
+} from './platform.ts';
+import { SourceRegistry, type SourceUnit } from './sources.ts';
+import { stableHash } from './stable-hash.ts';
+
+/** True when the source selects a platform with an `app` header; syntax errors are not this. */
+export function isPlatformApplication(text: string): boolean {
+    try {
+        return parseSource(text).items.some(
+            (item) => item.kind === 'valid' && item.value.type === 'app-header',
+        );
+    } catch {
+        return false;
+    }
+}
+
+/** The boundary profile each command target selects. */
+export function profileForTarget(target: string): BoundaryProfile {
+    if (target === 'native') return 'c-native';
+    if (target === 'go') return 'go-native';
+    throw failure(
+        'unsupported-target',
+        `Explicit platforms support --target native or go, not ${target}`,
+    );
+}
+
+function failure(code: string, message: string, source?: SourceUnit): CompileError {
+    if (!source) return new CompileError('usage', `platform/${code}`, message);
+    return CompileError.inSources(new SourceRegistry([source]), [
+        {
+            stage: 'usage',
+            code: `platform/${code}`,
+            message,
+            primary: { sourceId: source.id, span: { start: 0, end: 1 } },
+            related: [],
+            help: [],
+        },
+    ]);
+}
+
+export type PlatformProjectRequest = {
+    /** The application root as the user named it. */
+    file: string;
+    text: string;
+    /** Canonical identity of the application root. */
+    sourceId: string;
+    /** `native` or `go`, as `--target` spells them. */
+    target: string;
+    adapterId?: string;
+    typeErrors: TypeErrorMode;
+    mode?: Mode;
+    optimize?: boolean;
+    /** Supply a target without probing a foreign toolchain (tool-free emission). */
+    resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
+    onTypeErrors?: (errors: CompileError) => void;
+};
+
+const readText = (path: string, what: string, source?: SourceUnit): string => {
+    try {
+        return readFileSync(path, 'utf8');
+    } catch {
+        throw failure('package-path', `Cannot read platform ${what} ${path}`, source);
+    }
+};
+
+/** Insert the link imports after the application header and append the wrapper source. */
+function linkApplication(root: SourceUnit, platform: LocalPlatform, alias: string, link: string) {
+    const header = headerItems(root).find((h) => h.type === 'app-header')!;
+    const rest = root.text.slice(header.loc);
+    const line = /^[^\n]*\n?/.exec(rest)![0];
+    const at = header.loc + line.length;
+    const imports = (platform.link?.imports ?? []).map((name) => `import ${alias}.${name}\n`);
+    const needsNewline = line.endsWith('\n') ? '' : '\n';
+    return {
+        ...root,
+        text:
+            root.text.slice(0, header.loc + line.length) +
+            needsNewline +
+            imports.join('') +
+            root.text.slice(at) +
+            (link ? `\n${link}\n` : ''),
+    };
+}
+
+export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> & {
+    root: SourceUnit;
+    packageRoot: string;
+    profile: BoundaryProfile;
+    product: 'executable' | 'embedded';
+    files: readonly AssemblyFile[];
+    /** Fingerprints of every package input not otherwise visible in the generated code. */
+    fingerprints: readonly { id: string; fingerprint: string }[];
+};
+
+/**
+ * Check an explicit-platform application and everything it needs to assemble. The adapter is
+ * selected before the target is resolved, so an unsupported selection fails before any tool runs.
+ */
+export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
+    // Canonical paths on both sides: module hosts report real paths, so symlinked checkouts or
+    // temporary directories must not make the package look like it escapes its own root.
+    const application: SourceUnit = {
+        id: request.sourceId,
+        path: realpathSync(resolve(request.file)),
+        text: request.text,
+    };
+    const app = headerItems(application).find((h) => h.type === 'app-header');
+    if (!app)
+        throw failure('application-header', 'Application has no platform header', application);
+    if (!app.path.startsWith('./') && !app.path.startsWith('../'))
+        throw failure('package-path', 'Only local platform paths are supported', application);
+    const lexicalRoot = resolve(dirname(application.path), app.path);
+    if (!existsSync(lexicalRoot))
+        throw failure('package-path', `Platform directory ${app.path} does not exist`, application);
+    const packageRoot = realpathSync(lexicalRoot);
+    const contractPath = join(packageRoot, 'platform.lm');
+    const configPath = join(packageRoot, 'platform.json');
+    const contract: SourceUnit = {
+        id: contractPath,
+        path: contractPath,
+        text: readText(contractPath, 'contract', application),
+    };
+    const config: SourceUnit = {
+        id: configPath,
+        path: configPath,
+        text: readText(configPath, 'manifest', application),
+    };
+    const configured = loadPlatformConfig(config);
+    const profile = profileForTarget(request.target);
+    // Adapter availability is decided here, before any target probing or tool invocation.
+    const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
+    const link = configured.link
+        ? readText(join(packageRoot, configured.link.source), 'link source', application)
+        : '';
+    const root = linkApplication(application, configured, app.alias.text, link);
+    const target =
+        request.resolveTarget?.(profile) ?? detectTarget(request.target as 'native' | 'go');
+    const prepared = preparePlatformProject({
+        root,
+        contract,
+        config,
+        host: createFilesystemModuleHost(),
+        profile,
+        adapterId: adapter.id,
+        target,
+        mode: request.mode,
+        typeErrors: request.typeErrors,
+        onTypeErrors: request.onTypeErrors,
+    });
+
+    // Host files are content snapshots taken now; the assembly manifest decides what they build.
+    const assemblyPath = join(packageRoot, configured.assembly ?? 'assembly.toml');
+    const manifest = existsSync(assemblyPath)
+        ? { path: 'assembly.toml', text: readText(assemblyPath, 'assembly manifest') }
+        : undefined;
+    const files: AssemblyFile[] = (adapter.hostFiles ?? []).map((path) => ({
+        path,
+        bytes: new Uint8Array(readFileSync(join(packageRoot, path))),
+    }));
+    if (!manifest)
+        throw failure('assembly', `Platform ${configured.id} has no assembly manifest`, config);
+    const assembly = { root: packageRoot, profile, manifest, files };
+    const section = validateAssemblyManifest(assembly, profile);
+    if (!section.ok)
+        throw new CompileError(
+            'build',
+            'assembly/invalid-manifest',
+            section.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
+        );
+    // The bindings file is generated from the checked operation and entry IDs, never authored.
+    const bindingsPath = section.value.section.bindings;
+    const bindingFile = prepared.spec.bindings;
+    if (bindingsPath && bindingFile?.kind === 'parsed') {
+        if (files.some((f) => f.path === bindingsPath))
+            throw failure(
+                'assembly',
+                `Host files cannot supply the generated bindings ${bindingsPath}`,
+                config,
+            );
+        files.push({
+            path: bindingsPath,
+            bytes: new TextEncoder().encode(JSON.stringify(bindingFile.file)),
+        });
+    }
+    prepared.spec.assembly = { ...assembly, files };
+
+    const moduleSources = (configured.modules ?? []).map((name) => [
+        name,
+        readText(join(packageRoot, `${name}.lm`), `module ${name}`),
+    ]);
+    const fingerprints = [
+        {
+            id: 'platform-package',
+            fingerprint: stableHash(
+                canonicalJson({
+                    contract: contract.text,
+                    manifest: config.text,
+                    modules: moduleSources,
+                    link,
+                    assembly: manifest.text,
+                }),
+            ),
+        },
+        {
+            id: 'platform-runtime-services',
+            fingerprint: stableHash(canonicalJson(adapter.runtimeServices ?? null)),
+        },
+        {
+            id: 'platform-compiler',
+            fingerprint: stableHash(
+                canonicalJson({
+                    effectInterface: EFFECT_INTERFACE_VERSION,
+                    compatibility: COMPATIBILITY_PLATFORM_VERSION,
+                    drivers: bundledDeclarationSources(),
+                }),
+            ),
+        },
+    ];
+    return {
+        ...prepared,
+        root,
+        packageRoot,
+        profile,
+        product: adapter.product ?? 'executable',
+        files,
+        fingerprints,
+    };
+}
+
+export function emitProject(
+    project: PreparedPlatformProject,
+    options: { optimize?: boolean } = {},
+): EmittedBoundary {
+    const validated = project.validate();
+    if (!validated.ok)
+        throw new CompileError(
+            'build',
+            'boundary',
+            validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
+        );
+    return emitBoundary(validated.value, {
+        optimization: { optimize: options.optimize ?? false },
+        additionalFingerprints: project.fingerprints,
+    });
+}
+
+/** A resolver that attests the probed toolchain identity is complete enough to key the cache. */
+export const cachingToolchainResolver: ToolchainResolver = (request) => ({
+    ...localToolchainResolver(request),
+    cacheable: true,
+});
+
+export function assemblyCachePolicy(env: NodeJS.ProcessEnv = process.env): CachePolicy {
+    if (env.LAMINAR_BUILD_CACHE === '0') return { mode: 'disabled' };
+    return {
+        mode: 'enabled',
+        directory: resolve(
+            env.LAMINAR_ASSEMBLY_CACHE_DIR ?? join(tmpdir(), 'laminar-assembly-cache-v1'),
+        ),
+        salt: env.LAMINAR_BUILD_CACHE_SALT ?? '',
+    };
+}
+
+const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
+    result.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n');
+
+export type PlatformArtifactOptions = {
+    destination: string;
+    optimize?: boolean;
+    cache?: CachePolicy;
+    resolver?: ToolchainResolver;
+};
+
+/** `emit`: stage the complete inventory. No foreign tool is invoked. */
+export function emitArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
+    const emitted = emitProject(project, options);
+    const target = project.spec.target;
+    const result = writeEmittedArtifact(emitted, {
+        destination: resolve(options.destination),
+        inputs: memoryInputMaterializer({ files: project.files }),
+        knownToolchain: { id: target.toolchain.compiler, fingerprint: null },
+        cache: options.cache,
+    });
+    if (!result.ok) throw new CompileError('build', 'assembly', describe(result));
+    return result.value;
+}
+
+/** `build`: compile the foreign host and generated code, restoring complete cached artifacts. */
+export function buildArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
+    const emitted = emitProject(project, options);
+    const result = assembleArtifact(emitted, {
+        destination: resolve(options.destination),
+        inputs: memoryInputMaterializer({ files: project.files }),
+        resolver: options.resolver ?? cachingToolchainResolver,
+        optimization: options.optimize ? 2 : 0,
+        cache: options.cache ?? assemblyCachePolicy(),
+    });
+    if (!result.ok) throw new CompileError('build', 'assembly', describe(result));
+    return result.value;
+}
+
+/** `run`: products needing an embedding host are refused before anything is built. */
+export function runProject(
+    project: PreparedPlatformProject,
+    options: Partial<PlatformArtifactOptions> & { args?: string[] } = {},
+): { status: number; stdout: string; stderr: string } {
+    if (project.product === 'embedded')
+        throw failure(
+            'embedding-host',
+            `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
+        );
+    const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
+    try {
+        const artifact = buildArtifact(project, {
+            ...options,
+            destination: options.destination ?? join(temporary!, 'artifact'),
+        });
+        const run = runArtifact(artifact, { args: options.args ?? [] });
+        if (!run.ok)
+            throw new CompileError(
+                'build',
+                'artifact-run',
+                run.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
+            );
+        return { status: run.status ?? 70, stdout: run.stdout, stderr: run.stderr };
+    } finally {
+        if (temporary) rmSync(temporary, { recursive: true, force: true });
+    }
+}
