@@ -6,9 +6,18 @@
 // POJO decoder admits the same values and reports the same stable codes and paths. The
 // validator produces the canonical external encoding; the compiled schema operation then
 // constructs the nominal value through its checked decoder.
-import { declarationIdentity } from './frontend/identity.ts';
+import {
+    declarationIdentity,
+    decodeDeclarationIdentity,
+    definitionIdentity,
+    unitIdentity,
+} from './frontend/identity.ts';
 import type { ModuleInterface } from './module-check.ts';
-import { collectSchemaShapes, type CheckedSchemaShape } from './schema-shapes.ts';
+import {
+    collectSchemaShapes,
+    type CheckedSchema,
+    type CheckedSchemaShape,
+} from './schema-shapes.ts';
 
 /** A generated external artifact. `runtime` is plain JavaScript with no module syntax. */
 export type SchemaArtifact = {
@@ -20,6 +29,11 @@ export type SchemaArtifact = {
     runtime: string;
     decode: string;
     encode: string;
+    /**
+     * The checked shape as plain JSON data (nominal references inlined), for a host that builds
+     * a form or parser from the descriptor without reading the generated functions.
+     */
+    descriptor: unknown;
     /** Declaration and exported runtime, ready to write as a `.ts` module. */
     module: string;
 };
@@ -32,6 +46,7 @@ export type ApplicationSchemaSource = {
     rootBindings: { readonly types: ReadonlyMap<string, string> };
     graph: {
         readonly root: {
+            readonly source?: { readonly id: string };
             readonly imports: readonly {
                 readonly item: { readonly alias?: { readonly text: string } };
                 readonly target: {
@@ -40,12 +55,62 @@ export type ApplicationSchemaSource = {
                 };
             }[];
         };
+        /** The checked module units, for finding a declaration that requested `derive schema`. */
+        readonly units?: ReadonlyMap<string, { readonly items: readonly unknown[] }>;
     };
+    /** Deferred diagnostics, for carrying a failed derivation's code and path. */
+    diagnostics?: readonly {
+        readonly code: string;
+        readonly message: string;
+        readonly primary?: { readonly sourceId?: string };
+    }[];
 };
+
+/**
+ * Why a written requirement could not be resolved. `missing-type` is an absent name;
+ * `missing-schema` is an owner that never requested a schema; `schema-invalid` is an owner that
+ * requested one but whose shape was refused (the deferred schema diagnostic is in `detail`).
+ */
+export type SchemaResolutionFailure = 'missing-type' | 'missing-schema' | 'schema-invalid';
 
 export type ResolvedApplicationSchema =
     | { ok: true; identity: string; member: string; artifact: SchemaArtifact }
-    | { ok: false; message: string };
+    | {
+          ok: false;
+          reason: SchemaResolutionFailure;
+          message: string;
+          detail?: { code: string; message: string };
+      };
+
+/** One requirement the platform asks a schema for, with its contract location. */
+export type SchemaRequirementInput = {
+    readonly name: string;
+    /** Offset of the requirement in the contract source. */
+    readonly loc?: number;
+};
+
+export type ResolvedRequiredSchema = {
+    readonly requirement: SchemaRequirementInput;
+    readonly resolution: ResolvedApplicationSchema;
+};
+
+/** Resolve several schema requirements in order, keeping each requirement's source location. */
+export function resolveRequiredSchemas(
+    analysis: ApplicationSchemaSource,
+    requirements: readonly SchemaRequirementInput[],
+    options: { typeName?: (written: string) => string; ints?: 'default' | 'exact' } = {},
+): readonly ResolvedRequiredSchema[] {
+    return requirements.map((requirement) => {
+        const typeName = options.typeName?.(requirement.name);
+        return {
+            requirement,
+            resolution: resolveApplicationSchema(analysis, requirement.name, {
+                ...(typeName !== undefined ? { typeName } : {}),
+                ...(options.ints !== undefined ? { ints: options.ints } : {}),
+            }),
+        };
+    });
+}
 
 /**
  * Resolve a written requirement name — such as `Config` after `import ./Settings as Config` —
@@ -70,23 +135,100 @@ export function resolveApplicationSchema(
     if (identity === undefined)
         return {
             ok: false,
+            reason: 'missing-type',
             message: `No type \`${written}\` is declared in or imported by the application root`,
         };
+    const shapes = new Map(collectSchemaShapes(analysis.interfaces.values()));
     let member: string | undefined;
     for (const iface of analysis.interfaces.values()) {
         member = iface.schemaMembers.get(identity);
         if (member !== undefined) break;
     }
-    if (member === undefined)
+    // A program root's own schema is published as a shape but has no export path, so its
+    // `schema` member identity is synthesized from the declaration.
+    if (member === undefined && shapes.has(identity)) {
+        const decoded = decodeDeclarationIdentity(identity)!;
+        member = definitionIdentity(
+            unitIdentity(decoded.sourceId),
+            declarationIdentity(decoded.sourceId, [...decoded.path, 'schema']),
+        );
+    }
+    if (member === undefined) {
+        // An owner that wrote `derive schema` but published no capability was refused; keep the
+        // schema plan's diagnostic code and path instead of reporting a missing request.
+        if (requestedSchema(analysis, identity)) {
+            const diagnostic = deferredSchemaDiagnostic(analysis, identity);
+            return {
+                ok: false,
+                reason: 'schema-invalid',
+                message: `The owner of \`${written}\` requested a schema that could not be derived`,
+                ...(diagnostic
+                    ? { detail: { code: diagnostic.code, message: diagnostic.message } }
+                    : {}),
+            };
+        }
         return {
             ok: false,
+            reason: 'missing-schema',
             message: `The owner of \`${written}\` has not published a schema capability`,
         };
-    const artifact = generateSchemaArtifact(analysis.interfaces.values(), identity, {
-        typeName: options.typeName ?? `${identifier(written)}Input`,
-        ...(options.ints !== undefined ? { ints: options.ints } : {}),
-    });
+    }
+    let artifact: SchemaArtifact;
+    try {
+        artifact = generateSchemaArtifactFromShapes(shapes, identity, {
+            typeName: options.typeName ?? `${identifier(written)}Input`,
+            ...(options.ints !== undefined ? { ints: options.ints } : {}),
+        });
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        return {
+            ok: false,
+            reason: 'schema-invalid',
+            message: `The schema of \`${written}\` could not be generated`,
+            detail: {
+                code: /refers to itself/.test(detail) ? 'schema-cycle' : 'schema-unsupported',
+                message: detail,
+            },
+        };
+    }
     return { ok: true, identity, member, artifact };
+}
+
+type GraphItem = {
+    readonly type: string;
+    readonly name?: { readonly text: string };
+    readonly items?: readonly {
+        readonly type: string;
+        readonly name?: { readonly text: string };
+    }[];
+};
+
+/** Did the owning module request `derive schema` in the type's `impl`? */
+function requestedSchema(analysis: ApplicationSchemaSource, identity: string): boolean {
+    const decoded = decodeDeclarationIdentity(identity);
+    if (!decoded) return false;
+    const unit = analysis.graph.units?.get(decoded.sourceId);
+    if (!unit) return false;
+    const name = decoded.path[decoded.path.length - 1];
+    return (unit.items as readonly GraphItem[]).some(
+        (item) =>
+            item.type === 'impl' &&
+            item.name?.text === name &&
+            (item.items ?? []).some(
+                (inner) => inner.type === 'derive' && inner.name?.text === 'schema',
+            ),
+    );
+}
+
+function deferredSchemaDiagnostic(
+    analysis: ApplicationSchemaSource,
+    identity: string,
+): { code: string; message: string } | undefined {
+    const decoded = decodeDeclarationIdentity(identity);
+    const diagnostic = analysis.diagnostics?.find(
+        (one) => one.code.startsWith('schema-') && one.primary?.sourceId === decoded?.sourceId,
+    );
+    return diagnostic && { code: diagnostic.code, message: diagnostic.message };
 }
 
 export function generateSchemaArtifact(
@@ -94,7 +236,15 @@ export function generateSchemaArtifact(
     identity: string,
     options: { typeName?: string; ints?: 'default' | 'exact' } = {},
 ): SchemaArtifact {
-    const shapes = collectSchemaShapes(interfaces);
+    return generateSchemaArtifactFromShapes(collectSchemaShapes(interfaces), identity, options);
+}
+
+/** The same artifact from already-canonical shapes, including a program root's own schemas. */
+export function generateSchemaArtifactFromShapes(
+    shapes: ReadonlyMap<string, CheckedSchema>,
+    identity: string,
+    options: { typeName?: string; ints?: 'default' | 'exact' } = {},
+): SchemaArtifact {
     const root = shapes.get(identity);
     if (!root) throw Error(`No checked schema is published for ${identity}`);
 
@@ -138,6 +288,7 @@ export function generateSchemaArtifact(
         runtime,
         decode,
         encode,
+        descriptor: shape,
         module: [declaration, '', runtime, `export { ${decode}, ${encode} };`, ''].join('\n'),
     };
 }

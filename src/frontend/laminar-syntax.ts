@@ -878,7 +878,9 @@ export const syntax: SyntaxDescription = {
         Requirement: [
             list(':', b('name', 'id'), b('ann', 'Type')),
             list(' ', lit('type'), b('name', 'id')),
+            list(' ', lit('type'), b('name', 'id'), lit('derives'), many('derives', 'Derivation')),
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ],
+        Derivation: [list(',', many('names', 'id')), b('name', 'id')],
     },
 };

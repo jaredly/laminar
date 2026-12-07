@@ -789,7 +789,15 @@ HeaderItem {
     [" " "exposes" names:Exposures] -> ({type: "exposes-header", names, loc: node.loc})
 }
 Requirement {
-    [":" name:id ann:Type] -> ({kind: "value", name, ann})
-    [" " "type" name:id] -> ({kind: "type", name})
-    [" " name:id "::" ...ann:*Type] -> ({kind: "value", name, ann})
+    [":" name:id ann:Type] -> ({kind: "value", name, ann, loc: node.loc})
+    [" " "type" name:id] -> ({kind: "type", name, derives: [], loc: node.loc})
+    [" " "type" name:id "derives" ...derives:Derivation] -> ({kind: "type", name, derives: derives.flat(), loc: node.loc})
+    [" " name:id "::" ...ann:*Type] -> ({kind: "value", name, ann, loc: node.loc})
+}
+
+// One or more capability names after `derives`; the comma-list form is reserved for later
+// capabilities. `schema` is the only capability this stage recognizes.
+Derivation {
+    ["," ...names:id] -> names
+    name:id -> [name]
 }

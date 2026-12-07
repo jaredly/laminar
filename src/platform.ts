@@ -1,6 +1,11 @@
 import { freezePlatformSelection } from './compatibility-platform.ts';
 import { requireImport } from './runtime-imports.ts';
-import { declarationIdentity, definitionIdentity, unitIdentity } from './frontend/identity.ts';
+import {
+    declarationIdentity,
+    decodeDeclarationIdentity,
+    definitionIdentity,
+    unitIdentity,
+} from './frontend/identity.ts';
 import {
     createServiceBinding,
     installRuntimeWrappers,
@@ -29,14 +34,16 @@ import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { SUPPORTED_ABI_VERSION, type BoundaryProfile } from './boundary/types.ts';
 import { CompileError } from './frontend.ts';
 import { parseSource } from './parse.ts';
-import { isHeader, type HeaderItem } from './frontend/ast.ts';
+import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
+import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js.ts';
+import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
 import { lowerCheckedProgram } from './modules.ts';
 import type { TargetConfig } from './backend/target.ts';
 import { validateBoundary } from './boundary/validate.ts';
 import type { BindingFileInput, BoundarySpec, AssemblyInput } from './boundary/types.ts';
 
 export type PlatformRequirement =
-    | { kind: 'type'; name: string }
+    | { kind: 'type'; name: string; derives?: readonly string[] }
     | { kind: 'value'; name: string; signature: string };
 export type PlatformAdapter = {
     id: string;
@@ -80,6 +87,29 @@ function fail(source: SourceUnit, code: string, message: string): never {
             message,
             primary: { sourceId: source.id, span: { start: 0, end: 1 } },
             related: [],
+            help: [],
+        },
+    ]);
+}
+/** A contract error whose primary location is one requirement in the contract source. */
+function failRequirement(
+    contract: SourceUnit,
+    requirement: Requirement,
+    code: string,
+    message: string,
+    related: import('./diagnostics.ts').Diagnostic['related'] = [],
+): never {
+    const end = requirement.name.loc + requirement.name.text.length;
+    throw CompileError.inSources(new SourceRegistry([contract]), [
+        {
+            stage: 'usage',
+            code: `platform/${code}`,
+            message,
+            primary: {
+                sourceId: contract.id,
+                span: { start: requirement.loc, end: Math.max(end, requirement.loc + 1) },
+            },
+            related,
             help: [],
         },
     ]);
@@ -403,6 +433,42 @@ export function platformModuleOptions(
         },
     };
 }
+type CheckedProgram = ReturnType<typeof analyzeProgram>;
+
+/** Where an application type is declared, for a related diagnostic location. */
+function applicationTypeLocation(
+    checked: CheckedProgram,
+    written: string,
+): { sourceId: string; span: { start: number; end: number } } | undefined {
+    let identity = checked.rootScope.types.get(written);
+    if (identity === undefined)
+        for (const edge of checked.graph.root.imports) {
+            const name = edge.item.alias?.text ?? edge.target.typeName;
+            if (name === written && edge.target.typeName !== undefined) {
+                identity = declarationIdentity(edge.target.source.id, [edge.target.typeName]);
+                break;
+            }
+        }
+    if (identity === undefined) return undefined;
+    const decoded = decodeDeclarationIdentity(identity);
+    if (!decoded) return undefined;
+    const name = decoded.path[decoded.path.length - 1]!;
+    const unit = checked.graph.units.get(decoded.sourceId);
+    const items = (unit?.items ?? []) as readonly {
+        type: string;
+        name?: { text: string; loc: number };
+    }[];
+    const declaration = items.find(
+        (item) =>
+            (item.type === 'type-alias' || item.type === 'nominal') && item.name?.text === name,
+    );
+    const loc = declaration?.name?.loc;
+    return {
+        sourceId: decoded.sourceId,
+        span: loc === undefined ? { start: 0, end: 1 } : { start: loc, end: loc + name.length },
+    };
+}
+
 export function checkPlatformApplication(
     root: SourceUnit,
     platform: LocalPlatform,
@@ -410,6 +476,9 @@ export function checkPlatformApplication(
 ) {
     const checked = analyzeProgram(root, options);
     for (const requirement of platform.requirements) {
+        // A type requirement that asks for a derivation is resolved after the program is
+        // checked, so the resolver reports the more precise `platform/missing-type`.
+        if (requirement.kind === 'type' && requirement.derives?.length) continue;
         const bindings =
             requirement.kind === 'value' ? checked.rootScope.values : checked.rootScope.types;
         if (!bindings.has(requirement.name))
@@ -553,12 +622,33 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             'module-inventory',
             'Module inventory must contain unique type module names',
         );
+    for (const requirement of requirements.items) {
+        if (requirement.kind !== 'type') continue;
+        const seen = new Set<string>();
+        for (const derivation of requirement.derives) {
+            if (derivation.text !== 'schema')
+                failRequirement(
+                    input.contract,
+                    requirement,
+                    'unsupported-derivation',
+                    `Unknown derivation \`${derivation.text}\`; the supported derivation is \`schema\``,
+                );
+            if (seen.has(derivation.text))
+                failRequirement(
+                    input.contract,
+                    requirement,
+                    'unsupported-derivation',
+                    `Duplicate derivation \`${derivation.text}\``,
+                );
+            seen.add(derivation.text);
+        }
+    }
     const platform: LocalPlatform = {
         ...configured,
         exposes: exposes.names.map((n) => n.text),
         requirements: requirements.items.map((r) =>
             r.kind === 'type'
-                ? { kind: 'type', name: r.name.text }
+                ? { kind: 'type', name: r.name.text, derives: r.derives.map((d) => d.text) }
                 : {
                       kind: 'value',
                       name: r.name.text,
@@ -808,6 +898,50 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         checked.graph.sources.add(input.contract);
         checked.graph.sources.add(input.config);
     }
+    // Resolve `derives schema` requirements after the checked program settles and before any
+    // schema-derived artifact exists. Eligibility is independent of the selected adapter.
+    const schemaRequirements = requirements.items.flatMap((item, index) => {
+        if (item.kind !== 'type') return [];
+        const requirement = platform.requirements[index]!;
+        if (requirement.kind !== 'type' || !requirement.derives?.includes('schema')) return [];
+        return [
+            {
+                item,
+                input: { name: requirement.name, loc: item.loc } satisfies SchemaRequirementInput,
+            },
+        ];
+    });
+    const resolvedSchemas = resolveRequiredSchemas(
+        checked,
+        schemaRequirements.map((one) => one.input),
+        { ints: checked.graph.ints },
+    );
+    for (const [index, { resolution }] of resolvedSchemas.entries()) {
+        if (resolution.ok) continue;
+        const { item } = schemaRequirements[index]!;
+        const related = applicationTypeLocation(checked, item.name.text);
+        const detail = resolution.detail
+            ? ` (${resolution.detail.code}: ${resolution.detail.message})`
+            : '';
+        failRequirement(
+            input.contract,
+            item,
+            resolution.reason,
+            `${resolution.message}${detail}`,
+            related ? [{ ...related, label: `application type \`${item.name.text}\`` }] : [],
+        );
+    }
+    const shapes = collectSchemaShapes(checked.interfaces.values());
+    const schemaArtifacts = resolvedSchemas.map(({ requirement, resolution }) => {
+        if (!resolution.ok) throw Error('unreachable: failed schema resolution was reported');
+        return {
+            written: requirement.name,
+            identity: resolution.identity,
+            member: resolution.member,
+            artifact: resolution.artifact,
+            fingerprint: schemaFingerprint(resolution.identity, shapes),
+        };
+    });
     const program = structuredClone(lowerCheckedProgram(checked));
     program.runtimeAuthority = runtimeAuthority;
     installRuntimeWrappers(program);
@@ -887,6 +1021,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         program,
         operations,
         exports,
+        /** Schemas required by `derives schema`, with canonical identities and fingerprints. */
+        resolvedSchemas: schemaArtifacts,
         spec,
         runtimeAuthority,
         /** Module-graph options of this selection, for callers that check more source with it. */

@@ -53,6 +53,7 @@ import {
     LinearInterp,
     HeaderItem,
     Requirement,
+    Derivation,
 } from './ast.ts';
 
 export const grammar = new Grammar({
@@ -3716,20 +3717,55 @@ grammar.add('Requirement', [
             kind: 'value',
             name,
             ann,
+            loc: node.loc,
         }),
     ),
     // Requirement:2
     option(
         list(' ', lit('type'), b('name', 'id')),
-        ({ name, node }: { name: Id; node: Node }): Requirement => ({ kind: 'type', name }),
+        ({ name, node }: { name: Id; node: Node }): Requirement => ({
+            kind: 'type',
+            name,
+            derives: [],
+            loc: node.loc,
+        }),
     ),
     // Requirement:3
+    option(
+        list(' ', lit('type'), b('name', 'id'), lit('derives'), many('derives', 'Derivation')),
+        ({
+            name,
+            derives,
+            node,
+        }: {
+            name: Id;
+            derives: Derivation[];
+            node: Node;
+        }): Requirement => ({
+            kind: 'type',
+            name,
+            derives: derives.flat(),
+            loc: node.loc,
+        }),
+    ),
+    // Requirement:4
     option(
         list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ({ name, ann, node }: { name: Id; ann: Type; node: Node }): Requirement => ({
             kind: 'value',
             name,
             ann,
+            loc: node.loc,
         }),
     ),
+]);
+
+grammar.add('Derivation', [
+    // Derivation:1
+    option(
+        list(',', many('names', 'id')),
+        ({ names, node }: { names: Id[]; node: Node }): Derivation => names,
+    ),
+    // Derivation:2
+    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): Derivation => [name]),
 ]);
