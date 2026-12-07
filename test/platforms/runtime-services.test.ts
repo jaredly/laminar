@@ -57,6 +57,7 @@ function project(
         config: source(
             '/pf/platform.json',
             JSON.stringify({
+                schemaVersion: 1,
                 id: 'test:runtime',
                 root: '.',
                 modules: ['Task', 'Channel', 'Clock'],

@@ -37,10 +37,12 @@ checking; the default is `defer`.
   lifecycle failures map to 70. `--fail-output` deterministically returns the same checked error
   as an actual output failure, before writing anything.
 
-`assembly.toml` supplies declarative host inputs. `prototype.ts` resolves the checked operation
-and wrapper IDs into version-1 foreign binding maps (`host_line`/`app_run` for C, `Line`/`Run` for
-Go). The same virtual source paths and source bytes feed both adapters, preserving public module,
-operation and checked error identities. Host source is supplied as assembly input, never injected
+Each adapter's `assembly` object in `platform.json` supplies its declarative host inputs; the
+coordinator derives the host file set from it and assigns the generated binding file a fixed
+reserved path. `prototype.ts` resolves the checked operation and wrapper IDs into version-1
+foreign binding maps (`host_line`/`app_run` for C, `Line`/`Run` for Go). The same virtual source
+paths and source bytes feed both adapters, preserving public module, operation and checked error
+identities. Host source is supplied as assembly input, never injected
 into Laminar or lowered through a second code generator. Go uses no cgo.
 
 The wrapper has effects and the operation has checked errors, so this exercises the boundary API's
@@ -97,8 +99,8 @@ unsupported suspension and lifecycle/cleanup behavior in more depth.
 ## Normal commands
 
 `../hello-cli/main.lm` is an ordinary application with an `app` header selecting this package.
-`platform.json` also declares the entry `link` (imports and `entry.lm`), the `assembly` manifest,
-and each adapter's `hostFiles` and `product`. From `ts/`:
+`platform.json` also declares the entry `link` (imports and `entry.lm`) and, per adapter, its
+`assembly` declaration and `product`. From `ts/`:
 
 ```sh
 bun cli/laminar.ts check examples/platforms/hello-cli/main.lm

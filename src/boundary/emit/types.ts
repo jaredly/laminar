@@ -49,12 +49,12 @@ export type RecipeGeneratedInput = {
 export type RecipeSourceRoot = string;
 
 /**
- * Declarative host-input declarations copied from the validated manifest. Paths are relative to
- * the caller's assembly root; the assembly API (stage 3) is the only component that reads them.
- * Recipe `sources`/`sourceRoots`/`includeRoots` instead name the staged artifact paths.
+ * Declarative host-input declarations copied from the validated assembly declaration. Paths are
+ * relative to the caller's assembly root; the assembly API (stage 3) is the only component that
+ * reads them. Recipe `sources`/`sourceRoots`/`includeRoots` instead name the staged artifact paths.
  */
 export type RecipeInputs = {
-    /** The caller's version-1 binding file. */
+    /** The coordinator-assigned generated binding file. */
     readonly bindings?: string;
     readonly sources?: readonly string[];
     readonly sourceRoots?: readonly string[];
@@ -83,7 +83,7 @@ export type AssemblyRecipe = {
     /** Artifact-relative path of the built native executable (`.exe` for Windows targets). */
     readonly executable: string;
     readonly assets: readonly AssemblyAsset[];
-    /** Declared host inputs; absent when no assembly manifest was supplied. */
+    /** Declared host inputs; absent when no assembly declaration was supplied. */
     readonly inputs?: RecipeInputs;
     readonly generated: readonly RecipeGeneratedInput[];
     readonly additionalFingerprints: readonly GeneratedInputFingerprint[];

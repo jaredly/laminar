@@ -1,6 +1,6 @@
 # Plan: one platform configuration file (remove assembly TOML)
 
-Status: proposed (2026-12-06). Not started.
+Status: implemented (2026-12-07).
 
 A platform package currently splits its configuration across `platform.json` and `assembly.toml`.
 This plan merges the build recipe into `platform.json`, removes the TOML format and its parser, and

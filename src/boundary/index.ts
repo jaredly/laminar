@@ -4,7 +4,6 @@
 // `sealValidatedBoundary` is deliberately not exported: the branded `ValidatedBoundary` type is
 // constructible only by `validateBoundary`.
 export type {
-    AssembledOutput,
     AssemblyAsset,
     AssemblyCNativeSection,
     AssemblyFile,
@@ -117,7 +116,6 @@ export {
     normalizeRootPath,
     parentDir,
     parseArtifactDescription,
-    parseToml,
     runArtifact,
     runTool,
     sanitizeEnvironment,
@@ -126,7 +124,7 @@ export {
     stageHostPath,
     stageModulePath,
     ToolchainError,
-    validateAssemblyManifest,
+    validateAssemblyDeclaration,
     writeEmittedArtifact,
     writeLibrarySourceArtifact,
 } from './assemble/index.ts';
@@ -170,7 +168,4 @@ export type {
     ToolRunResult,
     ToolchainRequest,
     ToolchainResolver,
-    TomlParseResult,
-    TomlTable,
-    TomlValue,
 } from './assemble/index.ts';

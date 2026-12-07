@@ -8,7 +8,7 @@ import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import { abiFingerprint, canonicalJson, compareCodePoints } from './fingerprint.ts';
 import { backendForProfile, resolveBindings } from './bindings.ts';
-import { validateAssemblyManifest } from './assemble/manifest.ts';
+import { validateAssemblyDeclaration } from './assemble/manifest.ts';
 import {
     checkSignature,
     mergeWireGraphs,
@@ -309,8 +309,8 @@ export function validateBoundary(
     // Assembly section: structural/path validation only (no filesystem access). The selected
     // profile is the only one assembled; emission folds these declarations into the recipe.
     let assemblySection: ValidatedBoundary['assemblySection'];
-    if (spec.assembly?.manifest) {
-        const section = validateAssemblyManifest(spec.assembly, spec.profile);
+    if (spec.assembly?.declaration !== undefined) {
+        const section = validateAssemblyDeclaration(spec.assembly, spec.profile);
         if (!section.ok) diagnostics.push(...section.diagnostics);
         else assemblySection = section.value;
     }

@@ -37,7 +37,7 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
 | `abiVersion`            | Boundary ABI version. Version 1 is the only supported value.                                                                                                                                                               |
-| `assembly`              | Assembly inputs: `{ root, profile, manifest?, files?, assets? }`. The validator parses/validates `manifest` during validation (paths only, no I/O); see [host-bindings-assembly.md](host-bindings-assembly.md).              |
+| `assembly`              | Assembly inputs: `{ root, profile, declaration?, bindings?, files?, assets? }`. The validator structurally validates `declaration` during validation (paths only, no I/O); `bindings` is the coordinator-assigned generated file; see [host-bindings-assembly.md](host-bindings-assembly.md). |
 | `languagePolicy`        | Carries optional `mode: pure \| dual` and `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
 | `authorizedOpaqueTypes` | Deprecated compatibility input; never permits an opaque transfer. Use checked conversion wrappers.                                                                                                                                             |
@@ -210,7 +210,7 @@ its authorized platform contracts. The hook introduces no source syntax or ambie
 | `bindings`               | Parsed test JSON/text                                             | Caller-resolved identity maps from the profile manifest             |
 | `profile`, `target`      | Test constants (`c-native`, `go-native`)                          | Selected adapter/profile and resolved `TargetConfig`                |
 | `abiVersion`             | 1                                                                 | Selected host ABI version                                           |
-| `assembly`               | Explicit TOML and declared file bytes                                                | Assembly manifest and host input files                              |
+| `assembly`               | Assembly declaration object and declared file bytes                                                 | Adapter assembly declaration and host input files                              |
 | `languagePolicy`         | Fixture/convenience setting                                       | Parent's ownership mode and `--type-errors` policy                                     |
 | Opaque representations | Checked conversion wrappers over public wire records | Owner-authored checked conversion wrappers |
 | `sources`                | Fixture module sources                                            | Parent's source registry                                            |
@@ -302,7 +302,7 @@ The Go fixture validates without `go` installed; `emitBoundary` emits the `bindi
   so later production callers cannot bypass consistency checks by skipping the fixture builder.
 - Production must establish declaration authority and opaque representation visibility. This
   validator checks structural consistency and never grants package authority.
-- Assembly inputs are typed. Stage 3 parses and path-validates the manifest in
+- Assembly inputs are typed. Stage 3 path-validates the adapter assembly declaration in
   `validateBoundary`, then emits a declarative recipe and assembles inventories with complete
   verified cache restoration. See [host-bindings-assembly.md](host-bindings-assembly.md).
 - The ABI fingerprint excludes the type-error policy and assembly inputs; the plan assigns those

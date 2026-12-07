@@ -56,7 +56,7 @@ type EmittedBoundary = {
 ```
 
 `files` includes the recipe file; `inventory` is the same set without bodies. The recipe is a
-typed object, not TOML. Stage 3 serializes it and parses it back; stage 2 never writes files.
+typed object. Stage 3 serializes it and parses it back; stage 2 never writes files.
 
 ### Generated paths and roles
 
@@ -233,13 +233,13 @@ Bool accepts only 0/1 in C.
 ## What stage 3 must know
 
 - `EmittedBoundary.files` is the complete generated input set; `build/recipe.json` is also in
-  `files`. Stage 3 stages these relative paths verbatim, then stages caller host sources and
-  assets from the parsed manifest.
+  `files`. Stage 3 stages these relative paths verbatim, then stages host sources and assets
+  derived from the validated assembly declaration.
 - The recipe carries `profile`, `targetKey`, ABI/generator versions and fingerprint, `output`,
   `bindings`, `assets`, generated file hashes and `additionalFingerprints`. C adds `sources`,
   `sourceRoots` and `includeRoots`; Go adds `module`.
-- Without an assembly manifest, C sources/roots contain generated inputs and the Go module is
-  `"."`. With a manifest, emission includes the selected host source/module declarations.
+- Without an assembly declaration, C sources/roots contain generated inputs and the Go module is
+  `"."`. With a declaration, emission includes the selected host source/module declarations.
 - Generated `.c`/`.go` files must be compiled together with their bindings; C needs the
   `generated/` include root, and Go needs the generated package inside its module.
 - Stage 3 must not re-emit or rewrite generated names; their fingerprints are part of the ABI.
@@ -263,4 +263,5 @@ outcomes, exactly once.
 The conformance gate runs both backends in pure/dual and ordinary/optimized configurations. C uses
 AddressSanitizer and UndefinedBehaviorSanitizer where supported; the Go instance-isolation fixture
 also runs with the race detector when a native instrumentation toolchain is present. Version-1
-contract snapshots include both complete public facades, maps, TOML and artifact descriptions.
+contract snapshots include both complete public facades, binding maps, assembly declarations and
+artifact descriptions.

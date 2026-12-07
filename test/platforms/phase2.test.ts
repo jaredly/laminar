@@ -8,6 +8,7 @@ import {
     type LocalPlatform,
 } from '../../src/platform.ts';
 const platform: LocalPlatform = {
+    schemaVersion: 1,
     id: 'local:cli',
     root: '/pf',
     exposes: ['Console'],
@@ -82,6 +83,42 @@ test('loads and validates config with duplicate bindings rejected', () => {
         ),
     ).toThrow('Duplicate');
     expect(() => loadPlatformConfig(source('{}'))).toThrow('Invalid');
+});
+test('rejects removed configuration fields with migration guidance', () => {
+    const config = (mutate: (json: any) => void) => {
+        const json = JSON.parse(JSON.stringify({ ...platform, root: '../pf' }));
+        mutate(json);
+        return source(JSON.stringify(json));
+    };
+    expect(() =>
+        loadPlatformConfig(
+            config((json) => {
+                json.assembly = 'assembly.toml';
+            }),
+        ),
+    ).toThrow('assembly');
+    expect(() =>
+        loadPlatformConfig(
+            config((json) => {
+                json.adapters[0].hostFiles = ['host/c/main.c'];
+            }),
+        ),
+    ).toThrow('hostFiles');
+    expect(() =>
+        loadPlatformConfig(
+            config((json) => {
+                json.adapters[0].output = 'executable';
+            }),
+        ),
+    ).toThrow('output');
+});
+test('rejects duplicate keys and unsupported schema versions', () => {
+    const text = JSON.stringify({ ...platform, root: '../pf' });
+    const duplicated = text.replace('"root":"../pf"', '"root":"../pf","root":"../pf"');
+    expect(() => loadPlatformConfig(source(duplicated))).toThrow('Duplicate');
+    expect(() =>
+        loadPlatformConfig(source(JSON.stringify({ ...platform, schemaVersion: 2 }))),
+    ).toThrow('schemaVersion');
 });
 
 import { type PlatformProjectInput, preparePlatformProject } from '../../src/platform.ts';
@@ -215,6 +252,7 @@ test('selected adapters must bind unused private operations too', () => {
                 id: '/pf/platform.json',
                 path: '/pf/platform.json',
                 text: JSON.stringify({
+                    schemaVersion: 1,
                     id: platform.id,
                     root: '.',
                     adapters: [

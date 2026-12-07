@@ -136,6 +136,21 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
     "state": "built",
     "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","test","native",[]]",
   },
+  "declaration": {
+    "assets": [
+      {
+        "destination": "assets/help.txt",
+        "source": "help.txt",
+      },
+    ],
+    "includeRoots": [],
+    "sourceRoots": [
+      "host",
+    ],
+    "sources": [
+      "host/main.c",
+    ],
+  },
   "emitted": {
     "abiFingerprint": "sha256:f437aedb6dd04dc67be7d1a70257ccefa8404bd1ea588f98d60dc9373a535022",
     "abiVersion": 1,
@@ -411,17 +426,6 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
 #endif
 "
 ,
-  "manifest": 
-"schema_version = 1
-[targets.c-native]
-sources = ["host/main.c"]
-source_roots = ["host"]
-include_roots = []
-bindings = "bindings.json"
-assets = [{ source = "help.txt", destination = "assets/help.txt" }]
-output = "executable"
-"
-,
   "recipe": {
     "abiFingerprint": "sha256:f437aedb6dd04dc67be7d1a70257ccefa8404bd1ea588f98d60dc9373a535022",
     "abiVersion": 1,
@@ -629,6 +633,15 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
     "schemaVersion": 1,
     "state": "built",
     "targetKey": "[1,"native-go",64,"little","go","go","test","go",[]]",
+  },
+  "declaration": {
+    "assets": [
+      {
+        "destination": "assets/help.txt",
+        "source": "help.txt",
+      },
+    ],
+    "module": "host",
   },
   "emitted": {
     "abiFingerprint": "sha256:fb78f4c5dcb0b0c0ce9dbabb0c1519fd2e04b6d02c2ca8137994ee837f1b8d36",
@@ -1002,15 +1015,6 @@ func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutc
 	i.complete(out.Status != StatusFatal)
 	return
 }
-"
-,
-  "manifest": 
-"schema_version = 1
-[targets.go-native]
-module = "host"
-bindings = "bindings.json"
-assets = [{ source = "help.txt", destination = "assets/help.txt" }]
-output = "executable"
 "
 ,
   "recipe": {

@@ -48,8 +48,8 @@ export type BoundaryLanguagePolicy = {
 };
 
 /**
- * Stage 3 parses the caller's TOML manifest and reads these files. Stage 1 accepts the same
- * shape but never parses TOML or touches the filesystem, so that assembly is not a redesign.
+ * Host input bytes the assembly reads. Stage 3 reads these files; validation never touches the
+ * filesystem, so that assembly is not a redesign.
  */
 export type AssemblyFile = {
     /** Relative to `AssemblyInput.root`, with `/` separators. */
@@ -65,38 +65,36 @@ export type AssemblyInput = {
     /** Assembly root all input paths are relative to. */
     root: string;
     profile: BoundaryProfile;
-    /** The caller-supplied assembly manifest text; stage 3 parses it. */
-    manifest?: { path: string; text: string };
+    /** The selected adapter's `assembly` declaration, as unvalidated JSON data. */
+    declaration?: unknown;
+    /**
+     * Coordinator-assigned path of the generated binding file, relative to the assembly root.
+     * Internal: platform coordinators set it; authored declarations can never name it.
+     */
+    bindings?: string;
     files?: readonly AssemblyFile[];
     assets?: readonly AssemblyAsset[];
 };
 
-/**
- * The only assembled output kind in version 1. The profile fixes the backend and toolchain;
- * `output` can never select another environment.
- */
-export type AssembledOutput = 'executable';
-
-/** A validated `[targets.c-native]` manifest section. Paths are relative to the assembly root. */
+/** A validated c-native assembly declaration. Paths are relative to the assembly root. */
 export type AssemblyCNativeSection = {
     readonly kind: 'c-native';
     readonly sources: readonly string[];
     readonly sourceRoots: readonly string[];
     readonly includeRoots: readonly string[];
-    /** The caller's version-1 binding file, relative to the assembly root. */
-    readonly bindings: string;
+    /** Coordinator-assigned generated binding file, relative to the assembly root. */
+    readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];
-    readonly output: AssembledOutput;
 };
 
-/** A validated `[targets.go-native]` manifest section. Paths are relative to the assembly root. */
+/** A validated go-native assembly declaration. Paths are relative to the assembly root. */
 export type AssemblyGoNativeSection = {
     readonly kind: 'go-native';
     /** The module root (containing `go.mod`), relative to the assembly root. */
     readonly module: string;
-    readonly bindings: string;
+    /** Coordinator-assigned generated binding file, relative to the assembly root. */
+    readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];
-    readonly output: AssembledOutput;
 };
 
 /**
@@ -365,7 +363,7 @@ export type ValidatedBoundary = {
     readonly ownership: ReadonlyMap<string, OwnershipModel>;
     readonly errors: ReadonlyMap<string, ErrorRow>;
     readonly assembly?: AssemblyInput;
-    /** The selected profile's parsed and path-validated manifest section, when one was supplied. */
+    /** The selected profile's validated assembly declaration section, when one was supplied. */
     readonly assemblySection?: ValidatedAssemblySection;
     readonly languagePolicy: BoundaryLanguagePolicy;
     readonly sources?: SourceRegistry;

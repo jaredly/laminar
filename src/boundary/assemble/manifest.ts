@@ -1,9 +1,8 @@
-// Validation of the stage-3 assembly manifest section (TOML).
+// Validation of the adapter's assembly declaration (JSON data from `platform.json`).
 //
-// The parser accepts just this assembly data. Only the caller-selected profile's `[targets.*]`
-// section is validated; the other profile's section may be present but is not assembled. This
-// module performs no filesystem access: paths are checked structurally and shared with the
-// in-memory/disk materializers in `inputs.ts`.
+// The declaration is unvalidated `unknown` data; only the caller-selected profile's declaration is
+// validated. This module performs no filesystem access: paths are checked structurally and shared
+// with the in-memory/disk materializers in `inputs.ts`.
 import type {
     AssemblyAsset,
     AssemblyCNativeSection,
@@ -24,7 +23,14 @@ import {
     parentDir,
     type PathProblem,
 } from './path.ts';
-import { parseToml, type TomlTable, type TomlValue } from './toml.ts';
+
+type JsonValue =
+    | null
+    | boolean
+    | number
+    | string
+    | readonly JsonValue[]
+    | { readonly [k: string]: JsonValue };
 
 const diag = (code: string, message: string, help: readonly string[] = []): BoundaryDiagnostic => ({
     stage: 'backend',
@@ -34,20 +40,22 @@ const diag = (code: string, message: string, help: readonly string[] = []): Boun
     help: [...help],
 });
 
-const isTable = (value: TomlValue | undefined): value is TomlTable =>
+const isObject = (value: unknown): value is { readonly [k: string]: JsonValue } =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const describe = (value: TomlValue | undefined): string =>
+const describe = (value: unknown): string =>
     value === undefined
         ? 'missing'
         : Array.isArray(value)
           ? 'array'
-          : isTable(value)
-            ? 'table'
-            : typeof value;
+          : isObject(value)
+            ? 'object'
+            : value === null
+              ? 'null'
+              : typeof value;
 
 const unknownFields = (
-    table: TomlTable,
+    table: { readonly [k: string]: JsonValue },
     allowed: readonly string[],
     where: string,
 ): BoundaryDiagnostic[] => {
@@ -62,11 +70,11 @@ const unknownFields = (
 };
 
 const requireField = (
-    table: TomlTable,
+    table: { readonly [k: string]: JsonValue },
     key: string,
     where: string,
     diagnostics: BoundaryDiagnostic[],
-): TomlValue | undefined => {
+): JsonValue | undefined => {
     if (!Object.prototype.hasOwnProperty.call(table, key)) {
         diagnostics.push(
             diag(
@@ -80,7 +88,7 @@ const requireField = (
 };
 
 const asString = (
-    value: TomlValue | undefined,
+    value: JsonValue | undefined,
     key: string,
     where: string,
     diagnostics: BoundaryDiagnostic[],
@@ -99,7 +107,7 @@ const asString = (
 };
 
 const asStringArray = (
-    value: TomlValue | undefined,
+    value: JsonValue | undefined,
     key: string,
     where: string,
     diagnostics: BoundaryDiagnostic[],
@@ -164,7 +172,7 @@ const normalizePaths = (
 };
 
 const parseAssets = (
-    value: TomlValue | undefined,
+    value: JsonValue | undefined,
     where: string,
     diagnostics: BoundaryDiagnostic[],
 ): AssemblyAsset[] => {
@@ -173,18 +181,18 @@ const parseAssets = (
         diagnostics.push(
             diag(
                 'assembly/wrong-type',
-                `Field "assets" in ${where} must be an array of { source, destination } tables`,
+                `Field "assets" in ${where} must be an array of { source, destination } objects`,
             ),
         );
         return [];
     }
     const assets: AssemblyAsset[] = [];
     value.forEach((entry, index) => {
-        if (!isTable(entry)) {
+        if (!isObject(entry)) {
             diagnostics.push(
                 diag(
                     'assembly/wrong-type',
-                    `Field "assets"[${index}] in ${where} must be an inline table with exactly source and destination`,
+                    `Field "assets"[${index}] in ${where} must be an object with exactly source and destination`,
                 ),
             );
             return;
@@ -225,82 +233,13 @@ const parseAssets = (
     return assets;
 };
 
-const parseOutput = (
-    value: TomlValue | undefined,
-    where: string,
+const cSection = (
+    table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
-): 'executable' => {
-    if (value === undefined) return 'executable';
-    if (value !== 'executable') {
-        diagnostics.push(
-            diag(
-                'assembly/unsupported-output',
-                `Field "output" in ${where} must be "executable"; got ${
-                    typeof value === 'string' ? JSON.stringify(value) : describe(value)
-                }`,
-            ),
-        );
-        return 'executable';
-    }
-    return 'executable';
-};
-
-const sections = (
-    manifest: TomlTable,
-    path: string,
-): { targets?: TomlTable; diagnostics: BoundaryDiagnostic[] } => {
-    const diagnostics: BoundaryDiagnostic[] = [];
-    for (const key of Object.keys(manifest)) {
-        if (key !== 'schema_version' && key !== 'targets')
-            diagnostics.push(
-                diag(
-                    'assembly/unknown-field',
-                    `Unknown top-level field ${JSON.stringify(key)} in ${path}`,
-                    ['The assembly manifest accepts only schema_version and [targets.*] tables'],
-                ),
-            );
-    }
-    const version = manifest.schema_version;
-    if (version === undefined)
-        diagnostics.push(
-            diag('assembly/missing-field', `Missing required field "schema_version" in ${path}`),
-        );
-    else if (typeof version !== 'number' || !Number.isInteger(version) || version !== 1)
-        diagnostics.push(
-            diag(
-                'assembly/unsupported-schema',
-                `Unsupported assembly schema_version ${JSON.stringify(version)}; expected 1`,
-            ),
-        );
-    const targets = manifest.targets;
-    if (targets === undefined) {
-        diagnostics.push(diag('assembly/missing-field', `Missing [targets] table in ${path}`));
-        return { diagnostics };
-    }
-    if (!isTable(targets)) {
-        diagnostics.push(diag('assembly/wrong-type', `Field "targets" in ${path} must be a table`));
-        return { diagnostics };
-    }
-    for (const key of Object.keys(targets)) {
-        if (key !== 'c-native' && key !== 'go-native')
-            diagnostics.push(
-                diag(
-                    'assembly/unknown-field',
-                    `Unknown target profile ${JSON.stringify(key)} in ${path}`,
-                ),
-            );
-    }
-    return { targets, diagnostics };
-};
-
-const cSection = (table: TomlTable, diagnostics: BoundaryDiagnostic[]): AssemblyCNativeSection => {
-    const where = '[targets.c-native]';
+): AssemblyCNativeSection => {
+    const where = 'the c-native assembly';
     diagnostics.push(
-        ...unknownFields(
-            table,
-            ['sources', 'source_roots', 'include_roots', 'bindings', 'assets', 'output'],
-            where,
-        ),
+        ...unknownFields(table, ['sources', 'sourceRoots', 'includeRoots', 'assets'], where),
     );
     // A field belonging to the other profile is called out specifically.
     if (Object.prototype.hasOwnProperty.call(table, 'module'))
@@ -323,34 +262,23 @@ const cSection = (table: TomlTable, diagnostics: BoundaryDiagnostic[]): Assembly
             diag('assembly/missing-field', `Field "sources" in ${where} must be non-empty`),
         );
 
-    const rawBindings = asString(
-        requireField(table, 'bindings', where, diagnostics),
-        'bindings',
-        where,
-        diagnostics,
-    );
-    const bindings = rawBindings
-        ? normalizePathField(rawBindings, `${where}.bindings`, diagnostics)
-        : undefined;
-
-    const rawSourceRoots = asStringArray(table.source_roots, 'source_roots', where, diagnostics);
+    const rawSourceRoots = asStringArray(table.sourceRoots, 'sourceRoots', where, diagnostics);
     const sourceRoots =
         rawSourceRoots === undefined
             ? [...new Set(sources.map(parentDir))]
-            : normalizePaths(rawSourceRoots, `${where}.source_roots`, diagnostics, {
+            : normalizePaths(rawSourceRoots, `${where}.sourceRoots`, diagnostics, {
                   allowRoot: true,
               });
 
-    const rawIncludeRoots = asStringArray(table.include_roots, 'include_roots', where, diagnostics);
+    const rawIncludeRoots = asStringArray(table.includeRoots, 'includeRoots', where, diagnostics);
     const includeRoots =
         rawIncludeRoots === undefined
             ? []
-            : normalizePaths(rawIncludeRoots, `${where}.include_roots`, diagnostics, {
+            : normalizePaths(rawIncludeRoots, `${where}.includeRoots`, diagnostics, {
                   allowRoot: true,
               });
 
     const assets = parseAssets(table.assets, where, diagnostics);
-    const output = parseOutput(table.output, where, diagnostics);
 
     for (const source of sources) {
         if (!sourceRoots.some((root) => isUnder(source, root)))
@@ -369,19 +297,17 @@ const cSection = (table: TomlTable, diagnostics: BoundaryDiagnostic[]): Assembly
         sources,
         sourceRoots,
         includeRoots,
-        bindings: bindings ?? '',
         assets,
-        output,
     };
 };
 
 const goSection = (
-    table: TomlTable,
+    table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
 ): AssemblyGoNativeSection => {
-    const where = '[targets.go-native]';
-    diagnostics.push(...unknownFields(table, ['module', 'bindings', 'assets', 'output'], where));
-    for (const field of ['sources', 'source_roots', 'include_roots']) {
+    const where = 'the go-native assembly';
+    diagnostics.push(...unknownFields(table, ['module', 'assets'], where));
+    for (const field of ['sources', 'sourceRoots', 'includeRoots']) {
         if (Object.prototype.hasOwnProperty.call(table, field))
             diagnostics.push(
                 diag(
@@ -408,77 +334,55 @@ const goSection = (
           })()
         : undefined;
 
-    const rawBindings = asString(
-        requireField(table, 'bindings', where, diagnostics),
-        'bindings',
-        where,
-        diagnostics,
-    );
-    const bindings = rawBindings
-        ? normalizePathField(rawBindings, `${where}.bindings`, diagnostics)
-        : undefined;
-
     const assets = parseAssets(table.assets, where, diagnostics);
-    const output = parseOutput(table.output, where, diagnostics);
 
     return {
         kind: 'go-native',
         module: module ?? '',
-        bindings: bindings ?? '',
         assets,
-        output,
     };
 };
 
 /**
- * Parse and validate the caller's assembly manifest section for the selected profile.
- * Only `[targets.<profile>]` is assembled; the other profile's table is ignored.
+ * Validate the selected adapter's assembly declaration for the selected profile. The declaration
+ * is unvalidated JSON data; `bindings` is coordinator-assigned and never read from it.
  */
-export function validateAssemblyManifest(
+export function validateAssemblyDeclaration(
     assembly: AssemblyInput,
     profile: BoundaryProfile,
 ): Validation<ValidatedAssemblySection> {
-    const manifest = assembly.manifest;
-    if (!manifest)
-        return invalid(diag('assembly/missing-manifest', 'No assembly manifest was supplied'));
-    const parsed = parseToml(manifest.text);
-    if (!parsed.ok) {
-        const location = manifest.path ? ` in ${manifest.path}` : '';
+    const declaration = assembly.declaration;
+    if (declaration === undefined)
         return invalid(
-            diag('assembly/invalid-manifest', `Invalid TOML${location}: ${parsed.error}`),
+            diag('assembly/missing-declaration', 'No assembly declaration was supplied'),
         );
+    if (!isObject(declaration))
+        return invalid(
+            diag(
+                'assembly/wrong-type',
+                `The assembly declaration must be an object, got ${describe(declaration)}`,
+            ),
+        );
+    const diagnostics: BoundaryDiagnostic[] = [];
+    const section =
+        profile === 'c-native'
+            ? cSection(declaration, diagnostics)
+            : goSection(declaration, diagnostics);
+    if (diagnostics.length) return invalid(...diagnostics);
+    let bindings: string | undefined;
+    if (assembly.bindings !== undefined) {
+        bindings = normalizePathField(assembly.bindings, 'the generated bindings', diagnostics);
+        if (diagnostics.length) return invalid(...diagnostics);
     }
-    const { targets, diagnostics } = sections(parsed.value, manifest.path || 'assembly manifest');
-    if (targets) {
-        const selected = targets[profile];
-        if (selected === undefined) {
-            diagnostics.push(
-                diag(
-                    'assembly/missing-profile',
-                    `Assembly manifest has no [targets.${profile}] section for the selected profile`,
-                ),
-            );
-        } else if (!isTable(selected)) {
-            diagnostics.push(
-                diag(
-                    'assembly/wrong-type',
-                    `[targets.${profile}] must be a table, got ${describe(selected)}`,
-                ),
-            );
-        } else {
-            const section =
-                profile === 'c-native'
-                    ? cSection(selected, diagnostics)
-                    : goSection(selected, diagnostics);
-            if (diagnostics.length) return invalid(...diagnostics);
-            return valid({ schemaVersion: 1, profile, section });
-        }
-    }
-    return invalid(...diagnostics);
+    return valid({
+        schemaVersion: 1,
+        profile,
+        section: bindings === undefined ? section : { ...section, bindings },
+    });
 }
 
 /**
- * Assemble the recipe's input declarations without a caller manifest. This preserves stage-2
+ * Assemble the recipe's input declarations without a caller declaration. This preserves stage-2
  * emission (only generated inputs) while keeping one code path in `emitBoundary`.
  */
 export function defaultAssemblySection(
@@ -494,9 +398,7 @@ export function defaultAssemblySection(
                 sources: [],
                 sourceRoots: [],
                 includeRoots: [],
-                bindings: '',
                 assets: [...assets],
-                output: 'executable',
             },
         };
     return {
@@ -505,9 +407,7 @@ export function defaultAssemblySection(
         section: {
             kind: 'go-native',
             module: '.',
-            bindings: '',
             assets: [...assets],
-            output: 'executable',
         },
     };
 }

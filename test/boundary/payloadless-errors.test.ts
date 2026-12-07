@@ -41,14 +41,8 @@ impl Console {
         fixture.spec.assembly = {
             root: '/assembly',
             profile: 'go-native',
-            manifest: {
-                path: 'assembly.toml',
-                text: `schema_version = 1
-[targets.go-native]
-module = "host/go"
-bindings = "host/go/bindings.json"
-`,
-            },
+            declaration: { module: 'host/go' },
+            bindings: 'host/go/bindings.json',
         };
         const boundary = fixture.validate();
         if (!boundary.ok) throw Error(JSON.stringify(boundary.diagnostics));

@@ -2,10 +2,10 @@
 
 Status: implemented for stage 3 of
 [host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md). Stage 1 validates the
-boundary, stage 2 emits C/Go code, and stage 3 validates the assembly manifest, stages host
-inputs and generated files, invokes only the selected profile's tools, and publishes a versioned
-artifact inventory. Stage 4 adds complete verified cache storage/restoration and the native
-conformance corpus.
+boundary, stage 2 emits C/Go code, and stage 3 validates an adapter's assembly declaration, stages
+host inputs and generated files, invokes only the selected profile's tools, and publishes a
+versioned artifact inventory. Stage 4 adds complete verified cache storage/restoration and the
+native conformance corpus.
 
 See [host-bindings-api.md](host-bindings-api.md) and
 [host-bindings-codegen.md](host-bindings-codegen.md) for the earlier stages.
@@ -14,7 +14,7 @@ See [host-bindings-api.md](host-bindings-api.md) and
 
 ```typescript
 import {
-    validateAssemblyManifest,
+    validateAssemblyDeclaration,
     emitBoundary,
     assembleArtifact,
     writeEmittedArtifact,
@@ -25,7 +25,7 @@ import {
     runArtifact,
 } from '../src/boundary/index.ts';
 
-validateBoundary(program, spec); // parses spec.assembly.manifest when present
+validateBoundary(program, spec); // validates spec.assembly.declaration when present
 emitBoundary(boundary); // folds the validated section into recipe
 assembleArtifact(emitted, options); // build + publish
 writeEmittedArtifact(emitted, options); // stage an emitted inventory, no tools
@@ -34,17 +34,19 @@ writeEmittedArtifact(emitted, options); // stage an emitted inventory, no tools
 All entry points are synchronous. Assembly performs filesystem and subprocess I/O; validation and
 emission remain pure.
 
-### Manifest parsing during validation
+### Declaration validation during validation
 
-`assemblySection` is a field on `ValidatedBoundary`. When
-`BoundarySpec.assembly.manifest` is supplied, `validateBoundary` parses the TOML and validates the
-caller-selected profile's section. Manifest diagnostics use `stage: 'backend'` and codes beginning
-with `assembly/`, so boundary/manifest validation stays distinct from tool failures. Without a
-manifest, stage-2 emission is unchanged.
+`assemblySection` is a field on `ValidatedBoundary`. When `BoundarySpec.assembly.declaration` is
+supplied, `validateBoundary` structurally validates it for the caller-selected profile. Declaration
+diagnostics use `stage: 'backend'` and codes beginning with `assembly/`, so boundary/declaration
+validation stays distinct from tool failures. Without a declaration, stage-2 emission is unchanged.
 
-`BoundarySpec.assembly.files` remains the in-memory input list; `InputMaterializer`
-decides how bytes are read. `BoundarySpec.assembly.assets` is a legacy fallback used only when no
-manifest is present.
+`BoundarySpec.assembly.files` is the in-memory input list; `InputMaterializer` decides how bytes
+are read. The generated binding file is coordinator-assigned: platform projects set
+`BoundarySpec.assembly.bindings` to `laminar_generated/bindings.json`, outside any
+author-controlled tree. Standalone boundary users (fixtures) may supply the same internal field
+for a file they stage themselves. `BoundarySpec.assembly.assets` is a legacy fallback used only
+when no declaration is present.
 
 ### `BuildOptions`
 
@@ -77,45 +79,60 @@ type CompletedArtifact = {
 ```
 
 `AssemblyDiagnostic` extends the compiler diagnostic with `category`
-(`validation`, `input`, `tool`, `publish`) and the retained `stagingPath`. Boundary/manifest
+(`validation`, `input`, `tool`, `publish`) and the retained `stagingPath`. Boundary/declaration
 failures have `category: 'validation'`; materialization failures `'input'`; toolchain/subprocess
 failures `'tool'` with `stage: 'build'`; inventory/publish failures `'publish'`. A failed build
 never publishes `state: "built"`.
 
-## Assembly manifest (TOML, version 1)
+## Adapter assembly declaration
 
-Only the caller-selected profile is assembled; the other `[targets.*]` table may be present but is
-not read. The parser accepts exactly this assembly data (it may be extracted from a larger parent
-manifest). Unknown top-level fields, unknown profile tables, duplicate keys/table headers, wrong
-types and fields belonging to the other profile are rejected.
+A platform package declares one `assembly` object per adapter in `platform.json`. Only the
+selected adapter's declaration is validated and assembled; the other adapters' declarations are
+not read. Unknown fields, wrong types and fields belonging to the other profile are rejected.
 
-```toml
-schema_version = 1
-
-[targets.c-native]
-sources = ["host/c/main.c", "host/c/console.c"]
-source_roots = ["host/c"]
-include_roots = ["host/c/include"]
-bindings = "host/c/bindings.json"
-assets = [{ source = "data/help.txt", destination = "assets/help.txt" }]
-output = "executable"
-
-[targets.go-native]
-module = "host/go"
-bindings = "host/go/bindings.json"
-assets = []
-output = "executable"
+```json
+{
+    "adapters": [
+        {
+            "id": "local:cli/c-native",
+            "profile": "c-native",
+            "abiVersion": 1,
+            "assembly": {
+                "sources": ["host/c/main.c", "host/c/console.c"],
+                "sourceRoots": ["host/c"],
+                "includeRoots": ["host/c/include"],
+                "assets": [{ "source": "data/help.txt", "destination": "assets/help.txt" }]
+            }
+        },
+        {
+            "id": "local:cli/go-native",
+            "profile": "go-native",
+            "abiVersion": 1,
+            "assembly": { "module": "host/go", "assets": [] }
+        }
+    ]
+}
 ```
 
-| Profile | Required                          | Optional                                                                                                                                              |
-| ------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C       | `sources` (non-empty), `bindings` | `source_roots` (default: unique parent dirs of `sources`), `include_roots` (default `[]`), `assets` (default `[]`), `output` (default `"executable"`) |
-| Go      | `module`, `bindings`              | `assets` (default `[]`), `output` (default `"executable"`)                                                                                            |
+| Profile | Required         | Optional                                                                                                                          |
+| ------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| C       | `sources` (non-empty) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `assets` (default `[]`)              |
+| Go      | `module`         | `assets` (default `[]`)                                                                                                           |
 
-`executable` is the only assembled output kind in version 1. OS/architecture restrictions belong
-to the selected `TargetConfig`/adapter, not free-form manifest fields. Every C source must lie
-under a declared source root. The declared `bindings` file is a required input and participates in
-the assembly fingerprint; stage 1/2 already validated the resolved binding map.
+The platform coordinator derives the set of host bytes from the declaration: the listed C
+sources, the complete trees under `sourceRoots`/`includeRoots`, the complete Go module tree, and
+asset sources. Those files are read once as immutable snapshots through the shared path policy, so
+there is no second file list to disagree. The adapter's `product` (`executable` or `embedded`) is
+the only artifact-kind field; the assembler's internal output kind remains `executable`.
+
+The coordinator assigns the generated binding file the fixed path
+`laminar_generated/bindings.json` and adds it to the inputs. An authored declaration cannot name
+it: `bindings` is not an accepted declaration field, and the reserved path collides with any
+author file of the same name. Stage 1/2 already validated the resolved binding map.
+
+`platform.json` carries one top-level `"schemaVersion": 1`; `loadPlatformConfig` rejects other
+versions and duplicate JSON keys. Packages that still use the removed top-level `assembly` string,
+adapter `hostFiles` or adapter `output` fail with a migration diagnostic.
 
 ### Path policy (shared by disk and in-memory inputs)
 
@@ -201,7 +218,7 @@ C host snapshots are staged under `host/` + the declared input path (for example
 - Emitted native inventories contain sources/bindings/recipe/assets but no executable and no
   `execution`. Built inventories add the executable and require a non-null toolchain fingerprint.
 - All paths, the command and `cwd` are artifact-relative. Copying the whole directory preserves
-  usability; the manifest contains no secrets or machine-specific staging paths.
+  usability; the inventory contains no secrets or machine-specific staging paths.
 
 `runArtifact` validates the description, requires an execution descriptor, requires the command to
 name an inventoried executable, resolves `cwd` inside the artifact, appends caller arguments after
@@ -242,9 +259,9 @@ before reuse. Explicit build-environment injection variables (`CFLAGS`, `CPATH`,
 - **Go staging.** The module is snapshotted under `host/<module>` (rather than at the artifact
   root) so generated imports resolve while host inputs stay under `host/`. The recipe records the
   staged module root.
-- **Host binding snapshot.** The manifest's `bindings` file is staged as a host snapshot and
-  fingerprinted. The artifact's canonical binding role remains the generated
-  `bindings.json` (`generated/bindings.json`, or its copy inside the Go module).
+- **Host binding snapshot.** The coordinator-generated binding file is staged as a host snapshot
+  and fingerprinted. The artifact's canonical binding role remains the generated `bindings.json`
+  (`generated/bindings.json`, or its copy inside the Go module).
 - **Emitted native inventories** use `kind: "native-executable"` with `state: "emitted"` and no
   executable/execution; `library-source` is always emitted in this version.
 - **Sanitizers** apply to C only. They are validated and fingerprinted for Go but not passed to

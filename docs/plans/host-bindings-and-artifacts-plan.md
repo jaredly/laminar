@@ -352,6 +352,12 @@ kind within a profile, never another environment.
 
 ### Assembly schema and dependency policy
 
+> **Superseded (2026-12-07).** The separate TOML format was removed. Each adapter now carries an
+> `assembly` object in `platform.json`, and the coordinator derives and supplies host files and
+> the generated binding path. See
+> [platform-config-consolidation-plan.md](platform-config-consolidation-plan.md). The text and
+> example below describe the original stage-3 design and are kept for history.
+
 Use TOML with required `schema_version = 1` and profile sections below. The parser accepts just
 this assembly data; the parent may include it alongside `[platform]` in its complete manifest.
 Only the caller-selected profile is assembled. Each binding file is specific to its profile.
@@ -613,7 +619,7 @@ failed instances permit only destruction. Opaque conversion wrappers preserve ow
 
 ### 3. Assemble and describe complete artifacts
 
-Status: done (2026-12-05). The shared TOML/path/materialization API emits complete version-1
+Status: done (2026-12-05). The shared declaration/path/materialization API emits complete version-1
 inventories without tools, builds/runs both native fixtures, preserves relocated assets and
 rejects incomplete dependencies, unsafe paths, collisions and non-runnable inventories. Failed
 tools retain staging and never publish built artifacts; low-level library emission is preserved.
@@ -644,7 +650,7 @@ The full gate is `bun test test/boundary`: 95 tests, 2 contract snapshots, 0 fai
 real clang and Go on this host. The matrix covers both profiles, pure/dual ownership,
 ordinary/optimized lowering, recoverable deferred traps, strict rejection and repeated fresh
 instances. C runs with AddressSanitizer/UndefinedBehaviorSanitizer; distinct-instance Go
-conformance also passes race instrumentation. `bunx tsc --noEmit` passes. Full TOML/maps/facades
+conformance also passes race instrumentation. `bunx tsc --noEmit` passes. Full declarations/maps/facades
 and emitted/built inventory fixtures are reviewed in
 `test/boundary/__snapshots__/contracts.test.ts.snap`; production integration and resolver/cache
 obligations are documented in [host-bindings-api.md](../host-bindings-api.md),
@@ -661,7 +667,7 @@ companions cause cache misses; a restored product runs with all assets. Changed 
 fingerprints invalidate dependent artifacts. The corpus passes ordinary and optimized builds,
 applicable pure/dual ownership modes, recoverable deferred failures and strict rejection on C/Go.
 Use C sanitizers where supported and repeated fresh instances to verify cleanup. Review generated
-C/Go interfaces and complete TOML/bindings/artifact fixtures against the schemas in this plan;
+C/Go interfaces and complete declaration/bindings/artifact fixtures against the schemas in this plan;
 fixture snapshots document the chosen contracts rather than defer their design.
 
 The project is done when all four gates pass, the input/output contracts are documented and the

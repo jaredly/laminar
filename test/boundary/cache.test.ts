@@ -40,27 +40,19 @@ function fixture(profile: 'c-native' | 'go-native', extra = 'one') {
     fixture.spec.assembly = {
         root: '/assembly',
         profile,
-        manifest: {
-            path: 'assembly.toml',
-            text:
-                profile === 'c-native'
-                    ? `
-schema_version = 1
-[targets.c-native]
-sources = ["host/main.c"]
-source_roots = ["host"]
-include_roots = ["include"]
-bindings = "bindings.json"
-assets = [{source="help.txt", destination="assets/help.txt"}]
-`
-                    : `
-schema_version = 1
-[targets.go-native]
-module = "host"
-bindings = "bindings.json"
-assets = [{source="help.txt", destination="assets/help.txt"}]
-`,
-        },
+        declaration:
+            profile === 'c-native'
+                ? {
+                      sources: ['host/main.c'],
+                      sourceRoots: ['host'],
+                      includeRoots: ['include'],
+                      assets: [{ source: 'help.txt', destination: 'assets/help.txt' }],
+                  }
+                : {
+                      module: 'host',
+                      assets: [{ source: 'help.txt', destination: 'assets/help.txt' }],
+                  },
+        bindings: 'bindings.json',
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));

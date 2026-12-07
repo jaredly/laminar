@@ -46,10 +46,11 @@ export type PlatformAdapter = {
     runtimeServices?: RuntimeServiceTable;
     exports?: Readonly<Record<string, string>>;
     /**
-     * Host source snapshots, relative to the package root. They are the only host bytes an
-     * assembly sees; the assembly manifest names which of them each target compiles.
+     * The adapter's assembly declaration, as unvalidated JSON data. Its shape is checked by
+     * `validateAssemblyDeclaration` once the profile is known; it names the host files the
+     * assembly sees.
      */
-    hostFiles?: readonly string[];
+    assembly?: Record<string, unknown>;
     /** `embedded` products need an external embedding host and cannot be run by `laminar run`. */
     product?: 'executable' | 'embedded';
 };
@@ -61,6 +62,7 @@ export type PlatformLink = {
     source: string;
 };
 export type LocalPlatform = {
+    schemaVersion: number;
     id: string;
     root: string;
     exposes: readonly string[];
@@ -69,8 +71,6 @@ export type LocalPlatform = {
     modules?: readonly string[];
     entries?: readonly string[];
     link?: PlatformLink;
-    /** Package-relative version-1 assembly manifest. */
-    assembly?: string;
 };
 function fail(source: SourceUnit, code: string, message: string): never {
     throw CompileError.inSources(new SourceRegistry([source]), [
@@ -84,6 +84,104 @@ function fail(source: SourceUnit, code: string, message: string): never {
         },
     ]);
 }
+/**
+ * JSON.parse silently keeps the last of duplicate keys; this config format refuses them. The
+ * scan assumes syntactically valid JSON (the caller parses first) and reports the first
+ * duplicated key, if any.
+ */
+function duplicateJsonKey(text: string): string | undefined {
+    let at = 0;
+    const skip = (): void => {
+        while (at < text.length && /\s/.test(text[at]!)) at += 1;
+    };
+    const quoted = (): string => {
+        const start = at;
+        at += 1;
+        while (at < text.length) {
+            if (text[at] === '\\') {
+                at += 2;
+                continue;
+            }
+            if (text[at] === '"') {
+                at += 1;
+                break;
+            }
+            at += 1;
+        }
+        return JSON.parse(text.slice(start, at)) as string;
+    };
+    let duplicate: string | undefined;
+    const value = (): void => {
+        if (duplicate !== undefined) return;
+        skip();
+        const kind = text[at];
+        if (kind === '{') {
+            at += 1;
+            const keys = new Set<string>();
+            skip();
+            if (text[at] === '}') {
+                at += 1;
+                return;
+            }
+            for (;;) {
+                skip();
+                const key = quoted();
+                if (keys.has(key)) {
+                    duplicate = key;
+                    return;
+                }
+                keys.add(key);
+                skip();
+                if (text[at] === ':') at += 1;
+                value();
+                if (duplicate !== undefined) return;
+                skip();
+                if (text[at] === ',') {
+                    at += 1;
+                    continue;
+                }
+                if (text[at] === '}') {
+                    at += 1;
+                    return;
+                }
+                return;
+            }
+        }
+        if (kind === '[') {
+            at += 1;
+            skip();
+            if (text[at] === ']') {
+                at += 1;
+                return;
+            }
+            for (;;) {
+                value();
+                if (duplicate !== undefined) return;
+                skip();
+                if (text[at] === ',') {
+                    at += 1;
+                    continue;
+                }
+                if (text[at] === ']') {
+                    at += 1;
+                    return;
+                }
+                return;
+            }
+        }
+        if (kind === '"') {
+            quoted();
+            return;
+        }
+        while (at < text.length && !',}]\n \t\r'.includes(text[at]!)) at += 1;
+    };
+    try {
+        value();
+    } catch {
+        // Not valid JSON; `JSON.parse` is the authority on syntax and reports it first.
+    }
+    return duplicate;
+}
 /** Data-only config; no build scripts are evaluated. */
 export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
     let data: any;
@@ -92,7 +190,38 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
     } catch {
         fail(source, 'config', 'Invalid platform JSON');
     }
-    if (data && typeof data === 'object') data = { exposes: [], requirements: [], ...data };
+    const duplicate = duplicateJsonKey(source.text);
+    if (duplicate !== undefined)
+        fail(
+            source,
+            'duplicate-key',
+            `Duplicate JSON key ${JSON.stringify(duplicate)} in platform config`,
+        );
+    if (data && typeof data === 'object') {
+        if (data.assembly !== undefined)
+            fail(
+                source,
+                'config',
+                'The platform "assembly" field was removed; move the assembly declaration into each adapter',
+            );
+        if (Array.isArray(data.adapters))
+            for (const adapter of data.adapters) {
+                if (!adapter || typeof adapter !== 'object') continue;
+                if (adapter.hostFiles !== undefined)
+                    fail(
+                        source,
+                        'config',
+                        'The adapter "hostFiles" field was removed; host files are derived from the adapter "assembly" declaration',
+                    );
+                if (adapter.output !== undefined)
+                    fail(
+                        source,
+                        'config',
+                        'The adapter "output" field was removed; use "product" to select the artifact kind',
+                    );
+            }
+        data = { exposes: [], requirements: [], ...data };
+    }
     if (
         !data ||
         typeof data.id !== 'string' ||
@@ -116,7 +245,6 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 list === undefined ||
                 (Array.isArray(list) && list.every((name) => typeof name === 'string')),
         ) ||
-        (data.assembly !== undefined && typeof data.assembly !== 'string') ||
         (data.link !== undefined &&
             !(
                 data.link &&
@@ -131,11 +259,10 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 typeof x.id === 'string' &&
                 ['c-native', 'go-native'].includes(x.profile) &&
                 Number.isInteger(x.abiVersion) &&
-                (x.hostFiles === undefined ||
-                    (Array.isArray(x.hostFiles) &&
-                        x.hostFiles.every(
-                            (f: unknown) => typeof f === 'string' && f.length > 0,
-                        ))) &&
+                (x.assembly === undefined ||
+                    (!!x.assembly &&
+                        typeof x.assembly === 'object' &&
+                        !Array.isArray(x.assembly))) &&
                 (x.product === undefined ||
                     x.product === 'executable' ||
                     x.product === 'embedded') &&
@@ -152,6 +279,8 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
         )
     )
         fail(source, 'config', 'Invalid local platform contract');
+    if (data.schemaVersion !== 1)
+        fail(source, 'config', 'Platform config requires "schemaVersion": 1');
     for (const names of [
         data.exposes,
         data.requirements.map((x: any) => x.name),

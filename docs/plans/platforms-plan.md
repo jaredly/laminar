@@ -141,6 +141,10 @@ imports such as `pf.Console` resolve a declared package alias; slash paths retai
 local module meaning. Preserve lowercase program files and capitalized type modules. A local
 directory must not impersonate a declared package. Exact header grammar remains to be finalized.
 
+> Note (2026-12-07): the "separate manifest for host assembly" was later folded into
+> `platform.json`; each adapter now carries an `assembly` object and there is no second file or
+> format. See [platform-config-consolidation-plan.md](platform-config-consolidation-plan.md).
+
 ### Application requirements and startup
 
 The platform describes the named types and values/functions it requires from the application,

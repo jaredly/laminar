@@ -22,28 +22,23 @@ describe('version-1 host binding and artifact contract snapshots', () => {
                 profile,
                 profile === 'go-native' ? goNativeTarget : undefined,
             );
-            const manifest =
+            const declaration =
                 profile === 'c-native'
-                    ? `schema_version = 1
-[targets.c-native]
-sources = ["host/main.c"]
-source_roots = ["host"]
-include_roots = []
-bindings = "bindings.json"
-assets = [{ source = "help.txt", destination = "assets/help.txt" }]
-output = "executable"
-`
-                    : `schema_version = 1
-[targets.go-native]
-module = "host"
-bindings = "bindings.json"
-assets = [{ source = "help.txt", destination = "assets/help.txt" }]
-output = "executable"
-`;
+                    ? {
+                          sources: ['host/main.c'],
+                          sourceRoots: ['host'],
+                          includeRoots: [],
+                          assets: [{ source: 'help.txt', destination: 'assets/help.txt' }],
+                      }
+                    : {
+                          module: 'host',
+                          assets: [{ source: 'help.txt', destination: 'assets/help.txt' }],
+                      };
             fixture.spec.assembly = {
                 root: '/assembly',
                 profile,
-                manifest: { path: 'assembly.toml', text: manifest },
+                declaration,
+                bindings: 'bindings.json',
             };
             const checked = fixture.validate();
             if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
@@ -92,7 +87,7 @@ output = "executable"
             };
             expect(parseArtifactDescription(built).ok).toBe(true);
             expect({
-                manifest,
+                declaration,
                 bindings: JSON.parse(bindings),
                 facade: emitted.files.find((f) =>
                     f.path.endsWith(profile === 'c-native' ? 'bindings.h' : 'bindings.go'),

@@ -9,6 +9,7 @@ import {
     readFileSync,
     realpathSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,12 +17,15 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { CompileError } from '../../src/frontend.ts';
 import {
+    GENERATED_BINDINGS_PATH,
     buildArtifact,
+    deriveAssemblyFiles,
     emitArtifact,
     isPlatformApplication,
     prepareProject,
     runProject,
 } from '../../src/platform-project.ts';
+import { validateAssemblyDeclaration } from '../../src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 
@@ -79,6 +83,57 @@ describe('explicit platform detection', () => {
         expect(isPlatformApplication(APP)).toBe(true);
         expect(isPlatformApplication('fn main() { 1 }\n')).toBe(false);
         expect(isPlatformApplication('fn (((')).toBe(false);
+    });
+});
+
+describe('derived assembly files', () => {
+    test('reads the declared trees and appends the coordinator bindings path', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-derive-')));
+        roots.push(root);
+        mkdirSync(join(root, 'host/c/include'), { recursive: true });
+        mkdirSync(join(root, 'data'), { recursive: true });
+        writeFileSync(join(root, 'host/c/main.c'), 'int main(void) { return 0; }\n');
+        writeFileSync(join(root, 'host/c/include/helper.h'), '#define X 1\n');
+        writeFileSync(join(root, 'data/help.txt'), 'help\n');
+        const section = validateAssemblyDeclaration(
+            {
+                root,
+                profile: 'c-native',
+                declaration: {
+                    sources: ['host/c/main.c'],
+                    sourceRoots: ['host/c'],
+                    includeRoots: ['host/c/include'],
+                    assets: [{ source: 'data/help.txt', destination: 'assets/help.txt' }],
+                },
+                bindings: GENERATED_BINDINGS_PATH,
+            },
+            'c-native',
+        );
+        if (!section.ok) throw Error(JSON.stringify(section.diagnostics));
+        const paths = deriveAssemblyFiles(root, section.value).map((file) => file.path);
+        // The generated binding file is added by `prepareProject`, not by derivation.
+        expect(paths).toContain('host/c/main.c');
+        expect(paths).toContain('host/c/include/helper.h');
+        expect(paths).toContain('data/help.txt');
+        expect(paths).not.toContain(GENERATED_BINDINGS_PATH);
+    });
+
+    test('rejects a symlinked host input', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-derive-')));
+        roots.push(root);
+        mkdirSync(join(root, 'host/c'), { recursive: true });
+        writeFileSync(join(root, 'outside.c'), 'int main(void) { return 0; }\n');
+        symlinkSync(join(root, 'outside.c'), join(root, 'host/c/main.c'));
+        const section = validateAssemblyDeclaration(
+            {
+                root,
+                profile: 'c-native',
+                declaration: { sources: ['host/c/main.c'] },
+            },
+            'c-native',
+        );
+        if (!section.ok) throw Error(JSON.stringify(section.diagnostics));
+        expect(() => deriveAssemblyFiles(root, section.value)).toThrow(/symlink/i);
     });
 });
 
@@ -263,12 +318,14 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
                 readFileSync(join(root, 'pf/Console.lm'), 'utf8') + '\n// declaration metadata\n',
             ),
         );
-        const assembly = changed((root) =>
-            writeFileSync(
-                join(root, 'pf/assembly.toml'),
-                readFileSync(join(root, 'pf/assembly.toml'), 'utf8') + '\n# recipe note\n',
-            ),
-        );
+        const assembly = changed((root) => {
+            writeFileSync(join(root, 'pf/help.txt'), 'help\n');
+            const path = join(root, 'pf/platform.json');
+            const json = JSON.parse(readFileSync(path, 'utf8'));
+            const go = json.adapters.find((a: any) => a.profile === 'go-native');
+            go.assembly.assets = [{ source: 'help.txt', destination: 'assets/help.txt' }];
+            writeFileSync(path, JSON.stringify(json));
+        });
         const services = changed((root) => {
             const path = join(root, 'pf/platform.json');
             const json = JSON.parse(readFileSync(path, 'utf8'));
@@ -277,6 +334,18 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
         });
         const fingerprints = new Set([original, declaration, assembly, services]);
         expect(fingerprints.size).toBe(4);
+    });
+
+    test('reformatting platform.json alone does not invalidate the build', () => {
+        // Same workspace: the assembly fingerprint also covers the application source identity.
+        const w = workspace();
+        const original = build(w, 'a');
+        const path = join(w.root, 'pf/platform.json');
+        const json = JSON.parse(readFileSync(path, 'utf8'));
+        writeFileSync(path, `${JSON.stringify(json, null, 4)}\n`);
+        const reformatted = build(w, 'b');
+        expect(reformatted.assemblyFingerprint).toBe(original.assemblyFingerprint);
+        expect(reformatted.cacheStatus).toBe('hit');
     });
 
     test('an incomplete cache entry is a miss and is repaired', () => {

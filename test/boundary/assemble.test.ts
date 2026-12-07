@@ -21,7 +21,7 @@ import {
     memoryInputMaterializer,
     parseArtifactDescription,
     runArtifact,
-    validateAssemblyManifest,
+    validateAssemblyDeclaration,
     writeEmittedArtifact,
     writeLibrarySourceArtifact,
     type AssemblyInput,
@@ -56,26 +56,27 @@ function buildEnvironment(): NodeJS.ProcessEnv {
 const encoder = new TextEncoder();
 const bytes = (text: string): Uint8Array => encoder.encode(text);
 
-const C_MANIFEST = `
-schema_version = 1
+const C_DECLARATION = {
+    sources: ['host/c/main.c', 'host/c/asset.c'],
+    sourceRoots: ['host/c'],
+    includeRoots: ['host/c/include'],
+    assets: [{ source: 'data/help.txt', destination: 'assets/help.txt' }],
+};
 
-[targets.c-native]
-sources = ["host/c/main.c", "host/c/asset.c"]
-source_roots = ["host/c"]
-include_roots = ["host/c/include"]
-bindings = "host/c/bindings.json"
-assets = [{ source = "data/help.txt", destination = "assets/help.txt" }]
-output = "executable"
-`;
+const GO_DECLARATION = {
+    module: 'host/go',
+    assets: [{ source: 'data/help.txt', destination: 'assets/help.txt' }],
+};
 
-const GO_MANIFEST = `
-schema_version = 1
-
-[targets.go-native]
-module = "host/go"
-bindings = "host/go/bindings.json"
-assets = [{ source = "data/help.txt", destination = "assets/help.txt" }]
-`;
+/** The assembly input a fixture declares for an adapter, with the bindings path supplied. */
+function assemblyInput(profile: 'c-native' | 'go-native'): AssemblyInput {
+    return {
+        root: '/assembly',
+        profile,
+        declaration: profile === 'c-native' ? C_DECLARATION : GO_DECLARATION,
+        bindings: profile === 'c-native' ? 'host/c/bindings.json' : 'host/go/bindings.json',
+    };
+}
 
 const ASSET_CONSTRUCTOR = String.raw`
 #include <stdio.h>
@@ -104,162 +105,92 @@ function validateRich(profile: 'c-native' | 'go-native', assembly: AssemblyInput
     return emitBoundary(result.value);
 }
 
-function manifest(text: string, profile: 'c-native' | 'go-native' = 'c-native') {
-    return validateAssemblyManifest(
-        { root: '/assembly', profile, manifest: { path: 'assembly.toml', text } },
-        profile,
-    );
+function declaration(value: unknown, profile: 'c-native' | 'go-native' = 'c-native') {
+    return validateAssemblyDeclaration({ root: '/assembly', profile, declaration: value }, profile);
 }
 
-describe('assembly manifest validation', () => {
-    it('parses the C section, defaults source_roots and defaults output to executable', () => {
-        const result = manifest(`
-schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-`);
+describe('assembly declaration validation', () => {
+    it('validates the C declaration and defaults source roots', () => {
+        const result = declaration({ sources: ['host/c/main.c'] });
         expect(result.ok).toBe(true);
         if (result.ok && result.value.section.kind === 'c-native') {
             expect(result.value.section.sourceRoots).toEqual(['host/c']);
             expect(result.value.section.includeRoots).toEqual([]);
             expect(result.value.section.assets).toEqual([]);
-            expect(result.value.section.output).toBe('executable');
+            expect(result.value.section.bindings).toBeUndefined();
         }
     });
 
-    it('parses the Go section and ignores the other profile table', () => {
-        const result = manifest(GO_MANIFEST, 'go-native');
+    it('accepts a coordinator-supplied bindings path without it appearing in the declaration', () => {
+        const result = validateAssemblyDeclaration(
+            {
+                root: '/assembly',
+                profile: 'c-native',
+                declaration: { sources: ['host/c/main.c'] },
+                bindings: 'laminar_generated/bindings.json',
+            },
+            'c-native',
+        );
         expect(result.ok).toBe(true);
-        if (result.ok && result.value.section.kind === 'go-native') {
-            expect(result.value.section.module).toBe('host/go');
-            expect(result.value.section.output).toBe('executable');
-        }
+        if (result.ok)
+            expect(result.value.section.bindings).toBe('laminar_generated/bindings.json');
     });
 
-    it('rejects unknown fields, wrong types and duplicate keys', () => {
-        expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-mystery = "x"
-`).ok,
-        ).toBe(false);
-        expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = 3
-bindings = "host/c/bindings.json"
-`).ok,
-        ).toBe(false);
-        expect(
-            manifest(`schema_version = 1
-schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-`).ok,
-        ).toBe(false);
-        expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-[targets.c-native]
-sources = ["host/c/main.c"]
-`).ok,
-        ).toBe(false);
+    it('validates the Go declaration', () => {
+        const result = declaration(GO_DECLARATION, 'go-native');
+        expect(result.ok).toBe(true);
+        if (result.ok && result.value.section.kind === 'go-native')
+            expect(result.value.section.module).toBe('host/go');
+    });
+
+    it('rejects a non-object declaration and unknown fields', () => {
+        expect(declaration(42).ok).toBe(false);
+        expect(declaration(null).ok).toBe(false);
+        expect(declaration(['sources']).ok).toBe(false);
+        expect(declaration({ sources: ['host/c/main.c'], mystery: 'x' }).ok).toBe(false);
+        expect(declaration({ sources: ['host/c/main.c'], bindings: 'x.json' }).ok).toBe(false);
+    });
+
+    it('rejects wrong types', () => {
+        expect(declaration({ sources: 3 }).ok).toBe(false);
+        expect(declaration({}).ok).toBe(false);
+        expect(declaration({ sources: ['host/c/main.c'], assets: 'x' }).ok).toBe(false);
+        expect(declaration({ sources: ['host/c/main.c'], assets: [{ source: 1 }] }).ok).toBe(false);
     });
 
     it('rejects fields belonging to the other profile', () => {
-        expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-module = "host/go"
-`).ok,
-        ).toBe(false);
-        expect(
-            manifest(
-                `schema_version = 1
-[targets.go-native]
-module = "host/go"
-bindings = "host/go/bindings.json"
-sources = ["x.c"]
-`,
-                'go-native',
-            ).ok,
-        ).toBe(false);
+        expect(declaration({ sources: ['host/c/main.c'], module: 'host/go' }).ok).toBe(false);
+        expect(declaration({ module: 'host/go', sources: ['x.c'] }, 'go-native').ok).toBe(false);
     });
 
     it('rejects absolute, escaping, duplicate and case-folding input paths', () => {
-        for (const source of ['/abs/main.c', '../main.c', 'host/c/./main.c']) {
-            const result = manifest(`schema_version = 1
-[targets.c-native]
-sources = ["${source}"]
-source_roots = ["host/c"]
-bindings = "host/c/bindings.json"
-`);
-            expect(result.ok).toBe(false);
-        }
+        for (const source of ['/abs/main.c', '../main.c', 'host/c/./main.c'])
+            expect(declaration({ sources: [source], sourceRoots: ['host/c'] }).ok).toBe(false);
         expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/A.c", "host/c/a.c"]
-source_roots = ["host/c"]
-bindings = "host/c/bindings.json"
-`).ok,
+            declaration({ sources: ['host/c/A.c', 'host/c/a.c'], sourceRoots: ['host/c'] }).ok,
         ).toBe(false);
         expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c", "host/c/main.c"]
-source_roots = ["host/c"]
-bindings = "host/c/bindings.json"
-`).ok,
+            declaration({ sources: ['host/c/main.c', 'host/c/main.c'], sourceRoots: ['host/c'] })
+                .ok,
         ).toBe(false);
     });
 
     it('rejects sources outside declared roots and asset destinations outside assets/', () => {
+        expect(declaration({ sources: ['other/main.c'], sourceRoots: ['host/c'] }).ok).toBe(false);
         expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["other/main.c"]
-source_roots = ["host/c"]
-bindings = "host/c/bindings.json"
-`).ok,
+            declaration({
+                sources: ['host/c/main.c'],
+                assets: [{ source: 'x.txt', destination: 'other/x.txt' }],
+            }).ok,
         ).toBe(false);
         expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-assets = [{ source = "x.txt", destination = "other/x.txt" }]
-`).ok,
-        ).toBe(false);
-        expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-assets = [
-  { source = "a.txt", destination = "assets/a.txt" },
-  { source = "b.txt", destination = "assets/a.txt" }
-]
-`).ok,
-        ).toBe(false);
-    });
-
-    it('rejects an unsupported output kind', () => {
-        expect(
-            manifest(`schema_version = 1
-[targets.c-native]
-sources = ["host/c/main.c"]
-bindings = "host/c/bindings.json"
-output = "shared-library"
-`).ok,
+            declaration({
+                sources: ['host/c/main.c'],
+                assets: [
+                    { source: 'a.txt', destination: 'assets/a.txt' },
+                    { source: 'b.txt', destination: 'assets/a.txt' },
+                ],
+            }).ok,
         ).toBe(false);
     });
 });
@@ -268,9 +199,7 @@ describe('stage 3 native assembly gate', () => {
     it('assembles, inventories and runs the rich C fixture with host sources and assets', () => {
         if (!backendAvailable('native')) return;
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const cHost = `#include "helper.h"\n${C_HOST}`;
         const inputs = memoryInputMaterializer({
@@ -323,9 +252,7 @@ describe('stage 3 native assembly gate', () => {
     it('assembles, inventories and runs the rich Go fixture from a module root', () => {
         if (!backendAvailable('go')) return;
         const emitted = validateRich('go-native', {
-            root: '/assembly',
-            profile: 'go-native',
-            manifest: { path: 'assembly.toml', text: GO_MANIFEST },
+            ...assemblyInput('go-native'),
         });
         const inputs = memoryInputMaterializer({
             files: [
@@ -359,9 +286,7 @@ describe('stage 3 native assembly gate', () => {
 
     it('keeps emitted artifacts useful without a foreign compiler', () => {
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const inputs = memoryInputMaterializer({
             files: [
@@ -394,9 +319,7 @@ describe('stage 3 native assembly gate', () => {
     it('relocates the whole artifact directory and runs through the execution descriptor', () => {
         if (!backendAvailable('native')) return;
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const inputs = memoryInputMaterializer({
             files: [
@@ -433,9 +356,7 @@ describe('stage 3 native assembly gate', () => {
     it('is deterministic for identical inputs', () => {
         if (!backendAvailable('native')) return;
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const makeInputs = () =>
             memoryInputMaterializer({
@@ -472,9 +393,7 @@ describe('stage 3 native assembly gate', () => {
 describe('stage 3 failure paths', () => {
     it('rejects quoted includes that escape the declared roots and publishes nothing', () => {
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const inputs = memoryInputMaterializer({
             files: [
@@ -507,9 +426,7 @@ describe('stage 3 failure paths', () => {
     it('rejects symlinked inputs', () => {
         if (!backendAvailable('native')) return;
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const root = temp('laminar-inputs-');
         mkdirSync(join(root, 'host/c/include'), { recursive: true });
@@ -535,9 +452,7 @@ describe('stage 3 failure paths', () => {
 
     it('rejects external Go dependencies without vendoring before invoking Go', () => {
         const emitted = validateRich('go-native', {
-            root: '/assembly',
-            profile: 'go-native',
-            manifest: { path: 'assembly.toml', text: GO_MANIFEST },
+            ...assemblyInput('go-native'),
         });
         const inputs = memoryInputMaterializer({
             files: [
@@ -570,9 +485,7 @@ describe('stage 3 failure paths', () => {
 
     it('rejects compiler/module injection variables from an explicit environment', () => {
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const inputs = memoryInputMaterializer({
             files: [
@@ -602,9 +515,7 @@ describe('stage 3 failure paths', () => {
     it('retains a failed tool staging directory and never publishes built', () => {
         if (!backendAvailable('native')) return;
         const emitted = validateRich('c-native', {
-            root: '/assembly',
-            profile: 'c-native',
-            manifest: { path: 'assembly.toml', text: C_MANIFEST },
+            ...assemblyInput('c-native'),
         });
         const inputs = memoryInputMaterializer({
             files: [

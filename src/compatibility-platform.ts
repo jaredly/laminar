@@ -49,6 +49,7 @@ for (const [name, slots] of Object.entries(hostServiceEffectSlots))
     if (compatibilityOperationEffects[name]?.length !== slots)
         throw Error(`Bundled declarations of ${name} disagree with its service descriptor`);
 export const compatibilityPlatform: LocalPlatform = {
+    schemaVersion: 1,
     id: 'laminar:compatibility:v1',
     root: '/laminar/compatibility/v1',
     exposes: [...new Set(Object.values(compatibilityEffectOwners))],

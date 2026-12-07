@@ -13,11 +13,12 @@ import type { TargetConfig } from './backend/target.ts';
 import {
     assembleArtifact,
     canonicalJson,
+    diskInputMaterializer,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
-    validateAssemblyManifest,
+    validateAssemblyDeclaration,
     writeEmittedArtifact,
     type AssemblyFile,
     type AssemblyResult,
@@ -25,7 +26,9 @@ import {
     type CachePolicy,
     type EmittedBoundary,
     type ToolchainResolver,
+    type ValidatedAssemblySection,
 } from './boundary/index.ts';
+import { collectFile, collectTree } from './boundary/assemble/index.ts';
 import {
     COMPATIBILITY_PLATFORM_VERSION,
     bundledDeclarationSources,
@@ -104,6 +107,63 @@ const readText = (path: string, what: string, source?: SourceUnit): string => {
         throw failure('package-path', `Cannot read platform ${what} ${path}`, source);
     }
 };
+
+/**
+ * The fixed coordinator-assigned path of the generated bindings file, for every profile. It is
+ * reserved (like the Go module's `laminar_generated/`), so an authored declaration can neither
+ * name nor supply it; a collision with a derived host file fails the generic path policy.
+ */
+export const GENERATED_BINDINGS_PATH = 'laminar_generated/bindings.json';
+
+/**
+ * Read the host bytes an assembly declaration sees, as immutable snapshots: the listed C
+ * sources, the complete trees under source/include roots or the Go module, and asset sources.
+ * Symlinks and non-regular files fail the shared path policy.
+ */
+export function deriveAssemblyFiles(
+    packageRoot: string,
+    section: ValidatedAssemblySection,
+): AssemblyFile[] {
+    const materializer = diskInputMaterializer(packageRoot);
+    const files: AssemblyFile[] = [];
+    const seen = new Set<string>();
+    const problems: { code: string; message: string }[] = [];
+    const addTree = (root: string, label: string): void => {
+        const tree = collectTree(materializer, root, (path) => path, label);
+        problems.push(...tree.problems);
+        for (const file of tree.files) {
+            if (seen.has(file.inputPath)) continue;
+            seen.add(file.inputPath);
+            files.push({ path: file.inputPath, bytes: file.bytes });
+        }
+    };
+    const addFile = (path: string, label: string): void => {
+        if (seen.has(path)) return;
+        const file = collectFile(materializer, path, path, label);
+        problems.push(...file.problems);
+        if (file.file) {
+            seen.add(path);
+            files.push({ path, bytes: file.file.bytes });
+        }
+    };
+    if (section.section.kind === 'c-native') {
+        const c = section.section;
+        for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
+        for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
+        for (const source of c.sources) addFile(source, `source ${JSON.stringify(source)}`);
+    } else {
+        addTree(section.section.module, `Go module ${JSON.stringify(section.section.module)}`);
+    }
+    for (const asset of section.section.assets)
+        addFile(asset.source, `asset ${JSON.stringify(asset.source)}`);
+    if (problems.length)
+        throw new CompileError(
+            'build',
+            'assembly/invalid-input',
+            problems.map((problem) => `${problem.code}: ${problem.message}`).join('\n'),
+        );
+    return files;
+}
 
 /** Insert the link imports after the application header and append the wrapper source. */
 function linkApplication(root: SourceUnit, platform: LocalPlatform, alias: string, link: string) {
@@ -190,41 +250,38 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         onTypeErrors: request.onTypeErrors,
     });
 
-    // Host files are content snapshots taken now; the assembly manifest decides what they build.
-    const assemblyPath = join(packageRoot, configured.assembly ?? 'assembly.toml');
-    const manifest = existsSync(assemblyPath)
-        ? { path: 'assembly.toml', text: readText(assemblyPath, 'assembly manifest') }
-        : undefined;
-    const files: AssemblyFile[] = (adapter.hostFiles ?? []).map((path) => ({
-        path,
-        bytes: new Uint8Array(readFileSync(join(packageRoot, path))),
-    }));
-    if (!manifest)
-        throw failure('assembly', `Platform ${configured.id} has no assembly manifest`, config);
-    const assembly = { root: packageRoot, profile, manifest, files };
-    const section = validateAssemblyManifest(assembly, profile);
+    // The adapter's assembly declaration decides the host files; the coordinator assigns the
+    // generated bindings file a fixed path outside any author-controlled tree.
+    const section = validateAssemblyDeclaration(
+        {
+            root: packageRoot,
+            profile,
+            declaration: adapter.assembly,
+            bindings: GENERATED_BINDINGS_PATH,
+        },
+        profile,
+    );
     if (!section.ok)
         throw new CompileError(
             'build',
-            'assembly/invalid-manifest',
+            'assembly/invalid-declaration',
             section.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
+    const files = deriveAssemblyFiles(packageRoot, section.value);
     // The bindings file is generated from the checked operation and entry IDs, never authored.
-    const bindingsPath = section.value.section.bindings;
     const bindingFile = prepared.spec.bindings;
-    if (bindingsPath && bindingFile?.kind === 'parsed') {
-        if (files.some((f) => f.path === bindingsPath))
-            throw failure(
-                'assembly',
-                `Host files cannot supply the generated bindings ${bindingsPath}`,
-                config,
-            );
+    if (bindingFile?.kind === 'parsed')
         files.push({
-            path: bindingsPath,
+            path: GENERATED_BINDINGS_PATH,
             bytes: new TextEncoder().encode(JSON.stringify(bindingFile.file)),
         });
-    }
-    prepared.spec.assembly = { ...assembly, files };
+    prepared.spec.assembly = {
+        root: packageRoot,
+        profile,
+        declaration: adapter.assembly,
+        bindings: GENERATED_BINDINGS_PATH,
+        files,
+    };
 
     const moduleSources = (configured.modules ?? []).map((name) => [
         name,
@@ -232,14 +289,16 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     ]);
     const fingerprints = [
         {
+            // Canonical parsed config, not raw text: reformatting platform.json must not
+            // invalidate the cache, but any recipe change must. The parse is repeated from
+            // text `loadPlatformConfig` already accepted, so it cannot fail here.
             id: 'platform-package',
             fingerprint: stableHash(
                 canonicalJson({
                     contract: contract.text,
-                    manifest: config.text,
+                    config: JSON.parse(config.text),
                     modules: moduleSources,
                     link,
-                    assembly: manifest.text,
                 }),
             ),
         },

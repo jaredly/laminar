@@ -1,8 +1,6 @@
-// Stage-3 assembly surface: manifest validation, input materializers, artifact descriptions,
+// Stage-3 assembly surface: declaration validation, input materializers, artifact descriptions,
 // assembly/emission, the deterministic assembly fingerprint and the runner.
-export { defaultAssemblySection, validateAssemblyManifest } from './manifest.ts';
-export { parseToml } from './toml.ts';
-export type { TomlParseResult, TomlTable, TomlValue } from './toml.ts';
+export { defaultAssemblySection, validateAssemblyDeclaration } from './manifest.ts';
 export {
     collidesWithReserved,
     executablePathForTriple,

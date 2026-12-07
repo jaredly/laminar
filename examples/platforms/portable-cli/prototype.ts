@@ -8,11 +8,13 @@ import type { TargetConfig } from '../../../src/backend/target.ts';
 import {
     emitBoundary,
     memoryInputMaterializer,
+    validateAssemblyDeclaration,
     type AssemblyFile,
     type BoundaryProfile,
     type ValidatedBoundary,
     type Validation,
 } from '../../../src/boundary/index.ts';
+import { GENERATED_BINDINGS_PATH, deriveAssemblyFiles } from '../../../src/platform-project.ts';
 
 export const CLI_CONTRACT = {
     id: 'local:portable-cli',
@@ -132,22 +134,29 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
         ],
     };
     fixture.spec.bindings = { kind: 'parsed', file: bindings };
-    const paths =
-        profile === 'c-native'
-            ? ['host/c/main.c']
-            : ['host/go/main.go', 'host/go/go.mod', 'host/go/go.sum'];
+    const diskRoot = fileURLToPath(new URL('.', import.meta.url));
+    // The adapter's assembly declaration names the host files; the coordinator assigns the
+    // generated binding file a fixed reserved path.
+    const section = validateAssemblyDeclaration(
+        {
+            root: diskRoot,
+            profile,
+            declaration: fixture.adapter.assembly,
+            bindings: GENERATED_BINDINGS_PATH,
+        },
+        profile,
+    );
+    if (!section.ok) return section;
     const encode = (text: string) => new TextEncoder().encode(text);
     const files: AssemblyFile[] = [
-        ...paths.map((path) => ({ path, bytes: encode(read(path)) })),
-        {
-            path: profile === 'c-native' ? 'host/c/bindings.json' : 'host/go/bindings.json',
-            bytes: encode(JSON.stringify(bindings)),
-        },
+        ...deriveAssemblyFiles(diskRoot, section.value),
+        { path: GENERATED_BINDINGS_PATH, bytes: encode(JSON.stringify(bindings)) },
     ];
     fixture.spec.assembly = {
-        root: fileURLToPath(new URL('.', import.meta.url)),
+        root: diskRoot,
         profile,
-        manifest: { path: 'assembly.toml', text: read('assembly.toml') },
+        declaration: fixture.adapter.assembly,
+        bindings: GENERATED_BINDINGS_PATH,
         files,
     };
     const validated = fixture.validate();

@@ -488,6 +488,11 @@ Stage 4 implementation (2026-12-06):
   binding-only, declaration, runtime-service and assembly-recipe changes each produce a new key; a
   different platform identity never reuses another selection's entry; a partial entry is a miss and is
   rewritten. Checking has no persistent cache, so there are no separate checking keys to extend.
+
+> Note (2026-12-07): the separate `assembly.toml` described above was removed. Each adapter now
+> carries its `assembly` declaration in `platform.json`, `hostFiles` is derived from it, and the
+> generated binding path is coordinator-assigned. See
+> [platform-config-consolidation-plan.md](platform-config-consolidation-plan.md).
 - `check` and `test` use the selected platform's checked contract (strict for `check`); `test` runs
   pure tests on the reference evaluator with the platform selection and module options of the
   prepared project, so hosted operations have no reference implementation. Deferred type errors keep
