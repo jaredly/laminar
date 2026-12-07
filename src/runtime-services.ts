@@ -19,7 +19,10 @@ export const RUNTIME_SERVICE_VERSION = 1;
 export const taskServiceSlots = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'] as const;
 export type TaskServiceSlot = (typeof taskServiceSlots)[number];
 export type ServiceBindingInput = { service: string; version: number; effects: readonly string[] };
-export type CompilerServiceBindings = ReadonlyMap<string, { scheme: Scheme; definition: string }>;
+export type CompilerServiceBindings = ReadonlyMap<
+    string,
+    { scheme: Scheme; definition: string; validated?: true; service?: string }
+>;
 export type RuntimeServiceTable = {
     schemaVersion: 1;
     operations: Readonly<Record<string, ServiceBindingInput>>;
@@ -37,6 +40,17 @@ export type RuntimeServiceBinding = {
 export type RuntimeAuthority = {
     schemaVersion: 1;
     ownerId: string;
+    compatibility?: true;
+    /** Rooted compiler/driver wrapper; its formatting is pure and output is authorized. */
+    entry?: {
+        version: 1;
+        root: string;
+        wrapper: string;
+        expressionOrigin: string;
+        output: string;
+        effects: readonly string[];
+        lifecycle: 'single-run';
+    };
     bindings: readonly RuntimeServiceBinding[];
     /** Complete selected inventory, independent of executable reachability. */
     operations: readonly { id: string; implementation: 'service' | 'foreign' }[];
@@ -62,6 +76,7 @@ export function runtimeServiceName(service: string): string | undefined {
 export function serviceForSlot(slot: TaskServiceSlot): string {
     return taskNames[slot];
 }
+const serviceTemplates = new Map<boolean, ReadonlyMap<string, Scheme>>();
 export function serviceScheme(
     service: string,
     effects: readonly string[],
@@ -69,7 +84,10 @@ export function serviceScheme(
 ): Scheme {
     const name = services.get(service);
     if (!name) throw Error(`Unsupported runtime service ${service}`);
-    const scheme = structuredClone(builtinTypes(linearTypes).get(name)!);
+    if (!serviceTemplates.has(linearTypes))
+        serviceTemplates.set(linearTypes, builtinTypes(linearTypes));
+    const scheme = structuredClone(serviceTemplates.get(linearTypes)!.get(name)!);
+    if (name === 'spawn') scheme.callsOnce = [0];
     const own: readonly string[] = builtinEffects[name] ?? [];
     if (effects.length !== own.length || new Set(effects).size !== effects.length)
         throw Error(
@@ -126,6 +144,8 @@ export function validateServiceBinding(binding: RuntimeServiceBinding, checkEffe
         typeKey(normalized(type)) !== typeKey(normalized(expected.type)) ||
         !ownershipFits(ownership(expected.type), ownership(type)) ||
         binding.signature.quantified.length !== expected.quantified.length ||
+        canonicalJson(binding.signature.callsOnce ?? []) !==
+            canonicalJson(expected.callsOnce ?? []) ||
         canonicalJson(binding.signature.bounds ?? []) !== canonicalJson(expected.bounds ?? []) ||
         canonicalJson(binding.signature.rows ?? []) !== canonicalJson(expected.rows ?? [])
     )
@@ -186,6 +206,21 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
     if (authority.schemaVersion !== 1) throw Error('Unsupported runtime authority version');
     if (new Set(authority.operations.map((o) => o.id)).size !== authority.operations.length)
         throw Error('Duplicate selected operation inventory');
+    if (authority.compatibility && authority.ownerId !== 'laminar:compatibility:v1')
+        throw Error('Invalid bundled platform authority');
+    if (authority.entry) {
+        const entry = authority.entry;
+        const output = authority.bindings.find((b) => b.operation === entry.output);
+        if (
+            !authority.compatibility ||
+            entry.version !== 1 ||
+            entry.lifecycle !== 'single-run' ||
+            output?.service !== 'runtime.print' ||
+            entry.effects.length !== 1 ||
+            entry.effects[0] !== output.effects[0]
+        )
+            throw Error('Invalid compatibility display authority');
+    }
     const seen = new Set<string>();
     for (const binding of authority.bindings) {
         if (binding.ownerId !== authority.ownerId || seen.has(binding.operation))
@@ -217,8 +252,12 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
             !inventory.has(entry.definition)
         )
             throw Error('Imported operation is absent from selected platform inventory');
-        if (nativeSemantics(entry.definition)?.category === 'task')
-            throw Error('Ambient task native bypasses platform authority');
+        if (entry.definition.startsWith('native/') && entry.definition.slice(7) in builtinEffects)
+            throw Error(
+                nativeSemantics(entry.definition)?.category === 'task'
+                    ? 'Ambient task native bypasses platform authority'
+                    : 'Ambient effectful native bypasses platform authority',
+            );
     }
     for (const [slot, operation] of Object.entries(authority.slots)) {
         const binding = authority.bindings.find((b) => b.operation === operation);
@@ -229,6 +268,18 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
             throw Error(`Invalid runtime service slot ${slot}`);
     }
 }
+/** Existing drivers implement this checked root with their own pure formatter and shutdown.
+ * Keeping the edge explicit also makes display participate in reachable execution analysis. */
+export function compatibilityDisplayBinding(
+    program: TypedProgram,
+): RuntimeServiceBinding | undefined {
+    if (!program.runtimeAuthority?.entry) return undefined;
+    verifyRuntimeAuthority(program);
+    return program.runtimeAuthority.bindings.find(
+        (b) => b.operation === program.runtimeAuthority!.entry!.output,
+    )!;
+}
+
 /** Resolve only a binding retained in this program's checked, instance-local authority. */
 export function runtimeDefinition(program: TypedProgram, definition: string): string {
     const binding = program.runtimeAuthority?.bindings.find((b) => b.operation === definition);
@@ -241,6 +292,20 @@ export function runtimeDefinition(program: TypedProgram, definition: string): st
 export function installRuntimeWrappers(program: TypedProgram): TypedProgram {
     for (const binding of program.runtimeAuthority?.bindings ?? []) {
         if (binding.service !== 'task.spawn') continue;
+        const referenced = (value: unknown): boolean => {
+            if (!value || typeof value !== 'object') return false;
+            if (
+                'definition' in value &&
+                'arguments' in value &&
+                (value as { definition: string }).definition === binding.operation
+            )
+                return true;
+            return Object.values(value).some(referenced);
+        };
+        if (!program.units.some(referenced)) {
+            program.imports = program.imports.filter((i) => i.definition !== binding.operation);
+            continue;
+        }
         const type = binding.signature.type;
         if (type.tag !== 'fn' || type.args[0]?.tag !== 'plain' || type.args[0].value.tag !== 'fn')
             throw Error('Invalid runtime spawn template');

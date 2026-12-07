@@ -1,3 +1,5 @@
+import { compatibilityEffectAliases } from '../compatibility-platform.ts';
+import { builtinEffects } from '../runtime-imports.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-modules.ts';
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
@@ -231,6 +233,8 @@ type LensArgument = {
 };
 export type InferOptions = {
     legacyEffects?: boolean;
+    /** Coordinator-certified task operations, independent of effect names. */
+    spawnOperations?: ReadonlySet<string>;
     /** Linear types exist, so a closure may take an owned lens or become linear. */
     linearTypes?: boolean;
     /** Canonical defining-scope metadata used only while expanding a checked alias body. */
@@ -1239,12 +1243,11 @@ export class Inferencer {
         return env.get(name) ?? this.unbound(env, name, loc, near);
     }
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
-        if (
-            this.options.legacyEffects === false &&
-            ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
-        )
+        if (this.options.legacyEffects === false && name in builtinEffects)
             this.error(
-                'platform/unauthorized-task',
+                ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
+                    ? 'platform/unauthorized-task'
+                    : 'platform/unauthorized-operation',
                 loc,
                 `Selected platform does not grant ${name}`,
             );
@@ -3267,7 +3270,8 @@ export class Inferencer {
         const definition =
             this.typeDefinitions.get(name.text) ?? this.options.aliasDefinitions?.get(name.text);
         if (definition?.kind === 'alias' && definition.effectId) return [definition.effectId];
-        if (this.options.legacyEffects !== false && isEffectName(name.text)) return [name.text];
+        if (this.options.legacyEffects !== false && compatibilityEffectAliases.has(name.text))
+            return [compatibilityEffectAliases.get(name.text)!];
         if (definition?.kind === 'alias' && !definition.params.length && !seen.has(name.text)) {
             seen.add(name.text);
             const body = definition.body;
@@ -7024,6 +7028,10 @@ export class Inferencer {
         const other = target && target !== this ? target : undefined;
         const scheme = global === undefined ? undefined : this.bindings.get(calleeNode)?.scheme;
         const accepts = this.callsOnce.get(calleeNode);
+        const operation =
+            this.calleeDefinitions.get(calleeNode) ??
+            (calleeNode.type === 'id' ? this.options.definitions?.get(calleeNode.text) : undefined);
+        const spawning = operation !== undefined && this.options.spawnOperations?.has(operation);
         // A copy of a callable has the same callback contract as its source.
         const copied = global === 'dup' ? lenses.get(0)?.source : undefined;
         const copy = copied?.type === 'id' ? this.lookup(env, copied.text, n.loc) : undefined;
@@ -7057,7 +7065,43 @@ export class Inferencer {
             }
             // A temporary receiver was inferred once already, where a first argument goes.
             const value = i === 0 && receiverValue ? receiverValue : this.linear(a, env, wanted(i));
-            passedTypes[i] = value;
+            const expected = parameters?.tag === 'fn' ? parameters.args[i] : undefined;
+            const callback =
+                expected?.tag === 'plain' ? this.solver.prune(expected.value) : undefined;
+            const actual = this.solver.prune(value);
+            if (spawning && i === 0 && actual.tag === 'fn')
+                this.requireSilentTask(actual.throws ?? NO_THROWS, n.loc);
+            let supplied = value;
+            if (
+                accepts?.includes(i) &&
+                callback?.tag === 'fn' &&
+                !callback.needs &&
+                actual.tag === 'fn' &&
+                actual.needs
+            ) {
+                // Resolve the callback's row after its recursion group is known, while
+                // retaining the dependency environment at this particular call site.
+                const ambient = this.ambient;
+                this.deferred.push(() => {
+                    const surrounding = this.ambient;
+                    this.ambient = ambient;
+                    try {
+                        this.bindNeeds(value, n.loc);
+                    } finally {
+                        this.ambient = surrounding;
+                    }
+                });
+                supplied = fn(
+                    actual.args,
+                    actual.result,
+                    actual.capture,
+                    undefined,
+                    actual.throws,
+                    actual.effects,
+                );
+                this.builder.supplies.add(this.builder.node(a));
+            }
+            passedTypes[i] = supplied;
             if (global === 'chanSend' && i === 0) {
                 const channel = this.solver.prune(value);
                 if (channel.tag === 'con' && channel.name === CHANNEL) carriedBy = channel.args[0];
@@ -7071,10 +7115,10 @@ export class Inferencer {
             const passed =
                 forwarded ??
                 this.fitting(global, scheme, () => {
-                    this.recheckArgument(callee, i, value, accepts, a);
+                    this.recheckArgument(callee, i, supplied, accepts, a);
                     return global === 'chanSend' && i === 1
                         ? this.sent(value, carriedBy)
-                        : this.argumentType(callee, i, value, accepts, a);
+                        : this.argumentType(callee, i, supplied, accepts, a);
                 });
             this.hold(a, value);
             return plain(passed, this.solver.freshMode());

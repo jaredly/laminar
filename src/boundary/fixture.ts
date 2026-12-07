@@ -268,6 +268,8 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
     const operationImportIds = new Set(operations.map((operation) => operation.id));
     const lowered = lowerCheckedProgram({
         ...callers,
+        // This is the explicit low-level library path, with no compatibility startup.
+        runtimeAuthority: undefined,
         analyses: new Map([
             ...[...checked.analyses].filter(([unit]) => originalHostUnits.has(unit.source.id)),
             ...callers.analyses,

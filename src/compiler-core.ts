@@ -1,3 +1,5 @@
+export { bundledPlatformSelection } from './compatibility-platform.ts';
+export type { ResolvedPlatformSelection } from './compatibility-platform.ts';
 import { verifyIR } from './verification.ts';
 import { prepareProgram } from './optimized-ir/optimize.ts';
 import { expandNativeProgram } from './optimized-ir/expand.ts';
@@ -388,6 +390,9 @@ function checkedInput(source: string, options: SourceOptions) {
             policy: resolvePolicy(source, options.mode),
             unitId: 'unit',
             typeErrors: options.typeErrors,
+            legacyEffects: options.legacyEffects,
+            serviceBindings: options.serviceBindings,
+            platformSelection: options.platformSelection,
         });
     } catch (error) {
         if (error instanceof CompileError && error.sources)
@@ -404,6 +409,7 @@ function checkedInput(source: string, options: SourceOptions) {
             checked.executable,
             checked.imports,
             checked.nominalTypes,
+            checked.runtimeAuthority,
         );
         return {
             program: ints ? { ...program, ints } : program,

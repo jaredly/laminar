@@ -1,3 +1,7 @@
+import {
+    compatibilityEffectAliases,
+    compatibilityOperation,
+} from '../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
@@ -19,7 +23,9 @@ const signature = (program: TypedProgram, name: string): SemanticType & { tag: '
     return unit.signature.type as SemanticType & { tag: 'fn' };
 };
 const effectKeys = (value: unknown): number =>
-    JSON.stringify(value).split('"includes":').length - 1;
+    JSON.stringify(value, (key, child) => (key === 'runtimeAuthority' ? undefined : child)).split(
+        '"includes":',
+    ).length - 1;
 
 const lenses = `fn noisy() ~{
     lens v <- 1
@@ -34,7 +40,9 @@ fn boom() { throw Boom }
 describe('effects in typed IR', () => {
     it('says what each definition performs, and nothing for a pure one', () => {
         const program = check('fn f() sleep(1)\nfn g() 1\n{ f()\n g() }');
-        expect(signature(program, 'f').effects?.names).toEqual(['Sleep']);
+        expect(signature(program, 'f').effects?.names).toEqual([
+            compatibilityEffectAliases.get('Sleep')!,
+        ]);
         expect(signature(program, 'g').effects).toBeUndefined();
     });
     it('keeps a limit on a parameter', () => {
@@ -98,11 +106,11 @@ describe('the effect verifier', () => {
         expect(signature(checked, 'noisy').effects).toBeUndefined();
         expect(() => verifyTypedProgram(silence(checked, 'f', 'functions'))).toThrow('listed');
     });
-    it('refuses a native import that leaves out its effect', () => {
+    it('refuses a selected operation import that leaves out its effect', () => {
         const broken = structuredClone(program());
-        const sleep = broken.imports.find((i) => i.definition === 'native/sleep')!;
+        const sleep = broken.imports.find((i) => i.definition === compatibilityOperation('sleep'))!;
         delete (sleep.type as { effects?: unknown }).effects;
-        expect(() => verifyTypedProgram(broken)).toThrow('omits an effect');
+        expect(() => verifyTypedProgram(broken)).toThrow('checked signature');
     });
 });
 
@@ -119,7 +127,9 @@ impl Lib {
     it('carries sets and limits into the importer’s IR', () => {
         const program = check('import Lib\n{ Lib.noisy()\n Lib.quiet(fn () ()) }', 'pure', files);
         expect(() => verifyTypedProgram(program)).not.toThrow();
-        expect(signature(program, 'noisy').effects?.names).toEqual(['Sleep']);
+        expect(signature(program, 'noisy').effects?.names).toEqual([
+            compatibilityEffectAliases.get('Sleep')!,
+        ]);
         const [arg] = signature(program, 'quiet').args;
         expect(arg?.tag === 'plain' && arg.value.tag === 'fn' && arg.value.effects?.limits).toEqual(
             [{ names: [], vars: [] }],

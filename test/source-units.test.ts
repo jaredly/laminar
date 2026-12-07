@@ -46,7 +46,12 @@ it('maps backend origins to the unit that supplied them', () => {
     const source = { ...b, text: 'fn b() { 42 }\nb()' };
     const sources = new SourceRegistry([a, source]);
     const checked = analyzeUnit(source, { sources, policy: pureMode });
-    const program = lowerTypedProgram(checked.elaborations, checked.imports);
+    const program = lowerTypedProgram(
+        checked.elaborations,
+        checked.imports,
+        undefined,
+        checked.runtimeAuthority,
+    );
     const origin = program.units[0]!.origins.find((o) => o.loc === 9)!;
     expect(origin.sourceId).toBe(b.id);
     const error = backendError(
@@ -115,7 +120,12 @@ it('maps equal backend offsets in a combined program without mixing excerpts', (
         { id: 'right', path: 'Right.lm', text: 'fn f() { 42 }' },
         { sources, policy: pureMode },
     );
-    const program = lowerTypedProgram([...left.elaborations, ...right.elaborations], left.imports);
+    const program = lowerTypedProgram(
+        [...left.elaborations, ...right.elaborations],
+        left.imports,
+        undefined,
+        left.runtimeAuthority,
+    );
     for (const [index, own, other] of [
         [0, '41', '42'],
         [1, '42', '41'],

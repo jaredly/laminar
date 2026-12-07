@@ -49,5 +49,10 @@ export function typedProgram(source: string, opts?: { environment?: TypeEnvironm
         typeof declared === 'string' ? policyFor(declared) : undefined,
     );
     const elaborations = elaborateSource(source, checker);
-    return lowerTypedProgram(elaborations, checker.imports);
+    return lowerTypedProgram(
+        elaborations,
+        checker.imports,
+        undefined,
+        checker.platformSelection?.authority,
+    );
 }

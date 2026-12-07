@@ -1,4 +1,4 @@
-import { runtimeDefinition } from '../../runtime-services.ts';
+import { runtimeDefinition, compatibilityDisplayBinding } from '../../runtime-services.ts';
 import { verifyIR } from '../../verification.ts';
 import { isLocal, mapScope } from '../../backend/imperative/statements.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
@@ -133,13 +133,30 @@ export function lowerGo(
     const star = (operand: Expr): Expr =>
         activeLocals ? activeLocals.deref(operand) : derefText(operand);
     if (verifyIR) verifyConcreteProgram(program);
+    const entryDisplay = !options.boundary
+        ? compatibilityDisplayBinding(program.semantic.program)
+        : undefined;
+    if (entryDisplay)
+        requireImport(
+            `native/${entryDisplay.behavior.name}`,
+            'go',
+            program.target,
+            `${program.semantic.program.runtimeAuthority!.entry!.wrapper}/origin`,
+        );
     // Every import reaching Go must be registered, implemented and available on the target.
     const imports = program.semantic.program.imports
         .map((i) => runtimeDefinition(program.semantic.program, i.definition))
         .filter((d) => d.startsWith('native/'));
-    imports.forEach((d) =>
-        requireImport(d, 'go', program.target, definitionOrigin(program.semantic.program, d)),
-    );
+    program.semantic.program.imports.forEach((entry) => {
+        const definition = runtimeDefinition(program.semantic.program, entry.definition);
+        if (definition.startsWith('native/'))
+            requireImport(
+                definition,
+                'go',
+                program.target,
+                definitionOrigin(program.semantic.program, entry.definition),
+            );
+    });
     const hostImports = new Set<string>();
 
     const layouts = new Map(program.layouts.map((l) => [l.id, l]));

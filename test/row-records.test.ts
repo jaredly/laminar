@@ -137,9 +137,7 @@ describe('row records: signatures', () => {
         expect(scheme(`${named}f :: (Named({age: Int})) => Int\nfn f(m) { m.age }`)).toBe(
             '({age: Int, name: String}) ={![]}> Int',
         );
-        expect(code(`${named}f :: (Named({name: Int})) => Int\nfn f(m) { 1 }`)).toBe(
-            'row-lacks',
-        );
+        expect(code(`${named}f :: (Named({name: Int})) => Int\nfn f(m) { 1 }`)).toBe('row-lacks');
         expect(code(`${named}f :: (Named(Int)) => Int\nfn f(m) { 1 }`)).toBe('type-mismatch');
     });
     it('adds the lacks constraints the body needs to a declared contract', () => {
@@ -332,15 +330,19 @@ describe('row records: execution', () => {
         expect(executeTypedProgram(checkSource(source))).toEqual(result as never);
         // After specialization every record is a tuple, with the same result.
         const program = specialized(source);
-        expect(JSON.stringify(program)).not.toContain('"tag":"record"');
+        expect(JSON.stringify({ ...program, runtimeAuthority: undefined })).not.toContain(
+            '"tag":"record"',
+        );
         expect(executeTypedProgram(program)).toEqual(result as never);
     });
     it('runs operands before taking a spread place', () => {
         const output: string[] = [];
         executeTypedProgram(
-            checkSource(checkedEntry(
-                'fn say(s) {\n print(dup(~s))\n s\n }\nfn make() {\n print("base")\n {a: "a"}\n }\n(({...make(), b: say("one")}), {...{...make()}, c: say("two")})',
-            )),
+            checkSource(
+                checkedEntry(
+                    'fn say(s) {\n print(dup(~s))\n s\n }\nfn make() {\n print("base")\n {a: "a"}\n }\n(({...make(), b: say("one")}), {...{...make()}, c: say("two")})',
+                ),
+            ),
             { stdout: (text) => output.push(text.trim()) },
         );
         // A base that is not a place runs where it is written.

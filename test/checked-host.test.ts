@@ -107,13 +107,24 @@ it('normalizes an injected stdout failure without catching implementation faults
     ).toEqual(['broken pipe', 'print', 'stdout']);
 });
 
-for (const op of ['accept(-1)', 'recv(-1)', 'send(-1, "x")']) {
-    const source = `try { let _ = ${op}\n 0 } catch { InvalidHandle({handle}) -> handle\n IoError(_) -> -2 }`;
-    it(`emits checked Go handle validation for ${op}`, () =>
-        expect(compileSource(source, { target: goTarget('test') }).code.length).toBeGreaterThan(0));
-    if (selectedBackends().includes('go'))
-        it(`Go rejects ${op}`, () => expectRun('go', source, { expected: -1 }), 60000);
-}
+for (const direct of ['accept(-1)', 'recv(-1)', 'send(-1, "x")', 'closeHandle(-1)'])
+    for (const firstClass of [false, true]) {
+        const name = direct.slice(0, direct.indexOf('('));
+        const op = firstClass
+            ? `{let invoke = ${name}\n invoke${direct.slice(direct.indexOf('('))}}`
+            : direct;
+        const source = `try { let _ = ${op}\n 0 } catch { InvalidHandle({handle}) -> handle\n IoError(_) -> -2 }`;
+        it(`emits checked Go handle validation for ${op}`, () =>
+            expect(compileSource(source, { target: goTarget('test') }).code.length).toBeGreaterThan(
+                0,
+            ));
+        if (selectedBackends().includes('go'))
+            it(
+                `Go preserves checked handle behavior for ${op}`,
+                () => expectRun('go', source, { expected: name === 'closeHandle' ? 0 : -1 }),
+                60000,
+            );
+    }
 const port = 'try { listen(-1) } catch { InvalidPort(n) -> n\n IoError(_) -> -2 }';
 it('emits checked port validation', () =>
     expect(compileSource(port, { target: goTarget('test') }).code.length).toBeGreaterThan(0));

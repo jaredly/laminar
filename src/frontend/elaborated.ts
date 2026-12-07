@@ -236,6 +236,8 @@ export type Elaboration = {
      * the callee occurrence to call with the receiver first. Absent when no call resolved.
      */
     methodCalls?: { node: NodeId; callee: NodeId }[];
+    /** Pure closure conversion: exactly-once callbacks closed over the current dependencies. */
+    supplies?: NodeId[];
     borrows: {
         id: string;
         node: NodeId;
@@ -420,6 +422,7 @@ export class ElaborationBuilder {
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
+    readonly supplies = new Set<NodeId>();
     readonly traps: ElaboratedTrap[] = [];
     readonly transitions: {
         node: NodeId;
@@ -686,6 +689,7 @@ export class ElaborationBuilder {
                     restored: a.restored?.map(state),
                 })),
             })),
+            ...(this.supplies.size ? { supplies: [...this.supplies] } : {}),
             scopes: this.scopes.map((s) => ({ ...s, exit: s.exit.map(state) })),
             functions: this.functions.map((f) => ({
                 ...f,

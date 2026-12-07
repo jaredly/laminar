@@ -50,6 +50,8 @@ export type ModuleInterface = {
 
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
+    if (options.platformSelection)
+        options = { ...options, legacyEffects: options.platformSelection.kind === 'compatibility' };
     const graph = loadModuleGraph(root, options);
     const builtinNames = new Set(
         builtinSourceBindings(graph.policy.linearTypes, options.legacyEffects !== false).keys(),
@@ -432,6 +434,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 policy: graph.policy,
                 legacyEffects: options.legacyEffects,
                 serviceBindings: options.serviceBindings,
+                platformSelection: options.platformSelection,
                 items: unit.items,
                 interfaces: [
                     metadata,
@@ -878,6 +881,11 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         throw CompileError.inSources(graph.sources, reported);
     if (reported.length) options.onTypeErrors?.(CompileError.inSources(graph.sources, reported));
     return {
+        runtimeAuthority:
+            options.platformSelection?.authority ??
+            (options.legacyEffects !== false
+                ? [...analyses.values()][0]?.runtimeAuthority
+                : undefined),
         diagnostics: reported,
         graph,
         interfaces,
@@ -905,9 +913,12 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
                 a.nominalTypes.map((t) => [t.name, t] as const),
             ),
         );
-        const program = lowerTypedProgram(checked.elaborations, checked.imports, [
-            ...nominalTypes.values(),
-        ]);
+        const program = lowerTypedProgram(
+            checked.elaborations,
+            checked.imports,
+            [...nominalTypes.values()],
+            checked.runtimeAuthority,
+        );
         // Retained aliases may reference canonical types from transitive imports.
         // Public abstract definitions override private backing definitions.
         const aliasTypes = new Map([
@@ -983,6 +994,7 @@ export function checkProgramTests(
                     elaborations,
                     [...imports.values()],
                     nominalTypes,
+                    checked.runtimeAuthority,
                 );
                 return {
                     name: test.name,

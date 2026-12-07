@@ -448,7 +448,10 @@ export function expandImpls(
                 }
                 const misnamed = typeNameRefusal(item, prefix + name);
                 const error =
-                    misnamed ?? shadowing('types', name, prefix + name, item.name.loc, around);
+                    misnamed ??
+                    (item.type === 'type-alias' && item.effectDeclaration && full === name
+                        ? undefined
+                        : shadowing('types', name, prefix + name, item.name.loc, around));
                 if (error) {
                     refusals.set(item, error);
                     if (first) refused.add(name);

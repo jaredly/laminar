@@ -168,6 +168,22 @@ export function desugarPlain(source: Linear, legacySpawn = true): PlainResult {
                 place(n.lens, scope);
                 return { ...n, lens: lens(n.lens, scope), value: linear(n.value, scope) };
             case 'apply':
+                // Moving a copy of a shared callback preserves the legacy task syntax,
+                // while the call itself still resolves through the selected operation.
+                if (
+                    !legacySpawn &&
+                    n.fn.type === 'id' &&
+                    n.fn.text === 'spawn' &&
+                    !scope.has('spawn') &&
+                    n.args.length === 1 &&
+                    n.args[0]?.type === 'id' &&
+                    scope.get(n.args[0].text) === 'plain'
+                ) {
+                    const { share: _, ...owned } = copyOf(n.args[0], n.loc) as Linear & {
+                        share?: true;
+                    };
+                    return { ...n, fn: n.fn, args: [owned] };
+                }
                 // `spawn(task)` is the task's own call, run detached: the task is an ordinary
                 // closure, so it owns what it captured and the checker's rules for closures
                 // (no borrowing, moves consume) are what make it safe to run elsewhere.

@@ -23,7 +23,12 @@ import {
 
 export function program(source: string) {
     const checker = new Checker();
-    return lowerTypedProgram(elaborateSource(source, checker), checker.imports);
+    return lowerTypedProgram(
+        elaborateSource(source, checker),
+        checker.imports,
+        undefined,
+        checker.platformSelection?.authority,
+    );
 }
 
 for (const sample of backendCorpus)

@@ -1,6 +1,7 @@
 // Public builtin spellings and their existing native identities. Runtime contracts remain
 // in builtins.ts, independent of which names the source prelude makes visible.
-import { runtimeImports, type RuntimeImport } from '../runtime-imports.ts';
+import { bundledPlatformSelection } from '../compatibility-platform.ts';
+import { builtinEffects, runtimeImports, type RuntimeImport } from '../runtime-imports.ts';
 import { builtinTypes } from './builtins.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
@@ -141,14 +142,12 @@ export function builtinMemberBindings(
 /** Source prelude: retained globals, protected syntax natives and qualified members. */
 export function builtinSourceBindings(
     linearTypes = false,
-    legacyTasks = true,
+    compatibility = true,
 ): Map<string, { scheme: Scheme; definition: string }> {
     const schemes = builtinTypes(linearTypes);
     return new Map([
         ...builtinSourceInventory.flatMap((entry) =>
-            entry.visibility === 'member' ||
-            (!legacyTasks &&
-                ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(entry.native))
+            entry.visibility === 'member' || entry.native in builtinEffects
                 ? []
                 : [
                       [
@@ -161,6 +160,7 @@ export function builtinSourceBindings(
                   ],
         ),
         ...builtinMemberBindings(linearTypes),
+        ...(compatibility ? bundledPlatformSelection(linearTypes).bindings : []),
     ]);
 }
 

@@ -42,7 +42,9 @@ export function executionBehavior(
             return;
         }
         if (foreignOperations.has(definition) || definition.startsWith('constructor/')) return;
-        const unit = program.units.find((u) => u.definition === definition);
+        const unit = program.units.find((u) => u.definition === definition || u.id === definition);
+        if (program.runtimeAuthority?.entry?.root === definition)
+            visit(program.runtimeAuthority.entry.output);
         if (!unit) {
             behavior.unknown = true;
             return;

@@ -1,4 +1,4 @@
-type error [throws-mismatch]: These functions throw different errors: [] and [Big, ...a]
+type error [throws-mismatch]: These functions throw different errors: [] and [Big, ...a]. `later` requires a function it is given to throw nothing: it is called in a spawned task, where nothing could catch an error
   --> codes/throws-mismatch.lm:4:1
     |
   4 | later(fn () { throw Big })

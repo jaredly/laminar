@@ -1,3 +1,5 @@
+import { installCompatibilityEntry } from '../compatibility-entry.ts';
+import { installRuntimeWrappers } from '../runtime-services.ts';
 import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
@@ -548,7 +550,19 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         }
         const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
         const receiver = selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
-        const args = n.args.map((a) => (a.type === 'lens' ? lenses.get(a)!.id : linear(a, b).id));
+        const args = n.args.map((a) => {
+            if (a.type === 'lens') return lenses.get(a)!.id;
+            const value = linear(a, b);
+            const type = value.type.tag === 'plain' ? value.type.value : undefined;
+            if (e.supplies?.includes(id(a)) && type?.tag === 'fn' && type.needs) {
+                const { needs: _, ...supplied } = type;
+                return emit(b, a, { op: 'supply', value: value.id }, {
+                    ...value.type,
+                    value: supplied,
+                } as SemanticFlow).id;
+            }
+            return value.id;
+        });
         if (receiver !== undefined) args.unshift(receiver);
         return emit(b, n, {
             op: 'call',
@@ -1384,13 +1398,19 @@ export function lowerTypedProgram(
     definitions: readonly AnalysisDefinition[],
     imports = defaultIRImports(),
     nominalTypes?: IRNominalType[],
+    authority?: import('../runtime-services.ts').RuntimeAuthority,
 ): TypedProgram {
     const program: TypedProgram = {
         schemaVersion: 1,
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
-        units: definitions.map((e) => lowerTypedUnit(e, imports)),
+        units: structuredClone(definitions.map((e) => lowerTypedUnit(e, imports))),
     };
+    if (authority) {
+        program.runtimeAuthority = structuredClone(authority);
+        installRuntimeWrappers(program);
+        installCompatibilityEntry(program);
+    }
     if (verifyIR) verifyTypedProgram(program);
     return freezeTree(program);
 }

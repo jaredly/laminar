@@ -34,6 +34,30 @@ export const compatibilitySamples: CompatibilitySample[] = [
         backends: synchronous,
         wasm: true,
     },
+    ...[false, true].map((firstClass) => ({
+        name: `spawn captures ambient dependencies${firstClass ? ' through a first-class alias' : ''}`,
+        source: `// laminar: dual
+fn report(replies) { chanSend(replies, dup(#answer)) }
+{ inject answer = 42
+  let replies = chanNew()
+  ${firstClass ? 'let mut launch = spawn' : ''}
+  ${firstClass ? 'launch' : 'spawn'}(fn () { report(replies) })
+  chanRecv(replies) }`,
+        expected: 42,
+        backends: ['reference', 'go', 'ts'] as BackendName[],
+    })),
+    {
+        name: 'spawn captures dependencies across a recursion group',
+        source: `// laminar: dual
+fn runner(replies, n) { if n == 0 then spawn(fn () { finish(replies, 0) }) else finish(replies, n - 1) }
+fn finish(replies, n) { if n == 0 then chanSend(replies, dup(#answer)) else runner(replies, n - 1) }
+{ inject answer = 42
+ let replies = chanNew()
+ runner(replies, 0)
+ chanRecv(replies) }`,
+        expected: 42,
+        backends: ['reference', 'go', 'ts'],
+    },
     ...taskSamples
         .filter((s) =>
             [

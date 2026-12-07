@@ -16,7 +16,12 @@ it('prints generic functions, lens parameters and cleanup as readable typed IR',
 for (const sample of backendCorpus) {
     it(`prints typed IR for ${sample.name}`, () => {
         const checker = new Checker();
-        const program = lowerTypedProgram(elaborateSource(sample.source, checker), checker.imports);
+        const program = lowerTypedProgram(
+            elaborateSource(sample.source, checker),
+            checker.imports,
+            undefined,
+            checker.platformSelection?.authority,
+        );
         const printed = printTypedProgram(program);
         expect(printed).toStartWith('typed-ir 1');
         expect(printed).not.toContain('[object Object]');

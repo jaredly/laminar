@@ -10,7 +10,7 @@ import { locate } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
 import type { EffectSightings } from './effect-sightings.ts';
-import { effectPrinter } from './effects.ts';
+import { effectPrinter, displayEffect } from './effects.ts';
 import { effectPositions, type Scheme } from './frontend/types.ts';
 import type { LensOrigin, PassedValue, ThrowSighting } from './throws.ts';
 
@@ -76,6 +76,8 @@ export type ThrowSite =
 export type ThrowCaseProvenance = {
     /** Row label, e.g. `Panic`. */
     name: string;
+    /** Canonical identity for an effect; display names never equate declarations. */
+    identity?: string;
     /** Every immediate sighting. Empty for a declared-only case. */
     sites: ThrowSite[];
 };
@@ -146,7 +148,8 @@ export function throwProvenanceSites(
     return (
         graph.definitions
             .find((node) => node.id === definition)
-            ?.cases.find((entry) => entry.name === caseName)?.sites ?? []
+            ?.cases.find((entry) => entry.name === caseName || entry.identity === caseName)
+            ?.sites ?? []
     );
 }
 
@@ -263,6 +266,7 @@ export function buildEffectProvenance(
             ? effectPrinter(
                   effects,
                   effectPositions(body).given,
+                  true,
               )(body.effects).filter((term) => !term.startsWith('...'))
             : [],
     );
@@ -278,7 +282,16 @@ export function buildEffectProvenance(
             cases: [...cleanup.keys()],
         });
     }
-    return build(input.source, listed, sightings);
+    const graph = build(input.source, listed, sightings);
+    const ids = new Set(graph.definitions.flatMap((d) => d.cases.map((c) => c.name)));
+    const ambiguous = (id: string) =>
+        [...ids].some((other) => other !== id && displayEffect(other) === displayEffect(id));
+    for (const definition of graph.definitions)
+        for (const entry of definition.cases) {
+            entry.identity = entry.name;
+            entry.name = displayEffect(entry.name, ambiguous(entry.name));
+        }
+    return graph;
 }
 
 type SiteContext = {
@@ -422,7 +435,9 @@ export function throwProvenancePaths(
     ): void => {
         if (paths.length >= provenancePathLimit) return;
         const node = byId.get(id);
-        const entry = node?.cases.find((candidate) => candidate.name === caseName);
+        const entry = node?.cases.find(
+            (candidate) => candidate.name === caseName || candidate.identity === caseName,
+        );
         const sites = entry?.sites ?? [];
         if (!sites.length) {
             const kind = node && !entry ? 'callback' : 'declared';

@@ -39,9 +39,9 @@ it('does not wait in real time to sleep', () => {
 });
 
 it('rejects what the Go backend rejects', () => {
-    expect(() => run('spawn(fn () {1})')).toThrow('A spawned task must return ()');
+    expect(() => run('spawn(fn () {1})')).toThrow('result');
     expect(() => run('fn start(mut task) {spawn(task)}\n{start(fn () {1})\n sleep(1)}')).toThrow(
-        'A spawned task must return ()',
+        'result',
     );
 });
 

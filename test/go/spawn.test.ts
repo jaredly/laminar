@@ -28,13 +28,14 @@ const conn =
 
 it('runs a spawned task on a goroutine, reading the task on the spawning side', () => {
     const code = emit('{let k = 7\n spawn(fn () {print("task ${k}")})\n sleep(10)}');
-    expect(code).toMatch(/go func\(\) \{ closure\(v\d+\.environment\) \}\(\)/);
+    expect(code).toMatch(/go func\(\) \{ task\.invoke0\(task\.environment\) \}\(\)/);
     expect(code).toContain('hostSleep(int64(10))');
 });
 
 it('keeps no copy of a task whose call reads nothing', () => {
     const code = emit('spawn(fn () { () })');
-    expect(code).toContain('go func() { closure() }()');
+    expect(code).toContain('go func() { task.invoke0(task.environment) }()');
+    expect(code).toContain('environment: nil');
     expect(code).not.toMatch(/var v\d+ Callable/);
 });
 
@@ -95,7 +96,7 @@ it('is a normal name wherever the program binds it', () => {
 });
 
 it('needs a task that returns ()', () => {
-    expect(() => emit('spawn(fn () {1})')).toThrow('A spawned task must return ()');
+    expect(() => emit('spawn(fn () {1})')).toThrow('result');
 });
 
 it('is only a Go feature for now', () => {
@@ -139,8 +140,10 @@ it('cannot copy a connection or hand a borrowed one to a task', () => {
     expect(rejection('fn f(~n) {spawn(fn () {print("${dup(~n)}")})}\n0')).toBe('borrowed-capture');
 });
 
-it('explains spawn in pure mode', () => {
-    expect(() => compileSource('spawn(fn () {()})', { target: goTarget('test') })).toThrow(
-        'only dual mode can express',
-    );
+it('routes pure-mode spawn through the same authorized operation', () => {
+    const compiled = compileSource('spawn(fn () {()})', { target: goTarget('test') });
+    expect(
+        compiled.program.runtimeAuthority?.bindings.some((b) => b.service === 'task.spawn'),
+    ).toBe(true);
+    expect(compiled.code).toContain('go func()');
 });

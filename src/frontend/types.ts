@@ -13,6 +13,7 @@ import { similarName } from './similar-name.ts';
 import {
     EffectGraph,
     effectPrinter,
+    displayEffect,
     freshEffect,
     writeEffects,
     type EffectEntry,
@@ -434,11 +435,20 @@ export class Solver {
     checkEffects(): void {
         const found = this.effects.check();
         if (!found) return;
-        const { written, limit, path } = found;
+        const { written: identity, limit, path } = found;
+        const identities = [identity, ...limit.names];
+        const display = (id: string) =>
+            displayEffect(
+                id,
+                identities.some(
+                    (other) => other !== id && displayEffect(other) === displayEffect(id),
+                ),
+            );
+        const written = display(identity);
         const places = path.filter((e) => e.loc >= 0 && e.loc !== limit.loc);
         const primary = places.at(-1)?.loc ?? limit.loc;
         const allowed = writeEffects([
-            ...limit.names,
+            ...limit.names.map(display),
             ...limit.vars.flatMap((v) => {
                 const name = this.effects.writtenAs(v);
                 return name === undefined ? [] : [`...${name}`];

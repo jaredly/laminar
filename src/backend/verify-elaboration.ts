@@ -1,4 +1,10 @@
-import type { Elaboration, PlaceState, SemanticFlow, SemanticType, Step } from '../frontend/elaborated.ts';
+import type {
+    Elaboration,
+    PlaceState,
+    SemanticFlow,
+    SemanticType,
+    Step,
+} from '../frontend/elaborated.ts';
 import { BackendDiagnostic } from './target.ts';
 
 /** Validate retained metadata without depending on solver objects or JavaScript identity. */
@@ -210,6 +216,7 @@ export function verifyElaboration(e: Elaboration): void {
         if (e.nodes.find((n) => n.id === m.callee)!.kind !== 'id')
             fail('Method call target is not a member name', m.callee);
     });
+    e.supplies?.forEach(node);
     e.instantiations.forEach((i) => {
         node(i.node);
         type(i.type);

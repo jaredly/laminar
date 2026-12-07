@@ -1,3 +1,4 @@
+import { compatibilityEffectAliases } from '../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSourceWithItems, throwProvenancePaths } from '../src/compiler-core.ts';
 import { siteLabel } from '../web/throw-labels.ts';
@@ -40,13 +41,13 @@ describe('abbreviated effects', () => {
 });
 
 describe('effect provenance', () => {
-    const builtin = (line: number, at: string, name: string) =>
-        `${line}: \`${at}\` calls builtin \`${name}\` | [builtin]`;
+    const operation = (line: number, at: string, name: string) =>
+        `${line}: \`${at}\` calls imported \`${name}\` | [imported]`;
 
-    it('follows calls to a builtin, and stops at recursion', () => {
+    it('follows calls to a platform operation, and stops at recursion', () => {
         const source = 'fn a() { print("x") }\nfn b() { a() }\nfn c() { c()\n b() }';
         expect(routes(source, 'b', 'Stdout')).toEqual([
-            `2: \`b\` calls \`a\` | ${builtin(1, 'a', 'print')}`,
+            `2: \`b\` calls \`a\` | ${operation(1, 'a', 'print')}`,
         ]);
         expect(routes(source, 'c', 'Stdout')[0]).toBe('3: `c` calls `c` | [cycle]');
     });
@@ -72,24 +73,24 @@ fn declared() { () }`;
         [
             'named',
             'Sleep',
-            `3: \`named\` passes \`loud\` to \`apply\` | ${builtin(1, 'loud', 'sleep')}`,
+            `3: \`named\` passes \`loud\` to \`apply\` | ${operation(1, 'loud', 'sleep')}`,
         ],
         [
             'inline',
             'Sleep',
-            `4: \`inline\` passes a closure to \`apply\` | ${builtin(4, 'inline', 'sleep')}`,
+            `4: \`inline\` passes a closure to \`apply\` | ${operation(4, 'inline', 'sleep')}`,
         ],
-        ['local', 'Sleep', `6: \`local\` calls a closure | ${builtin(5, 'local', 'sleep')}`],
+        ['local', 'Sleep', `6: \`local\` calls a closure | ${operation(5, 'local', 'sleep')}`],
         [
             'spawned',
             'Sleep',
-            `7: \`spawned\` passes \`loud\` to \`spawn\` | ${builtin(1, 'loud', 'sleep')}`,
+            `7: \`spawned\` passes \`loud\` to \`spawn\` | ${operation(1, 'loud', 'sleep')}`,
         ],
-        ['spawned', 'Spawn', builtin(7, 'spawned', 'spawn')],
+        ['spawned', 'Spawn', operation(7, 'spawned', 'spawn')],
         [
             'gives',
             'Sleep',
-            `12: \`gives\` calls \`asks\` with \`pause\` injected as \`log\` | ${builtin(
+            `12: \`gives\` calls \`asks\` with \`pause\` injected as \`log\` | ${operation(
                 9,
                 'pause',
                 'sleep',
@@ -104,12 +105,12 @@ fn declared() { () }`;
         expect(routes(calls, 'param', 'Sleep')).toEqual(['15: `param` calls `f` | [unknown]']);
     });
 
-    it('gives `spawn` its own site in dual mode', () => {
+    it('routes `spawn` through the selected operation in dual mode', () => {
         expect(routes(calls, 'spawned', 'Spawn', 'dual')).toEqual([
-            '7: `spawned` spawns a task here | [builtin]',
+            operation(7, 'spawned', 'spawn'),
         ]);
         expect(routes(calls, 'spawned', 'Sleep', 'dual')).toEqual([
-            `7: \`spawned\` calls \`loud\` | ${builtin(1, 'loud', 'sleep')}`,
+            `7: \`spawned\` passes \`loud\` to \`spawn\` | ${operation(1, 'loud', 'sleep')}`,
         ]);
     });
 
@@ -140,7 +141,7 @@ fn outer(mut ~c) ~{
 }
 fn nested() { let x = ~outer(~noisy())
  () }`;
-    const cleanup = `3: \`cleanup of noisy\` calls builtin \`sleep\` | [builtin]`;
+    const cleanup = `3: \`cleanup of noisy\` calls imported \`sleep\` | [imported]`;
     it.each([
         ['use', 'Sleep', `5: \`use\` ends the lens from \`noisy\` | ${cleanup}`],
         ['give', 'Sleep', `9: \`give\` hands a call the lens from \`noisy\` | ${cleanup}`],
@@ -148,7 +149,7 @@ fn nested() { let x = ~outer(~noisy())
         [
             'nested',
             'Heap',
-            '15: `nested` ends the lens from `outer` | 13: `cleanup of outer` calls builtin `heapsize` | [builtin]',
+            '15: `nested` ends the lens from `outer` | 13: `cleanup of outer` calls imported `heapsize` | [imported]',
         ],
     ])('follows the lens %s ends to the cleanup performing %s', (name, effect, route) => {
         expect(routes(lenses, name, effect, 'dual')).toEqual([route]);
@@ -169,9 +170,23 @@ fn b(n) { a(n) }
 b(1)`;
     expect(routes(source, 'b', 'Sleep').sort()).toEqual([
         '2: `b` calls `a` | 1: `a` calls `b` | [cycle]',
-        '2: `b` calls `a` | 1: `a` calls builtin `sleep` | [builtin]',
+        '2: `b` calls `a` | 1: `a` calls imported `sleep` | [imported]',
     ]);
     const inspected = inspectSource(source, 'ts');
     expect(inspected.items.find((i) => i.name === 'a')!.effects).toEqual(['Sleep']);
     expect(structuredClone(inspected.effectProvenance).definitions.length).toBe(2);
+});
+
+it('retains canonical effect identity independently of the inspection spelling', () => {
+    const { items, effectProvenance } = checkSourceWithItems('fn pause() sleep(1)');
+    const definition = effectProvenance.definitions.find((d) => d.name === 'pause')!;
+    const effect = definition.cases[0]!;
+    expect(effect.name).toBe('Sleep');
+    expect(effect.identity).toBe(compatibilityEffectAliases.get('Sleep'));
+    expect(throwProvenancePaths(effectProvenance, items[0]!.id!, effect.identity!)).toEqual(
+        throwProvenancePaths(effectProvenance, items[0]!.id!, effect.name).map((p) => ({
+            ...p,
+            case: effect.identity!,
+        })),
+    );
 });

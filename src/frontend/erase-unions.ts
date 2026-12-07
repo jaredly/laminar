@@ -146,7 +146,7 @@ export class UnionEraser {
             } as T;
         }
         const entries = Object.fromEntries(
-            Object.entries(node).map(([k, v]) => [k, this.types(v)]),
+            Object.entries(node).map(([k, v]) => [k, k === 'runtimeAuthority' ? v : this.types(v)]),
         );
         // A constructor of such a union: its row parameters are ordinary ones from here on.
         const definition = (node.definition ?? node.source) as string | undefined;

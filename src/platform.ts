@@ -1,3 +1,4 @@
+import { freezePlatformSelection } from './compatibility-platform.ts';
 import { requireImport } from './runtime-imports.ts';
 import { declarationIdentity, definitionIdentity, unitIdentity } from './frontend/identity.ts';
 import {
@@ -521,7 +522,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const slots: RuntimeAuthority['slots'] = {};
     const compilerBindings = new Map<
         string,
-        { scheme: import('./frontend/types.ts').Scheme; definition: string }
+        { scheme: import('./frontend/types.ts').Scheme; definition: string; service?: string }
     >();
     for (const [slot, name] of Object.entries(runtimeTable?.slots ?? {})) {
         const operation = declaredOperations.get(name)!;
@@ -532,8 +533,15 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         compilerBindings.set(slot, {
             definition: operation,
             scheme: serviceScheme(binding.service, binding.effects, input.mode === 'dual'),
+            service: binding.service,
         });
     }
+    for (const [operation, binding] of resolvedServices)
+        compilerBindings.set(`#runtime/${operation}`, {
+            definition: operation,
+            scheme: serviceScheme(binding.service, binding.effects, input.mode === 'dual'),
+            service: binding.service,
+        });
     options.serviceBindings = compilerBindings;
     let checked = checkPlatformApplication(input.root, contractPlatform, options);
     checked.graph.sources.add(input.contract);
@@ -616,7 +624,15 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             [...compilerBindings].map(([name, binding]) => {
                 const value = values.find((v) => v.definition === binding.definition);
                 if (!value) fail(input.config, 'runtime-services', `No checked task slot ${name}`);
-                return [name, { definition: binding.definition, scheme: value.scheme }];
+                return [
+                    name,
+                    {
+                        definition: binding.definition,
+                        scheme: value.scheme,
+                        service: (binding as { service?: string }).service,
+                        validated: true as const,
+                    },
+                ];
             }),
         );
         checked = checkPlatformApplication(input.root, contractPlatform, options);
@@ -694,6 +710,16 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         exports,
         spec,
         runtimeAuthority,
+        selection: freezePlatformSelection({
+            kind: 'explicit' as const,
+            ownerId: platform.id,
+            authority: structuredClone(runtimeAuthority),
+            bindings: new Map(
+                [...(options.serviceBindings ?? [])]
+                    .filter(([name]) => !name.startsWith('#runtime/'))
+                    .map(([name, binding]) => [name, { ...binding, validated: true as const }]),
+            ),
+        }),
         validate: () => validateBoundary(program, spec),
     };
 }

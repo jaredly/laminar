@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { compatibilityDisplayBinding } from '../src/runtime-services.ts';
 import { dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 /**
@@ -361,11 +362,13 @@ async function main(argv: string[]): Promise<number> {
             return reports.some((r) => r.failure) ? 1 : 0;
         }
         if (args.command === 'run' && args.target === 'reference') {
-            const result = executeTypedProgram(checkSource(source, programOptions), {
+            const program = checkSource(source, programOptions);
+            const display = compatibilityDisplayBinding(program);
+            const result = executeTypedProgram(program, {
                 ...nodeHost(),
                 stdin: readLine,
             });
-            printResult(result);
+            if (display) printResult(result);
             return 0;
         }
         // The typed-IR TypeScript backend has no target configuration or concrete IR.

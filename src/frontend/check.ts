@@ -25,10 +25,22 @@ import {
     type TypeEnvironment,
 } from './infer.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
+import {
+    bundledPlatformSelection,
+    type ResolvedPlatformSelection,
+} from '../compatibility-platform.ts';
 import { builtinSourceBindings } from './builtin-modules.ts';
 import { resolveMethod, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
-import { TypeDiagnostic, NOWHERE, mapType, printType, type Scheme, type Ty } from './types.ts';
+import {
+    TypeDiagnostic,
+    Solver,
+    NOWHERE,
+    mapType,
+    printType,
+    type Scheme,
+    type Ty,
+} from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import {
@@ -129,6 +141,8 @@ export class Checker {
             group: CheckedExpression[];
         }
     >();
+    private preludeDefinitions = new Set<string>();
+    readonly platformSelection?: ResolvedPlatformSelection;
     constructor(
         environment: TypeEnvironment | undefined = undefined,
         private unitId = 'unit',
@@ -136,23 +150,43 @@ export class Checker {
         readonly policy: Policy = pureMode,
         readonly legacyEffects = true,
         readonly serviceBindings: import('../runtime-services.ts').CompilerServiceBindings = new Map(),
+        selection?: ResolvedPlatformSelection,
     ) {
+        this.platformSelection =
+            selection ??
+            (environment === undefined && legacyEffects
+                ? bundledPlatformSelection(policy.linearTypes)
+                : undefined);
+        if (selection) this.legacyEffects = selection.kind === 'compatibility';
         // An explicit environment retains the legacy custom-native API: each supplied name
         // is its native name. Only the default prelude installs public aliases with targets.
         const bindings: Map<string, { scheme: Scheme; definition: string }> =
             environment === undefined
-                ? builtinSourceBindings(policy.linearTypes, legacyEffects)
+                ? builtinSourceBindings(policy.linearTypes, false)
                 : new Map(
                       [...environment].map(
                           ([name, scheme]) =>
                               [name, { scheme, definition: `native/${name}` }] as const,
                       ),
                   );
+        for (const [name, binding] of this.platformSelection?.bindings ?? [])
+            bindings.set(name, binding);
         for (const [name, binding] of serviceBindings) bindings.set(name, binding);
+        this.preludeDefinitions = new Set([...bindings.values()].map((b) => b.definition));
         this.environment = structuredClone(
             new Map([...bindings].map(([name, { scheme }]) => [name, scheme])),
         );
         for (const [name, { definition }] of bindings) this.definitionIds.set(name, definition);
+    }
+    private get spawnOperations(): ReadonlySet<string> {
+        return new Set([
+            ...[...this.serviceBindings]
+                .filter(([name, binding]) => name === 'spawn' || binding.service === 'task.spawn')
+                .map(([, binding]) => binding.definition),
+            ...(this.platformSelection?.authority.bindings
+                .filter((b) => b.service === 'task.spawn')
+                .map((b) => b.operation) ?? []),
+        ]);
     }
     get definitions(): TypeEnvironment {
         return structuredClone(this.environment);
@@ -272,6 +306,33 @@ export class Checker {
     private hostedDefinitions = new Set<string>();
     declareHosted(item: Linear & { type: 'fn' }, declaration: Decl): void {
         const signature = this.recoverSignature(item, declaration);
+        // A read-only runtime borrow accepts either permission. This implicit capability
+        // parameter is supplied by the selected compiler template, not a source native ID.
+        const template = [...this.serviceBindings.values()].find(
+            (b) => b.definition === signature.id,
+        )?.scheme;
+        if (template?.body.tag === 'fn' && signature.scheme.body.tag === 'fn') {
+            template.body.args.forEach((expected, index) => {
+                const actual =
+                    signature.scheme.body.tag === 'fn'
+                        ? signature.scheme.body.args[index]
+                        : undefined;
+                if (
+                    expected.tag === 'flow' &&
+                    expected.replaceable.tag === 'meta' &&
+                    actual?.tag === 'flow' &&
+                    actual.replaceable.tag === 'con' &&
+                    actual.replaceable.name === '$replaceable'
+                ) {
+                    const permission = new Solver().fresh();
+                    if (permission.tag !== 'meta') throw Error('Expected fresh permission');
+                    actual.replaceable = permission;
+                    signature.scheme.quantified.push(permission.id);
+                }
+            });
+            if (template.callsOnce) signature.scheme.callsOnce = template.callsOnce;
+            this.installSignature(signature);
+        }
         this.hostedDefinitions.add(signature.id);
     }
     /** Typed-IR imports: the natives this checker started with, plus every constructor. */
@@ -279,7 +340,7 @@ export class Checker {
         return [
             ...this.valueImports().filter(
                 (entry) =>
-                    entry.definition.startsWith('native/') ||
+                    this.preludeDefinitions.has(entry.definition) ||
                     [...this.serviceBindings.values()].some(
                         (b) => b.definition === entry.definition,
                     ) ||
@@ -297,7 +358,9 @@ export class Checker {
                     const entry = importScheme(definition, scheme);
                     if (
                         !this.hostedDefinitions.has(definition) &&
-                        [...this.serviceBindings.values()].some((b) => b.definition === definition)
+                        [...this.serviceBindings.values()].some(
+                            (b) => b.definition === definition && !b.validated,
+                        )
                     )
                         entry.serviceTemplate = true;
                     return [definition, entry];
@@ -483,6 +546,7 @@ export class Checker {
             {
                 linearTypes: this.policy.linearTypes,
                 legacyEffects: this.legacyEffects,
+                spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
                 declarations: this.declaredAt,
             },
@@ -578,12 +642,14 @@ export class Checker {
             this.policy,
             this.legacyEffects,
             this.serviceBindings,
+            this.platformSelection,
         );
         copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
         copy.implementationTypes = structuredClone(this.implementationTypes);
         copy.implementationConstructors = structuredClone(this.implementationConstructors);
         copy.definitionIds = new Map(this.definitionIds);
+        copy.preludeDefinitions = new Set(this.preludeDefinitions);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
         copy.declaredNames = structuredClone(this.declaredNames);
@@ -734,8 +800,7 @@ export class Checker {
                 ),
             );
             let plainBinders = new Set<number>();
-            if (this.policy.plainBindings)
-                ({ ast, plainBinders } = desugarPlain(ast, this.legacyEffects));
+            if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast, false));
             else {
                 const mut = findMut(ast);
                 if (mut !== undefined)
@@ -749,6 +814,7 @@ export class Checker {
                 {
                     linearTypes: this.policy.linearTypes,
                     legacyEffects: this.legacyEffects,
+                    spawnOperations: this.spawnOperations,
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
                     declaredNames: this.declaredNames,
@@ -964,6 +1030,7 @@ export class Checker {
             {
                 linearTypes: this.policy.linearTypes,
                 legacyEffects: this.legacyEffects,
+                spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
             },
         );
@@ -1113,6 +1180,7 @@ export function checkTypedFile(
             expressions.map((e) => e.elaboration),
             checker.imports,
             checker.nominalTypes,
+            checker.platformSelection?.authority,
         ),
         definitions: checker.definitions,
     };

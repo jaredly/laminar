@@ -1,10 +1,10 @@
 # Plan: platform effects and runtime migration
 
-Status: stages 1–2 complete (2026-12-06); stages 3–5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
+Status: stages 1–3 complete (2026-12-06); stages 4–5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
 implementation sequence. Associated effect declarations and canonical identities are implemented;
-selected-platform runtime-service routing is implemented; compatibility selection/entry migration
-and command integration remain proposed.
+selected-platform runtime-service routing and compatibility runtime/entry migration are implemented;
+normal explicit-platform command assembly and cache integration remain proposed.
 
 ## Goal and completion boundary
 
@@ -38,14 +38,14 @@ and adapter selection through [`platform.ts`](../../src/platform.ts). Reuse thes
 
 The remaining migration surfaces are:
 
-| Current surface | Required change |
-| --- | --- |
-| [`effects.ts`](../../src/effects.ts) has a fixed builtin effect-name list | Resolve declared effects by canonical platform/type-module identity. |
-| [`runtime-imports.ts`](../../src/runtime-imports.ts) supplies builtin effects and runtime contracts | Separate pure builtins from internal runtime-service contracts; source effects come from checked platform declarations. |
-| [`frontend/builtin-modules.ts`](../../src/frontend/builtin-modules.ts) exposes ambient effectful globals | Replace them with compatibility-platform aliases, absent under explicit platforms unless granted there. |
-| [`native-semantics.ts`](../../src/native-semantics.ts) classifies native execution behavior | Carry validated operation behavior through direct calls, first-class wrappers and optimization. |
-| [`boundary/types.ts`](../../src/boundary/types.ts) identifies suspension using builtin effect names | Validate completion from operation/runtime metadata, without relying on effect spelling. |
-| CLI and embedding paths choose entries and drivers | Supply one resolved platform selection and explicit roots, including compatibility display. |
+| Current surface                                                                                          | Required change                                                                                                         |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [`effects.ts`](../../src/effects.ts) has a fixed builtin effect-name list                                | Resolve declared effects by canonical platform/type-module identity.                                                    |
+| [`runtime-imports.ts`](../../src/runtime-imports.ts) supplies builtin effects and runtime contracts      | Separate pure builtins from internal runtime-service contracts; source effects come from checked platform declarations. |
+| [`frontend/builtin-modules.ts`](../../src/frontend/builtin-modules.ts) exposes ambient effectful globals | Replace them with compatibility-platform aliases, absent under explicit platforms unless granted there.                 |
+| [`native-semantics.ts`](../../src/native-semantics.ts) classifies native execution behavior              | Carry validated operation behavior through direct calls, first-class wrappers and optimization.                         |
+| [`boundary/types.ts`](../../src/boundary/types.ts) identifies suspension using builtin effect names      | Validate completion from operation/runtime metadata, without relying on effect spelling.                                |
+| CLI and embedding paths choose entries and drivers                                                       | Supply one resolved platform selection and explicit roots, including compatibility display.                             |
 
 ## Effect declarations and identity
 
@@ -179,18 +179,18 @@ references as authorization failures.
 Start with the complete `builtinEffects` table and source visibility inventory. Convert this table
 into a checked migration inventory, then remove it as the authority assigning builtin effects.
 
-| Former effect | Operations | Compatibility declaration owner |
-| --- | --- | --- |
-| `Stdout` | `print`, `write`, output portions of `getInput` and `waitKey` | `Console` |
-| `Stdin` | input portions of `getInput`, `waitKey` | `Console` |
-| `FileRead` | `readBytes` | `File` |
-| `FileWrite` | `writeFile`, `writeBytes` | `File` |
-| `Network` | `listen`, `accept`, `recv`, `send`, `closeHandle` | `Network` |
-| `Spawn` | native/function and syntax forms of `spawn` | `Task` |
-| `Channel` | `chanNew`, `chanSend`, `chanRecv` | `Channel` |
-| `Sleep` | `sleep` | `Clock` |
-| `Random` | `random` | `Random` |
-| `Heap` | `heapsize` | `Runtime` |
+| Former effect | Operations                                                    | Compatibility declaration owner |
+| ------------- | ------------------------------------------------------------- | ------------------------------- |
+| `Stdout`      | `print`, `write`, output portions of `getInput` and `waitKey` | `Console`                       |
+| `Stdin`       | input portions of `getInput`, `waitKey`                       | `Console`                       |
+| `FileRead`    | `readBytes`                                                   | `File`                          |
+| `FileWrite`   | `writeFile`, `writeBytes`                                     | `File`                          |
+| `Network`     | `listen`, `accept`, `recv`, `send`, `closeHandle`             | `Network`                       |
+| `Spawn`       | native/function and syntax forms of `spawn`                   | `Task`                          |
+| `Channel`     | `chanNew`, `chanSend`, `chanRecv`                             | `Channel`                       |
+| `Sleep`       | `sleep`                                                       | `Clock`                         |
+| `Random`      | `random`                                                      | `Random`                        |
+| `Heap`        | `heapsize`                                                    | `Runtime`                       |
 
 Each owner declares the corresponding associated effect. Composite operations retain all their
 current effects, checked errors and ownership conventions. Public compatibility functions may
@@ -371,9 +371,9 @@ Stage 2 implementation (2026-12-06):
   come from validated service metadata, independently of effect spelling. Unknown reachable
   definitions fail conservatively. The old effect-name fallback remains only for low-level callers
   without resolved authority; production selected-platform projects use the execution analysis.
-- Compatibility convenience APIs still use the temporary legacy bridge. Installing the bundled
-  runtime bindings and threading a resolved selection through those APIs remains Stage 3, together
-  with the rest of compatibility globals and entry/display migration.
+- At Stage 2 completion, compatibility convenience APIs still used the temporary legacy bridge.
+  Stage 3 below completes their bundled runtime bindings, resolved selections, globals and entry
+  migration.
 
 Stage 2 verification: 408 tests pass across the effects/task/channel/platform/boundary regression
 set (3 unsupported Emscripten execution cases skipped); another 795 IR/module/impl/provenance tests
@@ -394,6 +394,58 @@ Gate: characterization fixtures match existing behavior on reference, C/native, 
 supported Emscripten paths. All supported operations have direct-call and first-class coverage;
 input/task paths cover yielding and shutdown. Two concurrent embedding instances with different
 selections do not share authority. Explicit platforms receive no implicit compatibility bindings.
+
+Stage 3 implementation (2026-12-06):
+
+- The bundled package now contains all 19 hosted declarations and their associated effects as
+  immutable pure/dual source snapshots. The ordinary package checker checks its complete inventory;
+  the coordinator validates each runtime-service contract before creating canonical compatibility
+  aliases. The prelude retains pure natives and aliases to checked hosted operation definitions.
+  Explicit selections receive no compatibility globals or old effect-name aliases, including in
+  deferred bodies, dependency helpers and first-class references.
+- `ResolvedPlatformSelection` is an instance-local, frozen compiler input. Its binding map has a
+  read-only JavaScript facade; its authority and checked schemes are detached immutable data.
+  The package coordinator returns explicit selections, and convenience checking chooses the bundled
+  selection independently of source usage. Selections pass through single-source and module checking,
+  test lowering and the existing compiler, reference and playground paths. Cached immutable package
+  templates share no mutable selection or execution state between instances.
+- Direct and first-class console, file, network, sleep/task/channel, random and heap operations retain
+  their checked operation IDs until internal reference/C/Go/TS/JS runtime dispatch. The value-passing
+  JS lowering now resolves service IDs at that boundary too. Backend availability remains the existing
+  supported subset and fails during emission rather than foreign tool invocation. Unused spawn
+  wrappers are omitted, so synchronous programs do not acquire a scheduler requirement.
+- Compiler templates preserve the implicit permission parameter of the read-only `writeBytes` lens
+  and the exactly-once task callback contract. Shared task syntax transfers an owned copy through
+  the checked operation. A pure `supply` conversion captures the spawning caller's dependencies for
+  callbacks; it waits for recursion-group inference and retains the exact injection environment.
+  Direct, first-class and recursive task fixtures cover this behavior. Checked task errors remain
+  forbidden and lens/channel ownership, ordering and shutdown retain the existing runtime semantics.
+- Compatibility entry is an explicit compiler/driver service root in `runtimeAuthority.entry`,
+  installed before optimization. It roots the existing final expression and records the checked
+  output operation, declared output effect, separate wrapper/expression provenance and single-run
+  lifecycle. Drivers validate and implement this root using their existing pure result formatter,
+  output protocol and shutdown policy; it adds no language closure or allocation. Library boundary
+  fixtures explicitly omit compatibility startup. Explicit selections receive no such root.
+- Runtime authority survives effect, union and record erasure without rewriting its checked
+  contracts. Verification rejects effectful ambient native imports under a selected authority,
+  unselected operation imports, forged display roots and changed callback contracts. Effect
+  provenance retains canonical identities separately from inspection labels; diagnostics display
+  declaration names, qualify ambiguous identities and preserve source locations for backend failures.
+
+Stage 3 verification: the final affected source/IR/corpus set passes 781 tests (115 existing support
+skips), the platform/effects/task/module/ownership set passes 550 (72 skips), and the subsequent focused
+regression set passes 524 (111 skips). These sets overlap. All 89 runtime-contract probes pass,
+including direct and first-class effectful operations and emission on every claimed backend, plus
+supported JS emission. The compatibility corpus passes all 49 advertised reference/C/native/Go/TS/JS
+and Emscripten checks, including direct/first-class/recursive dependency capture, input, cleanup,
+outstanding tasks and public CLI result/error lifecycle. Emscripten uses the existing writable SDK
+cache copy. All 10 C/Go boundary and contract-snapshot checks pass across pure/dual and ordinary/
+optimized modes. The deferred-error/source-identity set passes 292 tests (198 support skips);
+Go direct/first-class invalid-handle checks also pass, retaining idempotent missing-handle cleanup.
+`bunx tsc --noEmit` and the playground production build pass. Broader exploratory core
+runs were canceled after implementation changes; the affected suites were rerun, and full final tiers
+remain Stage 5 work. Normal explicit-platform command/assembly/cache integration remains Stage 4;
+the low-level legacy contract bootstrap and final inventory cleanup remain Stage 5.
 
 ### Stage 4 Connect normal commands to assembly and caching
 
@@ -425,13 +477,13 @@ and unreached. Run the repository's full required test tiers and `bunx tsc --noE
 Maintain a shared semantic corpus with explicit support expectations. Unsupported combinations
 must fail early rather than silently skip or simulate successful deployment.
 
-| Path | Required migration verification |
-| --- | --- |
-| Reference execution | Compatibility aliases, declared effects, service dispatch, task/input behavior, deferred traps. |
-| C/native and Go existing execution | Compatibility corpus, task/channel semantics where supported, ordinary/optimized, strict/defer. |
-| Synchronous C/Go foreign platform boundary | Production package selection, generated wrappers, checked host failure, rejection of reachable suspension, artifact/cache integration. |
-| TS/JS existing execution and playground | Compatibility corpus, input/scheduler driver binding, cleanup and instance-local selection, ordinary/optimized and strict/defer where supported. |
-| Emscripten existing execution | Existing Node/browser harnesses keep their support subsets and receive platform authority; test each advertised path independently. |
+| Path                                       | Required migration verification                                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reference execution                        | Compatibility aliases, declared effects, service dispatch, task/input behavior, deferred traps.                                                  |
+| C/native and Go existing execution         | Compatibility corpus, task/channel semantics where supported, ordinary/optimized, strict/defer.                                                  |
+| Synchronous C/Go foreign platform boundary | Production package selection, generated wrappers, checked host failure, rejection of reachable suspension, artifact/cache integration.           |
+| TS/JS existing execution and playground    | Compatibility corpus, input/scheduler driver binding, cleanup and instance-local selection, ordinary/optimized and strict/defer where supported. |
+| Emscripten existing execution              | Existing Node/browser harnesses keep their support subsets and receive platform authority; test each advertised path independently.              |
 
 New TS/browser or Wasm foreign platform adapters are not implied by preserving their existing
 execution drivers. Parent phase 4 builds on the resulting operation identities, service metadata

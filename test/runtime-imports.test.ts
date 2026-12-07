@@ -7,9 +7,12 @@ import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
+import { linearNatives } from '../src/linear-ir/lower-linear.ts';
+import { compileLinear, compileTs } from '../src/compiler.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import {
+    builtinEffects,
     checkConventions,
     checkReads,
     requireImport,
@@ -136,26 +139,39 @@ it('rejects a reads parameter whose generic type a native could keep', () => {
 });
 
 for (const entry of runtimeImports)
-    it(`implements ${entry.name} on every claimed backend`, () => {
-        const source = probes[entry.name]!;
-        if (entry.backends.includes('reference'))
-            expect(
-                referenceRun(
-                    typedProgram(
-                        checkedEntry(
-                            source.replaceAll(
-                                '"probe.bin"',
-                                JSON.stringify(join(directory, 'probe.bin')),
+    for (const style of entry.name in builtinEffects ? ['direct', 'first-class'] : ['direct'])
+        it(`implements ${entry.name} ${style} on every claimed backend`, () => {
+            const probe = probes[entry.name]!;
+            const dual = probe.startsWith('// laminar: dual');
+            const source =
+                style === 'direct'
+                    ? probe
+                    : `${dual ? '// laminar: dual\n' : ''}{let ${dual ? 'mut ' : ''}invoke = ${entry.name}\n${probe.replace('// laminar: dual\n', '').replaceAll(new RegExp(`\\b${entry.name}\\b`, 'g'), 'invoke')}}`;
+            if (entry.backends.includes('reference'))
+                expect(
+                    referenceRun(
+                        typedProgram(
+                            checkedEntry(
+                                source.replaceAll(
+                                    '"probe.bin"',
+                                    JSON.stringify(join(directory, 'probe.bin')),
+                                ),
                             ),
                         ),
-                    ),
-                    'line\n',
-                ).result,
-            ).toMatchObject({ name: returned(null).name });
-        if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
-        if (entry.backends.includes('go'))
-            expect(() => emitGo(compile(source, goTarget('test')))).not.toThrow();
-    });
+                        'line\n',
+                    ).result,
+                ).toMatchObject({ name: returned(null).name });
+            if (
+                entry.name in builtinEffects &&
+                (linearNatives as readonly string[]).includes(entry.name)
+            )
+                expect(() => compileLinear(checkedEntry(source))).not.toThrow();
+            if (entry.backends.includes('ts'))
+                expect(() => compileTs(typedProgram(checkedEntry(source)))).not.toThrow();
+            if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
+            if (entry.backends.includes('go'))
+                expect(() => emitGo(compile(source, goTarget('test')))).not.toThrow();
+        });
 
 it('diagnoses unknown imports and missing capabilities', () => {
     expect(() => requireImport('native/launch', 'c')).toThrow(

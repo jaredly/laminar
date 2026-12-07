@@ -683,7 +683,9 @@ export function eraseRecords<T>(value: T): T {
             tag: 'tuple',
             items: (node.fields as { type: unknown }[]).map((f) => eraseRecords(f.type)),
         } as T;
-    return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, eraseRecords(v)])) as T;
+    return Object.fromEntries(
+        Object.entries(node).map(([k, v]) => [k, k === 'runtimeAuthority' ? v : eraseRecords(v)]),
+    ) as T;
 }
 
 /** First source use of a definition, for backend-wide import availability diagnostics. */

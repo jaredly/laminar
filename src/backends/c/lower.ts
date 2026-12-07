@@ -1,4 +1,4 @@
-import { runtimeDefinition } from '../../runtime-services.ts';
+import { runtimeDefinition, compatibilityDisplayBinding } from '../../runtime-services.ts';
 import { verifyIR } from '../../verification.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
 import { nativeCallOperation } from '../../backend/native-call.ts';
@@ -116,13 +116,31 @@ export function lowerC(
     } = {},
 ): TranslationUnit {
     if (verifyIR) verifyConcreteProgram(program);
+    const display =
+        !options.exports?.length && !options.boundary
+            ? compatibilityDisplayBinding(program.semantic.program)
+            : undefined;
+    if (display)
+        requireImport(
+            `native/${display.behavior.name}`,
+            'c',
+            program.target,
+            `${program.semantic.program.runtimeAuthority!.entry!.wrapper}/origin`,
+        );
     // Every import reaching C must be registered, implemented and available on the target.
     const imports = program.semantic.program.imports
         .map((i) => runtimeDefinition(program.semantic.program, i.definition))
         .filter((d) => d.startsWith('native/'));
-    imports.forEach((d) =>
-        requireImport(d, 'c', program.target, definitionOrigin(program.semantic.program, d)),
-    );
+    program.semantic.program.imports.forEach((entry) => {
+        const definition = runtimeDefinition(program.semantic.program, entry.definition);
+        if (definition.startsWith('native/'))
+            requireImport(
+                definition,
+                'c',
+                program.target,
+                definitionOrigin(program.semantic.program, entry.definition),
+            );
+    });
     const layouts = new Map(program.layouts.map((l) => [l.id, l]));
     // Host export symbols are fixed by the caller; every other name avoids them.
     const packageNames = new CNames([

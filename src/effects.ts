@@ -349,6 +349,7 @@ export class EffectGraph {
 export function effectPrinter(
     entries: readonly EffectEntry[],
     given: ReadonlySet<number>,
+    resolvedNames = false,
 ): (id: number) => string[] {
     const table = new Map(entries.map((e) => [e.id, e]));
     const identities = new Map<string, Set<string>>();
@@ -360,7 +361,7 @@ export function effectPrinter(
             group.add(id);
         }
     const display = (id: string) =>
-        displayEffect(id, (identities.get(displayEffect(id))?.size ?? 0) > 1);
+        resolvedNames ? id : displayEffect(id, (identities.get(displayEffect(id))?.size ?? 0) > 1);
     const letters = new Map<number, string>();
     const letter = (id: number) => {
         let found = letters.get(id);
@@ -426,6 +427,8 @@ export function writeEffects(terms: readonly string[]): string {
 /** IDs remain semantic; names are derived only at presentation boundaries. */
 export function displayEffect(id: string, qualified = false): string {
     const declaration = decodeDeclarationIdentity(id);
+    if (!qualified && declaration?.sourceId.startsWith('package/laminar%3Acompatibility%3Av1/'))
+        return declaration.path.at(-1)!;
     return declaration
         ? `${qualified ? declaration.sourceId + ':' : ''}${declaration.path.join('.')}`
         : id;

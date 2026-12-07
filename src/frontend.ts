@@ -369,6 +369,7 @@ export function checkSourceWithItems(
     }
     const {
         executable,
+        runtimeAuthority,
         elaborations,
         imports,
         nominalTypes,
@@ -399,7 +400,7 @@ export function checkSourceWithItems(
           );
     try {
         const program = {
-            ...lowerTypedProgram(placed, imports, nominalTypes),
+            ...lowerTypedProgram(placed, imports, nominalTypes, runtimeAuthority),
             typeAliases: retainedTypeAliases(iface),
         };
         const ints = declaredInts(source);
@@ -557,7 +558,7 @@ export function checkTests(
     options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
     if (hasProgramHost(options)) return checkProgramTests(programSource(source, options), options);
-    const { tests, diagnostics } = analyze(source, options);
+    const { tests, diagnostics, runtimeAuthority } = analyze(source, options);
     if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
     const ints = declaredInts(source);
     if (typeof ints === 'object')
@@ -574,7 +575,12 @@ export function checkTests(
             );
         const { name, location, elaborations, imports, nominalTypes } = test;
         try {
-            const program = lowerTypedProgram(elaborations, imports, nominalTypes);
+            const program = lowerTypedProgram(
+                elaborations,
+                imports,
+                nominalTypes,
+                runtimeAuthority,
+            );
             return { name, location, program: ints ? { ...program, ints } : program };
         } catch (error) {
             throw backendError(error, source);
@@ -788,6 +794,7 @@ export function analyzeUnit(
         policy: Policy;
         legacyEffects?: boolean;
         serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
+        platformSelection?: import('./compatibility-platform.ts').ResolvedPlatformSelection;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -810,6 +817,7 @@ export function analyzeUnit(
             policy: options.policy,
             legacyEffects: options.legacyEffects,
             serviceBindings: options.serviceBindings,
+            platformSelection: options.platformSelection,
             unitId: options.unitId ?? unitIdentity(source.id),
             interfaces: options.interfaces,
             outer: options.outer,
@@ -900,6 +908,7 @@ function analyze(
         policy?: Policy;
         legacyEffects?: boolean;
         serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
+        platformSelection?: import('./compatibility-platform.ts').ResolvedPlatformSelection;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -979,6 +988,7 @@ function analyze(
         policy,
         options.legacyEffects,
         options.serviceBindings,
+        options.platformSelection,
     );
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(
@@ -1002,7 +1012,13 @@ function analyze(
         failed.lose({ values: [name], types: [name] }, cause);
     /** Report `error`; the result is what recoveries carry, unless this was no type error. */
     const reportProblem = (error: unknown, loc: number): Diagnostic => {
-        if (!(error instanceof TypeDiagnostic)) blocking = true;
+        if (
+            !(error instanceof TypeDiagnostic) ||
+            (error instanceof TypeDiagnostic &&
+                (error.code.startsWith('platform/') ||
+                    (error.code === 'unknown-effect' && !checker.legacyEffects)))
+        )
+            blocking = true;
         const diagnostic =
             error instanceof TypeDiagnostic
                 ? typeDiagnostic(source, error)
@@ -1476,6 +1492,14 @@ function analyze(
     // Items are not checked in the order they are written.
     const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
     const diagnostics = problems.sort((a, b) => at(a) - at(b));
+    if (
+        diagnostics.some(
+            (d) =>
+                d.code.startsWith('platform/') ||
+                (d.code === 'unknown-effect' && !checker.legacyEffects),
+        )
+    )
+        blocking = true;
     if (diagnostics.length && (!defer || blocking)) throw CompileError.of(source, diagnostics);
     // A test that was left out before checking was trapped first, out of order.
     if (dropped.length) {
@@ -1486,6 +1510,7 @@ function analyze(
     const executable = inOrder();
     return {
         executable,
+        runtimeAuthority: checker.platformSelection?.authority,
         elaborations: executable.filter(isElaboration),
         recoveries: executable.filter(
             (definition): definition is RecoveredDefinition | TrappedExpression =>

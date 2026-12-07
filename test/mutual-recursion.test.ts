@@ -2,7 +2,12 @@ import { detectTarget } from '../src/backend/host.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { entryFirstSample, mutualRecursionSamples } from './backend/mutual-recursion-samples.ts';
-import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
+import {
+    backendAvailable,
+    expectRun,
+    selectedBackends,
+    executionEnabled,
+} from './backend/backends.ts';
 import { compileSource } from '../src/compiler.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
@@ -631,7 +636,10 @@ fn b(y, n) { a(y, n - 1) }`,
  w := r
  () } }`,
             dualMode,
-            { a: '(mut Vector(Int), Int) ={![]}> mut Vector(Int)', b: '(~Vector(Int), Int) ={![]}> mut ()' },
+            {
+                a: '(mut Vector(Int), Int) ={![]}> mut Vector(Int)',
+                b: '(~Vector(Int), Int) ={![]}> mut ()',
+            },
         );
         bothGive(
             'fn a(mut ~x, n) { if n == 0 then {\n x := [::]\n () } else b(~x, n - 1) }',
@@ -678,7 +686,10 @@ fn b(y, n) { a(y, n - 1) }`,
             'fn a(x, n) { if dup(~n) == 0 then dup(~x) else b(x, n - 1) }',
             forward,
             pureMode,
-            { a: '(a, Int) ={![]}> a where Copyable(a)', b: '(a, Int) ={![]}> a where Copyable(a)' },
+            {
+                a: '(a, Int) ={![]}> a where Copyable(a)',
+                b: '(a, Int) ={![]}> a where Copyable(a)',
+            },
         );
         bothGive(
             'fn a(x, n) { if dup(~n) == 0 then dup(~x) == x else b(x, n - 1) }',
@@ -927,6 +938,8 @@ const lowered = (source: string, policy: Policy = pureMode): TypedProgram => {
     return lowerTypedProgram(
         [...[...checked.values()].map((c) => c.elaboration), ...expressions],
         checker.imports,
+        undefined,
+        checker.platformSelection?.authority,
     );
 };
 const target = wasm32Emscripten('test');
@@ -1499,6 +1512,8 @@ describe('errors through closures and `try` in a group', () => {
                 lowerTypedProgram(
                     [...checked.values()].map((c) => c.elaboration),
                     checker.imports,
+                    undefined,
+                    checker.platformSelection?.authority,
                 ),
             );
         }

@@ -41,6 +41,8 @@ export type ModuleUnit = {
     docs: DocIndex;
 };
 export type ModuleGraphOptions = {
+    /** Instance-local resolved compiler input; explicit selections disable compatibility. */
+    platformSelection?: import('./compatibility-platform.ts').ResolvedPlatformSelection;
     /** Compiler-owned checked module interfaces. No source syntax can register these. */
     moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
     host?: ModuleHost;

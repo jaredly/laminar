@@ -1,3 +1,4 @@
+import { runtimeDefinition } from '../runtime-services.ts';
 import {
     reportingDescriptors,
     reportingDescriptor,
@@ -284,6 +285,7 @@ class Lowering {
         outcomes: WeakSet<Expr>,
         body: IRBlock,
         private readonly descriptors: ReadonlyMap<string, ReportingDescriptor>,
+        private readonly runtime: (definition: string) => string,
     ) {
         this.outcomes = outcomes;
         const index = (block: IRBlock): void =>
@@ -1718,7 +1720,7 @@ class Lowering {
     }
 
     private global(i: Instruction & { op: 'global' }): string {
-        const definition = i.instance.definition;
+        const definition = this.runtime(i.instance.definition);
         if (definition.startsWith('native/')) {
             const name = importName(definition);
             if (i.out.type.tag !== 'plain' || i.out.type.value.tag !== 'fn')
@@ -2932,7 +2934,9 @@ export function lowerLinearProgram(program: TypedProgram): LinearProgram {
         return variant(instance.definition, empty).key;
     };
     const lowering = (unit: IRUnit, body: IRBlock) =>
-        new Lowering(program.imports, unit, refer, outcomes, body, descriptors);
+        new Lowering(program.imports, unit, refer, outcomes, body, descriptors, (d) =>
+            runtimeDefinition(program, d),
+        );
     const drain = (): void => {
         for (let next = waiting.shift(); next; next = waiting.shift()) {
             const unit = withNoThrows(next.unit, [...next.empty, ...unfilledRows(next.unit)]);

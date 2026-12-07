@@ -1,3 +1,4 @@
+import { compatibilityEffectAliases } from '../../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
 import {
     BOUNDARY_CONVENTIONS,
@@ -177,7 +178,7 @@ fn main() {
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         const operation = result.value.operations[0]!;
-        expect(operation.effects?.names).toEqual(['Stdout']);
+        expect(operation.effects?.names).toEqual([compatibilityEffectAliases.get('Stdout')!]);
         expect(operation.ownership).toEqual({ parameters: ['owned'], result: 'owned' });
         expect(operation.errors.cases.map((entry) => entry.name)).toEqual([
             'Bad',
@@ -187,7 +188,9 @@ fn main() {
         expect(operation.errors.cases.map((entry) => entry.discriminator)).toEqual([1, 2, 3]);
         expect(operation.errors.cases[0]!.payload.length).toBe(1);
         expect(operation.errors.cases[1]!.payload).toEqual([]);
-        expect(result.value.effects.get(operation.id)?.names).toEqual(['Stdout']);
+        expect(result.value.effects.get(operation.id)?.names).toEqual([
+            compatibilityEffectAliases.get('Stdout')!,
+        ]);
         expect(result.value.errors.get(operation.id)?.cases.length).toBe(3);
     });
 
@@ -662,7 +665,7 @@ fn main() { Console.line("hi") }
 
         const byEffect = validateBoundary(fixture.program, {
             ...fixture.spec,
-            suspendingEffects: ['Stdout'],
+            suspendingEffects: [compatibilityEffectAliases.get('Stdout')!],
             bindings: bindingFile(fixture),
         });
         expect(byEffect.ok).toBe(false);
