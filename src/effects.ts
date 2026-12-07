@@ -11,8 +11,12 @@
 
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 
-/** Serialized effect-interface format; include in persistent checking/build fingerprints. */
-export const EFFECT_INTERFACE_VERSION = 2;
+/**
+ * Serialized checked-interface format, covering effect identities and construction semantics
+ * such as record field defaults; include in persistent checking/build fingerprints. Bump it
+ * whenever a supplied or cached interface would mean something different from a fresh check.
+ */
+export const EFFECT_INTERFACE_VERSION = 3;
 
 let counter = 0;
 export const freshEffect = (): number => ++counter;
