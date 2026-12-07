@@ -130,4 +130,17 @@ bun cli/laminar.ts run examples/platforms/async-demo/deadlock.lm --target ts    
 bun cli/laminar.ts run examples/platforms/async-demo/outstanding.lm --target ts   # outstanding task is dropped
 ```
 
+### Task lifecycle: main-task semantics
+
+Laminar tasks are green-thread-like, not Node promises. The run ends when `main` returns,
+wherever the other tasks are; tasks still running, sleeping or blocked are dropped. This matches
+the reference evaluator and Go, and it is what `outstanding.lm` demonstrates. It can surprise
+people coming from Node.js, where a pending timer or I/O handle keeps the process alive.
+
+There is deliberately no `drain`, `join` or `assert-finished` API today. `spawn` returns unit and
+the language exposes no task handle or count. A platform that needs a different shutdown policy
+must express it in its own entry wrapper/driver (for example, a platform-provided completion
+channel that `main` waits on). Adding a platform-declared lifecycle policy remains open design
+work, as does general concurrency and task cancellation.
+
 Builds and runs use the assembly cache; set `LAMINAR_BUILD_CACHE=0` to disable it.

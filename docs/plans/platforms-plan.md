@@ -752,12 +752,14 @@ Implementation notes (2026-12-07):
   three.
 - Library exports now support tasks. A suspending exported wrapper drives the runtime scheduler to
   completion with `rt.runProgram`, and `setHost` configures input/output once per host. This keeps
-  exported signatures ordinary values while preserving channels, sleep, traps and outstanding-task
-  shutdown. `test/ts/library-tasks.test.ts` covers ordering, deadlock and host output.
+  exported signatures ordinary values while preserving channels, sleep and traps, and the Go-style
+  rule that main-task completion ends the run. `test/ts/library-tasks.test.ts` covers ordering,
+  deadlock and host output.
 - `examples/platforms/async-cli` is a TypeScript-only platform whose contract requires a task-using
   `main`. Its runtime service table binds `spawn`, channels and `sleep` to checked hosted
   declarations. `test/platforms/phase4.test.ts` covers yielding, ordering, a deadlock/completion
-  failure (product exit 70), outstanding-task shutdown and unbound task slots.
+  failure (product exit 70), main-task completion dropping an outstanding task and unbound task
+  slots.
 - `emscripten-node` is a separate profile with its own target validation, recipe identity and
   Emscripten build/run path; it reuses C lowering but not the native product path. The portable
   example does not advertise it: the Emscripten installation available to this checkout cannot
@@ -767,6 +769,14 @@ Implementation notes (2026-12-07):
   resolution or tool probing.
 - No reference simulation adapter is advertised. The typed-IR evaluator remains the test oracle;
   deployment conformance is asserted only for the adapters above.
+
+Lifecycle decision (2026-12-07): keep main-task semantics for this phase. The run ends when the
+main task returns, and unfinished tasks are dropped, matching the reference evaluator and Go. This
+is documented at the scheduler, the async example and the platform readme because it differs from
+Node.js expectations. No source-level `drain`/`join` or platform-declared `assert-finished` policy
+is added now; `spawn` still returns unit and exposes no task handle or count. A future platform may
+choose a stricter convention in its entry wrapper, and a platform-declared lifecycle remains open
+design work rather than an implicit runtime change.
 
 ### Phase 5: application types, derivation and `imageDraw`
 

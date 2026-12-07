@@ -178,7 +178,7 @@ describe('a TypeScript platform with tasks', () => {
         expect(result.stderr).toMatch(/Every task is blocked/);
     });
 
-    test('the program returns while a spawned task still waits', () => {
+    test('main-task completion drops a spawned task that still waits', () => {
         const w = workspace(
             'async-cli',
             app(`

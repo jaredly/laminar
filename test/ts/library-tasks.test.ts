@@ -40,7 +40,7 @@ console.log(JSON.stringify(run()));`,
         }
     }, 120_000);
 
-    test('sleep yields in scheduler order and an outstanding task does not block return', () => {
+    test('sleep yields in scheduler order and main-task completion drops outstanding tasks', () => {
         const build = packageRun(
             `// laminar: dual
 fn run() {

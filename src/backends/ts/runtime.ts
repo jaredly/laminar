@@ -738,6 +738,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     task.context = needs;
                     if (step.done) {
                         task.stack.pop();
+                        // Go-style lifecycle: the program ends with its main task. Other tasks,
+                        // including sleeping or channel-blocked ones, are intentionally dropped.
+                        // A platform that wants drain/join/assert semantics owns that policy in
+                        // its entry wrapper; no task handle or count is exposed to source.
                         if (!task.stack.length && task === first) return step.value;
                         resume = step.value;
                         continue;
