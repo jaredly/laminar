@@ -1,0 +1,6 @@
+app { pf: platform "../async-cli" }
+
+fn main() {
+    let ch = chanNew()
+    chanRecv(ch)
+}

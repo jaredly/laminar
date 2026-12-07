@@ -14,8 +14,11 @@ import {
     readFileSync,
     renameSync,
     rmdirSync,
+    rmSync,
     writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { stableHash } from '../../stable-hash.ts';
 import type { BoundaryDiagnostic } from '../types.ts';
@@ -63,6 +66,10 @@ import {
     type ResolvedToolchain,
     type ToolchainResolver,
 } from './toolchain.ts';
+
+const require = createRequire(import.meta.url);
+const tscPath = (): string =>
+    join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
 
 export type AssemblyMode = 'emit' | 'build';
 export type AssemblyOptimization = 0 | 1 | 2 | 3 | 's';
@@ -278,7 +285,7 @@ function materialize(
                 generatedPaths,
             }),
         );
-    } else {
+    } else if (recipe.kind === 'go-native') {
         const inputs = recipe.inputs;
         const moduleRoot = inputs?.module;
         const moduleStage = recipe.module;
@@ -322,6 +329,63 @@ function materialize(
                     relative !== undefined
                         ? joinRelative(moduleStage, relative)
                         : stageHostPath(inputs.bindings);
+                if (!entries.some((entry) => entry.stagedPath === destination)) {
+                    const file = collectFile(
+                        materializer,
+                        inputs.bindings,
+                        destination,
+                        `binding file ${JSON.stringify(inputs.bindings)}`,
+                    );
+                    problems.push(...file.problems);
+                    if (file.file)
+                        entries.push(
+                            staged(
+                                file.file.inputPath,
+                                file.file.stagedPath,
+                                'binding',
+                                file.file.bytes,
+                            ),
+                        );
+                }
+            }
+        }
+    } else {
+        const inputs = recipe.inputs;
+        const moduleRoot = inputs?.module;
+        const moduleStage = recipe.module;
+        if (moduleRoot !== undefined) {
+            const tree = collectTree(
+                materializer,
+                moduleRoot,
+                (inputPath) => joinRelative(moduleStage, moduleRelative(inputPath, moduleRoot)),
+                `TypeScript host module ${JSON.stringify(moduleRoot)}`,
+            );
+            problems.push(...tree.problems);
+            for (const file of tree.files) {
+                const relative = moduleRelative(file.inputPath, moduleRoot);
+                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
+                    problems.push({
+                        code: 'assembly/ts-reserved-input',
+                        message: `Host input ${JSON.stringify(
+                            file.inputPath,
+                        )} is under the reserved laminar_generated/ directory`,
+                    });
+                    continue;
+                }
+                entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
+            }
+            for (const [label, path] of [
+                ['entry', recipe.entry],
+                ['operation module', recipe.operations],
+            ] as const) {
+                if (path && !entries.some((entry) => entry.stagedPath === path))
+                    problems.push({
+                        code: 'assembly/ts-missing-module',
+                        message: `TypeScript ${label} ${JSON.stringify(path)} is not in the declared host module`,
+                    });
+            }
+            if (inputs?.bindings) {
+                const destination = stageHostPath(inputs.bindings);
                 if (!entries.some((entry) => entry.stagedPath === destination)) {
                     const file = collectFile(
                         materializer,
@@ -517,6 +581,94 @@ function invokeC(
     return undefined;
 }
 
+/**
+ * Compile the same C boundary to a Node-facing Wasm module. This is a separate deployment
+ * profile from native C: it proves the Emscripten environment, not native support.
+ */
+function invokeEmscripten(
+    emitted: EmittedBoundary,
+    toolchain: ResolvedToolchain,
+    environment: NodeJS.ProcessEnv,
+    stage: string,
+    options: BuildOptions,
+): AssemblyDiagnostic | undefined {
+    const recipe = emitted.recipe;
+    if (recipe.kind !== 'c-native') throw Error('invokeEmscripten called for a non-C recipe');
+    const output = join(stage, recipe.executable);
+    mkdirSync(dirname(output), { recursive: true });
+    const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
+    const args = [
+        '-std=c11',
+        '-Wall',
+        '-Wextra',
+        '-Werror',
+        ...(process.platform === 'darwin'
+            ? [
+                  '-Wno-nullability-extension',
+                  '-Wno-nullability-completeness',
+                  '-Wno-expansion-to-defined',
+              ]
+            : []),
+        `-O${options.optimization ?? 0}`,
+        '-sENVIRONMENT=node',
+        '-sEXIT_RUNTIME=1',
+    ];
+    for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
+    for (const source of recipe.sources) args.push(join(stage, source));
+    args.push('-o', output, '-lm');
+    // Emscripten's toolchain cache lives outside the artifact; keep it writable and shared.
+    const emscriptenEnv = {
+        ...environment,
+        EM_CACHE: environment.EM_CACHE ?? join(tmpdir(), 'laminar-emscripten-cache-v1'),
+    };
+    // Every input is absolute, so the toolchain cwd is free. A shallow cwd keeps emcc's
+    // relative system-library paths valid even when the artifact stages under a deep
+    // temporary directory.
+    const result = runTool(toolchain.compiler, args, {
+        cwd: tmpdir(),
+        env: emscriptenEnv,
+    });
+    if (result.status !== 0)
+        return invocationDiagnostic(
+            emitted.profile,
+            stage,
+            'Emscripten build',
+            toolchain.compiler,
+            args,
+            result,
+        );
+    try {
+        const stat = lstatSync(output);
+        if (!stat.isFile())
+            return diag(
+                'assembly/tool-failure',
+                `Emscripten build did not produce ${recipe.executable}`,
+                'tool',
+            );
+        const source = readFileSync(output, 'utf8');
+        if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
+        chmodSync(output, 0o755);
+    } catch (error) {
+        return diag(
+            'assembly/tool-failure',
+            `Emscripten build did not produce ${recipe.executable}: ${(error as Error).message}`,
+            'tool',
+        );
+    }
+    return undefined;
+}
+
+/** Record the Wasm sidecar emitted next to the JavaScript launcher. */
+function recordEmscriptenOutputs(
+    stage: string,
+    expected: Map<string, ArtifactFileRole>,
+    executable: string,
+): void {
+    const wasm = executable.replace(/\.js$/, '.wasm');
+    if (lstatSync(join(stage, wasm), { throwIfNoEntry: false })?.isFile())
+        expected.set(wasm, 'source');
+}
+
 function invokeGo(
     emitted: EmittedBoundary,
     toolchain: ResolvedToolchain,
@@ -573,6 +725,102 @@ function invokeGo(
         );
     }
     return undefined;
+}
+
+const TS_COMPILER_OPTIONS = {
+    target: 'ES2022',
+    module: 'NodeNext',
+    moduleResolution: 'NodeNext',
+    strict: true,
+    noImplicitReturns: true,
+    skipLibCheck: true,
+    noEmitOnError: true,
+    outDir: 'dist',
+    rootDir: '.',
+    types: [],
+} as const;
+
+/**
+ * Compile the staged TypeScript host and generated program with the pinned compiler, then make
+ * the driver directly runnable. The compiled tree is recorded by `recordCompiledTree`.
+ */
+function invokeTs(
+    emitted: EmittedBoundary,
+    toolchain: ResolvedToolchain,
+    environment: NodeJS.ProcessEnv,
+    stage: string,
+): AssemblyDiagnostic | undefined {
+    const recipe = emitted.recipe;
+    if (recipe.kind !== 'ts-node') throw Error('invokeTs called for a non-TypeScript recipe');
+    // Node's module resolution reads the nearest package.json. Keep this file in the artifact
+    // so `dist/` remains ESM after the build directory is published.
+    writeFileSync(join(stage, 'package.json'), JSON.stringify({ type: 'module' }, null, 2));
+    writeFileSync(
+        join(stage, 'tsconfig.json'),
+        JSON.stringify(
+            {
+                compilerOptions: TS_COMPILER_OPTIONS,
+                include: [recipe.module, 'laminar_generated'],
+            },
+            null,
+            2,
+        ),
+    );
+    const args = [tscPath(), '--project', join(stage, 'tsconfig.json')];
+    const result = runTool(toolchain.compiler, args, { cwd: stage, env: environment });
+    if (result.status !== 0)
+        return invocationDiagnostic(
+            emitted.profile,
+            stage,
+            'TypeScript build',
+            toolchain.compiler,
+            args,
+            result,
+        );
+    rmSync(join(stage, 'tsconfig.json'), { force: true });
+    const output = join(stage, recipe.executable);
+    try {
+        const stat = lstatSync(output);
+        if (!stat.isFile())
+            return diag(
+                'assembly/tool-failure',
+                `TypeScript build did not produce ${recipe.executable}`,
+                'tool',
+            );
+        const source = readFileSync(output, 'utf8');
+        if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
+        chmodSync(output, 0o755);
+    } catch (error) {
+        return diag(
+            'assembly/tool-failure',
+            `TypeScript build did not produce ${recipe.executable}: ${(error as Error).message}`,
+            'tool',
+        );
+    }
+    return undefined;
+}
+
+/** Record every compiled output, marking the recipe's entry as the executable. */
+function recordCompiledTree(
+    stage: string,
+    expected: Map<string, ArtifactFileRole>,
+    executable: string,
+): void {
+    const visit = (relative: string): void => {
+        const absolute = relative === '.' ? stage : join(stage, relative);
+        for (const name of readdirSync(absolute).sort()) {
+            const child = relative === '.' ? name : `${relative}/${name}`;
+            const stat = lstatSync(join(stage, child));
+            if (stat.isDirectory()) {
+                visit(child);
+                continue;
+            }
+            if (stat.isFile()) expected.set(child, child === executable ? 'executable' : 'source');
+        }
+    };
+    if (lstatSync(join(stage, 'dist'), { throwIfNoEntry: false })?.isDirectory()) visit('dist');
+    if (lstatSync(join(stage, 'package.json'), { throwIfNoEntry: false })?.isFile())
+        expected.set('package.json', 'source');
 }
 
 function inventoryStage(
@@ -650,7 +898,9 @@ function runtimeRequirement(emitted: EmittedBoundary): readonly string[] {
 }
 
 function defaultToolchainId(emitted: EmittedBoundary): string {
-    return emitted.profile === 'c-native' ? emitted.target.toolchain.compiler : 'go';
+    if (emitted.profile === 'c-native') return emitted.target.toolchain.compiler;
+    if (emitted.profile === 'emscripten-node') return 'emcc';
+    return emitted.profile === 'go-native' ? 'go' : 'tsc';
 }
 
 function assembleInternal(
@@ -769,12 +1019,21 @@ function assembleInternal(
         buildFlags:
             emitted.profile === 'c-native'
                 ? [...cCompilerFlags(options), '-lm']
-                : [
-                      'build',
-                      '-trimpath',
-                      '-buildvcs=false',
-                      materialized.vendored ? '-mod=vendor' : '-mod=readonly',
-                  ],
+                : emitted.profile === 'emscripten-node'
+                  ? [
+                        'emcc',
+                        '-sENVIRONMENT=node',
+                        '-sEXIT_RUNTIME=1',
+                        `-O${options.optimization ?? 0}`,
+                    ]
+                  : emitted.profile === 'go-native'
+                    ? [
+                          'build',
+                          '-trimpath',
+                          '-buildvcs=false',
+                          materialized.vendored ? '-mod=vendor' : '-mod=readonly',
+                      ]
+                    : ['tsc', '--project', 'tsconfig.json'],
         cacheSalt: options.cache?.salt ?? '',
         runtime: [...runtime],
         ownerId: emitted.ownerId,
@@ -870,8 +1129,24 @@ function assembleInternal(
             const failureDiagnostic =
                 emitted.profile === 'c-native'
                     ? invokeC(emitted, toolchain, environment.env, stage, options)
-                    : invokeGo(emitted, toolchain, environment.env, stage, materialized.vendored);
+                    : emitted.profile === 'emscripten-node'
+                      ? invokeEmscripten(emitted, toolchain, environment.env, stage, options)
+                      : emitted.profile === 'go-native'
+                        ? invokeGo(
+                              emitted,
+                              toolchain,
+                              environment.env,
+                              stage,
+                              materialized.vendored,
+                          )
+                        : invokeTs(emitted, toolchain, environment.env, stage);
             if (failureDiagnostic) return failure([failureDiagnostic], stage);
+            // A TypeScript build produces a compiled tree the recipe cannot enumerate ahead of
+            // time. Every output under dist/ becomes part of the artifact inventory.
+            if (emitted.profile === 'ts-node')
+                recordCompiledTree(stage, expected, emitted.recipe.executable);
+            if (emitted.profile === 'emscripten-node')
+                recordEmscriptenOutputs(stage, expected, emitted.recipe.executable);
         }
 
         // 5. Verify the complete inventory.
@@ -905,7 +1180,8 @@ function assembleInternal(
                 stage,
             );
 
-        const kind: ArtifactKind = 'native-executable';
+        const kind: ArtifactKind =
+            emitted.profile === 'ts-node' ? 'node-script' : 'native-executable';
         const state: ArtifactState = mode === 'build' ? 'built' : 'emitted';
         const execution: ArtifactExecution | undefined =
             mode === 'build'

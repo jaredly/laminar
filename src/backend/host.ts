@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import {
     BackendDiagnostic,
     goTarget,
     targetConfig,
+    tsTarget,
     wasm32Emscripten,
     type TargetConfig,
 } from './target.ts';
@@ -52,4 +54,14 @@ export function detectTarget(name: TargetName): TargetConfig {
         default:
             throw new BackendDiagnostic('invalid-target', `Unknown target ${String(name)}`);
     }
+}
+
+/**
+ * The TypeScript toolchain is pinned by this checkout, not discovered on PATH. Its exact
+ * version is the physical specialization identity for the ts-node profile.
+ */
+export function detectTsTarget(): TargetConfig {
+    const require = createRequire(import.meta.url);
+    const version = (require('typescript/package.json') as { version: string }).version;
+    return tsTarget(version);
 }

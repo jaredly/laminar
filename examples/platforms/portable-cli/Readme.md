@@ -1,8 +1,9 @@
-# Local CLI platform (platforms phases 1–2)
+# Local CLI platform (platforms phases 1–4)
 
-One application, one checked public `Console` module and one synchronous entry run on C/native
-and Go/native. The local bridge uses the completed host-boundary validator, generators, assembler
-and artifact runner. Run these commands from `ts/`, with clang and Go installed respectively:
+One application, one checked public `Console` module and one synchronous entry run on C/native,
+Go/native and TypeScript/Node. The local bridge uses the completed host-boundary validator,
+generators, assembler and artifact runner. Run these commands from `ts/`, with clang and Go
+installed respectively:
 
 ```sh
 bun examples/platforms/portable-cli/run.ts c-native /tmp/laminar-cli-c
@@ -79,8 +80,11 @@ operations, and every selected adapter must bind all of them. Existing boundary 
 C/Go wrapper lowering supply ownership, checked errors, effects and generated foreign bindings.
 `buildBoundaryFixture` remains only for boundary-specific tests.
 
-Only synchronous C/native and Go/native adapters are available here. Ambient builtin migration,
-async drivers and application-type derivation remain later phases of the parent plan.
+C/native, Go/native and TypeScript/Node (`ts-node`) adapters are available here. The TypeScript
+adapter imports hosted operations from its host module and compiles with the checkout's pinned
+TypeScript compiler. Emscripten Node has a separate profile and product path but is not advertised
+by this example until a usable local `emcc` can run the shared corpus; application-type derivation
+remains the next phase of the parent plan.
 
 ## Verification
 
@@ -108,6 +112,22 @@ bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target go --optimi
 bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target native -- --fail-output   # exit 74
 bun cli/laminar.ts emit examples/platforms/hello-cli/main.lm --target native -o /tmp/hello-emit
 bun cli/laminar.ts build examples/platforms/hello-cli/main.lm --target go -o /tmp/hello-build
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target ts --optimize
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target ts -- --fail-output     # exit 74
+```
+
+`--target ts` emits `laminar_generated/program.ts`, snapshots the TypeScript host module and
+compiles both with the pinned compiler; the resulting `dist/` script runs under Node. The
+application and checked-error behavior match the C and Go adapters.
+
+`../async-cli` is a TypeScript-only platform whose contract requires a task-using `main`. Its
+runtime service table authorizes `spawn`, channels and `sleep`, and exported wrappers drive the
+scheduler to completion. From `ts/`:
+
+```sh
+bun cli/laminar.ts run examples/platforms/async-demo/main.lm --target ts          # 1, then 2
+bun cli/laminar.ts run examples/platforms/async-demo/deadlock.lm --target ts      # exit 70
+bun cli/laminar.ts run examples/platforms/async-demo/outstanding.lm --target ts   # outstanding task is dropped
 ```
 
 Builds and runs use the assembly cache; set `LAMINAR_BUILD_CACHE=0` to disable it.

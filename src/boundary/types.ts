@@ -39,7 +39,7 @@ export const invalid = <T>(...diagnostics: BoundaryDiagnostic[]): Validation<T> 
 });
 
 /** The compiler-defined profiles this project implements (stage 2 renders their bindings). */
-export type BoundaryProfile = 'c-native' | 'go-native';
+export type BoundaryProfile = 'c-native' | 'emscripten-node' | 'go-native' | 'ts-node';
 
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
@@ -98,13 +98,29 @@ export type AssemblyGoNativeSection = {
 };
 
 /**
+ * A validated ts-node assembly declaration. The host module is a directory of TypeScript
+ * sources; `entry` names the host-owned driver inside it, and `operations` names the module
+ * exporting foreign hosted-operation implementations. `operations` is required whenever the
+ * platform declares foreign hosted operations, so the driver is never imported as a library.
+ */
+export type AssemblyTSNodeSection = {
+    readonly kind: 'ts-node';
+    readonly module: string;
+    readonly entry: string;
+    readonly operations?: string;
+    /** Coordinator-assigned generated binding file, relative to the assembly root. */
+    readonly bindings?: string;
+    readonly assets: readonly AssemblyAsset[];
+};
+
+/**
  * The caller-selected profile's validated assembly section. Stage 1 never reads files: this is
  * structural/path validation only. Materialization and fingerprints belong to stage 3.
  */
 export type ValidatedAssemblySection = {
     readonly schemaVersion: 1;
     readonly profile: BoundaryProfile;
-    readonly section: AssemblyCNativeSection | AssemblyGoNativeSection;
+    readonly section: AssemblyCNativeSection | AssemblyGoNativeSection | AssemblyTSNodeSection;
 };
 
 /** One authorized hosted operation: the declaration is the typing authority. */

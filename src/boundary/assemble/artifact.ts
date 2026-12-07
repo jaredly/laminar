@@ -11,7 +11,7 @@ export const ARTIFACT_SCHEMA_VERSION = 1;
 export const ARTIFACT_FILE_NAME = 'artifact.json';
 
 export type ArtifactState = 'emitted' | 'built';
-export type ArtifactKind = 'native-executable' | 'library-source';
+export type ArtifactKind = 'native-executable' | 'node-script' | 'library-source';
 export type ArtifactFileRole = 'source' | 'binding' | 'recipe' | 'asset' | 'executable';
 export type ArtifactExecution = {
     /** Artifact-relative executable path; must name an inventoried executable. */
@@ -175,11 +175,11 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
             ]),
         );
     const kind = value.kind;
-    if (kind !== 'native-executable' && kind !== 'library-source')
+    if (kind !== 'native-executable' && kind !== 'node-script' && kind !== 'library-source')
         diagnostics.push(
             diag(
                 'assembly/artifact-invalid',
-                'Field "kind" must be "native-executable" or "library-source"',
+                'Field "kind" must be "native-executable", "node-script" or "library-source"',
                 ['kind'],
             ),
         );
@@ -294,11 +294,15 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                     ['files'],
                 ),
             );
-        if (file.role === 'executable' && !file.path.startsWith('bin/'))
+        if (
+            file.role === 'executable' &&
+            !file.path.startsWith('bin/') &&
+            !(kind === 'node-script' && file.path.startsWith('dist/'))
+        )
             diagnostics.push(
                 diag(
                     'assembly/artifact-invalid',
-                    `Executable files must be under bin/, not ${JSON.stringify(file.path)}`,
+                    `Executable files must be under bin/ (or dist/ for node-script), not ${JSON.stringify(file.path)}`,
                     ['files'],
                 ),
             );
@@ -425,11 +429,15 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                 ['execution'],
             ),
         );
-    if (state === 'built' && kind === 'native-executable' && execution === undefined)
+    if (
+        state === 'built' &&
+        (kind === 'native-executable' || kind === 'node-script') &&
+        execution === undefined
+    )
         diagnostics.push(
             diag(
                 'assembly/artifact-invalid',
-                'A built native-executable artifact must carry an execution descriptor',
+                `A built ${kind} artifact must carry an execution descriptor`,
                 ['execution'],
             ),
         );
@@ -457,13 +465,13 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
                 ['files'],
             ),
         );
-    if (kind === 'native-executable' && state === 'built') {
+    if ((kind === 'native-executable' || kind === 'node-script') && state === 'built') {
         const executables = files.filter((file) => file.role === 'executable');
         if (executables.length === 0)
             diagnostics.push(
                 diag(
                     'assembly/artifact-invalid',
-                    'A built native-executable artifact must inventory an executable',
+                    `A built ${kind} artifact must inventory an executable`,
                     ['files'],
                 ),
             );

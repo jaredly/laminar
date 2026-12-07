@@ -1,0 +1,8 @@
+type Channel := {}
+impl Channel {
+    effect Transfer
+
+    hosted make :: () ={!Transfer}> Chan(a)
+    hosted put :: (Chan(a), a) ={!Transfer}> ()
+    hosted take :: (Chan(a)) ={!Transfer}> a
+}

@@ -1,7 +1,9 @@
 {
   // Visit https://aka.ms/tsconfig to read more about this file
   // The no-runtime review artifact is checked with its runtime by readability.test.ts.
-  "exclude": ["examples/generic.ts"],
+  // Platform TypeScript host modules import the generated artifact, which only exists after
+  // emission; the assembler type-checks them in their staged layout.
+  "exclude": ["examples/generic.ts", "examples/platforms/**/host/ts/**"],
   "compilerOptions": {
     // File Layout
     // "rootDir": "./src",

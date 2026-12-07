@@ -70,12 +70,40 @@ const checkTargetProfile = (
             );
         return;
     }
+    if (profile === 'emscripten-node') {
+        if (
+            target.abi !== 'c11' ||
+            target.runtime !== 'emscripten-node' ||
+            target.toolchain.compiler !== 'emscripten'
+        )
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile emscripten-node needs the C11 ABI, emscripten-node runtime and emscripten compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
+                ),
+            );
+        return;
+    }
     if (profile === 'go-native') {
         if (target.abi !== 'go' || target.runtime !== 'go' || target.toolchain.compiler !== 'go')
             diagnostics.push(
                 diag(
                     'boundary/profile-target',
                     `Profile go-native needs the Go ABI, Go runtime and Go compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
+                ),
+            );
+        return;
+    }
+    if (profile === 'ts-node') {
+        if (
+            target.abi !== 'esnext' ||
+            target.runtime !== 'js' ||
+            target.toolchain.compiler !== 'tsc'
+        )
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile ts-node needs the esnext ABI, js runtime and tsc toolchain, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
                 ),
             );
         return;
@@ -323,12 +351,17 @@ export function validateBoundary(
             spec.exports.map((e) => e.definition),
             operationIds,
         );
-        if (behavior.suspends || behavior.scheduler || behavior.unknown)
+        // The TypeScript driver owns a scheduler, so tasks and suspending services are part of
+        // its supported exports. Native profiles keep the synchronous version-1 contract.
+        if (
+            behavior.unknown ||
+            (spec.profile !== 'ts-node' && (behavior.suspends || behavior.scheduler))
+        )
             diagnostics.push(
                 diag(
                     'boundary/suspending',
                     behavior.unknown
-                        ? 'Unknown reachable execution behavior is unsupported at a synchronous boundary'
+                        ? 'Unknown reachable execution behavior is unsupported at a boundary export'
                         : 'Reachable runtime services can suspend or require a scheduler; version 1 is synchronous',
                 ),
             );

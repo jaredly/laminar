@@ -58,7 +58,7 @@ import {
     compileTs,
 } from '../src/compiler.ts';
 import type { TypeErrorMode } from '../src/frontend.ts';
-import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
+import { detectTarget, detectTsTarget, targetNames, type TargetName } from '../src/backend/host.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { modes, type Mode } from '../src/frontend/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
@@ -228,6 +228,7 @@ function parseArgs(argv: string[]) {
                   ...(command === 'run' || command === 'emit' ? ['ts'] : []),
                   ...(command === 'run' ? ['reference', 'js'] : []),
                   ...(command === 'build' ? ['js', 'ts'] : []),
+                  ...(command === 'check' ? ['ts'] : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
     let target = flags.target ?? (command === 'test' ? 'reference' : 'native');
@@ -241,7 +242,7 @@ function parseArgs(argv: string[]) {
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
     if (
-        (target === 'linear' || target === 'js' || target === 'ts') &&
+        (target === 'linear' || target === 'js') &&
         (flags.concrete ||
             flags.exports.length ||
             flags.specializeLenses.length ||
@@ -252,6 +253,17 @@ function parseArgs(argv: string[]) {
             'usage',
             'usage',
             `--target ${target} takes no --concrete, --export, --specialize-lenses, --optimize or --sanitize`,
+        );
+    // A platform application may optimize its TypeScript adapter like any other backend;
+    // the standalone TypeScript module path still rejects the flag below.
+    if (
+        target === 'ts' &&
+        (flags.concrete || flags.exports.length || flags.specializeLenses.length || flags.sanitize)
+    )
+        throw new CompileError(
+            'usage',
+            'usage',
+            `--target ts takes no --concrete, --export, --specialize-lenses or --sanitize`,
         );
     if (flags.ints && target !== 'ts')
         throw new CompileError('usage', 'usage', `--ints needs --target ts\n${usage}`);
@@ -371,13 +383,13 @@ async function main(argv: string[]): Promise<number> {
                     'usage',
                     '--published is not supported for platform applications',
                 );
-            const supported = ['native', 'go'];
+            const supported = ['native', 'wasm32', 'go', 'ts'];
             const target = args.command === 'test' ? undefined : (args.target ?? 'native');
             if (target && !supported.includes(target))
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native or go, not ${target}`,
+                    `Explicit platforms support --target native, wasm32, go or ts, not ${target}`,
                 );
             const request = {
                 file,
@@ -394,7 +406,15 @@ async function main(argv: string[]): Promise<number> {
                 const project = prepareProject({
                     ...request,
                     resolveTarget: (profile) =>
-                        detectTarget(profile === 'c-native' ? 'native' : 'go'),
+                        profile === 'ts-node'
+                            ? detectTsTarget()
+                            : detectTarget(
+                                  profile === 'c-native'
+                                      ? 'native'
+                                      : profile === 'emscripten-node'
+                                        ? 'wasm32'
+                                        : 'go',
+                              ),
                 });
                 const reports = runTests(project.root.text, {
                     ...project.moduleOptions,
@@ -479,6 +499,12 @@ async function main(argv: string[]): Promise<number> {
         }
         // The typed-IR TypeScript backend has no target configuration or concrete IR.
         if (args.target === 'ts') {
+            if (args.optimize)
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    '--target ts takes no --optimize unless the file selects a platform',
+                );
             const program = checkSourceWithItems(source, {
                 ...programOptions,
                 ints: args.ints,

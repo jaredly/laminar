@@ -1,0 +1,11 @@
+app { pf: platform "../async-cli" }
+
+fn main() {
+    let ch = chanNew()
+    spawn(fn () {
+        let _ = chanRecv(ch)
+        try { Console.line("never") } catch { OutputFailed -> () }
+    })
+    sleep(5)
+    Console.line("main finished")
+}

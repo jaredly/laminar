@@ -16,10 +16,29 @@ import type {
 } from './types.ts';
 import { BINDING_SCHEMA_VERSION, invalid, valid } from './types.ts';
 
-export type BindingBackend = 'c' | 'go';
+export type BindingBackend = 'c' | 'go' | 'ts';
 
 export const backendForProfile = (profile: BoundaryProfile): BindingBackend =>
-    profile === 'c-native' ? 'c' : 'go';
+    profile === 'c-native' || profile === 'emscripten-node'
+        ? 'c'
+        : profile === 'go-native'
+          ? 'go'
+          : 'ts';
+
+export const backendLabel = (backend: BindingBackend): string =>
+    backend === 'c' ? 'C' : backend === 'go' ? 'Go' : 'TypeScript';
+
+const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+// Names the generated module already declares or imports.
+const TS_RESERVED = new Set([
+    'rt',
+    'program',
+    'main',
+    'startProgram',
+    'disposalCount',
+    'setHost',
+    '__laminar_host',
+]);
 
 // C11 keywords (6.4.1) cannot name a foreign function.
 const C11_KEYWORDS = new Set([
@@ -94,6 +113,11 @@ export function symbolProblem(symbol: string, backend: BindingBackend): SymbolPr
         if (!C_IDENTIFIER.test(symbol)) return 'invalid';
         if (C11_KEYWORDS.has(symbol)) return 'reserved';
         if (symbol.startsWith('lm_')) return 'reserved';
+        return undefined;
+    }
+    if (backend === 'ts') {
+        if (!TS_IDENTIFIER.test(symbol)) return 'invalid';
+        if (TS_RESERVED.has(symbol)) return 'reserved';
         return undefined;
     }
     if (!GO_EXPORTED_IDENTIFIER.test(symbol)) return 'invalid';
@@ -630,8 +654,8 @@ export function validateBindingFile(
                 diagnostic(
                     problem === 'reserved' ? 'binding/reserved-symbol' : 'binding/invalid-symbol',
                     problem === 'reserved'
-                        ? `${expected.backend === 'c' ? 'C' : 'Go'} foreign symbol ${JSON.stringify(entry.symbol)} uses a reserved or generated name`
-                        : `${expected.backend === 'c' ? 'C' : 'Go'} foreign symbol ${JSON.stringify(entry.symbol)} has invalid syntax`,
+                        ? `${backendLabel(expected.backend)} foreign symbol ${JSON.stringify(entry.symbol)} uses a reserved or generated name`
+                        : `${backendLabel(expected.backend)} foreign symbol ${JSON.stringify(entry.symbol)} has invalid syntax`,
                     loc?.span,
                     loc?.sourceId,
                 ),
@@ -678,8 +702,8 @@ export function validateBindingFile(
                 diagnostic(
                     problem === 'reserved' ? 'binding/reserved-symbol' : 'binding/invalid-symbol',
                     problem === 'reserved'
-                        ? `${expected.backend === 'c' ? 'C' : 'Go'} foreign symbol ${JSON.stringify(entry.symbol)} uses a reserved or generated name`
-                        : `${expected.backend === 'c' ? 'C' : 'Go'} foreign symbol ${JSON.stringify(entry.symbol)} has invalid syntax`,
+                        ? `${backendLabel(expected.backend)} foreign symbol ${JSON.stringify(entry.symbol)} uses a reserved or generated name`
+                        : `${backendLabel(expected.backend)} foreign symbol ${JSON.stringify(entry.symbol)} has invalid syntax`,
                     loc?.span,
                     loc?.sourceId,
                 ),
