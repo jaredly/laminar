@@ -1,0 +1,5 @@
+type error [default-position]: field defaults are only allowed in a nominal record backing
+  --> codes/default-position.lm:1:20
+    |
+  1 | type S = {a: Int = 5}
+    |                    ^

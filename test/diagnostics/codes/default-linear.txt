@@ -1,0 +1,5 @@
+type error [default-linear]: A linear type cannot declare a field default: building its value from that literal again would duplicate it
+  --> codes/default-linear.lm:2:28
+    |
+  2 | type linear X := {a: Int = 5}
+    |                            ^

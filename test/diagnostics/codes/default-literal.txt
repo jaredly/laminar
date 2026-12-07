@@ -1,0 +1,6 @@
+type error [default-literal]: The default for field `a` must be literal data, but this is a call
+  --> codes/default-literal.lm:2:21
+    |
+  2 | type X := {a: Int = f()}
+    |                     ^^^
+  = help: write a value such as a number, string, or constructor of literals

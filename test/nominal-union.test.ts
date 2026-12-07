@@ -700,6 +700,14 @@ fn go(n) {
 
 describe('linear', () => {
     const conn = 'type linear Conn := [Conn(Int)]\n';
+    it('cannot declare a record field default', () => {
+        expect(code('type linear X := {a: Int = 5}', dualTypeOf)).toBe('default-linear');
+        expect(() => dualTypeOf('type X := {a: Int = 5}')).not.toThrow();
+        // A literal that would build a linear value is not literal data either.
+        expect(code('type linear T := {a: Int}\ntype X := {t: T = T.{a: 1}}', dualTypeOf)).toBe(
+            'default-literal',
+        );
+    });
     it('is declared on the type', () => {
         expect(code(`${conn}type Pool := [Empty, Held(Conn, Pool)]`, dualTypeOf)).toBe(
             'linear-field',

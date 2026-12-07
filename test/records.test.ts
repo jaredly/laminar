@@ -39,6 +39,19 @@ const code = (source: string) => {
     }
     throw new Error('Expected a diagnostic');
 };
+/** The checked defaults of each nominal record type, by type and field name. */
+const defaultsOf = (source: string) => {
+    const checker = new Checker();
+    const found: Record<string, Record<string, unknown>> = {};
+    for (const item of parseFile(source)) {
+        if (!isTypeDecl(item)) continue;
+        checker.addType(item);
+        const definition = checker.checkedInterface.types.get(item.name.text);
+        if (definition?.kind === 'nominal' && definition.defaults)
+            found[item.name.text] = definition.defaults;
+    }
+    return found;
+};
 
 describe('records: parsing', () => {
     it('parses literals, patterns and types', () => {
@@ -101,6 +114,128 @@ fn bumpx(~{x, y}) {
     (bumpx(~r), r)
 }`;
         expect(typeOf(src)).toBe('(Int, {x: Int, y: Bool})');
+    });
+});
+
+describe('records: field defaults', () => {
+    it('parses a default after the complete field type', () => {
+        const [decl] = parseFile('type X := {a: Int = 5, b: Int}');
+        expect(decl).toMatchObject({
+            backing: {
+                fields: [
+                    {
+                        name: 'a',
+                        type: { type: 'id', text: 'Int' },
+                        default: { type: 'number', int: '5' },
+                    },
+                    { name: 'b' },
+                ],
+            },
+        });
+        // A field type that itself starts with `=` does not take the default's `=`.
+        const [lens] = parseFile('type X := {a: =Int = 5}');
+        expect(lens).toMatchObject({
+            backing: {
+                fields: [
+                    {
+                        name: 'a',
+                        type: { type: 'lens', left: { type: 'id', text: 'Int' } },
+                        default: { type: 'number', int: '5' },
+                    },
+                ],
+            },
+        });
+    });
+    it('canonicalizes scalar defaults without source positions', () => {
+        const found = defaultsOf(`type X := {
+    i: Int = -5,
+    f: Float = -0.0,
+    s: String = "hi\\n",
+    b: Bool = true,
+    c: Char = 'x',
+    t: (Int, Bool) = (1, true),
+}`);
+        expect(found.X).toEqual({
+            i: { kind: 'int', text: '-5', scalar: 'Int' },
+            f: { kind: 'float', value: -0 },
+            s: { kind: 'string', value: 'hi\n' },
+            b: { kind: 'bool', value: true },
+            c: { kind: 'char', value: 'x' },
+            t: {
+                kind: 'tuple',
+                items: [
+                    { kind: 'int', text: '1', scalar: 'Int' },
+                    { kind: 'bool', value: true },
+                ],
+            },
+        });
+        expect(Object.is((found.X!.f as { value: number }).value, -0)).toBe(true);
+        // A literal written for a Float field canonicalizes to that Float.
+        expect(defaultsOf('type Y := {f: Float = 5}').Y).toEqual({
+            f: { kind: 'float', value: 5 },
+        });
+        expect(defaultsOf('type Z := {n: U8 = 200}').Z).toEqual({
+            n: { kind: 'int', text: '200', scalar: 'U8' },
+        });
+        expect(code('type Z := {n: U8 = 300}')).toBe('literal-range');
+    });
+    it('canonicalizes constructors, options, lists and records', () => {
+        expect(
+            defaultsOf(`type Color := [Red, Green]
+type X := {
+    color: Color = Color.Red,
+    bare: Color = Red,
+}`).X,
+        ).toEqual({
+            color: { kind: 'constructor', type: 'Color', tag: 'Red', args: [] },
+            bare: { kind: 'constructor', type: 'Color', tag: 'Red', args: [] },
+        });
+        expect(defaultsOf('type X := {o: Option(Int) = None, s: Option(Int) = Some(1)}').X).toEqual(
+            {
+                o: { kind: 'option', value: null },
+                s: { kind: 'option', value: { kind: 'int', text: '1', scalar: 'Int' } },
+            },
+        );
+        expect(defaultsOf('type X := {l: List(Int) = [1, 2]}').X).toEqual({
+            l: {
+                kind: 'list',
+                items: [
+                    { kind: 'int', text: '1', scalar: 'Int' },
+                    { kind: 'int', text: '2', scalar: 'Int' },
+                ],
+            },
+        });
+        expect(defaultsOf('type X := {r: {b: Bool, a: Int} = {a: 1, b: true}}').X).toEqual({
+            r: {
+                kind: 'record',
+                fields: [
+                    { name: 'a', value: { kind: 'int', text: '1', scalar: 'Int' } },
+                    { name: 'b', value: { kind: 'bool', value: true } },
+                ],
+            },
+        });
+    });
+    it('rejects defaults outside a nominal record backing', () => {
+        expect(code('type S = {a: Int = 5}')).toBe('default-position');
+        expect(code('type X := [A({a: Int = 5})]')).toBe('default-position');
+        expect(code('type X := ({a: Int = 5}, Int)')).toBe('default-position');
+        expect(code('fn f(x: {a: Int = 5}) { x }')).toBe('default-position');
+        expect(code('f :: () ={n: Int = 5}> Int\nfn f() { 1 }')).toBe('default-position');
+        expect(code('type X := {a: Int = 5, ...r}')).toBe('default-position');
+        expect(code('type X(T) := {a: Int = 5}')).toBe('default-generic');
+    });
+    it('rejects defaults that are not closed literal data', () => {
+        expect(code('fn f() { 1 }\ntype X := {a: Int = f}')).toBe('default-literal');
+        expect(code('fn f(c: Int) { 1 }\ntype X := {a: Int = c}')).toBe('default-literal');
+        expect(code('type X := {a: Int = f()}')).toBe('default-literal');
+        expect(code('type X := {a: Int = 1 + 2}')).toBe('default-literal');
+        expect(code('type X := {a: String = "a ${1}"}')).toBe('default-literal');
+        expect(code('type X := {p: {a: Int} = {a: 1, ...r}}')).toBe('default-literal');
+        expect(code('type X := {a: Int = if true { 1 } else { 2 }}')).toBe('default-literal');
+    });
+    it('checks the default against the field type at the value', () => {
+        expect(code('type X := {a: Int = true}')).toBe('type-mismatch');
+        expect(code('type X := {a: Option(Int) = Some(true)}')).toBe('type-mismatch');
     });
 });
 

@@ -1,0 +1,2 @@
+type S = {a: Int = 5}
+fn use(s: S) { s }

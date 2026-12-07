@@ -1,0 +1,3 @@
+// laminar: dual
+type linear X := {a: Int = 5}
+fn use(x: X) { x }

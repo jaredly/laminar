@@ -45,6 +45,11 @@ function refused(body: string, module = scalar, mode: 'pure' | 'dual' = 'pure') 
 }
 
 describe('opaque representation operation audit', () => {
+    it('lets an opaque record declare a field default', () => {
+        const withDefault =
+            'type opaque Token := { secret: Int = 7, extra: Int }\nimpl Token { fn make() { Token.{ secret: 7, extra: 8 } }\n fn read(Token.{ secret, extra }) { secret + extra } }';
+        expect(() => check('T.read(T.make())', withDefault)).not.toThrow();
+    });
     const shapes = [
         ['scalar', scalar, 'T.(7)', 'T.(n)'],
         [

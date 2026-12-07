@@ -19,6 +19,8 @@ import {
     UNWRAP,
 } from './elaborated.ts';
 import { captureUses } from './captures.ts';
+import { nonLiteral } from './literal-data.ts';
+import { vectorImports } from './normalize-vectors.ts';
 import { stronglyConnected, typeNames } from './dependencies.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import { isLinear } from './linear.ts';
@@ -322,6 +324,29 @@ export type AbstractNominalDefinition = {
         schema?: boolean;
     };
 };
+/**
+ * A checked field default: closed literal data without source positions or local spellings,
+ * so it survives cloning and means the same thing in another module. Constructors name
+ * their canonical type identity; `tag` is only for a structural union case.
+ */
+export type LiteralValue =
+    | { kind: 'bool'; value: boolean }
+    /** A `Char` literal's one code point. */
+    | { kind: 'char'; value: string }
+    | { kind: 'string'; value: string }
+    /** An integer keeps the digits it was written as, and the scalar type it stands for. */
+    | { kind: 'int'; text: string; scalar: string }
+    /** A finite binary64 value; `-0` is preserved. */
+    | { kind: 'float'; value: number }
+    | { kind: 'tuple'; items: LiteralValue[] }
+    | { kind: 'record'; fields: { name: string; value: LiteralValue }[] }
+    | { kind: 'list'; items: LiteralValue[] }
+    | { kind: 'vector'; items: LiteralValue[] }
+    | { kind: 'option'; value: LiteralValue | null }
+    | { kind: 'constructor'; type: string; tag: string; args: LiteralValue[] }
+    /** A tag of a structural union, whose identity is its shape rather than a name. */
+    | { kind: 'tag'; name: string; args: LiteralValue[] };
+
 /** `type Name := Backing`: a type of its own, wrapping its backing type. */
 export type NominalDefinition = {
     kind: 'nominal';
@@ -343,6 +368,11 @@ export type NominalDefinition = {
      */
     cases: string[];
     wraps?: true;
+    /**
+     * The checked defaults of a record backing, by field name. A defaulted field is still
+     * required by the type: only construction may omit it.
+     */
+    defaults?: Record<string, LiteralValue>;
 };
 export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
 /**
@@ -1748,6 +1778,7 @@ export class Inferencer {
                 params: Map<string, Ty>;
                 backing: Ty;
                 loc: number;
+                defaults: { name: string; type: Type; value: Linear }[];
             }[] = [];
             for (const { node, params } of headers) {
                 if (node.type !== 'nominal') {
@@ -1771,9 +1802,51 @@ export class Inferencer {
                 // Nothing here has needs to infer, so a bare arrow needs nothing.
                 this.inferOmitted = false;
                 const loc = node.backing.loc ?? node.loc;
-                const backing = this.valueAnnotation(node.backing, params, true);
+                // The fields whose defaults this declaration carries. They belong to the
+                // nominal type rather than the backing record, so the backing keeps none.
+                const defaults =
+                    node.backing.type === 'record'
+                        ? node.backing.fields.flatMap((f) =>
+                              'name' in f && f.default !== undefined
+                                  ? [{ name: f.name, type: f.type, value: f.default }]
+                                  : [],
+                          )
+                        : [];
+                if (defaults.length) {
+                    const [first] = defaults;
+                    if (node.args?.length)
+                        this.error(
+                            'default-generic',
+                            first!.value.loc,
+                            `A parameterized type cannot declare a field default: \`${node.name.text}\` would need to substitute its parameters into it`,
+                        );
+                    if (node.linear)
+                        this.error(
+                            'default-linear',
+                            first!.value.loc,
+                            'A linear type cannot declare a field default: building its value from that literal again would duplicate it',
+                        );
+                    if (node.backing.type === 'record' && node.backing.rest)
+                        this.error(
+                            'default-position',
+                            first!.value.loc,
+                            'A field default is not allowed in an open record, whose fields are not all known',
+                        );
+                }
+                // The backing's own record drops the defaults, which are checked below.
+                const backingType =
+                    node.backing.type === 'record'
+                        ? {
+                              ...node.backing,
+                              fields: node.backing.fields.map((f) => ({
+                                  ...f,
+                                  default: undefined,
+                              })),
+                          }
+                        : node.backing;
+                const backing = this.valueAnnotation(backingType, params, true);
                 this.requireClosed(backing, loc, 'A `:=` type');
-                nominals.push({ node, params, backing, loc });
+                nominals.push({ node, params, backing, loc, defaults });
                 this.inferOmitted = true;
             }
             this.requireUniform(nominals);
@@ -1784,6 +1857,58 @@ export class Inferencer {
                     name,
                     this.nominalDefinition(node, params, backing, loc, constructors),
                 );
+            }
+            // Defaults are checked once, with every type and constructor of the group known.
+            const checkedTypes = new Map<string, TypeDefinition | TypeHeader>([
+                ...reserved,
+                ...definitions,
+            ]);
+            const checkedConstructors = new Map([...this.constructors, ...constructors]);
+            for (const { node, backing, defaults } of nominals) {
+                if (!defaults.length) continue;
+                const definition = definitions.get(node.name.text);
+                if (definition?.kind !== 'nominal') continue;
+                const record = this.solver.prune(backing);
+                const checked: Record<string, LiteralValue> = {};
+                for (const field of defaults) {
+                    const fieldType =
+                        record.tag === 'record'
+                            ? record.fields.find((f) => f.name === field.name)?.type
+                            : undefined;
+                    if (
+                        fieldType &&
+                        isLinear(fieldType, (name) => {
+                            const found = checkedTypes.get(name);
+                            return found !== undefined && found.kind !== 'alias' && !!found.linear;
+                        })
+                    )
+                        throw new TypeDiagnostic(
+                            'default-literal',
+                            field.value.loc,
+                            `The default for field \`${field.name}\` cannot be literal data: its type is linear, so the same value could not be built again`,
+                        );
+                    const problem = nonLiteral(field.value);
+                    if (problem) {
+                        const error = new TypeDiagnostic(
+                            'default-literal',
+                            problem.node.loc,
+                            `The default for field \`${field.name}\` must be literal data, but ${problem.reason}`,
+                        );
+                        error.end = (problem.node as { end?: number }).end;
+                        error.help.push(
+                            'write a value such as a number, string, or constructor of literals',
+                        );
+                        throw error;
+                    }
+                    checked[field.name] = this.checkedDefault(
+                        field.name,
+                        field.value,
+                        field.type,
+                        checkedTypes,
+                        checkedConstructors,
+                    );
+                }
+                definition.defaults = checked;
             }
             const summaries = comparableUnions(
                 [...this.constructors, ...constructors].map(([name, s]) => ({
@@ -1971,6 +2096,124 @@ export class Inferencer {
                 );
             return undefined;
         });
+    }
+
+    /**
+     * Check one field default as a value of `field`, and canonicalize it to plain data. It is
+     * checked in a checker of its own, so that it adds nothing to the definition being made.
+     */
+    private checkedDefault(
+        name: string,
+        value: Linear,
+        field: Type,
+        typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>,
+        constructors: Map<string, Scheme>,
+    ): LiteralValue {
+        const checker = new Inferencer(
+            this.globals,
+            constructors,
+            { id: 'unit/field-default' },
+            typeDefinitions as TypeDefinitions,
+            this.options,
+        );
+        try {
+            checker.infer({
+                type: 'fn',
+                args: [],
+                ann: field,
+                body: value,
+                loc: value.loc,
+            });
+        } catch (error) {
+            // A mismatch is still at the value, but the field is why it had to match.
+            if (error instanceof TypeDiagnostic && error.code === 'type-mismatch')
+                error.message = error.message.replace(
+                    /^the result of this function/,
+                    `the default for field \`${name}\``,
+                );
+            throw error;
+        }
+        if (checker.ast.type !== 'fn') throw new Error('A default is not a function');
+        return checker.canonicalLiteral(checker.ast.body);
+    }
+
+    /** The value tree of a checked default, whose leaves are literals and constructors. */
+    private canonicalLiteral(node: Term): LiteralValue {
+        switch (node.type) {
+            case 'bool':
+                return { kind: 'bool', value: node.value };
+            case 'char':
+                return { kind: 'char', value: node.value };
+            case 'string':
+                return { kind: 'string', value: node.head };
+            case 'number': {
+                if (node.int === undefined) return { kind: 'float', value: node.value };
+                const type = this.valueTypes.get(node);
+                const found = type && this.solver.resolve(type);
+                const scalar = found?.tag === 'con' ? found.name : 'Int';
+                return scalar === 'Float'
+                    ? { kind: 'float', value: Number(node.int) }
+                    : { kind: 'int', text: node.int, scalar };
+            }
+            case 'tuple':
+                return {
+                    kind: 'tuple',
+                    items: node.items.map((item) => this.canonicalLiteral(item)),
+                };
+            case 'vector':
+                return {
+                    kind: 'vector',
+                    items: node.items.map((item) => this.canonicalLiteral(item)),
+                };
+            case 'record':
+                return {
+                    kind: 'record',
+                    fields: node.fields
+                        .map((f) => ({ name: f.name, value: this.canonicalLiteral(f.value) }))
+                        .sort((a, b) => (a.name < b.name ? -1 : 1)),
+                };
+            case 'constructor': {
+                const key = this.resolved.get(node);
+                if (key === undefined)
+                    return {
+                        kind: 'tag',
+                        name: node.name,
+                        args: node.args.map((arg) => this.canonicalLiteral(arg)),
+                    };
+                const type = typeOf(key),
+                    tag = tagOf(key);
+                const args = node.args.map((arg) => this.canonicalLiteral(arg));
+                if (type === 'List') {
+                    if (tag === 'nil') return { kind: 'list', items: [] };
+                    if (tag === 'cons' && args[1]?.kind === 'list')
+                        return { kind: 'list', items: [args[0]!, ...args[1].items] };
+                }
+                if (type === 'Option')
+                    return { kind: 'option', value: tag === 'Some' ? args[0]! : null };
+                return { kind: 'constructor', type, tag, args };
+            }
+            // A vector literal normalizes to the runtime's empty and push calls.
+            case 'apply': {
+                const callee = node.fn.type === 'id' ? node.fn.text : undefined;
+                if (callee === vectorImports.empty) return { kind: 'vector', items: [] };
+                const [base, item] = node.args;
+                if (
+                    callee === vectorImports.push &&
+                    base?.type !== 'lens' &&
+                    item?.type !== 'lens'
+                ) {
+                    const vector = this.canonicalLiteral(base);
+                    if (vector.kind === 'vector')
+                        return {
+                            kind: 'vector',
+                            items: [...vector.items, this.canonicalLiteral(item)],
+                        };
+                }
+                throw new Error('A checked default is not literal data');
+            }
+            default:
+                throw new Error('A checked default is not literal data');
+        }
     }
 
     /** \`type Name := Backing\`, once every type in its backing type is known. */
@@ -3095,10 +3338,15 @@ export class Inferencer {
             case 'tuple':
                 return plain(tuple(...t.items.map((v) => this.valueAnnotation(v, vars, closed))));
             case 'record': {
-                const fields = this.uniqueFields(t.fields, t.loc).map((f) => ({
-                    name: f.name,
-                    type: this.valueAnnotation(f.type, vars, closed),
-                }));
+                const fields = this.uniqueFields(t.fields, t.loc).map((f) => {
+                    if (f.default !== undefined)
+                        this.error(
+                            'default-position',
+                            f.default.loc ?? t.loc,
+                            'field defaults are only allowed in a nominal record backing',
+                        );
+                    return { name: f.name, type: this.valueAnnotation(f.type, vars, closed) };
+                });
                 const rest = !t.rest
                     ? undefined
                     : t.rest.text === '_' && !closed
@@ -3420,9 +3668,15 @@ export class Inferencer {
         for (const item of items) {
             if ('effects' in item) continue;
             if ('rest' in item) remainder(item.rest);
-            else if ('name' in item)
+            else if ('name' in item) {
+                if (item.default !== undefined)
+                    this.error(
+                        'default-position',
+                        item.default.loc,
+                        'A dependency cannot have a default; field defaults are only allowed in a nominal record backing',
+                    );
                 add(item.name, this.valueAnnotation(item.type, vars, closed), item.loc);
-            else if (this.isRowName(item.include)) remainder(item.include);
+            } else if (this.isRowName(item.include)) remainder(item.include);
             else {
                 const type = this.solver.prune(this.valueAnnotation(item.include, vars, closed));
                 if (type.tag === 'union') thrown.push({ row: type.row, loc: item.loc });

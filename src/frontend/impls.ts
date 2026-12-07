@@ -27,6 +27,7 @@ import {
     type TypeDecl,
 } from './ast.ts';
 import { similarName } from './similar-name.ts';
+import { nonLiteral } from './literal-data.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
@@ -1104,89 +1105,23 @@ function notLiteral(
         error.help.push('declare it as a function instead, with `fn`, and call that');
         return error;
     };
-    /** A name that stands for something other than a constant of this value. */
-    const named = (node: Linear, name: string): TypeDiagnostic | undefined => {
+    /** Why a name stands for something other than a constant of this value, if it does. */
+    const named = (name: string): string | undefined => {
         if (constants.has(name) || lost.has(name)) return undefined;
-        if (isFunction(name)) return refused(node, `\`${name}\` is a function`);
+        if (isFunction(name)) return `\`${name}\` is a function`;
         // No other definition has a dot, so the checker says that there is no such member.
         if (name.includes('.')) return undefined;
         const meant = similarName(name, constants);
-        return refused(
-            node,
-            `\`${name}\` is not a constant${meant ? `. Did you mean ${meant}?` : ''}`,
-        );
+        return `\`${name}\` is not a constant${meant ? `. Did you mean ${meant}?` : ''}`;
     };
-    const all = (nodes: readonly Linear[]): TypeDiagnostic | undefined => {
-        for (const node of nodes) {
-            const error = judge(node);
-            if (error) return error;
-        }
-        return undefined;
-    };
-    const judge = (n: Linear): TypeDiagnostic | undefined => {
-        if (n.type === 'constructor' && n.spread) return refused(n, 'this is a spread');
-        switch (n.type) {
-            case 'number':
-            case 'bool':
-            case 'char':
-                return undefined;
-            case 'string':
-                return n.interp.length ? refused(n, 'this string has interpolation') : undefined;
-            case 'tuple':
-            case 'vector':
-                return all(n.items);
-            case 'record':
-                return all(n.fields.map((f) => f.value));
-            case 'constructor':
-                return all(n.args);
-            case 'id':
-                return named(n, (n.invented ? undefined : scope.values.get(n.text)) ?? n.text);
-            case 'field': {
-                const member = memberReference(n, scope.types);
-                return member === undefined ? refused(n, 'this reads a field') : named(n, member);
-            }
-            case 'apply': {
-                const callee = n.fn.type === 'id' ? n.fn : undefined;
-                // `-x` and `not x` are calls of these, which no source can name.
-                const operator =
-                    n.fn.type === 'op' ||
-                    callee?.text === '~-' ||
-                    callee?.text === 'not' ||
-                    (callee?.invented && callee.text === 'Bool.not');
-                return refused(
-                    n,
-                    operator
-                        ? 'this uses an operator'
-                        : callee?.invented
-                          ? 'this copies with `!`'
-                          : 'this is a call',
-                );
-            }
-            case 'update':
-                return refused(n, 'this is a spread or a record update');
-            case 'case':
-                return refused(n, 'this chooses, with `if`, `match`, `&&` or `||`');
-            case 'fn':
-                return refused(n, 'this is a function');
-            case 'need':
-                return refused(n, 'this reads a dependency');
-            case 'index':
-                return refused(n, 'this reads an element');
-            case 'let':
-                return refused(n, 'this is a block of statements');
-            case 'inject':
-                return refused(n, 'this has an `inject`');
-            case 'throw':
-                return refused(n, 'this is a `throw`');
-            case 'try':
-                return refused(n, 'this is a `try`');
-            case 'assign':
-                return refused(n, 'this is an assignment');
-            case 'op':
-                return refused(n, 'this is an operator');
-        }
-    };
-    return judge(item.value);
+    const found = nonLiteral(item.value, {
+        id: (n) => named((n.invented ? undefined : scope.values.get(n.text)) ?? n.text),
+        field: (n) => {
+            const member = memberReference(n, scope.types);
+            return member === undefined ? 'this reads a field' : named(member);
+        },
+    });
+    return found && refused(found.node, found.reason);
 }
 
 /** The full names of what an `impl` of the type `type` would define. */
@@ -1226,6 +1161,35 @@ const resolveEffects = (terms: EffectTerm[], types: Scope['types']): EffectTerm[
         /^[A-Z]/.test(term.name.text) ? { ...term, name: resolveId(term.name, types) } : term,
     );
 
+/** A field default with the type names of its constructors resolved. Other names are refused later. */
+function resolveDefault(value: Linear, types: Scope['types']): Linear {
+    switch (value.type) {
+        case 'constructor':
+            return {
+                ...resolveConstructor(value, types),
+                args: value.args.map((arg) => resolveDefault(arg, types)),
+            };
+        case 'tuple':
+        case 'vector':
+            return { ...value, items: value.items.map((item) => resolveDefault(item, types)) };
+        case 'record':
+            return {
+                ...value,
+                fields: value.fields.map((f) => ({ ...f, value: resolveDefault(f.value, types) })),
+            };
+        case 'string':
+            return {
+                ...value,
+                interp: value.interp.map((item) => ({
+                    ...item,
+                    value: resolveDefault(item.value, types),
+                })),
+            };
+        default:
+            return value;
+    }
+}
+
 export function resolveType(type: Type, types: Scope['types']): Type {
     const inner = (t: Type) => resolveType(t, types);
     switch (type.type) {
@@ -1251,7 +1215,11 @@ export function resolveType(type: Type, types: Scope['types']): Type {
         case 'record':
             return {
                 ...type,
-                fields: type.fields.map((f) => ({ ...f, type: inner(f.type) })),
+                fields: type.fields.map((f) => ({
+                    ...f,
+                    type: inner(f.type),
+                    ...(f.default ? { default: resolveDefault(f.default, types) } : {}),
+                })),
                 ...(type.rest ? { rest: resolveId(type.rest, types) } : {}),
             };
         case 'union':

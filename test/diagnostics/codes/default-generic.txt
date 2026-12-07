@@ -1,0 +1,5 @@
+type error [default-generic]: A parameterized type cannot declare a field default: `X` would need to substitute its parameters into it
+  --> codes/default-generic.lm:1:24
+    |
+  1 | type X(T) := {a: Int = 5}
+    |                        ^

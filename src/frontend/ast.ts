@@ -70,7 +70,12 @@ export type Type =
     | { type: 'mut'; value: Type; loc: Loc }
     | { type: 'tuple'; items: Type[]; loc?: Loc }
     /** `rest` names the row of other fields; `_` is an anonymous one. */
-    | { type: 'record'; fields: { name: string; type: Type; loc: Loc }[]; rest?: Id; loc: Loc }
+    | {
+          type: 'record';
+          fields: { name: string; type: Type; loc: Loc; default?: Linear }[];
+          rest?: Id;
+          loc: Loc;
+      }
     /** `[A(T), B, ...rest]`: a structural union, closed without a `rest`. */
     | {
           type: 'union';
