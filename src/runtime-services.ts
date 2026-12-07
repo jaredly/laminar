@@ -1,6 +1,7 @@
 /** Compiler-owned runtime service templates. Language values stay in the runtime ABI. */
 import { canonicalJson } from './boundary/fingerprint.ts';
-import { builtinTypes } from './frontend/builtins.ts';
+import { nativeScheme } from './frontend/builtins.ts';
+import { Solver } from './frontend/types.ts';
 import { importScheme } from './typed-ir/lower-typed.ts';
 import {
     mapSemantic,
@@ -11,7 +12,8 @@ import {
 } from './typed-ir/typed-ir.ts';
 import { nativeSemantics, type NativeSemantics } from './native-semantics.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
-import { builtinEffects } from './runtime-imports.ts';
+import { runtimeImports } from './runtime-imports.ts';
+import { hostServiceEffectSlots, isHostService } from './host-services.ts';
 import type { Scheme } from './frontend/types.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 
@@ -65,7 +67,7 @@ const taskNames: Record<TaskServiceSlot, string> = {
 };
 /** Stable IDs are independent of platform spelling and canonical operation identity. */
 const services = new Map(
-    Object.keys(builtinEffects).map((name) => [
+    Object.keys(hostServiceEffectSlots).map((name) => [
         (taskNames as Record<string, string>)[name] ?? `runtime.${name}`,
         name,
     ]),
@@ -76,7 +78,6 @@ export function runtimeServiceName(service: string): string | undefined {
 export function serviceForSlot(slot: TaskServiceSlot): string {
     return taskNames[slot];
 }
-const serviceTemplates = new Map<boolean, ReadonlyMap<string, Scheme>>();
 export function serviceScheme(
     service: string,
     effects: readonly string[],
@@ -84,22 +85,12 @@ export function serviceScheme(
 ): Scheme {
     const name = services.get(service);
     if (!name) throw Error(`Unsupported runtime service ${service}`);
-    if (!serviceTemplates.has(linearTypes))
-        serviceTemplates.set(linearTypes, builtinTypes(linearTypes));
-    const scheme = structuredClone(serviceTemplates.get(linearTypes)!.get(name)!);
+    const slots = hostServiceEffectSlots[name] ?? 0;
+    if (effects.length !== slots || new Set(effects).size !== effects.length)
+        throw Error(`Runtime service ${service} requires ${slots} distinct declared effect slots`);
+    const entry = runtimeImports.find((e) => e.name === name)!;
+    const scheme = nativeScheme(entry, new Solver(), linearTypes, effects);
     if (name === 'spawn') scheme.callsOnce = [0];
-    const own: readonly string[] = builtinEffects[name] ?? [];
-    if (effects.length !== own.length || new Set(effects).size !== effects.length)
-        throw Error(
-            `Runtime service ${service} requires ${own.length} distinct declared effect slots`,
-        );
-    for (const entry of scheme.effects ?? []) {
-        entry.names = entry.names.map((n) => effects[own.indexOf(n)] ?? n);
-        entry.limits = entry.limits.map((l) => ({
-            ...l,
-            names: l.names.map((n) => effects[own.indexOf(n)] ?? n),
-        }));
-    }
     return scheme;
 }
 function ownership(type: SemanticType): SemanticType {
@@ -252,7 +243,7 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
             !inventory.has(entry.definition)
         )
             throw Error('Imported operation is absent from selected platform inventory');
-        if (entry.definition.startsWith('native/') && entry.definition.slice(7) in builtinEffects)
+        if (entry.definition.startsWith('native/') && isHostService(entry.definition.slice(7)))
             throw Error(
                 nativeSemantics(entry.definition)?.category === 'task'
                     ? 'Ambient task native bypasses platform authority'

@@ -1,3 +1,4 @@
+import { isHostService } from '../src/host-services.ts';
 import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { builtinTypes } from '../src/frontend/builtins.ts';
@@ -14,7 +15,8 @@ import { buildAndRunGo } from '../src/backends/go/build.ts';
 
 /** Exercise throwing imports before migrating the public registry. */
 const program = (source: string) => {
-    const environment = builtinTypes();
+    // Effectful services are platform operations, never custom native environment entries.
+    const environment = new Map([...builtinTypes()].filter(([name]) => !isHostService(name)));
     const signature = environment.get('panic')!;
     if (signature.body.tag !== 'fn') throw Error('Expected a native function');
     environment.set('panic', {
@@ -28,12 +30,12 @@ const sources = [
     'try { panic("boom") } catch { Panic(message) -> message }',
     'fn apply(f) { f("boom") }\ntry { apply(panic) } catch { Panic(message) -> message }',
     'try { let f = panic\n f("boom") } catch { Panic(message) -> message }',
-    '// laminar: dual\nfn hold(mut n) ~{ lens x <- n\n try { print("closed") } catch { IoError(_) -> () } }\ntry { let x = ~hold(1)\n panic("boom") } catch { Panic(message) -> message }',
+    '// laminar: dual\nfn hold(mut n) ~{ lens x <- n\n () }\ntry { let x = ~hold(1)\n panic("boom") } catch { Panic(message) -> message }',
 ];
 
 for (const [index, source] of sources.entries()) {
     const expected = 'boom';
-    const output = index === 3 ? 'closed\n' : '';
+    const output = '';
     it(`propagates a native error through entry path ${index}`, () => {
         const p = program(source);
         let printed = '';
@@ -71,16 +73,8 @@ for (const [index, source] of sources.entries()) {
 }
 
 it('delivers a suspended host error through the checked invoke edge', () => {
-    const environment = builtinTypes();
-    const signature = environment.get('getInput')!;
-    if (signature.body.tag !== 'fn') throw Error('Expected a native function');
-    environment.set('getInput', {
-        ...signature,
-        body: { ...signature.body, throws: runtimeErrorRow('IoError') },
-    });
-    const p = typedProgram('try { getInput("prompt") } catch { IoError({message}) -> message }', {
-        environment,
-    });
+    // The bundled platform's checked `getInput` throws IoError through its service root.
+    const p = typedProgram('try { getInput("prompt") } catch { IoError({message}) -> message }');
     let output = '';
     expect(
         executeTypedProgram(p, {

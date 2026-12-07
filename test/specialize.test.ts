@@ -122,7 +122,8 @@ it('diagnoses changing-specialization recursion in verified generic IR', () => {
 it('defaults unconstrained local types to unit without erasing unused local callables', () => {
     const r = run('fn outer(x) {let f = fn (y) y\n x}\nouter(1)');
     expect(executeTypedProgram(r.program)).toEqual(1);
-    const text = JSON.stringify(r.program);
+    // The platform's polymorphic service contracts are not executable program types.
+    const text = JSON.stringify({ ...r.program, runtimeAuthority: undefined });
     expect(text).not.toContain('"tag":"variable"');
     // The unused closure is kept; its parameter type is unit.
     expect(text).toContain(
@@ -132,7 +133,7 @@ it('defaults unconstrained local types to unit without erasing unused local call
 it('defaults unconstrained types consistently across dependent instances', () => {
     const r = run('fn keep(g, x) x\nfn outer(x) keep(fn (y) y, x)\nouter(1)');
     expect(executeTypedProgram(r.program)).toEqual(1);
-    expect(JSON.stringify(r.program)).not.toContain('"tag":"variable"');
+    expect(JSON.stringify({ ...r.program, runtimeAuthority: undefined })).not.toContain('"tag":"variable"');
     const keep = r.instances.filter((s) => s.source.endsWith('/keep'));
     expect(keep).toHaveLength(1);
 });

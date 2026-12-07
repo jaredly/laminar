@@ -1585,7 +1585,7 @@ describe('errors through closures and `try` in a group', () => {
             a('()', 'spawn(fn () { b(0) })\n ()'),
             `fn b(n) { ${test('n')} then throw Bad else a(n - 1) }`,
         ))
-            expect(['undeclared-throw', 'throws-mismatch']).toContain(groupFailure(source).code);
+            expect(['undeclared-throw', 'throws-mismatch', 'throw-in-task']).toContain(groupFailure(source).code);
         for (const source of orders(
             a('0', 'let x = 1\n {let f = ~{lens v <- x\n let k = b(n - 1)\n x := v}\n ()}\n x'),
             b('Mine'),

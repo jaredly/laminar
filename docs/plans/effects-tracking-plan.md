@@ -8,7 +8,7 @@ computed constants. Effect names should be settled before a library is published
 [What exists today](#what-exists-today) describes the compiler before this work.
 
 Sequencing: this work precedes [platforms](platforms-plan.md). Tracking effects on today's builtins
-is an intermediate state. The platforms work moves every effect-introducing operation to a
+was an intermediate state; the platform migration has since removed it (no effectful builtins remain). The platforms work moves every effect-introducing operation to a
 platform; after that, only platforms introduce effects and no effectful builtins remain. The
 inference and propagation rules developed here continue to apply.
 

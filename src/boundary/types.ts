@@ -232,13 +232,6 @@ export const DEFAULT_GENERATOR_VERSION = 1;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
 
-/**
- * Effect names that mark a signature as suspending in this version. These are the effects the
- * tracked builtins (`getInput`, `waitKey`, `spawn`, `sleep`, channel operations) introduce;
- * stdout/file/network operations are synchronous and remain transferable.
- */
-export const DEFAULT_SUSPENDING_EFFECTS = ['Channel', 'Sleep', 'Spawn', 'Stdin'] as const;
-
 /** The conventions every validated boundary encodes, independent of profile. */
 export type BoundaryConventions = {
     synchronous: true;

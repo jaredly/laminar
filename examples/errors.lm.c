@@ -131,9 +131,9 @@ Outcome0 digits(void *environment, List_Char chars, int64_t total);
 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0 entry(void *environment);
 Outcome5 native0(void *environment, int64_t arg0, int64_t arg1);
 Outcome5 native1(void *environment, int64_t arg0, int64_t arg1);
-Outcome7 native2(void *environment, String arg0);
-Outcome8 native3(void *environment, int64_t arg0, Lens_Vector_String arg1);
+Outcome8 native2(void *environment, int64_t arg0, Lens_Vector_String arg1);
 String *vector_at_Vector_String(Vector_String value, int64_t index);
+Outcome7 native3(void *environment, String arg0);
 Callable_int64_t_to_int64_t_b14e13d862 share_Callable_int64_t_to_int64_t_b14e13d862(Callable_int64_t_to_int64_t_b14e13d862 value);
 Vector_String vector_push_Vector_String(Vector_String value, String item);
 void vector_drop_Vector_String(Vector_String value);
@@ -368,15 +368,15 @@ Lens_Vector_String log_2(void *environment, Vector_String lines) {
     (void)environment;
     Restore0 *ctx = allocate_context(sizeof *ctx);
     ctx->focus = lines;
-    Lens_Vector_String v19 = (Lens_Vector_String){.read=&ctx->focus};
-    v19.restore = restore0;
-    v19.context = ctx;
-    return v19;
+    Lens_Vector_String v20 = (Lens_Vector_String){.read=&ctx->focus};
+    v20.restore = restore0;
+    v20.context = ctx;
+    return v20;
 }
 Outcome2 record(void *environment, String text, Lens_Vector_String out) {
     (void)environment;
     Lens_Vector_String v3 = (Lens_Vector_String){.read=out.read};
-    Outcome8 raised10 = native3(NULL, 0, v3);
+    Outcome8 raised10 = native2(NULL, 0, v3);
     if (__builtin_expect(raised10.failed, 0)) {
         string_drop(text);
         return (Outcome2){.failed = true, .as.error = (Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String){.tag = Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, .as.v1 = (raised10.as.error).as.v0}};
@@ -404,7 +404,7 @@ Outcome2 record(void *environment, String text, Lens_Vector_String out) {
     }
     int64_t n = raised11.as.ok;
     Lens_Vector_String v14 = (Lens_Vector_String){.read=out.read};
-    Outcome8 raised12 = native3(NULL, 0, v14);
+    Outcome8 raised12 = native2(NULL, 0, v14);
     if (__builtin_expect(raised12.failed, 0)) {
         string_drop(text);
         return (Outcome2){.failed = true, .as.error = (Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String){.tag = Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, .as.v1 = (raised12.as.error).as.v0}};
@@ -589,137 +589,149 @@ Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f
     Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){0};
     Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0 v0 = {0};
      {
-        String v3 = string_new("42", 2);
-        String v4 = describe(NULL, v3);
-        Outcome7 raised21 = native2(NULL, v4);
+        String v4 = string_new("42", 2);
+        String v5 = describe(NULL, v4);
+        Outcome7 raised21 = native3(NULL, v5);
         if (__builtin_expect(raised21.failed, 0)) {
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised21.as.error).as.v0};
             goto catch20;
         }
-        String v8 = string_new("", 0);
-        String v9 = describe(NULL, v8);
-        Outcome7 raised22 = native2(NULL, v9);
+        String v10 = string_new("", 0);
+        String v11 = describe(NULL, v10);
+        Outcome7 raised22 = native3(NULL, v11);
         if (__builtin_expect(raised22.failed, 0)) {
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised22.as.error).as.v0};
             goto catch20;
         }
-        String v13 = string_new("4x2", 3);
-        String v14 = describe(NULL, v13);
-        Outcome7 raised23 = native2(NULL, v14);
+        String v16 = string_new("4x2", 3);
+        String v17 = describe(NULL, v16);
+        Outcome7 raised23 = native3(NULL, v17);
         if (__builtin_expect(raised23.failed, 0)) {
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised23.as.error).as.v0};
             goto catch20;
         }
-        String v18 = string_new("7", 1);
-        Outcome3 raised24 = attempt(NULL, v18);
+        String v22 = string_new("7", 1);
+        Outcome3 raised24 = attempt(NULL, v22);
         if (__builtin_expect(raised24.failed, 0)) {
+            if (((Callable_Value_196fc0868a){0}).dispose) {
+                ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+            }
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, .as.v1 = (raised24.as.error).as.v0};
             goto catch20;
         }
-        String v19 = raised24.as.ok;
-        Outcome7 raised25 = native2(NULL, v19);
+        String v23 = raised24.as.ok;
+        Outcome7 raised25 = native3(NULL, v23);
         if (__builtin_expect(raised25.failed, 0)) {
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised25.as.error).as.v0};
             goto catch20;
         }
-        String v23 = string_new("seven", 5);
-        Outcome3 raised26 = attempt(NULL, v23);
+        String v28 = string_new("seven", 5);
+        Outcome3 raised26 = attempt(NULL, v28);
         if (__builtin_expect(raised26.failed, 0)) {
+            if (((Callable_Value_196fc0868a){0}).dispose) {
+                ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+            }
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, .as.v1 = (raised26.as.error).as.v0};
             goto catch20;
         }
-        String v24 = raised26.as.ok;
-        Outcome7 raised27 = native2(NULL, v24);
+        String v29 = raised26.as.ok;
+        Outcome7 raised27 = native3(NULL, v29);
         if (__builtin_expect(raised27.failed, 0)) {
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised27.as.error).as.v0};
             goto catch20;
         }
-        Callable_int64_t_to_int64_t_d9c99a8efb v28 = (Callable_int64_t_to_int64_t_d9c99a8efb){.environment=NULL, .invoke0=closure};
-        int64_t v30 = twice_function_2(NULL, v28, 2);
-        string_builder v32 = {0};
-        builder_bytes(&v32, "", 0);
-        builder_int(&v32, v30);
-        builder_bytes(&v32, "", 0);
-        String v31 = builder_finish(&v32);
-        Outcome7 raised28 = native2(NULL, v31);
+        Callable_int64_t_to_int64_t_d9c99a8efb v34 = (Callable_int64_t_to_int64_t_d9c99a8efb){.environment=NULL, .invoke0=closure};
+        int64_t v36 = twice_function_2(NULL, v34, 2);
+        string_builder v38 = {0};
+        builder_bytes(&v38, "", 0);
+        builder_int(&v38, v36);
+        builder_bytes(&v38, "", 0);
+        String v37 = builder_finish(&v38);
+        Outcome7 raised28 = native3(NULL, v37);
         if (__builtin_expect(raised28.failed, 0)) {
             v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised28.as.error).as.v0};
             goto catch20;
         }
-        Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int v36 = (Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int){0};
-        Unit v35 = {0};
+        Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int v42 = (Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int){0};
+        Unit v41 = {0};
          {
-            Callable_int64_t_to_int64_t_b14e13d862 v38 = (Callable_int64_t_to_int64_t_b14e13d862){.environment=NULL, .invoke0=halve};
-            Outcome6 raised30 = twice_function(NULL, v38, 12);
+            Callable_int64_t_to_int64_t_b14e13d862 v45 = (Callable_int64_t_to_int64_t_b14e13d862){.environment=NULL, .invoke0=halve};
+            Outcome6 raised30 = twice_function(NULL, v45, 12);
             if (__builtin_expect(raised30.failed, 0)) {
-                v36 = convert_error1(raised30.as.error);
+                if (((Callable_Value_196fc0868a){0}).dispose) {
+                    ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+                }
+                v42 = convert_error1(raised30.as.error);
                 goto catch29;
             }
-            int64_t v40 = raised30.as.ok;
-            string_builder v42 = {0};
-            builder_bytes(&v42, "", 0);
-            builder_int(&v42, v40);
-            builder_bytes(&v42, "", 0);
-            String v41 = builder_finish(&v42);
-            Outcome7 raised31 = native2(NULL, v41);
+            int64_t v47 = raised30.as.ok;
+            string_builder v49 = {0};
+            builder_bytes(&v49, "", 0);
+            builder_int(&v49, v47);
+            builder_bytes(&v49, "", 0);
+            String v48 = builder_finish(&v49);
+            Outcome7 raised31 = native3(NULL, v48);
             if (__builtin_expect(raised31.failed, 0)) {
                 v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised31.as.error).as.v0};
                 goto catch20;
             }
-            Callable_int64_t_to_int64_t_b14e13d862 v46 = (Callable_int64_t_to_int64_t_b14e13d862){.environment=NULL, .invoke0=halve};
-            Outcome6 raised32 = twice_function(NULL, v46, 6);
+            Callable_int64_t_to_int64_t_b14e13d862 v54 = (Callable_int64_t_to_int64_t_b14e13d862){.environment=NULL, .invoke0=halve};
+            Outcome6 raised32 = twice_function(NULL, v54, 6);
             if (__builtin_expect(raised32.failed, 0)) {
-                v36 = convert_error1(raised32.as.error);
+                if (((Callable_Value_196fc0868a){0}).dispose) {
+                    ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+                }
+                v42 = convert_error1(raised32.as.error);
                 goto catch29;
             }
-            int64_t v48 = raised32.as.ok;
-            string_builder v50 = {0};
-            builder_bytes(&v50, "", 0);
-            builder_int(&v50, v48);
-            builder_bytes(&v50, "", 0);
-            String v49 = builder_finish(&v50);
-            Outcome7 raised33 = native2(NULL, v49);
+            int64_t v56 = raised32.as.ok;
+            string_builder v58 = {0};
+            builder_bytes(&v58, "", 0);
+            builder_int(&v58, v56);
+            builder_bytes(&v58, "", 0);
+            String v57 = builder_finish(&v58);
+            Outcome7 raised33 = native3(NULL, v57);
             if (__builtin_expect(raised33.failed, 0)) {
                 v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised33.as.error).as.v0};
                 goto catch20;
             }
-            v35 = raised33.as.ok;
+            v41 = raised33.as.ok;
             goto caught29;
         }
         catch29: ;
          {
-            Unit v52 = {0};
-            switch (v36.tag) {
+            Unit v60 = {0};
+            switch (v42.tag) {
                 case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_Odd:
                 {
-                    int64_t n = v36.as.v2;
-                    string_builder v54 = {0};
-                    builder_bytes(&v54, "", 0);
-                    builder_int(&v54, n);
-                    builder_bytes(&v54, " is odd", 7);
-                    String v53 = builder_finish(&v54);
-                    Outcome7 raised34 = native2(NULL, v53);
+                    int64_t n = v42.as.v2;
+                    string_builder v63 = {0};
+                    builder_bytes(&v63, "", 0);
+                    builder_int(&v63, n);
+                    builder_bytes(&v63, " is odd", 7);
+                    String v62 = builder_finish(&v63);
+                    Outcome7 raised34 = native3(NULL, v62);
                     if (__builtin_expect(raised34.failed, 0)) {
                         v1 = (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v2 = (raised34.as.error).as.v0};
                         goto catch20;
                     }
-                    v52 = raised34.as.ok;
+                    v60 = raised34.as.ok;
                     break;
                 }
                 default:
                 {
-                    Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int v56 = v36;
-                    Union_DivisionByZero_IoError_Tuple_String_String_String v57 = {0};
-                    switch (v56.tag) {
+                    Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int v65 = v42;
+                    Union_DivisionByZero_IoError_Tuple_String_String_String v66 = {0};
+                    switch (v65.tag) {
                         case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_DivisionByZero:
                         {
-                            v57 = (Union_DivisionByZero_IoError_Tuple_String_String_String){.tag=Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero, .as.v0=(Unit){0}};
+                            v66 = (Union_DivisionByZero_IoError_Tuple_String_String_String){.tag=Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero, .as.v0=(Unit){0}};
                             break;
                         }
                         case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_IoError:
                         {
-                            Tuple_String_String_String v59 = v56.as.v1;
-                            v57 = (Union_DivisionByZero_IoError_Tuple_String_String_String){.tag=Union_DivisionByZero_IoError_Tuple_String_String_String_IoError, .as.v1=v59};
+                            Tuple_String_String_String v68 = v65.as.v1;
+                            v66 = (Union_DivisionByZero_IoError_Tuple_String_String_String){.tag=Union_DivisionByZero_IoError_Tuple_String_String_String_IoError, .as.v1=v68};
                             break;
                         }
                         default:
@@ -728,28 +740,28 @@ Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f
                             break;
                         }
                     }
-                    Union_DivisionByZero_IoError_Tuple_String_String_String v61 = v57;
-                    Union_DivisionByZero_IoError_Tuple_String_String_String v63 = v61;
-                    v1 = convert_error2(v63);
+                    Union_DivisionByZero_IoError_Tuple_String_String_String v70 = v66;
+                    Union_DivisionByZero_IoError_Tuple_String_String_String v72 = v70;
+                    v1 = convert_error2(v72);
                     goto catch20;
                     break;
                 }
             }
-            v35 = v52;
+            v41 = v60;
         }
         caught29: ;
-        Unit v34 = v35;
-        v0 = (Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0){.tag=Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0_Completed, .as.v0=v34};
+        Unit v40 = v41;
+        v0 = (Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0){.tag=Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0_Completed, .as.v0=v40};
         goto caught20;
     }
     catch20: ;
      {
-        Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0 v65 = {0};
+        Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0 v74 = {0};
         Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String error = share_Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String(v1);
-        Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0 v66 = (Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0){.tag=Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0_Failed, .as.v1=error};
+        Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0 v75 = (Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0){.tag=Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f0_Failed, .as.v1=error};
         drop_Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String(v1);
-        v65 = v66;
-        v0 = v65;
+        v74 = v75;
+        v0 = v74;
     }
     caught20: ;
     return v0;
@@ -772,7 +784,23 @@ Outcome5 native1(void *environment, int64_t arg0, int64_t arg1) {
     }
     return (Outcome5){.as.ok = int_div(arg0, arg1)};
 }
-Outcome7 native2(void *environment, String arg0) {
+String *vector_at_Vector_String(Vector_String value, int64_t index) {
+    if (index < 0 || (uint64_t)index >= value.length) {
+        abort();
+    }
+    return &value.elements[(size_t)index];
+}
+Outcome8 native2(void *environment, int64_t arg0, Lens_Vector_String arg1) {
+    (void)environment;
+    (void)arg0;
+    (void)arg1;
+    if (arg0 < 0 || arg0 >= (int64_t)(*arg1.read).length) {
+        return (Outcome8){.failed=true, .as.error=(Union_IndexOutOfBounds_Tuple_Int_Int){.tag=Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, .as.v0=(Tuple_Int_Int){.item0=arg0, .item1=(int64_t)(*arg1.read).length}}};
+    }
+    String *at = vector_at_Vector_String(*arg1.read, arg0);
+    return (Outcome8){.as.ok = (Lens_String){.read=at}};
+}
+Outcome7 native3(void *environment, String arg0) {
     (void)environment;
     (void)arg0;
     int outputFailed = 0;
@@ -789,22 +817,6 @@ Outcome7 native2(void *environment, String arg0) {
         return (Outcome7){.failed=true, .as.error=(Union_IoError_Tuple_String_String_String){.tag=Union_IoError_Tuple_String_String_String_IoError, .as.v0=(Tuple_String_String_String){.item0=string_new(strerror(savedError), strlen(strerror(savedError))), .item1=string_new("print", 5), .item2=string_new("stdout", 6)}}};
     }
     return (Outcome7){.as.ok = (Unit){0}};
-}
-String *vector_at_Vector_String(Vector_String value, int64_t index) {
-    if (index < 0 || (uint64_t)index >= value.length) {
-        abort();
-    }
-    return &value.elements[(size_t)index];
-}
-Outcome8 native3(void *environment, int64_t arg0, Lens_Vector_String arg1) {
-    (void)environment;
-    (void)arg0;
-    (void)arg1;
-    if (arg0 < 0 || arg0 >= (int64_t)(*arg1.read).length) {
-        return (Outcome8){.failed=true, .as.error=(Union_IndexOutOfBounds_Tuple_Int_Int){.tag=Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, .as.v0=(Tuple_Int_Int){.item0=arg0, .item1=(int64_t)(*arg1.read).length}}};
-    }
-    String *at = vector_at_Vector_String(*arg1.read, arg0);
-    return (Outcome8){.as.ok = (Lens_String){.read=at}};
 }
 Callable_int64_t_to_int64_t_b14e13d862 share_Callable_int64_t_to_int64_t_b14e13d862(Callable_int64_t_to_int64_t_b14e13d862 value) {
     if (value.environment) {
@@ -848,72 +860,75 @@ Unit restore0(void *opaque, Vector_String replacement) {
     Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String v2 = (Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){0};
     Unit v1 = (Unit){0};
     (void)v1;
-    Vector_String v14 = (Vector_String){0};
-    Vector_String v18 = (Vector_String){0};
+    Vector_String v15 = (Vector_String){0};
+    Vector_String v19 = (Vector_String){0};
      {
-        int64_t v4 = 0;
+        int64_t v5 = 0;
         Backing_Vector_String *back1 = allocate_context(sizeof *back1);
         back1->read0 = open;
-        Lens_Vector_String v6 = (Lens_Vector_String){.read=&back1->read0};
-        Outcome8 raised8 = native3(NULL, v4, v6);
+        Lens_Vector_String v7 = (Lens_Vector_String){.read=&back1->read0};
+        Outcome8 raised8 = native2(NULL, v5, v7);
         if (__builtin_expect(raised8.failed, 0)) {
-            Vector_String v7 = *v6.read;
+            Vector_String v8 = *v7.read;
             release_context(back1);
+            if (((Callable_Value_196fc0868a){0}).dispose) {
+                ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+            }
             v2 = (Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, .as.v0 = (raised8.as.error).as.v0};
-            v14 = v7;
+            v15 = v8;
             goto catch7;
         }
-        Lens_String v5 = raised8.as.ok;
-        String v8 = string_dup(*v5.read);
-        String v9 = *v5.read;
-        if (v5.restore) {
-            v5.restore(v5.context, v9);
+        Lens_String v6 = raised8.as.ok;
+        String v9 = string_dup(*v6.read);
+        String v10 = *v6.read;
+        if (v6.restore) {
+            v6.restore(v6.context, v10);
         }
         else {
         }
-        Vector_String v10 = *v6.read;
+        Vector_String v11 = *v7.read;
         release_context(back1);
-        string_builder v12 = {0};
-        builder_bytes(&v12, "closing the log, ", 17);
-        builder_string(&v12, v8);
-        builder_bytes(&v12, "", 0);
-        String v11 = builder_finish(&v12);
-        Outcome7 raised9 = native2(NULL, v11);
+        string_builder v13 = {0};
+        builder_bytes(&v13, "closing the log, ", 17);
+        builder_string(&v13, v9);
+        builder_bytes(&v13, "", 0);
+        String v12 = builder_finish(&v13);
+        Outcome7 raised9 = native3(NULL, v12);
         if (__builtin_expect(raised9.failed, 0)) {
             v2 = (Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, .as.v1 = (raised9.as.error).as.v0};
-            v14 = v10;
+            v15 = v11;
             goto catch7;
         }
-        Unit v13 = raised9.as.ok;
-        v1 = v13;
-        v18 = v10;
+        Unit v14 = raised9.as.ok;
+        v1 = v14;
+        v19 = v11;
         goto caught7;
     }
     catch7: ;
      {
-        Unit v15 = (Unit){0};
+        Unit v16 = (Unit){0};
         switch (v2.tag) {
             case Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError:
             {
                 string_drop(v2.as.v1.item0);
                 string_drop(v2.as.v1.item1);
                 string_drop(v2.as.v1.item2);
-                Unit v16 = (Unit){0};
-                v15 = v16;
+                Unit v17 = (Unit){0};
+                v16 = v17;
                 break;
             }
             case Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds:
             {
-                Unit v17 = (Unit){0};
-                v15 = v17;
+                Unit v18 = (Unit){0};
+                v16 = v18;
                 break;
             }
         }
-        v1 = v15;
-        v18 = v14;
+        v1 = v16;
+        v19 = v15;
     }
     caught7: ;
-    vector_drop_Vector_String(v18);
+    vector_drop_Vector_String(v19);
     release_context(ctx);
     return (Unit){0};
 }

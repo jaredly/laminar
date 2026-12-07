@@ -1,6 +1,5 @@
 /** Versioned bundled package data. Its bindings use the ordinary checked runtime ABI. */
 import { declarationIdentity, definitionIdentity, unitIdentity } from './frontend/identity.ts';
-import type { EffectName } from './effects.ts';
 import type { LocalPlatform } from './platform.ts';
 
 export const COMPATIBILITY_PLATFORM_VERSION = 1;
@@ -15,7 +14,40 @@ export const compatibilityEffectOwners = {
     Sleep: 'Clock',
     Random: 'Random',
     Heap: 'Runtime',
-} as const satisfies Record<EffectName, string>;
+} as const;
+export type CompatibilityEffectName = keyof typeof compatibilityEffectOwners;
+/** Legacy effect spellings, as only the bundled package declares them. */
+export const compatibilityEffectNames = Object.keys(compatibilityEffectOwners);
+/**
+ * The effects the bundled package's declarations give each former builtin. This is bundled
+ * platform data checked against the service descriptors; no compiler default assigns effects.
+ */
+export const compatibilityOperationEffects: Readonly<
+    Record<string, readonly CompatibilityEffectName[]>
+> = {
+    print: ['Stdout'],
+    write: ['Stdout'],
+    getInput: ['Stdout', 'Stdin'],
+    waitKey: ['Stdout', 'Stdin'],
+    readBytes: ['FileRead'],
+    writeFile: ['FileWrite'],
+    writeBytes: ['FileWrite'],
+    listen: ['Network'],
+    accept: ['Network'],
+    recv: ['Network'],
+    send: ['Network'],
+    closeHandle: ['Network'],
+    spawn: ['Spawn'],
+    chanNew: ['Channel'],
+    chanSend: ['Channel'],
+    chanRecv: ['Channel'],
+    sleep: ['Sleep'],
+    random: ['Random'],
+    heapsize: ['Heap'],
+};
+for (const [name, slots] of Object.entries(hostServiceEffectSlots))
+    if (compatibilityOperationEffects[name]?.length !== slots)
+        throw Error(`Bundled declarations of ${name} disagree with its service descriptor`);
 export const compatibilityPlatform: LocalPlatform = {
     id: 'laminar:compatibility:v1',
     root: '/laminar/compatibility/v1',
@@ -45,7 +77,8 @@ export type ResolvedPlatformSelection = {
     readonly authority: import('./runtime-services.ts').RuntimeAuthority;
     readonly bindings: import('./runtime-services.ts').CompilerServiceBindings;
 };
-import { builtinEffects } from './runtime-imports.ts';
+import { hostServiceEffectSlots } from './host-services.ts';
+import { nativeSemantics } from './native-semantics.ts';
 import {
     serviceScheme,
     serviceForSlot,
@@ -58,8 +91,25 @@ import { platformModuleOptions } from './platform.ts';
 import type { Scheme } from './frontend/types.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 
+/**
+ * Bundled effect identities whose every carrying operation suspends or needs the scheduler,
+ * derived from validated service behavior rather than a fixed list of names. Programs without
+ * resolved runtime authority (the low-level library path) use this conservatively.
+ */
+export function compatibilitySuspendingEffects(): string[] {
+    const carriers = new Map<string, boolean>();
+    for (const [name, effects] of Object.entries(compatibilityOperationEffects)) {
+        const behavior = nativeSemantics(`native/${name}`);
+        const suspends = !!behavior && (behavior.suspends || behavior.category === 'task');
+        for (const effect of effects)
+            carriers.set(effect, (carriers.get(effect) ?? true) && suspends);
+    }
+    return [...carriers].flatMap(([effect, all]) =>
+        all ? [compatibilityEffectAliases.get(effect)!] : [],
+    );
+}
 export function compatibilityOperation(name: string): string {
-    const effect = builtinEffects[name]?.[0];
+    const effect = compatibilityOperationEffects[name]?.[0];
     if (!effect) throw Error(`Unknown compatibility operation ${name}`);
     const owner = compatibilityEffectOwners[effect];
     const source = `package/${encodeURIComponent(compatibilityPlatform.id)}/${owner}.lm`;
@@ -83,7 +133,7 @@ export function bundledPlatformSelection(linearTypes = false): ResolvedPlatformS
         bindings: [],
         slots: {},
     };
-    for (const [name, effects] of Object.entries(builtinEffects)) {
+    for (const [name, effects] of Object.entries(compatibilityOperationEffects)) {
         const definition = compatibilityOperation(name);
         const service = taskServiceSlots.includes(name as any)
             ? serviceForSlot(name as any)
@@ -133,7 +183,7 @@ function checkedBundledDeclarations(linearTypes: boolean): ReadonlyMap<string, S
     );
     options.mode = linearTypes ? 'dual' : 'pure';
     options.serviceBindings = new Map(
-        Object.entries(builtinEffects).map(([name, effects]) => [
+        Object.entries(compatibilityOperationEffects).map(([name, effects]) => [
             `#runtime/${name}`,
             {
                 definition: compatibilityOperation(name),

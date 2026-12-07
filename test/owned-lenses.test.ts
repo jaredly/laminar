@@ -234,8 +234,8 @@ fn clobber(~f) { f := maybe }
     expect(use('let mut runner = run\n let pair = (runner, maybe)\n let (runner, _) = pair')).toBe(
         'linear-unconsumed',
     );
-    // first-class spawn has no proof of its own
-    expect(use('let runner = spawn')).toBe('linear-unconsumed');
+    // first-class spawn is the platform's checked operation, which runs its task exactly once
+    expect(use('let runner = spawn')).toBe('ok');
 });
 
 it('requires every lens cleanup arm to call the callback', () => {

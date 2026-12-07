@@ -1,3 +1,4 @@
+import { isHostService } from '../src/host-services.ts';
 import { expect, it } from 'bun:test';
 import { checkSource, CompileError, parseSource } from '../src/frontend.ts';
 import { Checker, checkFile, checkTypedFile } from '../src/frontend/check.ts';
@@ -163,7 +164,10 @@ it('preserves explicit custom environments without inventing targets from qualif
     expect(checker.imports.map((entry) => entry.definition)).toContain('native/Custom.not');
     expect(checker.imports.some((entry) => entry.definition === 'native/not')).toBe(false);
     expect(new Checker(new Map()).definitions.size).toBe(0);
-    expect(executeTypedProgram(checkTypedFile(file('not false'), builtinTypes()).program)).toBe(
+    expect(executeTypedProgram(checkTypedFile(
+            file('not false'),
+            new Map([...builtinTypes()].filter(([name]) => !isHostService(name))),
+        ).program)).toBe(
         true,
     );
 });

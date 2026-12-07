@@ -1,10 +1,10 @@
 # Plan: platform effects and runtime migration
 
-Status: stages 1–4 complete (2026-12-06); stage 5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
+Status: stages 1–5 complete (2026-12-06). Extracted from [platforms](platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
 implementation sequence. Associated effect declarations and canonical identities are implemented;
 selected-platform runtime-service routing, compatibility runtime/entry migration and normal
-explicit-platform command assembly/cache integration are implemented; legacy cleanup remains proposed.
+explicit-platform command assembly/cache integration and legacy effect-authority removal are implemented.
 
 ## Goal and completion boundary
 
@@ -513,6 +513,31 @@ unbound services and old effectful native imports. Test direct, first-class, ali
 task syntax, cleanup and generated-entry paths under a restricted platform. Deferred/strict and
 ordinary/optimized cases run on every existing supported backend, with recoverable errors reached
 and unreached. Run the repository's full required test tiers and `bunx tsc --noEmit` before closing.
+
+Stage 5 implementation (2026-12-06):
+
+- `builtinEffects` is gone. [`host-services.ts`](../../src/host-services.ts) holds compiler runtime-service
+  descriptors: the operation keys of the former effectful builtins and how many declared effect slots
+  each service needs. It names and assigns no effect. `builtinTypes` gives every retained or ambient
+  native an effect-free contract; a service template (`serviceScheme`) acquires effects only from the
+  declared identities of a validated platform binding. The bundled package owns its own effect table
+  (`compatibilityOperationEffects`), which is checked against the descriptors at load.
+- The fixed `effectNames`/`isEffectName` list and `DEFAULT_SUSPENDING_EFFECTS` no longer exist.
+  Inference never adds an effect by name, including for detached task calls; the dead legacy detached
+  desugaring and its `Spawn` bookkeeping are removed, and IR verification rejects a detached call
+  without an authorized spawn operation. Selected-platform boundary analysis uses validated service
+  behavior. Programs without resolved authority (the low-level library path) conservatively reject the
+  bundled package's suspending effects, derived from service behavior as the effects every carrying
+  operation suspends on; callers may still list extra names.
+- IR verification rejects every `native/<effectful service>` import, selected or not, so effectful
+  operations are reachable only through checked, bound platform operations; forged identities,
+  unbound services and removed authority were already rejected (stages 2–3).
+- [`stage5-legacy-removal.test.ts`](../../test/platforms/stage5-legacy-removal.test.ts) is the exhaustive
+  inventory gate: no builtin table or global name list remains, every native contract is effect-free,
+  descriptors/bundled declarations/runtime imports agree, service templates take effects only from
+  declared slots, and forged native imports of every service fail verification. The existing selection,
+  restricted-platform, runtime-service and compatibility-corpus suites cover direct, first-class,
+  alias/dependency, task-syntax, cleanup and generated-entry paths under restricted platforms.
 
 ## Verification matrix and handoff
 

@@ -1,7 +1,6 @@
 import { runtimeErrorRow, type RuntimeErrorName } from './runtime-errors.ts';
 import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
 import type { NumberPredicate } from './frontend/constraints.ts';
-import type { EffectName } from './effects.ts';
 import {
     Solver,
     FIXED,
@@ -123,29 +122,6 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
     backends: all,
     semantics,
 });
-
-/** What each builtin that does something observable performs; the others perform nothing. */
-export const builtinEffects: Readonly<Record<string, readonly EffectName[]>> = {
-    print: ['Stdout'],
-    write: ['Stdout'],
-    getInput: ['Stdout', 'Stdin'],
-    waitKey: ['Stdout', 'Stdin'],
-    readBytes: ['FileRead'],
-    writeFile: ['FileWrite'],
-    writeBytes: ['FileWrite'],
-    listen: ['Network'],
-    accept: ['Network'],
-    recv: ['Network'],
-    send: ['Network'],
-    closeHandle: ['Network'],
-    spawn: ['Spawn'],
-    chanNew: ['Channel'],
-    chanSend: ['Channel'],
-    chanRecv: ['Channel'],
-    sleep: ['Sleep'],
-    random: ['Random'],
-    heapsize: ['Heap'],
-};
 
 const importDefinitions: readonly RuntimeImport[] = [
     operator('+', 'Numeric', 'Addition: an Int wraps; a Float is IEEE-754 double addition'),

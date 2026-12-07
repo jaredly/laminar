@@ -7,7 +7,8 @@ import {
     compatibilityOperation,
     type ResolvedPlatformSelection,
 } from '../../src/compatibility-platform.ts';
-import { builtinEffects } from '../../src/runtime-imports.ts';
+import { hostServiceEffectSlots, isHostService } from '../../src/host-services.ts';
+import { compatibilityOperationEffects } from '../../src/compatibility-platform.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
 import { executeTypedProgram, startTypedProgram } from '../../src/eval-typed.ts';
 import { compileLinear, compileSource } from '../../src/compiler.ts';
@@ -32,8 +33,8 @@ test('bundled selections contain the complete checked hosted inventory and canon
     for (const dual of [false, true]) {
         const selected = bundledPlatformSelection(dual);
         expect(Object.isFrozen(selected.authority)).toBe(true);
-        expect(selected.authority.bindings).toHaveLength(Object.keys(builtinEffects).length);
-        for (const [name, effects] of Object.entries(builtinEffects)) {
+        expect(selected.authority.bindings).toHaveLength(Object.keys(hostServiceEffectSlots).length);
+        for (const [name, effects] of Object.entries(compatibilityOperationEffects)) {
             const operation = compatibilityOperation(name);
             expect(selected.bindings.get(name)?.definition).toBe(operation);
             expect(
@@ -46,7 +47,7 @@ test('bundled selections contain the complete checked hosted inventory and canon
         expect(
             program.imports.some(
                 (i) =>
-                    i.definition.startsWith('native/') && i.definition.slice(7) in builtinEffects,
+                    i.definition.startsWith('native/') && isHostService(i.definition.slice(7)),
             ),
         ).toBe(false);
         expect(program.units.some((u) => u.definition === compatibilityOperation('spawn'))).toBe(
@@ -58,7 +59,7 @@ test('bundled selections contain the complete checked hosted inventory and canon
 
 test('restricted selections remove direct and first-class compatibility names under strict and defer', () => {
     for (const typeErrors of ['strict', 'defer'] as const) {
-        for (const name of Object.keys(builtinEffects))
+        for (const name of Object.keys(hostServiceEffectSlots))
             for (const expression of [`${name}()`, `{let operation = ${name}\n ()}`])
                 expect(() =>
                     checkSource(expression, { platformSelection: restricted(), typeErrors }),

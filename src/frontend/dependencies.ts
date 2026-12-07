@@ -1,6 +1,5 @@
 // What the items of one file (or one `rejects` block) refer to, and the order that puts
 // each definition after the ones it needs. Only names are read here: nothing is checked.
-import { isEffectName } from '../effects.ts';
 import {
     isTypeDecl,
     type EffectTerm,
@@ -83,7 +82,7 @@ export type Prepared = {
 /** An alias for effects is a type the signature depends on. */
 const effectAliases = (terms: readonly EffectTerm[], found: string[]): void => {
     for (const { name } of terms)
-        if (!/^[a-z_]/.test(name.text) && !isEffectName(name.text)) found.push(name.text);
+        if (!/^[a-z_]/.test(name.text)) found.push(name.text);
 };
 
 /** Every type name written in a type. Whether it is a type or a variable is not said. */

@@ -3633,13 +3633,13 @@
             "name": "errors",
             "cli": {
                 "ts": {
-                    "sha256": "7ae8b7faa0537ec3c8d982fad0718de5afd7af254681d27d61a2793db1ea843f",
-                    "lines": 578,
-                    "locals": 149,
+                    "sha256": "6b61a1daf693bd0960cdbeb149e8614e0ec7a22fe04c9012fc012ce11e1d31fc",
+                    "lines": 605,
+                    "locals": 159,
                     "iifes": 9,
                     "casts": 37,
-                    "arrows": 26,
-                    "bytes": 22651,
+                    "arrows": 46,
+                    "bytes": 24227,
                     "sections": {
                         "abiAndRuntimeHelpers": {
                             "bytes": 1789,
@@ -3650,7 +3650,7 @@
                             "declarations": 10
                         },
                         "functions": {
-                            "bytes": 17957,
+                            "bytes": 19533,
                             "declarations": 11
                         },
                         "entryAdapters": {
@@ -3686,8 +3686,8 @@
                         },
                         {
                             "name": "log",
-                            "bytes": 2699,
-                            "lines": 67
+                            "bytes": 2876,
+                            "lines": 71
                         },
                         {
                             "name": "record_2",
@@ -3716,8 +3716,8 @@
                         },
                         {
                             "name": "program",
-                            "bytes": 6281,
-                            "lines": 133
+                            "bytes": 7680,
+                            "lines": 156
                         },
                         {
                             "name": "disposalCount",
@@ -3747,13 +3747,13 @@
                     }
                 },
                 "go": {
-                    "sha256": "deab3678aaf435e5df36697a56fd5356bcbe6168d9737cbc52254f0234f4ebb6",
+                    "sha256": "846a6d76cd4bbd68ed4ca74ee65d866c3ad97469141260968edfaa1e8f1e99b5",
                     "lines": 794,
                     "locals": 27,
                     "iifes": 0,
                     "casts": 0,
                     "arrows": 0,
-                    "bytes": 27217,
+                    "bytes": 27226,
                     "sections": {
                         "abiAndRuntimeHelpers": {
                             "bytes": 3224,
@@ -3764,7 +3764,7 @@
                             "declarations": 30
                         },
                         "functions": {
-                            "bytes": 15089,
+                            "bytes": 15098,
                             "declarations": 12
                         },
                         "resultPrinters": {
@@ -3877,7 +3877,7 @@
                         },
                         {
                             "name": "entry",
-                            "bytes": 6524,
+                            "bytes": 6533,
                             "lines": 128
                         },
                         {
@@ -3978,16 +3978,16 @@
                     }
                 },
                 "native": {
-                    "sha256": "d06ebfd43a7c92792cb7e8f2bbe0a14e22bdd2298f6fea81c19cac7236b69295",
-                    "lines": 1262,
+                    "sha256": "d7da573060136693baa15e327486680413575552e6625c76969434aeca0b2d26",
+                    "lines": 1277,
                     "locals": 11,
                     "iifes": 0,
                     "casts": 0,
                     "arrows": 0,
-                    "bytes": 57566,
+                    "bytes": 58486,
                     "sections": {
                         "abiAndRuntimeHelpers": {
-                            "bytes": 14106,
+                            "bytes": 14286,
                             "declarations": 38
                         },
                         "types": {
@@ -3995,7 +3995,7 @@
                             "declarations": 93
                         },
                         "functions": {
-                            "bytes": 23373,
+                            "bytes": 24113,
                             "declarations": 11
                         },
                         "callableAdapters": {
@@ -4083,8 +4083,8 @@
                         },
                         {
                             "name": "entry",
-                            "bytes": 10219,
-                            "lines": 170
+                            "bytes": 10959,
+                            "lines": 182
                         },
                         {
                             "name": "native0",
@@ -4097,19 +4097,19 @@
                             "lines": 9
                         },
                         {
-                            "name": "native2",
-                            "bytes": 810,
-                            "lines": 18
-                        },
-                        {
                             "name": "vector_at_Vector_String",
                             "bytes": 194,
                             "lines": 6
                         },
                         {
-                            "name": "native3",
+                            "name": "native2",
                             "bytes": 542,
                             "lines": 10
+                        },
+                        {
+                            "name": "native3",
+                            "bytes": 810,
+                            "lines": 18
                         },
                         {
                             "name": "share_Callable_int64_t_to_int64_t_b14e13d862",
@@ -4128,8 +4128,8 @@
                         },
                         {
                             "name": "restore0",
-                            "bytes": 2855,
-                            "lines": 76
+                            "bytes": 3035,
+                            "lines": 79
                         },
                         {
                             "name": "convert_error0",
@@ -4477,7 +4477,7 @@
                             }
                         },
                         "go": {
-                            "sha256": "3e8b1d01bf3699250498ee3fe400bacc98110f50e3c32f9c6fc34c70f53fd988",
+                            "sha256": "f2311c408bf888a9b2629293c43c553f34d8f3c3d68c83284719c6904aacc75f",
                             "lines": 794,
                             "locals": 27,
                             "iifes": 0,
@@ -4637,13 +4637,13 @@
                                 },
                                 {
                                     "name": "native1",
-                                    "bytes": 476,
-                                    "lines": 7
+                                    "bytes": 550,
+                                    "lines": 11
                                 },
                                 {
                                     "name": "native2",
-                                    "bytes": 550,
-                                    "lines": 11
+                                    "bytes": 476,
+                                    "lines": 7
                                 },
                                 {
                                     "name": "laminarRem",
@@ -4708,7 +4708,7 @@
                             }
                         },
                         "native": {
-                            "sha256": "c30b9fe7f2062a8d7332e6b020fa13cfbd2fca602ef92c1c4eaf7e86fd7c0eb1",
+                            "sha256": "e2d94ade78d87eb5acadbdc3f96b2241afe50e92e50e6582b4c29c6c080354b3",
                             "lines": 1283,
                             "locals": 11,
                             "iifes": 0,
@@ -4817,19 +4817,19 @@
                                     "lines": 182
                                 },
                                 {
-                                    "name": "native0",
-                                    "bytes": 810,
-                                    "lines": 18
-                                },
-                                {
                                     "name": "vector_at_Vector_String",
                                     "bytes": 194,
                                     "lines": 6
                                 },
                                 {
-                                    "name": "native1",
+                                    "name": "native0",
                                     "bytes": 542,
                                     "lines": 10
+                                },
+                                {
+                                    "name": "native1",
+                                    "bytes": 810,
+                                    "lines": 18
                                 },
                                 {
                                     "name": "native2",
@@ -5072,9 +5072,9 @@
                             "variant": 5,
                             "throw": 6,
                             "copy-read": 7,
-                            "native": 24,
-                            "global": 21,
-                            "call": 21,
+                            "native": 14,
+                            "global": 31,
+                            "call": 31,
                             "try": 6,
                             "move": 5,
                             "aslens": 1,
@@ -5085,24 +5085,24 @@
                             "borrow": 1
                         },
                         "focusArms": 0,
-                        "unwindSteps": 34,
+                        "unwindSteps": 39,
                         "checkedEdges": 35,
-                        "checkedCleanupSteps": 34,
+                        "checkedCleanupSteps": 39,
                         "effectiveReleaseCleanupSteps": 1,
                         "forwardingHandlerCases": 4,
                         "openCheckedEdges": 2,
                         "completionObligations": 1,
-                        "unknownCompletions": 187
+                        "unknownCompletions": 197
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "0b146b2caecef88a241e133badac057dee883c51eb9df7a1637db4d1dc2ba0fe",
-                            "lines": 575,
-                            "locals": 149,
+                            "sha256": "ec4c3c35cec0b7978a467fbd2c157c791f218aedd63cc54af056d471705e46ce",
+                            "lines": 602,
+                            "locals": 159,
                             "iifes": 9,
                             "casts": 37,
-                            "arrows": 26,
-                            "bytes": 22112,
+                            "arrows": 46,
+                            "bytes": 23688,
                             "sections": {
                                 "types": {
                                     "bytes": 2653,
@@ -5113,7 +5113,7 @@
                                     "declarations": 2
                                 },
                                 "functions": {
-                                    "bytes": 17957,
+                                    "bytes": 19533,
                                     "declarations": 11
                                 },
                                 "entryAdapters": {
@@ -5149,8 +5149,8 @@
                                 },
                                 {
                                     "name": "log",
-                                    "bytes": 2699,
-                                    "lines": 67
+                                    "bytes": 2876,
+                                    "lines": 71
                                 },
                                 {
                                     "name": "record_2",
@@ -5179,8 +5179,8 @@
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 6281,
-                                    "lines": 133
+                                    "bytes": 7680,
+                                    "lines": 156
                                 },
                                 {
                                     "name": "disposalCount",
@@ -5210,13 +5210,13 @@
                             }
                         },
                         "go": {
-                            "sha256": "8bff68a3697f4a03509b9e458c16a32d8dbb8dbeb13d0b1acc0bfb9ceb352e33",
+                            "sha256": "0b03b9f0899f41fd6fc9ec6d9f0f78a81bfb5b0ae6b52530b8824c15319dbb4a",
                             "lines": 794,
                             "locals": 27,
                             "iifes": 0,
                             "casts": 0,
                             "arrows": 0,
-                            "bytes": 27218,
+                            "bytes": 27227,
                             "sections": {
                                 "abiAndRuntimeHelpers": {
                                     "bytes": 3212,
@@ -5227,7 +5227,7 @@
                                     "declarations": 30
                                 },
                                 "functions": {
-                                    "bytes": 15102,
+                                    "bytes": 15111,
                                     "declarations": 12
                                 },
                                 "resultPrinters": {
@@ -5340,7 +5340,7 @@
                                 },
                                 {
                                     "name": "entry",
-                                    "bytes": 6524,
+                                    "bytes": 6533,
                                     "lines": 128
                                 },
                                 {
@@ -5441,16 +5441,16 @@
                             }
                         },
                         "native": {
-                            "sha256": "0e7ade2bab38f5e217e476e4b403e69dde2defda305e16e1be3b7f28be79c1b7",
-                            "lines": 1262,
+                            "sha256": "503f6cf69626240f2376b0fe05afcb75d59e200612d69a8b5ad008dfa36cfc8e",
+                            "lines": 1277,
                             "locals": 11,
                             "iifes": 0,
                             "casts": 0,
                             "arrows": 0,
-                            "bytes": 57566,
+                            "bytes": 58486,
                             "sections": {
                                 "abiAndRuntimeHelpers": {
-                                    "bytes": 14114,
+                                    "bytes": 14294,
                                     "declarations": 38
                                 },
                                 "types": {
@@ -5458,7 +5458,7 @@
                                     "declarations": 93
                                 },
                                 "functions": {
-                                    "bytes": 23365,
+                                    "bytes": 24105,
                                     "declarations": 11
                                 },
                                 "callableAdapters": {
@@ -5546,8 +5546,13 @@
                                 },
                                 {
                                     "name": "entry",
-                                    "bytes": 10219,
-                                    "lines": 170
+                                    "bytes": 10959,
+                                    "lines": 182
+                                },
+                                {
+                                    "name": "native0",
+                                    "bytes": 810,
+                                    "lines": 18
                                 },
                                 {
                                     "name": "vector_at_Vector_String",
@@ -5555,19 +5560,14 @@
                                     "lines": 6
                                 },
                                 {
-                                    "name": "native0",
+                                    "name": "native1",
                                     "bytes": 542,
                                     "lines": 10
                                 },
                                 {
-                                    "name": "native1",
+                                    "name": "native2",
                                     "bytes": 338,
                                     "lines": 9
-                                },
-                                {
-                                    "name": "native2",
-                                    "bytes": 810,
-                                    "lines": 18
                                 },
                                 {
                                     "name": "native3",
@@ -5601,8 +5601,8 @@
                                 },
                                 {
                                     "name": "restore0",
-                                    "bytes": 2863,
-                                    "lines": 76
+                                    "bytes": 3043,
+                                    "lines": 79
                                 },
                                 {
                                     "name": "share_Callable_int64_t_to_int64_t_d9c99a8efb",

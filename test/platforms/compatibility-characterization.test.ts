@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { builtinEffects, runtimeImports, runtimeImportErrors } from '../../src/runtime-imports.ts';
-import { compatibilityEffectOwners } from '../../src/compatibility-platform.ts';
+import { runtimeImports, runtimeImportErrors } from '../../src/runtime-imports.ts';
+import { compatibilityOperationEffects, compatibilityEffectOwners } from '../../src/compatibility-platform.ts';
+import { isHostService } from '../../src/host-services.ts';
 import {
     backendAvailable,
     expectRun,
@@ -15,7 +16,7 @@ import { compatibilitySamples, effectMigrationInventory } from './compatibility-
 
 test('the complete effectful builtin inventory and backend contracts are characterized', () => {
     const actual: Record<string, string[]> = {};
-    for (const [operation, effects] of Object.entries(builtinEffects))
+    for (const [operation, effects] of Object.entries(compatibilityOperationEffects))
         for (const effect of effects) (actual[effect] ??= []).push(operation);
     const sorted = (entries: Record<string, readonly string[]>) =>
         Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, [...v].sort()]));
@@ -23,7 +24,7 @@ test('the complete effectful builtin inventory and backend contracts are charact
     expect(Object.keys(compatibilityEffectOwners).sort()).toEqual(Object.keys(actual).sort());
     expect(
         runtimeImports
-            .filter((r) => r.name in builtinEffects)
+            .filter((r) => isHostService(r.name))
             .map(({ name, backends, arguments: args, result, semantics }) => ({
                 name,
                 backends,

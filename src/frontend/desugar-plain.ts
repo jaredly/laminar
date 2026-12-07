@@ -40,7 +40,7 @@ const ids = (pat: Pat): Id[] => {
     }
 };
 
-export function desugarPlain(source: Linear, legacySpawn = true): PlainResult {
+export function desugarPlain(source: Linear): PlainResult {
     const plainBinders = new Set<number>();
     let fresh = 0;
     const bind = (scope: Scope, pat: Pat, mode: Mode): Scope => {
@@ -168,10 +168,9 @@ export function desugarPlain(source: Linear, legacySpawn = true): PlainResult {
                 place(n.lens, scope);
                 return { ...n, lens: lens(n.lens, scope), value: linear(n.value, scope) };
             case 'apply':
-                // Moving a copy of a shared callback preserves the legacy task syntax,
+                // Moving a copy of a shared callback preserves the task syntax,
                 // while the call itself still resolves through the selected operation.
                 if (
-                    !legacySpawn &&
                     n.fn.type === 'id' &&
                     n.fn.text === 'spawn' &&
                     !scope.has('spawn') &&
@@ -184,30 +183,6 @@ export function desugarPlain(source: Linear, legacySpawn = true): PlainResult {
                     };
                     return { ...n, fn: n.fn, args: [owned] };
                 }
-                // `spawn(task)` is the task's own call, run detached: the task is an ordinary
-                // closure, so it owns what it captured and the checker's rules for closures
-                // (no borrowing, moves consume) are what make it safe to run elsewhere.
-                if (
-                    legacySpawn &&
-                    n.fn.type === 'id' &&
-                    n.fn.text === 'spawn' &&
-                    !scope.has('spawn') &&
-                    n.args.length === 1 &&
-                    n.args[0]!.type !== 'lens'
-                )
-                    return {
-                        type: 'let',
-                        pat: { type: 'drop', loc: n.loc },
-                        value: {
-                            type: 'apply',
-                            fn: linear(n.args[0] as Linear, scope),
-                            args: [],
-                            detached: true,
-                            loc: n.loc,
-                        },
-                        body: { type: 'tuple', items: [], loc: n.loc },
-                        loc: n.loc,
-                    };
                 return application(n, scope);
             case 'fn':
                 return closure(n, scope);

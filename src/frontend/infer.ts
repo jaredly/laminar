@@ -1,5 +1,5 @@
-import { compatibilityEffectAliases } from '../compatibility-platform.ts';
-import { builtinEffects } from '../runtime-imports.ts';
+import { compatibilityEffectAliases, compatibilityEffectNames } from '../compatibility-platform.ts';
+import { isHostService } from '../host-services.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-modules.ts';
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
@@ -86,7 +86,7 @@ import {
     type Variable,
 } from '../throws.ts';
 import { EffectTrace, type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
-import { effectNames, freshEffect, isEffectName, type EffectEntry } from '../effects.ts';
+import { freshEffect, type EffectEntry } from '../effects.ts';
 import { similarName } from './similar-name.ts';
 import { methodTargetFromScheme, requireMethodEligibility, type MethodTarget } from './methods.ts';
 import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
@@ -1243,7 +1243,7 @@ export class Inferencer {
         return env.get(name) ?? this.unbound(env, name, loc, near);
     }
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
-        if (this.options.legacyEffects === false && name in builtinEffects)
+        if (this.options.legacyEffects === false && isHostService(name))
             this.error(
                 ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
                     ? 'platform/unauthorized-task'
@@ -3291,7 +3291,7 @@ export class Inferencer {
         return this.error(
             'unknown-effect',
             loc,
-            `Unknown effect ${name.text}${this.options.legacyEffects === false ? '' : this.meant(name.text, effectNames)}`,
+            `Unknown effect ${name.text}${this.options.legacyEffects === false ? '' : this.meant(name.text, compatibilityEffectNames)}`,
         );
     }
     /** A declared type has no body to infer a lens's effects from either. */
@@ -7217,8 +7217,6 @@ export class Inferencer {
                 ...(dependency ? { direct: true as const } : {}),
                 ...(local ? { local: true as const } : {}),
             });
-            if ((n as { detached?: boolean }).detached)
-                this.trace.record(this.performs, { kind: 'spawn', loc: n.loc });
             if (lensResult)
                 this.trace.lens(resultEffects, {
                     kind: 'producer',
@@ -7226,9 +7224,8 @@ export class Inferencer {
                     ...(local || !definition ? {} : { definition }),
                 });
         }
-        // A detached call is `spawn`, which also performs what its task does.
-        if ((n as { detached?: boolean }).detached)
-            this.solver.effects.add(this.performs, 'Spawn', n.loc);
+        // A detached call's spawn effect comes only from the selected platform's checked
+        // operation (its generated wrapper); inference never introduces one by name.
         if ((n as { detached?: boolean }).detached) {
             if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
             else this.requireSilentTask(thrown, n.loc);

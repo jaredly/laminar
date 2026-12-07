@@ -31,7 +31,6 @@ export type EffectEvent =
           /** The effects of ending each lens the call is given for good. */
           moved: number[];
       }
-    | { kind: 'spawn'; loc: number }
     | { kind: 'end'; loc: number; effects: number };
 
 export type Sightings = ReadonlyMap<string, readonly ThrowSighting[]>;
@@ -78,8 +77,7 @@ export class EffectTrace {
         };
         for (const event of this.events.get(variable) ?? []) {
             const { loc } = event;
-            if (event.kind === 'spawn') add('Spawn', { kind: 'spawn', loc });
-            else if (event.kind === 'end')
+            if (event.kind === 'end')
                 for (const name of this.names(graph, [event.effects]))
                     for (const from of this.origins(graph, event.effects, name))
                         add(name, { kind: 'end', loc, from });

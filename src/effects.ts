@@ -14,23 +14,6 @@ import { decodeDeclarationIdentity } from './frontend/identity.ts';
 /** Serialized effect-interface format; include in persistent checking/build fingerprints. */
 export const EFFECT_INTERFACE_VERSION = 2;
 
-/** Legacy names retained only by the temporary compatibility bridge. */
-export const effectNames = [
-    'Stdout',
-    'Stdin',
-    'FileRead',
-    'FileWrite',
-    'Network',
-    'Spawn',
-    'Channel',
-    'Sleep',
-    'Random',
-    'Heap',
-] as const;
-export type EffectName = (typeof effectNames)[number];
-export const isEffectName = (name: string): boolean =>
-    (effectNames as readonly string[]).includes(name);
-
 let counter = 0;
 export const freshEffect = (): number => ++counter;
 
@@ -438,7 +421,6 @@ export function displayEffect(id: string, qualified = false): string {
 export const isResolvedEffect = (name: string): boolean => {
     const declaration = decodeDeclarationIdentity(name);
     return (
-        isEffectName(name) ||
         !!(declaration?.sourceId.startsWith('package/') && declaration.path.length > 1)
     );
 };

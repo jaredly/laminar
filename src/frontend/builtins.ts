@@ -12,33 +12,42 @@ import {
 } from './types.ts';
 import { constructorKey, type NominalDefinition } from './infer.ts';
 import {
-    builtinEffects,
     checkConventions,
     checkReads,
     runtimeImports,
 } from '../runtime-imports.ts';
 
+/**
+ * The contract of one runtime import. Retained builtins add no effect of their own; a
+ * runtime-service template adds the effects of the selected platform's declarations.
+ */
+export function nativeScheme(
+    entry: (typeof runtimeImports)[number],
+    solver: Solver,
+    linearTypes = false,
+    declaredEffects: readonly string[] = [],
+): Scheme {
+    const type = entry.signature(solver);
+    if (type.tag === 'fn')
+        for (const name of declaredEffects) solver.effects.add(type.effects, name, NOWHERE);
+    checkConventions(entry, type);
+    checkReads(entry, type);
+    const scheme = solver.generalize(type, []);
+    numberEffects(scheme);
+    if (entry.bound) scheme.bounds = [{ predicate: entry.bound, parameter: 0 }];
+    const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
+    if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
+    // `dup` and `array` copy in either language. Pure comparison consumes its operands.
+    if (['dup', 'array'].includes(entry.name) || (linearTypes && compares))
+        (scheme.bounds ??= []).push({ predicate: 'Copyable', parameter: 0 });
+    return scheme;
+}
+
 /** Native contracts keyed by runtime name, independent of public source spellings. */
 export function builtinTypes(linearTypes = false): Map<string, Scheme> {
     const s = new Solver(),
         result = new Map<string, Scheme>();
-    for (const entry of runtimeImports) {
-        const type = entry.signature(s);
-        if (type.tag === 'fn')
-            for (const name of builtinEffects[entry.name] ?? [])
-                s.effects.add(type.effects, name, NOWHERE);
-        checkConventions(entry, type);
-        checkReads(entry, type);
-        const scheme = s.generalize(type, []);
-        numberEffects(scheme);
-        if (entry.bound) scheme.bounds = [{ predicate: entry.bound, parameter: 0 }];
-        const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
-        if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
-        // `dup` and `array` copy in either language. Pure comparison consumes its operands.
-        if (['dup', 'array'].includes(entry.name) || (linearTypes && compares))
-            (scheme.bounds ??= []).push({ predicate: 'Copyable', parameter: 0 });
-        result.set(entry.name, scheme);
-    }
+    for (const entry of runtimeImports) result.set(entry.name, nativeScheme(entry, s, linearTypes));
     return result;
 }
 

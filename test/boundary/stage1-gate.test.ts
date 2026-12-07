@@ -1,3 +1,4 @@
+import { compatibilityEffectAliases } from '../../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
 import { analyzeProgram, MemoryModuleHost } from '../../src/modules.ts';
 import { validateBoundary, type HostedOperationInput } from '../../src/boundary/index.ts';
@@ -198,7 +199,7 @@ describe('stage 1 portable boundary gate', () => {
         if (original.signature.tag !== 'fn') throw Error('function expected');
         const signature = {
             ...original.signature,
-            effects: { id: 'e', names: ['Sleep'], includes: [] },
+            effects: { id: 'e', names: [compatibilityEffectAliases.get('Sleep')!], includes: [] },
         };
         const operations = [{ ...original, signature }, input.operations[1]!];
         const result = validateBoundary(

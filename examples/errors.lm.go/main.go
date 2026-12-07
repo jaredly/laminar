@@ -473,20 +473,20 @@ func log(lines Vector_String) Lens_Vector_String {
 		caught17: for {
 			back3 := new(Backing_Vector_String_4f3c2fd8c1)
 			back3.read0 = open
-			v11 := Lens_Vector_String{read: &back3.read0}
-			raised18_value, raised18_error, raised18_failed := native1(nil, int64(0), v11)
+			v12 := Lens_Vector_String{read: &back3.read0}
+			raised18_value, raised18_error, raised18_failed := native1(nil, int64(0), v12)
 			if raised18_failed {
 				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v0: raised18_error.v0}
 				v5 = true
 				break caught17
 			}
-			v14 := *raised18_value.read
 			v15 := *raised18_value.read
+			v16 := *raised18_value.read
 			if raised18_value.restore != nil {
-				raised18_value.restore(raised18_value.context, v15)
+				raised18_value.restore(raised18_value.context, v16)
 			} else {
 			}
-			_, raised19_error, raised19_failed := native2(nil, "closing the log, " + v14)
+			_, raised19_error, raised19_failed := native2(nil, "closing the log, " + v15)
 			if raised19_failed {
 				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v1: raised19_error.v0}
 				v5 = true
@@ -513,24 +513,24 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 	v1 := Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{}
 	v2 := false
 	_ = v1
-	var v114 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464
+	var v132 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464
 	caught20: for {
-		v7 := describe("42")
-		_, raised21_error, raised21_failed := native2(nil, v7)
+		v8 := describe("42")
+		_, raised21_error, raised21_failed := native2(nil, v8)
 		if raised21_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised21_error.v0}
 			v2 = true
 			break caught20
 		}
-		v16 := describe("")
-		_, raised22_error, raised22_failed := native2(nil, v16)
+		v19 := describe("")
+		_, raised22_error, raised22_failed := native2(nil, v19)
 		if raised22_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised22_error.v0}
 			v2 = true
 			break caught20
 		}
-		v25 := describe("4x2")
-		_, raised23_error, raised23_failed := native2(nil, v25)
+		v30 := describe("4x2")
+		_, raised23_error, raised23_failed := native2(nil, v30)
 		if raised23_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised23_error.v0}
 			v2 = true
@@ -560,21 +560,21 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			v2 = true
 			break caught20
 		}
-		v54 := twice_function(Callable_int64_to_int64_a709efbc22{environment: nil, invoke0: closure_callable}, int64(2))
-		_, raised28_error, raised28_failed := native2(nil, strconv.FormatInt(v54, 10))
+		v65 := twice_function(Callable_int64_to_int64_a709efbc22{environment: nil, invoke0: closure_callable}, int64(2))
+		_, raised28_error, raised28_failed := native2(nil, strconv.FormatInt(v65, 10))
 		if raised28_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised28_error.v0}
 			v2 = true
 			break caught20
 		}
-		v62 := Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int{}
-		v63 := false
-		_ = v62
+		v74 := Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int{}
+		v75 := false
+		_ = v74
 		caught29: for {
 			raised30_value, raised30_error, raised30_failed := twice_function_2(Callable_int64_to_int64_25d0c6e1a4{environment: nil, invoke0: halve_callable}, int64(12))
 			if raised30_failed {
-				v62 = convertError1(raised30_error)
-				v63 = true
+				v74 = convertError1(raised30_error)
+				v75 = true
 				break caught29
 			}
 			_, raised31_error, raised31_failed := native2(nil, strconv.FormatInt(raised30_value, 10))
@@ -585,8 +585,8 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			}
 			raised32_value, raised32_error, raised32_failed := twice_function_2(Callable_int64_to_int64_25d0c6e1a4{environment: nil, invoke0: halve_callable}, int64(6))
 			if raised32_failed {
-				v62 = convertError1(raised32_error)
-				v63 = true
+				v74 = convertError1(raised32_error)
+				v75 = true
 				break caught29
 			}
 			_, raised33_error, raised33_failed := native2(nil, strconv.FormatInt(raised32_value, 10))
@@ -597,45 +597,45 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			}
 			break caught29
 		}
-		if v63 {
-			switch v62.tag {
+		if v75 {
+			switch v74.tag {
 			case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_Odd:
-				v92 := v62.v2
-				_, raised34_error, raised34_failed := native2(nil, strconv.FormatInt(v92, 10) + " is odd")
+				v108 := v74.v2
+				_, raised34_error, raised34_failed := native2(nil, strconv.FormatInt(v108, 10) + " is odd")
 				if raised34_failed {
 					v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised34_error.v0}
 					v2 = true
 					break caught20
 				}
 			default:
-				v97 := v62
-				var v99 Union_DivisionByZero_IoError_Tuple_String_String_String
-				switch v97.tag {
+				v115 := v74
+				var v117 Union_DivisionByZero_IoError_Tuple_String_String_String
+				switch v115.tag {
 				case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_DivisionByZero:
-					v99 = Union_DivisionByZero_IoError_Tuple_String_String_String{tag: Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero, v0: Unit{}}
+					v117 = Union_DivisionByZero_IoError_Tuple_String_String_String{tag: Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero, v0: Unit{}}
 				case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_IoError:
-					v102 := v97.v1
-					v99 = Union_DivisionByZero_IoError_Tuple_String_String_String{tag: Union_DivisionByZero_IoError_Tuple_String_String_String_IoError, v1: v102}
+					v120 := v115.v1
+					v117 = Union_DivisionByZero_IoError_Tuple_String_String_String{tag: Union_DivisionByZero_IoError_Tuple_String_String_String_IoError, v1: v120}
 				default:
 					panic("unmatched case")
 				}
-				v105 := v99
-				v107 := v105
-				v1 = convertError2(v107)
+				v123 := v117
+				v125 := v123
+				v1 = convertError2(v125)
 				v2 = true
 				break caught20
 			}
 		}
-		v114 = Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464{tag: Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464_Completed, v0: Unit{}}
+		v132 = Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464{tag: Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464_Completed, v0: Unit{}}
 		break caught20
 	}
 	if v2 {
-		var v112 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464
+		var v130 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464
 		error := v1
-		v112 = Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464{tag: Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464_Failed, v1: error}
-		v114 = v112
+		v130 = Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464{tag: Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464_Failed, v1: error}
+		v132 = v130
 	}
-	return v114
+	return v132
 }
 
 func printInt(x int64) {

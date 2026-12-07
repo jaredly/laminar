@@ -1,3 +1,4 @@
+import { isHostService } from '../host-services.ts';
 import { installCompatibilityEntry } from '../compatibility-entry.ts';
 import { installRuntimeWrappers } from '../runtime-services.ts';
 import { verifyIR } from '../verification.ts';
@@ -157,7 +158,10 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
 }
 export function defaultIRImports(): IRScheme[] {
     return [
-        ...[...builtinTypes()].map(([n, s]) => importScheme(`native/${n}`, s)),
+        // Effectful services are imported only as checked platform operations.
+        ...[...builtinTypes()]
+            .filter(([n]) => !isHostService(n))
+            .map(([n, s]) => importScheme(`native/${n}`, s)),
         ...[...preludeConstructors()].map(([n, s]) => importScheme(`constructor/${n}`, s)),
     ];
 }

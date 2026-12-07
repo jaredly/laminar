@@ -1,4 +1,4 @@
-import { compatibilityEffectAliases } from '../compatibility-platform.ts';
+import { compatibilitySuspendingEffects } from '../compatibility-platform.ts';
 import { executionBehavior } from '../execution-behavior.ts';
 // The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
 // no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
@@ -33,7 +33,6 @@ import type {
 import {
     BOUNDARY_CONVENTIONS,
     DEFAULT_GENERATOR_VERSION,
-    DEFAULT_SUSPENDING_EFFECTS,
     SUPPORTED_ABI_VERSION,
     invalid,
     sealValidatedBoundary,
@@ -140,13 +139,10 @@ export function validateBoundary(
         );
     const transferPolicy: TransferPolicy = {
         authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
+        // Suspension of selected-platform operations comes from validated service metadata,
+        // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set([
-            ...(program.runtimeAuthority
-                ? []
-                : [
-                      ...DEFAULT_SUSPENDING_EFFECTS,
-                      ...DEFAULT_SUSPENDING_EFFECTS.map((e) => compatibilityEffectAliases.get(e)!),
-                  ]),
+            ...(program.runtimeAuthority ? [] : compatibilitySuspendingEffects()),
             ...(spec.suspendingEffects ?? []),
         ]),
     };

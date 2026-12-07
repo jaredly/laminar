@@ -224,7 +224,7 @@ function describe(text: string): string {
 function log<T, U>(lines: T): Lens<T, Vector<U>> {
     let tmp: unknown;
     let open: unknown;
-    const tmp_9: Lens<T, Vector<U>> = (() => {
+    const tmp_10: Lens<T, Vector<U>> = (() => {
         tmp = lines;
         return rt.scoped(
             rt.ref<T, Vector<U>>(
@@ -243,33 +243,37 @@ function log<T, U>(lines: T): Lens<T, Vector<U>> {
                     open = tmp_2;
 
                     try {
-                        const tmp_3: Lens<Vector<U>, Vector<U>> = rt.ref<Vector<U>, Vector<U>>(
+                        const tmp_3: (a0: string) => null = (a0: string): null => (
+                            rt.print(a0),
+                            null
+                        );
+                        const tmp_4: Lens<Vector<U>, Vector<U>> = rt.ref<Vector<U>, Vector<U>>(
                             () => open as Vector<U> | Empty,
                             (v) => {
                                 open = v;
                             },
                         );
-                        const tmp_4: Lens<U, U> = (() => {
-                            tmp_3.replace(tmp_3.peek() as Vector<U> as unknown as Vector<U>);
-                            return rt.element(0, tmp_3, false);
+                        const tmp_5: Lens<U, U> = (() => {
+                            tmp_4.replace(tmp_4.peek() as Vector<U> as unknown as Vector<U>);
+                            return rt.element(0, tmp_4, false);
                         })();
-                        tmp_4.replace(tmp_4.peek() as U as unknown as U);
-                        let tmp_5: U;
+                        tmp_5.replace(tmp_5.peek() as U as unknown as U);
+                        let tmp_6: U;
                         try {
-                            tmp_5 = rt.copy(rt.read(tmp_4));
+                            tmp_6 = rt.copy(rt.read(tmp_5));
                         } catch (error) {
                             if (!(error instanceof LaminarThrow)) throw error;
-                            tmp_4.finish();
+                            tmp_5.finish();
                             throw error;
                         }
-                        tmp_4.finish();
-                        const tmp_6: string = 'closing the log, ' + scalarDisplay(tmp_5) + '';
-                        const tmp_7: null = (rt.print(tmp_6), null);
-                        return tmp_7;
+                        tmp_5.finish();
+                        const tmp_7: string = 'closing the log, ' + scalarDisplay(tmp_6) + '';
+                        const tmp_8: null = tmp_3(tmp_7);
+                        return tmp_8;
                     } catch (error) {
-                        const tmp_8: ErrorRow2 = caughtValue<ErrorRow2>(error);
+                        const tmp_9: ErrorRow2 = caughtValue<ErrorRow2>(error);
                         {
-                            const matched: ErrorRow2 = tmp_8 as ErrorRow2;
+                            const matched: ErrorRow2 = tmp_9 as ErrorRow2;
                             switch (matched['tag']) {
                                 case 'IoError': {
                                     matched.items[0];
@@ -286,7 +290,7 @@ function log<T, U>(lines: T): Lens<T, Vector<U>> {
             },
         );
     })();
-    return tmp_9;
+    return tmp_10;
 }
 function record_2<T>(text: string, out: Lens<Vector<string>, Vector<string>>): null {
     let text_2: unknown;
@@ -433,35 +437,47 @@ function halve(n: number): number {
 
 function program(): ErrorRow7<T_2> {
     let n_2: unknown;
-    let tmp_32: unknown;
+    let tmp_41: unknown;
     let error_2: unknown;
     try {
-        const tmp: string = '42';
-        const tmp_2 = describe(tmp);
-        (rt.print(tmp_2), null);
-        let tmp_3: null;
+        const tmp: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
+        const tmp_2: string = '42';
+        const tmp_3 = describe(tmp_2);
+        tmp(tmp_3);
+        let tmp_4: null;
         {
-            const tmp_4: string = '';
-            const tmp_5 = describe(tmp_4);
-            (rt.print(tmp_5), null);
-            let tmp_6: null;
+            const tmp_5: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
+            const tmp_6: string = '';
+            const tmp_7 = describe(tmp_6);
+            tmp_5(tmp_7);
+            let tmp_8: null;
             {
-                const tmp_7: string = '4x2';
-                const tmp_8 = describe(tmp_7);
-                (rt.print(tmp_8), null);
-                let tmp_9: null;
+                const tmp_9: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
+                const tmp_10: string = '4x2';
+                const tmp_11 = describe(tmp_10);
+                tmp_9(tmp_11);
+                let tmp_12: null;
                 {
-                    const tmp_10: string = '7';
-                    const tmp_11 = attempt(tmp_10);
-                    (rt.print(tmp_11), null);
-                    let tmp_12: null;
+                    const tmp_13: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
+                    const tmp_14: string = '7';
+                    const tmp_15 = attempt(tmp_14);
+                    tmp_13(tmp_15);
+                    let tmp_16: null;
                     {
-                        const tmp_13: string = 'seven';
-                        const tmp_14 = attempt(tmp_13);
-                        (rt.print(tmp_14), null);
-                        let tmp_15: null;
+                        const tmp_17: (a0: string) => null = (a0: string): null => (
+                            rt.print(a0),
+                            null
+                        );
+                        const tmp_18: string = 'seven';
+                        const tmp_19 = attempt(tmp_18);
+                        tmp_17(tmp_19);
+                        let tmp_20: null;
                         {
-                            const tmp_16: (a0: number) => number = rt.closure(
+                            const tmp_21: (a0: string) => null = (a0: string): null => (
+                                rt.print(a0),
+                                null
+                            );
+                            const tmp_22: (a0: number) => number = rt.closure(
                                 () =>
                                     (n: number): number => {
                                         let n_2: unknown;
@@ -471,14 +487,18 @@ function program(): ErrorRow7<T_2> {
                                 [] as const,
                                 false,
                             );
-                            const tmp_17 = twice<number, unknown, {}>(tmp_16, 2);
-                            const tmp_18: string = '' + scalarDisplay(tmp_17) + '';
-                            (rt.print(tmp_18), null);
-                            let tmp_19: null;
+                            const tmp_23 = twice<number, unknown, {}>(tmp_22, 2);
+                            const tmp_24: string = '' + scalarDisplay(tmp_23) + '';
+                            tmp_21(tmp_24);
+                            let tmp_25: null;
                             {
-                                let tmp_20: null;
+                                let tmp_26: null;
                                 try {
-                                    const tmp_21 = twice<
+                                    const tmp_27: (a0: string) => null = (a0: string): null => (
+                                        rt.print(a0),
+                                        null
+                                    );
+                                    const tmp_28 = twice<
                                         number,
                                         unknown,
                                         {
@@ -486,11 +506,15 @@ function program(): ErrorRow7<T_2> {
                                             readonly Odd: readonly [number];
                                         }
                                     >(halve, 12);
-                                    const tmp_22: string = '' + scalarDisplay(tmp_21) + '';
-                                    (rt.print(tmp_22), null);
-                                    let tmp_23: null;
+                                    const tmp_29: string = '' + scalarDisplay(tmp_28) + '';
+                                    tmp_27(tmp_29);
+                                    let tmp_30: null;
                                     {
-                                        const tmp_24 = twice<
+                                        const tmp_31: (a0: string) => null = (a0: string): null => (
+                                            rt.print(a0),
+                                            null
+                                        );
+                                        const tmp_32 = twice<
                                             number,
                                             unknown,
                                             {
@@ -498,67 +522,70 @@ function program(): ErrorRow7<T_2> {
                                                 readonly Odd: readonly [number];
                                             }
                                         >(halve, 6);
-                                        const tmp_25: string = '' + scalarDisplay(tmp_24) + '';
-                                        const tmp_26: null = (rt.print(tmp_25), null);
-                                        tmp_23 = tmp_26;
+                                        const tmp_33: string = '' + scalarDisplay(tmp_32) + '';
+                                        const tmp_34: null = tmp_31(tmp_33);
+                                        tmp_30 = tmp_34;
                                     }
-                                    tmp_20 = tmp_23;
+                                    tmp_26 = tmp_30;
                                 } catch (error) {
-                                    const tmp_28: ErrorRow5 = caughtValue<ErrorRow5>(error);
-                                    let tmp_27: null;
+                                    const tmp_36: ErrorRow5 = caughtValue<ErrorRow5>(error);
+                                    let tmp_35: null;
                                     {
-                                        const matched: ErrorRow5 = tmp_28 as ErrorRow5;
+                                        const matched: ErrorRow5 = tmp_36 as ErrorRow5;
                                         switch (matched['tag']) {
                                             case 'Odd': {
                                                 n_2 = matched.items[0];
 
-                                                const tmp_29 = rt.scalarRead<number>(n_2);
-                                                const tmp_30: string =
-                                                    '' + scalarDisplay(tmp_29) + ' is odd';
-                                                const tmp_31: null = (rt.print(tmp_30), null);
-                                                tmp_27 = tmp_31;
+                                                const tmp_37: (a0: string) => null = (
+                                                    a0: string,
+                                                ): null => (rt.print(a0), null);
+                                                const tmp_38 = rt.scalarRead<number>(n_2);
+                                                const tmp_39: string =
+                                                    '' + scalarDisplay(tmp_38) + ' is odd';
+                                                const tmp_40: null = tmp_37(tmp_39);
+                                                tmp_35 = tmp_40;
                                                 break;
                                             }
                                             default: {
-                                                tmp_32 = matched;
+                                                tmp_41 = matched;
 
-                                                const tmp_33: ErrorRow6 = (() => {
-                                                    const value = tmp_32 as ErrorRow6;
-                                                    tmp_32 = EMPTY;
+                                                const tmp_42: ErrorRow6 = (() => {
+                                                    const value = tmp_41 as ErrorRow6;
+                                                    tmp_41 = EMPTY;
                                                     return value;
                                                 })();
-                                                throw new LaminarThrow(tmp_33);
+                                                throw new LaminarThrow(tmp_42);
                                                 break;
                                             }
                                         }
                                     }
-                                    tmp_20 = tmp_27;
+                                    tmp_26 = tmp_35;
                                 }
-                                tmp_19 = tmp_20;
+                                tmp_25 = tmp_26;
                             }
-                            tmp_15 = tmp_19;
+                            tmp_20 = tmp_25;
                         }
-                        tmp_12 = tmp_15;
+                        tmp_16 = tmp_20;
                     }
-                    tmp_9 = tmp_12;
+                    tmp_12 = tmp_16;
                 }
-                tmp_6 = tmp_9;
+                tmp_8 = tmp_12;
             }
-            tmp_3 = tmp_6;
+            tmp_4 = tmp_8;
         }
-        const tmp_34: ErrorRow7<T_2> = { tag: 'Completed', items: [tmp_3] };
-        return tmp_34;
+        const tmp_43: ErrorRow7<T_2> = { tag: 'Completed', items: [tmp_4] };
+        return tmp_43;
     } catch (error) {
-        const tmp_35: ErrorRow8 = caughtValue<ErrorRow8>(error);
+        const tmp_44: ErrorRow8 = caughtValue<ErrorRow8>(error);
         {
-            const matched: ErrorRow8 = tmp_35 as ErrorRow8;
+            const matched: ErrorRow8 = tmp_44 as ErrorRow8;
             switch (matched['tag']) {
                 default: {
                     error_2 = matched;
 
-                    const tmp_36: ErrorRow8 = rt.copy(rt.scalarRead<ErrorRow8>(error_2));
-                    const tmp_37: ErrorRow7<T_2> = { tag: 'Failed', items: [tmp_36] };
-                    return tmp_37;
+                    const tmp_45: ErrorRow8 = rt.copy(rt.scalarRead<ErrorRow8>(error_2));
+                    const tmp_46: ErrorRow7<T_2> = { tag: 'Failed', items: [tmp_45] };
+                    return tmp_46;
                 }
             }
         }

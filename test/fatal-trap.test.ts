@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { checkSource } from '../src/frontend.ts';
+import { bundledPlatformSelection, compatibilityOperation } from '../src/compatibility-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -159,36 +161,19 @@ const inTry = () => {
     );
 };
 const printingTrap = (): TypedProgram => {
-    const payload = {
-        tag: 'record' as const,
-        fields: ['message', 'operation', 'resource'].map((name) => ({
-            name,
-            type: irCon('String'),
-        })),
-    };
-    const throws = {
-        tag: 'record' as const,
-        fields: [
-            {
-                name: 'IoError',
-                type: { tag: 'tuple' as const, items: [payload] },
-            },
-        ],
-    };
-    const printType = {
-        tag: 'fn' as const,
-        args: [{ ...irPlain(irCon('String')), mode: 'shared' as const }],
-        result: irPlain(irUnit()),
-        throws,
-        effects: { id: 'print', names: ['Stdout'], includes: [] },
-    };
+    // `print` is the bundled platform's checked operation, taken from a checked program.
+    const checked = checkSource('try print("") catch { IoError(_) -> () }', { platformSelection: bundledPlatformSelection() });
+    const operation = compatibilityOperation('print');
+    const imported = checked.imports.find((entry) => entry.definition === operation)!;
+    const printType = imported.type as any;
+    const throws = printType.throws;
     const program = unit(
         [
             {
                 op: 'global',
                 origin: 'origin',
                 out: { id: 'print', type: irPlain(printType) },
-                instance: { definition: 'native/print', arguments: [], type: printType },
+                instance: { definition: operation, arguments: [], type: printType },
             },
             {
                 op: 'string',
@@ -245,7 +230,8 @@ const printingTrap = (): TypedProgram => {
         ],
         'tried',
     );
-    program.imports.push({ definition: 'native/print', quantified: [], type: printType });
+    program.imports.push(imported);
+    program.runtimeAuthority = checked.runtimeAuthority;
     return program;
 };
 const trappingFunction = (): TypedProgram => {

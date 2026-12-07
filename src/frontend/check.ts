@@ -1,3 +1,4 @@
+import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
 import { definitionIdentity } from './identity.ts';
 import type { Bound } from './constraints.ts';
@@ -164,10 +165,14 @@ export class Checker {
             environment === undefined
                 ? builtinSourceBindings(policy.linearTypes, false)
                 : new Map(
-                      [...environment].map(
-                          ([name, scheme]) =>
-                              [name, { scheme, definition: `native/${name}` }] as const,
-                      ),
+                      // Effectful services are never custom natives; they exist only as
+                      // checked platform operations.
+                      [...environment]
+                          .filter(([name]) => !isHostService(name))
+                          .map(
+                              ([name, scheme]) =>
+                                  [name, { scheme, definition: `native/${name}` }] as const,
+                          ),
                   );
         for (const [name, binding] of this.platformSelection?.bindings ?? [])
             bindings.set(name, binding);
@@ -800,7 +805,7 @@ export class Checker {
                 ),
             );
             let plainBinders = new Set<number>();
-            if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast, false));
+            if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
             else {
                 const mut = findMut(ast);
                 if (mut !== undefined)

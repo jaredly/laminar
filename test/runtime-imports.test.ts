@@ -1,3 +1,4 @@
+import { isHostService } from '../src/host-services.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,6 @@ import { compileLinear, compileTs } from '../src/compiler.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import {
-    builtinEffects,
     checkConventions,
     checkReads,
     requireImport,
@@ -139,7 +139,7 @@ it('rejects a reads parameter whose generic type a native could keep', () => {
 });
 
 for (const entry of runtimeImports)
-    for (const style of entry.name in builtinEffects ? ['direct', 'first-class'] : ['direct'])
+    for (const style of isHostService(entry.name) ? ['direct', 'first-class'] : ['direct'])
         it(`implements ${entry.name} ${style} on every claimed backend`, () => {
             const probe = probes[entry.name]!;
             const dual = probe.startsWith('// laminar: dual');
@@ -162,7 +162,7 @@ for (const entry of runtimeImports)
                     ).result,
                 ).toMatchObject({ name: returned(null).name });
             if (
-                entry.name in builtinEffects &&
+                isHostService(entry.name) &&
                 (linearNatives as readonly string[]).includes(entry.name)
             )
                 expect(() => compileLinear(checkedEntry(source))).not.toThrow();

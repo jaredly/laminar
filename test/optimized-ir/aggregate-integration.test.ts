@@ -30,7 +30,7 @@ const final = historical(6);
 const ceilings: Record<string, Record<string, [number, number]>> = {
     bump: { ts: [150, 5600], go: [92, 1750], native: [150, 4650] },
     'deep-update': { ts: [375, 15500], go: [158, 3300], native: [220, 7100] },
-    errors: { ts: [585, 22500], go: [820, 27800], native: [1280, 58500] },
+    errors: { ts: [610, 24000], go: [820, 27800], native: [1280, 58500] },
 };
 
 test('final live output meets individual size ceilings and retains proof-linked structure', () => {

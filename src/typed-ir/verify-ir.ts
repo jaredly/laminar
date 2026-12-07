@@ -53,7 +53,8 @@ import {
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
 import { erasedCases } from '../frontend/erase-unions.ts';
-import { runtimeImportErrors, builtinEffects } from '../runtime-imports.ts';
+import { runtimeImportErrors } from '../runtime-imports.ts';
+import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 
 type Revisions = Map<string, number>;
@@ -680,24 +681,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     );
             }
         }
-        if (checksEffects && imported.definition.startsWith('native/')) {
-            const performs = builtinEffects[imported.definition.slice('native/'.length)] ?? [];
-            const type = imported.type;
-            const listed = type.tag === 'fn' ? type.effects?.names : undefined;
-            if (!performs.every((name) => listed?.includes(name)))
-                fail(`Native import ${imported.definition} omits an effect`);
-            if (imported.definition === 'native/spawn') {
-                const task = type.tag === 'fn' ? type.args[0] : undefined;
-                if (
-                    type.tag !== 'fn' ||
-                    task?.tag !== 'plain' ||
-                    task.value.tag !== 'fn' ||
-                    !task.value.effects ||
-                    !effectsWithin(task.value.effects, type.effects)
-                )
-                    fail('Native spawn must perform what its task does');
-            }
-        }
+        // Effectful runtime services are reachable only through checked platform operations.
+        if (
+            imported.definition.startsWith('native/') &&
+            isHostService(imported.definition.slice('native/'.length))
+        )
+            fail(`Native import ${imported.definition} bypasses platform authority`);
         definitions.set(imported.definition, imported);
     }
     // Every signature is checked and registered before any body, which may name one that
@@ -1498,13 +1487,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     binding!.effects.some((e) => !allowed?.includes(e))
                 )
                     fail('Spawning performs an unlisted platform effect', origin);
-            } else if (
-                detached &&
-                checksEffects &&
-                current !== 'any' &&
-                !current?.names.includes('Spawn')
-            )
-                fail('Spawning is an effect that is not listed here', origin);
+            } else if (detached) fail('Detached task has no authorized spawn operation', origin);
             const effects: { cap: Cap; type: SemanticType }[] = [];
             const lent: SlotRef[] = [];
             args.forEach((id, index) => {
