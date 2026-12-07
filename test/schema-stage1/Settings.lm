@@ -15,8 +15,8 @@ type opaque Settings := {
 impl Settings {
     fn schema(): Schema(Settings) {
         let fields = [
-            Schema.field("title", Option.Some("The window title."), Schema.stringKind("Title")),
-            Schema.field("preview", Option.Some("Whether to draw a preview pane."), Schema.boolKind("Preview")),
+            Schema.field("title", Option.Some("The window title."), Option.None, Schema.stringKind("Title")),
+            Schema.field("preview", Option.Some("Whether to draw a preview pane."), Option.None, Schema.boolKind("Preview")),
         ]
         let decode = fn (
             input: Schema.Input,

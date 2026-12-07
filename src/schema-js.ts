@@ -113,6 +113,7 @@ export function generateSchemaArtifact(
                         ...(field.description !== undefined
                             ? { description: field.description }
                             : {}),
+                        ...(field.default !== undefined ? { default: field.default } : {}),
                         shape: inline(field.shape, seen),
                     })),
                 };
@@ -181,8 +182,12 @@ function runtimeSource(
     // validator and the checked Laminar decoder accept exactly the same text.
     const intLow = ints === 'exact' ? '-9223372036854775808n' : '-9007199254740991n';
     const intHigh = ints === 'exact' ? '9223372036854775807n' : '9007199254740991n';
+    // Signed zero survives JSON only as a marker, and a default keeps the sign it was written with.
+    const shapeJson = JSON.stringify(shape, (_key, value) =>
+        typeof value === 'number' && Object.is(value, -0) ? '-0' : value,
+    );
     return `// Generated from the checked schema of ${typeName.slice(0, -'Input'.length) || typeName}.
-const __shape = ${JSON.stringify(shape)};
+const __shape = ${shapeJson};
 
 const __hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const __error = (path, code, expected) => ({ path: path, code: code, expected: expected });
@@ -231,6 +236,32 @@ const __expected = (shape) => {
         case "enum": return "enum";
         case "option": return "option";
         case "nominal": return shape.name;
+    }
+};
+
+// A canonical default as the external input value its own decoder admits.
+const __defaultValue = (value) => {
+    switch (value.kind) {
+        case "bool":
+        case "string":
+            return value.value;
+        case "float":
+            return value.value === "-0" ? -0 : value.value;
+        case "int":
+            return value.scalar === "U8" || value.scalar === "U32"
+                ? Number(value.text)
+                : value.text;
+        case "enum":
+            return value.name;
+        case "option":
+            return value.value === null
+                ? { tag: "None" }
+                : { tag: "Some", value: __defaultValue(value.value) };
+        case "record": {
+            const output = {};
+            for (const field of value.fields) __put(output, field.key, __defaultValue(field.value));
+            return output;
+        }
     }
 };
 
@@ -365,7 +396,11 @@ const __decodeRecord = (value, shape, path, stack) => {
         const at = path.concat([field.key]);
         const found = __data(value, field.key);
         if (found.missing) {
-            if (field.shape.kind === "option") __put(output, field.key, { tag: "None" });
+            if (field.default !== undefined) {
+                const decoded = __decode(__defaultValue(field.default), field.shape, at, inner);
+                if (decoded.ok) __put(output, field.key, decoded.value);
+                else fieldErrors.push(...decoded.errors);
+            } else if (field.shape.kind === "option") __put(output, field.key, { tag: "None" });
             else fieldErrors.push(__error(at, "missing", __expected(field.shape)));
             continue;
         }

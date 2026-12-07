@@ -6,7 +6,7 @@
 // like a hand-written member. Nested nominal schemas are composed through their public
 // `Schema(U)` capabilities; for an imported type the call is a placeholder replaced by that
 // member's canonical identity, because a source file need not be able to spell it.
-import type { Type, TypeDecl } from './ast.ts';
+import type { Linear, Type, TypeDecl } from './ast.ts';
 import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { TypeDiagnostic } from './types.ts';
 
@@ -57,13 +57,33 @@ const scalar = (name: string): name is Scalar => scalars.has(name as Scalar);
 
 type NominalRef = { kind: 'local'; name: string } | { kind: 'imported'; placeholder: string };
 /**
+ * A checked field default in the subset a schema can describe: its shape is resolved, so it
+ * names no local spellings and can be published, fingerprinted and encoded without the
+ * declaring module. Integers keep their exact digit text and floats keep signed zero.
+ */
+export type SchemaDefault =
+    | { kind: 'bool'; value: boolean }
+    | { kind: 'string'; value: string }
+    | { kind: 'int'; text: string; scalar: string }
+    | { kind: 'float'; value: number }
+    | { kind: 'option'; value: SchemaDefault | null }
+    | { kind: 'record'; fields: { key: string; value: SchemaDefault }[] }
+    | { kind: 'enum'; name: string };
+/** One record field's shape, documentation comment and declared default, if any. */
+export type ShapeField = {
+    key: string;
+    description?: string;
+    default?: SchemaDefault;
+    shape: SchemaShape;
+};
+/**
  * The checked shape of one authorized type. A nominal node is a reference: its own shape is
  * published beside it, keyed by canonical identity, so external generators inline it.
  */
 export type SchemaShape =
     | { kind: 'scalar'; name: Scalar }
     | { kind: 'option'; inner: SchemaShape }
-    | { kind: 'record'; fields: { key: string; description?: string; shape: SchemaShape }[] }
+    | { kind: 'record'; fields: ShapeField[] }
     | { kind: 'enum'; cases: { name: string; description?: string }[] }
     | { kind: 'nominal'; ref: NominalRef; name: string };
 type Shape = SchemaShape;
@@ -105,15 +125,44 @@ const literal = (text: string): string => {
 /** An `Option(String)` of a description, for the generated descriptor. */
 const optionOf = (text: string | undefined): string =>
     text === undefined ? 'Option.None' : `Option.Some(${literal(text)})`;
+/** A canonical default as the `Schema.Input` expression that encodes it. */
+const inputOf = (value: SchemaDefault): string => {
+    switch (value.kind) {
+        case 'bool':
+            return `Schema.Input.IBool(${value.value})`;
+        case 'string':
+            return `Schema.Input.IString(${literal(value.value)})`;
+        case 'int':
+            return `Schema.Input.IInteger(${q(value.text)})`;
+        case 'float':
+            return `Schema.Input.IFloat(${floatSource(value.value)})`;
+        case 'option':
+            return value.value === null
+                ? 'Schema.Input.INone'
+                : `Schema.Input.ISome(${inputOf(value.value)})`;
+        case 'record':
+            return `Schema.Input.IRecord([${value.fields
+                .map((field) => `(${q(field.key)}, ${inputOf(field.value)})`)
+                .join(', ')}])`;
+        case 'enum':
+            return `Schema.Input.IEnum(${q(value.name)})`;
+    }
+};
+/** An `Option(Input)` of a default, for the generated descriptor. */
+const defaultOption = (value: SchemaDefault | undefined): string =>
+    value === undefined ? 'Option.None' : `Option.Some(${inputOf(value)})`;
 const pathText = (path: readonly string[]): string =>
     path.length ? `\`${path.join('.')}\`` : 'the root value';
 
 /** A shape is built only from the finite subset stage 2 admits. */
 class Shaper {
     private readonly out: Map<string, string>;
+    /** Nominal declarations whose defaults are being canonicalized, to stop a recursive one. */
+    private readonly shaping = new Set<string>();
     constructor(
         private readonly context: SchemaDeriveContext,
         placeholders: Map<string, string>,
+        private readonly requestLoc: number,
     ) {
         this.out = placeholders;
     }
@@ -126,7 +175,7 @@ class Shaper {
                         path,
                         'an open record, whose remaining fields are unknown',
                     );
-                const fields: { key: string; description?: string; shape: Shape }[] = [];
+                const fields: ShapeField[] = [];
                 for (const field of type.fields) {
                     const shape = this.shape(field.type, [...path, field.name], false);
                     if (!isShape(shape)) return shape;
@@ -134,9 +183,21 @@ class Shaper {
                     const description = this.context.docs
                         ? descriptionAt(this.context.docs, field.loc)
                         : undefined;
+                    // A default is canonicalized here, from the declaration AST, because the
+                    // type checker has not run yet when derivation does.
+                    let value: SchemaDefault | undefined;
+                    if ('name' in field && field.default !== undefined) {
+                        const checked = this.defaultValue(field.default, shape, [
+                            ...path,
+                            field.name,
+                        ]);
+                        if (checked instanceof TypeDiagnostic) return checked;
+                        value = checked;
+                    }
                     fields.push({
                         key: field.name,
                         ...(description ? { description } : {}),
+                        ...(value ? { default: value } : {}),
                         shape,
                     });
                 }
@@ -205,6 +266,204 @@ class Shaper {
                 );
         }
     }
+    /**
+     * Canonicalize a declaration's closed-literal default against the shape it must have.
+     * Only the subset a schema can describe is accepted; anything else is reported at the
+     * `derive schema` item with the field path. The result names no source spellings, so it
+     * can be published, fingerprinted and decoded without re-running the declaration.
+     */
+    private defaultValue(
+        value: Linear,
+        shape: Shape,
+        path: readonly string[],
+        seen: ReadonlySet<string> = new Set(),
+    ): SchemaDefault | TypeDiagnostic {
+        switch (shape.kind) {
+            case 'scalar':
+                return this.scalarDefault(value, shape.name, path);
+            case 'option': {
+                const tag = constructorOf(value);
+                if (tag?.name === 'None' && tag.args.length === 0)
+                    return { kind: 'option', value: null };
+                if (tag?.name === 'Some' && tag.args.length === 1) {
+                    const inner = this.defaultValue(tag.args[0]!, shape.inner, path, seen);
+                    if (inner instanceof TypeDiagnostic) return inner;
+                    return { kind: 'option', value: inner };
+                }
+                return this.defaultUnsupported(path, 'is not a `None` or `Some` value');
+            }
+            case 'record': {
+                if (value.type !== 'record')
+                    return this.defaultUnsupported(path, 'is not a record literal');
+                return this.recordDefault(value, shape.fields, undefined, path, seen);
+            }
+            case 'enum': {
+                const tag = constructorOf(value);
+                if (
+                    tag === undefined ||
+                    tag.args.length ||
+                    !shape.cases.some((c) => c.name === tag.name)
+                )
+                    return this.defaultUnsupported(path, 'is not one of this enum’s cases');
+                return { kind: 'enum', name: tag.name };
+            }
+            case 'nominal':
+                return this.nominalDefault(value, shape, path, seen);
+        }
+    }
+
+    private scalarDefault(
+        value: Linear,
+        name: Scalar,
+        path: readonly string[],
+    ): SchemaDefault | TypeDiagnostic {
+        switch (name) {
+            case 'Bool':
+                return value.type === 'bool'
+                    ? { kind: 'bool', value: value.value }
+                    : this.defaultUnsupported(path, 'is not a `Bool` literal');
+            case 'String':
+                return value.type === 'string' && !value.interp.length
+                    ? { kind: 'string', value: value.head }
+                    : this.defaultUnsupported(path, 'is not a plain string literal');
+            case 'Float': {
+                if (value.type !== 'number')
+                    return this.defaultUnsupported(path, 'is not a number');
+                const number = value.int !== undefined ? Number(value.int) : value.value;
+                return Number.isFinite(number)
+                    ? { kind: 'float', value: number }
+                    : this.defaultUnsupported(path, 'is not a finite float');
+            }
+            default: {
+                if (value.type !== 'number' || value.int === undefined)
+                    return this.defaultUnsupported(path, `is not a \`${name}\` integer literal`);
+                if (!integerInRange(value.int, name))
+                    return this.defaultUnsupported(path, `is outside the range of \`${name}\``);
+                return { kind: 'int', text: value.int, scalar: name };
+            }
+        }
+    }
+
+    private nominalDefault(
+        value: Linear,
+        shape: Extract<Shape, { kind: 'nominal' }>,
+        path: readonly string[],
+        seen: ReadonlySet<string>,
+    ): SchemaDefault | TypeDiagnostic {
+        const ref = shape.ref;
+        if (ref.kind !== 'local')
+            return this.defaultUnsupported(
+                path,
+                'constructs an imported nominal type, whose input structure is not published',
+            );
+        const declaration = this.context.localTypes.get(ref.name);
+        if (!declaration || declaration.type !== 'nominal')
+            return this.defaultUnsupported(path, 'does not name a local nominal type');
+        if (this.shaping.has(ref.name)) return this.defaultUnsupported(path, 'is recursive');
+        this.shaping.add(ref.name);
+        try {
+            const backing = this.shape(declaration.backing, path, true);
+            if (!isShape(backing)) return backing;
+            if (backing.kind === 'enum') {
+                const tag = constructorOf(value);
+                if (
+                    tag === undefined ||
+                    tag.args.length ||
+                    !backing.cases.some((one) => one.name === tag.name)
+                )
+                    return this.defaultUnsupported(path, 'is not one of the type’s enum cases');
+                return { kind: 'enum', name: tag.name };
+            }
+            if (backing.kind === 'record') {
+                const record =
+                    value.type === 'record'
+                        ? value
+                        : value.type === 'constructor' &&
+                            value.wrapper &&
+                            value.args.length === 1 &&
+                            value.args[0]!.type === 'record'
+                          ? value.args[0]!
+                          : undefined;
+                if (record === undefined)
+                    return this.defaultUnsupported(path, 'is not a record of this nominal type');
+                if (seen.has(ref.name))
+                    return this.defaultUnsupported(path, 'constructs a recursive record');
+                const declaration = this.context.localTypes.get(ref.name);
+                const fields =
+                    declaration?.type === 'nominal' && declaration.backing.type === 'record'
+                        ? declaration.backing
+                        : undefined;
+                return this.recordDefault(
+                    record,
+                    backing.fields,
+                    fields,
+                    path,
+                    new Set([...seen, ref.name]),
+                );
+            }
+            // A nominal wrapper adds no node: its default is its backing's value.
+            if (
+                value.type === 'constructor' &&
+                value.args.length === 1 &&
+                (value.wrapper || baseName(ref.name) === value.name)
+            )
+                return this.defaultValue(value.args[0]!, backing, path, seen);
+            return this.defaultValue(value, backing, path, seen);
+        } finally {
+            this.shaping.delete(ref.name);
+        }
+    }
+
+    private recordDefault(
+        value: Extract<Linear, { type: 'record' }>,
+        fields: readonly ShapeField[],
+        declaration: Extract<Type, { type: 'record' }> | undefined,
+        path: readonly string[],
+        seen: ReadonlySet<string>,
+    ): SchemaDefault | TypeDiagnostic {
+        const byKey = new Map(fields.map((field) => [field.key, field]));
+        const values = new Map<string, SchemaDefault>();
+        for (const field of value.fields) {
+            const target = byKey.get(field.name);
+            // An unknown field is a checker error, not a schema one; leave it to the checker.
+            if (!target) continue;
+            const one = this.defaultValue(field.value, target.shape, [...path, field.name], seen);
+            if (one instanceof TypeDiagnostic) return one;
+            values.set(field.name, one);
+        }
+        // Construction fills every omitted defaulted field, so the canonical value has them.
+        if (declaration)
+            for (const field of declaration.fields) {
+                if (!('name' in field) || field.default === undefined) continue;
+                if (values.has(field.name)) continue;
+                const target = byKey.get(field.name);
+                if (!target) continue;
+                const one = this.defaultValue(
+                    field.default,
+                    target.shape,
+                    [...path, field.name],
+                    seen,
+                );
+                if (one instanceof TypeDiagnostic) return one;
+                values.set(field.name, one);
+            }
+        return {
+            kind: 'record',
+            fields: [...values]
+                .sort(([a], [b]) => (a < b ? -1 : 1))
+                .map(([key, value]) => ({ key, value })),
+        };
+    }
+
+    private defaultUnsupported(path: readonly string[], reason: string): TypeDiagnostic {
+        const filled = pathText(path);
+        return new TypeDiagnostic(
+            'schema-default-unsupported',
+            this.requestLoc,
+            `Cannot derive schema: the default for ${filled} ${reason}`,
+        );
+    }
+
     private named(written: string, loc: number, path: readonly string[]): Shape | TypeDiagnostic {
         const full = this.context.resolve(written);
         if (!hasPrefix(full) && scalar(baseName(full)))
@@ -283,6 +542,44 @@ class Shaper {
 
 const isShape = (value: Shape | TypeDiagnostic): value is Shape =>
     Object.prototype.hasOwnProperty.call(value, 'kind');
+
+/** A constructor expression's case name and arguments, if it is a constructor at all. */
+const constructorOf = (value: Linear): { name: string; args: readonly Linear[] } | undefined =>
+    value.type === 'constructor' ? { name: value.name, args: value.args } : undefined;
+
+/** Whether exact integer text fits the scalar's inherent range. */
+const integerInRange = (text: string, scalar: string): boolean => {
+    if (!/^-?(?:0|[1-9][0-9]*)$/u.test(text)) return false;
+    const value = BigInt(text);
+    switch (scalar) {
+        case 'U8':
+            return value >= 0n && value <= 255n;
+        case 'U32':
+            return value >= 0n && value <= 4294967295n;
+        case 'U64':
+            return value >= 0n && value <= 18446744073709551615n;
+        default:
+            return value >= -9223372036854775808n && value <= 9223372036854775807n;
+    }
+};
+/** A finite binary64 as Laminar source text, which has no exponent form. */
+const floatSource = (value: number): string => {
+    if (Object.is(value, -0)) return '-0.0';
+    let text = String(value);
+    const exponent = /^(-?)(\d+)(?:\.(\d+))?e([+-]?\d+)$/iu.exec(text);
+    if (exponent) {
+        const [, sign, whole, fraction = '', power] = exponent;
+        const digits = whole! + fraction;
+        const point = whole!.length + Number(power);
+        text =
+            point <= 0
+                ? `${sign}0.${'0'.repeat(-point)}${digits}`
+                : point >= digits.length
+                  ? `${sign}${digits}${'0'.repeat(point - digits.length)}.0`
+                  : `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+    }
+    return text.includes('.') ? text : `${text}.0`;
+};
 const baseName = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
 const hasPrefix = (name: string): boolean => name.includes('.') || name.includes('@');
 const isBuiltin = (name: string): boolean =>
@@ -387,7 +684,7 @@ export function deriveSchema(
         placeholders,
         fresh: (prefix) => `${prefix}${counter++}`,
     };
-    const shaper = new Shaper(context, placeholders);
+    const shaper = new Shaper(context, placeholders, request.loc);
     const cycle = schemaCycle(request.typeName, context);
     if (cycle)
         return {
@@ -489,7 +786,7 @@ function descriptorOf(out: Out, shape: Shape): string {
             return `Schema.recordKind([${shape.fields
                 .map(
                     (field) =>
-                        `Schema.field(${q(field.key)}, ${optionOf(field.description)}, ${descriptorOf(out, field.shape)})`,
+                        `Schema.field(${q(field.key)}, ${optionOf(field.description)}, ${defaultOption(field.default)}, ${descriptorOf(out, field.shape)})`,
                 )
                 .join(', ')}])`;
         case 'enum':
@@ -534,9 +831,12 @@ function decodeValue(out: Out, shape: Shape, value: string, path: readonly strin
         case 'nominal': {
             const item = out.fresh('value');
             const errors = out.fresh('errors');
-            return `match Schema.decode(${schemaRef(shape.ref)}(), ${value}) {
-    Schema.Result.Ok(${item}) -> Schema.Result.Ok(${item})
-    Schema.Result.Err(${errors}) -> Schema.Result.Err(Schema.prepend(${p}, ${errors}))
+            // A block, so this can be the scrutinee of an enclosing `match` such as an option's.
+            return `{
+    match Schema.decode(${schemaRef(shape.ref)}(), ${value}) {
+        Schema.Result.Ok(${item}) -> Schema.Result.Ok(${item})
+        Schema.Result.Err(${errors}) -> Schema.Result.Err(Schema.prepend(${p}, ${errors}))
+    }
 }`;
         }
         case 'option': {
@@ -568,14 +868,22 @@ function decodeField(
     key: string,
     entries: string,
     path: readonly string[],
+    value: SchemaDefault | undefined,
 ): string {
-    if (shape.kind === 'scalar')
+    const fallback =
+        value === undefined
+            ? undefined
+            : shape.kind === 'scalar'
+              ? `${decodeCall(shape.name)}(Schema.Lookup.Found(${inputOf(value)}), ${JSON.stringify(path)})`
+              : decodeValue(out, shape, inputOf(value), path);
+    if (shape.kind === 'scalar' && value === undefined)
         return `${decodeCall(shape.name)}(Schema.lookup(${q(key)}, ${entries}), ${JSON.stringify(path)})`;
     const found = out.fresh('value');
     const missing =
-        shape.kind === 'option'
+        fallback ??
+        (shape.kind === 'option'
             ? `Schema.Result.Ok(Option.None)`
-            : `Schema.Result.Err([Schema.error(${JSON.stringify(path)}, "missing", ${q(expectedOf(shape))})])`;
+            : `Schema.Result.Err([Schema.error(${JSON.stringify(path)}, "missing", ${q(expectedOf(shape))})])`);
     return `match Schema.lookup(${q(key)}, ${entries}) {
     Schema.Lookup.Found(${found}) -> ${decodeValue(out, shape, found, path)}
     Schema.Lookup.Missing -> ${missing}
@@ -600,7 +908,7 @@ function decodeOwner(out: Out, shape: Shape, typeName: string, value: string): s
 /** A record decoder; with `typeName` it constructs that nominal record, else a structural one. */
 function decodeRecordValue(
     out: Out,
-    fields: readonly { key: string; description?: string; shape: Shape }[],
+    fields: readonly ShapeField[],
     value: string,
     path: readonly string[],
     typeName?: string,
@@ -612,14 +920,21 @@ function decodeRecordValue(
         return {
             ...field,
             variable,
-            text: decodeField(out, field.shape, field.key, entries, [...path, field.key]),
+            text: decodeField(
+                out,
+                field.shape,
+                field.key,
+                entries,
+                [...path, field.key],
+                field.default,
+            ),
         };
     });
     const errorName = out.fresh('errors');
     const descriptor = `[${fields
         .map(
             (field) =>
-                `Schema.field(${q(field.key)}, ${optionOf(field.description)}, ${descriptorOf(out, field.shape)})`,
+                `Schema.field(${q(field.key)}, ${optionOf(field.description)}, ${defaultOption(field.default)}, ${descriptorOf(out, field.shape)})`,
         )
         .join(', ')}]`;
     const unknown = `Schema.unknownErrors(${descriptor}, ${p}, ${entries})`;
@@ -691,9 +1006,12 @@ function encodeValue(out: Out, shape: Shape, value: string, path: readonly strin
         case 'nominal': {
             const item = out.fresh('value');
             const errors = out.fresh('errors');
-            return `match Schema.encode(${schemaRef(shape.ref)}(), ${value}) {
-    Schema.Result.Ok(${item}) -> Schema.Result.Ok(${item})
-    Schema.Result.Err(${errors}) -> Schema.Result.Err(Schema.prepend(${JSON.stringify(path)}, ${errors}))
+            // A block, so this can be the scrutinee of an enclosing `match` such as an option's.
+            return `{
+    match Schema.encode(${schemaRef(shape.ref)}(), ${value}) {
+        Schema.Result.Ok(${item}) -> Schema.Result.Ok(${item})
+        Schema.Result.Err(${errors}) -> Schema.Result.Err(Schema.prepend(${JSON.stringify(path)}, ${errors}))
+    }
 }`;
         }
         case 'option': {

@@ -106,7 +106,10 @@ impl Schema {
         OptionKind(Descriptor),
         NominalKind(String, Option(String), Descriptor),
     ]
-    type Field := {key: String, description: Option(String), schema: Descriptor}
+    // A field carries its declaration's documentation comment, if it has one, and the
+    // declared default value as portable Input, if it has one; the generated decoder is the
+    // authority for using either.
+    type Field := {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
     type Case := {key: String, description: Option(String)}
 
     // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
@@ -146,8 +149,13 @@ impl Schema {
     fn nominalKind(name: String, description: Option(String), inner: Descriptor): Descriptor {
         Descriptor.NominalKind(name, description, inner)
     }
-    fn field(key: String, description: Option(String), schema: Descriptor): Field {
-        Field.{key: key, description: description, schema: schema}
+    fn field(
+        key: String,
+        description: Option(String),
+        default: Option(Input),
+        schema: Descriptor,
+    ): Field {
+        Field.{key: key, description: description, default: default, schema: schema}
     }
     fn enumCase(key: String, description: Option(String)): Case {
         Case.{key: key, description: description}

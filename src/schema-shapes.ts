@@ -5,14 +5,19 @@
 // canonical type identities instead of source spellings, so a consumer can resolve nested
 // schemas across module boundaries without seeing private representations.
 import { stableHash } from './stable-hash.ts';
-import type { SchemaShape, Scalar } from './frontend/schema-derive.ts';
+import type { SchemaDefault, SchemaShape, Scalar } from './frontend/schema-derive.ts';
 
 export type CheckedSchemaShape =
     | { kind: 'scalar'; name: Scalar }
     | { kind: 'option'; inner: CheckedSchemaShape }
     | {
           kind: 'record';
-          fields: { key: string; description?: string; shape: CheckedSchemaShape }[];
+          fields: {
+              key: string;
+              description?: string;
+              default?: SchemaDefault;
+              shape: CheckedSchemaShape;
+          }[];
       }
     | { kind: 'enum'; cases: { name: string; description?: string }[] }
     | { kind: 'nominal'; identity: string; name: string };
@@ -29,7 +34,31 @@ export type CheckedSchema = {
  * deliberately leaves out source paths and backend layouts: it keys portable artifacts, not
  * a particular build directory.
  */
-export const schemaEncodingVersion = 1;
+export const schemaEncodingVersion = 2;
+
+/** A default as stable JSON, keeping signed zero distinct from zero. */
+const portableDefault = (value: SchemaDefault | undefined): unknown => {
+    if (value === undefined) return null;
+    switch (value.kind) {
+        case 'float':
+            return { kind: 'float', value: Object.is(value.value, -0) ? '-0' : value.value };
+        case 'option':
+            return {
+                kind: 'option',
+                value: value.value === null ? null : portableDefault(value.value),
+            };
+        case 'record':
+            return {
+                kind: 'record',
+                fields: value.fields.map((field) => ({
+                    key: field.key,
+                    value: portableDefault(field.value),
+                })),
+            };
+        default:
+            return value;
+    }
+};
 
 /** Every published shape, keyed by canonical identity. */
 export function collectSchemaShapes(
@@ -65,6 +94,7 @@ export function schemaFingerprint(
                     fields: shape.fields.map((field) => ({
                         key: field.key,
                         description: field.description ?? null,
+                        default: portableDefault(field.default),
                         shape: portable(field.shape, seen),
                     })),
                 };
@@ -108,13 +138,19 @@ export function resolveSchemaShape(
             return inner && { kind: 'option', inner };
         }
         case 'record': {
-            const fields: { key: string; description?: string; shape: CheckedSchemaShape }[] = [];
+            const fields: {
+                key: string;
+                description?: string;
+                default?: SchemaDefault;
+                shape: CheckedSchemaShape;
+            }[] = [];
             for (const field of shape.fields) {
                 const resolved = resolveSchemaShape(field.shape, local, imported);
                 if (!resolved) return undefined;
                 fields.push({
                     key: field.key,
                     ...(field.description !== undefined ? { description: field.description } : {}),
+                    ...(field.default !== undefined ? { default: field.default } : {}),
                     shape: resolved,
                 });
             }

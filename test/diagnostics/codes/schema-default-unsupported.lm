@@ -1,0 +1,5 @@
+type Settings := {enabled: Bool = 5}
+
+impl Settings {
+    derive schema
+}
