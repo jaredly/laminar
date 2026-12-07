@@ -98,6 +98,15 @@ export type AssemblyRecipe = {
           readonly kind: 'go-native';
           readonly module: string;
       }
+    | {
+          readonly kind: 'ts-node';
+          /** Staged host module directory, e.g. `host/ts`. */
+          readonly module: string;
+          /** Staged host driver file, relative to the artifact root. */
+          readonly entry: string;
+          /** Staged module exporting foreign hosted-operation implementations. */
+          readonly operations?: string;
+      }
 );
 
 /**

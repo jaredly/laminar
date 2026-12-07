@@ -1,6 +1,6 @@
 # Plan: platform effects and runtime migration
 
-Status: stages 1–5 complete (2026-12-06). Extracted from [platforms](platforms-plan.md) for phase 3,
+Status: stages 1–5 complete (2026-12-06; closeout verification 2026-12-07). Extracted from [platforms](platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
 implementation sequence. Associated effect declarations and canonical identities are implemented;
 selected-platform runtime-service routing, compatibility runtime/entry migration and normal
@@ -543,6 +543,14 @@ Stage 5 implementation (2026-12-06):
   declared slots, and forged native imports of every service fail verification. The existing selection,
   restricted-platform, runtime-service and compatibility-corpus suites cover direct, first-class,
   alias/dependency, task-syntax, cleanup and generated-entry paths under restricted platforms.
+
+Stage 5 verification (2026-12-07): the closeout added the deferred-error matrix in
+[`stage4-commands.test.ts`](../../test/platforms/stage4-commands.test.ts). On C and Go, ordinary and
+optimized, deferral builds and runs an unreached helper while a reached error traps with no
+successful output, and strict checking rejects both cases with `type-mismatch`. Closeout runs:
+`test/platforms` 110 pass (3 support skips), `test/boundary` 97 pass, the
+effects/tasks/modules/ownership regression set 964 pass, and `bunx tsc --noEmit` passes. The full
+`bun run test:full` tier was not rerun for this closeout.
 
 ## Verification matrix and handoff
 

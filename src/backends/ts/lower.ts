@@ -44,7 +44,16 @@ import {
 } from './syntax.ts';
 /** One public definition. A generic definition that needs numeric dictionaries chooses
  * their types with `typeArguments`, in the definition's quantified order. */
-export type TsExport = { name: string; typeArguments?: readonly SemanticType[] };
+export type TsExport = {
+    /** Public export name. */
+    name: string;
+    /**
+     * Checked definition identity to export. Ordinary programs default to
+     * `unit/definition/<name>`; package programs pass their canonical definition identity.
+     */
+    definition?: string;
+    typeArguments?: readonly SemanticType[];
+};
 export type TsOptions = {
     optimization?: OptimizationOptions;
     ints?: 'default' | 'exact';
@@ -53,6 +62,13 @@ export type TsOptions = {
     exports?: readonly TsExport[];
     /** Force generator/scheduler lowering; tasks select it automatically. */
     suspending?: boolean;
+    /**
+     * Library mode: module specifier for platform-hosted operations. Each selected operation
+     * becomes a direct call to its exported symbol, so no foreign ABI is involved.
+     */
+    hostModule?: string;
+    /** Hosted operation definition identity -> exported name in `hostModule`. */
+    hostOperations?: ReadonlyMap<string, string>;
     /** Emit type-free JavaScript for an embedding host; the runtime is imported separately. */
     javascript?: boolean;
     /** Names the inlined runtime already exports, so a public definition may not reuse them. */
@@ -191,7 +207,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     if (library) {
         const seen = new Set<string>();
         for (const spec of exportSpecs) {
-            const unit = units.get(`unit/definition/${spec.name}`);
+            const unit = units.get(spec.definition ?? `unit/definition/${spec.name}`);
             if (!unit)
                 throw new BackendDiagnostic(
                     'ts-export',
@@ -269,11 +285,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         ...walk(u.entry),
         ...u.functions.flatMap((f) => walk(f.body)),
     ]);
-    if (library && (suspending || js))
-        throw new BackendDiagnostic(
-            'ts-export',
-            'A library module cannot use tasks or JavaScript emission',
-        );
+    if (library && js)
+        throw new BackendDiagnostic('ts-export', 'A library module cannot use JavaScript emission');
     // Diagnose unsupported services before rendering their channel/socket types.
     for (const i of reachable) {
         const task =
@@ -337,7 +350,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const exportNames = new Set<string>();
     const wrappers: string[] = [];
     for (const spec of exportSpecs) {
-        const unit = units.get(`unit/definition/${spec.name}`)!;
+        const unit = units.get(spec.definition ?? `unit/definition/${spec.name}`)!;
         const signature = unit.signature;
         const rootClosure = unit.entry.instructions.find((i) => i.op === 'closure');
         const rootFunction =
@@ -377,6 +390,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             publicName === 'main' ||
             publicName === 'disposalCount' ||
             publicName === 'startProgram' ||
+            publicName === 'setHost' ||
             publicName === 'program' ||
             runtimeNames.has(publicName)
         )
@@ -410,9 +424,15 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             ...fn.args.map((a, k) => normalize(publicParameters[k]!, subFlow(a))),
         ].join(',')})`;
         const clean = quantified.map(name);
+        // In suspending mode the definition is a generator. The exported wrapper drives the
+        // program's scheduler to completion, so a host gets an ordinary value and language
+        // control flow, not a half-run generator. A host that needs to answer input requests
+        // must call `setHost` first; that keeps the exported signature free of host plumbing.
+        const result = flow(subFlow(fn.result));
+        const body = suspending ? `return rt.runProgram(${call}) as ${result};` : `return ${call};`;
         const wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
             .map((a, k) => `${publicParameters[k]}: ${flow(subFlow(a))}`)
-            .join(', ')}): ${flow(subFlow(fn.result))} { return ${call}; }`;
+            .join(', ')}): ${result} { ${body} }`;
         wrappers.push(wrapper);
     }
     const { literal, native, nativeExpression } = scalarLowering(
@@ -426,6 +446,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const global = (i: Instance): string => {
         const resolved = runtimeDefinition(program, i.definition);
         if (resolved.startsWith('native/')) return native({ ...i, definition: resolved });
+        // A selected platform's hosted operation is an ordinary import from the host module;
+        // it never becomes a runtime native or an executable Laminar body.
+        const hostSymbol = options.hostOperations?.get(i.definition);
+        if (hostSymbol) return `(__laminar_host as any)[${q(hostSymbol)}]`;
         const u = units.get(i.definition);
         if (!u) return fail(`Unknown definition ${i.definition}`);
         if (i.type.tag !== 'fn') return fail('Definition is not callable');
@@ -2122,6 +2146,15 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                       .map((p) => `type ${name(p)} = unknown;`),
               )
               .join('\n')}\n`;
-    const code = `${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${wrappers.join('\n')}\n${entry}`;
+    const hostImport =
+        library && !js && options.hostModule && options.hostOperations?.size
+            ? `import * as __laminar_host from ${q(options.hostModule)};\n`
+            : '';
+    // Library hosts configure input/output once, before invoking an exported wrapper. The host
+    // stays module-local so exported signatures contain only application values.
+    const libraryEntry = library
+        ? `export function setHost(host${annotation('TsHost')}={}) { rt.setHost(host); }\nexport function disposalCount() { return rt.disposalCount(); }`
+        : '';
+    const code = `${hostImport}${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
     return { code, castCount, optimized };
 }

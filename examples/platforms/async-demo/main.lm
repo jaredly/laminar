@@ -1,0 +1,15 @@
+// The linker supplies Console, Task, Channel, Clock and Driver imports. The sleeping task
+// must stay blocked while the immediate one replies on its own channel.
+app { pf: platform "../async-cli" }
+
+fn main() {
+    let slow = chanNew()
+    let fast = chanNew()
+    let slowSender = dup(~slow)
+    let fastSender = dup(~fast)
+    spawn(fn () { sleep(20)
+        chanSend(slowSender, 2) })
+    spawn(fn () { chanSend(fastSender, 1) })
+    Console.line("${chanRecv(fast)}")
+    Console.line("${chanRecv(slow)}")
+}

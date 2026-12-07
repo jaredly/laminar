@@ -4,7 +4,9 @@
 // environment that cannot inject extra include roots, module flags or compiler flags; the
 // fingerprint records a hash of the effective build environment without storing raw values.
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { platform } from 'node:os';
+import { dirname, join } from 'node:path';
 import type { TargetConfig } from '../../backend/target.ts';
 import { targetKey } from '../../backend/target.ts';
 import { stableHash } from '../../stable-hash.ts';
@@ -61,9 +63,16 @@ const probe = (
  * Resolve the local toolchain selected by the profile/target. This is the default resolver; the
  * caller may supply another through `BuildOptions`. Emission never calls a resolver.
  */
+const tscPath = (): string => {
+    const require = createRequire(import.meta.url);
+    return join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
+};
+
 export const localToolchainResolver: ToolchainResolver = (request) => {
     const { profile, target, environment } = request;
     let command: string;
+    let versionArgs: string[];
+    let id: string;
     if (profile === 'c-native') {
         if (target.toolchain.compiler === 'clang') command = 'clang';
         else if (target.toolchain.compiler === 'gcc') command = 'gcc';
@@ -71,17 +80,25 @@ export const localToolchainResolver: ToolchainResolver = (request) => {
             throw new ToolchainError(
                 `c-native assembly needs clang or gcc, not ${target.toolchain.compiler}`,
             );
+        id = command;
+        versionArgs = ['--version'];
+    } else if (profile === 'emscripten-node') {
+        id = command = 'emcc';
+        versionArgs = ['--version'];
+    } else if (profile === 'go-native') {
+        id = command = 'go';
+        versionArgs = ['version'];
     } else {
-        command = 'go';
+        // The pinned compiler is invoked through the current Node executable, so resolution
+        // never depends on a global `tsc` on PATH.
+        id = 'tsc';
+        command = process.execPath;
+        versionArgs = [tscPath(), '--version'];
     }
-    const version = probe(
-        command,
-        profile === 'c-native' ? ['--version'] : ['version'],
-        environment,
-    );
+    const version = probe(command, versionArgs, environment);
     if (version.status !== 0)
         throw new ToolchainError(
-            `${command} is unavailable or failed to report its version: ${version.text || 'no output'}`,
+            `${id} is unavailable or failed to report its version: ${version.text || 'no output'}`,
         );
 
     let sdk: ResolvedToolchain['sdk'] = null;
@@ -96,13 +113,13 @@ export const localToolchainResolver: ToolchainResolver = (request) => {
     }
     const fingerprint = fingerprintParts({
         schemaVersion: 1,
-        id: command,
+        id,
         version: version.text,
         targetKey: targetKey(target),
         sdk,
     });
     return {
-        id: command,
+        id,
         compiler: command,
         version: version.text,
         fingerprint,

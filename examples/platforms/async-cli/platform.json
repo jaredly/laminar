@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "local:async-cli",
+  "root": ".",
+  "modules": ["Console", "Task", "Channel", "Clock", "Driver"],
+  "entries": ["platformRun"],
+  "link": {
+    "imports": ["Console", "Task", "Channel", "Clock", "Driver"],
+    "source": "entry.lm"
+  },
+  "adapters": [
+    {
+      "id": "local:async-cli/ts-node",
+      "profile": "ts-node",
+      "abiVersion": 1,
+      "operations": {
+        "Console.line": "line"
+      },
+      "exports": {
+        "platformRun": "platformRun"
+      },
+      "product": "executable",
+      "runtimeServices": {
+        "schemaVersion": 1,
+        "operations": {
+          "Task.launch": {
+            "service": "task.spawn",
+            "version": 1,
+            "effects": ["Task.Fork"]
+          },
+          "Channel.make": {
+            "service": "channel.new",
+            "version": 1,
+            "effects": ["Channel.Transfer"]
+          },
+          "Channel.put": {
+            "service": "channel.send",
+            "version": 1,
+            "effects": ["Channel.Transfer"]
+          },
+          "Channel.take": {
+            "service": "channel.receive",
+            "version": 1,
+            "effects": ["Channel.Transfer"]
+          },
+          "Clock.pause": {
+            "service": "clock.sleep",
+            "version": 1,
+            "effects": ["Clock.Pause"]
+          }
+        },
+        "slots": {
+          "spawn": "Task.launch",
+          "chanNew": "Channel.make",
+          "chanSend": "Channel.put",
+          "chanRecv": "Channel.take",
+          "sleep": "Clock.pause"
+        }
+      },
+      "assembly": {
+        "module": "host/ts",
+        "entry": "driver.ts",
+        "operations": "host.ts"
+      }
+    }
+  ]
+}

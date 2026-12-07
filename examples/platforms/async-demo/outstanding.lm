@@ -1,0 +1,16 @@
+// Lifecycle note: Laminar uses Go-style task semantics. The program ends when `main`
+// returns, so the spawned task here is dropped while it waits on a channel. There is no
+// drain/join API; a platform that wants different shutdown rules must implement them in its
+// own entry wrapper. This is intentionally unlike a Node.js event loop, where a pending
+// timer or handle can keep the process alive.
+app { pf: platform "../async-cli" }
+
+fn main() {
+    let ch = chanNew()
+    spawn(fn () {
+        let _ = chanRecv(ch)
+        try { Console.line("never") } catch { OutputFailed -> () }
+    })
+    sleep(5)
+    Console.line("main finished")
+}

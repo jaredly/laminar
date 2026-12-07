@@ -8,7 +8,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { detectTarget } from './backend/host.ts';
+import { detectTarget, detectTsTarget } from './backend/host.ts';
 import type { TargetConfig } from './backend/target.ts';
 import {
     assembleArtifact,
@@ -63,9 +63,11 @@ export function isPlatformApplication(text: string): boolean {
 export function profileForTarget(target: string): BoundaryProfile {
     if (target === 'native') return 'c-native';
     if (target === 'go') return 'go-native';
+    if (target === 'ts') return 'ts-node';
+    if (target === 'wasm32') return 'emscripten-node';
     throw failure(
         'unsupported-target',
-        `Explicit platforms support --target native or go, not ${target}`,
+        `Explicit platforms support --target native, wasm32, go or ts, not ${target}`,
     );
 }
 
@@ -151,8 +153,13 @@ export function deriveAssemblyFiles(
         for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
         for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
         for (const source of c.sources) addFile(source, `source ${JSON.stringify(source)}`);
-    } else {
+    } else if (section.section.kind === 'go-native') {
         addTree(section.section.module, `Go module ${JSON.stringify(section.section.module)}`);
+    } else {
+        addTree(
+            section.section.module,
+            `TypeScript host module ${JSON.stringify(section.section.module)}`,
+        );
     }
     for (const asset of section.section.assets)
         addFile(asset.source, `asset ${JSON.stringify(asset.source)}`);
@@ -236,7 +243,10 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         : '';
     const root = linkApplication(application, configured, app.alias.text, link);
     const target =
-        request.resolveTarget?.(profile) ?? detectTarget(request.target as 'native' | 'go');
+        request.resolveTarget?.(profile) ??
+        (profile === 'ts-node'
+            ? detectTsTarget()
+            : detectTarget(request.target as 'native' | 'wasm32' | 'go'));
     const prepared = preparePlatformProject({
         root,
         contract,

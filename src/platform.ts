@@ -257,7 +257,7 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
             (x: any) =>
                 x &&
                 typeof x.id === 'string' &&
-                ['c-native', 'go-native'].includes(x.profile) &&
+                ['c-native', 'emscripten-node', 'go-native', 'ts-node'].includes(x.profile) &&
                 Number.isInteger(x.abiVersion) &&
                 (x.assembly === undefined ||
                     (!!x.assembly &&
@@ -768,7 +768,11 @@ export function preparePlatformProject(input: PlatformProjectInput) {
                 const service = createServiceBinding(declaration, platform.id, binding);
                 requireImport(
                     `native/${service.behavior.name}`,
-                    adapter.profile === 'c-native' ? 'c' : 'go',
+                    adapter.profile === 'c-native' || adapter.profile === 'emscripten-node'
+                        ? 'c'
+                        : adapter.profile === 'go-native'
+                          ? 'go'
+                          : 'ts',
                     input.target,
                 );
                 return service;
@@ -809,6 +813,16 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     installRuntimeWrappers(program);
     verifyTypedProgram(program);
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
+    if (
+        adapter.profile === 'ts-node' &&
+        foreignOperations.length &&
+        typeof (adapter.assembly as { operations?: unknown } | undefined)?.operations !== 'string'
+    )
+        fail(
+            input.config,
+            'operation-bindings',
+            'A ts-node adapter with hosted operations must declare its assembly "operations" module',
+        );
     const exports = entryNames.map((name) => {
         const definition = checked.rootScope.values.get(name);
         if (!definition) fail(input.root, 'missing-entry', `No application root entry ${name}`);

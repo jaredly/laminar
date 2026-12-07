@@ -1,0 +1,7 @@
+type Task := {}
+impl Task {
+    effect Fork
+
+    // The compiler's spawn slot; the callback's effects join the spawn effect row.
+    hosted launch :: (() ={!e}> ()) ={![Fork, ...e]}> ()
+}

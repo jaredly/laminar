@@ -1,6 +1,6 @@
 # Plan: platforms across compiler backends
 
-Status: phases 1–2 implemented (2026-12-06); later phases remain planned. Two requirements are settled:
+Status: phases 1–4 implemented, with Emscripten Node not advertised until a usable CI toolchain validates it (phase 4 closed 2026-12-07); later phases remain planned. Two requirements are settled:
 this work follows [effects tracking](effects-tracking-plan.md), and only platforms introduce effects after this work
 is complete. No effectful builtins remain. The architecture must also support the `imageDraw`
 use case below, including application-supplied types, type-directed derivation and generated host
@@ -692,6 +692,14 @@ or export map, and that required value names are matched directly.
 
 ### Phase 3: assemble artifacts and migrate ambient I/O
 
+Status: done (2026-12-07). The
+[platform effects and runtime migration plan](platform-effects-and-runtime-migration-plan.md)
+stages 1–5 and the [config consolidation follow-up](platform-config-consolidation-plan.md) are
+complete. Normal commands resolve explicit platform selections into the assembler, artifact
+inventory and cache; the bundled compatibility platform preserves existing single-file/CLI behavior;
+and no builtin introduces effects. The deferred/strict × ordinary/optimized error matrix is covered
+on C and Go in `test/platforms/stage4-commands.test.ts`. Phases 5–6 remain planned.
+
 Follow the [platform effects and runtime migration plan](platform-effects-and-runtime-migration-plan.md)
 for effect identities, runtime-service authorization, compatibility entry behavior and the implementation gates.
 
@@ -721,6 +729,8 @@ backend; the same cases must fail with `--type-errors strict`. Do not add a stri
 
 ### Phase 4: async drivers and wider backend coverage
 
+Status: done (2026-12-07), with one advertised-environment limit noted below.
+
 Add a TypeScript host/driver, overcoming the current task/library export limitation deliberately.
 Then validate Emscripten Node separately from browser embedding; do not advertise either based on
 native C support. Add explicit reference bindings or simulations where useful. Use a separate
@@ -730,6 +740,43 @@ Gate: supported adapters pass the shared operation corpus, including Unicode/byt
 ordering and cleanup. Async cases cover yielding, completion failures, shutdown and outstanding
 tasks. Unsupported environments fail early. Simulation results are distinguished from deployment
 conformance. A portable platform's CI exercises every advertised adapter/environment combination.
+
+Implementation notes (2026-12-07):
+
+- `ts-node` is a compiler-defined profile. `laminar ... --target ts` selects it, emits
+  `laminar_generated/program.ts`, compiles the staged host and generated modules with the pinned
+  TypeScript compiler, and runs the resulting Node script. Hosted operations are ordinary module
+  imports in the generated program; checked errors cross that import as `LaminarThrow` values, not
+  as a foreign ABI. The portable CLI example advertises C/native, Go and TypeScript adapters and
+  passes the same application, checked failure, Unicode output and cache/artifact path on all
+  three.
+- Library exports now support tasks. A suspending exported wrapper drives the runtime scheduler to
+  completion with `rt.runProgram`, and `setHost` configures input/output once per host. This keeps
+  exported signatures ordinary values while preserving channels, sleep and traps, and the Go-style
+  rule that main-task completion ends the run. `test/ts/library-tasks.test.ts` covers ordering,
+  deadlock and host output.
+- `examples/platforms/async-cli` is a TypeScript-only platform whose contract requires a task-using
+  `main`. Its runtime service table binds `spawn`, channels and `sleep` to checked hosted
+  declarations. `test/platforms/phase4.test.ts` covers yielding, ordering, a deadlock/completion
+  failure (product exit 70), main-task completion dropping an outstanding task and unbound task
+  slots.
+- `emscripten-node` is a separate profile with its own target validation, recipe identity and
+  Emscripten build/run path; it reuses C lowering but not the native product path. The portable
+  example does not advertise it: the Emscripten installation available to this checkout cannot
+  build its sysroot, so the shared corpus cannot validate it here. A manifest that selects
+  Emscripten Node can still be emitted and built where `emcc` works. Browser environments are not
+  advertised, and `--target` values outside `native`, `wasm32`, `go` and `ts` fail before target
+  resolution or tool probing.
+- No reference simulation adapter is advertised. The typed-IR evaluator remains the test oracle;
+  deployment conformance is asserted only for the adapters above.
+
+Lifecycle decision (2026-12-07): keep main-task semantics for this phase. The run ends when the
+main task returns, and unfinished tasks are dropped, matching the reference evaluator and Go. This
+is documented at the scheduler, the async example and the platform readme because it differs from
+Node.js expectations. No source-level `drain`/`join` or platform-declared `assert-finished` policy
+is added now; `spawn` still returns unit and exposes no task handle or count. A future platform may
+choose a stricter convention in its entry wrapper, and a platform-declared lifecycle remains open
+design work rather than an implicit runtime change.
 
 ### Phase 5: application types, derivation and `imageDraw`
 

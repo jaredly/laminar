@@ -188,7 +188,11 @@ describe('tool-free emission', () => {
 
     test('unknown targets and adapters fail before probing', () => {
         const w = workspace();
-        expect(() => prepareProject(w.request('wasm32'))).toThrow(/native or go/);
+        expect(() => prepareProject(w.request('browser'))).toThrow(/native, wasm32, go or ts/);
+        // wasm32 is a known environment, but this package advertises no Emscripten adapter.
+        expect(() => prepareProject(w.request('wasm32'))).toThrow(
+            /Select exactly one adapter|platform\/unsupported-adapter/,
+        );
         expect(() =>
             prepareProject(w.request('go', { adapterId: 'nope', resolveTarget: toolFree })),
         ).toThrow(/adapter/);
@@ -249,6 +253,75 @@ describe.skipIf(!hasC)('production application on C', () => {
             });
             expect(failed.stdout).toBe('');
             expect(failed.status).toBe(74);
+        });
+    }
+});
+
+describe('deferred type errors across platform builds', () => {
+    const header = APP.split('\n').slice(0, 2).join('\n');
+    // The same recoverable error, once unreachable from `main` and once reached by it.
+    const unreached = `${header}\nfn unused() { 1 + "x" }\nfn main() { Console.line("ok") }\n`;
+    const reached = `${header}\nfn main() { Console.line(1 + "x") }\n`;
+    const typeErrorCode = (error: unknown) =>
+        error instanceof CompileError ? error.diagnostics[0]?.code : undefined;
+
+    for (const [target, available] of [
+        ['native', hasC],
+        ['go', hasGo],
+    ] as const) {
+        describe.skipIf(!available)(target, () => {
+            for (const optimize of [false, true]) {
+                test(`deferral builds and reaches only the reached trap (optimize=${optimize})`, () => {
+                    const unreachedCase = workspace({ app: unreached });
+                    const ok = runProject(
+                        prepareProject(
+                            unreachedCase.request(target, {
+                                typeErrors: 'defer',
+                                optimize,
+                                resolveTarget: toolFree,
+                            }),
+                        ),
+                        { optimize, cache: unreachedCase.cache },
+                    );
+                    expect(ok.status).toBe(0);
+                    expect(ok.stdout).toBe('ok\n');
+
+                    const reachedCase = workspace({ app: reached });
+                    const trapped = runProject(
+                        prepareProject(
+                            reachedCase.request(target, {
+                                typeErrors: 'defer',
+                                optimize,
+                                resolveTarget: toolFree,
+                            }),
+                        ),
+                        { optimize, cache: reachedCase.cache },
+                    );
+                    // The platform product convention reports a fatal trap as 70, not a
+                    // language catchable error; neither host may produce successful output.
+                    expect(trapped.status).toBe(70);
+                    expect(trapped.stdout).toBe('');
+                });
+
+                test(`strict rejects both cases (optimize=${optimize})`, () => {
+                    for (const app of [unreached, reached]) {
+                        const w = workspace({ app });
+                        let code: string | undefined;
+                        try {
+                            prepareProject(
+                                w.request(target, {
+                                    typeErrors: 'strict',
+                                    optimize,
+                                    resolveTarget: toolFree,
+                                }),
+                            );
+                        } catch (error) {
+                            code = typeErrorCode(error);
+                        }
+                        expect(code).toBe('type-mismatch');
+                    }
+                });
+            }
         });
     }
 });
@@ -438,7 +511,7 @@ test "adds" {
     test.skipIf(!hasGo)('run exits with the platform convention', () => {
         const hello = join(examples, 'hello-cli/main.lm');
         const ok = cli('run', hello, '--target', 'go');
-        expect(ok.stdout).toBe('hello from Laminar — C and Go\n');
+        expect(ok.stdout).toBe('hello from Laminar — C, Go and TypeScript\n');
         expect(ok.status).toBe(0);
         const failed = cli('run', hello, '--target', 'go', '--', '--fail-output');
         expect(failed.stdout).toBe('');

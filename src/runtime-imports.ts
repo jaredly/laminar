@@ -702,7 +702,8 @@ const byName = new Map(runtimeImports.map((i) => [i.name, i]));
 export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostCapability[]> = {
     native: ['stdout', 'stdin', 'files'],
     go: ['stdout', 'stdin', 'files', 'threads', 'network'],
-    js: ['stdout', 'stdin', 'files', 'network'],
+    // The JS/TS runtime provides cooperative tasks and channels, not OS threads.
+    js: ['stdout', 'stdin', 'files', 'network', 'threads'],
     'emscripten-node': ['stdout', 'stdin', 'files'],
     // Browser builds have console output but no synchronous line input.
     'emscripten-browser': ['stdout'],

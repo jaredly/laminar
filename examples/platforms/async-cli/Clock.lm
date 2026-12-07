@@ -1,0 +1,6 @@
+type Clock := {}
+impl Clock {
+    effect Pause
+
+    hosted pause :: (Int) ={!Pause}> ()
+}

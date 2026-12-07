@@ -8,6 +8,7 @@ import type {
     AssemblyCNativeSection,
     AssemblyGoNativeSection,
     AssemblyInput,
+    AssemblyTSNodeSection,
     BoundaryDiagnostic,
     BoundaryProfile,
     ValidatedAssemblySection,
@@ -343,6 +344,57 @@ const goSection = (
     };
 };
 
+const tsSection = (
+    table: { readonly [k: string]: JsonValue },
+    diagnostics: BoundaryDiagnostic[],
+): AssemblyTSNodeSection => {
+    const where = 'the ts-node assembly';
+    diagnostics.push(...unknownFields(table, ['module', 'entry', 'operations', 'assets'], where));
+    for (const field of ['sources', 'sourceRoots', 'includeRoots']) {
+        if (Object.prototype.hasOwnProperty.call(table, field))
+            diagnostics.push(
+                diag(
+                    'assembly/profile-fields',
+                    `Field ${JSON.stringify(field)} belongs to c-native and cannot appear in ${where}`,
+                ),
+            );
+    }
+    const rawModule = asString(
+        requireField(table, 'module', where, diagnostics),
+        'module',
+        where,
+        diagnostics,
+    );
+    const module = rawModule
+        ? (() => {
+              const normalized = normalizeRootPath(rawModule);
+              if (isPathProblem(normalized)) {
+                  diagnostics.push(pathProblemDiagnostic(normalized, `${where}.module`));
+                  return undefined;
+              }
+              return normalized;
+          })()
+        : undefined;
+    const fileField = (key: 'entry' | 'operations', required: boolean): string | undefined => {
+        const value = required ? requireField(table, key, where, diagnostics) : table[key];
+        if (value === undefined) return undefined;
+        const raw = asString(value, key, where, diagnostics);
+        return raw === undefined
+            ? undefined
+            : normalizePathField(raw, `${where}.${key}`, diagnostics);
+    };
+    const entry = fileField('entry', true);
+    const operations = fileField('operations', false);
+    const assets = parseAssets(table.assets, where, diagnostics);
+    return {
+        kind: 'ts-node',
+        module: module ?? '',
+        entry: entry ?? '',
+        ...(operations !== undefined ? { operations } : {}),
+        assets,
+    };
+};
+
 /**
  * Validate the selected adapter's assembly declaration for the selected profile. The declaration
  * is unvalidated JSON data; `bindings` is coordinator-assigned and never read from it.
@@ -365,9 +417,11 @@ export function validateAssemblyDeclaration(
         );
     const diagnostics: BoundaryDiagnostic[] = [];
     const section =
-        profile === 'c-native'
+        profile === 'c-native' || profile === 'emscripten-node'
             ? cSection(declaration, diagnostics)
-            : goSection(declaration, diagnostics);
+            : profile === 'go-native'
+              ? goSection(declaration, diagnostics)
+              : tsSection(declaration, diagnostics);
     if (diagnostics.length) return invalid(...diagnostics);
     let bindings: string | undefined;
     if (assembly.bindings !== undefined) {
@@ -389,7 +443,7 @@ export function defaultAssemblySection(
     profile: BoundaryProfile,
     assets: readonly AssemblyAsset[],
 ): ValidatedAssemblySection {
-    if (profile === 'c-native')
+    if (profile === 'c-native' || profile === 'emscripten-node')
         return {
             schemaVersion: 1,
             profile,
@@ -398,6 +452,17 @@ export function defaultAssemblySection(
                 sources: [],
                 sourceRoots: [],
                 includeRoots: [],
+                assets: [...assets],
+            },
+        };
+    if (profile === 'ts-node')
+        return {
+            schemaVersion: 1,
+            profile,
+            section: {
+                kind: 'ts-node',
+                module: '.',
+                entry: 'main.ts',
                 assets: [...assets],
             },
         };
