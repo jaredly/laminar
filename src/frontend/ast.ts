@@ -603,7 +603,7 @@ export const getFree = (
     }
 };
 
-export type TypeEntry = { name: string; type: Type; loc: Loc };
+export type TypeEntry = { name: string; type: Type; loc: Loc; default?: Linear };
 export type PatEntry = { name: string; pat: Pat; loc: Loc };
 /** A part of a union type while parsing: a case, or the `...rest` that ends it. */
 export type UnionPart = { name: string; args: Type[]; loc: Loc } | { rest: Id; loc: Loc };

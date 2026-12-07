@@ -1268,6 +1268,30 @@ grammar.add('TypeField', [
     ),
     // TypeField:4
     option(
+        list(
+            ':',
+            b('name', 'id'),
+            list(' ', b('type', 'Type'), lit('='), rest('value', 'Linear', false)),
+        ),
+        ({
+            name,
+            type,
+            value,
+            node,
+        }: {
+            name: Id;
+            type: Type;
+            value: Linear;
+            node: Node;
+        }): TypeField => ({
+            name: name.text,
+            type,
+            default: value,
+            loc: node.loc,
+        }),
+    ),
+    // TypeField:5
+    option(
         list(':', b('name', 'id'), b('type', 'Type')),
         ({ name, type, node }: { name: Id; type: Type; node: Node }): TypeField => ({
             name: name.text,

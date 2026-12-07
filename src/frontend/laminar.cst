@@ -193,6 +193,7 @@ TypeField {
     ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
     ["" "..." rest:id] -> ({rest, loc: node.loc})
     ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
+    [":" name:id [" " type:Type "=" ...value:*Linear]] -> ({name: name.text, type, default: value, loc: node.loc})
     [":" name:id type:Type] -> ({name: name.text, type, loc: node.loc})
 }
 

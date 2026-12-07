@@ -373,6 +373,11 @@ export const syntax: SyntaxDescription = {
                 b('second', /^[A-Z]/),
                 rest('more', 'PathPart', true),
             ),
+            list(
+                ':',
+                b('name', 'id'),
+                list(' ', b('type', 'Type'), lit('='), rest('value', 'Linear', false)),
+            ),
             list(':', b('name', 'id'), b('type', 'Type')),
         ],
         Needs: [
