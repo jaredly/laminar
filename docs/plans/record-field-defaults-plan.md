@@ -1,6 +1,7 @@
 # Plan: record field defaults
 
-Status: proposed (2026-12-04). This plan is a prerequisite for phase 3 of the
+Status: done (2026-12-07); stages 1–4 implemented and verified. This plan is a prerequisite
+for phase 3 of the
 [`derive schema` plan](derive-schema-plan.md#3-add-metadata-and-common-validation). It is a
 general language feature: a program can use field defaults without deriving a schema. The schema
 work consumes the same checked defaults rather than defining a second mechanism.
