@@ -1,0 +1,124 @@
+// Small string helpers for the platform's tokenizer. The language has `String.charList` but no
+// slicing or scanning builtins, so this is ordinary library code like the schema fixtures.
+
+type Text := []
+
+impl Text {
+    fn chars(text: String): List(Char) { String.charList(text) }
+
+    fn text(chars: List(Char)): String {
+        match chars {
+            [] -> ""
+            [char, ...rest] -> "${char}${text(rest)}"
+        }
+    }
+
+    fn append(chars: List(Char), char: Char): List(Char) {
+        match chars {
+            [] -> [char]
+            [first, ...rest] -> [first, ...append(rest, char)]
+        }
+    }
+
+    fn drop(count: Int, chars: List(Char)): List(Char) {
+        if count <= 0 then { chars } else {
+            match chars {
+                [] -> []
+                [_, ...rest] -> drop(count - 1, rest)
+            }
+        }
+    }
+
+    fn dropPrefix(text: String, count: Int): String { Text.text(Text.drop(count, Text.chars(text))) }
+
+    fn length(text: String): Int { lengthChars(Text.chars(text)) }
+
+    fn lengthChars(chars: List(Char)): Int {
+        match chars {
+            [] -> 0
+            [_, ...rest] -> 1 + lengthChars(rest)
+        }
+    }
+
+    fn startsWith(chars: List(Char), prefix: List(Char)): Bool {
+        match prefix {
+            [] -> true
+            [wanted, ...more] -> match chars {
+                [] -> false
+                [char, ...rest] -> if char == wanted then startsWith(rest, more) else false
+            }
+        }
+    }
+
+    fn join(separator: String, parts: List(String)): String {
+        match parts {
+            [] -> ""
+            [one, ...rest] -> match rest {
+                [] -> one
+                _ -> "${one}${separator}${join(separator, rest)}"
+            }
+        }
+    }
+
+    // Split into the text before and after the first delimiter. `Option.None` means the
+    // delimiter did not occur, so the whole input is the first piece.
+    fn splitFirst(delimiter: Char, chars: List(Char)): Option((String, List(Char))) {
+        match chars {
+            [] -> Option.None
+            [char, ...rest] -> {
+                if char == delimiter then { Option.Some(("", rest)) } else {
+                    match splitFirst(delimiter, rest) {
+                        Option.None -> Option.None
+                        Option.Some(pair) -> {
+                            let (head, tail) = pair
+                            Option.Some(("${char}${head}", tail))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Split on every occurrence, keeping empty pieces. The empty input is one empty piece.
+    fn splitOn(delimiter: Char, text: String): List(String) {
+        match splitFirst(delimiter, Text.chars(text)) {
+            Option.None -> [text]
+            Option.Some(pair) -> {
+                let (head, tail) = pair
+                [head, ...splitOn(delimiter, Text.text(tail))]
+            }
+        }
+    }
+
+    fn canonicalInteger(text: String): Bool {
+        match Text.chars(text) {
+            [] -> false
+            ['-', ...rest] -> match rest {
+                ['0'] -> false
+                _ -> canonicalDigits(rest)
+            }
+            digits -> canonicalDigits(digits)
+        }
+    }
+
+    fn canonicalDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            ['0'] -> true
+            ['0', ..._] -> false
+            [first, ...rest] -> if first >= '1' && first <= '9' then allDigits(rest) else false
+        }
+    }
+
+    fn allDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> true
+            [char, ...rest] -> if isDigit(char) then allDigits(rest) else false
+        }
+    }
+
+    fn isDigit(char: Char): Bool {
+        let code = Char.code(char)
+        code >= Char.code('0') && code <= Char.code('9')
+    }
+}

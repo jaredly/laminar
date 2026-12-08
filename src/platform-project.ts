@@ -330,6 +330,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         mode: request.mode,
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
+        linkedModules: configured.link?.imports ?? [],
     });
 
     // The adapter's assembly declaration decides the host files; the coordinator assigns the

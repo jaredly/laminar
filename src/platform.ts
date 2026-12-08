@@ -383,10 +383,21 @@ export function platformModuleOptions(
     applicationRoot: string,
     host: ModuleHost,
     packageSources: readonly SourceUnit[] = [],
+    /**
+     * Package-relative modules the linker injects into the application root. They are named by
+     * the trusted `link.imports` declaration, so that one injected import may name a private
+     * module. Application submodules still use the ordinary `exposes` rule.
+     */
+    linkedModules: readonly string[] = [],
+    /** The application root source that receives the injected link imports. */
+    linkedImporter?: string,
 ): ModuleGraphOptions {
     const inside = (path: string, root: string) =>
         normalizeModulePath(path).startsWith(normalizeModulePath(root).replace(/\/$/, '') + '/');
     const root = normalizeModulePath(platform.root);
+    const linked = new Set(linkedModules);
+    const linkedFrom = (importerId: string, name: string) =>
+        linked.has(name) && (linkedImporter === undefined || importerId === linkedImporter);
     const owners = new Map<string, boolean>(packageSources.map((s) => [s.id, true]));
     return {
         host,
@@ -400,7 +411,11 @@ export function platformModuleOptions(
             if (match) {
                 if (match[1] !== alias)
                     throw new ModuleHostError('import-path', `Unknown package ${match[1]}`);
-                if (!owned && !platform.exposes.includes(match[2]!))
+                if (
+                    !owned &&
+                    !platform.exposes.includes(match[2]!) &&
+                    !linkedFrom(request.importer.id, match[2]!)
+                )
                     throw new ModuleHostError('import-path', `Private platform module ${match[2]}`);
                 path = match[2]!;
                 sourceRoot = root;
@@ -570,6 +585,8 @@ export type PlatformProjectInput = {
     assembly?: AssemblyInput;
     mode?: 'pure' | 'dual';
     typeErrors?: 'strict' | 'defer';
+    /** Trusted `link.imports` names the linker injects into the application root. */
+    linkedModules?: readonly string[];
     /** Called with deferred diagnostics, so the caller can report what recovery accepted. */
     onTypeErrors?: (errors: CompileError) => void;
 };
@@ -682,6 +699,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         moduleDirectory(input.root.path),
         input.host,
         [input.contract],
+        input.linkedModules,
+        input.root.id,
     );
     const extras = modules.map((name) => {
         try {

@@ -1,0 +1,10 @@
+// Appended to the application root by the linker. `Config` and `main` are the application's
+// required names; the platform never imports the application. Both host entries end at the same
+// checked decoder: native hosts pass NUL-separated argv tokens, browser hosts pass canonical
+// `Input` bytes.
+
+platformRunArgs :: (String) ={!Canvas.Draw}> Int
+fn platformRunArgs(tokens) { Driver.runArgs(Config.schema(), main, tokens) }
+
+platformRunInput :: (mut Vector(U8)) ={!Canvas.Draw}> Int
+fn platformRunInput(mut bytes) { Driver.runInput(Config.schema(), main, ~bytes) }

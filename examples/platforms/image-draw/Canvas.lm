@@ -1,0 +1,17 @@
+// The platform-owned drawing resource. It is linear and opaque: application source can only
+// obtain a handle from `create`, and the driver must `release` it on every path. A `~Canvas`
+// parameter is a call-scoped borrow, so application code cannot store or return one.
+
+import Rgb
+
+type resource Canvas
+
+impl Canvas {
+    effect Draw
+    type BoundsError = [OutOfBounds({x: Int, y: Int})]
+
+    hosted create   :: (Int, Int) => mut Canvas
+    hosted putPixel :: (~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
+    hosted present  :: (~Canvas) ={!Draw}> ()
+    hosted release  :: (mut Canvas) => ()
+}

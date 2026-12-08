@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "local:image-draw",
+  "root": ".",
+  "modules": [
+    "Canvas",
+    "Rgb",
+    "Cli",
+    "Driver",
+    "Text"
+  ],
+  "entries": [
+    "platformRunArgs",
+    "platformRunInput"
+  ],
+  "link": {
+    "imports": [
+      "Driver"
+    ],
+    "source": "entry.lm"
+  },
+  "adapters": [
+    {
+      "id": "local:image-draw/c-native",
+      "profile": "c-native",
+      "abiVersion": 2,
+      "operations": {
+        "Canvas.create": "host_create",
+        "Canvas.putPixel": "host_put_pixel",
+        "Canvas.present": "host_present",
+        "Canvas.release": "host_release",
+        "Driver.report": "host_report"
+      },
+      "exports": {
+        "platformRunArgs": "app_run_args",
+        "platformRunInput": "app_run_input"
+      },
+      "product": "executable",
+      "assembly": {
+        "sources": [
+          "host/c/main.c"
+        ]
+      }
+    },
+    {
+      "id": "local:image-draw/go-native",
+      "profile": "go-native",
+      "abiVersion": 2,
+      "operations": {
+        "Canvas.create": "Create",
+        "Canvas.putPixel": "PutPixel",
+        "Canvas.present": "Present",
+        "Canvas.release": "Release",
+        "Driver.report": "Report"
+      },
+      "exports": {
+        "platformRunArgs": "RunArgs",
+        "platformRunInput": "RunInput"
+      },
+      "product": "executable",
+      "assembly": {
+        "module": "host/go"
+      }
+    }
+  ]
+}
