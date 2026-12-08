@@ -1,6 +1,6 @@
 # Plan: platforms phase 5 — application types, derivation and `imageDraw`
 
-Status: proposed (2026-12-07). Implements
+Status: done (2026-12-08), with CI validation of `wasm-browser` still pending (see the closure audit). Implements
 [phase 5 of the platforms plan](platforms-plan.md#phase-5-application-types-derivation-and-imagedraw).
 Phases 1–4 are complete. The specification work this phase consumes is in the
 [schema derivation plan](derive-schema-plan.md) (stages 1–5 complete at the compiler/library
@@ -452,6 +452,25 @@ Gate: one application and `Config` produce native CLIs, a TS form/canvas module 
 `draw` bundle that agree on validation, drawing output and bounds behavior. Pixel buffers are
 compared; no screenshots are required.
 
+Stage 5 implementation (2026-12-08): `ts-browser` and `wasm-browser` are boundary profiles
+(`profileForTarget`, `--target ts-browser|wasm-browser` for platform `emit`/`build`, manifest
+allow-list, target validation). `ts-browser` is the pinned-`tsc` target plus a `browser` feature;
+its assembly section matches `ts-node` and builds with a DOM-lib ES-module tsconfig.
+`wasm-browser` takes the c-native fields plus a JavaScript host `module`/`entry`; Emscripten emits
+an ES module factory (`-sENVIRONMENT=web,node` so the same bundle runs headlessly) and the host
+JavaScript and generated schema module are copied into `dist/`. Both products have recipe output
+`module` and artifact kind `browser-module` (no execution descriptor, no executable role), and
+`product` defaults to `embedded`. `BoundaryConventions.oneEntryPerInstance` became
+`entryPolicy: 'single' | 'repeatable'`; browser profiles are `repeatable`, which makes the
+generated C `lm_complete` return a successfully finished instance to `Ready`. The fingerprint
+keeps the old `oneEntryPerInstance` key and adds `entryPolicy` only when repeatable.
+Deviations: a `Vector(U8)` wrapper parameter is still the generated `Vector` class, and the
+ts-browser host converts the transport `Uint8Array` itself rather than the wrapper emitting a
+`Uint8Array` signature; the Wasm host reaches pixels by copying the presented frame out of the
+heap instead of `EM_JS` operations. The Emscripten cache now lives under the symlink-free temporary
+directory, which fixes the sysroot build that blocked `emscripten-node` locally on macOS.
+CI wiring with a pinned SDK is still open (below).
+
 ### Stage 6 — conformance, cache, documentation and closure
 
 1. `test/platforms/image-draw-corpus.ts`: one table of valid configs, invalid inputs with
@@ -474,6 +493,32 @@ compared; no screenshots are required.
 5. Closure audit: check every gate bullet in the parent, list any deferred item explicitly (for
    example defaults if stage 0 is not taken, or Wasm if CI cannot validate it). Do not mark the
    phase done by silently narrowing the gate.
+
+Stage 6 implementation (2026-12-08): `test/platforms/image-draw-corpus.ts` is the one table
+(valid POJO/argv pairs with PNG and RGBA hashes, invalid inputs with CLI and JSON codes, the bounds
+case) and `phase5-native`/`phase5-browser` now consume it. `phase5-conformance.test.ts` runs C and Go
+(ordinary and optimized), `ts-browser` and `wasm-browser` against it, plus strict/deferred contract
+acceptance on all four adapter selections, repeated draws with a failure and a bounds error on one
+browser instance, and browser-versus-native pixel equality. `phase5-cache.test.ts` shows, toolchain
+free, that a field addition, description change, default change and wire-conversion body change
+change the schema artifact/program and build keys, that a host edit changes the key but not the
+Laminar output, and that the transport/encoding versions key the `platform-schema` fingerprint.
+Findings: generated Laminar output embeds source locations, so build keys are only comparable within
+one workspace root; the published shape fingerprint covers descriptions (a description-only change
+does invalidate the form artifact, contrary to the stage 0 note above); under strict checking an
+unsupported Config field is reported as `schema-unsupported` at the declaration, and only deferral
+reaches `platform/schema-invalid`. Docs: the example Readme gained a conformance and platform-author
+section; the derive-schema plan's stage 5 is marked done.
+
+Closure audit against the parent gate: native CLIs, JS form/canvas module and Wasm/JS bundle agree on
+validation, pixels and bounds; unsupported fields, opacity, defaults, malformed POJOs, numeric
+precision, cleanup and repeated calls have tests; `Config` changes invalidate generated artifacts.
+**Open and not silently narrowed:** (1) The `wasm-browser` job in `.github/workflows/backend.yml`
+pins Emscripten `6.0.5` and runs the browser and conformance tests, but it has not run yet; the Wasm
+corpus has only run locally. The phase is closed on the owner's decision, with that CI run to be
+validated later by the owner (adjust the pin if the action cannot provide that SDK; if it cannot
+pass, `wasm-browser` should be un-advertised, as `emscripten-node` was in phase 4). (2) Application-defined numeric min/max remain out of
+scope, as planned. (3) Browser DOM mounting stays type-checked only.
 
 ## Test matrix
 

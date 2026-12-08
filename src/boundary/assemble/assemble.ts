@@ -7,11 +7,13 @@
 import { createHash } from 'node:crypto';
 import {
     chmodSync,
+    copyFileSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
     readFileSync,
+    realpathSync,
     renameSync,
     rmdirSync,
     rmSync,
@@ -228,7 +230,7 @@ function materialize(
     }
 
     const recipe = emitted.recipe;
-    if (recipe.kind === 'c-native') {
+    if (recipe.kind === 'c-native' || recipe.kind === 'wasm-browser') {
         const inputs = recipe.inputs;
         const collected = new Map<string, MaterializedTree>();
         for (const root of [...(inputs?.sourceRoots ?? []), ...(inputs?.includeRoots ?? [])]) {
@@ -285,6 +287,24 @@ function materialize(
                 generatedPaths,
             }),
         );
+        if (recipe.kind === 'wasm-browser' && inputs?.module !== undefined) {
+            // The JavaScript host directory is copied into `dist/` after the Wasm build.
+            const tree = collectTree(
+                materializer,
+                inputs.module,
+                stageHostPath,
+                `JavaScript host module ${JSON.stringify(inputs.module)}`,
+            );
+            problems.push(...tree.problems);
+            for (const file of tree.files)
+                if (!entries.some((entry) => entry.stagedPath === file.stagedPath))
+                    entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
+            if (!entries.some((entry) => entry.stagedPath === recipe.entry))
+                problems.push({
+                    code: 'assembly/js-missing-module',
+                    message: `JavaScript entry ${JSON.stringify(recipe.entry)} is not in the declared host module`,
+                });
+        }
     } else if (recipe.kind === 'go-native') {
         const inputs = recipe.inputs;
         const moduleRoot = inputs?.module;
@@ -593,8 +613,12 @@ function invokeEmscripten(
     options: BuildOptions,
 ): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
-    if (recipe.kind !== 'c-native') throw Error('invokeEmscripten called for a non-C recipe');
-    const output = join(stage, recipe.executable);
+    if (recipe.kind !== 'c-native' && recipe.kind !== 'wasm-browser')
+        throw Error('invokeEmscripten called for a non-C recipe');
+    const browser = recipe.kind === 'wasm-browser';
+    // The browser bundle's Emscripten module is `dist/program.js`; the host entry is copied
+    // beside it after the build.
+    const output = join(stage, browser ? 'dist/program.js' : recipe.executable);
     mkdirSync(dirname(output), { recursive: true });
     const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
     const args = [
@@ -610,8 +634,7 @@ function invokeEmscripten(
               ]
             : []),
         `-O${options.optimization ?? 0}`,
-        '-sENVIRONMENT=node',
-        '-sEXIT_RUNTIME=1',
+        ...(browser ? WASM_BROWSER_FLAGS : ['-sENVIRONMENT=node', '-sEXIT_RUNTIME=1']),
     ];
     for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
     for (const source of recipe.sources) args.push(join(stage, source));
@@ -619,7 +642,10 @@ function invokeEmscripten(
     // Emscripten's toolchain cache lives outside the artifact; keep it writable and shared.
     const emscriptenEnv = {
         ...environment,
-        EM_CACHE: environment.EM_CACHE ?? join(tmpdir(), 'laminar-emscripten-cache-v1'),
+        // A real (symlink-free) path: emcc records system-library sources relative to the cache,
+        // and macOS's `/var/folders/...` temporary directory is a symlink, which breaks them.
+        EM_CACHE:
+            environment.EM_CACHE ?? join(realpathSync(tmpdir()), 'laminar-emscripten-cache-v1'),
     };
     // Every input is absolute, so the toolchain cwd is free. A shallow cwd keeps emcc's
     // relative system-library paths valid even when the artifact stages under a deep
@@ -645,9 +671,13 @@ function invokeEmscripten(
                 `Emscripten build did not produce ${recipe.executable}`,
                 'tool',
             );
-        const source = readFileSync(output, 'utf8');
-        if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
-        chmodSync(output, 0o755);
+        if (!browser) {
+            const source = readFileSync(output, 'utf8');
+            if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
+            chmodSync(output, 0o755);
+        } else {
+            copyBrowserHost(emitted, stage);
+        }
     } catch (error) {
         return diag(
             'assembly/tool-failure',
@@ -658,12 +688,59 @@ function invokeEmscripten(
     return undefined;
 }
 
+/**
+ * Emscripten flags for the browser bundle: an ES module factory that also loads under Node so
+ * the same bundle is testable headless. `EXIT_RUNTIME=0` keeps the runtime alive between the
+ * page's repeated entries; host functions are exported with `EMSCRIPTEN_KEEPALIVE`.
+ */
+const WASM_BROWSER_FLAGS = [
+    '-sENVIRONMENT=web,node',
+    '-sMODULARIZE=1',
+    '-sEXPORT_ES6=1',
+    '-sEXPORT_NAME=createLaminarModule',
+    '-sEXIT_RUNTIME=0',
+    '-sALLOW_MEMORY_GROWTH=1',
+    '-sEXPORTED_FUNCTIONS=_malloc,_free',
+    '-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,HEAPU8',
+];
+
+/**
+ * Copy the host JavaScript module beside the Wasm output (`dist/<relative path>`) and the
+ * generated schema modules into `dist/schema/`, so `dist/` is a self-contained ES module tree.
+ */
+function copyBrowserHost(emitted: EmittedBoundary, stage: string): void {
+    const recipe = emitted.recipe;
+    if (recipe.kind !== 'wasm-browser') return;
+    const copy = (from: string, to: string): void => {
+        mkdirSync(dirname(join(stage, to)), { recursive: true });
+        copyFileSync(join(stage, from), join(stage, to));
+    };
+    const visit = (relative: string): void => {
+        for (const name of readdirSync(join(stage, recipe.module, relative)).sort()) {
+            const child = relative === '' ? name : `${relative}/${name}`;
+            const absolute = join(stage, recipe.module, child);
+            if (lstatSync(absolute).isDirectory()) visit(child);
+            else copy(`${recipe.module}/${child}`, `dist/${child}`);
+        }
+    };
+    visit('');
+    for (const file of emitted.files)
+        if (file.path.startsWith('laminar_generated/schema/') && file.path.endsWith('.js'))
+            copy(file.path, `dist/schema/${file.path.slice('laminar_generated/schema/'.length)}`);
+}
+
 /** Record the Wasm sidecar emitted next to the JavaScript launcher. */
 function recordEmscriptenOutputs(
     stage: string,
     expected: Map<string, ArtifactFileRole>,
     executable: string,
+    browser = false,
 ): void {
+    if (browser) {
+        // The bundle is the whole `dist/` tree (entry, factory, wasm, schema modules).
+        recordTree(stage, expected, 'dist', () => 'source');
+        return;
+    }
     const wasm = executable.replace(/\.js$/, '.wasm');
     if (lstatSync(join(stage, wasm), { throwIfNoEntry: false })?.isFile())
         expected.set(wasm, 'source');
@@ -740,6 +817,14 @@ const TS_COMPILER_OPTIONS = {
     types: [],
 } as const;
 
+/** The browser build: ES modules a page imports directly, with DOM types for the host. */
+const TS_BROWSER_COMPILER_OPTIONS = {
+    ...TS_COMPILER_OPTIONS,
+    module: 'ES2022',
+    moduleResolution: 'Bundler',
+    lib: ['ES2022', 'DOM'],
+} as const;
+
 /**
  * Compile the staged TypeScript host and generated program with the pinned compiler, then make
  * the driver directly runnable. The compiled tree is recorded by `recordCompiledTree`.
@@ -751,7 +836,9 @@ function invokeTs(
     stage: string,
 ): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
-    if (recipe.kind !== 'ts-node') throw Error('invokeTs called for a non-TypeScript recipe');
+    if (recipe.kind !== 'ts-node' && recipe.kind !== 'ts-browser')
+        throw Error('invokeTs called for a non-TypeScript recipe');
+    const browser = recipe.kind === 'ts-browser';
     // Node's module resolution reads the nearest package.json. Keep this file in the artifact
     // so `dist/` remains ESM after the build directory is published.
     writeFileSync(join(stage, 'package.json'), JSON.stringify({ type: 'module' }, null, 2));
@@ -759,7 +846,7 @@ function invokeTs(
         join(stage, 'tsconfig.json'),
         JSON.stringify(
             {
-                compilerOptions: TS_COMPILER_OPTIONS,
+                compilerOptions: browser ? TS_BROWSER_COMPILER_OPTIONS : TS_COMPILER_OPTIONS,
                 include: [recipe.module, 'laminar_generated'],
             },
             null,
@@ -787,9 +874,11 @@ function invokeTs(
                 `TypeScript build did not produce ${recipe.executable}`,
                 'tool',
             );
-        const source = readFileSync(output, 'utf8');
-        if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
-        chmodSync(output, 0o755);
+        if (!browser) {
+            const source = readFileSync(output, 'utf8');
+            if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
+            chmodSync(output, 0o755);
+        }
     } catch (error) {
         return diag(
             'assembly/tool-failure',
@@ -800,11 +889,30 @@ function invokeTs(
     return undefined;
 }
 
+/** Record every file under `root`, assigning each file a role. */
+function recordTree(
+    stage: string,
+    expected: Map<string, ArtifactFileRole>,
+    root: string,
+    role: (path: string) => ArtifactFileRole,
+): void {
+    const visit = (relative: string): void => {
+        for (const name of readdirSync(join(stage, relative)).sort()) {
+            const child = `${relative}/${name}`;
+            const stat = lstatSync(join(stage, child));
+            if (stat.isDirectory()) visit(child);
+            else if (stat.isFile()) expected.set(child, role(child));
+        }
+    };
+    if (lstatSync(join(stage, root), { throwIfNoEntry: false })?.isDirectory()) visit(root);
+}
+
 /** Record every compiled output, marking the recipe's entry as the executable. */
 function recordCompiledTree(
     stage: string,
     expected: Map<string, ArtifactFileRole>,
     executable: string,
+    browser = false,
 ): void {
     const visit = (relative: string): void => {
         const absolute = relative === '.' ? stage : join(stage, relative);
@@ -815,7 +923,8 @@ function recordCompiledTree(
                 visit(child);
                 continue;
             }
-            if (stat.isFile()) expected.set(child, child === executable ? 'executable' : 'source');
+            if (stat.isFile())
+                expected.set(child, !browser && child === executable ? 'executable' : 'source');
         }
     };
     if (lstatSync(join(stage, 'dist'), { throwIfNoEntry: false })?.isDirectory()) visit('dist');
@@ -899,7 +1008,7 @@ function runtimeRequirement(emitted: EmittedBoundary): readonly string[] {
 
 function defaultToolchainId(emitted: EmittedBoundary): string {
     if (emitted.profile === 'c-native') return emitted.target.toolchain.compiler;
-    if (emitted.profile === 'emscripten-node') return 'emcc';
+    if (emitted.profile === 'emscripten-node' || emitted.profile === 'wasm-browser') return 'emcc';
     return emitted.profile === 'go-native' ? 'go' : 'tsc';
 }
 
@@ -1019,14 +1128,16 @@ function assembleInternal(
         buildFlags:
             emitted.profile === 'c-native'
                 ? [...cCompilerFlags(options), '-lm']
-                : emitted.profile === 'emscripten-node'
-                  ? [
-                        'emcc',
-                        '-sENVIRONMENT=node',
-                        '-sEXIT_RUNTIME=1',
-                        `-O${options.optimization ?? 0}`,
-                    ]
-                  : emitted.profile === 'go-native'
+                : emitted.profile === 'wasm-browser'
+                  ? ['emcc', ...WASM_BROWSER_FLAGS, `-O${options.optimization ?? 0}`]
+                  : emitted.profile === 'emscripten-node'
+                    ? [
+                          'emcc',
+                          '-sENVIRONMENT=node',
+                          '-sEXIT_RUNTIME=1',
+                          `-O${options.optimization ?? 0}`,
+                      ]
+                    : emitted.profile === 'go-native'
                     ? [
                           'build',
                           '-trimpath',
@@ -1101,7 +1212,9 @@ function assembleInternal(
             write(stage, entry.stagedPath, entry.bytes);
             expected.set(entry.stagedPath, entry.role);
         }
-        if (mode === 'build') expected.set(emitted.recipe.executable, 'executable');
+        const browserProduct = emitted.recipe.output === 'module';
+        if (mode === 'build' && !browserProduct)
+            expected.set(emitted.recipe.executable, 'executable');
 
         // Verify that generated content reached staging unchanged.
         for (const entry of emitted.inventory) {
@@ -1129,7 +1242,7 @@ function assembleInternal(
             const failureDiagnostic =
                 emitted.profile === 'c-native'
                     ? invokeC(emitted, toolchain, environment.env, stage, options)
-                    : emitted.profile === 'emscripten-node'
+                    : emitted.profile === 'emscripten-node' || emitted.profile === 'wasm-browser'
                       ? invokeEmscripten(emitted, toolchain, environment.env, stage, options)
                       : emitted.profile === 'go-native'
                         ? invokeGo(
@@ -1143,10 +1256,20 @@ function assembleInternal(
             if (failureDiagnostic) return failure([failureDiagnostic], stage);
             // A TypeScript build produces a compiled tree the recipe cannot enumerate ahead of
             // time. Every output under dist/ becomes part of the artifact inventory.
-            if (emitted.profile === 'ts-node')
-                recordCompiledTree(stage, expected, emitted.recipe.executable);
-            if (emitted.profile === 'emscripten-node')
-                recordEmscriptenOutputs(stage, expected, emitted.recipe.executable);
+            if (emitted.profile === 'ts-node' || emitted.profile === 'ts-browser')
+                recordCompiledTree(
+                    stage,
+                    expected,
+                    emitted.recipe.executable,
+                    emitted.profile === 'ts-browser',
+                );
+            if (emitted.profile === 'emscripten-node' || emitted.profile === 'wasm-browser')
+                recordEmscriptenOutputs(
+                    stage,
+                    expected,
+                    emitted.recipe.executable,
+                    emitted.profile === 'wasm-browser',
+                );
         }
 
         // 5. Verify the complete inventory.
@@ -1168,7 +1291,7 @@ function assembleInternal(
                     stage,
                 );
         }
-        if (mode === 'build' && !files.some((file) => file.role === 'executable'))
+        if (mode === 'build' && !browserProduct && !files.some((file) => file.role === 'executable'))
             return failure(
                 [
                     diag(
@@ -1180,11 +1303,14 @@ function assembleInternal(
                 stage,
             );
 
-        const kind: ArtifactKind =
-            emitted.profile === 'ts-node' ? 'node-script' : 'native-executable';
+        const kind: ArtifactKind = browserProduct
+            ? 'browser-module'
+            : emitted.profile === 'ts-node'
+              ? 'node-script'
+              : 'native-executable';
         const state: ArtifactState = mode === 'build' ? 'built' : 'emitted';
         const execution: ArtifactExecution | undefined =
-            mode === 'build'
+            mode === 'build' && !browserProduct
                 ? { command: emitted.recipe.executable, args: [], cwd: '.' }
                 : undefined;
         const requirements: ArtifactRequirements = {

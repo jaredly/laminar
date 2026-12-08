@@ -12,6 +12,7 @@ import { canonicalCheckedProgram, canonicalJson, compareCodePoints } from '../fi
 import type {
     AssemblyCNativeSection,
     AssemblyGoNativeSection,
+    AssemblyWasmBrowserSection,
     AssemblyAsset,
     ValidatedBoundary,
 } from '../types.ts';
@@ -59,7 +60,7 @@ const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] 
         .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
         .map((file) => ({ path: file.path, role: file.role, sha256: file.sha256 }));
 
-const cInputs = (section: AssemblyCNativeSection): RecipeInputs => ({
+const cInputs = (section: AssemblyCNativeSection | AssemblyWasmBrowserSection): RecipeInputs => ({
     bindings: section.bindings,
     sources: section.sources,
     sourceRoots: section.sourceRoots,
@@ -112,7 +113,9 @@ export function emitBoundary(
     const executable =
         boundary.profile === 'emscripten-node'
             ? 'bin/program.js'
-            : executablePathForTriple(boundary.target.triple);
+            : boundary.profile === 'wasm-browser'
+              ? 'dist/index.js'
+              : executablePathForTriple(boundary.target.triple);
 
     const files: EmittedFile[] = [];
     // Generated schema modules are staged for the profiles that consume them. They join the
@@ -121,7 +124,11 @@ export function emitBoundary(
     for (const artifact of options.schemaArtifacts ?? [])
         files.push(textFile(artifact.path, 'source', artifact.text));
     let recipe: AssemblyRecipe;
-    if (boundary.profile === 'c-native' || boundary.profile === 'emscripten-node') {
+    if (
+        boundary.profile === 'c-native' ||
+        boundary.profile === 'emscripten-node' ||
+        boundary.profile === 'wasm-browser'
+    ) {
         const compiled = compileBoundary(boundary, options);
         const unit = lowerC(compiled.concrete, { boundary: compiled.c });
         const generated = generateC(boundary, compiled.c);
@@ -132,17 +139,19 @@ export function emitBoundary(
             textFile('generated/program.c', 'source', printC(unit)),
             textFile('generated/bindings.json', 'binding', bindingsJson),
         );
-        const c = section?.kind === 'c-native' ? section : undefined;
-        recipe = {
-            schemaVersion: 1,
-            kind: 'c-native',
+        const c =
+            section?.kind === 'c-native' || section?.kind === 'wasm-browser' ? section : undefined;
+        const wasm = section?.kind === 'wasm-browser' ? section : undefined;
+        const common = {
+            schemaVersion: 1 as const,
+            kind: wasm ? ('wasm-browser' as const) : ('c-native' as const),
             profile: boundary.profile,
             targetKey: boundary.targetKey,
             abiVersion: boundary.abiVersion,
             generatorVersion: boundary.generatorVersion,
             abiFingerprint: boundary.abiFingerprint,
             loweringFingerprint,
-            output: 'executable',
+            output: wasm ? ('module' as const) : ('executable' as const),
             bindings: 'generated/bindings.json',
             executable,
             sources: [
@@ -153,10 +162,18 @@ export function emitBoundary(
             sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
             includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
             assets,
-            ...(c ? { inputs: cInputs(c) } : {}),
+            ...(c ? { inputs: wasm ? { ...cInputs(c), module: wasm.module } : cInputs(c) } : {}),
             generated: generatedInputs(files),
             additionalFingerprints: options.additionalFingerprints ?? [],
         };
+        recipe = wasm
+            ? {
+                  ...common,
+                  kind: 'wasm-browser',
+                  module: stageHostPath(wasm.module),
+                  entry: stageHostPath(joinRelative(wasm.module, wasm.entry)),
+              }
+            : { ...common, kind: 'c-native' };
     } else if (boundary.profile === 'go-native') {
         const compiled = compileBoundary(boundary, options);
         const goFile = lowerGo(compiled.concrete, { boundary: compiled.go });
@@ -192,7 +209,9 @@ export function emitBoundary(
             additionalFingerprints: options.additionalFingerprints ?? [],
         };
     } else {
-        const ts = section?.kind === 'ts-node' ? section : undefined;
+        const ts =
+            section?.kind === 'ts-node' || section?.kind === 'ts-browser' ? section : undefined;
+        const browser = boundary.profile === 'ts-browser';
         // TypeScript host sources keep their declared layout: relative imports in authored
         // host modules are resolved from these exact paths after compilation.
         const moduleStage = ts ? ts.module : 'host';
@@ -232,14 +251,14 @@ export function emitBoundary(
         const stagedEntry = joinRelative(moduleStage, entry);
         recipe = {
             schemaVersion: 1,
-            kind: 'ts-node',
-            profile: 'ts-node',
+            kind: browser ? 'ts-browser' : 'ts-node',
+            profile: browser ? 'ts-browser' : 'ts-node',
             targetKey: boundary.targetKey,
             abiVersion: boundary.abiVersion,
             generatorVersion: boundary.generatorVersion,
             abiFingerprint: boundary.abiFingerprint,
             loweringFingerprint,
-            output: 'executable',
+            output: browser ? 'module' : 'executable',
             module: moduleStage,
             entry: stagedEntry,
             ...(operations ? { operations: joinRelative(moduleStage, operations) } : {}),

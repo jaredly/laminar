@@ -6,7 +6,7 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * Laminar compiler command.
  *
  *   laminar check <file> [--published]
- *   laminar emit  <file> [--target native|wasm32|go|ts] [-o <path>]
+ *   laminar emit  <file> [--target native|wasm32|go|ts|ts-browser|wasm-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
@@ -58,7 +58,14 @@ import {
     compileTs,
 } from '../src/compiler.ts';
 import type { TypeErrorMode } from '../src/frontend.ts';
-import { detectTarget, detectTsTarget, targetNames, type TargetName } from '../src/backend/host.ts';
+import {
+    detectTarget,
+    detectTsBrowserTarget,
+    detectTsTarget,
+    detectWasmBrowserTarget,
+    targetNames,
+    type TargetName,
+} from '../src/backend/host.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { modes, type Mode } from '../src/frontend/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
@@ -84,11 +91,11 @@ import {
 } from '../src/platform-project.ts';
 
 const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
+       laminar emit <file> [--target native|wasm32|go|ts|ts-browser|wasm-browser] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
        laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize] [--time]
        laminar run <file> --target ts [--i ./some/runtime/dir] [--ints default|exact]
-       laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
+       laminar build <file> [--target native|wasm32|go|reference|js|ts-browser|wasm-browser] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        explicit platform (an app header): [--target native|go] [--adapter <id>]
            [-o <artifact-directory>] (emit, build; absent or empty); run passes -- <args> through.
@@ -229,6 +236,8 @@ function parseArgs(argv: string[]) {
                   ...(command === 'run' ? ['reference', 'js'] : []),
                   ...(command === 'build' ? ['js', 'ts'] : []),
                   ...(command === 'check' ? ['ts'] : []),
+                  // Browser products exist only for platform applications.
+                  ...(command === 'emit' || command === 'build' ? ['ts-browser', 'wasm-browser'] : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
     let target = flags.target ?? (command === 'test' ? 'reference' : 'native');
@@ -383,13 +392,13 @@ async function main(argv: string[]): Promise<number> {
                     'usage',
                     '--published is not supported for platform applications',
                 );
-            const supported = ['native', 'wasm32', 'go', 'ts'];
+            const supported = ['native', 'wasm32', 'go', 'ts', 'ts-browser', 'wasm-browser'];
             const target = args.command === 'test' ? undefined : (args.target ?? 'native');
             if (target && !supported.includes(target))
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native, wasm32, go or ts, not ${target}`,
+                    `Explicit platforms support --target native, wasm32, go, ts, ts-browser or wasm-browser, not ${target}`,
                 );
             const request = {
                 file,
@@ -408,7 +417,11 @@ async function main(argv: string[]): Promise<number> {
                     resolveTarget: (profile) =>
                         profile === 'ts-node'
                             ? detectTsTarget()
-                            : detectTarget(
+                            : profile === 'ts-browser'
+                              ? detectTsBrowserTarget()
+                              : profile === 'wasm-browser'
+                                ? detectWasmBrowserTarget()
+                                : detectTarget(
                                   profile === 'c-native'
                                       ? 'native'
                                       : profile === 'emscripten-node'
@@ -461,6 +474,12 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (platformApp) return await runPlatformCommand();
+        if (args.target === 'ts-browser' || args.target === 'wasm-browser')
+            throw new CompileError(
+                'usage',
+                'usage',
+                `--target ${args.target} needs a platform application`,
+            );
         if (args.command === 'check') {
             checkSource(source, { ...programOptions, published: args.published });
             console.log(`${file}: ok`);

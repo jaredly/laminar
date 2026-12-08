@@ -1,6 +1,6 @@
 # Plan: platforms across compiler backends
 
-Status: phases 1–4 implemented, with Emscripten Node not advertised until a usable CI toolchain validates it (phase 4 closed 2026-12-07); later phases remain planned. Two requirements are settled:
+Status: phases 1–5 implemented. Emscripten Node is not advertised until a usable CI toolchain validates it (phase 4 closed 2026-12-07), and the phase-5 `wasm-browser` CI job awaits its first run (phase 5 closed 2026-12-08, [details](platforms-plan-phase5.md)); phase 6 remains planned. Two requirements are settled:
 this work follows [effects tracking](effects-tracking-plan.md), and only platforms introduce effects after this work
 is complete. No effectful builtins remain. The architecture must also support the `imageDraw`
 use case below, including application-supplied types, type-directed derivation and generated host
@@ -779,6 +779,9 @@ choose a stricter convention in its entry wrapper, and a platform-declared lifec
 design work rather than an implicit runtime change.
 
 ### Phase 5: application types, derivation and `imageDraw`
+
+Status: done (2026-12-08); implementation sequence and closure audit in
+[platforms-plan-phase5.md](platforms-plan-phase5.md). The `wasm-browser` CI job has not run yet.
 
 Implement named application-supplied types, shared requirement substitution and the supported
 configuration derivations. Add generated schema/constructor operations, JS-facing types and runtime

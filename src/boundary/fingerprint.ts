@@ -233,7 +233,11 @@ export function abiFingerprint(input: AbiFingerprintInput): string {
             copies: input.conventions.copies,
             fatalPoisonsInstance: input.conventions.fatalPoisonsInstance,
             lifecycleErrorsDoNotExecute: input.conventions.lifecycleErrorsDoNotExecute,
-            oneEntryPerInstance: input.conventions.oneEntryPerInstance,
+            // Version-1 products keep the historical key; only repeatable adds a field.
+            oneEntryPerInstance: input.conventions.entryPolicy === 'single',
+            ...(input.conventions.entryPolicy === 'repeatable'
+                ? { entryPolicy: input.conventions.entryPolicy }
+                : {}),
         },
         wireTypes: canonicalWire(input.wireTypes),
         operations,

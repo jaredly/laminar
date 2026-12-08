@@ -39,7 +39,21 @@ export const invalid = <T>(...diagnostics: BoundaryDiagnostic[]): Validation<T> 
 });
 
 /** The compiler-defined profiles this project implements (stage 2 renders their bindings). */
-export type BoundaryProfile = 'c-native' | 'emscripten-node' | 'go-native' | 'ts-node';
+export type BoundaryProfile =
+    | 'c-native'
+    | 'emscripten-node'
+    | 'go-native'
+    | 'ts-node'
+    | 'ts-browser'
+    | 'wasm-browser';
+
+/** Browser profiles produce embedded modules a page imports; they are never run directly. */
+export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
+    profile === 'ts-browser' || profile === 'wasm-browser';
+
+/** Profiles whose foreign side is C (native executables and both Emscripten flavors). */
+export const isCProfile = (profile: BoundaryProfile): boolean =>
+    profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
 
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
@@ -114,13 +128,38 @@ export type AssemblyTSNodeSection = {
 };
 
 /**
+ * A validated ts-browser assembly declaration: the same fields as ts-node. `entry` names the
+ * host-owned browser module (the page imports it), and `operations` the hosted-operation module.
+ */
+export type AssemblyTSBrowserSection = Omit<AssemblyTSNodeSection, 'kind'> & {
+    readonly kind: 'ts-browser';
+};
+
+/**
+ * A validated wasm-browser assembly declaration: C sources/roots like c-native plus the host
+ * JavaScript `module` directory and its `entry` wrapper, which are copied beside the Wasm.
+ */
+export type AssemblyWasmBrowserSection = Omit<AssemblyCNativeSection, 'kind'> & {
+    readonly kind: 'wasm-browser';
+    /** Host JavaScript directory staged into the artifact, relative to the assembly root. */
+    readonly module: string;
+    /** The JavaScript entry wrapper inside `module`. */
+    readonly entry: string;
+};
+
+/**
  * The caller-selected profile's validated assembly section. Stage 1 never reads files: this is
  * structural/path validation only. Materialization and fingerprints belong to stage 3.
  */
 export type ValidatedAssemblySection = {
     readonly schemaVersion: 1;
     readonly profile: BoundaryProfile;
-    readonly section: AssemblyCNativeSection | AssemblyGoNativeSection | AssemblyTSNodeSection;
+    readonly section:
+        | AssemblyCNativeSection
+        | AssemblyGoNativeSection
+        | AssemblyTSNodeSection
+        | AssemblyTSBrowserSection
+        | AssemblyWasmBrowserSection;
 };
 
 /** One authorized hosted operation: the declaration is the typing authority. */
@@ -267,11 +306,24 @@ export type BoundaryConventions = {
     copies: 'deep-copy-at-boundary';
     fatalPoisonsInstance: true;
     lifecycleErrorsDoNotExecute: true;
-    oneEntryPerInstance: true;
+    /**
+     * `single`: one entry per instance (native and Node products). `repeatable`: a successful
+     * entry resets the instance to Ready so an embedding host can call again; a fatal outcome
+     * still poisons it. Declared by the profile, not the platform.
+     */
+    entryPolicy: EntryPolicy;
     /** ABI 2: resources cross only as top-level handles; a `~Resource` is a call-scoped borrow. */
     resources: 'top-level-handle';
     borrows: 'call-scoped';
 };
+
+export type EntryPolicy = 'single' | 'repeatable';
+
+/** Browser products are embedded in a page that calls the same instance repeatedly. */
+export const conventionsFor = (profile: BoundaryProfile): BoundaryConventions =>
+    isBrowserProfile(profile)
+        ? { ...BOUNDARY_CONVENTIONS, entryPolicy: 'repeatable' }
+        : BOUNDARY_CONVENTIONS;
 
 export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
     synchronous: true,
@@ -285,7 +337,7 @@ export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
     copies: 'deep-copy-at-boundary',
     fatalPoisonsInstance: true,
     lifecycleErrorsDoNotExecute: true,
-    oneEntryPerInstance: true,
+    entryPolicy: 'single',
     resources: 'top-level-handle',
     borrows: 'call-scoped',
 };

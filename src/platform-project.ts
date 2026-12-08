@@ -8,7 +8,12 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { detectTarget, detectTsTarget } from './backend/host.ts';
+import {
+    detectTarget,
+    detectTsBrowserTarget,
+    detectTsTarget,
+    detectWasmBrowserTarget,
+} from './backend/host.ts';
 import type { TargetConfig } from './backend/target.ts';
 import {
     assembleArtifact,
@@ -22,6 +27,7 @@ import {
     writeEmittedArtifact,
     type AssemblyFile,
     type AssemblyResult,
+    isBrowserProfile,
     type BoundaryProfile,
     type CachePolicy,
     type EmittedBoundary,
@@ -66,9 +72,11 @@ export function profileForTarget(target: string): BoundaryProfile {
     if (target === 'go') return 'go-native';
     if (target === 'ts') return 'ts-node';
     if (target === 'wasm32') return 'emscripten-node';
+    if (target === 'ts-browser') return 'ts-browser';
+    if (target === 'wasm-browser') return 'wasm-browser';
     throw failure(
         'unsupported-target',
-        `Explicit platforms support --target native, wasm32, go or ts, not ${target}`,
+        `Explicit platforms support --target native, wasm32, go, ts, ts-browser or wasm-browser, not ${target}`,
     );
 }
 
@@ -127,7 +135,8 @@ export const GENERATED_SCHEMA_DIRECTORY = 'laminar_generated/schema';
  * stage 5 extend this with `ts-browser` (`.ts`) and `wasm-browser` (`.js`).
  */
 function schemaModuleExtension(profile: BoundaryProfile): 'ts' | 'js' | undefined {
-    if (profile === 'ts-node') return 'ts';
+    if (profile === 'ts-node' || profile === 'ts-browser') return 'ts';
+    if (profile === 'wasm-browser') return 'js';
     return undefined;
 }
 
@@ -220,7 +229,13 @@ export function deriveAssemblyFiles(
             files.push({ path, bytes: file.file.bytes });
         }
     };
-    if (section.section.kind === 'c-native') {
+    if (section.section.kind === 'wasm-browser') {
+        const c = section.section;
+        for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
+        for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
+        for (const source of c.sources) addFile(source, `source ${JSON.stringify(source)}`);
+        addTree(c.module, `JavaScript host module ${JSON.stringify(c.module)}`);
+    } else if (section.section.kind === 'c-native') {
         const c = section.section;
         for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
         for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
@@ -318,7 +333,11 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         request.resolveTarget?.(profile) ??
         (profile === 'ts-node'
             ? detectTsTarget()
-            : detectTarget(request.target as 'native' | 'wasm32' | 'go'));
+            : profile === 'ts-browser'
+              ? detectTsBrowserTarget()
+              : profile === 'wasm-browser'
+                ? detectWasmBrowserTarget()
+                : detectTarget(request.target as 'native' | 'wasm32' | 'go'));
     const prepared = preparePlatformProject({
         root,
         contract,
@@ -406,7 +425,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         root,
         packageRoot,
         profile,
-        product: adapter.product ?? 'executable',
+        product: adapter.product ?? (isBrowserProfile(profile) ? 'embedded' : 'executable'),
         files,
         fingerprints,
     };

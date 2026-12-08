@@ -624,9 +624,12 @@ values, and repeated decoding neither leaks nor retains stale configuration.
 
 ### 5. Integrate application-supplied types
 
-Status: compiler/library boundary done (2026-12-05); see
-[Stage 5 decisions and evidence](#stage-5-decisions-and-evidence). Platform requirement
-syntax, adapter selection and the `imageDraw` gate remain with the platforms plan.
+Status: done (2026-12-08). The compiler/library boundary landed 2026-12-05 (see
+[Stage 5 decisions and evidence](#stage-5-decisions-and-evidence)); the platform requirement
+(`type Config derives schema`), the binary `Input` transport, generated descriptor/encoder
+artifacts and the `imageDraw` products were delivered by
+[platforms phase 5](platforms-plan-phase5.md) stages 1–6, with the cross-adapter corpus in
+`test/platforms/image-draw-corpus.ts`.
 
 Connect `type Config derives schema` to platform requirement matching and generated host wrappers.
 Use a Settings module imported as Config for both native CLI parsing and browser form/POJO input.

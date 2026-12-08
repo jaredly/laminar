@@ -31,7 +31,7 @@ import {
     typeIdentifier,
 } from './module-path.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import { SUPPORTED_ABI_VERSIONS, type BoundaryProfile } from './boundary/types.ts';
+import { SUPPORTED_ABI_VERSIONS, isCProfile, type BoundaryProfile } from './boundary/types.ts';
 import { CompileError } from './frontend.ts';
 import { parseSource } from './parse.ts';
 import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
@@ -287,7 +287,14 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
             (x: any) =>
                 x &&
                 typeof x.id === 'string' &&
-                ['c-native', 'emscripten-node', 'go-native', 'ts-node'].includes(x.profile) &&
+                [
+                    'c-native',
+                    'emscripten-node',
+                    'go-native',
+                    'ts-node',
+                    'ts-browser',
+                    'wasm-browser',
+                ].includes(x.profile) &&
                 Number.isInteger(x.abiVersion) &&
                 (x.assembly === undefined ||
                     (!!x.assembly &&
@@ -877,7 +884,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
                 const service = createServiceBinding(declaration, platform.id, binding);
                 requireImport(
                     `native/${service.behavior.name}`,
-                    adapter.profile === 'c-native' || adapter.profile === 'emscripten-node'
+                    isCProfile(adapter.profile)
                         ? 'c'
                         : adapter.profile === 'go-native'
                           ? 'go'
@@ -973,14 +980,14 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     verifyTypedProgram(program);
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     if (
-        adapter.profile === 'ts-node' &&
+        (adapter.profile === 'ts-node' || adapter.profile === 'ts-browser') &&
         foreignOperations.length &&
         typeof (adapter.assembly as { operations?: unknown } | undefined)?.operations !== 'string'
     )
         fail(
             input.config,
             'operation-bindings',
-            'A ts-node adapter with hosted operations must declare its assembly "operations" module',
+            `A ${adapter.profile} adapter with hosted operations must declare its assembly "operations" module`,
         );
     const exports = entryNames.map((name) => {
         const definition = checked.rootScope.values.get(name);

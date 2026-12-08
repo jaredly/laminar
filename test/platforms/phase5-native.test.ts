@@ -38,193 +38,16 @@ const examples = join(import.meta.dir, '../../examples/platforms');
 const hasC = backendAvailable('native');
 const hasGo = backendAvailable('go');
 
-const MODE = `type Mode := [
-    /// Checkerboard tiles.
-    Blocks
-    /// Diagonal stripes.
-    Stripes
-]
-
-impl Mode {
-    derive schema
-}
-`;
-
-const SETTINGS = `import ./Mode
-import pf.Rgb
-
-type Settings := {
-    /// Canvas background.
-    background: Rgb,
-    /// Canvas foreground.
-    foreground: Rgb,
-    /// Optional accent used every eleventh pixel.
-    accent: Option(Rgb),
-    /// Pattern to draw.
-    mode: Mode,
-    /// Panel width in pixels.
-    width: U8 = 16,
-    /// Panel height in pixels.
-    height: U8 = 12,
-    /// Repeat factor mixed into the pattern.
-    repeats: U8 = 1,
-    /// Draw a one-pixel border.
-    border: Bool = true,
-    /// A free-form label that is not drawn.
-    title: String = "image",
-}
-
-impl Settings {
-    derive schema
-}
-`;
-
-const MAIN = `app { pf: platform "../pf" }
-import ./Settings as Config
-import ./Mode
-import pf.Canvas
-import pf.Rgb
-
-fn base(shade: Int, background: Rgb, foreground: Rgb): Rgb {
-    if shade == 0 then background else foreground
-}
-
-fn shadeOf(x: Int, y: Int, mode: Mode, repeats: Int): Int {
-    match mode {
-        Mode.Blocks -> ((x / 2) + (y / 2) + repeats) % 2
-        Mode.Stripes -> (x + y + repeats) % 4
-    }
-}
-
-fn choose(
-    shade: Int,
-    x: Int,
-    y: Int,
-    width: Int,
-    height: Int,
-    border: Bool,
-    background: Rgb,
-    foreground: Rgb,
-    accent: Option(Rgb),
-): Rgb {
-    if border && (x == 0 || y == 0 || x == width - 1 || y == height - 1) then {
-        foreground
-    } else {
-        match accent {
-            Option.Some(color) -> {
-                if (x * 3 + y * 5) % 11 == 0 then color else base(shade, background, foreground)
-            }
-            Option.None -> base(shade, background, foreground)
-        }
-    }
-}
-
-fn row(
-    x: Int,
-    y: Int,
-    width: Int,
-    height: Int,
-    mode: Mode,
-    repeats: Int,
-    border: Bool,
-    background: Rgb,
-    foreground: Rgb,
-    accent: Option(Rgb),
-    ~canvas: ~Canvas,
-) {
-    if x >= width then { () } else {
-        let color = choose(
-            shadeOf(x, y, mode, repeats),
-            x,
-            y,
-            width,
-            height,
-            border,
-            background,
-            foreground,
-            accent,
-        )
-        Canvas.putPixel(~canvas, x, y, color)
-        row(
-            x + 1,
-            y,
-            width,
-            height,
-            mode,
-            repeats,
-            border,
-            background,
-            foreground,
-            accent,
-            ~canvas,
-        )
-    }
-}
-
-fn rows(
-    y: Int,
-    width: Int,
-    height: Int,
-    mode: Mode,
-    repeats: Int,
-    border: Bool,
-    background: Rgb,
-    foreground: Rgb,
-    accent: Option(Rgb),
-    ~canvas: ~Canvas,
-) {
-    if y >= height then { () } else {
-        row(
-            0,
-            y,
-            width,
-            height,
-            mode,
-            repeats,
-            border,
-            background,
-            foreground,
-            accent,
-            ~canvas,
-        )
-        rows(
-            y + 1,
-            width,
-            height,
-            mode,
-            repeats,
-            border,
-            background,
-            foreground,
-            accent,
-            ~canvas,
-        )
-    }
-}
-
-fn main(config, ~canvas) {
-    let Config.{background, foreground, accent, mode, width, height, repeats, border, title: _} = config
-    try {
-        rows(
-            0,
-            Int.fromInteger(width),
-            Int.fromInteger(height),
-            mode,
-            Int.fromInteger(repeats),
-            border,
-            background,
-            foreground,
-            accent,
-            ~canvas,
-        )
-    } catch {
-        OutOfBounds(_) -> {
-            try { Canvas.putPixel(~canvas, 0, 0, foreground) } catch { _ -> () }
-        }
-        DivisionByZero -> { () }
-    }
-}
-`;
+import {
+    BACKGROUND,
+    BLOCKS,
+    FOREGROUND,
+    MAIN,
+    MODE,
+    SETTINGS,
+    cliInvalid,
+    validCases,
+} from './image-draw-corpus.ts';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -321,101 +144,6 @@ function invoke(built: Built, label: string, args: readonly string[]): Run {
     return { status: result.status, stderr: result.stderr ?? '', sha };
 }
 
-const BACKGROUND = ['--background', '16,32,48,255'];
-const FOREGROUND = ['--foreground', '200,180,160,255'];
-const BLOCKS = [...BACKGROUND, ...FOREGROUND, '--mode', 'Blocks'];
-
-const validCases: { name: string; args: string[]; hash: string }[] = [
-    {
-        name: 'defaults',
-        args: BLOCKS,
-        hash: '1dccea0068f9d04c89427d0264cdd5fe0e5085e366fdd702a4890e60572c5197',
-    },
-    {
-        name: 'explicit defaults',
-        args: [
-            ...BLOCKS,
-            '--width',
-            '16',
-            '--height',
-            '12',
-            '--repeats',
-            '1',
-            '--border',
-            'true',
-            '--title',
-            'image',
-        ],
-        hash: '1dccea0068f9d04c89427d0264cdd5fe0e5085e366fdd702a4890e60572c5197',
-    },
-    {
-        name: 'stripes',
-        args: [
-            ...BACKGROUND,
-            ...FOREGROUND,
-            '--mode',
-            'Stripes',
-            '--width',
-            '20',
-            '--height',
-            '10',
-        ],
-        hash: 'e70974b1efa52c3005b123e6cdbface53a8c73e846587f31e5f9b85bb3801581',
-    },
-    {
-        name: 'option accent',
-        args: [...BLOCKS, '--accent', '250,10,20,255'],
-        hash: '82a336340699500e76a37676bc9c86914d2f0852bcd7c2ef4a30fed86da2a125',
-    },
-    {
-        name: 'out of bounds handled',
-        args: [...BLOCKS, '--width', '200'],
-        hash: '3a34d72732ba52d5c3829b2717cde0b9f61a7117707e66ebfc85bf2b18aeb6ce',
-    },
-];
-
-const invalidCases: { name: string; args: string[]; code: string }[] = [
-    { name: 'missing required', args: [...BACKGROUND, ...FOREGROUND], code: 'missing:mode' },
-    { name: 'unknown field', args: [...BLOCKS, '--bogus', '1'], code: 'unknown:bogus' },
-    {
-        name: 'out of range',
-        args: [...BLOCKS, '--width', '300'],
-        code: 'integer-range:width',
-    },
-    {
-        name: 'negative unsigned',
-        args: [...BLOCKS, '--width', '-1'],
-        code: 'canonical-integer:width',
-    },
-    {
-        name: 'enum case',
-        args: [...BACKGROUND, ...FOREGROUND, '--mode', 'Wide'],
-        code: 'enum-case:mode',
-    },
-    {
-        name: 'duplicate flag',
-        args: [...BACKGROUND, ...BACKGROUND, ...FOREGROUND, '--mode', 'Blocks'],
-        code: 'duplicate:background',
-    },
-    { name: 'bool token', args: [...BLOCKS, '--border', 'yes'], code: 'bool-token:border' },
-    {
-        name: 'record arity',
-        args: ['--background', '1,2,3', ...FOREGROUND, '--mode', 'Blocks'],
-        code: 'record-arity:background',
-    },
-    {
-        name: 'canonical integer',
-        args: [...BLOCKS, '--width', '01'],
-        code: 'canonical-integer:width',
-    },
-    { name: 'missing flag value', args: [...BLOCKS, '--width'], code: 'missing-value:width' },
-    {
-        name: 'bad record channel',
-        args: ['--background', '1,2,300,255', ...FOREGROUND, '--mode', 'Blocks'],
-        code: 'integer-range:background.b',
-    },
-];
-
 describe('image-draw package', () => {
     it('emits both entry wrappers and every hosted operation without a compiler', () => {
         const w = shared();
@@ -474,20 +202,20 @@ describe.skipIf(!hasC || !hasGo)('native conformance', () => {
                 for (const { label: adapter, built } of artifacts) {
                     const run = invoke(built, `${adapter}-${name}`, entry.args);
                     expect([adapter, run.status, run.stderr]).toEqual([adapter, 0, '']);
-                    expect([adapter, run.sha]).toEqual([adapter, entry.hash]);
+                    expect([adapter, run.sha]).toEqual([adapter, entry.pngHash]);
                 }
             }
 
-            for (const entry of invalidCases) {
+            for (const entry of cliInvalid()) {
                 const name = entry.name.replace(/\s/g, '-');
                 for (const { label: adapter, built } of artifacts) {
-                    const run = invoke(built, `${adapter}-${name}`, entry.args);
+                    const run = invoke(built, `${adapter}-${name}`, entry.args!);
                     // No image is presented after a validation failure.
                     expect(run.sha).toBeUndefined();
                     expect([adapter, run.status, run.stderr]).toEqual([
                         adapter,
                         2,
-                        `${entry.code}\n`,
+                        `${entry.cli}\n`,
                     ]);
                 }
             }

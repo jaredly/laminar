@@ -11,7 +11,11 @@ export const ARTIFACT_SCHEMA_VERSION = 1;
 export const ARTIFACT_FILE_NAME = 'artifact.json';
 
 export type ArtifactState = 'emitted' | 'built';
-export type ArtifactKind = 'native-executable' | 'node-script' | 'library-source';
+export type ArtifactKind =
+    | 'native-executable'
+    | 'node-script'
+    | 'library-source'
+    | 'browser-module';
 export type ArtifactFileRole = 'source' | 'binding' | 'recipe' | 'asset' | 'executable';
 export type ArtifactExecution = {
     /** Artifact-relative executable path; must name an inventoried executable. */
@@ -175,11 +179,16 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
             ]),
         );
     const kind = value.kind;
-    if (kind !== 'native-executable' && kind !== 'node-script' && kind !== 'library-source')
+    if (
+        kind !== 'native-executable' &&
+        kind !== 'node-script' &&
+        kind !== 'library-source' &&
+        kind !== 'browser-module'
+    )
         diagnostics.push(
             diag(
                 'assembly/artifact-invalid',
-                'Field "kind" must be "native-executable", "node-script" or "library-source"',
+                'Field "kind" must be "native-executable", "node-script", "browser-module" or "library-source"',
                 ['kind'],
             ),
         );
@@ -438,6 +447,14 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
             diag(
                 'assembly/artifact-invalid',
                 `A built ${kind} artifact must carry an execution descriptor`,
+                ['execution'],
+            ),
+        );
+    if (kind === 'browser-module' && execution !== undefined)
+        diagnostics.push(
+            diag(
+                'assembly/artifact-invalid',
+                'A browser-module artifact is imported by a page and must not carry an execution descriptor',
                 ['execution'],
             ),
         );

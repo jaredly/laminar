@@ -1,9 +1,10 @@
-# `imageDraw` platform (platforms phase 5, stage 4)
+# `imageDraw` platform (platforms phase 5, stages 4–6)
 
 One application-supplied `Config` drives command-line parsing, checked validation and
 deterministic drawing on C/native and Go/native. The platform's `Cli` and `Driver` walk the
 generated schema, so application source contains no parser, no validation and no host ABI
-knowledge. Browser (`ts-browser`, `wasm-browser`) adapters are stage 5 work.
+knowledge. The browser adapters (`ts-browser`, `wasm-browser`) draw into a page canvas from the
+same application; see [Browser products](#browser-products).
 
 ## Contract
 
@@ -59,7 +60,7 @@ application field.
   cannot occur inside a POSIX or Go argument, so nothing is lost.
 - `platformRunInput(bytes: Vector(U8)) -> Int` — the canonical, versioned `Input` byte encoding
   (`schemaTransportVersion` 1), for hosts that validate a POJO first. Stage 4's native hosts use
-  the argv entry; stage 5's browser hosts use the byte entry.
+  the argv entry; the browser hosts use the byte entry.
 
 Both entries end at the checked decoder; the JavaScript validator is only an early, agreeing
 check for form feedback. The external schema type is named `ConfigInput`.
@@ -84,12 +85,14 @@ is `code:path` entries joined with `|`.
 
 ## Output policy
 
-The platform owns a fixed **32 x 24** canvas. `present` writes the raw, unencoded RGBA buffer
-(`32 * 24 * 4 = 3072` bytes): row-major from the top-left, four bytes per pixel in `R,G,B,A`
-order with straight (non-premultiplied) alpha. Zero-initialized pixels are transparent black.
+The platform owns a fixed **32 x 24** canvas of row-major `R,G,B,A` pixels with straight
+(non-premultiplied) alpha; zero-initialized pixels are transparent black.
 
-- `LAMINAR_IMAGE_OUTPUT` names a file to write; otherwise the buffer goes to stdout.
-- Tests compare SHA-256 hashes of the buffer, never screenshots.
+- `LAMINAR_IMAGE_OUTPUT` names a file to write: a **deterministic PNG** (8-bit RGBA, filter-0
+  rows, uncompressed "stored" deflate blocks, so neither host needs a compression library). The
+  C and Go hosts emit byte-identical files, so conformance compares one SHA-256 hash per
+  configuration, never screenshots.
+- Without the variable, the image goes to the terminal as base64 (iTerm2 inline protocol).
 
 ## Canvas lifetime and exit codes
 
@@ -114,6 +117,8 @@ configuration allocates no canvas.
 | --- | --- | --- | --- |
 | `local:image-draw/c-native` | `c-native` | executable | 2 |
 | `local:image-draw/go-native` | `go-native` | executable | 2 |
+| `local:image-draw/ts-browser` | `ts-browser` | embedded module | 2 |
+| `local:image-draw/wasm-browser` | `wasm-browser` | embedded bundle | 2 |
 
 ABI 2 is required because the hosted signatures name a resource. `platform.json` declares the
 complete module inventory, the two entry wrappers, the linker imports/`entry.lm`, both adapters
@@ -125,3 +130,76 @@ string defaults and an `Option(Rgb)`) lives in
 [`test/platforms/phase5-native.test.ts`](../../../test/platforms/phase5-native.test.ts). It draws a
 deterministic panel, handles an out-of-range panel by painting a fallback pixel, and is run
 against ordinary and optimized C and Go builds with identical pixel hashes.
+
+
+## Browser products
+
+`laminar build app.lm --target ts-browser -o out/` and `--target wasm-browser` produce embedded
+modules a page imports. They are never run by `laminar run` (the platform product is `embedded`);
+tests import them headlessly and compare raw RGBA buffers against the native executables.
+
+| Product | Entry | Contents |
+| --- | --- | --- |
+| `ts-browser` | `dist/host/ts-browser/index.js` | the generated program, the host operations and the generated `ConfigInput` module |
+| `wasm-browser` | `dist/index.js` | `program.js` + `program.wasm` (Emscripten ES module), the host entry and `schema/config.js` |
+
+Both expose the same API:
+
+```ts
+formModel(): FormControl                    // controls from the schema descriptor + doc comments
+validate(config: unknown)                   // the generated validator: { ok, value | errors }
+draw(target: CanvasTarget, config: unknown) // DrawResult
+// CanvasTarget = { width, height, put(x, y, [r, g, b, a]) }
+```
+
+`wasm-browser` instantiates first: `const { draw, formModel } = await createImageDraw()`. The
+`ts-browser` module also exports `canvasTargetFor(HTMLCanvasElement)`; DOM mounting is
+type-checked but is not part of the test gate.
+
+`draw` validates the plain object with the generated runtime, encodes the canonical
+`schemaTransportVersion` 1 bytes and enters `platformRunInput`; the Laminar decoder remains the only
+constructor of `Config`. A `DrawResult` is `{ ok: true }`, `{ kind: 'invalid', errors }` (code and
+path match the native CLI), `{ kind: 'rejected' }` or `{ kind: 'fatal' }`. A target smaller than
+the fixed 32 x 24 frame is a fatal result.
+
+### Repeated entry
+
+Browser products declare `entryPolicy: 'repeatable'`: a completed entry returns the instance to
+`Ready` so the same module serves many draws; a declared error never poisons it, and a fatal outcome
+still does (the Wasm host discards the poisoned instance and creates a new one on the next call,
+the TypeScript host reclaims canvases). Native and Node products keep `single`.
+
+### Toolchains
+
+`ts-browser` builds with the pinned TypeScript compiler (DOM lib, ES modules); `wasm-browser` needs
+`emcc` (`-sMODULARIZE -sEXPORT_ES6 -sEXIT_RUNTIME=0 -sENVIRONMENT=web,node`; the Node environment lets
+the same bundle run headlessly). The `ts-browser` form builder and `form.js` in the Wasm host walk
+the same descriptor and are intentionally kept in step.
+
+## Conformance corpus
+
+[`test/platforms/image-draw-corpus.ts`](../../../test/platforms/image-draw-corpus.ts) is the single
+table every adapter consumes: valid configurations (a POJO for browsers, the equivalent command line
+for native) with the expected PNG hash and the expected 32 x 24 RGBA hash, invalid inputs with the
+expected `code:path`, and the out-of-bounds case. Text and JSON are different front ends over one
+decoder, so the codes agree except where a front end owns the failure (`canonical-integer` for text,
+`type` for JSON); the table records each side.
+
+- [`phase5-conformance.test.ts`](../../../test/platforms/phase5-conformance.test.ts) runs C and Go
+  (ordinary and optimized), `ts-browser` and `wasm-browser` (skipped without `emcc`) against it,
+  checks strict/deferred contract acceptance for every adapter, repeated draws with a failure and a
+  bounds error on one browser instance, and that browser pixels equal decoded native pixels.
+- [`phase5-cache.test.ts`](../../../test/platforms/phase5-cache.test.ts) checks, without a foreign
+  toolchain, that a field addition, description change, default change and wire-conversion body
+  change regenerate the schema artifact/program and change the build key, that a host source edit
+  changes the key while Laminar output does not, and that the transport/encoding versions are part of
+  the `platform-schema` fingerprint.
+
+## Platform authors
+
+- **Resources**: declare `type resource Name` in a platform module; hosted operations take
+  `mut Name` (owned) or `~Name` (borrowed for the call) only at the top level. Requires ABI 2.
+- **Transport**: `platformRunInput` receives the canonical `schemaTransportVersion` 1 byte encoding
+  (tags for Bool/String/Integer/Float/Record/Enum/None/Some; 1 MiB and depth-64 limits);
+  `Schema.decodeBytes` parses it and calls the same typed decoder.
+- **Entry policy**: browser profiles are `repeatable`; native and Node are `single`.

@@ -623,7 +623,7 @@ fn main() { Console.line("hi") }
 
         const wrongAbi = validateBoundary(fixture.program, {
             ...fixture.spec,
-            abiVersion: 2,
+            abiVersion: 3,
             bindings: bindingFile(fixture),
         });
         expect(wrongAbi.ok).toBe(false);
@@ -634,7 +634,7 @@ fn main() { Console.line("hi") }
 
         const mismatchedBinding = validateBoundary(fixture.program, {
             ...fixture.spec,
-            bindings: bindingFile(fixture, { abiVersion: 2 }),
+            bindings: bindingFile(fixture, { abiVersion: 3 }),
         });
         expect(mismatchedBinding.ok).toBe(false);
         if (!mismatchedBinding.ok)
