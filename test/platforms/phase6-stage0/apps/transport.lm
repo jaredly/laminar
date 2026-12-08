@@ -1,0 +1,46 @@
+app { pf: platform "../pf" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+fn statement(~db, sql) ~{
+    lens s <- Stmt.prepare(~db, sql)
+    Stmt.finalize(s)
+    ()
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    // 64-bit transport
+    let mx = Db.maxInt(~db)
+    let mn = Db.minInt(~db)
+    Console.line("max ${mx} min ${mn}")
+    Console.line("echo max ${Db.echoInt(~db, mx)} min ${Db.echoInt(~db, mn)}")
+    Console.line("echo big ${Db.echoInt(~db, 9007199254740991)} neg ${Db.echoInt(~db, 0 - 9007199254740991)}")
+    Console.line("echo u64 ${Db.echoU64(~db, 4294967295)}")
+    Console.line("text ${Db.echoText(~db, "héllo ✓")}")
+    // two resource types; ~Db -> mut Stmt
+    {
+        let s = ~statement(~db, "SELECT 1")
+        Console.line("step ${Stmt.step(~s)} then ${Stmt.step(~s)}")
+    }
+    Console.line("live ${Db.liveStatements(~db)}")
+    // checked errors with payload
+    try {
+        Db.exec(~db, "FAIL now")
+    } catch {
+        Constraint(m) -> Console.line("constraint: ${m}")
+        Syntax(m) -> Console.line("syntax: ${m}")
+        Busy -> Console.line("busy")
+        Misuse(m) -> Console.line("misuse: ${m}")
+        Io(m) -> Console.line("io: ${m}")
+    }
+    try {
+        Db.exec(~db, "BUSY now")
+    } catch {
+        Busy -> Console.line("busy ok")
+        _ -> Console.line("other")
+    }
+    Console.line("log:\n${Db.log(~db)}")
+}

@@ -1,13 +1,14 @@
 # Plan: platforms phase 6 — richer domains, platform-author extensibility and distribution
 
-Status: draft (2026-12-08). Implements
+Status: draft (2026-12-08); stage 0 done (2026-12-08, see [Stage 0 findings](#stage-0-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
 an implementation sequence and a set of example platforms that prove the system's flexibility.
 Names, formats and file layouts below are proposals for this phase, not claims about the current
-tree. Items marked **verify** are assumptions about existing code to be checked before the stage
-that depends on them.
+tree. Items marked **verify** were assumptions about existing code to be checked before the stage
+that depends on them; stage 0 checked all of them (results are in the findings section at the end,
+and the amended text below says where the findings changed the design).
 
 ## Goal and completion boundary
 
@@ -30,12 +31,16 @@ The tracks are proven by example platforms (below). The parent's gate is met whe
    host-owned handle, and a single-backend platform with a clear rejection of other backends;
 4. a pinned remote bundle builds reproducibly from a lockfile and fails clearly on hash mismatch.
 
+(Stage 0 changed the plan's shape in four places: the `sqlite` Go adapter is conditional on a
+vendoring measurement, stage 4 needs two compiler changes beyond borrowed wrapper parameters, `tea-ui`
+uses serialized snapshots, and stage 8 needs path-independent build keys. See the findings.)
+
 Not in this phase unless a stage below says so: allocator or scheduler extensions (consider only
 with a measured domain use case), browser adapters for new platforms, general foreign-retained
 closures, a registry, arbitrary build scripts, and composing several selected platforms in one
 application (the parent rejects that design).
 
-## What exists now (verify at start)
+## What exists now (verified in stage 0)
 
 | Piece | State | Phase-6 consequence |
 | --- | --- | --- |
@@ -133,10 +138,17 @@ exposes [Db, Stmt, Value, Sql]
 
 The CLI driver opens the database named by its first argument (`:memory:` by default), lends it to
 `main` as `~Db`, closes it afterwards and reports a checked error with exit code 65 (unexpected
-failure keeps 70). A `Console` module is copied from `portable-cli` for output; **verify** that
-reuse works with the existing module and effect-identity rules.
+failure keeps 70). A `Console` module is copied from `portable-cli` for output (verified: it works unchanged
+under the new platform identity; finding V8). The application must restate this `main` signature
+(finding F4), and the driver, not the application, owns the `Db`.
 
 ### Hosted operations (about 20, all within the wire subset)
+
+Amended by stage 0 (V1, V4, V7, F2): `Db` and `Stmt` are declared in separate modules, each
+publishing the resource named like it (`Stmt.lm` imports `Db`), so `prepare` is declared in `Stmt`
+(`Stmt.prepare(~db, sql)`); `close` always releases; `Db.Error` gains `Range(String)` for the
+ts-node narrowing; the public statement API is callback-scoped (`withStatement`). The sketch below
+is otherwise unchanged.
 
 ```text
 type resource Db
@@ -171,10 +183,12 @@ question below.
 
 ### Lifetime and error rules
 
-- `Db.close` with live statements returns checked `Misuse("statements outstanding: n")` and leaves
-  the `Db` open; the driver finalizes through the normal cleanup path. **Verify** whether a
-  consuming operation can report failure without losing the handle; if not, `close` always succeeds
-  and force-finalizes, with the host reporting the count through a diagnostic channel.
+- `Db.close` is consuming, so the program cannot keep the handle after a failure (finding V4).
+  Amended rule: `close` always releases the `Db`, finalizing any statement still live host-side,
+  and *then* reports `Misuse("statements outstanding: n")` as an informational checked error.
+  Well-typed programs cannot reach it (statements are scoped and finalized first); it exists for
+  host-side statements and dishonest hosts. A host that keeps the `Db` open after reporting it
+  leaks, which its shutdown report shows.
 - Use after release, or of a `Stmt` after its `Db` closed, is a host-detected misuse.
 - At shutdown any live resource is reported by the host as a leak (stderr and a nonzero exit in a
   test mode).
@@ -183,15 +197,18 @@ question below.
 
 ```text
 impl Db {
-    fn transaction(~db, body: (~Db) ={e}> a) ={Db.Error, e, !Sql.Write}> a   // propagates e
+    // Amended by stage 0 (finding V5): errors and effects are separate rows, and the callback
+    // repeats the closed prefix so a body may itself throw `Db.Error`.
+    transaction :: (~Db, (~Db) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Write, ...e]}> a
 }
 ```
 
 `BEGIN`, run `body`, `COMMIT` on success, `ROLLBACK` on any checked error then re-raise; nested
 transactions use savepoints named by depth; a failing `ROLLBACK` must not mask the original error.
-**Verify** that the effect row `e` can be abstracted over a callback in a platform signature, and
-whether traps run the same cleanup as checked errors (if not, the contract states that a trap
-abandons the transaction and the host rolls back on close).
+Verified (V5, V6): the row can be abstracted over a callback, and checked runtime errors
+(including division by zero and `panic`) run the same cleanup as `throw`. Only a deferred type
+error, a host failure and a host exception are uncatchable; they run no cleanup, so the contract
+states that such a trap abandons the transaction and the host rolls back on close.
 
 ### Adapters
 
@@ -232,6 +249,11 @@ that stages 4 and 6–7 depend on: borrowed lending (decision 4) and the concurr
 Gate: findings appended to this file. A failed item is either worked around in the platform design
 or moved to the stage that owns the compiler change, with a stated reason. No stage starts with an
 unresolved **verify**.
+
+Status: done (2026-12-08). Fixture: `test/platforms/phase6-stage0.test.ts` with the platform and
+applications under `test/platforms/phase6-stage0/`. Design notes:
+[borrowed lending](platforms-phase6-borrowed-lending.md) and
+[the concurrency contract](platforms-phase6-concurrency-contract.md).
 
 ### Stage 1 — author walkthrough and extensibility CI check
 
@@ -287,8 +309,8 @@ detected, overlapping entries rejected with a documented error.
 
 Request and response as closed records; `handle: (Request) ={...}> Response` required from the
 application; Go-only adapter using `net/http` that calls the exported wrapper once per request
-under a single lock (sequential). Verify `--target native` is rejected before any tool probing
-with the Go-only support list.
+under a single lock (sequential). `--target native` is rejected before any tool probing with the
+adapter list (verified in stage 0, finding V13); stage 5 only improves the wording.
 
 Gate: end-to-end tests through a real listener on an ephemeral port; request body and header
 Unicode and bytes; checked-error mapping to HTTP status; unexpected failure maps to 500 and does
@@ -343,10 +365,14 @@ filesystem or network access.
 
 ## Open questions
 
-1. Can a consuming resource operation fail without losing its handle? (Stage 0; shapes `close`.)
+1. ~~Can a consuming resource operation fail without losing its handle?~~ No: the handle is
+   consumed either way; `close` releases regardless (stage 0, V4).
 2. Read-only versus read-write at the contract level, with restricted effects, for `sqlite`.
-3. Whether concurrent entries run on a fresh task or an isolated runtime instance (decision 5).
-4. Whether `tea-ui` keeps the model as a host-held handle or a serialized snapshot.
+3. ~~Whether concurrent entries run on a fresh task or an isolated runtime instance (decision 5).~~
+   An isolated instance per concurrent entry (stage 0; see the
+   [concurrency contract](platforms-phase6-concurrency-contract.md)).
+4. ~~Whether `tea-ui` keeps the model as a host-held handle or a serialized snapshot.~~ A
+   serialized snapshot (stage 0; see the [borrowed-lending note](platforms-phase6-borrowed-lending.md)).
 5. Statement caching in `sqlite`: none, or an explicit reuse API (measure with `report`).
 6. Lockfile granularity: per application or per platform, and how to represent platform-specific
    library dependencies pinned to a selected platform identity.
@@ -358,3 +384,122 @@ filesystem or network access.
 - Browser adapters for `sqlite`, `go-http` or `worker-queue`.
 - Typed `Vector(Row)` transport and blob streaming.
 - A registry, semantic-version resolution and prebuilt foreign objects.
+
+## Stage 0 findings
+
+Method. A throwaway platform `local:spike` (a fake database that models only lifetimes:
+generation-tagged handles, two resource types, five-case checked errors with string payloads, a
+host leak report) was built through the production resolver, checker, boundary and assembler with a
+C, Go and ts-node adapter, and driven by applications through `laminar run` and the same API the
+phase-5 tests use. The durable part is committed as targeted tests:
+`test/platforms/phase6-stage0.test.ts` (42 tests, about 30 s with all three toolchains; execution
+cases skip per missing toolchain) and its fixture. Pre-existing facts were re-run rather than
+trusted: `phase5-resources`, `boundary/resources`, `boundary/conformance`, `runtime-services` and
+`phase4` all pass. Not run here: any CI-only job (the `wasm-browser` job is still pending from phase
+5) and anything needing network (see V12 and F7).
+
+### Verify items
+
+| # | Item | Result | Resolution |
+| --- | --- | --- | --- |
+| V1 | Two resource types in one platform | **Pass, with a constraint.** A module may publish only the resource named like itself; a second `type resource` in `Db.lm` used in a public signature is `private-type-leak`. | `Db` and `Stmt` live in separate modules (`Stmt.lm` imports `Db`). Operations that mention both types live in the later module (`Stmt.prepare`, not `Db.prepare`). Ordinary functions that mention both types live in a third module (`Query`), which imports both. |
+| V2 | `~Db` to `mut Stmt` | **Pass** on C, Go and ts-node. | None. |
+| V3 | Multi-case string-payload error on C, Go, TS | **Pass.** `Busy`, `Constraint(String)`, `Io(String)`, `Misuse(String)`, `Syntax(String)` round-trip with identical results. Case discriminators are alphabetical by case name (C `tag`, Go `Case` plus `C2V0`...). Record, `Int` and multi-field error payloads also pass. | None. |
+| V4 | A consuming `close` that can fail | **Pass, but the handle is lost.** `Db.close(d)` in a `try` compiles and a `Misuse` is catchable, but the argument is consumed whether or not the host fails; the program cannot retry. Calling it in a lens cleanup is `throw-in-cleanup` unless wrapped in an inner `try`. | Rule amended (see the Lifetime section): `close` always releases and the error is informational. Open question 1 closed. |
+| V5 | Callback-abstracted effect rows | **Pass, with different spelling.** The sketched `={Db.Error, e, !Sql.Write}>` is rejected. The working form separates errors and effects and repeats the closed prefix on the callback: `(~Db, (~Db) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Write, ...e]}> a`. Identical behavior on all three adapters: success, a thrown `Constraint` rolls back and is rethrown, a failing `ROLLBACK` does not mask the original, a division by zero inside the body rolls back and is catchable. | Transactions section amended. A lone `={e}>` links needs and errors together and cannot be combined with a closed list; an alias cannot appear inside `[...]`. |
+| V6 | Trap cleanup | **Pass.** Checked runtime errors (`DivisionByZero`, `Panic`) run `catch` and lens cleanups like `throw`. Uncatchable and cleanup-free: a deferred type error (`--type-errors defer`), a host `Fatal` status, and a host exception (ts-node `TypeError`). All end as exit 70 with the host's leak report showing the live handles. | Contract states: a trap abandons the transaction and the host rolls back on close. Hosts must report or reclaim live handles on a fatal exit. |
+| V7 | 64-bit transport on ts-node | **Fail (narrowed).** `Int` on ts-node is a JS number limited to the safe range; platform TS builds always use the default integer mode (`--ints exact` is not available to platforms). A literal above 2^53 is a compile error (`int-range`); a host that returns a `bigint` for an `Int` makes the first arithmetic throw (`Cannot mix BigInt`), an unexpected failure. `U64` parameters arrive as `bigint`; `Int` arguments as `number` (or as the same `bigint` if it came from the host). C and Go are exact (extremes `+/-9223372036854775807` verified). | Moved to stage 3a/3b as a conformance rule, not compiler work: the ts-node adapter returns `Int` only within the safe range and reports a checked `Range(String)` error (a sixth `Db.Error` case) otherwise; the corpus carries 64-bit extremes as text (`columnText`/`bindText`, and `Schema.Input.IInteger` keeps exact text) and as `Int` on C and Go only. A platform-selectable exact-int mode is a separate compiler item, deferred (it would make every runtime `Int` a `bigint`). |
+| V8 | `Console` reuse | **Pass.** `Console.lm` is copied byte-identically from `portable-cli`; effect and error identities are scoped to the declaring platform (`!Console.Stdout`, `Console.OutputError`) and the application imports it as `pf.Console`. Same output on all three adapters. | None. |
+| V9 | Wire subset (phase-5 limit) | **Confirmed.** Accepted: unit, bool, `U8`/`U32`/`Int`/`U64`, `Float`, `String`, `Vector(U8)`, closed records, up to any number of top-level resources. Rejected with `boundary/unsupported-collection` (`Vector` of non-`U8`), `boundary/unsupported-nominal` (`List`, `Option`), `boundary/unsupported-tuple`, `boundary/unsupported-type` (payload unions), `boundary/unresolved-parameter` (callbacks). Resources in records or `Option` fail earlier as `linear-plain`; in error payloads `boundary/resource-placement`; a borrowed result `boundary/lens`. Identical on all three profiles. Boundary diagnostics carry the platform definition id, not a source span. | `sqlite` keeps typed column calls (no `Vector(Row)`/`Option`): null is a separate `columnType`. Widening stays out of this phase. |
+| V10 | Entry policy | **Confirmed, with two extra facts.** `single` is declared by the profile (only browser profiles are `repeatable`); a second entry on a finished C instance is `LifecycleError`. An exported wrapper with a `~Db` parameter is `boundary/lens` on all three profiles. ts-node additionally rejects any thrown error in an exported wrapper (`ts-export`), while C and Go can carry declared errors. | Stage 4 needs per-product `repeatable` for native and node (see "Decisions affecting later stages"); wrappers must catch every checked error and return data. |
+| V11 | Concurrency | **Confirmed and refined.** Native profiles are synchronous (`boundary/suspending` for tasks). One entry at a time; overlapping, re-entrant and destroy-while-running are `LifecycleError` on C and Go (a Go race of eight entries gives one `Ok`, seven errors). **ts-node has no guard**: a hosted operation re-entering `platformRun` recursed until the host table filled. Instances are independent: two C instances in one process and eight Go instances in goroutines each ran the program to completion. | The concurrency contract (isolated instances) is written; the ts-node guard is a stage 4 item. |
+| V12 | Package model; no remote fetching | **Confirmed.** The compiler core has no network code. Package identity in generated code uses the declared id (not the path): bindings were byte-identical for the same sources in two different roots. **But** the same sources in two roots gave different `abiFingerprint` and `loweringFingerprint` and a different declaration order in generated C, so build keys depend on the root path (consistent with the phase-5 note that generated output embeds source locations). | Stage 8b must either mount a bundle at a path derived from its content hash and make the build key independent of the cache location, or the compiler must make keys path-independent. Decide in 8a; do not claim reproducibility across machines before a test shows equal keys at two roots. |
+| V13 | Single-backend rejection (stage 5's "verify") | **Pass.** A platform with only a Go adapter, built with `--target native`, `ts`, `wasm32` or `ts-browser`, fails with `platform/unsupported-adapter` listing `local:spike/go-native (go-native)`, with the toolchain resolver never called (also with an empty `PATH`). The span is the manifest start. | Stage 5 may reword it as "supports only go-native; requested native" and point at the adapter list. |
+| V14 | Profiles and distribution rows | Not re-exercised: `ts-browser` and `wasm-browser` exist and `emscripten-node` is unadvertised (phase 4 and 5 tests pass); `wasm-browser` CI remains pending. | None for this phase. |
+
+### Findings that change the design
+
+- **F1. An owned resource cannot be live across a throwing call unless a `catch` consumes it.**
+  `linear-live-at-throw` rejects `let mut s = Stmt.prepare(...)` followed by any call that can
+  throw, and the same for an owned `Db`. Two scopes work. (a) A lens producer (`fn statement(~db, sql)
+  ~{ lens s <- Stmt.prepare(~db, sql); Stmt.finalize(s); () }`): its cleanup runs on every checked
+  exit but cannot throw (inner `try` allowed). (b) A callback scope that finalizes in `catch`:
+  `withStatement(~db, sql, body: (~Db, ~Stmt) ...)` with `try { body(~db, ~s); finalize } catch {
+  err -> { finalize(s); throw err } }`. Both are checked.
+- **F2. Prefer (b).** A lens-producer statement *exclusively borrows* the `Db` for its lifetime
+  (`use-while-borrowed`): no `exec` and no second statement while it is open. The callback form
+  receives `~Db` and `~Stmt` together, so `exec` inside and nested statements work (verified, `live=2`).
+  `sqlite`'s public statement API is callback-scoped; lens producers are used only for a resource
+  that needs no further access to its parent (the driver's session if it ever helps).
+- **F3. Closures cannot capture a borrowed lens (`borrowed-capture`).** An inner callback cannot see
+  an outer `~Stmt`; helpers that need two live statements take both as parameters
+  (`withStatements(~db, sqlA, sqlB, body: (~Db, ~Stmt, ~Stmt) ...)`).
+- **F4. A lens-taking `main` must match the contract's thrown-error row exactly; effects may be a
+  subset.** Passing a function with a smaller throws row where the callback has a `~` parameter is
+  `throws-mismatch` (a plain callback accepts a subset). The required `main` is therefore always
+  written with the full signature by the application (`main :: (~Db) ={Db.Error, Console.OutputError, ...}> ()`),
+  including an `import` for every module whose effect appears in it (otherwise `unknown-effect`).
+  The `sqlite` Readme carries the template. `image-draw` avoided this because its `main` throws
+  nothing. Making the driver's entry parameter row-polymorphic did not help: the contract's own "required main interface" check applies the same exact-row rule.
+- **F5. A ts-node adapter symbol missing from the host module is not caught at build time**
+  (`f is not a function` at the first call), while C and Go fail to compile. Stage 3b's conformance
+  test must enumerate every manifest operation against the TypeScript host exports.
+- **F6. Wrapper errors.** See V10: lent-handle and request wrappers return data on all adapters.
+- **F7. The Go adapter cannot just import `modernc.org/sqlite`.** Go assembly forces `GOPROXY=off`,
+  `GOSUMDB=off`, `CGO_ENABLED=0` and `-mod=readonly` or `-mod=vendor`, and requires a `go.sum` (empty
+  is fine). The dependency therefore has to be **vendored** into the module. The local module cache
+  shows `modernc.org/sqlite@v1.38.2` with 23 per-platform files of roughly 9-10 MB each (236 MB total)
+  plus `modernc.org/libc` (94 MB) and `golang.org/x/sys`, `x/exp` and others; `go mod vendor` keeps every
+  platform's files. The network was unavailable here, so the real vendored size is unmeasured.
+  Stage 3b starts with a measurement. Decision rule: prune to the advertised `GOOS/GOARCH` pairs and
+  keep the Go adapter only if the vendored tree is acceptable (suggested bound: 40 MB committed);
+  otherwise the Go adapter is dropped from `sqlite`, the platform advertises C and ts-node, and the
+  stage 3 gate's "adding the Go adapter" clause moves to `go-http`. This does not block stage 3a.
+- **F8. `node:sqlite` is usable.** Node 24 (the CI version) provides it with `setReadBigInts`,
+  `Uint8Array` blobs and Unicode text, SQLite 3.51.2, and prints an `ExperimentalWarning` on stderr
+  (the host must suppress it with `--disable-warning=ExperimentalWarning` or a `warning` listener so
+  stderr stays comparable). The embedded SQLite version cannot be pinned, so the cross-adapter
+  corpus must avoid version-sensitive behavior (error message wording, planner output) and compare
+  cases and normalized prefixes only. The better-sqlite3 fallback stays unneeded for now.
+- **F9. Per-row cost is not a risk.** One million `echoInt` and 300 000 `echoText` hosted calls ran
+  in 0.08 s of user time on C, 0.04 s on Go and 0.68 s on ts-node (including Node start-up), so 100k-row
+  results are cheap; statement caching is not needed for performance. Open question 5 resolves to
+  "none; explicit `reset` reuse only".
+- **F10. `queryAs` looks feasible.** Platform code can call `Schema.decode(schema, Schema.Input.IRecord(...))`
+  generically over `Schema(t)` (`image-draw`'s `Cli.lm` does exactly this), and `IInteger` carries
+  exact text. Stage 3c keeps it as a stretch; not exercised here.
+- **F11. Leak reporting convention.** The fixture hosts print `leaks: db=N stmt=M` to stderr and exit
+  71 when a completed run leaves handles live, 70 on a fatal outcome (also reporting them), matching
+  `image-draw`. Stage 3 adopts this as the conformance convention.
+- **F12. Leaky-variant tests are checker tests.** Double finalize (`use-after-move`), leak
+  (`linear-unconsumed`), a held statement across a throw (`linear-live-at-throw`), closing a borrowed
+  `Db` (`unrestored-lens`), `dup(~db)` (`dup-linear`) and capturing a borrow (`borrowed-capture`) are all
+  rejected. A statement stored in a `mut` record is accepted but must still be consumed (a leak is
+  `linear-unconsumed`), so the plan's "storing a `Stmt` in a record" negative case becomes "...and
+  leaking it". The dishonest-host cases are therefore pure host tests.
+
+### Decisions affecting later stages
+
+- **Stage 3a/3b.** Module layout `Sql`, `Db`, `Stmt`, `Query` (V1). Callback-scoped statements (F1,
+  F2). `close` always releases (V4). ts-node `Range(String)` plus text transport for 64-bit values
+  (V7). Go adapter conditional on the vendoring measurement (F7). Per-adapter conformance test for
+  manifest symbols (F5). Hosted-call cost needs no cache (F9).
+- **Stage 3c.** `transaction` signature as amended; trap behavior documented (V5, V6).
+- **Stage 4 (compiler-touching).** Beyond borrowed wrapper parameters: (1) `repeatable` for
+  `embedded` native and node products via an adapter field validated against the profile, since the
+  policy is profile-only today; (2) a ts-node re-entry guard so all adapters return `LifecycleError`;
+  (3) wrappers return data on all adapters (V10). Generated host-facing open/close bindings are
+  dropped: the host owns those in its own code. Details in the
+  [borrowed-lending note](platforms-phase6-borrowed-lending.md).
+- **Stage 5.** Sequential `go-http` is a pool of one instance. The rejection wording is the only
+  work for V13.
+- **Stage 6.** Serialized snapshots, not a host-held model handle: a model is Laminar data and an
+  owned resource cannot outlive an entry. `Schema.encode` and `Schema.decodeBytes` exist; the missing
+  piece is a Laminar `Input`-to-bytes writer (platform library code).
+- **Stage 7.** Concurrency is one entry per instance across a pool of instances; host events instead
+  of suspended operations; no scheduler work on native profiles. Details in the
+  [concurrency contract](platforms-phase6-concurrency-contract.md).
+- **Stage 8.** Resolve path-independent build keys first (V12); extraction path must not reach the
+  build key.
+- **No stage is blocked by an unresolved verify item.** Failed items: V7 (worked around), and the
+  quoted `sqlite` sketches for `close` and `transaction` (amended above). Conditional: F7.

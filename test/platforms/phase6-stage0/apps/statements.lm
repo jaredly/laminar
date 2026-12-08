@@ -1,0 +1,41 @@
+app { pf: platform "../pf" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+// An owned Stmt held across a throwing callback, released on both paths by an explicit catch.
+withStatement :: (~Db, String, (~Db, ~Stmt) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Read, ...e]}> a
+fn withStatement(~db, sql, body) {
+    let mut s = Stmt.prepare(~db, sql)
+    try {
+        let r = body(~db, ~s)
+        Stmt.finalize(s)
+        r
+    } catch {
+        err -> {
+            Stmt.finalize(s)
+            throw err
+        }
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    withStatement(~db, "SELECT outer", fn (~d, ~outer) {
+        Console.line("outer ${Stmt.step(~outer)}")
+        withStatement(~d, "SELECT inner", fn (~d2, ~inner) {
+            Console.line("live=${Db.liveStatements(~d2)} ${Stmt.step(~inner)}")
+            Db.exec(~d2, "INSERT inside")
+        })
+    })
+    Console.line("after: live=${Db.liveStatements(~db)}")
+    try {
+        withStatement(~db, "SELECT x", fn (~d, ~s) {
+            Db.exec(~d, "INSERT FAIL")
+        })
+    } catch {
+        Constraint(m) -> Console.line("failed: ${m} live=${Db.liveStatements(~db)}")
+        _ -> ()
+    }
+}

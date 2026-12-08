@@ -1,0 +1,13 @@
+app { pf: platform "../pf" }
+import pf.Console
+import pf.Db
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    let mx = Db.maxInt(~db)
+    Console.line("max+0 ${mx + 0}")
+    Console.line("max-1 ${mx - 1}")
+    Console.line("max eq ${mx == Db.maxInt(~db)}")
+    Console.line("echo of max ${Db.echoInt(~db, mx)}")
+}
