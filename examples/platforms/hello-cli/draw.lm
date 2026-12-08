@@ -1,0 +1,34 @@
+// laminar:dual
+app { pf: platform "../image-draw" }
+import pf.Canvas
+import pf.Rgb
+
+type Config := {
+    width: Int,
+    height: Int
+}
+impl Config {
+    derive schema
+}
+
+fn fill(~canvas, w, y, x, color) {
+    if x <= 0 {
+        if y <= 0 {
+            ()
+        } else {
+            fill(~canvas, w, y - 1, w - 1, color)
+        }
+    } else {
+        Canvas.putPixel(~canvas, x, y, color)
+        fill(~canvas, w, y, x - 1, color)
+    }
+}
+
+fn main(config: Config, ~canvas: ~Canvas) {
+    try {
+        fill(~canvas, 20, 15, 0, {r: 255, g: 255, b: 0, a: 255})
+        // Canvas.putPixel(~canvas, 3, 3, {r: 255, g: 255, b: 0, a: 255})
+    } catch {
+        _ -> ()
+    }
+}

@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 typedef lm_t_e3b365e75d0f0ab84e665918972c8b8c0e59177c507d1427c3ec9a5150914011 lm_rgb;
 
@@ -27,6 +28,10 @@ typedef struct {
     int allocated;
     int released;
 } lm_host_state;
+
+int lm_canvas_display(const lm_canvas *canvas);
+uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas);
+uint64_t calc_bmp_size(const lm_canvas *canvas);
 
 static lm_status fail(lm_failure *failure, const char *code, const char *message) {
     failure->code = code;
@@ -104,7 +109,7 @@ static lm_status host_present(void *context, uint64_t handle, lm_present_outcome
     size_t bytes = (size_t)canvas->width * (size_t)canvas->height * 4u;
     const char *path = getenv("LAMINAR_IMAGE_OUTPUT");
     if (!path || !*path) {
-        if (fwrite(canvas->pixels, 1, bytes, stdout) != bytes || fflush(stdout) == EOF) {
+        if (lm_canvas_display(canvas) != 1) {
             out->status = fail(&out->as.failure, "output", "failed to write the image");
             return out->status;
         }
@@ -114,7 +119,8 @@ static lm_status host_present(void *context, uint64_t handle, lm_present_outcome
             out->status = fail(&out->as.failure, "output", "failed to open the output path");
             return out->status;
         }
-        size_t written = fwrite(canvas->pixels, 1, bytes, file);
+        uint8_t *bmp = lm_canvas_to_bmp(canvas);
+        size_t written = fwrite(bmp, 1, calc_bmp_size(canvas), file);
         if (fclose(file) != 0 || written != bytes) {
             out->status = fail(&out->as.failure, "output", "failed to write the image");
             return out->status;
@@ -207,4 +213,147 @@ int main(int argc, char **argv) {
     if (status != LM_STATUS_OK) return 70;
     if (state.allocated != state.released) return 71;
     return (int)out.as.ok.value;
+}
+
+static void lm_write_u16(uint8_t *p, uint16_t v)
+{
+    p[0] = v;
+    p[1] = v >> 8;
+}
+
+static void lm_write_u32(uint8_t *p, uint32_t v)
+{
+    p[0] = v;
+    p[1] = v >> 8;
+    p[2] = v >> 16;
+    p[3] = v >> 24;
+}
+
+static char *lm_base64_encode(const uint8_t *data, size_t len)
+{
+    static const char table[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        "abcdefghijklmnopqrstuvwxyz"
+        "0123456789+/";
+
+    size_t groups = len / 3 + (len % 3 != 0);
+
+    if (groups > (SIZE_MAX - 1) / 4)
+        return NULL;
+
+    size_t out_len = groups * 4;
+    char *out = malloc(out_len + 1);
+
+    if (!out)
+        return NULL;
+
+    size_t j = 0;
+
+    for (size_t i = 0; i < len;) {
+        size_t remaining = len - i;
+
+        uint32_t a = data[i++];
+        uint32_t b = remaining > 1 ? data[i++] : 0;
+        uint32_t c = remaining > 2 ? data[i++] : 0;
+
+        uint32_t v = (a << 16) | (b << 8) | c;
+
+        out[j++] = table[(v >> 18) & 63];
+        out[j++] = table[(v >> 12) & 63];
+        out[j++] = remaining > 1 ? table[(v >> 6) & 63] : '=';
+        out[j++] = remaining > 2 ? table[v & 63] : '=';
+    }
+
+    out[j] = '\0';
+    return out;
+}
+
+uint64_t calc_bmp_size(const lm_canvas *canvas)
+{
+    uint64_t w = canvas->width;
+    uint64_t h = canvas->height;
+
+    /* Each row must be aligned to 4 bytes. */
+    uint64_t stride = (w * 3 + 3) & ~UINT64_C(3);
+    uint64_t image_size = stride * h;
+    uint64_t file_size = 54 + image_size;
+    return file_size;
+}
+
+
+uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas)
+{
+    if (!canvas || !canvas->pixels ||
+        canvas->width <= 0 || canvas->height <= 0)
+        return NULL;
+
+    uint64_t w = canvas->width;
+    uint64_t h = canvas->height;
+
+    /* Each row must be aligned to 4 bytes. */
+    uint64_t stride = (w * 3 + 3) & ~UINT64_C(3);
+    uint64_t image_size = stride * h;
+    uint64_t file_size = 54 + image_size;
+
+    if (file_size > UINT32_MAX ||
+        file_size > SIZE_MAX ||
+        w * h > SIZE_MAX / 4)
+        return NULL;
+
+    uint8_t *bmp = calloc(1, (size_t)file_size);
+
+    if (!bmp)
+        return NULL;
+
+    /* BMP file header (14 bytes). */
+    bmp[0] = 'B';
+    bmp[1] = 'M';
+
+    lm_write_u32(bmp + 2, (uint32_t)file_size);
+    lm_write_u32(bmp + 10, 54);
+
+    /* BITMAPINFOHEADER (40 bytes). */
+    lm_write_u32(bmp + 14, 40);
+    lm_write_u32(bmp + 18, (uint32_t)w);
+    lm_write_u32(bmp + 22, (uint32_t)h);
+    lm_write_u16(bmp + 26, 1);
+    lm_write_u16(bmp + 28, 24);
+    lm_write_u32(bmp + 30, 0);
+    lm_write_u32(bmp + 34, (uint32_t)image_size);
+
+    /* Write bottom-up BGR pixels. */
+    for (size_t y = 0; y < h; y++) {
+        const uint8_t *src =
+            canvas->pixels + (h - 1 - y) * w * 4;
+
+        uint8_t *dst = bmp + 54 + y * stride;
+
+        for (size_t x = 0; x < w; x++) {
+            dst[0] = src[2];
+            dst[1] = src[1];
+            dst[2] = src[0];
+
+            src += 4;
+            dst += 3;
+        }
+    }
+
+    return bmp;
+}
+
+int lm_canvas_display(const lm_canvas *canvas)
+{
+    uint8_t *bmp = lm_canvas_to_bmp(canvas);
+    
+    char *encoded = lm_base64_encode(bmp, calc_bmp_size(canvas));
+    free(bmp);
+
+    if (!encoded)
+        return 0;
+
+    printf("\033]1337;File=inline=1:%s\007\n", encoded);
+    fflush(stdout);
+
+    free(encoded);
+    return 1;
 }
