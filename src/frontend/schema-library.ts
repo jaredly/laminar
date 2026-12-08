@@ -15,6 +15,13 @@ export const schemaModulePath = '/laminar/Schema.lm';
 export const schemaModuleId = 'laminar:schema';
 
 /**
+ * Version of the canonical binary `Input` transport (docs/plans/platforms-plan-phase5.md,
+ * stage 2). It is not carried in the byte stream; it participates in `schemaFingerprint`, so a
+ * format change invalidates every generated parser, form and bundle artifact.
+ */
+export const schemaTransportVersion = 1;
+
+/**
  * The library source for a program's integer representation. With default integers a
  * JavaScript number holds Int exactly only to 2^53, so the schema's admitted Int domain is
  * that shared safe range; `// laminar: ints exact` gives the full 64-bit domain. Either way
@@ -342,6 +349,383 @@ impl Schema {
         match result {
             Result.Ok(_) -> []
             Result.Err(errors) -> errors
+        }
+    }
+
+    // ---- Canonical binary transport (schemaTransportVersion ${schemaTransportVersion}) ----
+    //
+    // \`decodeBytes\` is the one byte parser both native host tokenization and browser POJO
+    // encoding end at. Every multi-byte integer is little-endian. Tags are: 1 Bool, 2 String,
+    // 3 Integer, 4 Float (IEEE-754 binary64), 5 Record, 6 Enum, 7 None, 8 Some. Strings and
+    // integer/enum text are a u32 byte length followed by UTF-8; records are a u32 entry count
+    // followed by ordered (key, value) pairs. The parser is total for bounded input: malformed,
+    // truncated, over-limit or over-deep data is a structured \`transport-*\` error, never a trap.
+
+    type Parse := [ParseOk(Input, Int), ParseErr(List(ValidationError))]
+
+    fn transportLimit(): Int { 1048576 }
+
+    fn transportDepthLimit(): Int { 64 }
+
+    fn transportError(code: String, expected: String): List(ValidationError) {
+        [error([], code, expected)]
+    }
+
+    fn byteAt(at: Int, ~bytes: ~Vector(U8)): Result(U8, List(ValidationError)) {
+        try {
+            if at >= 0 && at < Vector.size(~bytes) then {
+                Result.Ok(dup(~bytes[at]))
+            } else {
+                Result.Err(transportError("transport-truncated", "more bytes"))
+            }
+        } catch {
+            _ -> Result.Err(transportError("transport-truncated", "more bytes"))
+        }
+    }
+
+    fn readU32(at: Int, ~bytes: ~Vector(U8)): Result(U32, List(ValidationError)) {
+        try {
+            if at >= 0 && at + 4 <= Vector.size(~bytes) then {
+                let b0 = U32.fromInteger(dup(~bytes[at]))
+                let b1 = U32.fromInteger(dup(~bytes[at + 1]))
+                let b2 = U32.fromInteger(dup(~bytes[at + 2]))
+                let b3 = U32.fromInteger(dup(~bytes[at + 3]))
+                Result.Ok(bitOr(
+                    bitOr(b0, bitShiftLeft(b1, 8)),
+                    bitOr(bitShiftLeft(b2, 16), bitShiftLeft(b3, 24)),
+                ))
+            } else {
+                Result.Err(transportError("transport-truncated", "a 4-byte length"))
+            }
+        } catch {
+            _ -> Result.Err(transportError("transport-truncated", "a 4-byte length"))
+        }
+    }
+
+    fn readU64At(at: Int, index: Int, acc: U64, ~bytes: ~Vector(U8)): U64 {
+        if index == 8 then acc else {
+            let byte = U64.fromInteger(dup(~bytes[at + index]))
+            readU64At(at, index + 1, bitOr(acc, bitShiftLeft(byte, index * 8)), ~bytes)
+        }
+    }
+
+    fn readU64(at: Int, ~bytes: ~Vector(U8)): Result(U64, List(ValidationError)) {
+        try {
+            if at >= 0 && at + 8 <= Vector.size(~bytes) then {
+                Result.Ok(readU64At(at, 0, U64.fromInteger(0), ~bytes))
+            } else {
+                Result.Err(transportError("transport-truncated", "8 float bytes"))
+            }
+        } catch {
+            _ -> Result.Err(transportError("transport-truncated", "8 float bytes"))
+        }
+    }
+
+    fn utf8Continue(at: Int, end: Int, ~bytes: ~Vector(U8)): Result(Int, List(ValidationError)) {
+        if at >= end then {
+            Result.Err(transportError("transport-malformed", "valid UTF-8"))
+        } else {
+            match byteAt(at, ~bytes) {
+                Result.Ok(byte) -> {
+                    let value = Int.fromInteger(byte)
+                    if value >= 128 && value <= 191 then { Result.Ok(value) } else {
+                        Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                    }
+                }
+                Result.Err(errors) -> Result.Err(errors)
+            }
+        }
+    }
+
+    fn utf8CodePoint(
+        at: Int,
+        end: Int,
+        ~bytes: ~Vector(U8),
+    ): Result((Int, Int), List(ValidationError)) {
+        match byteAt(at, ~bytes) {
+            Result.Err(errors) -> Result.Err(errors)
+            Result.Ok(byte) -> {
+                let b0 = Int.fromInteger(byte)
+                if b0 < 128 then {
+                    Result.Ok((b0, at + 1))
+                } else if b0 >= 194 && b0 <= 223 then {
+                    match utf8Continue(at + 1, end, ~bytes) {
+                        Result.Err(errors) -> Result.Err(errors)
+                        Result.Ok(b1) -> Result.Ok(((b0 - 192) * 64 + (b1 - 128), at + 2))
+                    }
+                } else if b0 >= 224 && b0 <= 239 then {
+                    match utf8Continue(at + 1, end, ~bytes) {
+                        Result.Err(errors) -> Result.Err(errors)
+                        Result.Ok(b1) -> {
+                            if (b0 == 224 && b1 < 160) || (b0 == 237 && b1 > 159) then {
+                                Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                            } else {
+                                match utf8Continue(at + 2, end, ~bytes) {
+                                    Result.Err(errors) -> Result.Err(errors)
+                                    Result.Ok(b2) -> Result.Ok((
+                                        (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128),
+                                        at + 3,
+                                    ))
+                                }
+                            }
+                        }
+                    }
+                } else if b0 >= 240 && b0 <= 244 then {
+                    match utf8Continue(at + 1, end, ~bytes) {
+                        Result.Err(errors) -> Result.Err(errors)
+                        Result.Ok(b1) -> {
+                            if (b0 == 240 && b1 < 144) || (b0 == 244 && b1 > 143) then {
+                                Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                            } else {
+                                match utf8Continue(at + 2, end, ~bytes) {
+                                    Result.Err(errors) -> Result.Err(errors)
+                                    Result.Ok(b2) -> match utf8Continue(at + 3, end, ~bytes) {
+                                        Result.Err(errors) -> Result.Err(errors)
+                                        Result.Ok(b3) -> {
+                                            let high = (b0 - 240) * 262144 + (b1 - 128) * 4096
+                                            let code = high + (b2 - 128) * 64 + (b3 - 128)
+                                            Result.Ok((code, at + 4))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                }
+            }
+        }
+    }
+
+    fn decodeUtf8At(
+        at: Int,
+        end: Int,
+        ~bytes: ~Vector(U8),
+    ): Result(String, List(ValidationError)) {
+        if at >= end then { Result.Ok("") } else {
+            match utf8CodePoint(at, end, ~bytes) {
+                Result.Err(errors) -> Result.Err(errors)
+                Result.Ok(pair) -> {
+                    let (code, next) = pair
+                    match decodeUtf8At(next, end, ~bytes) {
+                        Result.Ok(rest) -> Result.Ok("\${Char.fromCode(code)}\${rest}")
+                        Result.Err(errors) -> Result.Err(errors)
+                    }
+                }
+            }
+        }
+    }
+
+    // A u32 byte length then that many UTF-8 bytes, giving the text and the next position.
+    fn parseText(at: Int, ~bytes: ~Vector(U8)): Result((String, Int), List(ValidationError)) {
+        match readU32(at, ~bytes) {
+            Result.Err(errors) -> Result.Err(errors)
+            Result.Ok(length) -> {
+                let start = at + 4
+                let end = start + Int.fromInteger(length)
+                try {
+                    if end > Vector.size(~bytes) then {
+                        Result.Err(transportError("transport-truncated", "a complete string"))
+                    } else {
+                        match decodeUtf8At(start, end, ~bytes) {
+                            Result.Ok(text) -> Result.Ok((text, end))
+                            Result.Err(errors) -> Result.Err(errors)
+                        }
+                    }
+                } catch {
+                    _ -> Result.Err(transportError("transport-malformed", "valid UTF-8"))
+                }
+            }
+        }
+    }
+
+    fn pow2(exponent: Int): Float {
+        if exponent == 0 then { 1.0 } else if exponent > 0 then {
+            2.0 * pow2(exponent - 1)
+        } else {
+            0.5 * pow2(exponent + 1)
+        }
+    }
+
+    // Rebuild the exact binary64 from its bits. The mantissa plus its implicit bit is at most
+    // 2^53 - 1, so it is exact as an Int; multiplying by a power of two only adjusts the
+    // exponent. Signed zero is produced as -1.0 * 0.0, not by subtracting zero from zero.
+    fn floatFromBits(bits: U64): Float {
+        let sign = bitShiftRight(bits, 63) == U64.fromInteger(1)
+        let exponent = Int.fromInteger(bitAnd(bitShiftRight(bits, 52), U64.fromInteger(2047)))
+        let mantissa = Int.fromInteger(bitAnd(bits, U64.fromInteger(4503599627370495)))
+        let magnitude = if exponent == 0 then {
+            Float.fromInt(mantissa) * pow2(0 - 1074)
+        } else {
+            Float.fromInt(mantissa + 4503599627370496) * pow2(exponent - 1075)
+        }
+        if sign then {
+            if exponent == 0 && mantissa == 0 then { 0.0 * (0.0 - 1.0) } else {
+                0.0 - magnitude
+            }
+        } else {
+            magnitude
+        }
+    }
+
+    fn parseBool(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match byteAt(at, ~bytes) {
+            Result.Err(errors) -> Parse.ParseErr(errors)
+            Result.Ok(byte) -> {
+                let value = Int.fromInteger(byte)
+                if value == 0 then { Parse.ParseOk(Input.IBool(false), at + 1) } else if value == 1 then {
+                    Parse.ParseOk(Input.IBool(true), at + 1)
+                } else {
+                    Parse.ParseErr(transportError("transport-malformed", "0 or 1"))
+                }
+            }
+        }
+    }
+
+    fn parseStringInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match parseText(at, ~bytes) {
+            Result.Err(errors) -> Parse.ParseErr(errors)
+            Result.Ok(pair) -> {
+                let (text, next) = pair
+                Parse.ParseOk(Input.IString(text), next)
+            }
+        }
+    }
+
+    fn parseIntegerInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match parseText(at, ~bytes) {
+            Result.Err(errors) -> Parse.ParseErr(errors)
+            Result.Ok(pair) -> {
+                let (text, next) = pair
+                Parse.ParseOk(Input.IInteger(text), next)
+            }
+        }
+    }
+
+    fn parseEnumInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match parseText(at, ~bytes) {
+            Result.Err(errors) -> Parse.ParseErr(errors)
+            Result.Ok(pair) -> {
+                let (text, next) = pair
+                Parse.ParseOk(Input.IEnum(text), next)
+            }
+        }
+    }
+
+    fn parseFloatInput(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match readU64(at, ~bytes) {
+            Result.Err(errors) -> Parse.ParseErr(errors)
+            Result.Ok(bits) -> {
+                let exponent = Int.fromInteger(
+                    bitAnd(bitShiftRight(bits, 52), U64.fromInteger(2047)),
+                )
+                if exponent == 2047 then {
+                    Parse.ParseErr(transportError("transport-malformed", "a finite binary64 value"))
+                } else {
+                    Parse.ParseOk(Input.IFloat(floatFromBits(bits)), at + 8)
+                }
+            }
+        }
+    }
+
+    fn parseSome(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match parseValue(at, depth + 1, ~bytes) {
+            Parse.ParseErr(errors) -> Parse.ParseErr(errors)
+            Parse.ParseOk(value, next) -> Parse.ParseOk(Input.ISome(value), next)
+        }
+    }
+
+    fn parseEntries(
+        count: Int,
+        at: Int,
+        acc: List((String, Input)),
+        depth: Int,
+        ~bytes: ~Vector(U8),
+    ): Parse {
+        if count == 0 then { Parse.ParseOk(Input.IRecord(acc), at) } else {
+            match parseText(at, ~bytes) {
+                Result.Err(errors) -> Parse.ParseErr(errors)
+                Result.Ok(pair) -> {
+                    let (key, next) = pair
+                    match parseValue(next, depth + 1, ~bytes) {
+                        Parse.ParseErr(errors) -> Parse.ParseErr(errors)
+                        Parse.ParseOk(value, after) -> parseEntries(
+                            count - 1,
+                            after,
+                            append(acc, (key, value)),
+                            depth,
+                            ~bytes,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fn parseRecord(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match readU32(at, ~bytes) {
+            Result.Err(errors) -> Parse.ParseErr(errors)
+            Result.Ok(count) -> {
+                let entries = Int.fromInteger(count)
+                if entries > transportLimit() then {
+                    Parse.ParseErr(transportError("transport-too-large", "a bounded record"))
+                } else {
+                    parseEntries(entries, at + 4, [], depth, ~bytes)
+                }
+            }
+        }
+    }
+
+    fn parseValue(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        if depth > transportDepthLimit() then {
+            Parse.ParseErr(transportError("transport-depth", "nested at most 64 deep"))
+        } else {
+            match byteAt(at, ~bytes) {
+                Result.Err(errors) -> Parse.ParseErr(errors)
+                Result.Ok(byte) -> {
+                    let tag = Int.fromInteger(byte)
+                    if tag == 1 then { parseBool(at + 1, depth, ~bytes) } else if tag == 2 then {
+                        parseStringInput(at + 1, depth, ~bytes)
+                    } else if tag == 3 then {
+                        parseIntegerInput(at + 1, depth, ~bytes)
+                    } else if tag == 4 then {
+                        parseFloatInput(at + 1, depth, ~bytes)
+                    } else if tag == 5 then {
+                        parseRecord(at + 1, depth, ~bytes)
+                    } else if tag == 6 then {
+                        parseEnumInput(at + 1, depth, ~bytes)
+                    } else if tag == 7 then {
+                        Parse.ParseOk(Input.INone, at + 1)
+                    } else if tag == 8 then {
+                        parseSome(at + 1, depth, ~bytes)
+                    } else {
+                        Parse.ParseErr(transportError("transport-tag", "an Input tag 1 through 8"))
+                    }
+                }
+            }
+        }
+    }
+
+    // Parse one canonical Input value and decode it with the same typed decoder as \`decode\`.
+    // The buffer is borrowed, never copied: parsing only reads it.
+    fn decodeBytes(schema: Schema(a), ~bytes: ~Vector(U8)): Result(a, List(ValidationError)) {
+        try {
+            let size = Vector.size(~bytes)
+            if size > transportLimit() then {
+                Result.Err(transportError("transport-too-large", "at most 1048576 bytes"))
+            } else {
+                match parseValue(0, 0, ~bytes) {
+                    Parse.ParseErr(errors) -> Result.Err(errors)
+                    Parse.ParseOk(input, at) -> {
+                        if at == size then { decode(schema, input) } else {
+                            Result.Err(transportError("transport-trailing", "no trailing bytes"))
+                        }
+                    }
+                }
+            }
+        } catch {
+            _ -> Result.Err(transportError("transport-malformed", "well-formed transport bytes"))
         }
     }
 

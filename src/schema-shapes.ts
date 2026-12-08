@@ -6,6 +6,9 @@
 // schemas across module boundaries without seeing private representations.
 import { stableHash } from './stable-hash.ts';
 import type { SchemaDefault, SchemaShape, Scalar } from './frontend/schema-derive.ts';
+import { schemaTransportVersion } from './frontend/schema-library.ts';
+
+export { schemaTransportVersion };
 
 export type CheckedSchemaShape =
     | { kind: 'scalar'; name: Scalar }
@@ -80,6 +83,7 @@ export function collectSchemaShapes(
 export function schemaFingerprint(
     identity: string,
     shapes: ReadonlyMap<string, CheckedSchema>,
+    options: { transportVersion?: number } = {},
 ): string {
     const portable = (shape: CheckedSchemaShape, seen: readonly string[]): unknown => {
         switch (shape.kind) {
@@ -117,6 +121,7 @@ export function schemaFingerprint(
     return stableHash(
         JSON.stringify({
             generator: schemaEncodingVersion,
+            transport: options.transportVersion ?? schemaTransportVersion,
             name: root.name,
             description: root.description ?? null,
             shape: portable(root.shape, [identity]),

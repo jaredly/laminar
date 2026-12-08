@@ -46,6 +46,7 @@ export type {
     RecipeGeneratedInput,
     RecipeInputs,
     RecipeSourceRoot,
+    SchemaArtifactFile,
 } from './types.ts';
 
 const textFile = (path: string, role: EmittedFileRole, text: string): EmittedFile => {
@@ -114,6 +115,11 @@ export function emitBoundary(
             : executablePathForTriple(boundary.target.triple);
 
     const files: EmittedFile[] = [];
+    // Generated schema modules are staged for the profiles that consume them. They join the
+    // recipe's generated inputs, so a schema change invalidates the build even when the Laminar
+    // program is unchanged; native profiles stage none and are keyed by the fingerprint only.
+    for (const artifact of options.schemaArtifacts ?? [])
+        files.push(textFile(artifact.path, 'source', artifact.text));
     let recipe: AssemblyRecipe;
     if (boundary.profile === 'c-native' || boundary.profile === 'emscripten-node') {
         const compiled = compileBoundary(boundary, options);

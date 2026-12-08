@@ -911,10 +911,16 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             },
         ];
     });
+    // The external artifact types are named for the contract's requirement (`ConfigInput`),
+    // not the underlying declaration's own name (`SettingsInput`), so hosts import one stable
+    // public name even through an alias.
     const resolvedSchemas = resolveRequiredSchemas(
         checked,
         schemaRequirements.map((one) => one.input),
-        { ints: checked.graph.ints },
+        {
+            ints: checked.graph.ints,
+            typeName: (written) => `${written}Input`,
+        },
     );
     for (const [index, { resolution }] of resolvedSchemas.entries()) {
         if (resolution.ok) continue;
