@@ -13,6 +13,10 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"image"
+	"image/color"
+	"image/png"
+	"encoding/base64"
 
 	"imagedraw/laminar_generated/bindings"
 )
@@ -21,15 +25,9 @@ type rgb = bindings.Lm_e3b365e75d0f0ab84e665918972c8b8c0e59177c507d1427c3ec9a515
 type point = bindings.Lm_486ecee6cb8b71c75ba674ab974a6bdb3f94d607d74af8f01e9bde5b8ff94600
 type boundsError = bindings.LmE_c342f1a916144445b767507cdc79d9443a3b44feef70451a64ba53d224d646b8
 
-type canvas struct {
-	width  int
-	height int
-	pixels []byte
-}
-
 type Host struct {
 	next      uint64
-	canvases  map[uint64]*canvas
+	canvases  map[uint64]*image.NRGBA
 	allocated int
 	released  int
 }
@@ -46,16 +44,17 @@ func (h *Host) Create(width, height int64) bindings.LmCreateOutcome {
 		}
 	}
 	h.next++
-	h.canvases[h.next] = &canvas{
-		width:  int(width),
-		height: int(height),
-		pixels: make([]byte, int(width)*int(height)*4),
-	}
+	h.canvases[h.next] = image.NewNRGBA(image.Rect(0, 0, int(width), int(height)))
+	// {
+	// 	width:  int(width),
+	// 	height: int(height),
+	// 	pixels: make([]byte, int(width)*int(height)*4),
+	// }
 	h.allocated++
 	return bindings.LmCreateOutcome{Status: bindings.StatusOk, Value: h.next}
 }
 
-func (h *Host) PutPixel(handle uint64, x, y int64, color rgb) bindings.LmPutPixelOutcome {
+func (h *Host) PutPixel(handle uint64, x, y int64, rgb rgb) bindings.LmPutPixelOutcome {
 	c := h.canvases[handle]
 	if c == nil {
 		return bindings.LmPutPixelOutcome{
@@ -63,7 +62,7 @@ func (h *Host) PutPixel(handle uint64, x, y int64, color rgb) bindings.LmPutPixe
 			Failure: fatal("invalid-value", "unknown canvas handle"),
 		}
 	}
-	if x < 0 || y < 0 || x >= int64(c.width) || y >= int64(c.height) {
+	if x < 0 || y < 0 || x >= int64(c.Bounds().Dx()) || y >= int64(c.Bounds().Dy()) {
 		return bindings.LmPutPixelOutcome{
 			Status: bindings.StatusDeclaredError,
 			Error: boundsError{
@@ -72,11 +71,12 @@ func (h *Host) PutPixel(handle uint64, x, y int64, color rgb) bindings.LmPutPixe
 			},
 		}
 	}
-	at := (int(y)*c.width + int(x)) * 4
-	c.pixels[at+0] = color.F_72 // r
-	c.pixels[at+1] = color.F_67 // g
-	c.pixels[at+2] = color.F_62 // b
-	c.pixels[at+3] = color.F_61 // a
+	c.Set(int(x), int(y), color.NRGBA{
+		R: rgb.F_72,
+		G: rgb.F_67,
+		B: rgb.F_62,
+		A: rgb.F_61,
+	})
 	return bindings.LmPutPixelOutcome{Status: bindings.StatusOk}
 }
 
@@ -89,7 +89,14 @@ func (h *Host) Present(handle uint64) bindings.LmPresentOutcome {
 		}
 	}
 	if path := os.Getenv("LAMINAR_IMAGE_OUTPUT"); path != "" {
-		if err := os.WriteFile(path, c.pixels, 0o644); err != nil {
+		f, err := os.Create(path)
+		if err != nil {
+			return bindings.LmPresentOutcome{
+				Status:  bindings.StatusFatal,
+				Failure: fatal("output", "failed to create the file"),
+			}
+		}
+		if err := png.Encode(f, c); err != nil {
 			return bindings.LmPresentOutcome{
 				Status:  bindings.StatusFatal,
 				Failure: fatal("output", "failed to write the image"),
@@ -97,12 +104,12 @@ func (h *Host) Present(handle uint64) bindings.LmPresentOutcome {
 		}
 		return bindings.LmPresentOutcome{Status: bindings.StatusOk}
 	}
-	if _, err := os.Stdout.Write(c.pixels); err != nil {
-		return bindings.LmPresentOutcome{
-			Status:  bindings.StatusFatal,
-			Failure: fatal("output", "failed to write the image"),
-		}
-	}
+	// iTerm2 image encoding
+	fmt.Print("\033]1337;File=inline=1:")
+	encoder := base64.NewEncoder(base64.StdEncoding, os.Stdout)
+	png.Encode(encoder, c)
+	encoder.Close()
+	fmt.Print("\007\n")
 	return bindings.LmPresentOutcome{Status: bindings.StatusOk}
 }
 
@@ -124,7 +131,7 @@ func (h *Host) Report(message string) bindings.LmReportOutcome {
 }
 
 func run() int {
-	host := &Host{canvases: map[uint64]*canvas{}}
+	host := &Host{canvases: map[uint64]*image.NRGBA{}}
 	instance, failure := bindings.New(host)
 	if failure != nil {
 		return 70

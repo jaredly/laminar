@@ -351,6 +351,7 @@ int lm_canvas_display(const lm_canvas *canvas)
     if (!encoded)
         return 0;
 
+    // iTerm2 image encoding
     printf("\033]1337;File=inline=1:%s\007\n", encoded);
     fflush(stdout);
 
