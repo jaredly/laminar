@@ -245,6 +245,15 @@ jobs:
       # checking-time diagnostic and needs no toolchain; only the execution cases use one.
       - name: Restricted platform authority tests
         run: bun test test/platforms/phase6-restricted.test.ts
+      # Stage 3: the sqlite platform. The C adapter compiles the vendored SQLite amalgamation (no
+      # system libsqlite3) and the ts-node adapter runs on node:sqlite (Node 24, set up above);
+      # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof (built with
+      # the compiler read from the opening commit, hence the full fetch) must not skip.
+      - name: sqlite platform corpus, dishonest hosts and extensibility proof (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_SQLITE: '1'
+        run: bun test test/platforms/phase6-sqlite.test.ts
 
   # Keep the original required check name for the complete backend gate.
   backend:

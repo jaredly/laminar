@@ -1,0 +1,51 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Sql
+import pf.Stmt
+
+// 64-bit integers as `Int`. This is the one corpus application whose output differs by adapter,
+// by design: C reads every SQLite integer exactly, while on ts-node `Int` is a JavaScript number
+// and a value outside +/-(2^53 - 1) is a checked `Range` error that carries the exact digits.
+// Exact values cross every adapter as text (`types.lm` and `notes.lm`).
+
+fn readInt(~s, i) {
+    try { "${Stmt.columnInt(~s, i)}" } catch {
+        Range(m) -> "Range: ${m}"
+        err -> "unexpected"
+    }
+}
+
+fn rowid(~db) {
+    try { "${Db.lastInsertId(~db)}" } catch {
+        Range(m) -> "Range: ${m}"
+        err -> "unexpected"
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Stmt.withStatement(~db, "SELECT 9007199254740991, 9007199254740992, -9007199254740991, -9007199254740992, 9223372036854775807, -9223372036854775808", fn (~d, ~s) {
+        Stmt.step(~s)
+        Console.line("2^53-1:      ${readInt(~s, 0)}")
+        Console.line("2^53:        ${readInt(~s, 1)}")
+        Console.line("-(2^53-1):   ${readInt(~s, 2)}")
+        Console.line("-(2^53):     ${readInt(~s, 3)}")
+        Console.line("int64 max:   ${readInt(~s, 4)}")
+        Console.line("int64 min:   ${readInt(~s, 5)}")
+        Console.line("as text:     ${Stmt.columnText(~s, 4)} ${Stmt.columnText(~s, 5)}")
+    })
+
+    Db.exec(~db, "CREATE TABLE t(id INTEGER PRIMARY KEY, label TEXT)")
+    Db.exec(~db, "INSERT INTO t VALUES (9223372036854775807, 'max')")
+    Console.line("rowid max:   ${rowid(~db)}")
+    Db.exec(~db, "INSERT INTO t VALUES (12, 'small')")
+    Console.line("rowid small: ${rowid(~db)}")
+
+    // arithmetic on the largest safe value stays exact on every adapter
+    Stmt.withStatement(~db, "SELECT ?", fn (~d, ~s) {
+        Stmt.bindInt(~s, 1, 9007199254740991)
+        Stmt.step(~s)
+        Console.line("bound back:  ${readInt(~s, 0)}")
+    })
+}

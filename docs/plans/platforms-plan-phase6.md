@@ -2,7 +2,8 @@
 
 Status: draft (2026-12-08); stage 0 done (2026-12-08, see [Stage 0 findings](#stage-0-findings));
 stage 1 done (2026-12-08, see [Stage 1 findings](#stage-1-findings)); stage 2 done (2026-12-08,
-see [Stage 2 findings](#stage-2-findings)). Implements
+see [Stage 2 findings](#stage-2-findings)); stage 3 done with the Go adapter not built (2026-12-08,
+see [Stage 3 findings](#stage-3-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -63,7 +64,7 @@ resolver/assembler. Ordering is in [Stages](#stages); this table says what each 
 | --- | --- | --- | --- | --- |
 | 1 | `author-walkthrough` (`clock`/`env`/`random`-style) | C, Go, ts-node | A new host operation added by declarations and adapters alone; where the declaration boundary ends | None (CI-enforced) |
 | 2 | `restricted` (read-only filesystem and stdout) with a hostile-library fixture | C, Go, ts-node | Aliases, dependencies and first-class values cannot recover ambient authority | None |
-| 3 | `sqlite` | C, Go, ts-node | Dependent long-lived resources, transaction cleanup, checked versus unexpected errors, dishonest-host detection | None for the platform; stage 4 for host-owned lending |
+| 3 | `sqlite` | C, ts-node (Go not advertised; see [Stage 3 findings](#stage-3-findings)) | Dependent long-lived resources, transaction cleanup, checked versus unexpected errors, dishonest-host detection | None for the platform; stage 4 for host-owned lending |
 | 4 | `sqlite-repl` (a product of #3) | Go, ts-node (C optional) | A host-owned long-lived handle lent to repeated sequential entries | Yes: borrowed resource parameters on exported wrappers |
 | 5 | `go-http` | Go only | Request-handler contract, repeated entry, then concurrent entries; single-backend specialization with a clear rejection diagnostic | Concurrency contract; possibly per-entry task isolation |
 | 6 | `tea-ui` (model/update/view) | ts-browser plus a terminal host | Application-supplied `Model`/`Msg`, a host-held model across calls, schema-derived save/restore | Possibly longer-lived model handles |
@@ -217,7 +218,7 @@ states that such a trap abandons the transaction and the host rolls back on clos
 | Profile | Implementation | Notes |
 | --- | --- | --- |
 | `c-native` | SQLite amalgamation vendored under `host/c/vendor/` | Pinned; no system library dependency. |
-| `go-native` | `modernc.org/sqlite` (pure Go, no cgo) | Pinned in `go.mod`/`go.sum`. |
+| `go-native` | `modernc.org/sqlite` (pure Go, no cgo) | **Not built and not advertised** (stage 3: the vendoring measurement and the other reasons are in the findings). |
 | `ts-node` | Node's built-in `node:sqlite` | Declares a minimum Node version and fails early otherwise; fall back to a pinned `better-sqlite3` only if unusable in CI. |
 
 Pin one SQLite version family. Explicit conformance rules for: 64-bit integers on Node (BigInt
@@ -311,12 +312,27 @@ Gate: identical results on all advertised adapters, ordinary and optimized, defe
 every dishonest-host case reported as documented misuse or leak and never a crash; adding the Go
 adapter required no change to the C adapter or contract.
 
+Status: done except the Go adapter (2026-12-08). Platform, apps, leaky variants and Readme:
+`examples/platforms/sqlite` (`platform/`, `apps/`, `leaky/`, `tools/`); tests:
+`test/platforms/phase6-sqlite.test.ts` with the corpus `test/platforms/sqlite-corpus.ts`, run by a
+step of the `platform-extensibility` CI job (`LAMINAR_REQUIRE_SQLITE=1`). The advertised adapters are
+C (a vendored SQLite 3.53.3 amalgamation) and ts-node (`node:sqlite`); `--target go` is rejected with
+`platform/unsupported-adapter`. The last gate clause ("adding the Go adapter required no change to the
+C adapter or contract") is therefore not met or testable here and moves to the first stage that adds a
+Go adapter (`go-http`, or a later `sqlite` Go adapter). `Db.busyTimeout` was added by declarations and
+two adapters' edits, built with the pristine phase-6 compiler; `src/` was not modified. The stretch
+item `queryAs` was not attempted. Details, measurements and the gaps found are in the
+[Stage 3 findings](#stage-3-findings).
+
 ### Stage 4 — host-owned handle and repeated entry (`sqlite-repl`)
 
 The first compiler-touching stage. Per decision 4: borrowed resource parameters on exported
 wrappers; generated host-facing `open`/`close` bindings so the host owns lifetime; `repeatable`
 entry policy; generation-checked stale-handle detection. Product: the host opens a file database
 once and calls `handle(~db, request: String): String` repeatedly.
+
+Adapters: C and ts-node (stage 3 did not build the Go adapter; the Go clause of the gate below
+applies only if one is added first).
 
 Gate: repeated sequential entries against one open database on every adapter, state persisting
 between calls, failing entries rolling back without poisoning later ones, stale and closed handles
@@ -390,7 +406,9 @@ filesystem or network access.
    [concurrency contract](platforms-phase6-concurrency-contract.md)).
 4. ~~Whether `tea-ui` keeps the model as a host-held handle or a serialized snapshot.~~ A
    serialized snapshot (stage 0; see the [borrowed-lending note](platforms-phase6-borrowed-lending.md)).
-5. Statement caching in `sqlite`: none, or an explicit reuse API (measure with `report`).
+5. ~~Statement caching in `sqlite`: none, or an explicit reuse API (measure with `report`).~~ None:
+   explicit `reset` reuse only (stage 0, F9; the stage 3 `report` scan of 100 000 rows takes about a
+   second on both adapters including process start-up).
 6. Lockfile granularity: per application or per platform, and how to represent platform-specific
    library dependencies pinned to a selected platform identity.
 
@@ -668,3 +686,164 @@ with `import-path`: `Private platform module Fs`, positioned at its own `import 
 - **R7. Trust model reminder.** The restriction is about what the language lets code name. An adapter
   that implements `Fs.readFile` reads anything its process can; the platform has no path policy and its
   Readme says so.
+
+## Stage 3 findings
+
+Built: `examples/platforms/sqlite` (see its [Readme](../../examples/platforms/sqlite/Readme.md)). The
+platform `local:sqlite` has the modules `Sql`, `Db`, `Stmt`, `Value`, `Query`, `Console` (copied
+unchanged from `portable-cli`), `Diag` (bound, not exposed) and `Driver`, 26 hosted operations, a C
+adapter on a vendored SQLite 3.53.3 amalgamation and a ts-node adapter on `node:sqlite`. Fourteen
+applications (`notes`, `bank`, `errors`, `types`, `params`, `query`, `statements`, `report`,
+`int-range`, `busy`, `escape`, `bank-abort`, `bank-verify`, `hello`) and fifteen files under `leaky/`
+(thirteen rejected variants and two controls). `test/platforms/phase6-sqlite.test.ts` (130 tests, 129
+run without `LAMINAR_SQLITE_ORIGINAL`, all passing here in about 6.5 minutes on macOS/arm64 with both
+toolchains and the pristine compiler; the corpus alone is about 3.5 minutes) and the corpus
+`test/platforms/sqlite-corpus.ts` (modeled on `image-draw-corpus.ts`). `src/` was not modified, and no
+stage-3 test depends on a system `libsqlite3`.
+
+### Gate result
+
+| Gate item | Result |
+| --- | --- |
+| Identical results on all advertised adapters, ordinary and optimized, strict and deferred | **Met** for C and ts-node. Every corpus program runs in two build modes (`ordinary+strict`, `optimized+deferred`), and `notes` and `bank` in all four, on both adapters, against one expected table. The single intentional difference is `int-range` (G11). |
+| `notes` in ordinary and optimized builds (3a) | Met. |
+| Dishonest-host cases reported as documented misuse or leak, never a crash | **Met**, eight cases on each adapter: a host that forgets to release a statement (reported at close as `Misuse("statements outstanding: 1")`, exit 65); one that forgets to close the database (`leaks: db=1 stmt=0`, exit 71, reclaimed); a statement released twice (exit 70, `stale statement handle`, leak report); a statement used after its release (checked `Misuse`); `close` with a live statement (finalized, counted, reported); a borrow used after its owner closed (checked `Misuse` where an error channel exists, a failure otherwise); a database closed behind the driver (the driver reports `Misuse: stale database handle`, 65); a deferred type error inside a statement scope (trap, `leaks: db=1 stmt=1`, 70). |
+| `leaky` negative tests (3b) | Met: 13 variants rejected with the pinned code on both adapters, 2 controls accepted (the plan's "store a `Stmt` in a record" case is "and leak it", per stage-0 F12). |
+| `transaction`, savepoints, effect propagation, `bank` (3c) | Met on both adapters: commit, `CHECK` rollback as `Constraint`, nested savepoints with a caught inner failure, an outer failure undoing an inner success, division by zero rolling back, and abort inside a transaction (G10). The `Db.transaction` body is the stage-0 shape (V5), whose failing-`ROLLBACK` case is not repeated in the corpus. |
+| Cache and artifact tests (3c) | Met: the C host code, the amalgamation wrapper, the vendored `sqlite3.c` and `sqlite3.h`, an unused file under the include root, the ts-node host and driver, a platform module, the driver and the entry wrapper each change the assembly fingerprint (inside one workspace root, per V12); the vendored files appear in the artifact inventory with the pinned hashes; an emitted artifact restores from the cache and misses after a host change. Build reuse itself stays bypassed by the default resolver (phase-5 policy), so no build-cache claim is made. |
+| `Db.busyTimeout` with declarations and adapter edits only, `src/` unchanged (3c) | **Met**, with two adapters instead of three: the test asserts exactly `Db.lm`, `platform.json`, `host/c/main.c` and `host/ts/host.ts` change (one manifest entry per adapter, nothing else), builds and runs the extended platform with the current compiler and with the compiler extracted from the opening commit `22c11aa` on both adapters, and checks the wait is observable (a second connection holds the lock; the timed run is more than 300 ms slower). |
+| Adding the Go adapter needed no change to the C adapter or contract | **Not met, not attempted** (next section). |
+
+### The Go adapter was not built
+
+Stage 0 (F7) made it conditional on a vendoring measurement. Measured here from the local module
+cache (`modernc.org/sqlite@v1.38.2`, SQLite 3.50.3, with `modernc.org/libc@v1.66.3`, `memory` and
+`mathutil`), counting only non-test Go sources of the packages the build needs and pruning the
+per-platform generated files to the advertised `GOOS/GOARCH` pairs:
+
+| Pairs kept | sqlite | libc | total |
+| --- | --- | --- | --- |
+| all (as `go mod vendor` leaves it) | 156.5 MB | 77.9 MB | about 235 MB |
+| linux/amd64, linux/arm64, darwin/arm64, darwin/amd64 | 36.4 MB | 23.6 MB | about 61 MB |
+| linux/amd64, darwin/arm64 | 18.3 MB | 14.6 MB | about 33 MB |
+
+By the stage-0 decision rule (40 MB committed) a four-pair tree is rejected and a two-pair tree would
+have been admitted. It was still not built, for reasons that are not about the measurement:
+
+- the module zips cannot be fetched here (the module proxy lists versions, but the zip host is
+  blocked), so the tree could only come from a developer's module cache and CI could not reproduce or
+  re-derive it, unlike the C amalgamation (G1, G2);
+- `database/sql` cannot step a statement, bind by index or read columns by index, so the adapter would
+  be a port of `host/c/main.c` onto the transpiled C API in `modernc.org/sqlite/lib` (manual memory,
+  a `libc.TLS`), plus Go versions of the dishonest-host patches;
+- it adds a third engine version (3.50.3 beside 3.53.3 and Node's 3.51.2) to a corpus that compares
+  engine messages, and CI would exercise only linux/amd64 of a tree committed for two platforms.
+
+So the platform advertises C and ts-node, and `--target go` is rejected before any toolchain probe
+with `platform/unsupported-adapter` listing both (tested). Consequences: the stage-3 gate clause about
+adding a Go adapter moves to whichever stage first adds one (`go-http` has only Go; a later `sqlite` Go
+adapter is a decision for the repository owner given the roughly 33 MB), and **stage 4's `sqlite-repl`
+runs on C and ts-node**. Nothing else in stages 4 to 7 depended on the sqlite Go adapter.
+
+### Findings that change the design or later stages
+
+- **G1. Compiler gap (not fixed): the include scanner refuses real-world C.** The C assembler scans
+  every file under a source or include root and accepts only literal `#include <x>` / `#include "x"`
+  lines, with no trailing comment, whose quoted headers resolve inside the roots. The SQLite
+  amalgamation breaks all three in branches this platform never compiles (`/* amalgamator: keep */`
+  after system includes, a `SQLITE_CUSTOM_INCLUDE` macro include, quoted includes of `windows.h`,
+  `tclsqlite.h`, ...), 19 diagnostics in all. Worked around, not fixed (no `src/` change): the vendored
+  copy is derived by `tools/vendor-sqlite.ts`, a pinned, mechanical, three-rule rewrite (drop trailing
+  comments, turn the unshipped quoted includes into `<...>`, turn the macro include into an `#error`),
+  and the test pins both hashes and re-derives the files from the original when
+  `LAMINAR_SQLITE_ORIGINAL` points at it (done here against a fresh registry download). A fix belongs
+  in `src/boundary/assemble/` (tolerate trailing comments, skip inactive branches, or accept
+  third-party roots as opaque).
+- **G2. Provenance of the vendored amalgamation, honestly.** sqlite.org was unreachable, so the files
+  come from `better-sqlite3@13.0.1` (registry shasum `7e537f7e...`), whose `deps/sqlite3` is an
+  amalgamation built by `make sqlite3.c` plus one cosmetic patch of that project (`1208.patch`, two
+  constants). Two independent copies (a local cache and a fresh download) match byte for byte; the
+  files were not compared with sqlite.org's published checksums. `host/c/vendor/Readme.md` says so and
+  asks for replacement with the official zip when the network allows.
+- **G3. The strict C policy applies to third-party code.** `-std=c11 -Wall -Wextra -Werror -pedantic`
+  and no raw flags: the amalgamation compiled clean on clang/macOS as it is, and `-O2` takes about 5 s,
+  so there is no build-time problem. Compile-time options (`SQLITE_THREADSAFE=0`, no extension loading,
+  DQS off, ...) live in a one-file wrapper that includes the amalgamation after its `#define`s, with
+  diagnostics silenced for that file only. **Not verified:** the wrapper's GCC pragmas, and any Linux
+  build at all (this stage ran on macOS/arm64 with Apple clang); the first CI run is the real check of
+  the C adapter on glibc.
+- **G4. A host failure reaches `main` without its message.** On C the run outcome carries only the code
+  `host-fault`; the host keeps the message of the last failure and prints it as the `fatal:` line (the
+  ts-node driver prints its exception message), so both adapters say which handle check failed. A
+  runtime-side fix would forward `lm_failure.message` (no gate needs it).
+- **G5. `node:sqlite` facts for the adapter.** No parameter count or names; positional arguments bind
+  only the nameless parameters (so `?NNN` and named parameters need an object); a JS number always
+  binds as a double (integers must be `BigInt`); `iterate()` starts over after the last row; a
+  whitespace-only statement prepares as an already-finalized object; `columns()` and `isTransaction`
+  exist in Node 24; the experimental warning is suppressed by wrapping `process.emitWarning` while the
+  module loads. The adapter therefore scans SQL text for parameters (the corpus pins its answer to the
+  C adapter's real count on 17 shapes) and drives a statement through one lazily created iterator. It
+  fails at start-up unless Node is 24 or newer.
+- **G6. Two C API traps the corpus caught.** `sqlite3_bind_text64` with a NULL pointer binds SQL NULL,
+  and an empty Laminar string arrives as a view whose pointer may be NULL (an empty text bound back
+  came out as NULL on C only); and `sqlite3_column_text` on an integer changes what a later
+  `columnType` reports, so the adapter formats the digits itself.
+- **G7. Language limits met while writing the platform.** A nominal `Value` needs qualified
+  constructors in patterns (`Value.Integer(n)`); `~Vector(U8)` is `boundary/lens` as a hosted
+  parameter and a plain `Vector(U8)` is a `mode-mismatch`, so `bindBlob` takes `mut Vector(U8)` and
+  `columnBlob` returns `mut Vector(U8)`; a closure that captures a `mut` value cannot be shared, so a
+  body builds its own vector; `Vector.array` can throw `InvalidArrayLength` and `ResourceLimit`; an
+  inner callback cannot use an outer `~Stmt` (F3), hence `withStatements` and `Db.withSecond`; an
+  application cannot `import pf.Driver` (the link injects it, L1); and a closed `match` over an error
+  union must name every case, so corpus helpers end with `_`.
+- **G8. Driver and exposure.** `Driver.run` is public (R3). An application can already open further
+  databases with `Db.open` (the contract grants `!Sql.Open`), so nothing is lost by that; the one
+  privileged operation (stderr) and its helper live in the unexposed `Diag`, and the test pins
+  `import pf.Diag` as `import-path`, a hosted declaration as `platform/unauthorized-hosted`, and
+  `Driver.Diag` / `Driver.failed` as `unknown-member`.
+- **G9. A worktree can have no usable `node_modules`.** The pristine-compiler tests symlink the
+  checkout's `node_modules`; in a git worktree whose packages are installed in a parent checkout that
+  link is empty (`Cannot find package 'oxfmt'`). The stage-3 test walks up to the first
+  `node_modules` that contains `oxfmt`. The stage-1 test has the same latent problem (a fresh CI
+  checkout is unaffected).
+- **G10. Trap behavior confirmed on both adapters** (V6): a deferred type error inside
+  `Db.transaction` ends the run at 70 without cleanup, the host reports `leaks: db=1 stmt=0`, and
+  closing the connection rolls the transaction back, shown on a file database by running `bank-verify`
+  after `bank-abort` twice.
+- **G11. The 64-bit rule is the one place the adapters differ on purpose.** `int-range` reads the same
+  values: C returns every `Int` exactly, ts-node returns a checked `Range` carrying the digits for
+  anything beyond +/-(2^53 - 1), and everything else in the corpus carries wide values as text, where
+  both agree.
+
+### Deviations from the stage-0 design, and what was not done
+
+- Operations: 26, not about 20. Added `parameterCount`, `columnName`, `inTransaction` and `Diag.error`;
+  read calls that can fail on a wrong storage class, a missing row or (ts-node) a wide integer carry
+  `Db.Error` (the sketch had none), because the strict read rules are the cross-adapter contract.
+  `Db.transaction` uses one savepoint name (`lm_tx`), not a depth-named one: savepoints nest as a
+  stack, so equal names are correct and need no depth counter. Added `Stmt.withStatements` and
+  `Db.withSecond` (forced by F3). There is no `report` module: the aggregate and 100 000-row scan are
+  the `report` application.
+- Not attempted: `Db.queryAs` (stretch; F10 stays "looks feasible"), a read-only open mode (open
+  question 2 stays open), statement caching, user-defined functions, a test of the output-failure exit
+  status 74 (mapped in the driver; no test makes stdout fail), Windows.
+- Not verified here: any Linux build or run; GCC; Node versions other than 24.13.1 (the engine version
+  Node embeds in CI may differ from the 3.51.2 the corpus ran against; the corpus avoids
+  version-sensitive wording, but the first CI run is the check). The new CI step has not run (the
+  workflow edit is untested), and the file takes several minutes there, so it may want its own job.
+- Unadvertised, by the rule that CI must exercise it: Go, Windows, browsers, `file:` URI names,
+  loadable extensions, text columns holding invalid UTF-8 (the C adapter reports `Range`; Node
+  decodes silently), and `$name(index)` parameter tokens on ts-node.
+
+### Notes for later stages
+
+- **Stage 4 (`sqlite-repl`).** Adapters: C and ts-node. The driver, `entry.lm` (`platformRun(target)`
+  passes the database name; stage 4's wrapper would take a borrowed `~Db` instead) and the per-adapter
+  `platformRun` exports are what stage 4 changes; the handle scheme, the leak report and the dishonest
+  declaration technique (`release`, `shut`) are what it should reuse for stale-handle detection. The
+  ts-node adapter has no re-entry guard (V11); the stage-4 guard belongs in `driver.ts`.
+- **Stage 5.** The two-adapter platform shows the shape of a single-backend rejection (`--target go`
+  fails with the adapter list, tested); `go-http` is the first stage that can deliver the Go "no
+  contract change" clause.
+- **Test cost.** One `bun test` file of several minutes with both toolchains is the largest platform
+  suite; later stages should add adapters to the same corpus table rather than new builds per case.

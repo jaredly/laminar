@@ -1,0 +1,103 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Sql
+import pf.Stmt
+
+// Statement lifetimes: a statement lives exactly as long as the `withStatement` call that owns
+// it, statements nest and interleave on one database, the database stays usable inside the
+// callback, and a failure in the body finalizes every statement on the way out.
+
+fn describe(err) {
+    match err {
+        Syntax(m) -> "Syntax: ${m}"
+        Constraint(m) -> "Constraint: ${m}"
+        Busy -> "Busy"
+        Misuse(m) -> "Misuse: ${m}"
+        Io(m) -> "Io: ${m}"
+        Range(m) -> "Range: ${m}"
+        _ -> "other error"
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Db.exec(~db, "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
+    Db.exec(~db, "INSERT INTO items(name) VALUES ('a'), ('b'), ('c')")
+    Console.line("start: live ${Db.liveStatements(~db)}")
+
+    // two statements open at once, stepped in turn, with an exec between steps
+    Stmt.withStatements(~db, "SELECT name FROM items ORDER BY id", "SELECT count(*) FROM items", fn (~d, ~outer, ~inner) {
+        Console.line("together: live ${Db.liveStatements(~d)}")
+        Stmt.step(~inner)
+        Console.line("count ${Stmt.columnInt(~inner, 0)}")
+        Stmt.step(~outer)
+        Console.line("first ${Stmt.columnText(~outer, 0)}")
+        Db.exec(~d, "INSERT INTO items(name) VALUES ('d')")
+        Stmt.reset(~inner)
+        Stmt.step(~inner)
+        Console.line("count after insert ${Stmt.columnInt(~inner, 0)}")
+        Stmt.step(~outer)
+        Console.line("second ${Stmt.columnText(~outer, 0)}")
+    })
+    Console.line("after pair: live ${Db.liveStatements(~db)}")
+
+    // a statement inside a statement, for a body that needs the database in between
+    Stmt.withStatement(~db, "SELECT name FROM items ORDER BY id LIMIT 1", fn (~d, ~outer) {
+        Stmt.step(~outer)
+        Stmt.withStatement(~d, "SELECT count(*) FROM items", fn (~d2, ~inner) {
+            Stmt.step(~inner)
+            Console.line("nested: live ${Db.liveStatements(~d2)}, count ${Stmt.columnInt(~inner, 0)}")
+        })
+        Console.line("outer still on ${Stmt.columnText(~outer, 0)}; live ${Db.liveStatements(~d)}")
+    })
+    Console.line("after nesting: live ${Db.liveStatements(~db)}")
+
+    // a prepare that fails while the first statement is open finalizes the first
+    let half = try {
+        Stmt.withStatements(~db, "SELECT 1", "SELECT FROM", fn (~d, ~x, ~y) { "unreachable" })
+    } catch { err -> describe(err) }
+    Console.line("second prepare fails: ${half}; live ${Db.liveStatements(~db)}")
+
+    // a failure inside two nested statements finalizes both and keeps the database usable
+    let failed = try {
+        Stmt.withStatement(~db, "SELECT 1", fn (~d, ~one) {
+            Stmt.withStatement(~d, "INSERT INTO items(name) VALUES (?)", fn (~d2, ~insert) {
+                Stmt.bindText(~insert, 1, "a")
+                Stmt.step(~insert)
+            })
+        })
+        "no failure"
+    } catch { err -> describe(err) }
+    Console.line("nested failure: ${failed}; live ${Db.liveStatements(~db)}")
+
+    // an error caught inside the body leaves the statement usable after a reset
+    Stmt.withStatement(~db, "INSERT INTO items(name) VALUES (?)", fn (~d, ~s) {
+        Stmt.bindText(~s, 1, "a")
+        let first = try { "${Stmt.step(~s)}" } catch { err -> describe(err) }
+        Console.line("duplicate: ${first}")
+        Stmt.reset(~s)
+        Stmt.bindText(~s, 1, "e")
+        Console.line("after reset: ${Stmt.step(~s)}; last id ${Db.lastInsertId(~d)}; changes ${Db.changes(~d)}")
+    })
+
+    // an explicit transaction through exec, and its state
+    Db.exec(~db, "BEGIN")
+    Console.line("begin: ${Db.inTransaction(~db)}")
+    Db.exec(~db, "DELETE FROM items WHERE name IN ('a', 'b')")
+    Console.line("deleted ${Db.changes(~db)}")
+    Db.exec(~db, "ROLLBACK")
+    Console.line("rollback: ${Db.inTransaction(~db)}")
+    Stmt.withStatement(~db, "SELECT count(*) FROM items", fn (~d, ~s) {
+        Stmt.step(~s)
+        Console.line("rows ${Stmt.columnInt(~s, 0)}")
+    })
+
+    // several statements in one exec
+    Db.exec(~db, "CREATE TABLE log(n INTEGER); INSERT INTO log VALUES (1); INSERT INTO log VALUES (2);")
+    Stmt.withStatement(~db, "SELECT sum(n) FROM log", fn (~d, ~s) {
+        Stmt.step(~s)
+        Console.line("log sum ${Stmt.columnInt(~s, 0)}")
+    })
+    Console.line("end: live ${Db.liveStatements(~db)}")
+}

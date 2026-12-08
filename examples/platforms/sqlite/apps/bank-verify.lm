@@ -1,0 +1,36 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Query
+import pf.Sql
+import pf.Stmt
+import pf.Value
+
+// Reads back what `bank-abort.lm` left in a file database.
+
+fn show(value) {
+    match value {
+        Value.Null -> "NULL"
+        Value.Integer(n) -> "${n}"
+        Value.Real(x) -> "${x}"
+        Value.Text(s) -> s
+        Value.Blob(b) -> "<blob>"
+    }
+}
+
+fn lines(rows) {
+    match rows {
+        [] -> ()
+        [[name, balance], ...rest] -> {
+            Console.line("${show(name)} ${show(balance)}")
+            lines(rest)
+        }
+        [_, ...rest] -> lines(rest)
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Console.line("in transaction ${Db.inTransaction(~db)}")
+    lines(Query.query(~db, "SELECT name, balance FROM accounts ORDER BY name", []))
+}

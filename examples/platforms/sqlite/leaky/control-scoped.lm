@@ -1,0 +1,17 @@
+// accepted. The scoped helpers: a statement, two statements and a second connection, each
+// released by the helper on every checked exit.
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) { Stmt.step(~s) })
+    Stmt.withStatements(~db, "SELECT 1", "SELECT 2", fn (~d, ~a, ~b) {
+        Stmt.step(~a)
+        Stmt.step(~b)
+    })
+    Db.withSecond(~db, ":memory:", fn (~mine, ~other) { Db.exec(~other, "SELECT 1") })
+}

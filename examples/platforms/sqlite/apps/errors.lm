@@ -1,0 +1,99 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Sql
+import pf.Stmt
+
+// The checked-error taxonomy: which `Db.Error` case each failure maps to, with the engine's own
+// message. Expected failures are catchable values; the corpus compares the case and the stable
+// start of each message across adapters.
+
+fn describe(err) {
+    match err {
+        Syntax(m) -> "Syntax: ${m}"
+        Constraint(m) -> "Constraint: ${m}"
+        Busy -> "Busy"
+        Misuse(m) -> "Misuse: ${m}"
+        Io(m) -> "Io: ${m}"
+        Range(m) -> "Range: ${m}"
+    }
+}
+
+fn attempt(~db, sql) {
+    try {
+        Db.exec(~db, sql)
+        "ok"
+    } catch { err -> describe(err) }
+}
+
+fn prepared(~db, sql) {
+    try {
+        Stmt.withStatement(~db, sql, fn (~d, ~s) { "prepared ${Stmt.columnCount(~s)} columns" })
+    } catch { err -> describe(err) }
+}
+
+fn bindInt(~db, sql, index) {
+    try {
+        Stmt.withStatement(~db, sql, fn (~d, ~s) {
+            Stmt.bindInt(~s, index, 7)
+            "bound ${index} of ${Stmt.parameterCount(~s)}"
+        })
+    } catch { err -> describe(err) }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Db.exec(~db, "CREATE TABLE parent(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, qty INTEGER CHECK (qty >= 0))")
+    Db.exec(~db, "CREATE TABLE child(id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parent(id))")
+    Db.exec(~db, "INSERT INTO parent VALUES (1, 'one', 5)")
+
+    Console.line("syntax: ${attempt(~db, "SELEC 1")}")
+    Console.line("missing table: ${attempt(~db, "SELECT * FROM missing")}")
+    Console.line("missing column: ${attempt(~db, "SELECT nope FROM parent")}")
+    Console.line("unique: ${attempt(~db, "INSERT INTO parent VALUES (2, 'one', 1)")}")
+    Console.line("primary key: ${attempt(~db, "INSERT INTO parent VALUES (1, 'two', 1)")}")
+    Console.line("not null: ${attempt(~db, "INSERT INTO parent(id, qty) VALUES (3, 1)")}")
+    Console.line("check: ${attempt(~db, "INSERT INTO parent VALUES (4, 'four', -1)")}")
+    Console.line("foreign key: ${attempt(~db, "INSERT INTO child VALUES (1, 99)")}")
+    Console.line("open failure: ${attempt(~db, "ATTACH '/nonexistent-directory/laminar.db' AS other")}")
+    Console.line("after errors: ${attempt(~db, "INSERT INTO parent VALUES (5, 'five', 1)")}")
+
+    Console.line("prepare ok: ${prepared(~db, "SELECT id, name FROM parent")}")
+    Console.line("prepare syntax: ${prepared(~db, "SELECT FROM WHERE")}")
+    Console.line("prepare empty: ${prepared(~db, "   ")}")
+    Console.line("prepare comment only: ${prepared(~db, "-- nothing here")}")
+    Console.line("prepare tail ignored: ${prepared(~db, "SELECT 1; SELECT 2, 3")}")
+
+    Console.line("bind 1 of 2: ${bindInt(~db, "SELECT ?, ?", 1)}")
+    Console.line("bind 2 of 2: ${bindInt(~db, "SELECT ?, ?", 2)}")
+    Console.line("bind 3 of 2: ${bindInt(~db, "SELECT ?, ?", 3)}")
+    Console.line("bind 0: ${bindInt(~db, "SELECT ?, ?", 0)}")
+    Console.line("bind negative: ${bindInt(~db, "SELECT ?, ?", 0 - 4)}")
+    Console.line("bind without parameters: ${bindInt(~db, "SELECT 1", 1)}")
+
+    // the statement state machine: bind needs a fresh statement, step stops at done
+    let states = Stmt.withStatement(~db, "SELECT ?", fn (~d, ~s) {
+        Stmt.bindInt(~s, 1, 10)
+        Console.line("step 1: ${Stmt.step(~s)}")
+        let late = try { Stmt.bindInt(~s, 1, 11)
+            "bound" } catch { err -> describe(err) }
+        Console.line("bind while running: ${late}")
+        Console.line("step 2: ${Stmt.step(~s)}")
+        let again = try { "${Stmt.step(~s)}" } catch { err -> describe(err) }
+        Console.line("step after done: ${again}")
+        Stmt.reset(~s)
+        Stmt.bindInt(~s, 1, 12)
+        Console.line("after reset: ${Stmt.step(~s)} ${Stmt.columnInt(~s, 0)}")
+        "states"
+    })
+    Console.line(states)
+
+    // a failed step needs a reset too
+    Stmt.withStatement(~db, "INSERT INTO parent VALUES (1, 'dup', 1)", fn (~d, ~s) {
+        let first = try { "${Stmt.step(~s)}" } catch { err -> describe(err) }
+        Console.line("failing step: ${first}")
+        let second = try { "${Stmt.step(~s)}" } catch { err -> describe(err) }
+        Console.line("step after failure: ${second}")
+    })
+    Console.line("live after: ${Db.liveStatements(~db)}")
+}

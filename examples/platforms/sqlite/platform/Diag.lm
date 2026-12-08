@@ -1,0 +1,15 @@
+// Platform-internal diagnostics: the driver reports an escaped checked error on stderr before it
+// maps it to an exit status. Bound by every adapter but not exposed, so an application cannot
+// write to stderr (stage-2 finding R3: privileged operations live in unexposed modules, and
+// the helper that uses one lives here too, not on the exposed `Driver`).
+type Diag := []
+
+impl Diag {
+    hosted error :: (String) => ()
+
+    // Reports an escaped checked error and returns the exit status for it.
+    fn failed(kind: String, message: String): Int {
+        error("error: ${kind}: ${message}")
+        65
+    }
+}

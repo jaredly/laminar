@@ -1,0 +1,13 @@
+// rejected: linear-live-at-throw. A second connection held across a call that can fail.
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    let mut other = Db.open(":memory:")
+    Db.exec(~other, "SELECT 1")
+    Db.close(other)
+}

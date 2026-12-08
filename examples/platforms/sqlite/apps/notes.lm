@@ -1,0 +1,88 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Query
+import pf.Sql
+import pf.Stmt
+import pf.Value
+
+// A notes store: a migration, parameterized writes and reads, Unicode text, NULLs, a blob and
+// 64-bit extremes (carried as text, the one transport every adapter shares).
+
+fn show(value) {
+    match value {
+        Value.Null -> "NULL"
+        Value.Integer(n) -> "${n}"
+        Value.Real(x) -> "${x}"
+        Value.Text(s) -> "'${s}'"
+        Value.Blob(b) -> "<blob>"
+    }
+}
+
+fn showRow(row) {
+    match row {
+        [] -> ""
+        [one] -> show(one)
+        [first, ...rest] -> "${show(first)} | ${showRow(rest)}"
+    }
+}
+
+fn showRows(rows) {
+    match rows {
+        [] -> ()
+        [first, ...rest] -> {
+            Console.line("  ${showRow(first)}")
+            showRows(rest)
+        }
+    }
+}
+
+fn migrate(~db) {
+    Db.transaction(~db, fn (~d) {
+        Db.exec(~d, "CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT NOT NULL UNIQUE, body TEXT, pinned INTEGER NOT NULL DEFAULT 0, score REAL, big INTEGER)")
+        Db.exec(~d, "PRAGMA user_version = 1")
+    })
+}
+
+fn version(~db) {
+    let rows = Query.query(~db, "PRAGMA user_version", [])
+    match rows {
+        [[Value.Integer(n)]] -> n
+        _ -> 0 - 1
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    migrate(~db)
+    Console.line("schema version ${version(~db)}")
+
+    // parameterized inserts: text with Unicode, a NULL body, a float score, an exact 64-bit text
+    let a = Query.execute(~db, "INSERT INTO notes(title, body, score) VALUES (?, ?, ?)", [Value.Text("Grüße"), Value.Text("héllo ✓ 日本語"), Value.Real(1.5)])
+    let b = Query.execute(~db, "INSERT INTO notes(title, body, pinned) VALUES (?, ?, ?)", [Value.Text("empty"), Value.Null, Value.Integer(1)])
+    let c = Query.execute(~db, "INSERT INTO notes(title, big) VALUES (?, CAST(? AS INTEGER))", [Value.Text("big"), Value.Text("9223372036854775807")])
+    Console.line("inserted ${a} ${b} ${c}; last id ${Db.lastInsertId(~db)}; changes ${Db.changes(~db)}")
+
+    Console.line("all notes:")
+    showRows(Query.query(~db, "SELECT id, title, body, pinned, score FROM notes ORDER BY id", []))
+
+    // an update touching one row and a delete touching none
+    let updated = Query.execute(~db, "UPDATE notes SET pinned = 1, body = ? WHERE title = ?", [Value.Text("pinned ✓"), Value.Text("Grüße")])
+    let removed = Query.execute(~db, "DELETE FROM notes WHERE title = ?", [Value.Text("absent")])
+    Console.line("updated ${updated}, removed ${removed}")
+    Console.line("pinned:")
+    showRows(Query.query(~db, "SELECT title, body FROM notes WHERE pinned = ? ORDER BY title", [Value.Integer(1)]))
+
+    // 64-bit extremes round-trip exactly as text
+    Console.line("big as text:")
+    Stmt.withStatement(~db, "SELECT big, typeof(big), CAST(big AS TEXT) FROM notes WHERE title = 'big'", fn (~d, ~s) {
+        if Stmt.step(~s) then {
+            Console.line("  ${Stmt.columnText(~s, 0)} ${Stmt.columnText(~s, 1)} ${Stmt.columnText(~s, 2)}")
+        } else { Console.line("  missing") }
+    })
+
+    // aggregates and an empty result
+    showRows(Query.query(~db, "SELECT count(*), sum(pinned), max(score), min(title) FROM notes", []))
+    showRows(Query.query(~db, "SELECT id FROM notes WHERE id > 100", []))
+    Console.line("done")
+}

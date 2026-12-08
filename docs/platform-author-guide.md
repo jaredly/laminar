@@ -2,8 +2,8 @@
 
 Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
 two boundaries a platform author needs first: what you can add with declarations and adapters
-alone, and where compiler work begins. Later phase-6 stages extend it (resources, lending,
-request handlers, distribution). The runnable material is
+alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
+(`sqlite`). Later phase-6 stages extend it (lending, request handlers, distribution). The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
 
@@ -208,6 +208,53 @@ declaration rewrites (stage 2 finding R1), so line numbers can be off by the num
 and a contract error about `main` can point into the appended wrapper. Annotating `main` with the
 contract signature keeps such errors in your own text.
 
+## Resources and vendored foreign code
+
+[`examples/platforms/sqlite`](../examples/platforms/sqlite/Readme.md) (stage 3, tested by
+`test/platforms/phase6-sqlite.test.ts`) is the worked example of a platform whose operations hand out
+long-lived, dependent resources: a database connection and the statements prepared on it. What it
+taught about writing one:
+
+- **Mirror the domain's handle API, not its data.** Rows and values do not fit the wire subset, so the
+  platform declares typed `bind*` and `column*` calls on a `Stmt` handle and builds `Value`, `Query`
+  and `Db.transaction` as ordinary Laminar on top. Anything that needs the wire format widened
+  waits for compiler work.
+- **One resource per module, a third module for code that mentions two.** A module may publish only
+  the resource named like itself, so `Db` and `Stmt` are separate modules and an operation taking both
+  (`Stmt.prepare(~db, sql)`) is declared in the later one.
+- **Scope the dependent resource with a callback.** An owned resource cannot be live across a call
+  that can throw unless a `catch` consumes it, and a lens-style producer would borrow the parent for
+  the child's whole life. A helper such as `Stmt.withStatement(~db, sql, fn (~d, ~s) { ... })` prepares,
+  runs the body with both borrows and finalizes on every checked exit. A callback cannot borrow an
+  outer lens, so a body that needs two live statements gets a second helper (`withStatements`).
+- **A consuming operation that can fail still consumes.** `Db.close` always releases the handle and
+  then reports a problem (`Misuse("statements outstanding: n")`), because the program has no handle
+  to retry with.
+- **Generation-tagged handles.** A `uint64` handle carries a tag bit, a generation and a table index;
+  the adapter checks all three. A stale handle is a checked `Misuse` where the operation has an error
+  channel and an unexpected failure otherwise. Leaks are reported by the host at exit (`leaks: db=N
+  stmt=M`, exit 71 for a run that otherwise succeeded) and then reclaimed.
+- **Test the host with a dishonest platform.** A well-typed program cannot double-release, so the
+  sqlite tests copy the platform and make it lie: an extra operation that spells a consuming call as a
+  borrow, or an adapter that forgets to release. Each case must come out as documented misuse or a
+  reported leak, never a crash.
+- **A contract that lends a resource restates its signature.** An application's `main :: (~Db) ...`
+  must repeat the contract's thrown-error row exactly (stage-0 finding F4) and, so that a mismatch is
+  reported in the application's own text, be annotated (finding R1).
+- **Vendored C sources go through the assembler's include scanner.** The C assembly accepts only
+  literal `#include <x>` / `#include "x"` lines, with no trailing comment, whose quoted headers
+  resolve inside the declared roots, and it scans every file under a root. A real-world amalgamation
+  breaks all three (inactive Windows and Tcl branches, a macro include). The sqlite platform derives
+  its vendored copy with a small, pinned, mechanical rewrite (`tools/vendor-sqlite.ts`) and records
+  both hashes. The build also applies `-std=c11 -Wall -Wextra -Werror -pedantic` to every source and
+  accepts no raw flags, so third-party code is compiled from a one-file wrapper that sets its
+  `#define`s first and silences diagnostics for that file only.
+- **Pin what each adapter runs on and compare only what both guarantee.** The adapters embed
+  different SQLite versions, so the corpus compares checked-error cases and the stable start of
+  engine messages, never planner output or later wording. Where an adapter cannot match a rule it
+  narrows what is advertised: ts-node cannot hand back a 64-bit `Int`, so `columnInt` reports a
+  checked `Range` and exact values travel as text.
+
 ## The extensibility gate
 
 The claim "a platform author adds a host operation with `src/` unchanged" is enforced by
@@ -226,9 +273,10 @@ The claim "a platform author adds a host operation with `src/` unchanged" is enf
    absent (a shallow clone) unless `LAMINAR_REQUIRE_EXTENSIBILITY=1`, which the CI job sets together
    with a full `fetch-depth: 0` checkout.
 
-The same method gates the later extensibility proof for `sqlite` (a new operation after the
-platform exists): add the declaration and three adapter edits, then run the platform against the
-pristine compiler.
+The same method gates the extensibility proof for `sqlite` (a new operation after the platform
+exists): `Db.busyTimeout` is one `hosted` line in `Db.lm`, one manifest entry per adapter and one
+function in each of the two adapters (C and ts-node), and the test asserts exactly those four files
+change before building and running the result with the pristine compiler.
 
 ## Adding the next operation (checklist)
 

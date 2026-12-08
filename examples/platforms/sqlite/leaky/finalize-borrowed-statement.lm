@@ -1,0 +1,11 @@
+// rejected: unrestored-lens. Releasing a statement the callback only borrows.
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) { Stmt.finalize(s) })
+}

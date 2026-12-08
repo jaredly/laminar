@@ -1,0 +1,13 @@
+// rejected: use-after-move. Releasing a statement twice.
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    let mut s = Stmt.prepare(~db, "SELECT 1")
+    Stmt.finalize(s)
+    Stmt.finalize(s)
+}
