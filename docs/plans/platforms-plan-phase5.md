@@ -1,6 +1,6 @@
 # Plan: platforms phase 5 — application types, derivation and `imageDraw`
 
-Status: proposed (2026-12-07). Implements
+Status: done (2026-12-08), with CI validation of `wasm-browser` still pending (see the closure audit). Implements
 [phase 5 of the platforms plan](platforms-plan.md#phase-5-application-types-derivation-and-imagedraw).
 Phases 1–4 are complete. The specification work this phase consumes is in the
 [schema derivation plan](derive-schema-plan.md) (stages 1–5 complete at the compiler/library
@@ -515,8 +515,9 @@ validation, pixels and bounds; unsupported fields, opacity, defaults, malformed 
 precision, cleanup and repeated calls have tests; `Config` changes invalidate generated artifacts.
 **Open and not silently narrowed:** (1) The `wasm-browser` job in `.github/workflows/backend.yml`
 pins Emscripten `6.0.5` and runs the browser and conformance tests, but it has not run yet; the Wasm
-corpus has only run locally, so the phase is not closed until that job passes (adjust the pin if
-the action cannot provide that SDK). (2) Application-defined numeric min/max remain out of
+corpus has only run locally. The phase is closed on the owner's decision, with that CI run to be
+validated later by the owner (adjust the pin if the action cannot provide that SDK; if it cannot
+pass, `wasm-browser` should be un-advertised, as `emscripten-node` was in phase 4). (2) Application-defined numeric min/max remain out of
 scope, as planned. (3) Browser DOM mounting stays type-checked only.
 
 ## Test matrix
