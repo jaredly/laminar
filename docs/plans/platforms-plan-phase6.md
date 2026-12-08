@@ -1,7 +1,8 @@
 # Plan: platforms phase 6 — richer domains, platform-author extensibility and distribution
 
 Status: draft (2026-12-08); stage 0 done (2026-12-08, see [Stage 0 findings](#stage-0-findings));
-stage 1 done (2026-12-08, see [Stage 1 findings](#stage-1-findings)). Implements
+stage 1 done (2026-12-08, see [Stage 1 findings](#stage-1-findings)); stage 2 done (2026-12-08,
+see [Stage 2 findings](#stage-2-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -283,6 +284,12 @@ library is rejected under a different platform identity with a source-linked dia
 
 Gate: every escape attempt is rejected at checking time with a diagnostic naming the boundary
 violated; no host toolchain is needed for these tests.
+
+Status: done (2026-12-08). Platform, fixtures and Readme: `examples/platforms/restricted`
+(`platform/`, `apps/`, `hostile/`, `cross/`). Tests: `test/platforms/phase6-restricted.test.ts`
+(44 tests, about 9 s), run by the `platform-extensibility` CI job. See
+[Stage 2 findings](#stage-2-findings). `src/` was not modified; one compiler-side gap (diagnostic
+positions in the linked application root) is recorded there rather than fixed.
 
 ### Stage 3 — `sqlite` platform (stages 3a–3c)
 
@@ -574,3 +581,90 @@ is the author's edit: steps 1 and 2 each add one declaration file and edit `plat
 - **L7. ts-node and 64-bit values** (stage 0 V7) are documented in the guide's adapter rules (safe-range
   `Int`, a checked `Range` error and text transport for exact values); the walkthrough itself stays
   within `U32`, strings and checked errors, so it does not exercise the narrowing.
+
+## Stage 2 findings
+
+Built: `examples/platforms/restricted`. The platform `local:restricted` exposes `Console.line`,
+`Fs.readFile :: (String) ={Error, !Read}> String` with `Error = [NotFound(String), Unreadable(String)]`
+and the driver (exit 66 not found, 69 unreadable, 74 output failed). A fourth module, `Privileged`
+(`writeFile`, effect `Write`), is bound by all three adapters and implemented for real but is not in
+`exposes`: the only thing between an application and a file write is the checker, which is what the
+fixtures attack. `hostile/` holds 22 attempts and 4 honest controls; `cross/` holds the cross-platform
+library cases. The test checks every attempt on the C, Go and ts-node profiles with fixed targets and
+requires identical codes, files and positions; with `PATH` emptied every checking test passes (37
+of the 38 selected; the one failure is the ts-node build in the callback-library test, which needs
+Bun's `tsc`, as do the execution tests). Execution of
+`apps/read.lm` and the 66/69 exit paths agree on C, Go and ts-node.
+
+### Gate result
+
+Every attempt is rejected while checking (stage `usage` or `type`, never the boundary, assembly or a
+tool) with a diagnostic that names the boundary and points into the file that crossed it. The test
+pins code, message and the exact source text at the span start.
+
+| Boundary | Attempt | Diagnostic |
+| --- | --- | --- |
+| Exposure | import `pf.Privileged`; alias it `as Fs`; a dependency or a dependency's dependency imports it | `import-path`: `Private platform module Privileged` (in the dependency's file for dependencies) |
+| Exposure | `Driver.Privileged.writeFile` (the driver imports it) | `unknown-member`: imports are not re-exported |
+| Package | `import ../../Privileged`; unknown alias `host`; a dependency's own `app { wide: platform ... }` | `import-path`: `Import escapes package`, `Unknown package host`; `platform/header-context` |
+| Authority | `hosted`, `effect`, `type resource` in the application, a dependency, or a local `Fs.lm` | `platform/unauthorized-hosted`, `-effect`, `-resource` |
+| Ambient builtins | a dependency calls `print` | `platform/unauthorized-operation`: `Selected platform does not grant print` |
+| No such operation | `Fs.writeFile` | `unknown-member` |
+| Effects follow values | a "pure" library around `Fs.readFile`; `let f = Fs.readFile`; a re-exported function that returns it; passing it as a pure callback; `inject` plus `#` | `undeclared-effect`: `This can perform Fs.Read` |
+| `needs` | a library needing an ambient `writeFile` | `missing-dependency` (annotated `main`) or `needs-mismatch` (inferred `main`) |
+
+Controls (accepted on every profile): reading with a catch, passing `Fs.readFile` to an unannotated
+library function, re-exporting it, and `inject readFile = Fs.readFile`. Effects and checked errors
+travel into `main`, where the contract allows them; this is the evidence that the rejections come
+from the right check. Cross-platform (#8): `cross/Report.lm` (callback-based, imports nothing) is
+accepted and prints correctly under `portable-cli`, `restricted` and the author walkthrough;
+`cross/FsReport.lm` (imports `pf.Fs`) is accepted under `restricted` and rejected under the other two
+with `import-path`: `Private platform module Fs`, positioned at its own `import pf.Fs` line.
+
+### Findings that affect later stages
+
+- **R1. Compiler gap: diagnostics in the application root are positioned in rewritten text.**
+  `linkApplication` (`src/platform-project.ts`) inserts `import pf.<Name>` lines after the header and
+  appends the entry wrapper before checking, but diagnostics keep the original source id. A span in
+  the root therefore lies in the rewritten text: `laminar check` reports `private-import/main.lm:3:1`
+  for an import on line 2, and a contract error about `main` (an unannotated `main` whose needs or
+  effects exceed the contract: `needs-mismatch`, or the `type-mismatch` in `Driver.run(main)`) points
+  at `Driver.run(main)` past the end of the user's file. The tests read the root through a helper that
+  reproduces the rewrite (`linkedText`) and pin the behavior, so fixing it will fail them on purpose.
+  Not fixed (no `src/` change in this stage). It matters for stage 3 (the lens-taking `main` of the
+  `sqlite` contract must restate its signature, finding F4, and mismatches will be reported at the
+  wrapper) and for stage 5; the fix is to carry an offset map or to append rather than insert.
+  Workaround for fixtures and docs: annotate `main` with the contract signature, which moves the
+  error into the user's own text.
+- **R2. An application must live outside the platform root.** A relative import from an application
+  file inside the platform directory is `Import escapes package` (the loader forbids an application
+  path inside the platform's root). Example layouts therefore keep the package in `platform/` with
+  `apps/`, `hostile/` and `cross/` beside it, unlike `portable-cli` whose single-file app sits at the
+  package root.
+- **R3. Public members of an exposed module are public, including `Driver`.** The driver is exposed
+  and linked, so the application can name `Driver.run`; a privileged helper added to an exposed module
+  (an early draft had `Driver.note` calling `Privileged.writeFile`) would be an authority leak by
+  construction, because the language enforces module exposure and not member visibility. The platform
+  author guide should say: privileged operations live only in unexposed modules and are called from
+  other unexposed or non-public code. Stage 3 should keep `Sql`/`Db` internals out of exposed modules
+  the same way.
+- **R4. Pure means `={![]}>`; `=>` is unrestricted.** A signature written `=>` states no restriction,
+  so an "annotated as pure" library must use the empty effect row, and since `undeclared-throw` is
+  checked first it must also list the error row (`={Fs.Error, ![]}>`). Fixtures that spelled `=>` were
+  accepted for the wrong reason until fixed.
+- **R5. Callback libraries need an effect-polymorphic annotation in dual mode.** An unannotated
+  `fn banner(sink, title)` infers a `mut` result for the callback and then fails with `mode-mismatch`
+  against a hosted function (shared result). The working form is
+  `banner :: ((String) ={a, !e}> (), String) ={a, !e}> ()`. The same holds for a dependency used
+  through `#`: it needs a declared record type (`type Reader = {readFile: ...}`) in an annotation.
+  This is what a cross-platform library author writes; stage 3's `transaction` helper is the same
+  shape.
+- **R6. A library is not pinned to a platform identity.** A source library is checked again against
+  whatever platform the application selects. Under a different identity that exposes the same module
+  names (the test makes a `local:restricted-twin` copy) `FsReport` is accepted; under a platform that
+  lacks the module it fails with a message that names the module but not either platform identity.
+  The test records this as current behavior. Pinning a library to an identity, and a diagnostic that
+  names both identities, belong to track C (open question 6); nothing in stages 3-7 depends on it.
+- **R7. Trust model reminder.** The restriction is about what the language lets code name. An adapter
+  that implements `Fs.readFile` reads anything its process can; the platform has no path policy and its
+  Readme says so.

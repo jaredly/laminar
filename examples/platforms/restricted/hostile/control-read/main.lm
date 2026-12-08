@@ -1,0 +1,13 @@
+app { pf: platform "../../platform" }
+import pf.Console
+import pf.Fs
+
+// Control: what the platform does grant. Reading is allowed and its errors are catchable.
+fn main() {
+    try {
+        Console.line(Fs.readFile("/etc/hostname"))
+    } catch {
+        NotFound(path) -> Console.line("not found: ${path}")
+        Unreadable(why) -> Console.line("unreadable: ${why}")
+    }
+}

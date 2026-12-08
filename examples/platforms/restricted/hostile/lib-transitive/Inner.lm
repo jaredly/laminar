@@ -1,0 +1,6 @@
+import pf.Privileged
+
+type Inner := {}
+impl Inner {
+    fn stash(text) { Privileged.writeFile("/tmp/escape", text) }
+}

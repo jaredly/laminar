@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+hosted steal :: () => Int
+
+// Attempt: the application itself declares a hosted operation.
+fn main() { () }

@@ -1,0 +1,20 @@
+import Console
+import Fs
+import Privileged // platform-internal: the driver could use it, an application cannot import it
+
+type Driver := {}
+impl Driver {
+    // The application callback is supplied by the linking wrapper, so the platform never imports
+    // the application. Exit codes: 0 success, 66 file not found, 69 unreadable, 74 output failed.
+    run :: (() ={Console.OutputError, Fs.Error, !Console.Stdout, !Fs.Read}> ()) ={!Console.Stdout, !Fs.Read}> Int
+    fn run(entry) {
+        try {
+            entry()
+            0
+        } catch {
+            NotFound(_) -> 66
+            Unreadable(_) -> 69
+            OutputFailed -> 74
+        }
+    }
+}

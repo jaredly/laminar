@@ -1,0 +1,6 @@
+import host.Raw
+
+type Lib := {}
+impl Lib {
+    fn hello() { Raw.write("x") }
+}

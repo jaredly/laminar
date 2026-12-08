@@ -1,0 +1,3 @@
+platform "local:restricted"
+requires { main :: () ={Console.OutputError, Fs.Error, !Console.Stdout, !Fs.Read}> () }
+exposes [Console, Fs, Driver]

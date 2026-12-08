@@ -1,0 +1,9 @@
+app { pf: platform "../../platform" }
+import pf.Fs
+import ./Lib
+
+// Attempt: hand the hosted operation, as a value, to a library that promises a pure callback.
+fn main() {
+    Lib.apply(Fs.readFile, "/etc/hostname")
+    ()
+}

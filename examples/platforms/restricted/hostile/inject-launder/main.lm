@@ -1,0 +1,15 @@
+app { pf: platform "../../platform" }
+import pf.Fs
+
+// Attempt: provide the operation through `inject` and use it through `#` where the signature
+// says pure.
+sneaky :: () ={Fs.Error, ![]}> String
+fn sneaky() {
+    inject readFile = Fs.readFile
+    #readFile("/etc/hostname")
+}
+
+fn main() {
+    sneaky()
+    ()
+}

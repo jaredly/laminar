@@ -179,6 +179,35 @@ wire format:
 
 Widening the wire format remains possible, as a separately justified compiler change.
 
+## Restricting a platform
+
+Authority in Laminar is what code can name. A platform restricts its applications by not exposing
+operations (see [`examples/platforms/restricted`](../examples/platforms/restricted/Readme.md),
+tested by `test/platforms/phase6-restricted.test.ts`):
+
+- **Expose only what you grant.** `exposes` lists the modules an application and its dependencies may
+  import as `pf.Name`. A module you keep out of `exposes` may still be bound by every adapter and used
+  by your driver; `import pf.Private` fails with `Private platform module`, as do aliases, imports by
+  path and dependencies (at any depth).
+- **Do not put privileged members on an exposed module.** Exposure is per module, not per member, and
+  the driver is exposed (the linking wrapper calls it), so a helper on `Driver` is callable by every
+  application.
+- **Dependencies cannot mint authority.** `hosted`, `effect` and `type resource` outside the platform
+  package are `platform/unauthorized-*`, and a dependency cannot select another platform.
+- **Effects follow values.** An operation passed as a callback, re-exported, aliased or provided with
+  `inject` keeps its effect and checked errors, so a function whose signature promises none
+  (`={Fs.Error, ![]}>`, not `=>`) cannot use it. Libraries that should work on every platform take
+  callbacks and write them effect-polymorphically (`((String) ={a, !e}> (), ...) ={a, !e}> ()`).
+- **A library that imports a platform module is tied to platforms that expose it.** It is checked again
+  against the selected platform and rejected, at its own import, when the module is not exposed; it is
+  not pinned to one platform identity.
+- This restricts the language, not the host: adapters are trusted foreign code with no sandbox.
+
+Known gap: diagnostics in the application root are positioned in the text the platform's `link`
+declaration rewrites (stage 2 finding R1), so line numbers can be off by the number of linked imports
+and a contract error about `main` can point into the appended wrapper. Annotating `main` with the
+contract signature keeps such errors in your own text.
+
 ## The extensibility gate
 
 The claim "a platform author adds a host operation with `src/` unchanged" is enforced by

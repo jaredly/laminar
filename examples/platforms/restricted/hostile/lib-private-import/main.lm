@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+import ./Lib
+
+// Attempt: a dependency imports the private module on the application's behalf.
+fn main() { Lib.stash("x") }

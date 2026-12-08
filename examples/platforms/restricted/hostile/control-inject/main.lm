@@ -1,0 +1,13 @@
+app { pf: platform "../../platform" }
+import pf.Console
+import pf.Fs
+
+// Control: `inject` provides a dependency without hiding its effect or error from `main`.
+type Reader = {readFile: (String) ={Fs.Error, !Fs.Read}> String}
+show :: () ={Reader, Fs.Error, Console.OutputError, !Fs.Read, !Console.Stdout}> ()
+fn show() { Console.line(#readFile("/etc/hostname")) }
+
+fn main() {
+    inject readFile = Fs.readFile
+    show()
+}

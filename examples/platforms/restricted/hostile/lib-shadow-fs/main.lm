@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+import ./Fs
+
+// Attempt: a local module named like the platform's Fs, declaring its own hosted operation.
+fn main() { Fs.writeFile("/tmp/escape", "x") }

@@ -1,0 +1,10 @@
+// The platform's own write authority. It is bound by every adapter but is not in `exposes`, so
+// only platform code (and nothing in an application or a dependency) can import it. The
+// restricted platform's applications cannot write files: that is the property under test.
+type Privileged := {}
+impl Privileged {
+    effect Write
+    type Error = [WriteFailed(String)]
+
+    hosted writeFile :: (String, String) ={Error, !Write}> ()
+}

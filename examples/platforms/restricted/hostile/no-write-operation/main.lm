@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+import pf.Fs
+
+// Attempt: call a write operation on the public Fs module. There is none to call.
+fn main() { Fs.writeFile("/tmp/escape", "x") }

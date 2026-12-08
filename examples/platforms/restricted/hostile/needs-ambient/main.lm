@@ -1,0 +1,9 @@
+app { pf: platform "../../platform" }
+import pf.Console
+import pf.Fs
+import ./Lib
+
+// Attempt: a library asks for an ambient `writeFile` dependency and hopes something provides it.
+// `main` states the platform contract, which has no room for a dependency.
+main :: () ={Console.OutputError, Fs.Error, !Console.Stdout, !Fs.Read}> ()
+fn main() { Lib.stash("x") }

@@ -241,6 +241,10 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_EXTENSIBILITY: '1'
         run: bun test test/platforms/phase6-extensibility.test.ts
+      # Stage 2: the restricted platform and the hostile-library fixtures. Every rejection is a
+      # checking-time diagnostic and needs no toolchain; only the execution cases use one.
+      - name: Restricted platform authority tests
+        run: bun test test/platforms/phase6-restricted.test.ts
 
   # Keep the original required check name for the complete backend gate.
   backend:

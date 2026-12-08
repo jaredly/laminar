@@ -1,0 +1,9 @@
+type Report := {}
+impl Report {
+    // The sink is the caller's: effects and errors are whatever the sink has.
+    banner :: ((String) ={a, !e}> (), String) ={a, !e}> ()
+    fn banner(sink, title) {
+        sink("== ${title} ==")
+        sink("-- end --")
+    }
+}

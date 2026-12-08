@@ -1,0 +1,5 @@
+app { pf: platform "../platform" }
+import pf.Console
+import ./Report
+
+fn main() { Report.banner(Console.line, "restricted") }

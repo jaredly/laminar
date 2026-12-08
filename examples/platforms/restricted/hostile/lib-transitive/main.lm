@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+import ./Outer
+
+// Attempt: the private import sits two dependencies away.
+fn main() { Outer.stash("x") }

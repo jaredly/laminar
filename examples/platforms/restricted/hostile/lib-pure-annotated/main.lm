@@ -1,0 +1,8 @@
+app { pf: platform "../../platform" }
+import ./Lib
+
+// Attempt: a library function advertises itself as pure while reading files.
+fn main() {
+    Lib.peek("/etc/hostname")
+    ()
+}

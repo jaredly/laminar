@@ -1,0 +1,6 @@
+import ./Inner
+
+type Outer := {}
+impl Outer {
+    fn stash(text) { Inner.stash(text) }
+}

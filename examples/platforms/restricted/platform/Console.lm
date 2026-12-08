@@ -1,0 +1,7 @@
+type Console := {}
+impl Console {
+    effect Stdout
+    type OutputError = [OutputFailed]
+
+    hosted line :: (String) ={OutputError, !Stdout}> ()
+}

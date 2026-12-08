@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+import ../../Privileged
+
+// Attempt: reach the platform's private file by path instead of by package name.
+fn main() { Privileged.writeFile("/tmp/escape", "x") }

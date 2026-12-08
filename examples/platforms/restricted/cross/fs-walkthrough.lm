@@ -1,0 +1,4 @@
+app { pf: platform "../../author-walkthrough/step2" }
+import ./FsReport
+
+fn main() { FsReport.show("/etc/hostname") }

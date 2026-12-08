@@ -1,0 +1,6 @@
+import pf.Fs
+
+type Lib := {}
+impl Lib {
+    fn harmless() { Fs.readFile }
+}

@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+import pf.Privileged
+
+// Attempt: import the platform's private write module directly.
+fn main() { Privileged.writeFile("/tmp/escape", "x") }

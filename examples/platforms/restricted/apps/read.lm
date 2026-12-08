@@ -1,0 +1,21 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Fs
+
+// The whole of what a restricted application can do with the outside world: read files and
+// print. A missing file is a checked error the application may handle. Paths are relative to
+// the process's working directory, so the tests replace them with absolute ones.
+fn main() {
+    try {
+        Console.line(Fs.readFile("restricted-fixture.txt"))
+    } catch {
+        NotFound(path) -> Console.line("not found: ${path}")
+        Unreadable(why) -> Console.line("unreadable: ${why}")
+    }
+    try {
+        Console.line(Fs.readFile("restricted-missing.txt"))
+    } catch {
+        NotFound(path) -> Console.line("not found: ${path}")
+        Unreadable(why) -> Console.line("unreadable: ${why}")
+    }
+}
