@@ -136,10 +136,10 @@ impl Canvas {
     effect Draw
     type BoundsError = [OutOfBounds({x: Int, y: Int})]
 
-    hosted create   :: (Int, Int) => Canvas
+    hosted create   :: (Int, Int) => mut Canvas
     hosted putPixel :: (~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
     hosted present  :: (~Canvas) ={!Draw}> ()
-    hosted release  :: (Canvas) => ()
+    hosted release  :: (mut Canvas) => ()
 }
 ```
 
@@ -157,9 +157,10 @@ impl Canvas {
   `WireShape` gains `{ tag: 'resource'; ownerId; identity }`; the C/Go/TS plan maps it to
   `uint64_t`/`uint64`/`number`. The concrete Laminar representation remains compiler-owned, so
   no app source can name or forge a handle.
-- Ownership: an owned resource parameter/result transfers one handle; a lens parameter `~Canvas`
-  is a **borrowed** handle valid only for the synchronous host call. `ParameterOwnership` gains
-  `'borrowed'`. Resources are allowed only as top-level parameters/results of hosted operations:
+- Ownership: an owned (`mut Canvas`) resource parameter/result transfers one handle; a lens
+  parameter `~Canvas` is a **borrowed** handle valid only for the synchronous host call.
+  `ParameterOwnership` gains `'borrowed'`. Resources are allowed only as top-level
+  parameters/results of hosted operations:
   reject them inside records, options, error payloads, exported wrappers, or as a borrowed
   result. The host must not retain a borrow past the call; the generated glue never passes a
   borrowed handle back.
@@ -336,10 +337,13 @@ POJO validation; the checked decoder is the only constructor.
    - `src/backend/boundary-plan.ts`: `resource` wire plan, `uint64` handle kind.
    - `src/boundary/emit/c.ts`, `go.ts`: handle typedefs, host parameter/result spelling and
      ownership comments.
-   - `src/backends/c/lower.ts`, `src/backends/go/lower.ts`: marshal the opaque value's handle;
-     confirm by spike that concrete IR erases the opaque nominal to its compiler-owned handle
-     scalar, otherwise add a package-authorized projection.
-   - `src/backends/ts/lower.ts`: hosted calls unwrap the erased handle; exports still reject any
+   - `src/backends/c/lower.ts`, `src/backends/go/lower.ts`: marshal the opaque value's handle.
+     The spike showed concrete IR does **not** erase the nominal: a resource is a one-case
+     wrapper around its handle and `~Resource` is the ordinary lens struct. The wire converters
+     therefore unwrap both forms explicitly (and reject a mistagged handle).
+   - `src/backends/ts/lower.ts`: hosted calls project the internal `{tag, items:[handle]}`
+     wrapper and the lens's read value to the bare handle, and wrap a returned handle back into
+     the wrapper; the host-facing TS handle is `bigint`. Exports still reject any
      lens/resource in the signature.
 6. Tests (`test/boundary/resources.test.ts`, `test/platforms/phase5-resources.test.ts`):
    - create/borrow/present/release across C, Go and TypeScript;
@@ -349,6 +353,16 @@ POJO validation; the checked decoder is the only constructor.
 
 Gate: the same resource operation set runs on C/Go/TS with compiler-validated lifetime, and no
 resource can cross an exported wrapper or an application-forged constructor.
+
+Stage 3 implementation (2026-12-07): `type resource Name` parses to a linear opaque nominal
+over a compiler-chosen `U64` handle; `authorizeHosted` gates the declaration to the selected
+package, `ModuleInterface.resourceTypes` publishes the identities, and `BoundarySpec`
+carries them as `authorizedResources`. ABI 2 adds the `resource` wire shape and the `borrowed`
+ownership mode; resources resolve only at the top level of a hosted operation, and ABI 1,
+exported wrappers, nested positions, and borrowed results are rejected before emission. C/Go
+project the one-case wrapper and the borrow lens to `uint64_t`/`uint64`, and TypeScript projects
+to/from a `bigint` handle. Checked source cannot actually nest a resource in a record because a
+linear field already requires a linear type; the transfer guard remains as defense in depth.
 
 ### Stage 4 — `imageDraw` platform and native adapters
 

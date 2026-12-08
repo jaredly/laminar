@@ -31,7 +31,7 @@ import {
     typeIdentifier,
 } from './module-path.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import { SUPPORTED_ABI_VERSION, type BoundaryProfile } from './boundary/types.ts';
+import { SUPPORTED_ABI_VERSIONS, type BoundaryProfile } from './boundary/types.ts';
 import { CompileError } from './frontend.ts';
 import { parseSource } from './parse.ts';
 import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
@@ -372,7 +372,7 @@ export function selectPlatformAdapter(
             `Select exactly one adapter for ${platform.id}; available: ${platform.adapters.map((a) => `${a.id} (${a.profile})`).join(', ')}`,
         );
     const adapter = candidates[0]!;
-    if (adapter.abiVersion !== SUPPORTED_ABI_VERSION)
+    if (!(SUPPORTED_ABI_VERSIONS as readonly number[]).includes(adapter.abiVersion))
         fail(source, 'abi-version', `Unsupported host ABI ${adapter.abiVersion}`);
     return adapter;
 }
@@ -1007,6 +1007,20 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             },
         };
     }
+    // Resource authorization comes only from declarations owned by this platform package,
+    // never from a path convention or an adapter symbol. Private resources count: a hosted
+    // signature may name one even when application source cannot.
+    const platformSourceIds = new Set(extras.map((source) => source.id));
+    const authorizedResources = new Set<string>();
+    for (const [unit, analysis] of checked.analyses) {
+        if (!platformSourceIds.has(unit.source.id)) continue;
+        for (const [identity, definition] of [
+            ...analysis.interface.types,
+            ...(analysis.interface.implementation?.types ?? []),
+        ])
+            if (definition.kind === 'nominal' && definition.resource)
+                authorizedResources.add(identity);
+    }
     const spec: BoundarySpec = {
         profile: adapter.profile,
         target: input.target,
@@ -1015,6 +1029,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         adapterId: adapter.id,
         operations: foreignOperations,
         exports,
+        authorizedResources: [...authorizedResources].sort(),
         sources: checked.graph.sources,
         languagePolicy: { mode: input.mode ?? 'pure', typeErrors: input.typeErrors ?? 'strict' },
         ...(bindings ? { bindings } : {}),
@@ -1029,6 +1044,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         exports,
         /** Schemas required by `derives schema`, with canonical identities and fingerprints. */
         resolvedSchemas: schemaArtifacts,
+        /** Canonical identities of resources the package authorizes for the foreign boundary. */
+        authorizedResources: [...authorizedResources].sort(),
         spec,
         runtimeAuthority,
         /** Module-graph options of this selection, for callers that check more source with it. */

@@ -128,6 +128,11 @@ export type TypeDecl =
           args?: Id[];
           linear?: boolean;
           opaque?: boolean;
+          /**
+           * `type resource Name`: a platform-owned opaque handle. Linearity and opacity are
+           * implied; the backing is a compiler-chosen handle scalar and is never written.
+           */
+          resource?: boolean;
           /** An impl request attached by name resolution; validated after backing resolution. */
           deriveEq?: { loc: Loc };
           /** `derive schema`, with `wire` when the owner chose an explicit conversion. */

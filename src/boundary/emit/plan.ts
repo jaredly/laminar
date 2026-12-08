@@ -39,6 +39,14 @@ const utf8Hex = (text: string): string =>
 const scalarWire = (shape: WireShape): string => (shape.tag === 'record' ? 'record' : shape.tag);
 
 const wireFingerprint = (shape: WireShape): string => {
+    if (shape.tag === 'resource')
+        return stableHash(
+            canonicalJson({
+                kind: 'resource',
+                ownerId: shape.ownerId,
+                identity: shape.identity,
+            }),
+        );
     if (shape.tag !== 'record') return stableHash(canonicalJson({ kind: scalarWire(shape) }));
     return stableHash(
         canonicalJson({
@@ -171,6 +179,8 @@ const goWireType = (plan: WireValuePlan): string => {
             return 'string';
         case 'bytes':
             return '[]byte';
+        case 'resource':
+            return 'uint64';
         case 'record':
             return `Lm_${plan.fingerprint}`;
     }
@@ -353,6 +363,7 @@ export function compileBoundary(
             argsType: null,
             outcomeType: `${base}_outcome`,
             errorType,
+            ownership: operation.ownership.parameters,
         });
         goHosts.push({
             definition: operation.id,
@@ -361,6 +372,7 @@ export function compileBoundary(
             resultType: goWireType(signature.result),
             errorType: goErrorType(signature.errors),
             outcomeAlias: `${goBase}Outcome`,
+            ownership: operation.ownership.parameters,
         });
     });
 

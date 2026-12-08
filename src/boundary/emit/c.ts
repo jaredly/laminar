@@ -26,6 +26,8 @@ const wireCType = (plan: WireValuePlan): string => {
         case 'string':
         case 'bytes':
             return 'lm_view';
+        case 'resource':
+            return 'uint64_t';
         case 'record':
             return `lm_t_${plan.fingerprint}`;
     }
@@ -105,10 +107,17 @@ const argsDeclaration = (typeName: string, parameters: readonly WireValuePlan[])
     `} ${typeName};`,
 ];
 
-const hostParameter = (parameter: WireValuePlan, index: number): string =>
-    parameter.kind === 'record'
-        ? `const ${wireCType(parameter)} *a${index}`
-        : `${wireCType(parameter)} a${index}`;
+const hostParameter = (
+    parameter: WireValuePlan,
+    index: number,
+    ownership?: string,
+): string => {
+    const base =
+        parameter.kind === 'record'
+            ? `const ${wireCType(parameter)} *a${index}`
+            : `${wireCType(parameter)} a${index}`;
+    return parameter.kind === 'resource' && ownership ? `${base} /* ${ownership} handle */` : base;
+};
 
 export type CGenerated = {
     readonly header: string;
@@ -155,7 +164,9 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         ...plan.hosts.map((host) => {
             const parameters = host.signature.parameters
                 .map((parameter, index) =>
-                    parameter.kind === 'unit' ? undefined : hostParameter(parameter, index),
+                    parameter.kind === 'unit'
+                        ? undefined
+                        : hostParameter(parameter, index, host.ownership?.[index]),
                 )
                 .filter((entry): entry is string => entry !== undefined);
             const list = ['void *context', ...parameters, `${host.outcomeType} *out`].join(', ');

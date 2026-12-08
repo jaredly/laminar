@@ -46,6 +46,11 @@ export type ModuleInterface = {
      * private types, so an external artifact can inline the shape its owner published.
      */
     schemaShapes: ReadonlyMap<string, CheckedSchema>;
+    /**
+     * Canonical identities of the resources this module publishes. The package coordinator
+     * authorizes these for the foreign boundary; no adapter symbol or path grants access.
+     */
+    resourceTypes: ReadonlySet<string>;
 };
 
 /** Check each file in its own scope, publishing successful interfaces only. */
@@ -725,6 +730,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                                     params: definition.params,
                                     opaque: true as const,
                                     ...(definition.linear ? { linear: true } : {}),
+                                    ...(definition.resource ? { resource: true } : {}),
                                     ...(definition.deriveEq
                                         ? { deriveEq: definition.deriveEq }
                                         : {}),
@@ -845,6 +851,19 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 checked: published,
                 schemaMembers,
                 schemaShapes,
+                // Declarations owned by this module, including private ones: a hosted
+                // signature may name a private resource even though application source cannot.
+                resourceTypes: new Set(
+                    [
+                        ...checked.interface.types,
+                        ...(checked.interface.implementation?.types ?? []),
+                    ]
+                        .filter(
+                            ([, definition]) =>
+                                definition.kind === 'nominal' && definition.resource,
+                        )
+                        .map(([name]) => name),
+                ),
             });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;

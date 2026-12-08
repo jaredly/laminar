@@ -166,6 +166,7 @@ export const syntax: SyntaxDescription = {
             wrapper('{', b('one', 'FileItem')),
         ],
         TypeDecl: [
+            list(' ', lit('type'), lit('resource'), b('name', 'id')),
             list(' ', lit('type'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
             list(
                 ' ',

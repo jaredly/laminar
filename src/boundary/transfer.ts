@@ -19,11 +19,17 @@ import type {
     WireTypeId,
     WireTypeNode,
 } from './types.ts';
-import { ERROR_CASE_DISCRIMINATOR_BASE } from './types.ts';
+import { ERROR_CASE_DISCRIMINATOR_BASE, RESOURCE_ABI_VERSION } from './types.ts';
 
 export type TransferPolicy = {
     authorizedOpaqueTypes: ReadonlySet<string>;
     suspendingEffects: ReadonlySet<string>;
+    /** Resource identities the selected platform package owns and authorizes. */
+    authorizedResources: ReadonlySet<string>;
+    /** Owner identity stamped onto resource wire nodes (the selected platform). */
+    resourceOwnerId: string;
+    /** ABI 2 is required before any resource may cross. */
+    abiVersion: number;
 };
 
 export type SignatureRole = {
@@ -87,8 +93,16 @@ class WireGraphBuilder {
         return id;
     }
 
-    scalar(tag: 'unit' | 'bool' | 'u8' | 'u32' | 'int' | 'u64' | 'float' | 'string' | 'bytes') {
+    scalar(tag: Exclude<WireShape['tag'], 'record' | 'resource'>) {
         return this.add(tag, { tag });
+    }
+
+    resource(ownerId: string, identity: string) {
+        return this.add(JSON.stringify(['resource', ownerId, identity]), {
+            tag: 'resource',
+            ownerId,
+            identity,
+        });
     }
 
     record(nominalId: string | undefined, fields: { name: string; type: WireTypeId }[]) {
@@ -138,6 +152,8 @@ function resolveValue(
     policy: TransferPolicy,
     builder: WireGraphBuilder,
     state: ValueState,
+    /** True only for a top-level hosted-operation parameter or result. */
+    allowResource: boolean,
     diagnostics: BoundaryDiagnostic[],
 ): WireTypeId | undefined {
     const fail = (code: string, message: string, help: string[] = []) => {
@@ -192,6 +208,7 @@ function resolveValue(
                     policy,
                     builder,
                     state,
+                    false,
                     diagnostics,
                 );
                 if (resolved !== undefined) fields.push({ name: field.name, type: resolved });
@@ -208,7 +225,9 @@ function resolveValue(
                         'boundary/unsupported-type',
                         `type ${name} does not take type arguments here`,
                     );
-                return builder.scalar(scalar as Exclude<WireShape['tag'], 'record'>);
+                return builder.scalar(
+                    scalar as Exclude<WireShape['tag'], 'record' | 'resource'>,
+                );
             }
             if (name === 'Char')
                 return fail(
@@ -240,6 +259,24 @@ function resolveValue(
                     'boundary/unsupported-type',
                     `unknown or non-transferable type ${name}`,
                 );
+            if (nominal.resource) {
+                if (!allowResource)
+                    return fail(
+                        'boundary/resource-placement',
+                        `resource ${name} may appear only as a top-level parameter or result of a hosted operation`,
+                    );
+                if (!policy.authorizedResources.has(name))
+                    return fail(
+                        'boundary/resource-unauthorized',
+                        `resource ${name} is not authorized by the selected platform package`,
+                    );
+                if (policy.abiVersion < RESOURCE_ABI_VERSION)
+                    return fail(
+                        'boundary/resource-abi',
+                        `resource handles require boundary ABI ${RESOURCE_ABI_VERSION}`,
+                    );
+                return builder.resource(policy.resourceOwnerId, name);
+            }
             if (nominal.linear)
                 return fail(
                     'boundary/resource',
@@ -288,6 +325,7 @@ function resolveValue(
                     policy,
                     builder,
                     nextState,
+                    false,
                     diagnostics,
                 );
                 if (resolved !== undefined) fields.push({ name: field.name, type: resolved });
@@ -298,19 +336,57 @@ function resolveValue(
     }
 }
 
+/** True when `type` is an authorized resource the package may move across the boundary. */
+function authorizedResource(
+    type: SemanticType,
+    policy: TransferPolicy,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+): boolean {
+    if (type.tag !== 'con' || type.args.length) return false;
+    return !!nominalTypes.get(type.name)?.resource && policy.authorizedResources.has(type.name);
+}
+
+function authorizedResourceFlow(
+    flow: SemanticFlow,
+    policy: TransferPolicy,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+): boolean {
+    return flow.tag === 'flow' && authorizedResource(flow.read, policy, nominalTypes);
+}
+
 function ownership(
     signature: SemanticType & { tag: 'fn' },
     pathPrefix: readonly string[],
     role: SignatureRole,
+    policy: TransferPolicy,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+    allowBorrow: boolean,
     diagnostics: BoundaryDiagnostic[],
 ): OwnershipModel {
     const parameters: ParameterOwnership[] = [];
     for (const [index, argument] of signature.args.entries()) {
         parameters.push(
-            flowOwnership(argument, [...pathPrefix, `parameter ${index}`], role, diagnostics),
+            flowOwnership(
+                argument,
+                [...pathPrefix, `parameter ${index}`],
+                role,
+                policy,
+                nominalTypes,
+                allowBorrow,
+                diagnostics,
+            ),
         );
     }
-    const result = flowOwnership(signature.result, [...pathPrefix, 'result'], role, diagnostics);
+    // A borrowed result would outlive the synchronous call, so it is never allowed.
+    const result = flowOwnership(
+        signature.result,
+        [...pathPrefix, 'result'],
+        role,
+        policy,
+        nominalTypes,
+        false,
+        diagnostics,
+    );
     return { parameters, result };
 }
 
@@ -318,9 +394,13 @@ function flowOwnership(
     flow: SemanticFlow,
     path: readonly string[],
     role: SignatureRole,
+    policy: TransferPolicy,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+    allowBorrow: boolean,
     diagnostics: BoundaryDiagnostic[],
 ): ParameterOwnership {
     if (flow.tag === 'flow') {
+        if (allowBorrow && authorizedResourceFlow(flow, policy, nominalTypes)) return 'borrowed';
         diagnostics.push(
             diag(
                 'boundary/lens',
@@ -407,6 +487,7 @@ function resolveErrors(
                 policy,
                 builder,
                 { nominals: [] },
+                false,
                 diagnostics,
             );
             if (resolved !== undefined) payload.push(resolved);
@@ -503,10 +584,31 @@ export function checkSignature(
     const nominalTypes = new Map(
         (program.nominalTypes ?? []).map((entry) => [entry.name, entry] as const),
     );
+    // Only a hosted operation may name a resource, and only at the top level of its
+    // signature. An exported wrapper is a foreign entry point too, so it gets none.
+    const allowResources = role.role === 'operation';
     const wireParameters: WireTypeId[] = [];
     for (const [index, argument] of signature.args.entries()) {
         const path = [`parameter ${index}`];
         if (argument.tag === 'flow') {
+            // A `~Resource` borrow is the one flow convention ABI 2 accepts. Any other lens
+            // (including an aggregate view) still cannot cross.
+            if (allowResources && authorizedResourceFlow(argument, policy, nominalTypes)) {
+                const resolved = resolveValue(
+                    argument.read,
+                    path,
+                    role,
+                    nominalTypes,
+                    program.imports,
+                    policy,
+                    builder,
+                    { nominals: [] },
+                    true,
+                    diagnostics,
+                );
+                if (resolved !== undefined) wireParameters.push(resolved);
+                continue;
+            }
             diagnostics.push(
                 diag(
                     'boundary/lens',
@@ -526,6 +628,7 @@ export function checkSignature(
             policy,
             builder,
             { nominals: [] },
+            allowResources,
             diagnostics,
         );
         if (resolved !== undefined) wireParameters.push(resolved);
@@ -550,6 +653,7 @@ export function checkSignature(
             policy,
             builder,
             { nominals: [] },
+            allowResources,
             diagnostics,
         );
     }
@@ -563,7 +667,15 @@ export function checkSignature(
         builder,
         diagnostics,
     );
-    const ownershipModel = ownership(signature, ['signature'], role, diagnostics);
+    const ownershipModel = ownership(
+        signature,
+        ['signature'],
+        role,
+        policy,
+        nominalTypes,
+        allowResources,
+        diagnostics,
+    );
 
     const wire =
         wireResult !== undefined && wireParameters.length === signature.args.length

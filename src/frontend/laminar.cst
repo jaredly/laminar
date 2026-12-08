@@ -73,6 +73,16 @@ RejectedItems {
 }
 
 TypeDecl {
+    // A platform-owned resource: linear and opaque by construction, over a compiler-chosen
+    // handle scalar. The backing is synthesized as the builtin `U64`; `invented` keeps a
+    // source declaration named `U64` from shadowing it.
+    [" " "type" "resource" name:id] -> ({
+        type: "nominal",
+        name,
+        resource: true,
+        backing: {type: "constr", name: {type: "id", text: "U64", invented: true, loc: node.loc}, loc: node.loc},
+        loc: node.loc,
+    })
     [" " "type" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, loc: node.loc})
     [" " "type" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, loc: node.loc})
     [" " "type" "linear" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, loc: node.loc})

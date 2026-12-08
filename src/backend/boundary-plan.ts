@@ -13,6 +13,7 @@ export type WireValueKind =
     | 'float'
     | 'string'
     | 'bytes'
+    | 'resource'
     | 'record';
 
 export type WireFieldPlan = {
@@ -73,9 +74,13 @@ export type CBoundaryExportPlan = CBoundaryCallPlan & {
     readonly entry: number;
 };
 
+export type WireOwnership = 'owned' | 'shared' | 'borrowed';
+
 export type CBoundaryHostPlan = CBoundaryCallPlan & {
     /** Stable hosted-operation identity carried by the concrete wrapper. */
     readonly definition: string;
+    /** Per-parameter ownership, so generated hosts can label resource handles. */
+    readonly ownership?: readonly WireOwnership[];
 };
 
 export type CBoundaryOptions = {
@@ -112,6 +117,8 @@ export type GoBoundaryExportPlan = GoBoundaryCallPlan & {
 
 export type GoBoundaryHostPlan = GoBoundaryCallPlan & {
     readonly definition: string;
+    /** Per-parameter ownership, so generated hosts can label resource handles. */
+    readonly ownership?: readonly WireOwnership[];
 };
 
 export type GoBoundaryOptions = {

@@ -51,7 +51,9 @@ export {
     FATAL_CODES,
     LIFECYCLE_STATES,
     OUTCOME_STATUS,
+    RESOURCE_ABI_VERSION,
     SUPPORTED_ABI_VERSION,
+    SUPPORTED_ABI_VERSIONS,
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
 export { emitBoundary } from './emit/index.ts';

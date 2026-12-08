@@ -341,6 +341,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     U64: 'numU64',
                 }[t.name] ?? fail(`No dictionary for ${t.name}`))
               : fail('Non-numeric dictionary');
+    /** Canonical identity when `type` is a platform resource, otherwise undefined. */
+    const resourceIdentity = (type: SemanticType): string | undefined =>
+        type.tag === 'con' && program.nominalTypes?.some((n) => n.name === type.name && n.resource)
+            ? type.name
+            : undefined;
     // The export boundary is deliberately narrow: ordinary generic signatures over data,
     // with no lenses, thrown errors, dependencies, or returned linear closures. An exact
     // Int argument is wrapped to 64 bits; a default one must already be a safe integer.
@@ -366,6 +371,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         if (t.tag !== 'fn') reject('it is not a function');
         const fn = t as SemanticType & { tag: 'fn' };
         if (containsFlow(fn)) reject('a lens crosses the module boundary');
+        if (
+            [...fn.args, fn.result].some((flow) =>
+                flow.tag === 'flow'
+                    ? resourceIdentity(flow.read) !== undefined
+                    : resourceIdentity(flow.value) !== undefined,
+            )
+        )
+            reject('a resource crosses the module boundary');
         const thrown = throwsOf(fn);
         if (thrown)
             reject(`it can throw ${thrown.join(', ') || 'errors'}, which a host cannot catch yet`);
@@ -443,13 +456,42 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         suspending,
         js,
     );
+    /** Host operations see a bare handle, never the internal wrapper or a lens object. */
+    const hostArgument = (expr: string, flow: SemanticFlow): string => {
+        if (flow.tag === 'flow') {
+            const id = resourceIdentity(flow.read);
+            return id ? `((${expr}.peek() as any).items[0])` : expr;
+        }
+        const id = resourceIdentity(flow.value);
+        return id ? `((${expr} as any).items[0])` : expr;
+    };
+    const hostResult = (expr: string, flow: SemanticFlow): string => {
+        const value = flow.tag === 'flow' ? flow.read : flow.value;
+        const id = resourceIdentity(value);
+        return id ? `({tag: ${q(id)}, items: [${expr}] as const})` : expr;
+    };
     const global = (i: Instance): string => {
         const resolved = runtimeDefinition(program, i.definition);
         if (resolved.startsWith('native/')) return native({ ...i, definition: resolved });
         // A selected platform's hosted operation is an ordinary import from the host module;
         // it never becomes a runtime native or an executable Laminar body.
         const hostSymbol = options.hostOperations?.get(i.definition);
-        if (hostSymbol) return `(__laminar_host as any)[${q(hostSymbol)}]`;
+        if (hostSymbol) {
+            const host = `(__laminar_host as any)[${q(hostSymbol)}]`;
+            if (i.type.tag !== 'fn') return host;
+            const t = i.type;
+            const args = t.args.map((argument, k) => hostArgument(`a${k}`, argument));
+            const result = hostResult('r', t.result);
+            if (args.every((argument, k) => argument === `a${k}`) && result === 'r') return host;
+            // The annotation keeps the shim's public shape identical to the internal
+            // function type the caller sees, so the surrounding call needs no changes.
+            const parameters = t.args
+                .map((argument, k) => `a${k}${annotation(flow(argument))}`)
+                .join(',');
+            return `((f: any) => (${parameters})${annotation(
+                flow(t.result),
+            )} => { const r = f(${args.join(', ')}); return ${result}; })(${host})`;
+        }
         const u = units.get(i.definition);
         if (!u) return fail(`Unknown definition ${i.definition}`);
         if (i.type.tag !== 'fn') return fail('Definition is not callable');

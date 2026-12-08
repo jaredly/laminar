@@ -28,6 +28,8 @@ const goWireType = (plan: WireValuePlan): string => {
             return 'string';
         case 'bytes':
             return '[]byte';
+        case 'resource':
+            return 'uint64';
         case 'record':
             return `Lm_${plan.fingerprint}`;
     }
@@ -114,7 +116,13 @@ export function generateGo(plan: GoBoundaryOptions): string {
         ...plan.hosts.map((host) => {
             const parameters = host.signature.parameters
                 .map((parameter, index) =>
-                    parameter.kind === 'unit' ? undefined : `a${index} ${goWireType(parameter)}`,
+                    parameter.kind === 'unit'
+                        ? undefined
+                        : `a${index} ${goWireType(parameter)}${
+                              parameter.kind === 'resource' && host.ownership?.[index]
+                                  ? ` /* ${host.ownership[index]} handle */`
+                                  : ''
+                          }`,
                 )
                 .filter((entry): entry is string => entry !== undefined);
             return `\t${host.symbol}(${parameters.join(', ')}) ${host.outcomeAlias}`;

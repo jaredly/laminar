@@ -261,6 +261,18 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                             ]) as typeof item.items,
                         },
                     ];
+                if (item.type === 'nominal' && item.resource) {
+                    if (!options.authorizeHosted?.(source)) {
+                        fail(
+                            'platform/unauthorized-resource',
+                            'A `type resource` declaration requires selected platform package authority',
+                            source,
+                            item.loc,
+                        );
+                        return [];
+                    }
+                    return [item];
+                }
                 if (item.type === 'type-alias' && item.effectDeclaration) {
                     if (!options.authorizeHosted?.(source) || !prefix.length || !typeName) {
                         fail(

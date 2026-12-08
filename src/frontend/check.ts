@@ -277,6 +277,7 @@ export class Checker {
                               cases: [...definition.cases],
                               ...(definition.linear ? { linear: true as const } : {}),
                               ...(definition.opaque ? { opaque: true as const } : {}),
+                              ...(definition.resource ? { resource: true as const } : {}),
                               ...(definition.deriveEq ? { deriveEq: definition.deriveEq } : {}),
                           },
                       ]
@@ -527,7 +528,20 @@ export class Checker {
      * Declare types that may refer to each other. All of them are published, or none is:
      * a failure leaves this checker as it was.
      */
-    addTypes(nodes: readonly TypeDecl[]): void {
+    addTypes(incoming: readonly TypeDecl[]): void {
+        // `type resource Name` is surface sugar: a linear opaque nominal over a compiler-owned
+        // handle scalar. Normalize before the shared checks so every later phase sees the
+        // implied `linear`/`opaque` flags.
+        const nodes = incoming.map((node): TypeDecl => {
+            if (node.type !== 'nominal' || !node.resource) return node;
+            if (node.args?.length)
+                throw new TypeDiagnostic(
+                    'resource-parameterized',
+                    node.loc,
+                    'A resource type cannot take type parameters',
+                );
+            return { ...node, linear: true, opaque: true };
+        });
         for (const node of nodes) {
             if (node.opaque && node.type === 'type-alias')
                 throw new TypeDiagnostic(
