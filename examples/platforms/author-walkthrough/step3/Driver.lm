@@ -1,0 +1,21 @@
+import Console
+import Env
+import Random
+
+type Driver := {}
+impl Driver {
+    // The application callback is supplied by the linking wrapper, so the platform
+    // never imports the application. Only the concrete wrapper crosses the host ABI.
+    // Exit codes: 0 success, 64 invalid environment name, 66 variable not found, 74 output failed.
+    run :: (() ={Console.OutputError, Env.Error, !Console.Stdout, !Env.Read, !Random.Draw}> ()) ={!Console.Stdout, !Env.Read, !Random.Draw}> Int
+    fn run(entry) {
+        try {
+            entry()
+            0
+        } catch {
+            Invalid(_) -> 64
+            NotFound(_) -> 66
+            OutputFailed -> 74
+        }
+    }
+}

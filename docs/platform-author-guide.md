@@ -1,0 +1,212 @@
+# Platform author guide
+
+Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
+two boundaries a platform author needs first: what you can add with declarations and adapters
+alone, and where compiler work begins. Later phase-6 stages extend it (resources, lending,
+request handlers, distribution). The runnable material is
+[`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
+CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
+
+Background: [the platforms plan](plans/platforms-plan.md) (design),
+[host bindings API](host-bindings-api.md) and [assembly](host-bindings-assembly.md) (the
+boundary the generated code implements), and the
+[`portable-cli`](../examples/platforms/portable-cli/Readme.md) example for the normal commands.
+
+## What a platform is
+
+A platform is a package of ordinary Laminar modules plus a manifest and host code.
+
+| File | Role |
+| --- | --- |
+| `platform.lm` | The contract: the platform id, the names an application must supply (`requires`) and the modules it may import (`exposes`). |
+| Public modules (`Console.lm`, `Random.lm`, ...) | Types, effects, checked errors and **hosted operations**: bodyless `hosted name :: signature` declarations inside an `impl`. |
+| `Driver.lm` | Platform code that calls the application's `main` and maps outcomes (checked errors, success) to an exit status. The platform never imports the application. |
+| `entry.lm` | A wrapper appended to the application root by the manifest's `link`; it passes `main` to the driver. Only the wrapper crosses the host ABI. |
+| `platform.json` | The module inventory, the entry wrappers and, per adapter, the profile, the ABI version and the symbol each hosted operation and entry is bound to. |
+| `host/<adapter>/...` | The adapters: foreign code implementing every hosted operation and owning process startup. |
+
+An application selects a platform with `app { pf: platform "../path" }` and imports its public
+modules as `pf.Name`. Checking needs no foreign toolchain; only building an adapter does.
+
+## The first boundary: what declarations and adapters can do
+
+Adding a host operation is three edits and no compiler change. The walkthrough does exactly this
+twice, each time with the compiler of the commit that opened phase 6 (see
+[the extensibility gate](#the-extensibility-gate)).
+
+1. **Declare it.** Add a `hosted` operation to a public module (a new one if you like) and give it
+   an effect if it touches the outside world: `effect Draw` inside `impl Random`, used as
+   `={!Draw}>`. Effects are identified by the platform id plus their path, so they cannot collide
+   with another platform's effects. Expected failures are a closed error union in the signature
+   (`={Error, !Read}>`); callers catch them like any other checked error.
+2. **Bind it.** In `platform.json` add the module to `modules` (if new) and one entry per adapter in
+   `operations`, mapping `Module.operation` to the adapter's symbol.
+3. **Implement it** once per adapter, in that adapter's language.
+
+Then widen what the application may use: add the effects and checked errors to the `requires`
+signature in `platform.lm` and to the driver's parameter type, and catch new checked errors in the
+driver. The linking wrapper `entry.lm` needs no edit, because effects are inferred there.
+Applications that predate the extension keep compiling (a `main` may use a subset of the contract's
+effects).
+
+### What the step diffs look like
+
+| Step | Adds | New file | Edited |
+| --- | --- | --- | --- |
+| 1 | `Random.nextU32 :: () ={!Draw}> U32` | `Random.lm` | `platform.lm`, `Driver.lm`, `platform.json`, three host files |
+| 2 | `Env.get :: (String) ={Error, !Read}> String` with `Error = [Invalid(String), NotFound(String)]` | `Env.lm` | the same seven |
+
+The test asserts this shape: no removed files, one new declaration file, no edit to `entry.lm`, and
+a manifest change that is exactly one module and one operation per adapter.
+
+### The wire subset (what an operation may mention)
+
+At a hosted signature the boundary accepts:
+
+- unit, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`;
+- `Vector(U8)` as bytes;
+- closed records of the above, nested to any depth;
+- checked-error rows: closed unions whose cases carry any of the above (including several fields);
+- resources, only at the top level of a hosted signature (phase 5; the `sqlite` platform builds on
+  this in stage 3).
+
+Everything here is a declaration edit. See the adapter conventions below for how each backend
+spells it.
+
+### Adapter conventions
+
+| | C (`c-native`) | Go (`go-native`) | TypeScript (`ts-node`) |
+| --- | --- | --- | --- |
+| Operation | `lm_status f(void *context, <args>, lm_<op>_outcome *out)` in the `lm_host` table | method on the host value passed to `bindings.New` | `export function f(...)` in the manifest's `operations` module |
+| Success | set `out->status = LM_STATUS_OK` and `out->as.ok.value` | `Outcome{Status: StatusOk, Value: v}` | return the value (`null` for unit) |
+| Checked error | `LM_STATUS_DECLARED_ERROR`, `out->as.declared.error.tag = n`, payload in `as.c<n>.v<k>` | `StatusDeclaredError`, `Error.Case = n`, payload in `Error.C<n>V<k>` | `throw new LaminarThrow({ tag: 'Case', items: [...] })` |
+| Unexpected failure | return `LM_STATUS_FATAL` with `as.failure` | `StatusFatal` | throw any other exception |
+| String in | a call-borrowed `lm_view`: copy it if you keep it | a Go `string` | a JS `string` |
+| String out | a `lm_view` plus `out->owner = {pointer, release}`; the generated code releases it | a Go `string` | a JS `string` |
+
+Case numbers are one-based and ordered **alphabetically by case name** (in `Env.Error`,
+`Invalid` is 1 and `NotFound` is 2), not by declaration order. The generated header or bindings
+file names the exact types; do not rely on their hash-like identifiers, reach them through the
+outcome (`out->as.declared.error`, `outcome.Error`). A string payload is owned like a string
+result: a C error payload that is not static needs an `owner` too.
+
+Rules every adapter must follow:
+
+- **Expected versus unexpected failures.** A failure a program may handle is a checked error with a
+  stable case and a normalized message. Drivers differ in wording, so tests compare cases and
+  prefixes, not host text. A host bug, corruption or exhaustion is a fatal status (or, on ts-node, an
+  exception, which the TypeScript driver maps to 70): it ends the run as an unexpected failure with
+  exit status 70, runs no Laminar cleanup and cannot be caught.
+- **Foreign data that does not fit the wire type** needs a documented rule, as `Env.get` does for an
+  environment value that is not valid UTF-8 (an `Invalid` error on C and Go; Node decodes the
+  environment before the host sees it, so it cannot report this).
+- **64-bit integers on ts-node.** `Int` is a JavaScript number limited to the safe range there, and
+  platform TypeScript builds always use that default integer mode. An `Int` literal above 2^53 is a
+  compile error (`int-range`), and a host that returns a `bigint` for an `Int` makes the first
+  arithmetic fail unexpectedly. C and Go are exact. A cross-adapter platform therefore returns `Int`
+  only within the safe range on ts-node, reports a checked `Range` error otherwise, and transports
+  exact 64-bit values as text or `U64` (which arrives as a `bigint`). A platform whose adapters
+  cannot agree advertises less instead of diverging.
+- **Missing ts-node symbols are not build errors.** C and Go fail to compile when an adapter lacks
+  an operation; a ts-node adapter fails at the first call with `f is not a function`. The extensibility
+  test checks every manifest symbol against the TypeScript host's exports for this reason.
+- **Trust model.** Hosts are trusted foreign code. Handle checks catch mistakes and are not a
+  sandbox.
+
+### Linking details that surprised the walkthrough
+
+- `link.imports` names are injected into the **application root** as `import pf.Name`. An
+  application that also writes `import pf.Name` fails with `import-conflict`, so list only modules
+  the application does not import itself (the walkthrough links just `Driver`).
+- `entry.lm` is appended to the application root, so any name it mentions must resolve there.
+  Leave the wrapper's signature off and its effects are inferred, so extending the contract never
+  edits it.
+- An application's plain `main` may use fewer effects and throw fewer checked errors than the
+  contract lists, so list every effect and error the driver must handle in `requires`. A `main`
+  that takes a borrowed resource must restate the thrown-error row exactly (stage-0 finding F4;
+  not exercised by the walkthrough).
+
+## The second boundary: where compiler work begins
+
+Some changes are not declarations. Step 3 of the walkthrough declares
+
+```text
+hosted lookup :: (String) ={!Read}> [Found(String), Missing]
+```
+
+It is ordinary, well-typed Laminar: `laminar check` accepts it. The boundary rejects it on every
+adapter:
+
+```text
+boundary/unsupported-type: result: structural unions are not transferable; use a closed record
+```
+
+Nothing an adapter author writes can implement it, because the type has no wire layout. Making it
+transferable means choosing a layout and then teaching every backend to produce and consume it:
+`src/boundary/transfer.ts` (the accepted subset and its diagnostics), the generated C and Go
+bindings under `src/boundary/emit/`, and the TypeScript lowering in `src/backends/ts/lower.ts`,
+plus conformance tests on each profile. Those are compiler edits, so the walkthrough stops there
+and the test records the diagnostic.
+
+| An operation that mentions | Diagnostic | Needs compiler work for |
+| --- | --- | --- |
+| a payload union value (parameter or result) | `boundary/unsupported-type` | a union wire layout and converters |
+| `Option(t)`, `List(t)` | `boundary/unsupported-nominal` | nominal collection and sum shapes |
+| `Vector(t)` for any `t` but `U8` | `boundary/unsupported-collection` | typed vectors |
+| a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
+| a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
+| a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
+| a task, `sleep`, or any suspending operation on a native profile | `boundary/suspending` | a suspending completion convention and scheduler wakeups |
+
+Two kinds of change always sit on the compiler side:
+
+- **New data shapes.** Anything outside the wire subset above.
+- **New instruction semantics.** New completion conventions (suspending operations), new entry
+  policies, host re-entry, new allocator or scheduler behavior, and new profiles. A platform
+  declaration cannot change what a call means, only which calls exist.
+
+### Staying inside the subset
+
+When a natural shape is outside the subset, prefer the domain's own handle API over widening the
+wire format:
+
+- A value that may be absent becomes a closed record with a presence flag, for example
+  `{found: Bool, value: String}`, or two operations (`has` and `get`). The test shows the record
+  form is accepted on all three adapters.
+- A list becomes a count plus an indexed accessor, or a resource handle with typed accessors
+  (`sqlite` binds and reads columns through a statement handle instead of returning rows).
+- A sum type becomes a tag plus the typed accessors for each case.
+
+Widening the wire format remains possible, as a separately justified compiler change.
+
+## The extensibility gate
+
+The claim "a platform author adds a host operation with `src/` unchanged" is enforced by
+`test/platforms/phase6-extensibility.test.ts`, run in CI by the `platform-extensibility` job.
+
+1. **Shape.** Each step is a complete platform package (`step0` to `step3`), so the diff between
+   steps is what an author edited. The test asserts steps 1 and 2 edit only declarations, the
+   manifest and the three host files, and that every adapter changed.
+2. **Parity.** Each step builds and agrees on C, Go and ts-node, including the new operation, a
+   checked error, a Unicode string and exit statuses. Step 3 is rejected identically everywhere.
+3. **The pristine compiler.** Steps 1 and 2 are built and run with the compiler as it was in the
+   commit that opened phase 6, `22c11aab063f937eadcc5cf871c7bc056f988435`, taken from `git archive`
+   into a temporary directory. This is deliberately stronger than a diff of `src/` against that
+   commit: later stages may change `src/` for their own reasons (stage 4 does) and the walkthrough
+   claim must stay true regardless. The check needs git history, so it skips when the commit is
+   absent (a shallow clone) unless `LAMINAR_REQUIRE_EXTENSIBILITY=1`, which the CI job sets together
+   with a full `fetch-depth: 0` checkout.
+
+The same method gates the later extensibility proof for `sqlite` (a new operation after the
+platform exists): add the declaration and three adapter edits, then run the platform against the
+pristine compiler.
+
+## Adding the next operation (checklist)
+
+1. Declare the operation and, if it touches the outside, an effect.
+2. Add the symbol for each adapter to `platform.json`.
+3. Implement it in C, Go and ts-node; read the generated bindings for the exact types.
+4. Widen `requires` and the driver for new effects and checked errors.
+5. Add an application and an expectation to the cross-adapter corpus; run the extensibility test.
+6. If a signature is rejected by the boundary, restate it inside the wire subset or treat it as
+   compiler work and plan that stage separately.

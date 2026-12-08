@@ -215,11 +215,38 @@ jobs:
           emcc --version
           bun test test/platforms/phase5-browser.test.ts
 
+  # Platforms phase 6 stage 1: the platform-author extensibility gate. The walkthrough's steps 1
+  # and 2 (a scalar operation, then a checked error with a string result) must build and agree on
+  # C, Go and ts-node with the compiler exactly as it was in the commit that opened phase 6. That
+  # compiler is read with `git archive`, so this job needs the full history (fetch-depth: 0) and
+  # must not skip when the base commit is missing.
+  platform-extensibility:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: bun install
+      - name: Author walkthrough with the phase-6 compiler (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_EXTENSIBILITY: '1'
+        run: bun test test/platforms/phase6-extensibility.test.ts
+
   # Keep the original required check name for the complete backend gate.
   backend:
     runs-on: ubuntu-24.04
-    needs: [regression, typescript, execution, algorithms, browser-platforms]
+    needs: [regression, typescript, execution, algorithms, browser-platforms, platform-extensibility]
     if: ${{ always() }}
     steps:
       - name: Require all backend jobs to pass
-        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }}' = 'success success success success success'
+        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }} ${{ needs.platform-extensibility.result }}' = 'success success success success success success'

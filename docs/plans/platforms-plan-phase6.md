@@ -1,6 +1,7 @@
 # Plan: platforms phase 6 — richer domains, platform-author extensibility and distribution
 
-Status: draft (2026-12-08); stage 0 done (2026-12-08, see [Stage 0 findings](#stage-0-findings)). Implements
+Status: draft (2026-12-08); stage 0 done (2026-12-08, see [Stage 0 findings](#stage-0-findings));
+stage 1 done (2026-12-08, see [Stage 1 findings](#stage-1-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -234,8 +235,9 @@ diverging.
 
 ## Stages
 
-Each stage names its gate. Stages 1–3 and 5 are intended to leave `src/` untouched; CI compares
-against the commit that opened phase 6.
+Each stage names its gate. Stages 1–3 and 5 are intended to leave `src/` untouched. CI does not
+diff `src/` (stage 4 legitimately changes it); it builds the extensibility steps with the compiler
+from the commit that opened phase 6 (see [Stage 1 findings](#stage-1-findings)).
 
 ### Stage 0 — verification spike and design notes
 
@@ -263,6 +265,14 @@ and records, with diagnostics, exactly why it needs compiler work. Add the CI ch
 steps 1–2 leave `src/` untouched. Start the platform-author guide from this material.
 
 Gate: parent decision-6 gate part one is met, with the second half documented.
+
+Status: done (2026-12-08). Platform: `examples/platforms/author-walkthrough` (`step0` to `step3`,
+each a complete platform with C, Go and ts-node adapters; applications in `apps/`). CI check:
+`test/platforms/phase6-extensibility.test.ts`, job `platform-extensibility` in
+`.github/workflows/backend.yml`. Guide: [platform-author-guide.md](../platform-author-guide.md). The
+"commit comparison" is implemented as a stronger check than diffing `src/`: steps 1 and 2 are built
+and run with the compiler extracted from the opening commit (details in the findings). `src/` was
+not modified.
 
 ### Stage 2 — restricted platform and authority tests
 
@@ -503,3 +513,64 @@ trusted: `phase5-resources`, `boundary/resources`, `boundary/conformance`, `runt
   build key.
 - **No stage is blocked by an unresolved verify item.** Failed items: V7 (worked around), and the
   quoted `sqlite` sketches for `close` and `transaction` (amended above). Conditional: F7.
+
+## Stage 1 findings
+
+Built: `examples/platforms/author-walkthrough`. `step0` is a `Console` platform (the
+`portable-cli` shape). `step1` adds `Random.nextU32 :: () ={!Draw}> U32` (a deterministic xorshift32,
+so all three adapters print the same numbers). `step2` adds `Env.get :: (String) ={Error, !Read}> String`
+with `Error = [Invalid(String), NotFound(String)]`. `step3` adds `Env.lookup` returning
+`[Found(String), Missing]` and does not build. Each step is a full package, so a diff between steps
+is the author's edit: steps 1 and 2 each add one declaration file and edit `platform.lm`,
+`Driver.lm`, `platform.json` and the three host files, and nothing else.
+
+### The check and its base commit
+
+- `PHASE6_BASE = 22c11aab063f937eadcc5cf871c7bc056f988435` ("Draft phase 6 platforms plan", the
+  commit that opened phase 6). Its `src/` is identical to stage 0's `a90b60d`, so either would do;
+  the opening commit is the one the parent gate names. Merge commits keep it reachable; a squash
+  merge would not, in which case update the constant to the squash-parent tree and record why.
+- The test extracts that commit with `git archive` into a temporary directory (linking this
+  checkout's `node_modules`) and runs `cli/laminar.ts run` from there against the walkthrough in the
+  current tree: the compiler is the old one, the platform is the new one. Steps 1 and 2 pass on
+  ts-node, C and Go. A step-3 control shows the same boundary rejection from the old compiler, so
+  the runner is really the old compiler.
+- Rejected alternative: `git diff --exit-code PHASE6_BASE -- src`. It would fail as soon as stage 4
+  changes the compiler, although the claim "steps 1-2 need no compiler work" would still be true.
+  The pristine-compiler build keeps that claim tested for good and is the template for stage 3c's
+  `Db.busyTimeout` proof (declaration plus three adapter edits against the same pristine compiler).
+- CI: job `platform-extensibility` uses `fetch-depth: 0`, sets `LAMINAR_REQUIRE_EXTENSIBILITY=1`
+  (the test then fails instead of skipping when the commit or a toolchain is missing) and is part of
+  the aggregate `backend` check. Everywhere else (shallow clones, other tiers) the pristine part skips
+  when the commit is absent and execution skips per missing toolchain.
+- The test also enumerates every manifest symbol against the TypeScript host exports (stage 0's F5).
+
+### Findings that affect later stages
+
+- **L1. `link.imports` is injected into the application root.** A module listed there is imported as
+  `import pf.Name` into the application, so an application that also imports it gets
+  `import-conflict`. List only modules the application never imports (the walkthrough links just
+  `Driver`).
+- **L2. `entry.lm` needs no effect annotations.** An unannotated `fn platformRun() { Driver.run(main) }`
+  infers its effects, so adding an effect to the platform never edits the wrapper (an annotated
+  wrapper also needs the application to import every module it names). Stage 3 and stage 5 can
+  keep their entry files annotation-free where no resource or record parameter forces a signature.
+- **L3. A widened contract does not break older applications.** An application whose `main` uses
+  fewer effects than the contract lists still compiles and runs unchanged after each extension (the
+  walkthrough's `hello.lm` runs under steps 0, 1 and 2).
+- **L4. Adapter facts for later adapters.** Error case numbers are one-based and alphabetical by
+  case name (confirmed on `Env.Error`: `Invalid` 1, `NotFound` 2); C reaches the payload through
+  `out->as.declared.error.as.c<n>.v<k>`, Go through `Error.C<n>V<k>`, ts-node through
+  `LaminarThrow({tag, items})`; an owned C string (result or error payload) needs `out->owner`;
+  a hosted operation with no parameters works. The hash-named error types never need to be spelled.
+- **L5. The boundary diagnostic does not name the operation.** The step-3 message is
+  `boundary/unsupported-type: result: structural unions are not transferable; use a closed record`
+  with no operation or source span (stage 0 V9 saw the same). Stage 5's wording work could add the
+  operation name; it is not needed by any gate here.
+- **L6. What is declaration-only versus compiler work** is tabulated in the guide: the accepted wire
+  subset on one side; payload unions, `Option`/`List`, typed vectors, tuples, callbacks, resource
+  placement and suspending operations on the other, each with its diagnostic code. The test pins the
+  codes on all three adapters.
+- **L7. ts-node and 64-bit values** (stage 0 V7) are documented in the guide's adapter rules (safe-range
+  `Int`, a checked `Range` error and text transport for exact values); the walkthrough itself stays
+  within `U32`, strings and checked errors, so it does not exercise the narrowing.

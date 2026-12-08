@@ -1,0 +1,66 @@
+{
+    "schemaVersion": 1,
+    "id": "local:author-walkthrough",
+    "root": ".",
+    "modules": ["Console", "Env", "Random", "Driver"],
+    "entries": ["platformRun"],
+    "link": {
+        "imports": ["Driver"],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:author-walkthrough/c-native",
+            "profile": "c-native",
+            "abiVersion": 1,
+            "operations": {
+                "Console.line": "host_line",
+                "Random.nextU32": "host_next_u32",
+                "Env.get": "host_env_get"
+            },
+            "exports": {
+                "platformRun": "app_run"
+            },
+            "product": "executable",
+            "assembly": {
+                "sources": ["host/c/main.c"]
+            }
+        },
+        {
+            "id": "local:author-walkthrough/go-native",
+            "profile": "go-native",
+            "abiVersion": 1,
+            "operations": {
+                "Console.line": "Line",
+                "Random.nextU32": "NextU32",
+                "Env.get": "EnvGet"
+            },
+            "exports": {
+                "platformRun": "Run"
+            },
+            "product": "executable",
+            "assembly": {
+                "module": "host/go"
+            }
+        },
+        {
+            "id": "local:author-walkthrough/ts-node",
+            "profile": "ts-node",
+            "abiVersion": 1,
+            "operations": {
+                "Console.line": "line",
+                "Random.nextU32": "nextU32",
+                "Env.get": "envGet"
+            },
+            "exports": {
+                "platformRun": "platformRun"
+            },
+            "product": "executable",
+            "assembly": {
+                "module": "host/ts",
+                "entry": "driver.ts",
+                "operations": "host.ts"
+            }
+        }
+    ]
+}

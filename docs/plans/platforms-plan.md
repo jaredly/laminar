@@ -805,8 +805,10 @@ prototype to validate specialization without portability pressure. Follow with p
 bundles and dependency resolution; consider allocator/scheduler extensions only with a measured
 domain use case.
 
-Status: drafting; see [platforms-plan-phase6.md](platforms-plan-phase6.md) for the example
-platforms, stages and gates (including the `sqlite` resource platform).
+Status: in progress; see [platforms-plan-phase6.md](platforms-plan-phase6.md) for the example
+platforms, stages and gates (including the `sqlite` resource platform). Stages 0 and 1 are done:
+the extensibility gate is enforced by CI and the [platform author guide](../platform-author-guide.md)
+documents both boundaries.
 
 Gate: a platform author can add a host operation through declarations and adapter implementations
 without adding a compiler builtin. New data shapes still require compiler-supported marshalling;
