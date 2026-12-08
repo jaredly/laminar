@@ -1,0 +1,51 @@
+// The application-supplied configuration used by the stage-2 transport tests. One schema
+// drives the generated JavaScript encoder, the canonical binary stream and the Laminar
+// decoder, so every backend must agree on the accepted values and stable error codes.
+
+type Mode := [
+    /// Compact layout.
+    Compact
+    /// Full layout.
+    Full
+]
+impl Mode {
+    derive schema
+}
+
+type opaque Settings := {
+    /// The window title.
+    title: String,
+    i: Int,
+    width: U32,
+    height: U8,
+    count: U64,
+    ratio: Float,
+    preview: Bool,
+    mode: Mode,
+    note: Option(Option(String)),
+    /// How many times to retry a drawing.
+    retries: U8 = 3,
+}
+
+impl Settings {
+    derive schema
+
+    fn summary(value: Settings): String {
+        let Settings.{title, i, width, height, count, ratio, preview, mode, note, retries} = value
+        let modes = match mode {
+            Mode.Compact -> "Compact"
+            Mode.Full -> "Full"
+        }
+        let notes = match note {
+            Option.None -> "none"
+            Option.Some(Option.None) -> "some-none"
+            Option.Some(Option.Some(text)) -> "some-${text}"
+        }
+        "${title}|${i}|${width}|${height}|${count}|${ratio}|${preview}|${modes}|${notes}|${retries}"
+    }
+
+    fn ratioOf(value: Settings): Float {
+        let Settings.{ratio} = value
+        ratio
+    }
+}

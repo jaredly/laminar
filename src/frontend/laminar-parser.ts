@@ -53,6 +53,7 @@ import {
     LinearInterp,
     HeaderItem,
     Requirement,
+    Derivation,
 } from './ast.ts';
 
 export const grammar = new Grammar({
@@ -432,37 +433,30 @@ grammar.add('RejectedItems', [
 grammar.add('TypeDecl', [
     // TypeDecl:1
     option(
-        list(' ', lit('type'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
+        list(' ', lit('type'), lit('resource'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): TypeDecl => ({
+            type: 'nominal',
             name,
-            alias,
+            resource: true,
+            backing: {
+                type: 'constr',
+                name: {
+                    type: 'id',
+                    text: 'U64',
+                    invented: true,
+                    loc: node.loc,
+                },
+                loc: node.loc,
+            },
             loc: node.loc,
         }),
     ),
     // TypeDecl:2
     option(
-        list(
-            ' ',
-            lit('type'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            alias,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            alias: Type;
-            node: Node;
-        }): TypeDecl => ({
+        list(' ', lit('type'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
+        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
             type: 'type-alias',
             name,
-            args,
             alias,
             loc: node.loc,
         }),
@@ -472,6 +466,33 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
+            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            lit('='),
+            rest('alias', 'Type', false),
+        ),
+        ({
+            name,
+            args,
+            alias,
+            node,
+        }: {
+            name: Id;
+            args: Id[];
+            alias: Type;
+            node: Node;
+        }): TypeDecl => ({
+            type: 'type-alias',
+            name,
+            args,
+            alias,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:4
+    option(
+        list(
+            ' ',
+            lit('type'),
             lit('linear'),
             b('name', 'id'),
             lit('='),
@@ -485,7 +506,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:4
+    // TypeDecl:5
     option(
         list(
             ' ',
@@ -514,7 +535,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:5
+    // TypeDecl:6
     option(
         list(' ', lit('type'), b('name', 'id'), lit(':='), rest('backing', 'Type', false)),
         ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
@@ -524,7 +545,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:6
+    // TypeDecl:7
     option(
         list(
             ' ',
@@ -551,7 +572,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:7
+    // TypeDecl:8
     option(
         list(
             ' ',
@@ -564,35 +585,6 @@ grammar.add('TypeDecl', [
         ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
             type: 'nominal',
             name,
-            backing,
-            linear: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:8
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            backing,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            backing: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            args,
             backing,
             linear: true,
             loc: node.loc,
@@ -603,6 +595,35 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
+            lit('linear'),
+            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            lit(':='),
+            rest('backing', 'Type', false),
+        ),
+        ({
+            name,
+            args,
+            backing,
+            node,
+        }: {
+            name: Id;
+            args: Id[];
+            backing: Type;
+            node: Node;
+        }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            args,
+            backing,
+            linear: true,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:10
+    option(
+        list(
+            ' ',
+            lit('type'),
             lit('opaque'),
             b('name', 'id'),
             lit('='),
@@ -616,7 +637,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:10
+    // TypeDecl:11
     option(
         list(
             ' ',
@@ -641,26 +662,6 @@ grammar.add('TypeDecl', [
             name,
             args,
             alias,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:11
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            alias,
-            linear: true,
             opaque: true,
             loc: node.loc,
         }),
@@ -672,6 +673,26 @@ grammar.add('TypeDecl', [
             lit('type'),
             lit('linear'),
             lit('opaque'),
+            b('name', 'id'),
+            lit('='),
+            rest('alias', 'Type', false),
+        ),
+        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
+            type: 'type-alias',
+            name,
+            alias,
+            linear: true,
+            opaque: true,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:13
+    option(
+        list(
+            ' ',
+            lit('type'),
+            lit('linear'),
+            lit('opaque'),
             list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
             lit('='),
             rest('alias', 'Type', false),
@@ -696,7 +717,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:13
+    // TypeDecl:14
     option(
         list(
             ' ',
@@ -714,7 +735,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:14
+    // TypeDecl:15
     option(
         list(
             ' ',
@@ -743,7 +764,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:15
+    // TypeDecl:16
     option(
         list(
             ' ',
@@ -763,7 +784,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:16
+    // TypeDecl:17
     option(
         list(
             ' ',
@@ -3716,20 +3737,55 @@ grammar.add('Requirement', [
             kind: 'value',
             name,
             ann,
+            loc: node.loc,
         }),
     ),
     // Requirement:2
     option(
         list(' ', lit('type'), b('name', 'id')),
-        ({ name, node }: { name: Id; node: Node }): Requirement => ({ kind: 'type', name }),
+        ({ name, node }: { name: Id; node: Node }): Requirement => ({
+            kind: 'type',
+            name,
+            derives: [],
+            loc: node.loc,
+        }),
     ),
     // Requirement:3
+    option(
+        list(' ', lit('type'), b('name', 'id'), lit('derives'), many('derives', 'Derivation')),
+        ({
+            name,
+            derives,
+            node,
+        }: {
+            name: Id;
+            derives: Derivation[];
+            node: Node;
+        }): Requirement => ({
+            kind: 'type',
+            name,
+            derives: derives.flat(),
+            loc: node.loc,
+        }),
+    ),
+    // Requirement:4
     option(
         list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ({ name, ann, node }: { name: Id; ann: Type; node: Node }): Requirement => ({
             kind: 'value',
             name,
             ann,
+            loc: node.loc,
         }),
     ),
+]);
+
+grammar.add('Derivation', [
+    // Derivation:1
+    option(
+        list(',', many('names', 'id')),
+        ({ names, node }: { names: Id[]; node: Node }): Derivation => names,
+    ),
+    // Derivation:2
+    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): Derivation => [name]),
 ]);

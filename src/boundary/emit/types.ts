@@ -10,12 +10,23 @@ export type GeneratedInputFingerprint = {
     readonly fingerprint: string;
 };
 
+/** A generated schema module staged alongside the emitted program. */
+export type SchemaArtifactFile = {
+    readonly path: string;
+    readonly text: string;
+};
+
 /** Emission options: optimization plus caller-known extra generated inputs. */
 export type EmitOptions = {
     /** Stable compiler build identity supplied by production integration. */
     readonly compilerFingerprint?: string;
     readonly optimization?: OptimizationOptions;
     readonly additionalFingerprints?: readonly GeneratedInputFingerprint[];
+    /**
+     * Generated configuration modules the selected profile consumes. Native profiles stage
+     * none, but still key their build by the schema fingerprint.
+     */
+    readonly schemaArtifacts?: readonly SchemaArtifactFile[];
 };
 
 /** Every emitted regular file carries one of the plan's inventory roles. */

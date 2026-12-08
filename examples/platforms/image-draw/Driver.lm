@@ -1,0 +1,57 @@
+// The platform's generic driver. It is parameterized by the application's schema and entry, so
+// it never names an application field: tokenization, validation and construction all go through
+// the shared `Schema` decoder, and the canvas is created, presented and released here.
+//
+// The platform owns a fixed canvas size. An application decides what to draw and handles
+// `Canvas.BoundsError` itself (the contract requires `main` to discharge it). The driver releases
+// the canvas on the one synchronous path, so no borrow or handle outlives the call.
+
+import Canvas
+import Cli
+
+type Driver := []
+
+impl Driver {
+    hosted report :: (String) => ()
+
+    fn runArgs(
+        schema: Schema(t),
+        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
+        tokens: String,
+    ): Int {
+        run(schema, entry, Cli.parse(schema, Cli.splitNul(tokens)))
+    }
+
+    fn runInput(
+        schema: Schema(t),
+        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
+        ~bytes: ~Vector(U8),
+    ): Int {
+        run(schema, entry, Schema.decodeBytes(schema, ~bytes))
+    }
+
+    fn run(
+        schema: Schema(t),
+        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
+        parsed: Schema.Result(t, List(Schema.ValidationError)),
+    ): Int {
+        match parsed {
+            Schema.Result.Err(errors) -> {
+                report(Schema.errorsText(errors))
+                2
+            }
+            Schema.Result.Ok(config) -> runEntry(entry, config)
+        }
+    }
+
+    fn runEntry(
+        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
+        config: t,
+    ): Int {
+        let mut canvas = Canvas.create(32, 24)
+        entry(config, ~canvas)
+        Canvas.present(~canvas)
+        Canvas.release(canvas)
+        0
+    }
+}

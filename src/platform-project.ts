@@ -47,6 +47,7 @@ import {
 } from './platform.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { stableHash } from './stable-hash.ts';
+import { schemaEncodingVersion, schemaTransportVersion } from './schema-shapes.ts';
 
 /** True when the source selects a platform with an `app` header; syntax errors are not this. */
 export function isPlatformApplication(text: string): boolean {
@@ -116,6 +117,77 @@ const readText = (path: string, what: string, source?: SourceUnit): string => {
  * name nor supply it; a collision with a derived host file fails the generic path policy.
  */
 export const GENERATED_BINDINGS_PATH = 'laminar_generated/bindings.json';
+
+/** Coordinator-assigned directory of generated configuration/schema modules. */
+export const GENERATED_SCHEMA_DIRECTORY = 'laminar_generated/schema';
+
+/**
+ * The module flavor a profile's host consumes. Native and emscripten-node inventories carry no
+ * JavaScript artifact; TypeScript hosts consume the `.ts` module. Browser profiles added in
+ * stage 5 extend this with `ts-browser` (`.ts`) and `wasm-browser` (`.js`).
+ */
+function schemaModuleExtension(profile: BoundaryProfile): 'ts' | 'js' | undefined {
+    if (profile === 'ts-node') return 'ts';
+    return undefined;
+}
+
+const schemaFileBase = (written: string): string =>
+    written.replace(/[^A-Za-z0-9_$]/gu, '_').toLowerCase() || 'schema';
+
+/** The generated schema modules staged into an artifact for the profile's host. */
+export function schemaArtifactFiles(
+    profile: BoundaryProfile,
+    schemas: readonly {
+        readonly written: string;
+        readonly artifact: { readonly module: string; readonly jsModule: string };
+    }[],
+): { path: string; text: string }[] {
+    const extension = schemaModuleExtension(profile);
+    if (extension === undefined) return [];
+    const seen = new Set<string>();
+    return schemas.map((schema, index) => {
+        let base = schemaFileBase(schema.written);
+        if (seen.has(base)) base = `${base}-${index}`;
+        seen.add(base);
+        return {
+            path: `${GENERATED_SCHEMA_DIRECTORY}/${base}.${extension}`,
+            text: extension === 'ts' ? schema.artifact.module : schema.artifact.jsModule,
+        };
+    });
+}
+
+/**
+ * One fingerprint for every resolved schema, keyed by canonical identity, the published shape
+ * fingerprint, the transport and encoding versions, and the generated artifact text. Native
+ * inventories stage no module but still key their build by this value.
+ */
+export function schemaFingerprints(
+    schemas: readonly {
+        readonly written: string;
+        readonly identity: string;
+        readonly fingerprint: string;
+        readonly artifact: { readonly module: string };
+    }[],
+): { id: string; fingerprint: string }[] {
+    if (schemas.length === 0) return [];
+    return [
+        {
+            id: 'platform-schema',
+            fingerprint: stableHash(
+                canonicalJson(
+                    schemas.map((schema) => ({
+                        written: schema.written,
+                        identity: schema.identity,
+                        schema: schema.fingerprint,
+                        transportVersion: schemaTransportVersion,
+                        encodingVersion: schemaEncodingVersion,
+                        artifact: stableHash(schema.artifact.module),
+                    })),
+                ),
+            ),
+        },
+    ];
+}
 
 /**
  * Read the host bytes an assembly declaration sees, as immutable snapshots: the listed C
@@ -258,6 +330,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         mode: request.mode,
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
+        linkedModules: configured.link?.imports ?? [],
     });
 
     // The adapter's assembly declaration decides the host files; the coordinator assigns the
@@ -326,6 +399,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
                 }),
             ),
         },
+        ...schemaFingerprints(prepared.resolvedSchemas),
     ];
     return {
         ...prepared,
@@ -352,6 +426,7 @@ export function emitProject(
     return emitBoundary(validated.value, {
         optimization: { optimize: options.optimize ?? false },
         additionalFingerprints: project.fingerprints,
+        schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
     });
 }
 

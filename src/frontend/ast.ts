@@ -128,6 +128,11 @@ export type TypeDecl =
           args?: Id[];
           linear?: boolean;
           opaque?: boolean;
+          /**
+           * `type resource Name`: a platform-owned opaque handle. Linearity and opacity are
+           * implied; the backing is a compiler-chosen handle scalar and is never written.
+           */
+          resource?: boolean;
           /** An impl request attached by name resolution; validated after backing resolution. */
           deriveEq?: { loc: Loc };
           /** `derive schema`, with `wire` when the owner chose an explicit conversion. */
@@ -136,7 +141,11 @@ export type TypeDecl =
 export const isTypeDecl = <T extends { type: string }>(item: T): item is T & TypeDecl =>
     item.type === 'type-alias' || item.type === 'nominal';
 
-export type Requirement = { kind: 'type'; name: Id } | { kind: 'value'; name: Id; ann: Type };
+export type Requirement =
+    | { kind: 'type'; name: Id; derives: readonly Id[]; loc: Loc }
+    | { kind: 'value'; name: Id; ann: Type; loc: Loc };
+/** One or more capability names after `derives`; the parser's helper rule yields a list. */
+export type Derivation = Id[];
 export type HeaderItem =
     | { type: 'app-header'; alias: Id; path: string; loc: Loc }
     | { type: 'platform-header'; name: string; loc: Loc }

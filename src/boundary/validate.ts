@@ -33,7 +33,8 @@ import type {
 import {
     BOUNDARY_CONVENTIONS,
     DEFAULT_GENERATOR_VERSION,
-    SUPPORTED_ABI_VERSION,
+    RESOURCE_ABI_VERSION,
+    SUPPORTED_ABI_VERSIONS,
     invalid,
     sealValidatedBoundary,
     valid,
@@ -123,11 +124,14 @@ export function validateBoundary(
 ): Validation<ValidatedBoundary> {
     const diagnostics: BoundaryDiagnostic[] = [];
 
-    if (!Number.isInteger(spec.abiVersion) || spec.abiVersion !== SUPPORTED_ABI_VERSION)
+    if (
+        !Number.isInteger(spec.abiVersion) ||
+        !(SUPPORTED_ABI_VERSIONS as readonly number[]).includes(spec.abiVersion)
+    )
         diagnostics.push(
             diag(
                 'boundary/unsupported-abi',
-                `Unsupported boundary ABI version ${String(spec.abiVersion)}; expected ${SUPPORTED_ABI_VERSION}`,
+                `Unsupported boundary ABI version ${String(spec.abiVersion)}; expected one of ${SUPPORTED_ABI_VERSIONS.join(', ')}`,
             ),
         );
     const generatorVersion = spec.generatorVersion ?? DEFAULT_GENERATOR_VERSION;
@@ -167,6 +171,9 @@ export function validateBoundary(
         );
     const transferPolicy: TransferPolicy = {
         authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
+        authorizedResources: new Set(spec.authorizedResources ?? []),
+        resourceOwnerId: spec.ownerId ?? '',
+        abiVersion: spec.abiVersion,
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set([

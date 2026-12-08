@@ -1363,6 +1363,8 @@ export function lowerC(
             case 'string':
             case 'bytes':
                 return 'lm_view';
+            case 'resource':
+                return 'uint64_t';
             case 'record':
                 return `lm_t_${plan.fingerprint}`;
         }
@@ -1623,6 +1625,45 @@ export function lowerC(
             direction === 'in' ? ['(void)value;'] : ['(void)value;', '(void)arena;'];
         refs.within(name, () => {
             const concreteLayout = layout(layoutId);
+            // A resource is a one-case wrapper around its handle scalar, and a borrowed
+            // `~Resource` is the ordinary lens struct. Both project to the wire handle here;
+            // the concrete representation never escapes to the host.
+            if (plan.kind === 'resource') {
+                if (concreteLayout.kind === 'record') {
+                    const read = concreteLayout.fields.find((field) => field.name === 'read');
+                    const readLayout =
+                        read && read.kind !== 'code' && read.kind !== 'tag'
+                            ? read.layout
+                            : undefined;
+                    if (direction === 'in' || !readLayout)
+                        return unsupported('A resource borrow has no wire conversion');
+                    const child = wireHelper(plan, readLayout, 'out');
+                    body.push(
+                        { head: 'if (!value.read)', body: ['return LM_CONV_INVALID;'] },
+                        cc`return ${use(child)}(*value.read, out, arena);`,
+                    );
+                    return;
+                }
+                if (concreteLayout.kind === 'union' && concreteLayout.fields.length === 1) {
+                    const tag = tagValue(layoutId, 0);
+                    if (direction === 'in')
+                        body.push(
+                            cc`*out = (${ctype}){.tag = ${tag}, .as.v0 = value};`,
+                            'return LM_CONV_OK;',
+                        );
+                    else
+                        body.push(
+                            {
+                                head: `if (value.tag != ${tag})`,
+                                body: ['return LM_CONV_INVALID;'],
+                            },
+                            '*out = value.as.v0;',
+                            'return LM_CONV_OK;',
+                        );
+                    return;
+                }
+                return unsupported('A resource needs a one-case concrete layout');
+            }
             // A nominal record whose variant mentions another nominal type is boxed behind a
             // one-case union. Unwrap (and re-wrap on input) around the record conversion.
             if (

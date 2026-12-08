@@ -1,0 +1,227 @@
+// Descriptor-driven command-line decoding. The source names no application field: it walks the
+// schema, tokenizes `--key value` pairs into the portable `Schema.Input` algebra, and lets the
+// same typed decoder that browser hosts use own shape, duplicate, default and unknown-key policy.
+//
+// Native hosts forward `argv[1..]` NUL-separated; a NUL byte cannot occur inside a POSIX or Go
+// argument. Nested records (such as `Rgb`) take one comma-separated value per field, in
+// declaration order.
+
+import Text
+
+type Cli := []
+
+impl Cli {
+    fn splitNul(tokens: String): List(String) {
+        // `Char.fromCode` is checked; a NUL separator is always a valid code point, so the
+        // impossible failure keeps argv as one token rather than changing the error surface.
+        try {
+            Text.splitOn(Char.fromCode(0), tokens)
+        } catch {
+            _ -> [tokens]
+        }
+    }
+
+    fn parse(
+        schema: Schema(a),
+        args: List(String),
+    ): Schema.Result(a, List(Schema.ValidationError)) {
+        let fields = fieldsOf(Schema.describe(schema))
+        let (entries, parseErrors) = collect(fields, args)
+        let decoded = Schema.decode(schema, Schema.Input.IRecord(entries))
+        let errors = Schema.concat(parseErrors, Schema.errorsOf(decoded))
+        match decoded {
+            Schema.Result.Ok(value) -> {
+                if Schema.isEmpty(errors) then { Schema.Result.Ok(value) } else {
+                    Schema.Result.Err(errors)
+                }
+            }
+            Schema.Result.Err(_) -> Schema.Result.Err(errors)
+        }
+    }
+
+    fn fieldsOf(descriptor: Schema.Descriptor): List(Schema.Field) {
+        match descriptor {
+            Schema.Descriptor.RecordKind(fields) -> fields
+            Schema.Descriptor.NominalKind(_, _, inner) -> fieldsOf(inner)
+            _ -> []
+        }
+    }
+
+    // Entries and errors are kept apart. A flag always leaves a key behind so the decoder can
+    // keep owning duplicate and unknown-key policy.
+    fn collect(
+        fields: List(Schema.Field),
+        args: List(String),
+    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+        match args {
+            [] -> ([], [])
+            [argument, ...rest] -> {
+                if Text.startsWith(Text.chars(argument), Text.chars("--")) then {
+                    let key = Text.dropPrefix(argument, 2)
+                    match rest {
+                        [] -> missingValue(key, fields)
+                        [value, ...more] -> {
+                            let (entry, leafErrors) = leafInput(
+                                key,
+                                value,
+                                Schema.findField(key, fields),
+                            )
+                            let (tailEntries, tailErrors) = collect(fields, more)
+                            (
+                                [entry, ...tailEntries],
+                                Schema.concat(leafErrors, tailErrors),
+                            )
+                        }
+                    }
+                } else collect(fields, rest)
+            }
+        }
+    }
+
+    // A known field gets a shape-correct placeholder so the decoder can keep its own policy.
+    fn missingValue(
+        key: String,
+        fields: List(Schema.Field),
+    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+        match Schema.findField(key, fields) {
+            Option.Some(field) -> (
+                [(key, placeholder(field.schema))],
+                [Schema.error([key], "missing-value", "a value after the flag")],
+            )
+            Option.None -> ([(key, Schema.Input.IString(""))], [])
+        }
+    }
+
+    fn leafInput(
+        key: String,
+        text: String,
+        field: Option(Schema.Field),
+    ): ((String, Schema.Input), List(Schema.ValidationError)) {
+        match field {
+            Option.None -> ((key, Schema.Input.IString("")), [])
+            Option.Some(found) -> {
+                let parsed = parseLeaf(found.schema, [key], text)
+                match parsed {
+                    Schema.Result.Ok(input) -> ((key, input), [])
+                    Schema.Result.Err(errors) -> ((key, placeholder(found.schema)), errors)
+                }
+            }
+        }
+    }
+
+    // Flag tokenization is platform policy. It decides what `--preview true` means before the
+    // canonical Input algebra and the shared decoder see anything.
+    fn parseLeaf(
+        descriptor: Schema.Descriptor,
+        path: List(String),
+        text: String,
+    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+        match descriptor {
+            Schema.Descriptor.BoolKind(_) -> match text {
+                "true" -> Schema.Result.Ok(Schema.Input.IBool(true))
+                "false" -> Schema.Result.Ok(Schema.Input.IBool(false))
+                _ -> Schema.Result.Err([Schema.error(path, "bool-token", "true or false")])
+            }
+            Schema.Descriptor.StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
+            Schema.Descriptor.IntegerKind(_) -> {
+                if Text.canonicalInteger(text) then {
+                    Schema.Result.Ok(Schema.Input.IInteger(text))
+                } else {
+                    Schema.Result.Err([
+                        Schema.error(path, "canonical-integer", "canonical base-10 text"),
+                    ])
+                }
+            }
+            // A case name is carried as text; the decoder owns whether it names a case.
+            Schema.Descriptor.EnumKind(_) -> Schema.Result.Ok(Schema.Input.IEnum(text))
+            // An option flag takes its inner flag's tokenization when a value is present.
+            Schema.Descriptor.OptionKind(inner) -> match parseLeaf(inner, path, text) {
+                Schema.Result.Ok(input) -> Schema.Result.Ok(Schema.Input.ISome(input))
+                Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+            }
+            // A nominal wrapper or enum has its backing shape's tokenization.
+            Schema.Descriptor.NominalKind(_, _, inner) -> parseLeaf(inner, path, text)
+            // A record takes one comma-separated value per field, in declaration order.
+            Schema.Descriptor.RecordKind(fields) -> {
+                let parts = Text.splitOn(',', text)
+                match parseRecordFields(fields, parts, path) {
+                    Schema.Result.Ok(entries) -> Schema.Result.Ok(Schema.Input.IRecord(entries))
+                    Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                }
+            }
+            Schema.Descriptor.FloatKind(_) -> Schema.Result.Err([
+                Schema.error(path, "unsupported", "a CLI flag type"),
+            ])
+        }
+    }
+
+    fn parseRecordFields(
+        fields: List(Schema.Field),
+        parts: List(String),
+        path: List(String),
+    ): Schema.Result(List((String, Schema.Input)), List(Schema.ValidationError)) {
+        match fields {
+            [] -> match parts {
+                [] -> Schema.Result.Ok([])
+                _ -> Schema.Result.Err([
+                    Schema.error(path, "record-arity", "no value after the last field"),
+                ])
+            }
+            [field, ...restFields] -> match parts {
+                [] -> Schema.Result.Err([
+                    Schema.error(path, "record-arity", "a value for every field"),
+                ])
+                [part, ...restParts] -> {
+                    let parsed = parseLeaf(
+                        field.schema,
+                        Schema.child(path, field.key),
+                        part,
+                    )
+                    match parsed {
+                        Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                        Schema.Result.Ok(input) -> match parseRecordFields(restFields, restParts, path) {
+                            Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                            Schema.Result.Ok(entries) -> Schema.Result.Ok([
+                                (field.key, input),
+                                ...entries,
+                            ])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn placeholder(descriptor: Schema.Descriptor): Schema.Input {
+        match descriptor {
+            Schema.Descriptor.BoolKind(_) -> Schema.Input.IBool(false)
+            Schema.Descriptor.StringKind(_) -> Schema.Input.IString("")
+            Schema.Descriptor.IntegerKind(_) -> Schema.Input.IInteger("0")
+            Schema.Descriptor.FloatKind(_) -> Schema.Input.IFloat(0.0)
+            Schema.Descriptor.EnumKind(cases) -> match firstCase(cases) {
+                Option.Some(name) -> Schema.Input.IEnum(name)
+                Option.None -> Schema.Input.IEnum("")
+            }
+            Schema.Descriptor.OptionKind(_) -> Schema.Input.INone
+            Schema.Descriptor.NominalKind(_, _, inner) -> placeholder(inner)
+            Schema.Descriptor.RecordKind(fields) -> Schema.Input.IRecord(placeholderFields(fields))
+        }
+    }
+
+    fn placeholderFields(fields: List(Schema.Field)): List((String, Schema.Input)) {
+        match fields {
+            [] -> []
+            [field, ...rest] -> [
+                (field.key, placeholder(field.schema)),
+                ...placeholderFields(rest),
+            ]
+        }
+    }
+
+    fn firstCase(cases: List(Schema.Case)): Option(String) {
+        match cases {
+            [] -> Option.None
+            [one, ..._] -> Option.Some(one.key)
+        }
+    }
+}

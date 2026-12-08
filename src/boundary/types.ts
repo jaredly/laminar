@@ -214,6 +214,11 @@ export type BoundarySpec = {
     suspendingEffects?: readonly string[];
     /** Generated binding format version. Defaults to 1. */
     generatorVersion?: number;
+    /**
+     * Canonical identities of the selected platform package's resource types. Only these may
+     * appear as top-level hosted-operation values, and only when the ABI is version 2 or later.
+     */
+    authorizedResources?: readonly string[];
 };
 
 /** Fixed outcome status values from the plan. */
@@ -243,6 +248,9 @@ export type LifecycleState = (typeof LIFECYCLE_STATES)[number];
 /** Declared error case discriminators are one-based in canonical case-name order. */
 export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
 export const DEFAULT_GENERATOR_VERSION = 1;
+/** ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows. */
+export const SUPPORTED_ABI_VERSIONS = [1, 2] as const;
+export const RESOURCE_ABI_VERSION = 2;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
 
@@ -260,6 +268,9 @@ export type BoundaryConventions = {
     fatalPoisonsInstance: true;
     lifecycleErrorsDoNotExecute: true;
     oneEntryPerInstance: true;
+    /** ABI 2: resources cross only as top-level handles; a `~Resource` is a call-scoped borrow. */
+    resources: 'top-level-handle';
+    borrows: 'call-scoped';
 };
 
 export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
@@ -275,6 +286,8 @@ export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
     fatalPoisonsInstance: true,
     lifecycleErrorsDoNotExecute: true,
     oneEntryPerInstance: true,
+    resources: 'top-level-handle',
+    borrows: 'call-scoped',
 };
 
 /** A stable wire-type identifier. Two values share a generated foreign type iff their ids match. */
@@ -290,6 +303,11 @@ export type WireShape =
     | { tag: 'float' }
     | { tag: 'string' }
     | { tag: 'bytes' }
+    /**
+     * A platform-owned opaque handle. The host sees only a `uint64`-shaped scalar; Laminar
+     * source never names the representation.
+     */
+    | { tag: 'resource'; ownerId: string; identity: string }
     | {
           tag: 'record';
           /** Present for a transparent nominal record: canonical nominal identity. */
@@ -315,7 +333,7 @@ export type ErrorCase = {
 
 export type ErrorRow = { cases: readonly ErrorCase[] };
 
-export type ParameterOwnership = 'owned' | 'shared';
+export type ParameterOwnership = 'owned' | 'shared' | 'borrowed';
 
 /** Ownership of every parameter and the result; lenses are rejected, so this is total. */
 export type OwnershipModel = {

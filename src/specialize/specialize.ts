@@ -223,7 +223,11 @@ export function specializeOptimizedProgram(
     const linear = linearUnions(input.imports);
     const config = targetConfig(target),
         targetIdentity = targetKey(config);
-    const limit = options.maxInstances ?? 256;
+    // A schema-bearing program reaches the whole compiler-supplied `Schema` library plus the
+    // generated codec and the canonical byte parser. That graph is larger than the original
+    // 256-instance default, while ordinary recursion still reuses one instance. The budget
+    // remains a loop/nonconvergence guard, not a reachability limit.
+    const limit = options.maxInstances ?? 512;
     if (!Number.isSafeInteger(limit) || limit < 1)
         throw new BackendDiagnostic(
             'invalid-specialization-budget',

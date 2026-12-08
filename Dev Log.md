@@ -1,4 +1,13 @@
 
+I'm wondering about "readonly lens".
+In dual mode, a readonly lens would accept any kind of value (shared, owned, or lens).
+And then a readwrite lens would be `mut ~lens`, distinct from `my ~lens` which would be the new way to indicate 'owned'.
+A readonly lens could not be type-changed. Or swapped. And any sub-lenses must also be readonly.
+
+Seems like a natural feature to have.
+
+--
+
 - [ ] web editor 'inferred types' outline should list type aliases and nominal types, with their docstrings
 - [ ] we should capture docstrings on function parameters
 - [ ] web editor, on edit, it replaces the inspect thing with 'loading', which is jarring. it should leave the old values until the new compiled info comes back from the worker.

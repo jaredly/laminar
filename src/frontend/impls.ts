@@ -543,8 +543,10 @@ export function expandImpls(
                     const why =
                         declared.type !== 'nominal'
                             ? 'Only a nominal type can request `derive schema`'
-                            : declared.linear
-                              ? 'Cannot derive schema for a linear type'
+                            : declared.resource
+                              ? 'Cannot derive schema for a resource type'
+                              : declared.linear
+                                ? 'Cannot derive schema for a linear type'
                               : declared.args?.length
                                 ? 'Cannot derive schema for a parameterized type yet'
                                 : item.clauses.length > 1 || (item.clauses.length && !wire)
@@ -1149,10 +1151,10 @@ function resolveName(name: string, types: Scope['types']): string {
     const full = types.get(first);
     return full === undefined ? name : full + name.slice(first.length);
 }
-const resolveId = (id: Id, types: Scope['types']): Id => ({
-    ...id,
-    text: resolveName(id.text, types),
-});
+const resolveId = (id: Id, types: Scope['types']): Id =>
+    // An invented name always means the builtin of that name, so it is never re-qualified by
+    // a source declaration that happens to share it.
+    id.invented ? { ...id } : { ...id, text: resolveName(id.text, types) };
 
 /** A copy of `type` in which each nested type says its full name. */
 /** The aliases among some `!` terms, as the scope names them. */

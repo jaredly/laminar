@@ -457,6 +457,8 @@ export type IRNominalType = {
     cases: string[];
     linear?: true;
     opaque?: true;
+    /** A platform-owned resource, authorized by the selected package for the foreign boundary. */
+    resource?: true;
     deriveEq?: { loc: number };
 };
 export type TypedProgram = {

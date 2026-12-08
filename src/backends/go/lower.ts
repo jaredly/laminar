@@ -693,6 +693,8 @@ ${joinCode(
                 return 'string';
             case 'bytes':
                 return '[]byte';
+            case 'resource':
+                return 'uint64';
             case 'record':
                 return `Lm_${plan.fingerprint}`;
         }
@@ -737,7 +739,36 @@ ${joinCode(
                 : `func ${name}(value ${concrete}) (${wire}, bool)`;
         const body: Statement[] = [];
         const concreteLayout = layout(layoutId);
-        if (
+        // A resource is a one-case wrapper around its handle scalar; a borrowed `~Resource`
+        // is the ordinary lens struct. Both project to the wire handle before the host call.
+        if (plan.kind === 'resource') {
+            if (concreteLayout.kind === 'record') {
+                const read = concreteLayout.fields.find((field) => field.name === 'read');
+                const readLayout =
+                    read && read.kind !== 'code' && read.kind !== 'tag' ? read.layout : undefined;
+                if (direction === 'in' || !readLayout)
+                    unsupported('A resource borrow has no wire conversion');
+                else {
+                    const child = wireHelper(plan, readLayout, 'out');
+                    body.push(
+                        { head: 'if value.read == nil', body: ['return 0, false'] },
+                        `return ${child}(*value.read)`,
+                    );
+                }
+            } else if (
+                concreteLayout.kind === 'union' &&
+                concreteLayout.fields.length === 1
+            ) {
+                const tag = tagValue(layoutId, 0);
+                if (direction === 'in')
+                    body.push(`return ${concrete}{tag: ${tag}, v0: value}, true`);
+                else
+                    body.push(
+                        { head: `if value.tag != ${tag}`, body: ['return 0, false'] },
+                        'return value.v0, true',
+                    );
+            } else unsupported('A resource needs a one-case concrete layout');
+        } else if (
             plan.kind === 'record' &&
             concreteLayout.kind === 'union' &&
             concreteLayout.fields.length === 1 &&

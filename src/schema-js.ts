@@ -6,9 +6,19 @@
 // POJO decoder admits the same values and reports the same stable codes and paths. The
 // validator produces the canonical external encoding; the compiled schema operation then
 // constructs the nominal value through its checked decoder.
-import { declarationIdentity } from './frontend/identity.ts';
+import {
+    declarationIdentity,
+    decodeDeclarationIdentity,
+    definitionIdentity,
+    unitIdentity,
+} from './frontend/identity.ts';
 import type { ModuleInterface } from './module-check.ts';
-import { collectSchemaShapes, type CheckedSchemaShape } from './schema-shapes.ts';
+import {
+    collectSchemaShapes,
+    schemaTransportVersion,
+    type CheckedSchema,
+    type CheckedSchemaShape,
+} from './schema-shapes.ts';
 
 /** A generated external artifact. `runtime` is plain JavaScript with no module syntax. */
 export type SchemaArtifact = {
@@ -16,12 +26,23 @@ export type SchemaArtifact = {
     typeName: string;
     /** The TypeScript declaration of that shape, exported. */
     declaration: string;
-    /** The validator functions, as plain JavaScript, without exports. */
+    /** The validator and canonical transport functions, as plain JavaScript, without exports. */
     runtime: string;
     decode: string;
     encode: string;
+    /** Validate an external value, then produce its canonical binary `Input` encoding. */
+    encodeInput: string;
+    /**
+     * The checked shape as plain JSON data (nominal references inlined), for a host that builds
+     * a form or parser from the descriptor without reading the generated functions.
+     */
+    descriptor: unknown;
+    /** The binary transport version this artifact's encoder speaks. */
+    transportVersion: number;
     /** Declaration and exported runtime, ready to write as a `.ts` module. */
     module: string;
+    /** The same runtime as a plain ES module, ready to write as a `.js` module. */
+    jsModule: string;
 };
 
 const identifier = (name: string): string => name.replace(/[^A-Za-z0-9_$]/gu, '_');
@@ -32,6 +53,7 @@ export type ApplicationSchemaSource = {
     rootBindings: { readonly types: ReadonlyMap<string, string> };
     graph: {
         readonly root: {
+            readonly source?: { readonly id: string };
             readonly imports: readonly {
                 readonly item: { readonly alias?: { readonly text: string } };
                 readonly target: {
@@ -40,12 +62,62 @@ export type ApplicationSchemaSource = {
                 };
             }[];
         };
+        /** The checked module units, for finding a declaration that requested `derive schema`. */
+        readonly units?: ReadonlyMap<string, { readonly items: readonly unknown[] }>;
     };
+    /** Deferred diagnostics, for carrying a failed derivation's code and path. */
+    diagnostics?: readonly {
+        readonly code: string;
+        readonly message: string;
+        readonly primary?: { readonly sourceId?: string };
+    }[];
 };
+
+/**
+ * Why a written requirement could not be resolved. `missing-type` is an absent name;
+ * `missing-schema` is an owner that never requested a schema; `schema-invalid` is an owner that
+ * requested one but whose shape was refused (the deferred schema diagnostic is in `detail`).
+ */
+export type SchemaResolutionFailure = 'missing-type' | 'missing-schema' | 'schema-invalid';
 
 export type ResolvedApplicationSchema =
     | { ok: true; identity: string; member: string; artifact: SchemaArtifact }
-    | { ok: false; message: string };
+    | {
+          ok: false;
+          reason: SchemaResolutionFailure;
+          message: string;
+          detail?: { code: string; message: string };
+      };
+
+/** One requirement the platform asks a schema for, with its contract location. */
+export type SchemaRequirementInput = {
+    readonly name: string;
+    /** Offset of the requirement in the contract source. */
+    readonly loc?: number;
+};
+
+export type ResolvedRequiredSchema = {
+    readonly requirement: SchemaRequirementInput;
+    readonly resolution: ResolvedApplicationSchema;
+};
+
+/** Resolve several schema requirements in order, keeping each requirement's source location. */
+export function resolveRequiredSchemas(
+    analysis: ApplicationSchemaSource,
+    requirements: readonly SchemaRequirementInput[],
+    options: { typeName?: (written: string) => string; ints?: 'default' | 'exact' } = {},
+): readonly ResolvedRequiredSchema[] {
+    return requirements.map((requirement) => {
+        const typeName = options.typeName?.(requirement.name);
+        return {
+            requirement,
+            resolution: resolveApplicationSchema(analysis, requirement.name, {
+                ...(typeName !== undefined ? { typeName } : {}),
+                ...(options.ints !== undefined ? { ints: options.ints } : {}),
+            }),
+        };
+    });
+}
 
 /**
  * Resolve a written requirement name — such as `Config` after `import ./Settings as Config` —
@@ -70,23 +142,100 @@ export function resolveApplicationSchema(
     if (identity === undefined)
         return {
             ok: false,
+            reason: 'missing-type',
             message: `No type \`${written}\` is declared in or imported by the application root`,
         };
+    const shapes = new Map(collectSchemaShapes(analysis.interfaces.values()));
     let member: string | undefined;
     for (const iface of analysis.interfaces.values()) {
         member = iface.schemaMembers.get(identity);
         if (member !== undefined) break;
     }
-    if (member === undefined)
+    // A program root's own schema is published as a shape but has no export path, so its
+    // `schema` member identity is synthesized from the declaration.
+    if (member === undefined && shapes.has(identity)) {
+        const decoded = decodeDeclarationIdentity(identity)!;
+        member = definitionIdentity(
+            unitIdentity(decoded.sourceId),
+            declarationIdentity(decoded.sourceId, [...decoded.path, 'schema']),
+        );
+    }
+    if (member === undefined) {
+        // An owner that wrote `derive schema` but published no capability was refused; keep the
+        // schema plan's diagnostic code and path instead of reporting a missing request.
+        if (requestedSchema(analysis, identity)) {
+            const diagnostic = deferredSchemaDiagnostic(analysis, identity);
+            return {
+                ok: false,
+                reason: 'schema-invalid',
+                message: `The owner of \`${written}\` requested a schema that could not be derived`,
+                ...(diagnostic
+                    ? { detail: { code: diagnostic.code, message: diagnostic.message } }
+                    : {}),
+            };
+        }
         return {
             ok: false,
+            reason: 'missing-schema',
             message: `The owner of \`${written}\` has not published a schema capability`,
         };
-    const artifact = generateSchemaArtifact(analysis.interfaces.values(), identity, {
-        typeName: options.typeName ?? `${identifier(written)}Input`,
-        ...(options.ints !== undefined ? { ints: options.ints } : {}),
-    });
+    }
+    let artifact: SchemaArtifact;
+    try {
+        artifact = generateSchemaArtifactFromShapes(shapes, identity, {
+            typeName: options.typeName ?? `${identifier(written)}Input`,
+            ...(options.ints !== undefined ? { ints: options.ints } : {}),
+        });
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        return {
+            ok: false,
+            reason: 'schema-invalid',
+            message: `The schema of \`${written}\` could not be generated`,
+            detail: {
+                code: /refers to itself/.test(detail) ? 'schema-cycle' : 'schema-unsupported',
+                message: detail,
+            },
+        };
+    }
     return { ok: true, identity, member, artifact };
+}
+
+type GraphItem = {
+    readonly type: string;
+    readonly name?: { readonly text: string };
+    readonly items?: readonly {
+        readonly type: string;
+        readonly name?: { readonly text: string };
+    }[];
+};
+
+/** Did the owning module request `derive schema` in the type's `impl`? */
+function requestedSchema(analysis: ApplicationSchemaSource, identity: string): boolean {
+    const decoded = decodeDeclarationIdentity(identity);
+    if (!decoded) return false;
+    const unit = analysis.graph.units?.get(decoded.sourceId);
+    if (!unit) return false;
+    const name = decoded.path[decoded.path.length - 1];
+    return (unit.items as readonly GraphItem[]).some(
+        (item) =>
+            item.type === 'impl' &&
+            item.name?.text === name &&
+            (item.items ?? []).some(
+                (inner) => inner.type === 'derive' && inner.name?.text === 'schema',
+            ),
+    );
+}
+
+function deferredSchemaDiagnostic(
+    analysis: ApplicationSchemaSource,
+    identity: string,
+): { code: string; message: string } | undefined {
+    const decoded = decodeDeclarationIdentity(identity);
+    const diagnostic = analysis.diagnostics?.find(
+        (one) => one.code.startsWith('schema-') && one.primary?.sourceId === decoded?.sourceId,
+    );
+    return diagnostic && { code: diagnostic.code, message: diagnostic.message };
 }
 
 export function generateSchemaArtifact(
@@ -94,7 +243,15 @@ export function generateSchemaArtifact(
     identity: string,
     options: { typeName?: string; ints?: 'default' | 'exact' } = {},
 ): SchemaArtifact {
-    const shapes = collectSchemaShapes(interfaces);
+    return generateSchemaArtifactFromShapes(collectSchemaShapes(interfaces), identity, options);
+}
+
+/** The same artifact from already-canonical shapes, including a program root's own schemas. */
+export function generateSchemaArtifactFromShapes(
+    shapes: ReadonlyMap<string, CheckedSchema>,
+    identity: string,
+    options: { typeName?: string; ints?: 'default' | 'exact' } = {},
+): SchemaArtifact {
     const root = shapes.get(identity);
     if (!root) throw Error(`No checked schema is published for ${identity}`);
 
@@ -130,15 +287,36 @@ export function generateSchemaArtifact(
     const typeName = options.typeName ?? `${identifier(root.name)}Input`;
     const decode = `decode${typeName}`;
     const encode = `encode${typeName}`;
+    const encodeInput = 'encodeInput';
     const declaration = `export type ${typeName} = ${typeText(shape)};`;
-    const runtime = runtimeSource(typeName, decode, encode, shape, options.ints ?? 'default');
+    const runtime = runtimeSource(
+        typeName,
+        decode,
+        encode,
+        encodeInput,
+        shape,
+        options.ints ?? 'default',
+    );
+    const exported = `export const descriptor = __shape;\nexport { ${decode}, ${encode}, ${encodeInput} };`;
     return {
         typeName,
         declaration,
         runtime,
         decode,
         encode,
-        module: [declaration, '', runtime, `export { ${decode}, ${encode} };`, ''].join('\n'),
+        encodeInput,
+        descriptor: shape,
+        transportVersion: schemaTransportVersion,
+        // The runtime is plain generated JavaScript; `@ts-nocheck` keeps a strict TypeScript
+        // host build from demanding annotations for it while its exported declaration stays
+        // importable.
+        module: ['// @ts-nocheck', declaration, '', runtime, exported, ''].join('\n'),
+        jsModule: [
+            `// Generated canonical binary transport for ${typeName} (version ${schemaTransportVersion}).`,
+            runtime,
+            exported,
+            '',
+        ].join('\n'),
     };
 }
 
@@ -175,6 +353,7 @@ function runtimeSource(
     typeName: string,
     decode: string,
     encode: string,
+    encodeInput: string,
     shape: unknown,
     ints: 'default' | 'exact',
 ): string {
@@ -437,6 +616,104 @@ function ${decode}(value) {
 // validates and normalizes exactly as decoding does.
 function ${encode}(value) {
     return __run(value);
+}
+
+// ---- Canonical binary transport (version ${schemaTransportVersion}) ----
+//
+// The encoder validates first, so it admits exactly the same values and reports the same
+// stable codes and paths as the validator. It then writes the canonical Input bytes read by
+// the Laminar \`Schema.decodeBytes\`: little-endian u32 lengths/counts, UTF-8 text, IEEE-754
+// binary64 floats. Record keys follow declaration order, and options carry explicit tags.
+const __TRANSPORT_LIMIT = 1048576;
+const __TRANSPORT_DEPTH = 64;
+
+const __pushU32 = (out, value) => {
+    out.push(value & 255, (value >>> 8) & 255, (value >>> 16) & 255, (value >>> 24) & 255);
+};
+
+const __pushText = (out, text) => {
+    const bytes = new TextEncoder().encode(text);
+    __pushU32(out, bytes.length);
+    for (let index = 0; index < bytes.length; index++) out.push(bytes[index]);
+};
+
+const __pushFloat = (out, value) => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, value, true);
+    for (let index = 0; index < 8; index++) out.push(view.getUint8(index));
+};
+
+const __encodeValue = (out, value, shape, depth) => {
+    if (depth > __TRANSPORT_DEPTH)
+        throw { transport: "transport-depth", expected: "nested at most 64 deep" };
+    switch (shape.kind) {
+        case "scalar":
+            switch (shape.name) {
+                case "Bool":
+                    out.push(1, value ? 1 : 0);
+                    return;
+                case "String":
+                    out.push(2);
+                    __pushText(out, value);
+                    return;
+                case "U8":
+                case "U32":
+                    out.push(3);
+                    __pushText(out, String(value));
+                    return;
+                case "Int":
+                case "U64":
+                    out.push(3);
+                    __pushText(out, value);
+                    return;
+                case "Float":
+                    out.push(4);
+                    __pushFloat(out, value);
+                    return;
+            }
+            return;
+        case "enum":
+            out.push(6);
+            __pushText(out, value);
+            return;
+        case "option":
+            if (value.tag === "None") {
+                out.push(7);
+                return;
+            }
+            out.push(8);
+            __encodeValue(out, value.value, shape.inner, depth + 1);
+            return;
+        case "record":
+            out.push(5);
+            __pushU32(out, shape.fields.length);
+            for (const field of shape.fields) {
+                __pushText(out, field.key);
+                __encodeValue(out, value[field.key], field.shape, depth + 1);
+            }
+            return;
+        case "nominal":
+            throw { transport: "transport-malformed", expected: "an inlined shape" };
+    }
+};
+
+function ${encodeInput}(value) {
+    const checked = __decode(value, __shape, [], []);
+    if (!checked.ok) return checked;
+    try {
+        const out = [];
+        __encodeValue(out, checked.value, __shape, 0);
+        if (out.length > __TRANSPORT_LIMIT)
+            return {
+                ok: false,
+                errors: [__error([], "transport-too-large", "at most 1048576 bytes")],
+            };
+        return { ok: true, bytes: Uint8Array.from(out) };
+    } catch (error) {
+        if (error && typeof error === "object" && "transport" in error)
+            return { ok: false, errors: [__error([], error.transport, error.expected)] };
+        return { ok: false, errors: [__error([], "transport-malformed", "a canonical value")] };
+    }
 }
 `;
 }

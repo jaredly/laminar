@@ -1,0 +1,6 @@
+platform "local:image-draw"
+requires {
+    type Config derives schema
+    main :: (Config, ~Canvas) ={!Canvas.Draw}> ()
+}
+exposes [Canvas, Rgb]

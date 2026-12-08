@@ -1,0 +1,19 @@
+// Platform-owned color data. It is a plain record so application configuration may name it,
+// and it derives a schema so a `Config` containing an `Rgb` field can transport it unchanged.
+
+type Rgb := {
+    /// Red channel.
+    r: U8,
+    /// Green channel.
+    g: U8,
+    /// Blue channel.
+    b: U8,
+    /// Alpha channel.
+    a: U8,
+}
+
+impl Rgb {
+    derive schema
+
+    fn make(r: U8, g: U8, b: U8, a: U8): Rgb { Rgb.{r: r, g: g, b: b, a: a} }
+}

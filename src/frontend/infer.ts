@@ -311,6 +311,8 @@ export type AbstractNominalDefinition = {
     params: string[];
     opaque: true;
     linear?: boolean;
+    /** A platform-owned resource: an opaque linear handle owned by the selected package. */
+    resource?: boolean;
     deriveEq?: { loc: number };
     /** `derive schema` was authorized by the owner; stage 2 does not expose its backing. */
     deriveSchema?: { loc: number; wire?: true };
@@ -330,6 +332,8 @@ export type NominalDefinition = {
     params: string[];
     linear?: boolean;
     opaque?: boolean;
+    /** A platform-owned resource: an opaque linear handle owned by the selected package. */
+    resource?: boolean;
     deriveEq?: { loc: number };
     /** The owner authorized a schema, and the generated member is an ordinary one. */
     deriveSchema?: { loc: number; wire?: true };
@@ -361,6 +365,7 @@ type TypeHeader = {
     params: string[];
     linear?: boolean;
     opaque?: boolean;
+    resource?: boolean;
     deriveEq?: { loc: number };
     deriveSchema?: { loc: number; wire?: true };
 };
@@ -1729,6 +1734,7 @@ export class Inferencer {
                           params: [...header.params.keys()],
                           ...(node.linear ? { linear: true } : {}),
                           ...(node.opaque ? { opaque: true } : {}),
+                          ...(node.resource ? { resource: true } : {}),
                           ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
                           ...(node.deriveSchema ? { deriveSchema: node.deriveSchema } : {}),
                       }
@@ -2224,6 +2230,7 @@ export class Inferencer {
             params: [...params.keys()],
             ...(node.linear ? { linear: true } : {}),
             ...(node.opaque ? { opaque: true } : {}),
+            ...(node.resource ? { resource: true } : {}),
             ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
             ...(node.deriveSchema ? { deriveSchema: node.deriveSchema } : {}),
             quantified: [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id),
