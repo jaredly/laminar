@@ -317,7 +317,9 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '}',
         '',
         'void lm_complete(lm_instance *instance, int failed) {',
-        '    atomic_store(&instance->state, failed ? LM_STATE_FAILED : LM_STATE_FINISHED);',
+        `    atomic_store(&instance->state, failed ? LM_STATE_FAILED : ${
+            boundary.conventions.entryPolicy === 'repeatable' ? 'LM_STATE_READY' : 'LM_STATE_FINISHED'
+        });`,
         '}',
         '',
         '/* Copy trusted host failure storage before releasing its producer owner. */',

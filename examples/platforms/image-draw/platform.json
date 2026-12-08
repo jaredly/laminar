@@ -61,6 +61,52 @@
       "assembly": {
         "module": "host/go"
       }
+    },
+    {
+      "id": "local:image-draw/ts-browser",
+      "profile": "ts-browser",
+      "abiVersion": 2,
+      "operations": {
+        "Canvas.create": "create",
+        "Canvas.putPixel": "putPixel",
+        "Canvas.present": "present",
+        "Canvas.release": "release",
+        "Driver.report": "report"
+      },
+      "exports": {
+        "platformRunArgs": "platformRunArgs",
+        "platformRunInput": "platformRunInput"
+      },
+      "product": "embedded",
+      "assembly": {
+        "module": "host/ts-browser",
+        "entry": "index.ts",
+        "operations": "host.ts"
+      }
+    },
+    {
+      "id": "local:image-draw/wasm-browser",
+      "profile": "wasm-browser",
+      "abiVersion": 2,
+      "operations": {
+        "Canvas.create": "host_create",
+        "Canvas.putPixel": "host_put_pixel",
+        "Canvas.present": "host_present",
+        "Canvas.release": "host_release",
+        "Driver.report": "host_report"
+      },
+      "exports": {
+        "platformRunArgs": "app_run_args",
+        "platformRunInput": "app_run_input"
+      },
+      "product": "embedded",
+      "assembly": {
+        "sources": [
+          "host/wasm-browser/c/host.c"
+        ],
+        "module": "host/wasm-browser/js",
+        "entry": "index.js"
+      }
     }
   ]
 }

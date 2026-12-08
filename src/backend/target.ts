@@ -99,10 +99,8 @@ export function wasm32Emscripten(
 export function tsTarget(
     compilerVersion: string,
     options: {
-        // triple?: string;
-        // pointerBits?: 32 | 64;
-        // byteOrder?: 'little' | 'big';
-        // runtime?: 'native' | 'go';
+        /** Environment features such as `browser`; they distinguish otherwise equal targets. */
+        features?: readonly string[];
     } = {},
 ): TargetConfig {
     return targetConfig({
@@ -113,7 +111,7 @@ export function tsTarget(
         abi: 'esnext',
         toolchain: { compiler: 'tsc', version: compilerVersion },
         runtime: 'js',
-        features: [],
+        features: options.features ?? [],
     });
 }
 

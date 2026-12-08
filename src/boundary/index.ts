@@ -16,6 +16,7 @@ export type {
     BoundaryDiagnostic,
     BoundaryLanguagePolicy,
     BoundaryProfile,
+    EntryPolicy,
     BoundarySpec,
     CheckedProgram,
     ErrorCase,
@@ -54,6 +55,9 @@ export {
     RESOURCE_ABI_VERSION,
     SUPPORTED_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
+    conventionsFor,
+    isBrowserProfile,
+    isCProfile,
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
 export { emitBoundary } from './emit/index.ts';

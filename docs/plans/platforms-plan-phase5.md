@@ -452,6 +452,25 @@ Gate: one application and `Config` produce native CLIs, a TS form/canvas module 
 `draw` bundle that agree on validation, drawing output and bounds behavior. Pixel buffers are
 compared; no screenshots are required.
 
+Stage 5 implementation (2026-12-08): `ts-browser` and `wasm-browser` are boundary profiles
+(`profileForTarget`, `--target ts-browser|wasm-browser` for platform `emit`/`build`, manifest
+allow-list, target validation). `ts-browser` is the pinned-`tsc` target plus a `browser` feature;
+its assembly section matches `ts-node` and builds with a DOM-lib ES-module tsconfig.
+`wasm-browser` takes the c-native fields plus a JavaScript host `module`/`entry`; Emscripten emits
+an ES module factory (`-sENVIRONMENT=web,node` so the same bundle runs headlessly) and the host
+JavaScript and generated schema module are copied into `dist/`. Both products have recipe output
+`module` and artifact kind `browser-module` (no execution descriptor, no executable role), and
+`product` defaults to `embedded`. `BoundaryConventions.oneEntryPerInstance` became
+`entryPolicy: 'single' | 'repeatable'`; browser profiles are `repeatable`, which makes the
+generated C `lm_complete` return a successfully finished instance to `Ready`. The fingerprint
+keeps the old `oneEntryPerInstance` key and adds `entryPolicy` only when repeatable.
+Deviations: a `Vector(U8)` wrapper parameter is still the generated `Vector` class, and the
+ts-browser host converts the transport `Uint8Array` itself rather than the wrapper emitting a
+`Uint8Array` signature; the Wasm host reaches pixels by copying the presented frame out of the
+heap instead of `EM_JS` operations. The Emscripten cache now lives under the symlink-free temporary
+directory, which fixes the sysroot build that blocked `emscripten-node` locally on macOS.
+CI wiring with a pinned SDK is still open (below).
+
 ### Stage 6 — conformance, cache, documentation and closure
 
 1. `test/platforms/image-draw-corpus.ts`: one table of valid configs, invalid inputs with

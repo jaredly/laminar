@@ -69,15 +69,17 @@ describe('profile selection', () => {
         expect(profileForTarget('wasm32')).toBe('emscripten-node');
         expect(profileForTarget('go')).toBe('go-native');
         expect(profileForTarget('ts')).toBe('ts-node');
-        for (const unsupported of ['browser', 'wasm-browser', 'ts-browser'])
-            expect(() => profileForTarget(unsupported)).toThrow(/native, wasm32, go or ts/);
+        expect(profileForTarget('ts-browser')).toBe('ts-browser');
+        expect(profileForTarget('wasm-browser')).toBe('wasm-browser');
+        for (const unsupported of ['browser', 'web'])
+            expect(() => profileForTarget(unsupported)).toThrow(/native, wasm32, go, ts/);
     });
 
     test('an unsupported profile in the manifest is a config error, not a tool failure', () => {
         const w = workspace('portable-cli', APP);
         const manifest = join(w.root, 'pf/platform.json');
         const json = JSON.parse(readFileSync(manifest, 'utf8'));
-        json.adapters[0].profile = 'ts-browser';
+        json.adapters[0].profile = 'deno-web';
         writeFileSync(manifest, JSON.stringify(json));
         expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
             /Invalid local platform contract/,

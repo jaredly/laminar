@@ -88,7 +88,8 @@ export type AssemblyRecipe = {
     readonly generatorVersion: number;
     readonly abiFingerprint: string;
     readonly loweringFingerprint: string;
-    readonly output: 'executable';
+    /** `module`: a browser product with an entry module rather than a runnable executable. */
+    readonly output: 'executable' | 'module';
     /** Artifact-relative path of the generated canonical binding map. */
     readonly bindings: string;
     /** Artifact-relative path of the built native executable (`.exe` for Windows targets). */
@@ -108,6 +109,22 @@ export type AssemblyRecipe = {
     | {
           readonly kind: 'go-native';
           readonly module: string;
+      }
+    | {
+          readonly kind: 'wasm-browser';
+          readonly sources: readonly string[];
+          readonly sourceRoots: readonly RecipeSourceRoot[];
+          readonly includeRoots: readonly string[];
+          /** Staged host JavaScript directory copied beside the Wasm module. */
+          readonly module: string;
+          /** Staged host JavaScript entry. */
+          readonly entry: string;
+      }
+    | {
+          readonly kind: 'ts-browser';
+          readonly module: string;
+          readonly entry: string;
+          readonly operations?: string;
       }
     | {
           readonly kind: 'ts-node';

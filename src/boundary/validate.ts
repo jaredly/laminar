@@ -31,7 +31,7 @@ import type {
     WrapperExportInput,
 } from './types.ts';
 import {
-    BOUNDARY_CONVENTIONS,
+    conventionsFor,
     DEFAULT_GENERATOR_VERSION,
     RESOURCE_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
@@ -81,6 +81,38 @@ const checkTargetProfile = (
                 diag(
                     'boundary/profile-target',
                     `Profile emscripten-node needs the C11 ABI, emscripten-node runtime and emscripten compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
+                ),
+            );
+        return;
+    }
+    if (profile === 'wasm-browser') {
+        if (
+            target.abi !== 'c11' ||
+            target.runtime !== 'emscripten-browser' ||
+            target.toolchain.compiler !== 'emscripten' ||
+            target.triple !== 'wasm32-unknown-emscripten' ||
+            target.pointerBits !== 32 ||
+            target.byteOrder !== 'little'
+        )
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile wasm-browser needs the 32-bit little-endian wasm32 C11 ABI, emscripten-browser runtime and emscripten compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
+                ),
+            );
+        return;
+    }
+    if (profile === 'ts-browser') {
+        if (
+            target.abi !== 'esnext' ||
+            target.runtime !== 'js' ||
+            target.toolchain.compiler !== 'tsc' ||
+            !target.features.includes('browser')
+        )
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile ts-browser needs the esnext ABI, js runtime, tsc toolchain and the "browser" feature, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
                 ),
             );
         return;
@@ -362,7 +394,7 @@ export function validateBoundary(
         // its supported exports. Native profiles keep the synchronous version-1 contract.
         if (
             behavior.unknown ||
-            (spec.profile !== 'ts-node' && (behavior.suspends || behavior.scheduler))
+            (spec.profile !== 'ts-node' && spec.profile !== 'ts-browser' && (behavior.suspends || behavior.scheduler))
         )
             diagnostics.push(
                 diag(
@@ -456,7 +488,7 @@ export function validateBoundary(
         targetKey: targetKey(targetValue),
         abiVersion: spec.abiVersion,
         generatorVersion,
-        conventions: BOUNDARY_CONVENTIONS,
+        conventions: conventionsFor(spec.profile),
         operations,
         roots,
         wireTypes,
@@ -476,7 +508,7 @@ export function validateBoundary(
             abiVersion: spec.abiVersion,
             generatorVersion,
             abiFingerprint: abiFingerprintValue,
-            conventions: BOUNDARY_CONVENTIONS,
+            conventions: conventionsFor(spec.profile),
             effects,
             ownership,
             errors,

@@ -14,12 +14,12 @@ import type {
     ResolvedBindings,
     Validation,
 } from './types.ts';
-import { BINDING_SCHEMA_VERSION, invalid, valid } from './types.ts';
+import { BINDING_SCHEMA_VERSION, invalid, isCProfile, valid } from './types.ts';
 
 export type BindingBackend = 'c' | 'go' | 'ts';
 
 export const backendForProfile = (profile: BoundaryProfile): BindingBackend =>
-    profile === 'c-native' || profile === 'emscripten-node'
+    isCProfile(profile)
         ? 'c'
         : profile === 'go-native'
           ? 'go'

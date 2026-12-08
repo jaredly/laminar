@@ -8,7 +8,9 @@ import type {
     AssemblyCNativeSection,
     AssemblyGoNativeSection,
     AssemblyInput,
+    AssemblyTSBrowserSection,
     AssemblyTSNodeSection,
+    AssemblyWasmBrowserSection,
     BoundaryDiagnostic,
     BoundaryProfile,
     ValidatedAssemblySection,
@@ -347,8 +349,9 @@ const goSection = (
 const tsSection = (
     table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
-): AssemblyTSNodeSection => {
-    const where = 'the ts-node assembly';
+    kind: 'ts-node' | 'ts-browser' = 'ts-node',
+): AssemblyTSNodeSection | AssemblyTSBrowserSection => {
+    const where = `the ${kind} assembly`;
     diagnostics.push(...unknownFields(table, ['module', 'entry', 'operations', 'assets'], where));
     for (const field of ['sources', 'sourceRoots', 'includeRoots']) {
         if (Object.prototype.hasOwnProperty.call(table, field))
@@ -387,12 +390,51 @@ const tsSection = (
     const operations = fileField('operations', false);
     const assets = parseAssets(table.assets, where, diagnostics);
     return {
-        kind: 'ts-node',
+        kind,
         module: module ?? '',
         entry: entry ?? '',
         ...(operations !== undefined ? { operations } : {}),
         assets,
-    };
+    } as AssemblyTSNodeSection | AssemblyTSBrowserSection;
+};
+
+/**
+ * A wasm-browser assembly is a c-native assembly (sources, roots, assets) plus the host
+ * JavaScript `module` directory and its `entry` wrapper.
+ */
+const wasmBrowserSection = (
+    table: { readonly [k: string]: JsonValue },
+    diagnostics: BoundaryDiagnostic[],
+): AssemblyWasmBrowserSection => {
+    const { module: rawModule, entry: rawEntry, ...cTable } = table;
+    const where = 'the wasm-browser assembly';
+    const c = cSection(cTable, diagnostics);
+    const moduleText = asString(
+        requireField(table, 'module', where, diagnostics),
+        'module',
+        where,
+        diagnostics,
+    );
+    const module = moduleText
+        ? (() => {
+              const normalized = normalizeRootPath(moduleText);
+              if (isPathProblem(normalized)) {
+                  diagnostics.push(pathProblemDiagnostic(normalized, `${where}.module`));
+                  return undefined;
+              }
+              return normalized;
+          })()
+        : undefined;
+    const entryText = asString(
+        requireField(table, 'entry', where, diagnostics),
+        'entry',
+        where,
+        diagnostics,
+    );
+    const entry = entryText ? normalizePathField(entryText, `${where}.entry`, diagnostics) : undefined;
+    void rawModule;
+    void rawEntry;
+    return { ...c, kind: 'wasm-browser', module: module ?? '', entry: entry ?? '' };
 };
 
 /**
@@ -419,9 +461,15 @@ export function validateAssemblyDeclaration(
     const section =
         profile === 'c-native' || profile === 'emscripten-node'
             ? cSection(declaration, diagnostics)
-            : profile === 'go-native'
-              ? goSection(declaration, diagnostics)
-              : tsSection(declaration, diagnostics);
+            : profile === 'wasm-browser'
+              ? wasmBrowserSection(declaration, diagnostics)
+              : profile === 'go-native'
+                ? goSection(declaration, diagnostics)
+                : tsSection(
+                      declaration,
+                      diagnostics,
+                      profile === 'ts-browser' ? 'ts-browser' : 'ts-node',
+                  );
     if (diagnostics.length) return invalid(...diagnostics);
     let bindings: string | undefined;
     if (assembly.bindings !== undefined) {
@@ -455,12 +503,26 @@ export function defaultAssemblySection(
                 assets: [...assets],
             },
         };
-    if (profile === 'ts-node')
+    if (profile === 'wasm-browser')
         return {
             schemaVersion: 1,
             profile,
             section: {
-                kind: 'ts-node',
+                kind: 'wasm-browser',
+                sources: [],
+                sourceRoots: [],
+                includeRoots: [],
+                module: '.',
+                entry: 'index.js',
+                assets: [...assets],
+            },
+        };
+    if (profile === 'ts-node' || profile === 'ts-browser')
+        return {
+            schemaVersion: 1,
+            profile,
+            section: {
+                kind: profile,
                 module: '.',
                 entry: 'main.ts',
                 assets: [...assets],

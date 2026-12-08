@@ -65,3 +65,15 @@ export function detectTsTarget(): TargetConfig {
     const version = (require('typescript/package.json') as { version: string }).version;
     return tsTarget(version);
 }
+
+/** The same pinned compiler, distinguished from `ts-node` by the `browser` environment feature. */
+export function detectTsBrowserTarget(): TargetConfig {
+    const require = createRequire(import.meta.url);
+    const version = (require('typescript/package.json') as { version: string }).version;
+    return tsTarget(version, { features: ['browser'] });
+}
+
+/** Emscripten targeting a browser page rather than Node. */
+export function detectWasmBrowserTarget(): TargetConfig {
+    return wasm32Emscripten(tool('emcc', ['--version']), 'emscripten-browser');
+}

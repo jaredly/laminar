@@ -167,11 +167,34 @@ jobs:
             ${{ runner.temp }}/laminar-algorithms-*
             ${{ runner.temp }}/laminar-build-*
 
+  # Platforms phase 5 stage 5: the imageDraw browser products. Needs a pinned Emscripten SDK so
+  # the wasm-browser bundle is built and compared pixel-for-pixel; nothing here skips.
+  browser-platforms:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '4.0.10'
+      - run: bun install
+      - name: Browser profiles (ts-browser, wasm-browser) against native
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          emcc --version
+          bun test test/platforms/phase5-browser.test.ts
+
   # Keep the original required check name for the complete backend gate.
   backend:
     runs-on: ubuntu-24.04
-    needs: [regression, typescript, execution, algorithms]
+    needs: [regression, typescript, execution, algorithms, browser-platforms]
     if: ${{ always() }}
     steps:
       - name: Require all backend jobs to pass
-        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }}' = 'success success success success'
+        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }}' = 'success success success success success'
