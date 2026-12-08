@@ -513,9 +513,10 @@ section; the derive-schema plan's stage 5 is marked done.
 Closure audit against the parent gate: native CLIs, JS form/canvas module and Wasm/JS bundle agree on
 validation, pixels and bounds; unsupported fields, opacity, defaults, malformed POJOs, numeric
 precision, cleanup and repeated calls have tests; `Config` changes invalidate generated artifacts.
-**Open and not silently narrowed:** (1) CI wiring with a pinned Emscripten SDK is still absent, so the
-Wasm corpus has run only locally (where `emcc` exists) and `wasm-browser` is not yet CI-validated;
-the phase is not closed until that job runs. (2) Application-defined numeric min/max remain out of
+**Open and not silently narrowed:** (1) The `wasm-browser` job in `.github/workflows/backend.yml`
+pins Emscripten `6.0.5` and runs the browser and conformance tests, but it has not run yet; the Wasm
+corpus has only run locally, so the phase is not closed until that job passes (adjust the pin if
+the action cannot provide that SDK). (2) Application-defined numeric min/max remain out of
 scope, as planned. (3) Browser DOM mounting stays type-checked only.
 
 ## Test matrix

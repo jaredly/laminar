@@ -82,6 +82,31 @@ jobs:
         with:
           name: backend-typescript-failures
           path: ${{ runner.temp }}/laminar-ts-*
+  # Phase-5 gate: the imageDraw corpus against the Wasm/JS bundle. The SDK is pinned so the
+  # sysroot and the generated flags are reproducible; this job must not skip for a missing emcc.
+  wasm-browser:
+    runs-on: ubuntu-24.04
+    env:
+      CI_EMSDK_VERSION: '6.0.5'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.CI_EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache-${{ env.CI_EMSDK_VERSION }}
+      - run: bun install
+      - name: Require the pinned Emscripten SDK
+        run: emcc --version | tee /dev/stderr | grep -F "$CI_EMSDK_VERSION"
+      - name: imageDraw Wasm/browser corpus (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bun test test/platforms/phase5-browser.test.ts test/platforms/phase5-conformance.test.ts
   execution:
     runs-on: ubuntu-24.04
     strategy:
