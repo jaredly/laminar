@@ -1,4 +1,4 @@
-# `imageDraw` platform (platforms phase 5, stages 4–5)
+# `imageDraw` platform (platforms phase 5, stages 4–6)
 
 One application-supplied `Config` drives command-line parsing, checked validation and
 deterministic drawing on C/native and Go/native. The platform's `Cli` and `Driver` walk the
@@ -175,3 +175,31 @@ the TypeScript host reclaims canvases). Native and Node products keep `single`.
 `emcc` (`-sMODULARIZE -sEXPORT_ES6 -sEXIT_RUNTIME=0 -sENVIRONMENT=web,node`; the Node environment lets
 the same bundle run headlessly). The `ts-browser` form builder and `form.js` in the Wasm host walk
 the same descriptor and are intentionally kept in step.
+
+## Conformance corpus
+
+[`test/platforms/image-draw-corpus.ts`](../../../test/platforms/image-draw-corpus.ts) is the single
+table every adapter consumes: valid configurations (a POJO for browsers, the equivalent command line
+for native) with the expected PNG hash and the expected 32 x 24 RGBA hash, invalid inputs with the
+expected `code:path`, and the out-of-bounds case. Text and JSON are different front ends over one
+decoder, so the codes agree except where a front end owns the failure (`canonical-integer` for text,
+`type` for JSON); the table records each side.
+
+- [`phase5-conformance.test.ts`](../../../test/platforms/phase5-conformance.test.ts) runs C and Go
+  (ordinary and optimized), `ts-browser` and `wasm-browser` (skipped without `emcc`) against it,
+  checks strict/deferred contract acceptance for every adapter, repeated draws with a failure and a
+  bounds error on one browser instance, and that browser pixels equal decoded native pixels.
+- [`phase5-cache.test.ts`](../../../test/platforms/phase5-cache.test.ts) checks, without a foreign
+  toolchain, that a field addition, description change, default change and wire-conversion body
+  change regenerate the schema artifact/program and change the build key, that a host source edit
+  changes the key while Laminar output does not, and that the transport/encoding versions are part of
+  the `platform-schema` fingerprint.
+
+## Platform authors
+
+- **Resources**: declare `type resource Name` in a platform module; hosted operations take
+  `mut Name` (owned) or `~Name` (borrowed for the call) only at the top level. Requires ABI 2.
+- **Transport**: `platformRunInput` receives the canonical `schemaTransportVersion` 1 byte encoding
+  (tags for Bool/String/Integer/Float/Record/Enum/None/Some; 1 MiB and depth-64 limits);
+  `Schema.decodeBytes` parses it and calls the same typed decoder.
+- **Entry policy**: browser profiles are `repeatable`; native and Node are `single`.

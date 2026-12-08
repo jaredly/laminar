@@ -38,7 +38,16 @@ const examples = join(import.meta.dir, '../../examples/platforms');
 const hasC = backendAvailable('native');
 const hasGo = backendAvailable('go');
 
-import { MAIN, MODE, SETTINGS } from './image-draw-fixtures.ts';
+import {
+    BACKGROUND,
+    BLOCKS,
+    FOREGROUND,
+    MAIN,
+    MODE,
+    SETTINGS,
+    cliInvalid,
+    validCases,
+} from './image-draw-corpus.ts';
 
 const roots: string[] = [];
 afterAll(() => {
@@ -135,103 +144,6 @@ function invoke(built: Built, label: string, args: readonly string[]): Run {
     return { status: result.status, stderr: result.stderr ?? '', sha };
 }
 
-const BACKGROUND = ['--background', '16,32,48,255'];
-const FOREGROUND = ['--foreground', '200,180,160,255'];
-const BLOCKS = [...BACKGROUND, ...FOREGROUND, '--mode', 'Blocks'];
-
-// The hashes are SHA-256 of the deterministic PNG both hosts write to LAMINAR_IMAGE_OUTPUT
-// (8-bit RGBA, filter-0 rows, stored deflate blocks), so C and Go must agree byte for byte.
-const validCases: { name: string; args: string[]; hash: string }[] = [
-    {
-        name: 'defaults',
-        args: BLOCKS,
-        hash: '1fc05414aca42b178fe4c4229e806fa04fc2dc8a8c9b62c4257bd5f224eb7842',
-    },
-    {
-        name: 'explicit defaults',
-        args: [
-            ...BLOCKS,
-            '--width',
-            '16',
-            '--height',
-            '12',
-            '--repeats',
-            '1',
-            '--border',
-            'true',
-            '--title',
-            'image',
-        ],
-        hash: '1fc05414aca42b178fe4c4229e806fa04fc2dc8a8c9b62c4257bd5f224eb7842',
-    },
-    {
-        name: 'stripes',
-        args: [
-            ...BACKGROUND,
-            ...FOREGROUND,
-            '--mode',
-            'Stripes',
-            '--width',
-            '20',
-            '--height',
-            '10',
-        ],
-        hash: 'caa3e047cb6b8ad491f9c1925cb354e723510342e36d63df8ef79c4f59e0cfb6',
-    },
-    {
-        name: 'option accent',
-        args: [...BLOCKS, '--accent', '250,10,20,255'],
-        hash: '0f4f576e433514c2d4effdc9578c0db32f66fdccc0ddec314fa9cb3b72a6c61c',
-    },
-    {
-        name: 'out of bounds handled',
-        args: [...BLOCKS, '--width', '200'],
-        hash: '331fe25626cd99df11d05b53d2a87fcc444908dfde68bca031994d7c9ba38702',
-    },
-];
-
-const invalidCases: { name: string; args: string[]; code: string }[] = [
-    { name: 'missing required', args: [...BACKGROUND, ...FOREGROUND], code: 'missing:mode' },
-    { name: 'unknown field', args: [...BLOCKS, '--bogus', '1'], code: 'unknown:bogus' },
-    {
-        name: 'out of range',
-        args: [...BLOCKS, '--width', '300'],
-        code: 'integer-range:width',
-    },
-    {
-        name: 'negative unsigned',
-        args: [...BLOCKS, '--width', '-1'],
-        code: 'canonical-integer:width',
-    },
-    {
-        name: 'enum case',
-        args: [...BACKGROUND, ...FOREGROUND, '--mode', 'Wide'],
-        code: 'enum-case:mode',
-    },
-    {
-        name: 'duplicate flag',
-        args: [...BACKGROUND, ...BACKGROUND, ...FOREGROUND, '--mode', 'Blocks'],
-        code: 'duplicate:background',
-    },
-    { name: 'bool token', args: [...BLOCKS, '--border', 'yes'], code: 'bool-token:border' },
-    {
-        name: 'record arity',
-        args: ['--background', '1,2,3', ...FOREGROUND, '--mode', 'Blocks'],
-        code: 'record-arity:background',
-    },
-    {
-        name: 'canonical integer',
-        args: [...BLOCKS, '--width', '01'],
-        code: 'canonical-integer:width',
-    },
-    { name: 'missing flag value', args: [...BLOCKS, '--width'], code: 'missing-value:width' },
-    {
-        name: 'bad record channel',
-        args: ['--background', '1,2,300,255', ...FOREGROUND, '--mode', 'Blocks'],
-        code: 'integer-range:background.b',
-    },
-];
-
 describe('image-draw package', () => {
     it('emits both entry wrappers and every hosted operation without a compiler', () => {
         const w = shared();
@@ -290,20 +202,20 @@ describe.skipIf(!hasC || !hasGo)('native conformance', () => {
                 for (const { label: adapter, built } of artifacts) {
                     const run = invoke(built, `${adapter}-${name}`, entry.args);
                     expect([adapter, run.status, run.stderr]).toEqual([adapter, 0, '']);
-                    expect([adapter, run.sha]).toEqual([adapter, entry.hash]);
+                    expect([adapter, run.sha]).toEqual([adapter, entry.pngHash]);
                 }
             }
 
-            for (const entry of invalidCases) {
+            for (const entry of cliInvalid()) {
                 const name = entry.name.replace(/\s/g, '-');
                 for (const { label: adapter, built } of artifacts) {
-                    const run = invoke(built, `${adapter}-${name}`, entry.args);
+                    const run = invoke(built, `${adapter}-${name}`, entry.args!);
                     // No image is presented after a validation failure.
                     expect(run.sha).toBeUndefined();
                     expect([adapter, run.status, run.stderr]).toEqual([
                         adapter,
                         2,
-                        `${entry.code}\n`,
+                        `${entry.cli}\n`,
                     ]);
                 }
             }

@@ -494,6 +494,30 @@ CI wiring with a pinned SDK is still open (below).
    example defaults if stage 0 is not taken, or Wasm if CI cannot validate it). Do not mark the
    phase done by silently narrowing the gate.
 
+Stage 6 implementation (2026-12-08): `test/platforms/image-draw-corpus.ts` is the one table
+(valid POJO/argv pairs with PNG and RGBA hashes, invalid inputs with CLI and JSON codes, the bounds
+case) and `phase5-native`/`phase5-browser` now consume it. `phase5-conformance.test.ts` runs C and Go
+(ordinary and optimized), `ts-browser` and `wasm-browser` against it, plus strict/deferred contract
+acceptance on all four adapter selections, repeated draws with a failure and a bounds error on one
+browser instance, and browser-versus-native pixel equality. `phase5-cache.test.ts` shows, toolchain
+free, that a field addition, description change, default change and wire-conversion body change
+change the schema artifact/program and build keys, that a host edit changes the key but not the
+Laminar output, and that the transport/encoding versions key the `platform-schema` fingerprint.
+Findings: generated Laminar output embeds source locations, so build keys are only comparable within
+one workspace root; the published shape fingerprint covers descriptions (a description-only change
+does invalidate the form artifact, contrary to the stage 0 note above); under strict checking an
+unsupported Config field is reported as `schema-unsupported` at the declaration, and only deferral
+reaches `platform/schema-invalid`. Docs: the example Readme gained a conformance and platform-author
+section; the derive-schema plan's stage 5 is marked done.
+
+Closure audit against the parent gate: native CLIs, JS form/canvas module and Wasm/JS bundle agree on
+validation, pixels and bounds; unsupported fields, opacity, defaults, malformed POJOs, numeric
+precision, cleanup and repeated calls have tests; `Config` changes invalidate generated artifacts.
+**Open and not silently narrowed:** (1) CI wiring with a pinned Emscripten SDK is still absent, so the
+Wasm corpus has run only locally (where `emcc` exists) and `wasm-browser` is not yet CI-validated;
+the phase is not closed until that job runs. (2) Application-defined numeric min/max remain out of
+scope, as planned. (3) Browser DOM mounting stays type-checked only.
+
 ## Test matrix
 
 | Concern | Native C | Native Go | TS/browser | Wasm/browser | Reference |

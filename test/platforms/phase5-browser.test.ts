@@ -23,7 +23,17 @@ import { runArtifact } from '../../src/boundary/index.ts';
 import { detectTarget, detectTsBrowserTarget, detectWasmBrowserTarget } from '../../src/backend/host.ts';
 import { tsTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
-import { MAIN, MODE, SETTINGS } from './image-draw-fixtures.ts';
+import {
+    baseConfig as base,
+    MAIN,
+    MODE,
+    SETTINGS,
+    decodePng,
+    pojoInvalid,
+    surface,
+    validCases,
+    type Surface as Target,
+} from './image-draw-corpus.ts';
 
 setDefaultTimeout(600_000);
 
@@ -60,80 +70,13 @@ const request = (
 });
 
 // ---------------------------------------------------------------------------------------------
-// The corpus: each case is one POJO (browser) and the equivalent command line (native).
-
-const BG = { r: 16, g: 32, b: 48, a: 255 };
-const FG = { r: 200, g: 180, b: 160, a: 255 };
-const base = { background: BG, foreground: FG, accent: { tag: 'None' }, mode: 'Blocks' };
-const BACKGROUND = ['--background', '16,32,48,255'];
-const FOREGROUND = ['--foreground', '200,180,160,255'];
-const BLOCKS = [...BACKGROUND, ...FOREGROUND, '--mode', 'Blocks'];
-
-type Pojo = Record<string, unknown>;
-
-const validCases: { name: string; config: Pojo; args: string[] }[] = [
-    { name: 'defaults', config: base, args: BLOCKS },
-    {
-        name: 'explicit defaults',
-        config: { ...base, width: 16, height: 12, repeats: 1, border: true, title: 'image' },
-        args: [...BLOCKS, '--width', '16', '--height', '12', '--repeats', '1', '--border', 'true'],
-    },
-    {
-        name: 'stripes',
-        config: { ...base, mode: 'Stripes', width: 20, height: 10 },
-        args: [...BACKGROUND, ...FOREGROUND, '--mode', 'Stripes', '--width', '20', '--height', '10'],
-    },
-    {
-        name: 'option accent',
-        config: { ...base, accent: { tag: 'Some', value: { r: 250, g: 10, b: 20, a: 255 } } },
-        args: [...BLOCKS, '--accent', '250,10,20,255'],
-    },
-    {
-        name: 'out of bounds handled',
-        config: { ...base, width: 200 },
-        args: [...BLOCKS, '--width', '200'],
-    },
-];
-
-/** `code:path` strings, matching the native CLI's one-line diagnostics. */
-const invalidCases: { name: string; config: unknown; code: string }[] = [
-    { name: 'missing required', config: { background: BG, foreground: FG }, code: 'missing:mode' },
-    { name: 'unknown field', config: { ...base, bogus: 1 }, code: 'unknown:bogus' },
-    { name: 'out of range', config: { ...base, width: 300 }, code: 'integer-range:width' },
-    // The native CLI spells this `canonical-integer`: text parsing is a CLI-only concern.
-    { name: 'negative unsigned', config: { ...base, width: -1 }, code: 'integer-range:width' },
-    { name: 'enum case', config: { ...base, mode: 'Wide' }, code: 'enum-case:mode' },
-    { name: 'bool type', config: { ...base, border: 'yes' }, code: 'type:border' },
-    {
-        name: 'bad record channel',
-        config: { ...base, background: { ...BG, b: 300 } },
-        code: 'integer-range:background.b',
-    },
-    { name: 'not a record', config: 7, code: 'shape:' },
-];
-
-// ---------------------------------------------------------------------------------------------
 // Products
 
-type Target = { width: number; height: number; put(x: number, y: number, rgba: number[]): void };
 type DrawResult = { ok: boolean; kind?: string; errors?: { code: string; path: string[] }[] };
 type Driver = {
     draw(target: Target, config: unknown): DrawResult;
     formModel(): any;
     validate(config: unknown): any;
-};
-
-/** A 32x24 RGBA surface, the platform's fixed canvas size. */
-const surface = () => {
-    const pixels = new Uint8Array(32 * 24 * 4);
-    const target: Target = {
-        width: 32,
-        height: 24,
-        put(x, y, rgba) {
-            pixels.set(rgba, (y * 32 + x) * 4);
-        },
-    };
-    return { pixels, target };
 };
 
 const sha = (bytes: Uint8Array | Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -166,30 +109,6 @@ const webAssemblyDriver = () =>
 
 // ---------------------------------------------------------------------------------------------
 // Native reference pixels: decode the deterministic PNG the native host writes.
-
-function decodePng(png: Buffer): Uint8Array {
-    let at = 8;
-    let width = 0;
-    let height = 0;
-    const data: Buffer[] = [];
-    while (at < png.length) {
-        const length = png.readUInt32BE(at);
-        const type = png.toString('latin1', at + 4, at + 8);
-        const body = png.subarray(at + 8, at + 8 + length);
-        if (type === 'IHDR') {
-            width = body.readUInt32BE(0);
-            height = body.readUInt32BE(4);
-        } else if (type === 'IDAT') data.push(body);
-        at += 12 + length;
-    }
-    const raw = inflateSync(Buffer.concat(data));
-    const rgba = new Uint8Array(width * height * 4);
-    for (let y = 0; y < height; y++) {
-        expect(raw[y * (width * 4 + 1)]).toBe(0); // filter 0 rows
-        rgba.set(raw.subarray(y * (width * 4 + 1) + 1, (y + 1) * (width * 4 + 1)), y * width * 4);
-    }
-    return rgba;
-}
 
 let nativeBuild: ReturnType<typeof buildArtifact> | undefined;
 function nativePixels(args: string[], label: string): Uint8Array {
@@ -296,16 +215,16 @@ for (const [label, load, available] of products) {
             // Explicit defaults equal omitted ones; every other case differs.
             expect(hashes.get('explicit defaults')).toBe(hashes.get('defaults'));
             expect(new Set(hashes.values()).size).toBe(validCases.length - 1);
-            for (const entry of validCases) expect([entry.name, hashes.get(entry.name)]).toEqual([entry.name, EXPECTED[entry.name]]);
+            for (const entry of validCases) expect([entry.name, hashes.get(entry.name)]).toEqual([entry.name, entry.pixelHash]);
         });
 
         it('reports the same validation codes and paths as the native CLI', async () => {
             const driver = await load();
-            for (const entry of invalidCases) {
+            for (const entry of pojoInvalid()) {
                 const { pixels, target } = surface();
                 const result = driver.draw(target, entry.config);
                 expect([entry.name, result.ok, result.kind]).toEqual([entry.name, false, 'invalid']);
-                expect([entry.name, summary(result)]).toEqual([entry.name, entry.code]);
+                expect([entry.name, summary(result)]).toEqual([entry.name, entry.pojo!]);
                 // Nothing is drawn for an invalid configuration.
                 expect(pixels.every((byte) => byte === 0)).toBe(true);
             }
@@ -422,11 +341,3 @@ describe('ts-browser bundle', () => {
 });
 
 void detectWasmBrowserTarget;
-// SHA-256 of the 32x24 RGBA surface each case draws; every adapter must reproduce these.
-const EXPECTED: Record<string, string> = {
-    defaults: '1dccea0068f9d04c89427d0264cdd5fe0e5085e366fdd702a4890e60572c5197',
-    'explicit defaults': '1dccea0068f9d04c89427d0264cdd5fe0e5085e366fdd702a4890e60572c5197',
-    stripes: 'e70974b1efa52c3005b123e6cdbface53a8c73e846587f31e5f9b85bb3801581',
-    'option accent': '82a336340699500e76a37676bc9c86914d2f0852bcd7c2ef4a30fed86da2a125',
-    'out of bounds handled': '3a34d72732ba52d5c3829b2717cde0b9f61a7117707e66ebfc85bf2b18aeb6ce',
-};
