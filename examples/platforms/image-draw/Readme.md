@@ -84,12 +84,14 @@ is `code:path` entries joined with `|`.
 
 ## Output policy
 
-The platform owns a fixed **32 x 24** canvas. `present` writes the raw, unencoded RGBA buffer
-(`32 * 24 * 4 = 3072` bytes): row-major from the top-left, four bytes per pixel in `R,G,B,A`
-order with straight (non-premultiplied) alpha. Zero-initialized pixels are transparent black.
+The platform owns a fixed **32 x 24** canvas of row-major `R,G,B,A` pixels with straight
+(non-premultiplied) alpha; zero-initialized pixels are transparent black.
 
-- `LAMINAR_IMAGE_OUTPUT` names a file to write; otherwise the buffer goes to stdout.
-- Tests compare SHA-256 hashes of the buffer, never screenshots.
+- `LAMINAR_IMAGE_OUTPUT` names a file to write: a **deterministic PNG** (8-bit RGBA, filter-0
+  rows, uncompressed "stored" deflate blocks, so neither host needs a compression library). The
+  C and Go hosts emit byte-identical files, so conformance compares one SHA-256 hash per
+  configuration, never screenshots.
+- Without the variable, the image goes to the terminal as base64 (iTerm2 inline protocol).
 
 ## Canvas lifetime and exit codes
 

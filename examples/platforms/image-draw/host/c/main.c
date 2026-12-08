@@ -5,9 +5,11 @@
  * behind a `uint64_t` handle, checks coordinates in `host_put_pixel`, and writes the raw RGBA
  * buffer during `host_present`. Release frees exactly once; `main` verifies that before exiting.
  *
- * Output policy: `host_present` writes the raw (not PNG-encoded) `width * height * 4` RGBA buffer
- * to `LAMINAR_IMAGE_OUTPUT` when that variable is set, otherwise to stdout. The platform fixes
- * the canvas at 32 x 24, so the buffer is always 3072 bytes.
+ * Output policy: `host_present` writes a deterministic PNG (8-bit RGBA, filter 0 rows,
+ * uncompressed "stored" deflate blocks, so no compression library is needed) to
+ * `LAMINAR_IMAGE_OUTPUT` when that variable is set; the Go host emits byte-identical files, so
+ * conformance tests compare one hash. Without the variable the image goes to the terminal as
+ * base64 (iTerm2 inline protocol).
  */
 #include "bindings.h"
 #include <stdio.h>
@@ -32,6 +34,7 @@ typedef struct {
 int lm_canvas_display(const lm_canvas *canvas);
 uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas);
 uint64_t calc_bmp_size(const lm_canvas *canvas);
+uint8_t *lm_canvas_to_png(const lm_canvas *canvas, size_t *length);
 
 static lm_status fail(lm_failure *failure, const char *code, const char *message) {
     failure->code = code;
@@ -106,7 +109,6 @@ static lm_status host_present(void *context, uint64_t handle, lm_present_outcome
         out->status = fail(&out->as.failure, "invalid-value", "unknown canvas handle");
         return out->status;
     }
-    size_t bytes = (size_t)canvas->width * (size_t)canvas->height * 4u;
     const char *path = getenv("LAMINAR_IMAGE_OUTPUT");
     if (!path || !*path) {
         if (lm_canvas_display(canvas) != 1) {
@@ -119,9 +121,11 @@ static lm_status host_present(void *context, uint64_t handle, lm_present_outcome
             out->status = fail(&out->as.failure, "output", "failed to open the output path");
             return out->status;
         }
-        uint8_t *bmp = lm_canvas_to_bmp(canvas);
-        size_t written = fwrite(bmp, 1, calc_bmp_size(canvas), file);
-        if (fclose(file) != 0 || written != bytes) {
+        size_t length = 0;
+        uint8_t *png = lm_canvas_to_png(canvas, &length);
+        size_t written = png ? fwrite(png, 1, length, file) : 0;
+        free(png);
+        if (!png || fclose(file) != 0 || written != length) {
             out->status = fail(&out->as.failure, "output", "failed to write the image");
             return out->status;
         }
@@ -339,6 +343,120 @@ uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas)
     }
 
     return bmp;
+}
+
+/* Deterministic PNG: 8-bit RGBA, filter-0 rows, stored (uncompressed) deflate
+ * blocks and no compression library. The Go host emits byte-identical files,
+ * so conformance compares one hash per configuration. */
+
+static void lm_write_u32be(uint8_t *p, uint32_t v)
+{
+    p[0] = v >> 24;
+    p[1] = v >> 16;
+    p[2] = v >> 8;
+    p[3] = v;
+}
+
+static uint32_t lm_crc32(const uint8_t *data, size_t length)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < length; i++) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; bit++)
+            crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+static uint32_t lm_adler32(const uint8_t *data, size_t length)
+{
+    uint32_t a = 1u, b = 0u;
+    for (size_t i = 0; i < length; i++) {
+        a = (a + data[i]) % 65521u;
+        b = (b + a) % 65521u;
+    }
+    return (b << 16) | a;
+}
+
+static void lm_png_chunk(uint8_t **cursor, const char *type, const uint8_t *data, size_t length)
+{
+    uint8_t *out = *cursor;
+    lm_write_u32be(out, (uint32_t)length);
+    memcpy(out + 4, type, 4);
+    if (length) memcpy(out + 8, data, length);
+    lm_write_u32be(out + 8 + length, lm_crc32(out + 4, 4 + length));
+    *cursor = out + 12 + length;
+}
+
+uint8_t *lm_canvas_to_png(const lm_canvas *canvas, size_t *length)
+{
+    if (!canvas || !canvas->pixels || canvas->width <= 0 || canvas->height <= 0)
+        return NULL;
+    size_t width = (size_t)canvas->width;
+    size_t height = (size_t)canvas->height;
+    size_t raw = height * (1 + width * 4);
+    size_t blocks = (raw + 65534) / 65535;
+    if (blocks == 0) blocks = 1;
+    size_t zlib = 2 + blocks * 5 + raw + 4;
+    /* signature + IHDR chunk + IDAT chunk + IEND chunk */
+    size_t total = 8 + 25 + (12 + zlib) + 12;
+    uint8_t *png = calloc(1, total);
+    uint8_t *rows = calloc(1, raw);
+    uint8_t *stream = calloc(1, zlib);
+    if (!png || !rows || !stream) {
+        free(png);
+        free(rows);
+        free(stream);
+        return NULL;
+    }
+    size_t at = 0;
+    for (size_t y = 0; y < height; y++) {
+        rows[at++] = 0; /* filter: none */
+        for (size_t x = 0; x < width; x++) {
+            const uint8_t *pixel = canvas->pixels + (y * width + x) * 4;
+            rows[at++] = pixel[0];
+            rows[at++] = pixel[1];
+            rows[at++] = pixel[2];
+            rows[at++] = pixel[3];
+        }
+    }
+    const uint8_t signature[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    memcpy(png, signature, 8);
+    uint8_t *cursor = png + 8;
+    uint8_t ihdr[13];
+    lm_write_u32be(ihdr, (uint32_t)width);
+    lm_write_u32be(ihdr + 4, (uint32_t)height);
+    ihdr[8] = 8;  /* bit depth */
+    ihdr[9] = 6;  /* color type: RGBA */
+    ihdr[10] = 0; /* compression: deflate */
+    ihdr[11] = 0; /* filter: none */
+    ihdr[12] = 0; /* interlace: none */
+    lm_png_chunk(&cursor, "IHDR", ihdr, 13);
+    stream[0] = 0x78;
+    stream[1] = 0x01;
+    size_t z = 2;
+    size_t done = 0;
+    for (size_t block = 0; block < blocks; block++) {
+        size_t take = raw - done;
+        if (take > 65535) take = 65535;
+        /* One header byte: BFINAL, then BTYPE=00 (stored). */
+        stream[z++] = (uint8_t)((done + take >= raw) ? 1 : 0);
+        /* LEN and NLEN are little-endian u16. */
+        lm_write_u16(stream + z, (uint16_t)take);
+        z += 2;
+        lm_write_u16(stream + z, (uint16_t)(~take));
+        z += 2;
+        memcpy(stream + z, rows + done, take);
+        z += take;
+        done += take;
+    }
+    lm_write_u32be(stream + z, lm_adler32(rows, raw));
+    lm_png_chunk(&cursor, "IDAT", stream, zlib);
+    lm_png_chunk(&cursor, "IEND", NULL, 0);
+    free(rows);
+    free(stream);
+    *length = (size_t)(cursor - png);
+    return png;
 }
 
 int lm_canvas_display(const lm_canvas *canvas)

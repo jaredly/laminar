@@ -325,11 +325,13 @@ const BACKGROUND = ['--background', '16,32,48,255'];
 const FOREGROUND = ['--foreground', '200,180,160,255'];
 const BLOCKS = [...BACKGROUND, ...FOREGROUND, '--mode', 'Blocks'];
 
+// The hashes are SHA-256 of the deterministic PNG both hosts write to LAMINAR_IMAGE_OUTPUT
+// (8-bit RGBA, filter-0 rows, stored deflate blocks), so C and Go must agree byte for byte.
 const validCases: { name: string; args: string[]; hash: string }[] = [
     {
         name: 'defaults',
         args: BLOCKS,
-        hash: '1dccea0068f9d04c89427d0264cdd5fe0e5085e366fdd702a4890e60572c5197',
+        hash: '1fc05414aca42b178fe4c4229e806fa04fc2dc8a8c9b62c4257bd5f224eb7842',
     },
     {
         name: 'explicit defaults',
@@ -346,7 +348,7 @@ const validCases: { name: string; args: string[]; hash: string }[] = [
             '--title',
             'image',
         ],
-        hash: '1dccea0068f9d04c89427d0264cdd5fe0e5085e366fdd702a4890e60572c5197',
+        hash: '1fc05414aca42b178fe4c4229e806fa04fc2dc8a8c9b62c4257bd5f224eb7842',
     },
     {
         name: 'stripes',
@@ -360,17 +362,17 @@ const validCases: { name: string; args: string[]; hash: string }[] = [
             '--height',
             '10',
         ],
-        hash: 'e70974b1efa52c3005b123e6cdbface53a8c73e846587f31e5f9b85bb3801581',
+        hash: 'caa3e047cb6b8ad491f9c1925cb354e723510342e36d63df8ef79c4f59e0cfb6',
     },
     {
         name: 'option accent',
         args: [...BLOCKS, '--accent', '250,10,20,255'],
-        hash: '82a336340699500e76a37676bc9c86914d2f0852bcd7c2ef4a30fed86da2a125',
+        hash: '0f4f576e433514c2d4effdc9578c0db32f66fdccc0ddec314fa9cb3b72a6c61c',
     },
     {
         name: 'out of bounds handled',
         args: [...BLOCKS, '--width', '200'],
-        hash: '3a34d72732ba52d5c3829b2717cde0b9f61a7117707e66ebfc85bf2b18aeb6ce',
+        hash: '331fe25626cd99df11d05b53d2a87fcc444908dfde68bca031994d7c9ba38702',
     },
 ];
 
