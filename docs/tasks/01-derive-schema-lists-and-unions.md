@@ -39,11 +39,14 @@ an ineligible type fails the contract with `schema-unsupported`.
 - Crossing the platform boundary with these types (02, 03).
 - Recursion (04).
 
-## Open questions
+## Decisions
 
-- A byte-format version bump, or new tags within version 1? Existing snapshots must keep decoding.
-- A canonical case order for union cases in the encoding (the error-row convention is alphabetical
-  by case name; see 02).
+- A byte-format version bump is fine (transport 1 → 2). The new tags are additive, so existing
+  snapshots keep decoding.
+- Union cases are ordered alphabetically by case name, matching the error-row convention (see 02).
+
+The implementation plan is
+[`docs/plans/platform-unions-01-derive-schema-lists-and-unions.md`](../plans/platform-unions-01-derive-schema-lists-and-unions.md).
 
 ## Done when
 
