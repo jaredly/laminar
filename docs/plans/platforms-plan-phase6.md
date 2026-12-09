@@ -4,7 +4,8 @@ Status: draft (2026-12-08); stage 0 done (2026-12-08, see [Stage 0 findings](#st
 stage 1 done (2026-12-08, see [Stage 1 findings](#stage-1-findings)); stage 2 done (2026-12-08,
 see [Stage 2 findings](#stage-2-findings)); stage 3 done with the Go adapter not built (2026-12-08,
 see [Stage 3 findings](#stage-3-findings)); stage 4 done on C and ts-node (2026-12-08, see
-[Stage 4 findings](#stage-4-findings)). Implements
+[Stage 4 findings](#stage-4-findings)); stage 5 done (2026-12-08, see
+[Stage 5 findings](#stage-5-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -67,7 +68,7 @@ resolver/assembler. Ordering is in [Stages](#stages); this table says what each 
 | 2 | `restricted` (read-only filesystem and stdout) with a hostile-library fixture | C, Go, ts-node | Aliases, dependencies and first-class values cannot recover ambient authority | None |
 | 3 | `sqlite` | C, ts-node (Go not advertised; see [Stage 3 findings](#stage-3-findings)) | Dependent long-lived resources, transaction cleanup, checked versus unexpected errors, dishonest-host detection | None for the platform; stage 4 for host-owned lending |
 | 4 | `sqlite-repl` (a product of #3) | C, ts-node (Go not advertised; see [Stage 4 findings](#stage-4-findings)) | A host-owned long-lived handle lent to repeated sequential entries | Yes: borrowed resource parameters on exported wrappers, an adapter-declared `repeatable` policy, a ts-node re-entry guard |
-| 5 | `go-http` | Go only | Request-handler contract, repeated entry, then concurrent entries; single-backend specialization with a clear rejection diagnostic | Concurrency contract; possibly per-entry task isolation |
+| 5 | `go-http` | Go only | Request-handler contract, sequential entries (a fresh instance per request under one lock), concurrent entries in stage 7; single-backend specialization with a clear rejection diagnostic | Only the rejection wording (stage 5); concurrency is stage 7 |
 | 6 | `tea-ui` (model/update/view) | ts-browser plus a terminal host | Application-supplied `Model`/`Msg`, a host-held model across calls, schema-derived save/restore | Possibly longer-lived model handles |
 | 7 | `worker-queue` | Go, ts-node | Host-triggered async callbacks, shutdown with outstanding tasks, cancellation policy | Async lifecycle contract |
 | 8 | Cross-platform libraries | C, Go, ts-node | A callback-based pure library works on every platform; a platform-importing library is rejected under another platform identity | None expected |
@@ -356,6 +357,12 @@ adapter list (verified in stage 0, finding V13); stage 5 only improves the wordi
 Gate: end-to-end tests through a real listener on an ephemeral port; request body and header
 Unicode and bytes; checked-error mapping to HTTP status; unexpected failure maps to 500 and does
 not poison later requests.
+
+Status: done (2026-12-08). Platform, applications and Readme: `examples/platforms/go-http`
+(`platform/`, `apps/`); test: `test/platforms/phase6-go-http.test.ts` (54 tests, about 50 s with Go; a
+step of the `platform-extensibility` CI job with `LAMINAR_REQUIRE_GO_HTTP=1`). `src/` changed in one place,
+the wording of `platform/unsupported-adapter` (`src/platform.ts`); the platform builds with the compiler
+from the opening commit. See the [Stage 5 findings](#stage-5-findings).
 
 ### Stage 6 — `tea-ui`
 
@@ -965,3 +972,85 @@ resource-result cases kept rejected.
 - **Stage 7 (concurrency).** The lend flag and the instance check are the two rejection points; concurrent
   hosts use one instance per entry and a synchronized or exclusive connection (`connection in use`).
   Re-entry on ts-node is now `LifecycleError` for every platform product.
+
+## Stage 5 findings
+
+Built: `examples/platforms/go-http` (see its [Readme](../../examples/platforms/go-http/Readme.md)). The
+platform `local:go-http` has modules `Http`, `Log` (one hosted `line`, effect `Write`) and `Driver`, one
+adapter (`go-native`, an `executable` product, default `single` policy) and the contract
+`handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response`. `Request` is
+`{method, path, query, headers, body: Vector(U8)}`, `Response` is `{status, headers, body}`; the driver maps
+`Http.Error` (`BadRequest`, `Conflict`, `Forbidden`, `Internal`, `MethodNotAllowed`, `NotFound`) to 400, 409,
+403, 500, 405, 404 and returns data, so the wrapper never throws (E1). Applications: `server` (a corpus
+handler) and `trap` (a deliberate deferred type error).
+
+### Compiler changes (`src/`)
+
+One: `selectPlatformAdapter` in `src/platform.ts` now words the no-adapter case as `Platform local:go-http
+has no adapter for profile c-native; supported: local:go-http/go-native (go-native)` (code
+`platform/unsupported-adapter` unchanged; the ambiguous case keeps its old text). Two existing tests that
+matched the old sentence were widened to also accept `has no adapter for` (`phase4`, `stage4-commands`).
+Not changed: the Go lifecycle, the Go entry conversion, anything else. The compiler from the opening commit
+(`22c11aa`) builds `server.lm` for Go unchanged (checked once by hand from a `git archive` tree, not in CI), so
+the platform needs no compiler work beyond the wording.
+
+### Gate result
+
+| Gate item | Result |
+| --- | --- |
+| End-to-end through a real listener on an ephemeral port | **Met**: the host binds `127.0.0.1:0` and prints `listening http://127.0.0.1:<port>`; tests read the port from it and speak raw HTTP over `net` sockets, so the bytes on the wire are the bytes the test wrote. The corpus runs in `ordinary+strict` and `optimized+deferred` builds against one set of expectations. |
+| Request body and header Unicode and bytes | **Met**: all 256 byte values and a 512 KiB body echo byte for byte; a body that is not UTF-8 is carried untouched and `Http.decode` rejects overlong, surrogate, truncated and above-U+10FFFF forms (400); a Unicode path (`%C3%AB`, `%F0%9F%98%80`), the raw query, and Unicode request and response header values round-trip; a header value or path that is not valid UTF-8 is a 400 before the program runs (stderr unchanged). |
+| Checked-error mapping to HTTP status | **Met**: six cases plus unknown routes, each with its message as a `text/plain` body; later requests unaffected. |
+| Unexpected failure is 500 and does not poison later requests | **Met** for two causes: a trap (deferred type error; nine interleaved requests, then 40 concurrent) and a host panic in a hosted operation (patched copy of the host; three rounds). The reply is `internal error` with no cause; stderr has `fatal: deferred-type-error: ...` or `fatal: panic: host or runtime panic`. A response the host cannot represent (status 42, a header line without a colon) is also a 500 and logged. |
+| `--target native` rejected before any tool probing, with the Go-only list | **Met** for `native`, `wasm32` and `ts`: the toolchain resolver is never called and the message is pinned exactly. |
+| Stage 3's open clause: adding a Go adapter needed no change to the C adapter or contract | Not applicable: `go-http` is Go-only and no existing platform gained a Go adapter. It stays open for a future `sqlite` Go adapter. |
+
+Also tested: one entry at a time (a patched `Log.line` holds 50 ms and reports overlap: none with the lock for
+12 concurrent requests, reported when the lock is removed, so the lock is what serializes); graceful shutdown
+(`SIGTERM` during a 600 ms request: the request completes, exit 0, the listener is closed); `-max-body` (413 at
+limit + 1, 200 at the limit); usage errors (exit 64); HEAD, 201/204/418 and repeated `set-cookie`.
+
+### Findings that affect later stages
+
+- **H1. A fresh instance per request: no Go `repeatable` policy and no `src/` change.** A Go instance is
+  finished after one entry (`single`); the host creates, enters and destroys one per request under the lock.
+  This is also the stage-7 shape (one instance per in-flight request), and it is why a trap cannot poison
+  anything. Measured: about 0.05 ms per request over keep-alive on loopback (optimized build, macOS/arm64), so no
+  pool is needed. Go still has no lender and no `repeatable` lifecycle (stage 4 E11); a Go product that must hold
+  a host-owned resource across requests keeps it in the host and passes data, as here.
+- **H2. Concurrency is a lock removal away, not a free change.** Without the lock each request already runs
+  on its own instance and every entry stays valid (the unlocked probe build served 12 concurrent requests); what
+  stage 7 owns is the contract for shared host state (`Log.line` writes under its own lock), shutdown with
+  several requests in flight (already `Shutdown`-based here) and the documented overlap error for adapters that do
+  not opt in. A Go instance still answers `LifecycleError` to an overlapping entry on one instance.
+- **H3. A `mut` request is read with `dup(~request.field)`.** The wire gives the wrapper a `mut` record (it holds a
+  `Vector(U8)`), so the contract says `(mut Http.Request)`. A plain field read or `match request.path` consumes the
+  record; `let path = dup(~request.path)` keeps it, and `~request.body` is the borrow. A handler written with a
+  shared `(Http.Request)` parameter is accepted too. The `Http` helpers take `~Vector(U8)`.
+- **H4. Operator precedence bit the UTF-8 code.** `%` binds more loosely than `+` (`128 + code % 64` is
+  `(128 + code) % 64`); `/` and `*` bind tighter. The helpers parenthesize every remainder. A platform author
+  writing byte-level code in Laminar should expect it; the Unicode round trip caught it.
+- **H5. An unannotated effect row is unrestricted.** `handle :: (...) ={Http.Error}> ...` without a `!` part
+  accepts `Log.line`; use `={Http.Error, ![]}>` for "no effects" (stage 2 R4 again).
+- **H6. `laminar run` buffers output until the process exits**, so a server is built (`laminar build`) and started
+  directly. The tests do the same through `buildArtifact` and the artifact's `execution.command`.
+- **H7. Go's recovery hides a host panic's text.** The generated bindings recover a panic in a hosted operation as
+  `Fatal{Code: "panic", Message: "host or runtime panic"}`; the original value is not available to the host log.
+  Acceptable here (the client learns nothing either way); a platform that wants the cause must log inside the
+  operation before it can panic.
+- **H8. Record fields in Go are named by the hex of the field name** (`F_626f6479` is `body`) and the record types
+  by a hash, but the generated comments and the argument struct (`LmHandleArgs.A0`) let a host fill and read a
+  record without spelling a type name, so a change of shape is a compile error in the host, not a silent change.
+- **H9. Not done or not verified.** TLS, streaming bodies (bodies are read whole and capped by `-max-body`),
+  trailers, HTTP/2, Windows, Linux (this stage ran on macOS/arm64 with Go 1.26.3; CI is the first Linux run), and
+  the pristine-compiler claim in CI (checked once by hand). The pre-existing failure of `stage4-commands`
+  "unknown targets and adapters fail before probing" (it matches an older `--target` error sentence in
+  `src/platform-project.ts`) is unrelated and was left alone.
+
+### Notes for later stages
+
+- **Stage 6 (`tea-ui`).** Nothing from stage 5 is needed. A Go terminal host can reuse the one-instance-per-entry
+  shape and the data-in, data-out wrapper.
+- **Stage 7.** Build on `go-http`: drop the lock, keep one instance per request, give shared host state its own
+  concurrency mode and test shutdown with several requests in flight. Add a cancellation poll only with a measured
+  need (concurrency contract, decision 4).

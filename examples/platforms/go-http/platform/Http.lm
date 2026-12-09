@@ -1,0 +1,195 @@
+// Request and response as closed records, the only shapes the wire carries. A list of records is
+// not transferable, so headers travel as one string of `name: value` lines separated by `\n`:
+// request header names are lower-cased and sorted, one line per value, and every value is valid
+// UTF-8 (the host answers 400 before the program runs otherwise); response lines are parsed by
+// the host and an invalid one is a 500. Bodies are bytes.
+//
+// The helpers below are ordinary Laminar code over those records (UTF-8 encoding and decoding,
+// header lookup, failure responses). They are quadratic in the length of the text they build, which
+// is fine for the small bodies a handler shapes as text; a handler that moves large bodies passes
+// the bytes through untouched.
+type Http := []
+
+impl Http {
+    type Request = {
+        method: String,
+        path: String,
+        query: String,
+        headers: String,
+        body: Vector(U8),
+    }
+
+    type Response = {status: Int, headers: String, body: Vector(U8)}
+
+    // Checked errors a handler may throw. The driver maps each to a status and a plain-text body:
+    // BadRequest 400, Forbidden 403, NotFound 404, MethodNotAllowed 405, Conflict 409, Internal 500.
+    type Error = [
+        BadRequest(String),
+        Conflict(String),
+        Forbidden(String),
+        Internal(String),
+        MethodNotAllowed(String),
+        NotFound(String),
+    ]
+
+    // A plain-text response. Throws `Internal` only if the body cannot be allocated.
+    text :: (Int, String) ={Error}> Response
+    fn text(status, body) {
+        {status: status, headers: "content-type: text/plain; charset=utf-8", body: encode(body)}
+    }
+
+    // The response the driver builds for a checked error. It never fails: a message that cannot
+    // be encoded is dropped and the status stands alone.
+    fn failure(status: Int, message: String): Response {
+        try {
+            text(status, message)
+        } catch {
+            _ -> {status: status, headers: "", body: [::]}
+        }
+    }
+
+    // UTF-8 bytes of a string.
+    encode :: (String) ={Error}> Vector(U8)
+    fn encode(text) {
+        let chars = String.charList(text)
+        try {
+            let mut out = Vector.array(byteCount(chars, 0), U8.fromInteger(0))
+            fill(chars, 0, ~out)
+            out
+        } catch {
+            _ -> throw Internal("cannot allocate the response body")
+        }
+    }
+
+    fn byteCount(chars: List(Char), total: Int): Int {
+        match chars {
+            [] -> total
+            [char, ...rest] -> {
+                let code = Char.code(char)
+                byteCount(rest, total + (if code < 128 then 1 else if code < 2048 then 2 else if code < 65536 then 3 else 4))
+            }
+        }
+    }
+
+    // `%` binds more loosely than `+` in Laminar, so every remainder below is parenthesized.
+    fn put(at: Int, value: Int, ~out: ~Vector(U8)): () {
+        out[at] := U8.fromInteger(value)
+        ()
+    }
+
+    fn fill(chars: List(Char), at: Int, ~out: ~Vector(U8)): () {
+        match chars {
+            [] -> ()
+            [char, ...rest] -> {
+                let code = Char.code(char)
+                if code < 128 then {
+                    put(at, code, ~out)
+                    fill(rest, at + 1, ~out)
+                } else if code < 2048 then {
+                    put(at, 192 + code / 64, ~out)
+                    put(at + 1, 128 + (code % 64), ~out)
+                    fill(rest, at + 2, ~out)
+                } else if code < 65536 then {
+                    put(at, 224 + code / 4096, ~out)
+                    put(at + 1, 128 + (code / 64 % 64), ~out)
+                    put(at + 2, 128 + (code % 64), ~out)
+                    fill(rest, at + 3, ~out)
+                } else {
+                    put(at, 240 + code / 262144, ~out)
+                    put(at + 1, 128 + (code / 4096 % 64), ~out)
+                    put(at + 2, 128 + (code / 64 % 64), ~out)
+                    put(at + 3, 128 + (code % 64), ~out)
+                    fill(rest, at + 4, ~out)
+                }
+            }
+        }
+    }
+
+    // The text a body holds. Bytes that are not well-formed UTF-8 (overlong forms, surrogates,
+    // truncated sequences, values above U+10FFFF) are `BadRequest`.
+    decode :: (~Vector(U8)) ={Error}> String
+    fn decode(~bytes) {
+        try {
+            decodeFrom(0, ~bytes, "")
+        } catch {
+            _ -> throw BadRequest("body is not valid UTF-8")
+        }
+    }
+
+    fn byteAt(i: Int, ~bytes: ~Vector(U8)): Int { Int.fromInteger(dup(~bytes[i])) }
+
+    fn continuation(i: Int, ~bytes: ~Vector(U8)): Int {
+        let b = byteAt(i, ~bytes)
+        if b >= 128 && b < 192 then { b - 128 } else { panic("not a continuation byte") }
+    }
+
+    fn decodeFrom(i: Int, ~bytes: ~Vector(U8), acc: String): String {
+        if i == Vector.size(~bytes) then { acc } else {
+            let b0 = byteAt(i, ~bytes)
+            if b0 < 128 then {
+                decodeFrom(i + 1, ~bytes, "${acc}${Char.fromCode(b0)}")
+            } else if b0 >= 194 && b0 < 224 then {
+                let code = (b0 - 192) * 64 + continuation(i + 1, ~bytes)
+                decodeFrom(i + 2, ~bytes, "${acc}${Char.fromCode(code)}")
+            } else if b0 >= 224 && b0 < 240 then {
+                let code = (b0 - 224) * 4096 + continuation(i + 1, ~bytes) * 64 + continuation(i + 2, ~bytes)
+                if code < 2048 then { panic("overlong") } else {
+                    decodeFrom(i + 3, ~bytes, "${acc}${Char.fromCode(code)}")
+                }
+            } else if b0 >= 240 && b0 < 245 then {
+                let code = (b0 - 240) * 262144 + continuation(i + 1, ~bytes) * 4096 + continuation(i + 2, ~bytes) * 64 + continuation(i + 3, ~bytes)
+                if code < 65536 then { panic("overlong") } else {
+                    decodeFrom(i + 4, ~bytes, "${acc}${Char.fromCode(code)}")
+                }
+            } else { panic("not a leading byte") }
+        }
+    }
+
+    // The first value of a request header, `name` in lower case; `None` if it is absent.
+    fn header(headers: String, name: String): Option(String) {
+        findHeader(lines(String.charList(headers), ""), "${name}: ")
+    }
+
+    fn lines(chars: List(Char), line: String): List(String) {
+        match chars {
+            [] -> if line == "" then [] else [line]
+            [char, ...rest] -> {
+                if char == '\n' then { [line, ...lines(rest, "")] } else {
+                    lines(rest, "${line}${char}")
+                }
+            }
+        }
+    }
+
+    fn findHeader(lines: List(String), prefix: String): Option(String) {
+        match lines {
+            [] -> Option.None
+            [line, ...rest] -> match dropPrefix(String.charList(line), String.charList(prefix)) {
+                Option.Some(value) -> Option.Some(value)
+                Option.None -> findHeader(rest, prefix)
+            }
+        }
+    }
+
+    // The rest of `text` after `prefix`, or `None` if it does not start with it.
+    fn stripPrefix(text: String, prefix: String): Option(String) {
+        dropPrefix(String.charList(text), String.charList(prefix))
+    }
+
+    fn dropPrefix(chars: List(Char), prefix: List(Char)): Option(String) {
+        match prefix {
+            [] -> Option.Some(join(chars, ""))
+            [wanted, ...more] -> match chars {
+                [] -> Option.None
+                [char, ...rest] -> if char == wanted then dropPrefix(rest, more) else Option.None
+            }
+        }
+    }
+
+    fn join(chars: List(Char), acc: String): String {
+        match chars {
+            [] -> acc
+            [char, ...rest] -> join(rest, "${acc}${char}")
+        }
+    }
+}

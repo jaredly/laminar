@@ -1,0 +1,24 @@
+import Http
+import Log
+
+type Driver := []
+
+// The driver is exposed because the linking wrapper calls it, so everything public here is callable
+// by an application; nothing privileged lives on it.
+impl Driver {
+    // A checked error of `handle` becomes a response: the status of the case and its message as a
+    // plain-text body. A request that returns normally keeps whatever status the application chose.
+    respond :: ((mut Http.Request) ={Http.Error, !Log.Write}> Http.Response, mut Http.Request) ={!Log.Write}> Http.Response
+    fn respond(handler, mut request) {
+        try {
+            handler(request)
+        } catch {
+            BadRequest(m) -> Http.failure(400, m)
+            Conflict(m) -> Http.failure(409, m)
+            Forbidden(m) -> Http.failure(403, m)
+            Internal(m) -> Http.failure(500, m)
+            MethodNotAllowed(m) -> Http.failure(405, m)
+            NotFound(m) -> Http.failure(404, m)
+        }
+    }
+}

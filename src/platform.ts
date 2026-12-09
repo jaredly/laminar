@@ -387,12 +387,25 @@ export function selectPlatformAdapter(
     const candidates = platform.adapters.filter(
         (a) => (!profile || a.profile === profile) && (!id || a.id === id),
     );
-    if (candidates.length !== 1)
+    if (candidates.length !== 1) {
+        const available = platform.adapters.map((a) => `${a.id} (${a.profile})`).join(', ');
+        if (candidates.length)
+            fail(
+                source,
+                'ambiguous-adapter',
+                `Select exactly one adapter for ${platform.id}; available: ${available}`,
+            );
+        // A platform may support fewer backends than the CLI offers (a single-backend platform
+        // such as go-http): name what was asked for and what the platform supports.
+        const requested = [id && `adapter ${id}`, profile && `profile ${profile}`]
+            .filter(Boolean)
+            .join(' on ');
         fail(
             source,
-            candidates.length ? 'ambiguous-adapter' : 'unsupported-adapter',
-            `Select exactly one adapter for ${platform.id}; available: ${platform.adapters.map((a) => `${a.id} (${a.profile})`).join(', ')}`,
+            'unsupported-adapter',
+            `Platform ${platform.id} has no adapter for ${requested || 'this target'}; supported: ${available}`,
         );
+    }
     const adapter = candidates[0]!;
     if (!(SUPPORTED_ABI_VERSIONS as readonly number[]).includes(adapter.abiVersion))
         fail(source, 'abi-version', `Unsupported host ABI ${adapter.abiVersion}`);

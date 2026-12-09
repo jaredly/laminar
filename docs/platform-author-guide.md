@@ -3,8 +3,8 @@
 Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
-(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`). Later
-phase-6 stages extend it (request handlers, distribution). The runnable material is
+(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`). Later
+phase-6 stages extend it (distribution). The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
 
@@ -300,6 +300,30 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
 The compiler work this took (`src/boundary/transfer.ts`, the C and TypeScript lowerings, the manifest
 loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler rejects the platform with
 `boundary/lens`, which the test pins.
+
+## A single-backend request handler
+
+[`examples/platforms/go-http`](../examples/platforms/go-http/Readme.md) (stage 5, tested by
+`test/platforms/phase6-go-http.test.ts`) is a platform with one adapter, Go, whose application supplies
+`handle` and whose host serves HTTP. It needed no compiler work beyond a clearer diagnostic.
+
+- **Advertise one backend and let the rest fail early.** List one adapter in `platform.json`; any other
+  `--target` fails with `platform/unsupported-adapter` while the manifest is read, before a toolchain is
+  probed, naming the platform's support list.
+- **Request and response are closed records.** A list of header records is not transferable, so headers are a
+  string of `name: value` lines and the body is `Vector(U8)`. Put the conventions in the platform's modules
+  (`Http` has UTF-8 encode and decode and header lookup in ordinary Laminar) and let the host refuse what it cannot
+  represent before the program runs (a header that is not UTF-8 is a 400) or after (a bad status is a 500).
+- **The driver turns checked errors into data.** `Driver.respond` catches the contract's error union and returns a
+  response, so the wrapper never throws and one signature works for any adapter that might join later.
+- **A Go instance serves one entry, so make one per request.** Create, enter and destroy an instance per request
+  under a lock; nothing carries over, so an unexpected failure (a trap, a host panic) is a `500` and the next
+  request is unaffected. It costs about 0.05 ms. Concurrency later means removing the lock and keeping one
+  instance per in-flight request (the [concurrency contract](plans/platforms-phase6-concurrency-contract.md)).
+- **A `mut` record is read with `dup(~r.field)`** and `%` binds more loosely than `+` (stage 5 findings H3, H4).
+- **Test through the real thing.** Start the built executable on port 0, read the address from its first stdout line
+  and speak raw HTTP over a socket so the bytes are exact; patch a copy of the host to prove timing and failure
+  claims (an overlap probe, a panicking operation).
 
 ## The extensibility gate
 

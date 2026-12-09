@@ -263,6 +263,13 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_SQLITE: '1'
         run: bun test test/platforms/phase6-sqlite-repl.test.ts
+      # Stage 5: go-http, a Go-only request handler served through a real listener on an ephemeral
+      # port (loopback only; no external network). Needs the Go toolchain this job installs.
+      - name: go-http request handler through a real listener (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_GO_HTTP: '1'
+        run: bun test test/platforms/phase6-go-http.test.ts
 
   # Keep the original required check name for the complete backend gate.
   backend:

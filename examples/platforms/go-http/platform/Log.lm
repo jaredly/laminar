@@ -1,0 +1,9 @@
+// A line for the host's log (its stderr). A hosted operation with no checked error: the one
+// thing a handler can say to the process that serves it.
+type Log := []
+
+impl Log {
+    effect Write
+
+    hosted line :: (String) ={!Write}> ()
+}

@@ -1,0 +1,23 @@
+// laminar: dual
+app { pf: platform "../platform" }
+import pf.Http
+import pf.Log
+
+// A handler with a deliberate unexpected failure: `/trap` evaluates a type error. It only builds
+// with `--type-errors defer`, where the error is a trap when reached; no `try` catches it, so the
+// entry ends as an unexpected failure with no cleanup and the host answers 500. Every other path
+// shows that the next request is served normally.
+//
+//   GET /          200 `ok`
+//   GET /trap      the trap -> 500 `internal error`, the cause only in the host's log
+//   GET /missing   NotFound -> 404
+
+handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response
+fn handle(mut request) {
+    let path = dup(~request.path)
+    if path == "/" then { Http.text(200, "ok") } else {
+        if path == "/trap" then { Http.text(200, "${1 + "oops"}") } else {
+            throw NotFound("no route")
+        }
+    }
+}
