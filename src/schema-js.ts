@@ -262,6 +262,13 @@ export function generateSchemaArtifactFromShapes(
                 return shape;
             case 'option':
                 return { kind: 'option', inner: inline(shape.inner, seen) };
+            case 'list':
+            case 'union':
+                // The external JavaScript codec for these arrives in stage 4 of
+                // docs/plans/platform-unions-01-derive-schema-lists-and-unions.md.
+                throw Error(
+                    `The external JavaScript artifact does not support ${shape.kind} schemas yet`,
+                );
             case 'record':
                 return {
                     kind: 'record',
@@ -344,6 +351,9 @@ function typeText(shape: CheckedSchemaShape): string {
                       .map((field) => `${JSON.stringify(field.key)}: ${typeText(field.shape)}`)
                       .join('; ')} }`
                 : '{}';
+        case 'list':
+        case 'union':
+            throw Error(`${shape.kind} shapes are not supported by the external artifact yet`);
         case 'nominal':
             throw Error('nominal shapes are inlined before generation');
     }
