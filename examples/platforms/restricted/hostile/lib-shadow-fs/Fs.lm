@@ -1,0 +1,4 @@
+type Fs := {}
+impl Fs {
+    hosted writeFile :: (String, String) => ()
+}

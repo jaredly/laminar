@@ -1,0 +1,10 @@
+type Msg := [
+    /// Add one.
+    Increment
+    /// An unexpected failure: evaluates a deliberate type error.
+    Boom
+]
+
+impl Msg {
+    derive schema
+}

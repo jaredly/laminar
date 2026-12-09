@@ -1,0 +1,11 @@
+// Step 1: a scalar host operation. A bodyless `hosted` declaration plus one function per
+// adapter is the whole implementation; no compiler change is involved.
+type Random := {}
+impl Random {
+    // The platform-scoped effect a caller must be allowed to perform. Its identity is the
+    // platform id plus `Random.Draw`, so it cannot collide with another platform's effect.
+    effect Draw
+
+    // Deterministic xorshift32 (seed 2463534242), so every adapter prints the same numbers.
+    hosted nextU32 :: () ={!Draw}> U32
+}

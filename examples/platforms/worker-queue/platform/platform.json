@@ -1,0 +1,66 @@
+{
+    "schemaVersion": 1,
+    "id": "local:worker-queue",
+    "root": ".",
+    "modules": ["Worker", "Log", "Queue", "Timer", "Stats", "Driver"],
+    "entries": ["platformMessage", "platformTimer", "platformSignal"],
+    "link": {
+        "imports": ["Driver"],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:worker-queue/go-native",
+            "profile": "go-native",
+            "abiVersion": 1,
+            "operations": {
+                "Worker.cancelled": "Cancelled",
+                "Worker.shutdown": "Shutdown",
+                "Worker.pause": "Pause",
+                "Log.line": "Line",
+                "Queue.publish": "Publish",
+                "Timer.after": "After",
+                "Timer.cancel": "CancelTimer",
+                "Stats.incr": "Incr",
+                "Stats.get": "Get"
+            },
+            "exports": {
+                "platformMessage": "Message",
+                "platformTimer": "Timer",
+                "platformSignal": "Signal"
+            },
+            "product": "executable",
+            "assembly": {
+                "module": "host/go"
+            }
+        },
+        {
+            "id": "local:worker-queue/ts-node",
+            "profile": "ts-node",
+            "abiVersion": 1,
+            "operations": {
+                "Worker.cancelled": "cancelled",
+                "Worker.shutdown": "shutdown",
+                "Worker.pause": "pause",
+                "Log.line": "logLine",
+                "Queue.publish": "publish",
+                "Timer.after": "after",
+                "Timer.cancel": "cancelTimer",
+                "Stats.incr": "incr",
+                "Stats.get": "get"
+            },
+            "exports": {
+                "platformMessage": "platformMessage",
+                "platformTimer": "platformTimer",
+                "platformSignal": "platformSignal"
+            },
+            "product": "embedded",
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "module": "host/ts",
+                "entry": "driver.ts",
+                "operations": "host.ts"
+            }
+        }
+    ]
+}

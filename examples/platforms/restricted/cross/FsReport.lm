@@ -1,0 +1,7 @@
+import pf.Console
+import pf.Fs
+
+type FsReport := {}
+impl FsReport {
+    fn show(path) { Console.line(Fs.readFile(path)) }
+}

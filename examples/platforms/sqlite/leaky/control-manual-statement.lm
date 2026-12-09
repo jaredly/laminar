@@ -1,0 +1,21 @@
+// accepted. A statement prepared by hand is fine when every path releases it: the `catch`
+// consumes it on a checked failure, the normal path finalizes it.
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    let mut s = Stmt.prepare(~db, "SELECT 1")
+    try {
+        Stmt.step(~s)
+        Stmt.finalize(s)
+    } catch {
+        err -> {
+            Stmt.finalize(s)
+            throw err
+        }
+    }
+}

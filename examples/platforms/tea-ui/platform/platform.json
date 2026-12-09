@@ -1,0 +1,46 @@
+{
+    "schemaVersion": 1,
+    "id": "local:tea-ui",
+    "root": ".",
+    "modules": ["Node", "Ui", "Snapshot", "Render", "Driver"],
+    "entries": ["platformStart", "platformRestore", "platformStep"],
+    "link": {
+        "imports": ["Driver"],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:tea-ui/ts-browser",
+            "profile": "ts-browser",
+            "abiVersion": 1,
+            "operations": {},
+            "exports": {
+                "platformStart": "platformStart",
+                "platformRestore": "platformRestore",
+                "platformStep": "platformStep"
+            },
+            "product": "embedded",
+            "assembly": {
+                "module": "host/ts-browser",
+                "entry": "index.ts"
+            }
+        },
+        {
+            "id": "local:tea-ui/ts-node",
+            "profile": "ts-node",
+            "abiVersion": 1,
+            "operations": {},
+            "exports": {
+                "platformStart": "platformStart",
+                "platformRestore": "platformRestore",
+                "platformStep": "platformStep"
+            },
+            "product": "embedded",
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "module": "host/ts-node",
+                "entry": "driver.ts"
+            }
+        }
+    ]
+}

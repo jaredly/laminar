@@ -1,0 +1,41 @@
+// A message is a union: each case carries the values it needs and nothing else. (Before `derive
+// schema` could carry payload unions this was a kind enum plus `text` and `amount` slots.) The
+// cases are written in the schema's order, which is alphabetical.
+type Msg := [
+    /// Set the note to this text.
+    Annotate(String)
+    /// Draft, Review, Done, Draft, ...
+    Cycle
+    /// Multiply `ratio` by 1e100; the model cannot be saved once it overflows.
+    Grow
+    /// Halve `ratio`.
+    Halve
+    /// Add this to the volume; rejected when it leaves 0 to 255.
+    Louder(Int)
+    /// Remember the position.
+    Mark
+    /// Move the position by this much right and up.
+    Move(Int)
+    /// Always rejected, with this reason.
+    Oops(String)
+    /// Set the name; rejected when empty.
+    Rename(String)
+    /// Double `big`.
+    Shift
+    /// Multiply `ratio` by 1e-100.
+    Shrink
+    /// Set `ratio` to this divided by 3.
+    Third(Int)
+    /// Count one tick.
+    Tick
+    /// Flip `agreed`.
+    Toggle
+    /// Forget the position.
+    Unmark
+    /// Clear the note.
+    Unnote
+]
+
+impl Msg {
+    derive schema
+}

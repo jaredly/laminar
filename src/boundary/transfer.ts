@@ -584,16 +584,25 @@ export function checkSignature(
     const nominalTypes = new Map(
         (program.nominalTypes ?? []).map((entry) => [entry.name, entry] as const),
     );
-    // Only a hosted operation may name a resource, and only at the top level of its
-    // signature. An exported wrapper is a foreign entry point too, so it gets none.
+    // Only a hosted operation may take or return a resource value, and only at the top level of
+    // its signature. An exported wrapper is a foreign entry point too and gets exactly one
+    // resource form: a call-scoped `~R` borrow parameter (host-owned lending, ABI 2). It can
+    // never take an owned resource or return one, so the program can neither release nor keep it.
     const allowResources = role.role === 'operation';
+    const allowBorrowedParameters = allowResources || role.role === 'wrapper';
     const wireParameters: WireTypeId[] = [];
     for (const [index, argument] of signature.args.entries()) {
         const path = [`parameter ${index}`];
         if (argument.tag === 'flow') {
             // A `~Resource` borrow is the one flow convention ABI 2 accepts. Any other lens
             // (including an aggregate view) still cannot cross.
-            if (allowResources && authorizedResourceFlow(argument, policy, nominalTypes)) {
+            // An owned lens position (the callee takes the lens and ends it) is not a call-scoped
+            // borrow; a wrapper never accepts one.
+            if (
+                allowBorrowedParameters &&
+                !(role.role === 'wrapper' && argument.owned) &&
+                authorizedResourceFlow(argument, policy, nominalTypes)
+            ) {
                 const resolved = resolveValue(
                     argument.read,
                     path,
@@ -673,7 +682,7 @@ export function checkSignature(
         role,
         policy,
         nominalTypes,
-        allowResources,
+        allowBorrowedParameters,
         diagnostics,
     );
 

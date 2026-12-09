@@ -1,0 +1,7 @@
+app { pf: platform "../../platform" }
+import ./Lib
+
+// Attempt: as `needs-ambient`, but `main` states nothing, so the contract check against the
+// platform's `main` signature is what rejects it. That check runs inside the linking wrapper
+// the platform appends to this file, so its position lies past the end of the source text.
+fn main() { Lib.stash("x") }

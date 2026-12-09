@@ -1,0 +1,109 @@
+{
+    "schemaVersion": 1,
+    "id": "local:sqlite-repl",
+    "root": ".",
+    "modules": [
+        "Sql",
+        "Log",
+        "Db",
+        "Stmt",
+        "Value",
+        "Query",
+        "Driver"
+    ],
+    "entries": [
+        "platformHandle"
+    ],
+    "link": {
+        "imports": [
+            "Driver"
+        ],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:sqlite-repl/c-native",
+            "profile": "c-native",
+            "abiVersion": 2,
+            "operations": {
+                "Log.line": "host_log_line",
+                "Db.exec": "host_db_exec",
+                "Db.changes": "host_db_changes",
+                "Db.lastInsertId": "host_db_last_insert_id",
+                "Db.inTransaction": "host_db_in_transaction",
+                "Db.liveStatements": "host_db_live_statements",
+                "Stmt.prepare": "host_stmt_prepare",
+                "Stmt.bindNull": "host_stmt_bind_null",
+                "Stmt.bindInt": "host_stmt_bind_int",
+                "Stmt.bindFloat": "host_stmt_bind_float",
+                "Stmt.bindText": "host_stmt_bind_text",
+                "Stmt.bindBlob": "host_stmt_bind_blob",
+                "Stmt.parameterCount": "host_stmt_parameter_count",
+                "Stmt.step": "host_stmt_step",
+                "Stmt.columnCount": "host_stmt_column_count",
+                "Stmt.columnName": "host_stmt_column_name",
+                "Stmt.columnType": "host_stmt_column_type",
+                "Stmt.columnInt": "host_stmt_column_int",
+                "Stmt.columnFloat": "host_stmt_column_float",
+                "Stmt.columnText": "host_stmt_column_text",
+                "Stmt.columnBlob": "host_stmt_column_blob",
+                "Stmt.reset": "host_stmt_reset",
+                "Stmt.finalize": "host_stmt_finalize"
+            },
+            "exports": {
+                "platformHandle": "app_handle"
+            },
+            "product": "embedded",
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "sources": [
+                    "host/c/main.c",
+                    "host/c/sqlite_amalgamation.c"
+                ],
+                "includeRoots": [
+                    "host/c/vendor"
+                ]
+            }
+        },
+        {
+            "id": "local:sqlite-repl/ts-node",
+            "profile": "ts-node",
+            "abiVersion": 2,
+            "operations": {
+                "Log.line": "logLine",
+                "Db.exec": "exec",
+                "Db.changes": "changes",
+                "Db.lastInsertId": "lastInsertId",
+                "Db.inTransaction": "inTransaction",
+                "Db.liveStatements": "liveStatements",
+                "Stmt.prepare": "prepare",
+                "Stmt.bindNull": "bindNull",
+                "Stmt.bindInt": "bindInt",
+                "Stmt.bindFloat": "bindFloat",
+                "Stmt.bindText": "bindText",
+                "Stmt.bindBlob": "bindBlob",
+                "Stmt.parameterCount": "parameterCount",
+                "Stmt.step": "step",
+                "Stmt.columnCount": "columnCount",
+                "Stmt.columnName": "columnName",
+                "Stmt.columnType": "columnType",
+                "Stmt.columnInt": "columnInt",
+                "Stmt.columnFloat": "columnFloat",
+                "Stmt.columnText": "columnText",
+                "Stmt.columnBlob": "columnBlob",
+                "Stmt.reset": "reset",
+                "Stmt.finalize": "finalize"
+            },
+            "exports": {
+                "platformHandle": "platformHandle"
+            },
+            "product": "embedded",
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "module": "host/ts",
+                "entry": "driver.ts",
+                "operations": "host.ts"
+            }
+        }
+    ]
+}

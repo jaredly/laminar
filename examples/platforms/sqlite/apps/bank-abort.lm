@@ -1,0 +1,24 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Sql
+
+// Abort inside a transaction. The type error below is only reported when the program is built
+// with `--type-errors defer` (the default for `run`); when it is reached it is an uncatchable
+// trap: no Laminar cleanup runs, the run ends as an unexpected failure (exit 70) and the host
+// rolls the open transaction back when it closes the database. Run it against a file database
+// (the first argument) and then run `bank-verify.lm` on the same file to see what survived.
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Db.exec(~db, "CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0))")
+    Db.exec(~db, "INSERT OR IGNORE INTO accounts VALUES ('alice', 100), ('bob', 50)")
+    Console.line("before")
+    Db.transaction(~db, fn (~d) {
+        Db.exec(~d, "UPDATE accounts SET balance = balance - 40 WHERE name = 'alice'")
+        Console.line("debited; in transaction ${Db.inTransaction(~d)}")
+        let bad = 1 + "x"
+        Db.exec(~d, "UPDATE accounts SET balance = balance + 40 WHERE name = 'bob'")
+    })
+    Console.line("after")
+}

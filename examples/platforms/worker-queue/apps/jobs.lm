@@ -1,0 +1,92 @@
+// laminar: dual
+app { pf: platform "../platform" }
+import pf.Log
+import pf.Queue
+import pf.Stats
+import pf.Timer
+import pf.Worker
+
+// A handler for every kind of host event; the stage-7 tests drive it through both hosts. A message's
+// `topic` selects the behavior (every line a handler writes is `log <text>` on the host's output):
+//
+//   echo <body>        log `echo <body> (attempt <n>)`
+//   count <body>       increment the counter <body> and log `count <body>=<value>`
+//   chain <body>       publish `echo <body>!` (a new message, delivered later, never inline)
+//   later <body>       set the timer <body> for 100 ms from now
+//   unlater <body>     cancel the timer <body> and log whether there was one
+//   retry <body>       throw Retry until the third delivery, then log `retried`
+//   flaky <body>       throw Retry on every delivery (the host stops after three: dead letter)
+//   reject <body>      throw Reject("no good <body>")
+//   badtimer <body>    set a timer with an empty name: the host refuses (Invalid), so the entry rejects
+//   badpublish <body>  publish with an empty topic: the same
+//   stop <body>        ask the host to shut down, then keep running to the end
+//   late <body>        ask the host to shut down, then publish: the host refuses with Closed
+//   spin <body>        log `spinning`, then poll for cancellation (with <body> = `self`, request
+//                      it first); log `cancelled` when it is seen
+//   wait <body>        log `wait:<body>`, the hook the Go host's latches act on (see the Readme)
+//   reenter <body>     log `reenter`, the hook on which the host tries a nested entry
+//   anything else      throw Reject("unknown topic")
+//
+// Timers log `timer <name> due=<due> now=<now>`; the timer `repeat` sets itself again for 50 ms.
+// Signals log `signal <NAME>` and count it under `signal.<NAME>`; `USR2` also publishes `echo from-usr2`.
+
+waitCancelled :: () ={!Worker.Control}> ()
+fn waitCancelled() {
+    if Worker.pause(20) then { () } else { waitCancelled() }
+}
+
+fn yesNo(flag: Bool): String { if flag then { "yes" } else { "no" } }
+
+onMessage :: (Queue.Message) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
+fn onMessage(message) {
+    let body = message.body
+    match message.topic {
+        "echo" -> Log.line("echo ${body} (attempt ${message.attempt})")
+        "count" -> {
+            let value = Stats.incr(body)
+            Log.line("count ${body}=${value}")
+        }
+        "chain" -> Queue.publish("echo", "${body}!")
+        "later" -> Timer.after(body, 100)
+        "unlater" -> Log.line("unlater ${body}: ${yesNo(Timer.cancel(body))}")
+        "retry" -> {
+            if message.attempt < 3 then { throw Retry("attempt ${message.attempt}") } else {
+                Log.line("retried ${message.attempt}")
+            }
+        }
+        "flaky" -> throw Retry("again ${message.attempt}")
+        "reject" -> throw Reject("no good ${body}")
+        "badtimer" -> Timer.after("", 5)
+        "badpublish" -> Queue.publish("", body)
+        "stop" -> {
+            Worker.shutdown()
+            Log.line("stopping")
+        }
+        "late" -> {
+            Worker.shutdown()
+            Queue.publish("echo", "too late")
+        }
+        "spin" -> {
+            if body == "self" then { Worker.shutdown() } else { () }
+            Log.line("spinning")
+            waitCancelled()
+            Log.line("cancelled")
+        }
+        "wait" -> Log.line("wait:${body}")
+        "reenter" -> Log.line("reenter")
+        _ -> throw Reject("unknown topic")
+    }
+}
+
+onTimer :: (Timer.Tick) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
+fn onTimer(tick) {
+    Log.line("timer ${tick.name} due=${tick.due} now=${tick.now}")
+    if tick.name == "repeat" then { Timer.after("repeat", 50) } else { () }
+}
+
+onSignal :: (Worker.Signal) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
+fn onSignal(signal) {
+    let value = Stats.incr("signal.${signal.name}")
+    Log.line("signal ${signal.name} (${value})")
+    if signal.name == "USR2" then { Queue.publish("echo", "from-usr2") } else { () }
+}

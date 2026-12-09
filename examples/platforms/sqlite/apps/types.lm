@@ -1,0 +1,115 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Sql
+import pf.Stmt
+
+// Storage classes and the strict typed reads: every column read names the class it expects, and
+// a mismatch is a checked `Misuse` that says which column. The one conversion is an integer read
+// as text, which is also how exact 64-bit values cross ts-node.
+
+fn describe(err) {
+    match err {
+        Syntax(m) -> "Syntax: ${m}"
+        Constraint(m) -> "Constraint: ${m}"
+        Busy -> "Busy"
+        Misuse(m) -> "Misuse: ${m}"
+        Io(m) -> "Io: ${m}"
+        Range(m) -> "Range: ${m}"
+    }
+}
+
+fn kind(code) {
+    match code {
+        1 -> "integer"
+        2 -> "float"
+        3 -> "text"
+        4 -> "blob"
+        _ -> "null"
+    }
+}
+
+fn readInt(~s, i) {
+    try { "${Stmt.columnInt(~s, i)}" } catch { err -> describe(err) }
+}
+
+fn readFloat(~s, i) {
+    try { "${Stmt.columnFloat(~s, i)}" } catch { err -> describe(err) }
+}
+
+fn readText(~s, i) {
+    try { "'${Stmt.columnText(~s, i)}'" } catch { err -> describe(err) }
+}
+
+fn readBlobSize(~s, i) {
+    try {
+        let mut bytes = Stmt.columnBlob(~s, i)
+        "blob of ${Vector.size(~bytes)}"
+    } catch { err -> describe(err) }
+}
+
+fn columns(~s, i, count) {
+    if i >= count then { () } else {
+        Console.line("  ${i} ${Stmt.columnName(~s, i)}: ${kind(Stmt.columnType(~s, i))}")
+        columns(~s, i + 1, count)
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Stmt.withStatement(~db, "SELECT 42 AS answer, 2.5 AS ratio, 'héllo 😀' AS greeting, x'00ff10' AS bytes, NULL AS absent, 9007199254740991 AS safe, -9007199254740991 AS safeNegative, x'' AS emptyBlob, '' AS emptyText", fn (~d, ~s) {
+        Console.line("count ${Stmt.columnCount(~s)}")
+        Console.line("row ${Stmt.step(~s)}")
+        columns(~s, 0, Stmt.columnCount(~s))
+        Console.line("int 0: ${readInt(~s, 0)}")
+        Console.line("int safe: ${readInt(~s, 5)} ${readInt(~s, 6)}")
+        Console.line("float 1: ${readFloat(~s, 1)}")
+        Console.line("float of integer: ${readFloat(~s, 0)}")
+        Console.line("text 2: ${readText(~s, 2)}")
+        Console.line("text of integer: ${readText(~s, 0)}")
+        Console.line("blob 3: ${readBlobSize(~s, 3)}")
+        Console.line("blob 7: ${readBlobSize(~s, 7)}")
+        Console.line("empty text: ${readText(~s, 8)}")
+        Console.line("int of float: ${readInt(~s, 1)}")
+        Console.line("int of text: ${readInt(~s, 2)}")
+        Console.line("int of null: ${readInt(~s, 4)}")
+        Console.line("text of float: ${readText(~s, 1)}")
+        Console.line("text of null: ${readText(~s, 4)}")
+        Console.line("text of blob: ${readText(~s, 3)}")
+        Console.line("float of text: ${readFloat(~s, 2)}")
+        Console.line("blob of text: ${readBlobSize(~s, 2)}")
+        Console.line("column out of range: ${readInt(~s, 9)}")
+        Console.line("negative column: ${readInt(~s, 0 - 1)}")
+        Console.line("integer after text read: ${kind(Stmt.columnType(~s, 0))}")
+    })
+
+    // reads need a current row
+    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) {
+        Console.line("before step: ${readInt(~s, 0)}")
+        Stmt.step(~s)
+        Console.line("on row: ${readInt(~s, 0)}")
+        Stmt.step(~s)
+        Console.line("after done: ${readInt(~s, 0)}")
+    })
+
+    // floats that must agree on every adapter
+    Stmt.withStatement(~db, "SELECT 0.5, -0.25, 100.0, 1e15, 0.1 + 0.2", fn (~d, ~s) {
+        Stmt.step(~s)
+        Console.line("floats ${readFloat(~s, 0)} ${readFloat(~s, 1)} ${readFloat(~s, 2)} ${readFloat(~s, 3)} ${readFloat(~s, 4)}")
+    })
+
+    // a value written as text into an integer-affinity column is stored exactly
+    Db.exec(~db, "CREATE TABLE wide(n INTEGER)")
+    Stmt.withStatement(~db, "INSERT INTO wide VALUES (?), (?), (?)", fn (~d, ~s) {
+        Stmt.bindText(~s, 1, "9223372036854775807")
+        Stmt.bindText(~s, 2, "-9223372036854775808")
+        Stmt.bindText(~s, 3, "9007199254740993")
+        Stmt.step(~s)
+    })
+    Stmt.withStatement(~db, "SELECT n, typeof(n) FROM wide ORDER BY n", fn (~d, ~s) {
+        Console.line("wide ${Stmt.step(~s)} ${readText(~s, 0)} ${readText(~s, 1)}")
+        Console.line("wide ${Stmt.step(~s)} ${readText(~s, 0)} ${readText(~s, 1)}")
+        Console.line("wide ${Stmt.step(~s)} ${readText(~s, 0)} ${readText(~s, 1)}")
+        Console.line("wide ${Stmt.step(~s)}")
+    })
+}

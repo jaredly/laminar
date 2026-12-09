@@ -23,6 +23,12 @@ export type CheckedSchemaShape =
           }[];
       }
     | { kind: 'enum'; cases: { name: string; description?: string }[] }
+    | { kind: 'list'; item: CheckedSchemaShape }
+    /** A union with a payload case; cases are sorted by name, payloads are positional. */
+    | {
+          kind: 'union';
+          cases: { name: string; description?: string; payload: CheckedSchemaShape[] }[];
+      }
     | { kind: 'nominal'; identity: string; name: string };
 
 /** One authorized type's published schema shape. */
@@ -37,7 +43,7 @@ export type CheckedSchema = {
  * deliberately leaves out source paths and backend layouts: it keys portable artifacts, not
  * a particular build directory.
  */
-export const schemaEncodingVersion = 2;
+export const schemaEncodingVersion = 3;
 
 /** A default as stable JSON, keeping signed zero distinct from zero. */
 const portableDefault = (value: SchemaDefault | undefined): unknown => {
@@ -92,6 +98,17 @@ export function schemaFingerprint(
                 return shape;
             case 'option':
                 return { kind: 'option', inner: portable(shape.inner, seen) };
+            case 'list':
+                return { kind: 'list', item: portable(shape.item, seen) };
+            case 'union':
+                return {
+                    kind: 'union',
+                    cases: shape.cases.map((one) => ({
+                        name: one.name,
+                        description: one.description ?? null,
+                        payload: one.payload.map((item) => portable(item, seen)),
+                    })),
+                };
             case 'record':
                 return {
                     kind: 'record',
@@ -160,6 +177,31 @@ export function resolveSchemaShape(
                 });
             }
             return { kind: 'record', fields };
+        }
+        case 'list': {
+            const item = resolveSchemaShape(shape.item, local, imported);
+            return item && { kind: 'list', item };
+        }
+        case 'union': {
+            const cases: {
+                name: string;
+                description?: string;
+                payload: CheckedSchemaShape[];
+            }[] = [];
+            for (const one of shape.cases) {
+                const payload: CheckedSchemaShape[] = [];
+                for (const item of one.payload) {
+                    const resolved = resolveSchemaShape(item, local, imported);
+                    if (!resolved) return undefined;
+                    payload.push(resolved);
+                }
+                cases.push({
+                    name: one.name,
+                    ...(one.description !== undefined ? { description: one.description } : {}),
+                    payload,
+                });
+            }
+            return { kind: 'union', cases };
         }
         case 'enum':
             return {

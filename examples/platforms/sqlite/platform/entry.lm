@@ -1,0 +1,8 @@
+// Appended to the application root by the platform's `link` declaration. `target` is the database
+// the host selected (its first argument, or `:memory:`). Effects are inferred, so extending the
+// contract never edits this file; the borrowed `~Db` stays inside the driver and only the
+// wrapper crosses the host ABI.
+fn platformRun(target) { Driver.run(main, target) }
+
+// Foreign startup explicitly roots platformRun; final-expression execution is unused.
+()

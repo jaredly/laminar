@@ -1,0 +1,9 @@
+// One line for the worker's output stream (the host's standard output, in order with its own
+// `done` lines). A hosted operation with no checked error.
+type Log := []
+
+impl Log {
+    effect Write
+
+    hosted line :: (String) ={!Write}> ()
+}

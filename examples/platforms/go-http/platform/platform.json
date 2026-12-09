@@ -1,0 +1,28 @@
+{
+    "schemaVersion": 1,
+    "id": "local:go-http",
+    "root": ".",
+    "modules": ["Log", "Http", "Driver"],
+    "entries": ["platformHandle"],
+    "link": {
+        "imports": ["Driver"],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:go-http/go-native",
+            "profile": "go-native",
+            "abiVersion": 1,
+            "operations": {
+                "Log.line": "Line"
+            },
+            "exports": {
+                "platformHandle": "Handle"
+            },
+            "product": "executable",
+            "assembly": {
+                "module": "host/go"
+            }
+        }
+    ]
+}

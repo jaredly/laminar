@@ -1,0 +1,112 @@
+// laminar: dual
+app { pf: platform "../platform" }
+import pf.Http
+import pf.Log
+
+// A small request handler that exercises the whole contract; the stage-5 tests drive it through a
+// real listener. Routes:
+//
+//   GET  /                  200 `hello`
+//   GET  /greet/<name>      200 `héllo, <name>` (the path arrives percent-decoded)
+//   GET  /query             200, the raw query string as the body
+//   GET  /headers           200, the request header lines as the body
+//   GET  /header/<name>     200, the value of one request header; NotFound if it is absent
+//   POST /echo              200, the request bytes back unchanged, with the request's content-type
+//   POST /text              200, the body decoded as UTF-8 and described; BadRequest if it is not UTF-8
+//   GET  /status/<n>        the status n (201, 204 or 418) with an empty body
+//   GET  /cookies           200 with two `set-cookie` header lines
+//   GET  /unicode-header    200 with a non-ASCII response header value
+//   GET  /log               200, after writing a line to the host's log
+//   GET  /missing           NotFound            -> 404
+//   GET  /forbidden         Forbidden           -> 403
+//   GET  /conflict          Conflict            -> 409
+//   GET  /method            MethodNotAllowed    -> 405
+//   GET  /bad               BadRequest          -> 400
+//   GET  /internal          Internal            -> 500
+//   GET  /bad-status        a response with status 42                  -> 500 from the host
+//   GET  /bad-header        a response header line without a colon     -> 500 from the host
+//   anything else           NotFound
+
+fn count(chars: List(Char), total: Int): Int {
+    match chars {
+        [] -> total
+        [_, ...rest] -> count(rest, total + 1)
+    }
+}
+
+fn empty(status: Int, headers: String): Http.Response {
+    {status: status, headers: headers, body: [::]}
+}
+
+fn echo(mut request: Http.Request): Http.Response {
+    let contentType = match Http.header(dup(~request.headers), "content-type") {
+        Option.Some(value) -> value
+        Option.None -> "application/octet-stream"
+    }
+    let length = Vector.size(~request.body)
+    {status: 200, headers: "content-type: ${contentType}\nx-echo-length: ${length}", body: request.body}
+}
+
+fn describe(mut request: Http.Request): Http.Response {
+    let text = Http.decode(~request.body)
+    Http.text(200, "${count(String.charList(text), 0)} chars: ${text}")
+}
+
+fn header(headers: String, name: String): Http.Response {
+    match Http.header(headers, name) {
+        Option.Some(value) -> {
+            let reply = Http.text(200, value)
+            {status: reply.status, headers: "${reply.headers}\nx-seen: ${value}", body: reply.body}
+        }
+        Option.None -> throw NotFound("no header ${name}")
+    }
+}
+
+fn prefixed(path: String, headers: String): Http.Response {
+    match Http.stripPrefix(path, "/greet/") {
+        Option.Some(name) -> Http.text(200, "héllo, ${name}")
+        Option.None -> match Http.stripPrefix(path, "/header/") {
+            Option.Some(name) -> header(headers, name)
+            Option.None -> throw NotFound("no route ${path}")
+        }
+    }
+}
+
+fn simple(path: String, query: String, headers: String): Http.Response {
+    match path {
+        "/" -> Http.text(200, "hello")
+        "/query" -> Http.text(200, query)
+        "/headers" -> Http.text(200, headers)
+        "/status/201" -> empty(201, "location: /made")
+        "/status/204" -> empty(204, "")
+        "/status/418" -> empty(418, "")
+        "/cookies" -> empty(200, "set-cookie: a=1\nset-cookie: b=2")
+        "/unicode-header" -> empty(200, "x-note: héllo 😀")
+        "/log" -> {
+            Log.line("héllo from handle")
+            Http.text(200, "logged")
+        }
+        "/missing" -> throw NotFound("missing")
+        "/forbidden" -> throw Forbidden("forbidden")
+        "/conflict" -> throw Conflict("conflict")
+        "/method" -> throw MethodNotAllowed("method")
+        "/bad" -> throw BadRequest("bad")
+        "/internal" -> throw Internal("internal")
+        "/bad-status" -> empty(42, "")
+        "/bad-header" -> empty(200, "no colon here")
+        _ -> prefixed(path, headers)
+    }
+}
+
+handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response
+fn handle(mut request) {
+    let path = dup(~request.path)
+    let method = dup(~request.method)
+    if method == "POST" then {
+        match path {
+            "/echo" -> echo(request)
+            "/text" -> describe(request)
+            _ -> throw NotFound("no route")
+        }
+    } else { simple(path, dup(~request.query), dup(~request.headers)) }
+}

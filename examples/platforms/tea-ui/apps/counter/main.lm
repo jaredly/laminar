@@ -1,0 +1,45 @@
+// laminar: dual
+app { pf: platform "../../platform" }
+import ./Model
+import ./Msg
+import pf.Node
+import pf.Ui
+
+// The smallest model/update/view program. `Model` and `Msg` are the application's own types; the
+// platform serializes them with their derived schemas, so nothing here knows about snapshots,
+// hosts or bytes. `Decrement` at zero and `Refuse` throw `Ui.Rejected`: the model stays as it was.
+
+init :: () ={![]}> Model
+fn init() { Model.{count: 0, handled: 0} }
+
+fn accepted(model: Model, count: Int): Model {
+    Model.{count: count, handled: model.handled + 1}
+}
+
+update :: (Model, Msg) ={Ui.Error, ![]}> Model
+fn update(model, msg) {
+    match msg {
+        Msg.Increment -> accepted(model, model.count + 1)
+        Msg.Decrement -> {
+            if model.count == 0 then { throw Rejected("count is already zero") } else {
+                accepted(model, model.count - 1)
+            }
+        }
+        Msg.Double -> accepted(model, model.count * 2)
+        Msg.Reset -> accepted(model, 0)
+        Msg.Refuse -> throw Rejected("refused")
+    }
+}
+
+view :: (Model) ={![]}> Node(Msg)
+fn view(model) {
+    Node.Column([
+        Node.Text("count: ${model.count} (${model.handled} handled)"),
+        Node.Row([
+            Node.Button("-", Msg.Decrement),
+            Node.Button("+", Msg.Increment),
+            Node.Button("x2", Msg.Double),
+            Node.Button("reset", Msg.Reset),
+        ]),
+    ])
+}

@@ -144,6 +144,11 @@ impl Cli {
             Schema.Descriptor.OptionKind(_) -> Schema.Input.INone
             Schema.Descriptor.NominalKind(_, _, inner) -> placeholder(inner)
             Schema.Descriptor.RecordKind(_) -> Schema.Input.IRecord([])
+            Schema.Descriptor.ListKind(_) -> Schema.Input.IList([])
+            Schema.Descriptor.UnionKind(cases) -> match cases {
+                [first, ..._] -> Schema.Input.ICase(first.key, [])
+                [] -> Schema.Input.ICase("", [])
+            }
         }
     }
 

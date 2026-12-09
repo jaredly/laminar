@@ -1,0 +1,19 @@
+// A union with payloads: each case carries exactly what it needs, and `derive schema` carries it
+// across the platform as a case name plus positional values. The schema sorts cases by name (the
+// order written here is only for readers).
+type Msg := [
+    /// A new task with this title; rejected when the title is empty.
+    Add(String)
+    /// Remove every finished task; rejected when none is finished.
+    ClearDone
+    /// Remove the task with this identity.
+    Remove(Int)
+    /// Change the title of the task with this identity.
+    Rename(Int, String)
+    /// Flip the task with this identity between open and done.
+    Toggle(Int)
+]
+
+impl Msg {
+    derive schema
+}

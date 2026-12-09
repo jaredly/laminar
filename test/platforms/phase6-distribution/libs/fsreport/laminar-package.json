@@ -1,0 +1,7 @@
+{
+    "schemaVersion": 1,
+    "id": "acme/fsreport",
+    "version": "1.0.0",
+    "kind": "library",
+    "platform": "local:restricted"
+}

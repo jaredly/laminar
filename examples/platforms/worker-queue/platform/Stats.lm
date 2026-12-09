@@ -1,0 +1,15 @@
+// Counters in the host, shared by every entry on every instance. Concurrency mode: synchronized.
+// The host updates a counter atomically, so concurrent entries that each call `incr` once see
+// distinct results and the counter ends at the number of calls. (The alternative a resource may
+// declare is `exclusive`: a second concurrent user is refused. See the concurrency contract.)
+type Stats := []
+
+impl Stats {
+    effect Count
+
+    // Adds one to the counter and returns the new value (1 for a counter never used).
+    hosted incr :: (String) ={!Count}> Int
+
+    // The counter's current value (0 if never used).
+    hosted get :: (String) ={!Count}> Int
+}

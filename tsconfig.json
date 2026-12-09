@@ -3,7 +3,7 @@
   // The no-runtime review artifact is checked with its runtime by readability.test.ts.
   // Platform TypeScript host modules import the generated artifact, which only exists after
   // emission; the assembler type-checks them in their staged layout.
-  "exclude": ["examples/generic.ts", "examples/platforms/**/host/ts/**", "examples/platforms/**/host/ts-browser/**"],
+  "exclude": ["examples/generic.ts", "examples/platforms/**/host/ts/**", "examples/platforms/**/host/ts-browser/**", "test/platforms/phase6-stage0/pf/host/ts/**"],
   "compilerOptions": {
     // File Layout
     // "rootDir": "./src",

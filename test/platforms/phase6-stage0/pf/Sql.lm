@@ -1,0 +1,7 @@
+type Sql := []
+
+impl Sql {
+    effect Open
+    effect Read
+    effect Write
+}

@@ -1,0 +1,12 @@
+type Mode := [
+    /// Still being edited.
+    Draft
+    /// Waiting for a decision.
+    Review
+    /// Finished.
+    Done
+]
+
+impl Mode {
+    derive schema
+}

@@ -262,6 +262,17 @@ export function generateSchemaArtifactFromShapes(
                 return shape;
             case 'option':
                 return { kind: 'option', inner: inline(shape.inner, seen) };
+            case 'list':
+                return { kind: 'list', item: inline(shape.item, seen) };
+            case 'union':
+                return {
+                    kind: 'union',
+                    cases: shape.cases.map((one) => ({
+                        name: one.name,
+                        ...(one.description !== undefined ? { description: one.description } : {}),
+                        payload: one.payload.map((item) => inline(item, seen)),
+                    })),
+                };
             case 'record':
                 return {
                     kind: 'record',
@@ -344,6 +355,29 @@ function typeText(shape: CheckedSchemaShape): string {
                       .map((field) => `${JSON.stringify(field.key)}: ${typeText(field.shape)}`)
                       .join('; ')} }`
                 : '{}';
+        case 'list': {
+            // A union type (and a nested array type) needs parentheses as an array element.
+            const wrap =
+                shape.item.kind === 'option' ||
+                shape.item.kind === 'union' ||
+                shape.item.kind === 'list' ||
+                (shape.item.kind === 'enum' && shape.item.cases.length > 1);
+            const item = typeText(shape.item);
+            return `readonly ${wrap ? `(${item})` : item}[]`;
+        }
+        case 'union':
+            // `items` is absent for a nullary case, and positional otherwise.
+            return (
+                shape.cases
+                    .map((one) =>
+                        one.payload.length
+                            ? `{ readonly tag: ${JSON.stringify(one.name)}; readonly items: readonly [${one.payload
+                                  .map(typeText)
+                                  .join(', ')}] }`
+                            : `{ readonly tag: ${JSON.stringify(one.name)} }`,
+                    )
+                    .join(' | ') || 'never'
+            );
         case 'nominal':
             throw Error('nominal shapes are inlined before generation');
     }
@@ -369,6 +403,10 @@ function runtimeSource(
 const __shape = ${shapeJson};
 
 const __hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+// Append without spreading, so a very long error list cannot overflow the call stack.
+const __append = (target, items) => {
+    for (let index = 0; index < items.length; index++) target.push(items[index]);
+};
 const __error = (path, code, expected) => ({ path: path, code: code, expected: expected });
 
 // A record is an ordinary or null-prototype object, never an array or class instance.
@@ -414,6 +452,8 @@ const __expected = (shape) => {
         case "record": return "record";
         case "enum": return "enum";
         case "option": return "option";
+        case "list": return "list";
+        case "union": return "union";
         case "nominal": return shape.name;
     }
 };
@@ -512,6 +552,10 @@ const __decode = (value, shape, path, stack) => {
             return __decodeOption(value, shape, path, stack);
         case "record":
             return __decodeRecord(value, shape, path, stack);
+        case "list":
+            return __decodeList(value, shape, path, stack);
+        case "union":
+            return __decodeUnion(value, shape, path, stack);
         case "nominal":
             break;
     }
@@ -578,7 +622,7 @@ const __decodeRecord = (value, shape, path, stack) => {
             if (field.default !== undefined) {
                 const decoded = __decode(__defaultValue(field.default), field.shape, at, inner);
                 if (decoded.ok) __put(output, field.key, decoded.value);
-                else fieldErrors.push(...decoded.errors);
+                else __append(fieldErrors, decoded.errors);
             } else if (field.shape.kind === "option") __put(output, field.key, { tag: "None" });
             else fieldErrors.push(__error(at, "missing", __expected(field.shape)));
             continue;
@@ -589,7 +633,7 @@ const __decodeRecord = (value, shape, path, stack) => {
         }
         const decoded = __decode(found.value, field.shape, at, inner);
         if (decoded.ok) __put(output, field.key, decoded.value);
-        else fieldErrors.push(...decoded.errors);
+        else __append(fieldErrors, decoded.errors);
     }
     const unknown = Object.getOwnPropertyNames(value)
         .filter((name) => !known.includes(name))
@@ -597,6 +641,133 @@ const __decodeRecord = (value, shape, path, stack) => {
         .map((name) => __error(path.concat([name]), "unknown", "no such field"));
     const errors = fieldErrors.concat(unknown);
     return errors.length ? { ok: false, errors: errors } : { ok: true, value: output };
+};
+
+// A list is an array whose entries are all own data properties: no holes, no accessors, no
+// extra own keys. Entries come back in index order; \`at\` is where the array itself is reported.
+const __LIST_LIMIT = 1048576;
+const __entries = (value, at) => {
+    const length = value.length;
+    const names = Object.getOwnPropertyNames(value);
+    if (Object.getOwnPropertySymbols(value).length > 0)
+        return { failure: [__error(at, "shape", "list")] };
+    const unknown = [];
+    let indexes = 0;
+    for (const name of names) {
+        if (name === "length") continue;
+        if (/^(?:0|[1-9][0-9]*)$/.test(name) && Number(name) < length) indexes++;
+        else unknown.push(name);
+    }
+    if (indexes < length && length > __LIST_LIMIT)
+        return { failure: [__error(at, "shape", "a list without holes")] };
+    const entries = new Array(length);
+    for (let index = 0; index < length; index++) entries[index] = __data(value, String(index));
+    return {
+        entries: entries,
+        unknown: unknown
+            .sort()
+            .map((name) => __error(at.concat([name]), "unknown", "no such field")),
+    };
+};
+
+const __decodeList = (value, shape, path, stack) => {
+    if (!Array.isArray(value))
+        return { ok: false, errors: [__error(path, "shape", "list")] };
+    if (stack.indexOf(value) >= 0)
+        return { ok: false, errors: [__error(path, "shape", "a non-cyclic value")] };
+    const inner = stack.concat([value]);
+    const found = __entries(value, path);
+    if (found.failure) return { ok: false, errors: found.failure };
+    const errors = [];
+    const output = [];
+    for (let index = 0; index < found.entries.length; index++) {
+        const at = path.concat([String(index)]);
+        const entry = found.entries[index];
+        if (entry.missing) {
+            errors.push(__error(at, "missing", __expected(shape.item)));
+            continue;
+        }
+        if (entry.accessor) {
+            errors.push(__error(at, "shape", "a data property"));
+            continue;
+        }
+        const decoded = __decode(entry.value, shape.item, at, inner);
+        if (decoded.ok) output.push(decoded.value);
+        else __append(errors, decoded.errors);
+    }
+    __append(errors, found.unknown);
+    return errors.length ? { ok: false, errors: errors } : { ok: true, value: output };
+};
+
+// A union value is { tag, items }, with \`items\` absent for a nullary case. Payload item i is
+// reported at the union's own path extended by its index, as the Laminar decoder does.
+const __decodeUnion = (value, shape, path, stack) => {
+    const entered = __enter(value, path, stack, "union");
+    if (entered.failure) return entered.failure;
+    const inner = entered.stack;
+    const tag = __data(value, "tag");
+    const chosen =
+        tag.missing || tag.accessor || typeof tag.value !== "string"
+            ? undefined
+            : shape.cases.find((one) => one.name === tag.value);
+    if (chosen === undefined)
+        return {
+            ok: false,
+            errors: [__error(path, "union-tag", shape.cases.map((one) => one.name).join("|"))],
+        };
+    const unknown = Object.getOwnPropertyNames(value)
+        .filter((name) => name !== "tag" && name !== "items")
+        .sort()
+        .map((name) => __error(path.concat([name]), "unknown", "no such field"));
+    const arity = chosen.payload.length;
+    const arityFailure = () => ({
+        ok: false,
+        errors: [__error(path, "case-arity", arity + " values")].concat(unknown),
+    });
+    const items = __data(value, "items");
+    const at = path.concat(["items"]);
+    let entries = [];
+    let extra = [];
+    if (items.accessor)
+        return { ok: false, errors: [__error(at, "shape", "a data property")].concat(unknown) };
+    if (!items.missing) {
+        if (!Array.isArray(items.value))
+            return { ok: false, errors: [__error(at, "shape", "list")].concat(unknown) };
+        if (inner.indexOf(items.value) >= 0)
+            return {
+                ok: false,
+                errors: [__error(at, "shape", "a non-cyclic value")].concat(unknown),
+            };
+        if (items.value.length !== arity) return arityFailure();
+        const found = __entries(items.value, at);
+        if (found.failure) return { ok: false, errors: found.failure.concat(unknown) };
+        entries = found.entries;
+        extra = found.unknown;
+    } else if (arity !== 0) return arityFailure();
+    const errors = [];
+    const output = [];
+    const deeper = items.missing ? inner : inner.concat([items.value]);
+    for (let index = 0; index < arity; index++) {
+        const itemPath = path.concat([String(index)]);
+        const entry = entries[index];
+        if (entry.missing) {
+            errors.push(__error(itemPath, "missing", __expected(chosen.payload[index])));
+            continue;
+        }
+        if (entry.accessor) {
+            errors.push(__error(itemPath, "shape", "a data property"));
+            continue;
+        }
+        const decoded = __decode(entry.value, chosen.payload[index], itemPath, deeper);
+        if (decoded.ok) output.push(decoded.value);
+        else __append(errors, decoded.errors);
+    }
+    __append(errors, extra);
+    __append(errors, unknown);
+    if (errors.length) return { ok: false, errors: errors };
+    return arity === 0
+        ? { ok: true, value: { tag: chosen.name } }
+        : { ok: true, value: { tag: chosen.name, items: output } };
 };
 
 const __run = (value) => {
@@ -692,13 +863,30 @@ const __encodeValue = (out, value, shape, depth) => {
                 __encodeValue(out, value[field.key], field.shape, depth + 1);
             }
             return;
+        case "list":
+            out.push(9);
+            __pushU32(out, value.length);
+            for (let index = 0; index < value.length; index++)
+                __encodeValue(out, value[index], shape.item, depth + 1);
+            return;
+        case "union": {
+            // Case identity on the wire is the name, never a position.
+            const chosen = shape.cases.find((one) => one.name === value.tag);
+            out.push(10);
+            __pushText(out, value.tag);
+            const items = value.items === undefined ? [] : value.items;
+            __pushU32(out, items.length);
+            for (let index = 0; index < items.length; index++)
+                __encodeValue(out, items[index], chosen.payload[index], depth + 1);
+            return;
+        }
         case "nominal":
             throw { transport: "transport-malformed", expected: "an inlined shape" };
     }
 };
 
 function ${encodeInput}(value) {
-    const checked = __decode(value, __shape, [], []);
+    const checked = __run(value);
     if (!checked.ok) return checked;
     try {
         const out = [];

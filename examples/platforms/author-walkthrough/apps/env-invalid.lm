@@ -1,0 +1,10 @@
+app { pf: platform "../step2" }
+import pf.Console
+import pf.Env
+
+// An invalid name escapes uncaught; the driver maps `Invalid` to exit code 64.
+fn main() {
+    Console.line("before")
+    Console.line(Env.get(""))
+    Console.line("after")
+}

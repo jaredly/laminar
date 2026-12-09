@@ -1,0 +1,6 @@
+app { pf: platform "../step0" }
+import pf.Console
+
+fn main() {
+    Console.line("hello from the walkthrough platform")
+}

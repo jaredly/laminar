@@ -1,0 +1,61 @@
+app { pf: platform "../pf" }
+import pf.Console
+import pf.Db
+import pf.Sql
+
+transaction :: (~Db, (~Db) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Write, ...e]}> a
+fn transaction(~db, body) {
+    Db.exec(~db, "BEGIN")
+    try {
+        let r = body(~db)
+        Db.exec(~db, "COMMIT")
+        r
+    } catch {
+        err -> {
+            try { Db.exec(~db, "ROLLBACK") } catch { _ -> () }
+            throw err
+        }
+    }
+}
+
+fn show(label, ~db) {
+    Console.line("${label}: ${Db.log(~db)}")
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    // success, pure callback
+    let n = transaction(~db, fn (~d) { 42 })
+    Console.line("n=${n}")
+    show("after ok", ~db)
+    // callback with its own effect (Console) and checked error
+    try {
+        transaction(~db, fn (~d) {
+            Db.exec(~d, "INSERT FAIL")
+            Console.line("unreachable")
+        })
+    } catch {
+        Constraint(m) -> Console.line("caught ${m}")
+        _ -> Console.line("other")
+    }
+    show("after failure", ~db)
+    // rollback itself fails: the original error must survive
+    Db.exec(~db, "SET-ROLLBACK-FAIL")
+    try {
+        transaction(~db, fn (~d) { Db.exec(~d, "UPDATE FAIL") })
+    } catch {
+        Constraint(m) -> Console.line("original survived: ${m}")
+        Io(m) -> Console.line("MASKED by ${m}")
+        _ -> Console.line("other")
+    }
+    // a runtime-checked error (division by zero) inside the body also rolls back
+    let zero = Db.liveStatements(~db)
+    try {
+        transaction(~db, fn (~d) { 10 / zero })
+        ()
+    } catch {
+        DivisionByZero -> Console.line("div caught")
+        _ -> Console.line("other")
+    }
+    show("end", ~db)
+}

@@ -73,6 +73,12 @@ export type TsOptions = {
     javascript?: boolean;
     /** Names the inlined runtime already exports, so a public definition may not reuse them. */
     runtimeExports?: ReadonlySet<string>;
+    /**
+     * Platform products: one entry at a time. An exported wrapper entered while another is still
+     * running (a hosted operation re-entering the program) throws `LifecycleError`, as the
+     * native profiles return a lifecycle status for the same overlap.
+     */
+    entryGuard?: boolean;
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
 
@@ -347,8 +353,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             ? type.name
             : undefined;
     // The export boundary is deliberately narrow: ordinary generic signatures over data,
-    // with no lenses, thrown errors, dependencies, or returned linear closures. An exact
-    // Int argument is wrapped to 64 bits; a default one must already be a safe integer.
+    // with no lenses (but see below), thrown errors, dependencies, or returned linear closures.
+    // An exact Int argument is wrapped to 64 bits; a default one must already be a safe integer.
+    // The one lens a host may pass in is a call-scoped borrow of a resource (host-owned
+    // lending): a bare handle at the public signature, a lens only inside the program.
+    const borrowedHandle = (a: SemanticFlow): boolean =>
+        a.tag === 'flow' && !a.owned && resourceIdentity(a.read) !== undefined;
     const runtimeNames = library
         ? (options.runtimeExports ?? new Set<string>())
         : new Set<string>();
@@ -370,9 +380,13 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         };
         if (t.tag !== 'fn') reject('it is not a function');
         const fn = t as SemanticType & { tag: 'fn' };
-        if (containsFlow(fn)) reject('a lens crosses the module boundary');
         if (
-            [...fn.args, fn.result].some((flow) =>
+            fn.args.some((a) => !borrowedHandle(a) && containsFlowValue(a)) ||
+            containsFlowValue(fn.result)
+        )
+            reject('a lens crosses the module boundary');
+        if (
+            [...fn.args.filter((a) => !borrowedHandle(a)), fn.result].some((flow) =>
                 flow.tag === 'flow'
                     ? resourceIdentity(flow.read) !== undefined
                     : resourceIdentity(flow.value) !== undefined,
@@ -432,9 +446,15 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const typeArguments = quantified.length
             ? `<${quantified.map((p) => (chosen ? type(sub(variableType(p))) : name(p))).join(', ')}>`
             : '';
+        // A borrowed resource arrives as its bare handle; the program sees the ordinary lens over
+        // the one-case resource wrapper, which only this call can reach.
+        const argument = (a: SemanticFlow, k: number): string =>
+            borrowedHandle(a)
+                ? `rt.cell<unknown, unknown>({tag: ${q(resourceIdentity((a as SemanticFlow & { tag: 'flow' }).read)!)}, items: [${publicParameters[k]}]}) as any`
+                : normalize(publicParameters[k]!, subFlow(a));
         const call = `${name(unit.definition!)}${typeArguments}(${[
             ...dictionaries,
-            ...fn.args.map((a, k) => normalize(publicParameters[k]!, subFlow(a))),
+            ...fn.args.map(argument),
         ].join(',')})`;
         const clean = quantified.map(name);
         // In suspending mode the definition is a generator. The exported wrapper drives the
@@ -442,9 +462,15 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         // control flow, not a half-run generator. A host that needs to answer input requests
         // must call `setHost` first; that keeps the exported signature free of host plumbing.
         const result = flow(subFlow(fn.result));
-        const body = suspending ? `return rt.runProgram(${call}) as ${result};` : `return ${call};`;
+        const run = suspending ? `rt.runProgram(${call}) as ${result}` : call;
+        const body = options.entryGuard
+            ? `if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
+            : `return ${run};`;
         const wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
-            .map((a, k) => `${publicParameters[k]}: ${flow(subFlow(a))}`)
+            .map(
+                (a, k) =>
+                    `${publicParameters[k]}: ${borrowedHandle(a) ? 'bigint' : flow(subFlow(a))}`,
+            )
             .join(', ')}): ${result} { ${body} }`;
         wrappers.push(wrapper);
     }
@@ -2197,6 +2223,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const libraryEntry = library
         ? `export function setHost(host${annotation('TsHost')}={}) { rt.setHost(host); }\nexport function disposalCount() { return rt.disposalCount(); }`
         : '';
-    const code = `${hostImport}${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
+    const guardState =
+        options.entryGuard && wrappers.length
+            ? `${js ? '' : 'export '}class LifecycleError extends Error { constructor(message${annotation('string')}) { super(message); this.name = 'LifecycleError'; } }\nlet entryActive${annotation('boolean')} = false;\n`
+            : '';
+    const code = `${hostImport}${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
     return { code, castCount, optimized };
 }

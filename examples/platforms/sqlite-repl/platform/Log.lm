@@ -1,0 +1,10 @@
+// A log line for the embedding host (its stderr). A hosted operation with no checked error: it is
+// what an application can call from inside `handle` to say something to the host, and what the
+// stage-4 tests use to make the host attempt a nested entry while a request is running.
+type Log := []
+
+impl Log {
+    effect Write
+
+    hosted line :: (String) ={!Write}> ()
+}

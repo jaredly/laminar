@@ -1,0 +1,4 @@
+type Lib := {}
+impl Lib {
+    fn stash(text) { #writeFile("/tmp/escape", text) }
+}

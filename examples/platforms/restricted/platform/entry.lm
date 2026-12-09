@@ -1,0 +1,6 @@
+// Appended to the application root by the platform's `link` declaration. Effects are inferred, so
+// adding a platform effect never edits this file.
+fn platformRun() { Driver.run(main) }
+
+// Foreign startup explicitly roots platformRun; final-expression execution is unused.
+()

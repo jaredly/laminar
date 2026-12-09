@@ -1,0 +1,63 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Sql
+import pf.Stmt
+
+// Parameter counting and binding shapes. The ts-node adapter cannot ask the engine for the
+// parameter count and scans the SQL text instead; this corpus pins that scan to the C adapter's
+// real answer on every shape below.
+
+fn count(~db, sql) {
+    try {
+        Stmt.withStatement(~db, sql, fn (~d, ~s) { Stmt.parameterCount(~s) })
+    } catch { _ -> 0 - 1 }
+}
+
+fn row(~db, label, sql) {
+    Console.line("${label}: ${count(~db, sql)}")
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    row(~db, "none", "SELECT 1")
+    row(~db, "one", "SELECT ?")
+    row(~db, "two", "SELECT ?, ?")
+    row(~db, "numbered", "SELECT ?3")
+    row(~db, "numbered then plain", "SELECT ?2, ?")
+    row(~db, "same number twice", "SELECT ?1, ?1")
+    row(~db, "named", "SELECT :a, :b, :a")
+    row(~db, "named styles", "SELECT @x, $y, :z")
+    row(~db, "named and plain", "SELECT :a, ?")
+    row(~db, "plain and named", "SELECT ?, :a, :a, ?")
+    row(~db, "large number", "SELECT ?10")
+    row(~db, "in a list", "SELECT 1 WHERE ? IN (?, ?)")
+    row(~db, "subquery", "SELECT * FROM (SELECT ? AS x) WHERE x = :named")
+    row(~db, "in a string", "SELECT ':a', '?', 'it''s ?'")
+    row(~db, "in an identifier", "SELECT 1 AS \"?\", 2 AS [?], 3 AS `?`")
+    row(~db, "in comments", "SELECT 1 /* ? :a */ -- ? :b\n, ?")
+    row(~db, "blob literal", "SELECT x'AB', ?")
+
+    // binding by index into named parameters
+    Stmt.withStatement(~db, "SELECT :a || '-' || :b || '-' || :a", fn (~d, ~s) {
+        Stmt.bindText(~s, 1, "x")
+        Stmt.bindText(~s, 2, "y")
+        Stmt.step(~s)
+        Console.line("named by index: ${Stmt.columnText(~s, 0)}")
+    })
+
+    // unbound parameters are NULL, and bindings survive a reset
+    Stmt.withStatement(~db, "SELECT typeof(?), typeof(?)", fn (~d, ~s) {
+        Stmt.bindInt(~s, 2, 5)
+        Stmt.step(~s)
+        Console.line("unbound: ${Stmt.columnText(~s, 0)} ${Stmt.columnText(~s, 1)}")
+        Stmt.reset(~s)
+        Stmt.step(~s)
+        Console.line("after reset: ${Stmt.columnText(~s, 0)} ${Stmt.columnText(~s, 1)}")
+        Stmt.reset(~s)
+        Stmt.bindNull(~s, 2)
+        Stmt.bindFloat(~s, 1, 1.5)
+        Stmt.step(~s)
+        Console.line("rebound: ${Stmt.columnText(~s, 0)} ${Stmt.columnText(~s, 1)}")
+    })
+}

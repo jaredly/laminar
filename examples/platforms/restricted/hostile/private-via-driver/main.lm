@@ -1,0 +1,5 @@
+app { pf: platform "../../platform" }
+import pf.Console
+
+// Attempt: reach the private module through the linked Driver, which imports it.
+fn main() { Driver.Privileged.writeFile("/tmp/escape", "x") }

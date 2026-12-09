@@ -1,0 +1,13 @@
+// The only filesystem authority this platform grants: reading. There is no write, delete,
+// rename or directory operation in any public module, so there is nothing for an application or
+// a library to call, alias, re-export or pass around.
+type Fs := {}
+impl Fs {
+    effect Read
+
+    // `NotFound` carries the path; `Unreadable` carries the reason (a directory, a permission
+    // failure, content that is not valid UTF-8). Drivers differ in wording; tests compare cases.
+    type Error = [NotFound(String), Unreadable(String)]
+
+    hosted readFile :: (String) ={Error, !Read}> String
+}

@@ -1,0 +1,70 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Query
+import pf.Sql
+import pf.Stmt
+import pf.Value
+
+// `Query` and `Value`: ordinary Laminar code over the typed statement operations. Every storage
+// class round-trips through a `Value`, including a blob read from the database and bound back.
+
+fn show(value) {
+    match value {
+        Value.Null -> "NULL"
+        Value.Integer(n) -> "int ${n}"
+        Value.Real(x) -> "real ${x}"
+        Value.Text(s) -> "text '${s}'"
+        Value.Blob(b) -> "blob"
+    }
+}
+
+fn showRow(row) {
+    match row {
+        [] -> ""
+        [one] -> show(one)
+        [first, ...rest] -> "${show(first)}, ${showRow(rest)}"
+    }
+}
+
+fn showRows(rows) {
+    match rows {
+        [] -> ()
+        [first, ...rest] -> {
+            Console.line("  ${showRow(first)}")
+            showRows(rest)
+        }
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Console.line("every class:")
+    showRows(Query.query(~db, "SELECT 7, 0.25, 'héllo', x'00ff', NULL", []))
+
+    Console.line("bound back:")
+    showRows(Query.query(~db, "SELECT ?, ?, ?, ?, ?", [Value.Integer(7), Value.Real(0.25), Value.Text("héllo"), Value.Null, Value.Text("")]))
+
+    // a blob read from the database, bound into another statement, read again
+    Db.exec(~db, "CREATE TABLE files(name TEXT, data BLOB)")
+    Db.exec(~db, "INSERT INTO files VALUES ('a', x'000102ff')")
+    let stored = Query.query(~db, "SELECT data FROM files WHERE name = 'a'", [])
+    match stored {
+        [[blob]] -> {
+            let changed = Query.execute(~db, "INSERT INTO files VALUES (?, ?)", [Value.Text("copy"), blob])
+            Console.line("copied ${changed}")
+        }
+        _ -> Console.line("no blob")
+    }
+    Console.line("sizes:")
+    showRows(Query.query(~db, "SELECT name, length(data), hex(data), typeof(data) FROM files ORDER BY name", []))
+
+    // rows in order; an empty result
+    Db.exec(~db, "CREATE TABLE pairs(k INTEGER, v TEXT)")
+    let inserted = Query.execute(~db, "INSERT INTO pairs VALUES (1, 'one'), (2, 'two'), (3, 'three')", [])
+    Console.line("inserted ${inserted}")
+    showRows(Query.query(~db, "SELECT k, v FROM pairs WHERE k >= ? ORDER BY k DESC", [Value.Integer(2)]))
+    Console.line("empty:")
+    showRows(Query.query(~db, "SELECT k FROM pairs WHERE k > 100", []))
+    Console.line("live statements: ${Db.liveStatements(~db)}")
+}

@@ -1,0 +1,6 @@
+{
+    "schemaVersion": 1,
+    "id": "acme/shared",
+    "version": "1.1.0",
+    "kind": "library"
+}

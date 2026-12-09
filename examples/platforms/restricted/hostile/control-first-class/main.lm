@@ -1,0 +1,8 @@
+app { pf: platform "../../platform" }
+import pf.Console
+import pf.Fs
+import ./Lib
+
+// Control: the same operation passed as a value to a library that does not claim to be pure is
+// accepted, and its effect and error show up in `main`.
+fn main() { Console.line(Lib.apply(Fs.readFile, "/etc/hostname")) }

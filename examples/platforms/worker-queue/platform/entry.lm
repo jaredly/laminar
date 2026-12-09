@@ -1,0 +1,10 @@
+// Appended to the application root by the platform's `link` declaration. The host calls a wrapper
+// once per event, on its own instance (Go) or its own entry (ts-node). The wrappers never throw:
+// the driver turns every checked error of a handler into a `Reply`, so the result is plain data on
+// the wire. Effects are inferred, so extending the contract never edits this file.
+fn platformMessage(message) { Driver.message(onMessage, message) }
+fn platformTimer(tick) { Driver.timer(onTimer, tick) }
+fn platformSignal(signal) { Driver.signal(onSignal, signal) }
+
+// Foreign startup explicitly roots the wrappers; final-expression execution is unused.
+()

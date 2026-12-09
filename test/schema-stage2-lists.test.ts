@@ -1,0 +1,567 @@
+// Platform unions task 01, stage 2: `derive schema` for `List(t)` fields and payload unions.
+//
+// The generated `T.schema()` member is ordinary checked source, run here on the reference
+// evaluator. These tests cover round trips through `Schema.encode`/`Schema.decode`, every error
+// code and path the Laminar decoder produces for the new shapes, the published shape and
+// descriptor (cases sorted by name), and the rejections that must remain.
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { CompileError } from '../src/frontend.ts';
+
+const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
+const program = (text: string, files: Record<string, string> = {}) =>
+    checkProgram(root(text), { host: new MemoryModuleHost(files), mode: 'dual' });
+const execute = (
+    text: string,
+    files: Record<string, string> = {},
+    options: { maxSteps?: number } = {},
+) => executeTypedProgram(program(text, files), options);
+const diagnostics = (text: string, files: Record<string, string> = {}) => {
+    try {
+        program(text, files);
+        return [];
+    } catch (error) {
+        if (!(error instanceof CompileError)) throw error;
+        return error.diagnostics;
+    }
+};
+const codes = (text: string, files: Record<string, string> = {}) =>
+    diagnostics(text, files).map((diagnostic) => diagnostic.code);
+
+const modelModule = `type Tag := [Red, Blue]
+impl Tag {
+    derive schema
+    fn show(value: Tag): String { match value { Tag.Red -> "Red"
+ Tag.Blue -> "Blue" } }
+}
+type Item := {name: String, tag: Tag}
+impl Item {
+    derive schema
+    fn show(value: Item): String { let Item.{name, tag} = value
+ "\${name}:\${Tag.show(tag)}" }
+    fn showEach(items: List(Item)): List(String) {
+        match items {
+            [] -> []
+            [item, ...rest] -> [show(item), ...showEach(rest)]
+        }
+    }
+}
+type opaque Model := {
+    counts: List(Int),
+    items: List(Item),
+    notes: Option(List(String)),
+    grid: List(List(U8)),
+    rows: List({id: U32, label: String}),
+}
+impl Model {
+    derive schema
+    fn countsOf(value: Model): List(Int) { let Model.{counts} = value
+ counts }
+    fn notesOf(value: Model): Option(List(String)) { let Model.{notes} = value
+ notes }
+    fn gridOf(value: Model): List(List(U8)) { let Model.{grid} = value
+ grid }
+    fn labels(rows: List({id: U32, label: String})): List(String) {
+        match rows {
+            [] -> []
+            [row, ...rest] -> [row.label, ...labels(rest)]
+        }
+    }
+    fn rowLabels(value: Model): List(String) {
+        let Model.{rows} = value
+        labels(rows)
+    }
+    fn itemTexts(value: Model): List(String) {
+        let Model.{items} = value
+        Item.showEach(items)
+    }
+}
+`;
+
+const shapeModule = `type Tag := [Red, Blue]
+impl Tag { derive schema }
+type opaque Shape := [
+    /// Nothing at all.
+    Zed
+    Circle(Int)
+    Rect(Int, Int)
+    Labeled(String, List(Int), Option(Tag))
+    Alpha
+]
+impl Shape {
+    derive schema
+    fn describe(value: Shape): String {
+        match value {
+            Shape.Zed -> "zed"
+            Shape.Alpha -> "alpha"
+            Shape.Circle(r) -> "circle \${r}"
+            Shape.Rect(w, h) -> "rect \${w}x\${h}"
+            Shape.Labeled(text, nums, tag) -> "labeled \${text} \${Schema.itemCount(nums)} \${match tag {
+                Option.None -> "no"
+                Option.Some(_) -> "tag"
+            }}"
+        }
+    }
+}
+`;
+
+// Test-side helpers, written as ordinary top-level functions of the program under test.
+const prelude = `
+fn showAll(items: List(Schema.Input)): String {
+    match items {
+        [] -> ""
+        [x, ...rest] -> "\${showInput(x)},\${showAll(rest)}"
+    }
+}
+fn showEntries(entries: List((String, Schema.Input))): String {
+    match entries {
+        [] -> ""
+        [(k, v), ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
+    }
+}
+fn showInput(input: Schema.Input): String {
+    match input {
+        Schema.Input.IBool(b) -> "\${b}"
+        Schema.Input.IString(text) -> "s:\${text}"
+        Schema.Input.IInteger(text) -> text
+        Schema.Input.IFloat(f) -> "\${f}"
+        Schema.Input.IRecord(entries) -> "{\${showEntries(entries)}}"
+        Schema.Input.IEnum(name) -> "e:\${name}"
+        Schema.Input.INone -> "none"
+        Schema.Input.ISome(inner) -> "some(\${showInput(inner)})"
+        Schema.Input.IList(items) -> "[\${showAll(items)}]"
+        Schema.Input.ICase(name, items) -> "\${name}(\${showAll(items)})"
+    }
+}
+fn caseTexts(cases: List(Schema.UnionCase)): List(String) {
+    match cases {
+        [] -> []
+        [c, ...rest] -> {
+            let note = match c.description {
+                Option.None -> "-"
+                Option.Some(text) -> text
+            }
+            ["\${c.key}/\${Schema.itemCount(c.payload)}/\${note}", ...caseTexts(rest)]
+        }
+    }
+}
+fn texts(items: List(Schema.ValidationError)): List(String) {
+    match items {
+        [] -> []
+        [e, ...rest] -> ["\${e.code}=\${e.expected}", ...texts(rest)]
+    }
+}
+`;
+
+const ints = (values: number[]) =>
+    `Schema.Input.IList([${values.map((n) => `Schema.Input.IInteger("${n}")`).join(', ')}])`;
+
+describe('derive schema lists: record fields', () => {
+    const modelInput = `Schema.Input.IRecord([
+        ("counts", ${ints([1, 2, 3])}),
+        ("items", Schema.Input.IList([
+            Schema.Input.IRecord([("name", Schema.Input.IString("a")), ("tag", Schema.Input.IEnum("Red"))]),
+            Schema.Input.IRecord([("name", Schema.Input.IString("b")), ("tag", Schema.Input.IEnum("Blue"))]),
+        ])),
+        ("notes", Schema.Input.ISome(Schema.Input.IList([Schema.Input.IString("x"), Schema.Input.IString("y")]))),
+        ("grid", Schema.Input.IList([${ints([1])}, ${ints([])}, ${ints([2, 3])}])),
+        ("rows", Schema.Input.IList([
+            Schema.Input.IRecord([("id", Schema.Input.IInteger("7")), ("label", Schema.Input.IString("seven"))]),
+        ])),
+    ])`;
+
+    it('decodes List(Int), List(Nominal), Option(List(String)), nested lists and record lists', () => {
+        const result = execute(
+            `import Model
+${prelude}
+{
+    match Schema.decode(Model.schema(), ${modelInput}) {
+        Schema.Result.Ok(value) -> {
+            let notes = match Model.notesOf(value) {
+                Option.None -> 0
+                Option.Some(items) -> Schema.itemCount(items)
+            }
+            let shown = Model.itemTexts(value)
+            (Schema.itemCount(Model.countsOf(value)), shown, notes, Schema.itemCount(Model.gridOf(value)), Model.rowLabels(value))
+        }
+        Schema.Result.Err(errors) -> (-1, [Schema.errorsText(errors)], 0, 0, [])
+    }
+}`,
+            { '/app/Model.lm': modelModule },
+        );
+        expect(result).toEqual([3, ['a:Red', 'b:Blue'], 2, 3, ['seven']]);
+    });
+
+    it('round trips through Schema.encode and Schema.decode', () => {
+        const result = execute(
+            `import Model
+${prelude}
+{
+    let schema = Model.schema()
+    match Schema.decode(schema, ${modelInput}) {
+        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
+            Schema.Result.Ok(encoded) -> {
+                let again = match Schema.decode(schema, encoded) {
+                    Schema.Result.Ok(second) -> match Schema.encode(schema, second) {
+                        Schema.Result.Ok(final) -> showInput(final) == showInput(encoded)
+                        Schema.Result.Err(_) -> false
+                    }
+                    Schema.Result.Err(_) -> false
+                }
+                (again, showInput(encoded) == showInput(${modelInput}))
+            }
+            Schema.Result.Err(errors) -> (false, false)
+        }
+        Schema.Result.Err(_) -> (false, false)
+    }
+}`,
+            { '/app/Model.lm': modelModule },
+        );
+        expect(result).toEqual([true, true]);
+    });
+
+    it('reports every element error at an indexed path, and keeps order', () => {
+        const result = execute(
+            `import Model
+${prelude}
+{
+    let show = fn (counts, items, grid) {
+        match Schema.decode(Model.schema(), Schema.Input.IRecord([
+            ("counts", counts),
+            ("items", items),
+            ("grid", grid),
+            ("rows", Schema.Input.IList([])),
+        ])) {
+            Schema.Result.Ok(_) -> "ok"
+            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        }
+    }
+    (show(Schema.Input.IList([Schema.Input.IInteger("1"), Schema.Input.IBool(true), Schema.Input.IString("x")]),
+          Schema.Input.IList([]), Schema.Input.IList([])),
+     show(${ints([1])}, Schema.Input.IList([
+            Schema.Input.IRecord([("name", Schema.Input.IString("a")), ("tag", Schema.Input.IEnum("Green"))]),
+            Schema.Input.IRecord([("name", Schema.Input.IString("a")), ("tag", Schema.Input.IEnum("Red")), ("extra", Schema.Input.IBool(true))]),
+         ]), Schema.Input.IList([])),
+     show(${ints([1])}, Schema.Input.IList([]), Schema.Input.IList([${ints([1])}, Schema.Input.IList([Schema.Input.IBool(false)])])),
+     show(Schema.Input.IString("no"), Schema.Input.IList([]), Schema.Input.IList([])))
+}`,
+            { '/app/Model.lm': modelModule },
+        );
+        expect(result).toEqual([
+            'type:counts.1|type:counts.2',
+            'enum-case:items.0.tag|unknown:items.1.extra',
+            'type:grid.1.0',
+            'shape:counts',
+        ]);
+    });
+
+    it('a missing list is `missing`, a missing Option(List) is None', () => {
+        const result = execute(
+            `import Model
+${prelude}
+{
+    match Schema.decode(Model.schema(), Schema.Input.IRecord([("counts", ${ints([])})])) {
+        Schema.Result.Ok(_) -> "ok"
+        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+    }
+}`,
+            { '/app/Model.lm': modelModule },
+        );
+        expect(result).toBe('missing:items|missing:grid|missing:rows');
+    });
+
+    it('describes a list as ListKind of its element descriptor', () => {
+        const result = execute(
+            `import Model
+${prelude}
+{
+    match Schema.describe(Model.schema()) {
+        Schema.Descriptor.NominalKind(_, _, Schema.Descriptor.RecordKind(fields)) -> match fields {
+            [first, ..._] -> match first.schema {
+                Schema.Descriptor.ListKind(Schema.Descriptor.IntegerKind(name)) -> name
+                _ -> "other"
+            }
+            _ -> "empty"
+        }
+        _ -> "not a record"
+    }
+}`,
+            { '/app/Model.lm': modelModule },
+        );
+        expect(result).toBe('Int');
+    });
+
+    it('a nominal wrapper of a list is a list at the root', () => {
+        const result = execute(
+            `${prelude}
+type Names := List(String)
+impl Names {
+    derive schema
+    fn size(value: Names): Int { let Names.(items) = value
+ Schema.itemCount(items) }
+}
+{
+    let schema = Names.schema()
+    match Schema.decode(schema, Schema.Input.IList([Schema.Input.IString("a"), Schema.Input.IString("b")])) {
+        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
+            Schema.Result.Ok(encoded) -> "\${Names.size(value)}:\${showInput(encoded)}"
+            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        }
+        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+    }
+}`,
+        );
+        expect(result).toBe('2:[s:a,s:b,]');
+    });
+
+    it('decodes a long list linearly enough to finish', () => {
+        const count = 2000;
+        const result = execute(
+            `import Model
+${prelude}
+fn build(n: Int, acc: List(Schema.Input)): List(Schema.Input) {
+    if n == 0 then { acc } else { build(n - 1, [Schema.Input.IInteger("1"), ...acc]) }
+}
+{
+    match Schema.decode(Model.schema(), Schema.Input.IRecord([
+        ("counts", Schema.Input.IList(build(${count}, []))),
+        ("items", Schema.Input.IList([])),
+        ("grid", Schema.Input.IList([])),
+        ("rows", Schema.Input.IList([])),
+    ])) {
+        Schema.Result.Ok(value) -> Schema.itemCount(Model.countsOf(value))
+        Schema.Result.Err(errors) -> -1
+    }
+}`,
+            { '/app/Model.lm': modelModule },
+            { maxSteps: 100_000_000 },
+        );
+        expect(result).toBe(count);
+    });
+});
+
+describe('derive schema unions: payload cases', () => {
+    // Each program is compiled and evaluated afresh, which is slow.
+    setDefaultTimeout(60_000);
+    const decodeAs = (input: string) =>
+        execute(
+            `import Shape
+${prelude}
+{
+    match Schema.decode(Shape.schema(), ${input}) {
+        Schema.Result.Ok(value) -> Shape.describe(value)
+        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+    }
+}`,
+            { '/app/Shape.lm': shapeModule },
+        );
+    const case_ = (name: string, ...items: string[]) =>
+        `Schema.Input.ICase("${name}", [${items.join(', ')}])`;
+    const int = (n: number) => `Schema.Input.IInteger("${n}")`;
+
+    it('decodes nullary, one-payload, two-payload and list/option payload cases', () => {
+        expect(decodeAs(case_('Zed'))).toBe('zed');
+        expect(decodeAs(case_('Alpha'))).toBe('alpha');
+        expect(decodeAs(case_('Circle', int(5)))).toBe('circle 5');
+        expect(decodeAs(case_('Rect', int(2), int(3)))).toBe('rect 2x3');
+        expect(
+            decodeAs(
+                case_(
+                    'Labeled',
+                    'Schema.Input.IString("q")',
+                    ints([1, 2]),
+                    'Schema.Input.ISome(Schema.Input.IEnum("Blue"))',
+                ),
+            ),
+        ).toBe('labeled q 2 tag');
+    });
+
+    it('round trips every case through Schema.encode', () => {
+        const inputs = [
+            case_('Zed'),
+            case_('Circle', int(5)),
+            case_('Rect', int(2), int(3)),
+            case_('Labeled', 'Schema.Input.IString("q")', ints([]), 'Schema.Input.INone'),
+        ];
+        const result = execute(
+            `import Shape
+${prelude}
+{
+    let schema = Shape.schema()
+    let trip = fn (input) {
+        match Schema.decode(schema, input) {
+            Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
+                Schema.Result.Ok(encoded) -> showInput(encoded) == showInput(input)
+                Schema.Result.Err(_) -> false
+            }
+            Schema.Result.Err(_) -> false
+        }
+    }
+    [${inputs.map((input) => `trip(${input})`).join(', ')}]
+}`,
+            { '/app/Shape.lm': shapeModule },
+        );
+        expect(result).toEqual([true, true, true, true]);
+    });
+
+    it('reports union-tag, case-arity, shape and payload errors with indexed paths', () => {
+        expect(decodeAs(case_('Nope'))).toBe('union-tag:');
+        expect(decodeAs(case_('Zed', int(1)))).toBe('case-arity:');
+        expect(decodeAs(case_('Circle'))).toBe('case-arity:');
+        expect(decodeAs(case_('Rect', int(1)))).toBe('case-arity:');
+        expect(decodeAs(case_('Rect', int(1), int(2), int(3)))).toBe('case-arity:');
+        expect(decodeAs('Schema.Input.IEnum("Zed")')).toBe('shape:');
+        expect(decodeAs('Schema.Input.IString("x")')).toBe('shape:');
+        // Every payload item is checked, each at its own index.
+        expect(
+            decodeAs(case_('Rect', 'Schema.Input.IBool(true)', 'Schema.Input.IString("s")')),
+        ).toBe('type:0|type:1');
+        expect(
+            decodeAs(
+                case_(
+                    'Labeled',
+                    'Schema.Input.IString("q")',
+                    'Schema.Input.IList([Schema.Input.IBool(true)])',
+                    'Schema.Input.ISome(Schema.Input.IEnum("Green"))',
+                ),
+            ),
+        ).toBe('type:1.0|enum-case:2');
+    });
+
+    it('reports the expected text of the union codes in code-point order', () => {
+        const result = execute(
+            `import Shape
+${prelude}
+{
+    let expected = fn (input) {
+        match Schema.decode(Shape.schema(), input) {
+            Schema.Result.Ok(_) -> []
+            Schema.Result.Err(errors) -> texts(errors)
+        }
+    }
+    (expected(${case_('Nope')}), expected(${case_('Rect')}), expected(Schema.Input.IBool(true)))
+}`,
+            { '/app/Shape.lm': shapeModule },
+        );
+        expect(result).toEqual([
+            ['union-tag=Alpha|Circle|Labeled|Rect|Zed'],
+            ['case-arity=2 values'],
+            ['shape=union'],
+        ]);
+    });
+
+    it('publishes cases sorted by name in the descriptor, with descriptions and payloads', () => {
+        const result = execute(
+            `import Shape
+${prelude}
+{
+    match Schema.describe(Shape.schema()) {
+        Schema.Descriptor.NominalKind(_, _, Schema.Descriptor.UnionKind(cases)) -> {
+            caseTexts(cases)
+        }
+        _ -> ["not a union"]
+    }
+}`,
+            { '/app/Shape.lm': shapeModule },
+        );
+        expect(result).toEqual([
+            'Alpha/0/-',
+            'Circle/1/-',
+            'Labeled/3/-',
+            'Rect/2/-',
+            'Zed/0/Nothing at all.',
+        ]);
+    });
+
+    it('a union field of a record is a nominal reference to the union', () => {
+        const result = execute(
+            `import Shape
+type opaque Scene := {shapes: List(Shape), main: Option(Shape)}
+impl Scene {
+    derive schema
+    fn size(value: Scene): Int { let Scene.{shapes} = value
+ Schema.itemCount(shapes) }
+}
+{
+    let schema = Scene.schema()
+    let input = Schema.Input.IRecord([
+        ("shapes", Schema.Input.IList([${case_('Circle', int(1))}, ${case_('Zed')}, ${case_('Circle', 'Schema.Input.IBool(true)')}])),
+        ("main", Schema.Input.ISome(${case_('Rect', int(1))})),
+    ])
+    match Schema.decode(schema, input) {
+        Schema.Result.Ok(value) -> "\${Scene.size(value)}"
+        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+    }
+}`,
+            { '/app/Shape.lm': shapeModule },
+        );
+        expect(result).toBe('type:shapes.2.0|case-arity:main');
+    });
+});
+
+describe('derive schema lists and unions: rejected shapes', () => {
+    it('a recursive List(Self) still gives schema-cycle', () => {
+        expect(codes('type T := {children: List(T)}\nimpl T { derive schema }\n1')).toContain(
+            'schema-cycle',
+        );
+        expect(codes('type T := [Leaf, Node(T, T)]\nimpl T { derive schema }\n1')).toContain(
+            'schema-cycle',
+        );
+        expect(
+            codes(
+                'type A := [Leaf, Many(List(B))]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+            ),
+        ).toContain('schema-cycle');
+    });
+
+    it('a structural union in a field is schema-unsupported with its hint', () => {
+        const found = diagnostics('type S := {x: [A, B(Int)]}\nimpl S { derive schema }\n1');
+        expect(found.map((one) => one.code)).toContain('schema-unsupported');
+        expect(found.map((one) => one.message).join('\n')).toContain('a structural union');
+        expect(found.map((one) => one.message).join('\n')).toContain('declare a nominal type');
+        // A structural union as a list element is a field position too.
+        expect(codes('type S := {x: List([A, B])}\nimpl S { derive schema }\n1')).toContain(
+            'schema-unsupported',
+        );
+        // A structural union inside a payload.
+        expect(codes('type S := [P([A, B])]\nimpl S { derive schema }\n1')).toContain(
+            'schema-unsupported',
+        );
+    });
+
+    it('keeps rejecting Vector, a wrongly parameterized List and a missing nested permission', () => {
+        expect(codes('type S := {x: Vector(U8)}\nimpl S { derive schema }\n1')).toContain(
+            'schema-unsupported',
+        );
+        expect(
+            codes('type S := {x: List(Int, Int)}\nimpl S { derive schema }\n1').length,
+        ).toBeGreaterThan(0);
+        expect(
+            codes('type Inner := {n: Int}\ntype S := [P(Inner)]\nimpl S { derive schema }\n1'),
+        ).toContain('schema-missing-permission');
+        expect(
+            codes(
+                'type Inner := {n: Int}\ntype S := {xs: List(Inner)}\nimpl S { derive schema }\n1',
+            ),
+        ).toContain('schema-missing-permission');
+    });
+
+    it('names the payload path in a diagnostic', () => {
+        const found = diagnostics(
+            'type S := [P(Int, () ={![]}> Int)]\nimpl S { derive schema }\n1',
+        );
+        expect(found.map((one) => one.message).join('\n')).toContain('`P.1`');
+    });
+
+    it('rejects defaults for list and union fields with schema-default-unsupported', () => {
+        expect(codes('type S := {xs: List(Int) = []}\nimpl S { derive schema }\n1')).toContain(
+            'schema-default-unsupported',
+        );
+        expect(
+            codes(
+                'type U := [A, B(Int)]\nimpl U { derive schema }\ntype S := {u: U = U.A}\nimpl S { derive schema }\n1',
+            ),
+        ).toContain('schema-default-unsupported');
+    });
+});

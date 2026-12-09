@@ -223,7 +223,7 @@ describe('wider backend environments', () => {
                     },
                 }),
             );
-        expect(attempt).toThrow(/Select exactly one adapter|platform\/unsupported-adapter/);
+        expect(attempt).toThrow(/Select exactly one adapter|has no adapter for|platform\/unsupported-adapter/);
         expect(probed).toBe(false);
     });
 

@@ -1,0 +1,7 @@
+import pf.Fs
+
+type Lib := {}
+impl Lib {
+    peek :: (String) ={Fs.Error, ![]}> String
+    fn peek(path) { Fs.readFile(path) }
+}

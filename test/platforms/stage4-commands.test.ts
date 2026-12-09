@@ -173,7 +173,7 @@ describe('tool-free emission', () => {
                     },
                 }),
             );
-        expect(attempt).toThrow(/Select exactly one adapter|platform\/unsupported-adapter/);
+        expect(attempt).toThrow(/Select exactly one adapter|has no adapter for|platform\/unsupported-adapter/);
         try {
             attempt();
         } catch (error) {
@@ -191,7 +191,7 @@ describe('tool-free emission', () => {
         expect(() => prepareProject(w.request('browser'))).toThrow(/native, wasm32, go or ts/);
         // wasm32 is a known environment, but this package advertises no Emscripten adapter.
         expect(() => prepareProject(w.request('wasm32'))).toThrow(
-            /Select exactly one adapter|platform\/unsupported-adapter/,
+            /Select exactly one adapter|has no adapter for|platform\/unsupported-adapter/,
         );
         expect(() =>
             prepareProject(w.request('go', { adapterId: 'nope', resolveTarget: toolFree })),

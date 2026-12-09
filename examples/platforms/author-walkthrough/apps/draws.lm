@@ -1,0 +1,9 @@
+app { pf: platform "../step1" }
+import pf.Console
+import pf.Random
+
+fn main() {
+    Console.line("first ${Random.nextU32()}")
+    Console.line("second ${Random.nextU32()}")
+    Console.line("third ${Random.nextU32()}")
+}

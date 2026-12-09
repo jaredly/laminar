@@ -1,0 +1,3 @@
+// A dynamically typed SQL value, for code that does not know its columns in advance. The typed
+// `Stmt` column and bind calls remain the primary API; `Query` converts between them and `Value`.
+type Value := [Null, Integer(Int), Real(Float), Text(String), Blob(Vector(U8))]

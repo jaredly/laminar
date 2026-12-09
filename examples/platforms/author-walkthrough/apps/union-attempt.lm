@@ -1,0 +1,8 @@
+app { pf: platform "../step3" }
+import pf.Console
+
+// Does not check: step 3 declares a hosted operation returning a payload union. Run
+// `bun cli/laminar.ts check examples/platforms/author-walkthrough/apps/union-attempt.lm`.
+fn main() {
+    Console.line("unreachable")
+}

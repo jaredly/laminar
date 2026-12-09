@@ -1,0 +1,5 @@
+app { pf: platform "../../portable-cli" }
+import pf.Console
+import ./Report
+
+fn main() { Report.banner(Console.line, "portable-cli") }

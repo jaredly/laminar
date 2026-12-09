@@ -75,12 +75,17 @@ Use a deliberately finite configuration subset, checked before adapter selection
 | `U8`, `U32`, `Int`, `U64` | Exact integers with their declared signedness and bounds. |
 | `Float` | Finite binary64 values; reject NaN and infinities. Preserve signed zero. |
 | Closed records | Named fields, nested records and empty records; declaration order for traversal. Reject unknown input fields. |
-| Nullary nominal unions | Enumerations with stable source case names. No payload unions initially. |
+| Nullary nominal unions | Enumerations with stable source case names, in declaration order. |
+| Nominal unions with payloads | Payload unions: cases carry positional values of any supported type and are ordered by case name (code-point order). A union whose cases are all nullary stays an enumeration. Added by platform-unions task 01. |
+| `List(T)` | Ordered collections of any supported `T`, including lists of lists and lists of records. Added by platform-unions task 01. |
 | `Option(T)` | Explicit absence/presence, composed with any supported `T`, including nested options. |
 | Transparent nominal wrappers | Preserve nominal identity while describing and converting their supported backing shape. Nested nominal types must grant schema capability too. |
 | Authorized opaque types | Explicit structural exposure or an owner-defined public conversion, as below. |
 
-Defer lists, maps, tuples, arbitrary payload unions, `Char`, recursive application types and
+Lists and payload unions were deferred in the first cut and are now supported (platform-unions
+task 01, [`platform-unions-01-derive-schema-lists-and-unions.md`](platform-unions-01-derive-schema-lists-and-unions.md)).
+Defaults for list and union fields are not supported (`schema-default-unsupported`). Still deferred:
+maps, tuples, `Vector(t)`, structural (non-nominal) unions, `Char`, recursive application types (task 04) and
 parameterized user-defined schema declarations. The builtin `Option` composition does not require
 shipping a general user-extensible derivation constraint system. Later generic support must define
 conditional capabilities and specialization explicitly rather than depend on proposed `where`
@@ -125,7 +130,8 @@ type-erased collection of differently typed schemas would need one, and this pla
 objects, Laminar type representations and raw JSON. No caller can forge a `Schema(T)` by
 constructing a descriptor.
 
-Descriptors expose scalar kinds, record field names and order, enum case names, option
+Descriptors expose scalar kinds, record field names and order, enum case names, list element
+descriptors, union case names and payload descriptors, option
 children, public nominal descriptions and validated metadata. Use stable field/case keys rather than
 backend tags or layout offsets. The type parameter remains in the typed capability, not in a
 runtime cast from a descriptor. Traversal requires no heterogeneous field accessor or existential
@@ -168,6 +174,8 @@ Input =
   | Enum(String)
   | None
   | Some(Input)
+  | List(List(Input))
+  | Case(String, List(Input))
 ```
 
 `Integer` carries canonical base-10 text, preserving exact values before checking a particular
@@ -179,13 +187,18 @@ errors. Generated encoders emit only canonical valid values.
 `Record` is an ordered list of key/value pairs, not a map. This preserves duplicate keys for
 rejection and gives encoders deterministic declaration order. `Enum` carries the source case
 name. `None` and `Some` are explicit nodes so `None`, `Some(None)` and `Some(Some(value))` remain
-distinct. An omitted record entry is different from an entry whose value is `None`.
+distinct. An omitted record entry is different from an entry whose value is `None`. `List` carries
+the elements in order. `Case` carries a union case name and its positional payload values; a nullary
+case of a union with payloads is `Case(name, [])`, never `Enum`, so an enumeration and a union stay
+distinct kinds even for a case without values. (In the Laminar library the constructors are `IList`
+and `ICase`.) The canonical binary encoding numbers the nodes 1 through 10 (tags 9 and 10 are `List`
+and `Case`; see the platform author guide, "The snapshot and transport byte format").
 
 Nominal wrappers add no layout or constructor node: they use their authorized backing schema
 or public wire conversion. A bare Input tree does not carry a nominal identity; the `Schema(T)`
 argument supplies that authority. Input supports recursive library storage even though recursive
-application schemas, lists and tuples are initially deferred. Its internal list/pair types do
-not imply schema derivation support for those application types.
+application schemas and tuples are still deferred. Its internal pair types do not imply schema
+derivation support for tuples.
 
 ### Userland JSON codecs
 
@@ -237,8 +250,9 @@ conversion. Prove this separation in stage 1 before freezing the public signatur
 
 The compiler supplies only the bounded, type-specific bridge between Input and T, plus the
 descriptor. JSON parsing, writing and schema-directed mapping can live in userland without a
-general macro system. General-purpose codecs will need the later list, payload-union, recursion
-and generic derivation extensions; the initial subset already supports finite configuration data.
+general macro system. General-purpose codecs will need the later recursion and generic derivation
+extensions; the subset (now including lists and payload unions) already supports finite
+configuration data and message types.
 
 ## Opaque types and owner conversions
 
@@ -295,6 +309,8 @@ Recommended canonical external encodings:
 | Float | Finite `number`, preserving signed zero. |
 | Record | Plain object with own data properties named by field keys. Missing/default rules apply to input; canonical output contains every field. |
 | Enumeration | Case-name string. |
+| List(T) | A plain array of `TInput` (own data elements, no holes or extra own keys). Element `i` reports the path `[..., "i"]`. |
+| Payload union | `{tag: "Case", items: [a, b]}` with `items` absent for a case without values; cases are ordered by name. An unknown tag is `union-tag` (expected `A|B|C`), a wrong number of items is `case-arity` (expected `N values`), and item `i` reports the path `[..., "i"]`. |
 | Option(T) | `{tag: "None"}` or `{tag: "Some", value: TInput}`. This preserves nested options and explicit absence. An optional record field may also be omitted on input. |
 | Nominal wrapper / opaque conversion | Its authorized schema shape, without internal constructor tags or backing layouts. |
 
@@ -371,11 +387,13 @@ the interface, not every ownership mode.
   failures are collected in declaration order. `expected` is a shape description for presentation
   layers, never a rendered user message.
 - Stable core codes are `shape`, `type`, `missing`, `duplicate`, `unknown`, `canonical-integer`,
-  `enum-case`, `option-tag`, `integer-range`, `non-finite` and `unsupported`. Consumer
+  `enum-case`, `option-tag`, `integer-range`, `non-finite`, `unsupported` and, since lists and payload
+  unions, `union-tag` and `case-arity`. Consumer
   tokenization may add codes before Input is built (`bool-token` and `missing-value` in the
   CLI prototype); those are not schema-core codes.
 - Descriptor nodes are `BoolKind`, `StringKind`, `IntegerKind`, `FloatKind`, `RecordKind`,
-  `EnumKind`, `OptionKind` and `NominalKind`. A record's fields and an enum's cases carry a
+  `EnumKind`, `OptionKind`, `NominalKind`, `ListKind` and `UnionKind`. A union's cases carry a
+  `key`, an optional `description` and a `payload` list of descriptors, sorted by key. A record's fields and an enum's cases carry a
   source `key` and an optional `description: Option(String)`. A nominal carries its type's
   description separately from its source name. Field and case order is declaration order.
   Descriptions never rename keys.

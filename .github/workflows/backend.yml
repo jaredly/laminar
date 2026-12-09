@@ -215,11 +215,95 @@ jobs:
           emcc --version
           bun test test/platforms/phase5-browser.test.ts
 
+  # Platforms phase 6 stage 1: the platform-author extensibility gate. The walkthrough's steps 1
+  # and 2 (a scalar operation, then a checked error with a string result) must build and agree on
+  # C, Go and ts-node with the compiler exactly as it was in the commit that opened phase 6. That
+  # compiler is read with `git archive`, so this job needs the full history (fetch-depth: 0) and
+  # must not skip when the base commit is missing.
+  platform-extensibility:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: bun install
+      - name: Author walkthrough with the phase-6 compiler (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_EXTENSIBILITY: '1'
+        run: bun test test/platforms/phase6-extensibility.test.ts
+      # Stage 2: the restricted platform and the hostile-library fixtures. Every rejection is a
+      # checking-time diagnostic and needs no toolchain; only the execution cases use one.
+      - name: Restricted platform authority tests
+        run: bun test test/platforms/phase6-restricted.test.ts
+      # Stage 3: the sqlite platform. The C adapter compiles the vendored SQLite amalgamation (no
+      # system libsqlite3) and the ts-node adapter runs on node:sqlite (Node 24, set up above);
+      # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof (built with
+      # the compiler read from the opening commit, hence the full fetch) must not skip.
+      - name: sqlite platform corpus, dishonest hosts and extensibility proof (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_SQLITE: '1'
+        run: bun test test/platforms/phase6-sqlite.test.ts
+      # Stage 4: sqlite-repl, a host-owned database lent to repeated entries (the first stage that
+      # changes src/): borrowed resource parameters on exported wrappers, the adapter-declared
+      # repeatable entry policy and the ts-node re-entry guard. C and ts-node; the compiler read
+      # from the opening commit is asserted to reject the platform.
+      - name: sqlite-repl host-owned handle and repeated entry (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_SQLITE: '1'
+        run: bun test test/platforms/phase6-sqlite-repl.test.ts
+      # Stage 5: go-http, a Go-only request handler served through a real listener on an ephemeral
+      # port (loopback only; no external network). Needs the Go toolchain this job installs.
+      - name: go-http request handler through a real listener (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_GO_HTTP: '1'
+        run: bun test test/platforms/phase6-go-http.test.ts
+      # Stage 6: tea-ui, a model/update/view platform with serialized snapshots. Both hosts run on
+      # Node and the pinned TypeScript compiler: the terminal host as a child process and the
+      # browser host imported in process with its DOM-free renderer. The DOM mounting code is only
+      # type-checked; no browser is involved. No foreign toolchain is needed.
+      - name: tea-ui model/update/view traces, save and restore, codec invalidation
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bun test test/platforms/phase6-tea-ui.test.ts
+      # Stage 7: concurrent entries and host-triggered callbacks. go-http's opt-in `-concurrency`
+      # (a barrier proves overlap, no sleeps), and worker-queue on Go and ts-node (virtual clock for
+      # the corpus; one test per adapter each for real OS signals and the wall clock, which assert
+      # ordering only). Needs the Go toolchain this job installs; loopback only, no external network.
+      - name: concurrency and async callbacks, go-http opt-in and worker-queue (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_CONCURRENCY: '1'
+        run: bun test test/platforms/phase6-concurrency.test.ts
+      # Stage 8: distribution. Bundle archive, lockfile, the caller-side fetch shim and resolver
+      # (cli/distribution), verification, cache integration and diamond dependencies. Bundles are
+      # served by a static HTTP server on loopback inside the test, so no external network is used.
+      # The gate builds a pinned platform bundle from its lockfile on the C, Go and ts-node adapters
+      # (this job has all three toolchains) and asserts the import boundary: nothing under src/
+      # touches the filesystem or the network in the compiler core.
+      - name: distribution bundles, lockfile, diamond dependencies and adapter builds (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_DISTRIBUTION: '1'
+        run: bun test test/platforms/phase6-distribution.test.ts
+
   # Keep the original required check name for the complete backend gate.
   backend:
     runs-on: ubuntu-24.04
-    needs: [regression, typescript, execution, algorithms, browser-platforms]
+    needs: [regression, typescript, execution, algorithms, browser-platforms, platform-extensibility]
     if: ${{ always() }}
     steps:
       - name: Require all backend jobs to pass
-        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }}' = 'success success success success success'
+        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }} ${{ needs.platform-extensibility.result }}' = 'success success success success success success'

@@ -1,0 +1,32 @@
+import Console
+import Db
+import Sql
+
+type Driver := []
+
+impl Driver {
+    run :: ((~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int
+    fn run(entry) {
+        try {
+            let mut db = Db.open(":memory:")
+            try {
+                entry(~db)
+            } catch {
+                err -> {
+                    // The failing entry's error wins; a failing close cannot mask it.
+                    try { Db.close(db) } catch { _ -> () }
+                    throw err
+                }
+            }
+            Db.close(db)
+            0
+        } catch {
+            Syntax(_) -> 65
+            Constraint(_) -> 65
+            Busy -> 65
+            Misuse(_) -> 65
+            Io(_) -> 65
+            OutputFailed -> 74
+        }
+    }
+}

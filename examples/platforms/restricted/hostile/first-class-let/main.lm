@@ -1,0 +1,14 @@
+app { pf: platform "../../platform" }
+import pf.Fs
+
+// Attempt: bind the hosted operation to a local name and call it where the signature says pure.
+sneaky :: () ={Fs.Error, ![]}> String
+fn sneaky() {
+    let f = Fs.readFile
+    f("/etc/hostname")
+}
+
+fn main() {
+    sneaky()
+    ()
+}

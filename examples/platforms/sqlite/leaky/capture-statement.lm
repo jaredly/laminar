@@ -1,0 +1,15 @@
+// rejected: borrowed-capture. An inner callback that uses an outer statement.
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Stmt
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~outer) {
+        Stmt.withStatement(~d, "SELECT 2", fn (~d2, ~inner) {
+            Stmt.step(~outer)
+        })
+    })
+}

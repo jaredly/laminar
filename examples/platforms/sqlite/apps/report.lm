@@ -1,0 +1,61 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Query
+import pf.Sql
+import pf.Stmt
+import pf.Value
+
+// A larger result: grouped aggregates over generated rows, then a 100 000-row scan through one
+// statement. Each row costs a handful of hosted calls; values are copied out of the statement,
+// so nothing borrowed outlives a row.
+
+fn show(value) {
+    match value {
+        Value.Null -> "NULL"
+        Value.Integer(n) -> "${n}"
+        Value.Real(x) -> "${x}"
+        Value.Text(s) -> s
+        Value.Blob(b) -> "<blob>"
+    }
+}
+
+fn showRow(row) {
+    match row {
+        [] -> ""
+        [one] -> show(one)
+        [first, ...rest] -> "${show(first)} ${showRow(rest)}"
+    }
+}
+
+fn showRows(rows) {
+    match rows {
+        [] -> ()
+        [first, ...rest] -> {
+            Console.line("  ${showRow(first)}")
+            showRows(rest)
+        }
+    }
+}
+
+// Sums column 1, counts rows and counts the rows whose text column matches the number column,
+// stopping when the statement is done.
+fn drain(~s, total, rows, matching) {
+    if Stmt.step(~s) then {
+        let same = Stmt.columnText(~s, 2) == "row ${Stmt.columnInt(~s, 0)}"
+        drain(~s, total + Stmt.columnInt(~s, 1), rows + 1, if same then { matching + 1 } else { matching })
+    } else { "sum ${total}, rows ${rows}, matching ${matching}" }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Db.exec(~db, "CREATE TABLE sales(region TEXT, amount INTEGER)")
+    Db.exec(~db, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) INSERT INTO sales SELECT CASE i % 3 WHEN 0 THEN 'north' WHEN 1 THEN 'south' ELSE 'west' END, i FROM n")
+    Console.line("by region:")
+    showRows(Query.query(~db, "SELECT region, count(*), sum(amount), min(amount), max(amount), avg(amount) FROM sales GROUP BY region ORDER BY region", []))
+
+    let scan = Stmt.withStatement(~db, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) SELECT i, i * 2, 'row ' || i FROM n", fn (~d, ~s) {
+        drain(~s, 0, 0, 0)
+    })
+    Console.line("scan: ${scan}")
+}

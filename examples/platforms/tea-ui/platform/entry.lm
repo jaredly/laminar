@@ -1,0 +1,15 @@
+// Appended to the application root by the platform's `link` declaration. `Model`, `Msg`, `init`,
+// `update` and `view` are the application's required names; the platform never imports the
+// application. The host holds the model between calls as the snapshot bytes these wrappers return,
+// and each wrapper returns a `Driver.Step` record: data on every adapter, never a thrown error.
+// Effects are inferred, so extending the contract never edits this file.
+fn platformStart() { Driver.start(Model.schema(), Msg.schema(), init, view) }
+
+fn platformRestore(mut snapshot) { Driver.restore(Model.schema(), Msg.schema(), view, ~snapshot) }
+
+fn platformStep(mut snapshot, mut message) {
+    Driver.step(Model.schema(), Msg.schema(), update, view, ~snapshot, ~message)
+}
+
+// Foreign startup explicitly roots the wrappers; final-expression execution is unused.
+()

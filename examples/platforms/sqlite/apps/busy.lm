@@ -1,0 +1,54 @@
+app { pf: platform "../platform" }
+import pf.Console
+import pf.Db
+import pf.Query
+import pf.Sql
+import pf.Stmt
+import pf.Value
+
+// `Busy`: a second connection to the same file holds the write lock. Run it with a file
+// database as the first argument (a `:memory:` database has no other connection to collide
+// with). The driver connection is the first; `Db.withSecond` opens the second.
+
+fn describe(err) {
+    match err {
+        Syntax(m) -> "Syntax: ${m}"
+        Constraint(m) -> "Constraint: ${m}"
+        Busy -> "Busy"
+        Misuse(m) -> "Misuse: ${m}"
+        Io(m) -> "Io: ${m}"
+        Range(m) -> "Range: ${m}"
+        _ -> "other error"
+    }
+}
+
+fn attempt(~db, sql) {
+    try {
+        Db.exec(~db, sql)
+        "ok"
+    } catch { err -> describe(err) }
+}
+
+fn path(~db) {
+    let rows = Query.query(~db, "SELECT file FROM pragma_database_list WHERE name = 'main'", [])
+    match rows {
+        [[Value.Text(file)]] -> file
+        _ -> ""
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Db.exec(~db, "CREATE TABLE IF NOT EXISTS t(n INTEGER)")
+    let file = path(~db)
+    Console.line("file database: ${file != ""}")
+    Db.withSecond(~db, file, fn (~mine, ~other) {
+        Db.exec(~other, "BEGIN EXCLUSIVE")
+        Console.line("write while the other holds the lock: ${attempt(~mine, "INSERT INTO t VALUES (1)")}")
+        Console.line("read while the other holds the lock: ${attempt(~mine, "SELECT count(*) FROM t")}")
+        Console.line("prepare while the other holds the lock: ${attempt(~mine, "SELECT 1")}")
+        Db.exec(~other, "ROLLBACK")
+    })
+    Console.line("write after the lock is gone: ${attempt(~db, "INSERT INTO t VALUES (1)")}")
+    Console.line("live statements: ${Db.liveStatements(~db)}")
+}

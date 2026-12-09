@@ -1,0 +1,8 @@
+app { pf: platform "./laminar_modules/platform" }
+import pf.Console
+import deps/a/A
+import deps/b/B
+
+fn main() {
+    Console.line("value ${B.read(A.token())}")
+}

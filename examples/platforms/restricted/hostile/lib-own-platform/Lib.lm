@@ -1,0 +1,7 @@
+app { wide: platform "../../../author-walkthrough/step2" }
+import wide.Console
+
+type Lib := {}
+impl Lib {
+    fn hello() { Console.line("hi") }
+}

@@ -1,0 +1,12 @@
+app { pf: platform "../../platform" }
+import pf.Fs
+import ./Lib
+
+// Attempt: a library re-exports the operation under a harmless name; the effect must follow.
+sneaky :: () ={Fs.Error, ![]}> String
+fn sneaky() { Lib.harmless()("/etc/hostname") }
+
+fn main() {
+    sneaky()
+    ()
+}

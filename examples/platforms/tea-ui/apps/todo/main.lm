@@ -1,0 +1,146 @@
+// laminar: dual
+app { pf: platform "../../platform" }
+import ./Item
+import ./Model
+import ./Msg
+import pf.Node
+import pf.Ui
+
+// A task list: a list in the model and a payload union as the message. The lists stay short on
+// purpose: the compiled TypeScript passes lists between functions by copy, so cost grows with the
+// length (docs/platform-author-guide.md, "Application-supplied types and a host-held model").
+
+init :: () ={![]}> Model
+fn init() { Model.{items: [], nextId: 1} }
+
+fn known(items: List(Item), id: Int): Bool {
+    match items {
+        [] -> false
+        [first, ...rest] -> if first.id == id then { true } else { known(rest, id) }
+    }
+}
+
+fn append(items: List(Item), item: Item): List(Item) {
+    match items {
+        [] -> [item]
+        [first, ...rest] -> [first, ...append(rest, item)]
+    }
+}
+
+fn toggled(items: List(Item), id: Int): List(Item) {
+    match items {
+        [] -> []
+        [first, ...rest] -> {
+            let tail = toggled(rest, id)
+            if first.id == id then {
+                [Item.{id: first.id, title: first.title, done: Bool.not(first.done)}, ...tail]
+            } else { [first, ...tail] }
+        }
+    }
+}
+
+fn renamed(items: List(Item), id: Int, title: String): List(Item) {
+    match items {
+        [] -> []
+        [first, ...rest] -> {
+            let tail = renamed(rest, id, title)
+            if first.id == id then {
+                [Item.{id: first.id, title: title, done: first.done}, ...tail]
+            } else { [first, ...tail] }
+        }
+    }
+}
+
+fn without(items: List(Item), id: Int): List(Item) {
+    match items {
+        [] -> []
+        [first, ...rest] -> {
+            let tail = without(rest, id)
+            if first.id == id then { tail } else { [first, ...tail] }
+        }
+    }
+}
+
+fn open(items: List(Item)): List(Item) {
+    match items {
+        [] -> []
+        [first, ...rest] -> {
+            let tail = open(rest)
+            if first.done then { tail } else { [first, ...tail] }
+        }
+    }
+}
+
+fn doneCount(items: List(Item)): Int {
+    match items {
+        [] -> 0
+        [first, ...rest] -> (if first.done then { 1 } else { 0 }) + doneCount(rest)
+    }
+}
+
+fn total(items: List(Item)): Int {
+    match items {
+        [] -> 0
+        [_, ...rest] -> 1 + total(rest)
+    }
+}
+
+fn require(items: List(Item), id: Int): Int {
+    if known(items, id) then { id } else { throw Rejected("no task ${id}") }
+}
+
+update :: (Model, Msg) ={Ui.Error, ![]}> Model
+fn update(model, msg) {
+    match msg {
+        Msg.Add(title) -> {
+            if title == "" then { throw Rejected("title is empty") } else {
+                let item = Item.{id: model.nextId, title: title, done: false}
+                Model.{items: append(model.items, item), nextId: model.nextId + 1}
+            }
+        }
+        Msg.ClearDone -> {
+            if doneCount(model.items) == 0 then { throw Rejected("nothing is done") } else {
+                Model.{items: open(model.items), nextId: model.nextId}
+            }
+        }
+        Msg.Remove(id) -> {
+            let target = require(model.items, id)
+            Model.{items: without(model.items, target), nextId: model.nextId}
+        }
+        Msg.Rename(id, title) -> {
+            if title == "" then { throw Rejected("title is empty") } else {
+                let target = require(model.items, id)
+                Model.{items: renamed(model.items, target, title), nextId: model.nextId}
+            }
+        }
+        Msg.Toggle(id) -> {
+            let target = require(model.items, id)
+            Model.{items: toggled(model.items, target), nextId: model.nextId}
+        }
+    }
+}
+
+fn rows(items: List(Item)): List(Node(Msg)) {
+    match items {
+        [] -> []
+        [item, ...rest] -> [
+            Node.Row([
+                Node.Checkbox(item.title, item.done, Msg.Toggle(item.id)),
+                Node.Button("remove", Msg.Remove(item.id)),
+            ]),
+            ...rows(rest),
+        ]
+    }
+}
+
+view :: (Model) ={![]}> Node(Msg)
+fn view(model) {
+    Node.Column([
+        Node.Text("${total(model.items)} tasks, ${doneCount(model.items)} done"),
+        Node.Row([
+            Node.Button("add", Msg.Add("task ${model.nextId}")),
+            Node.Button("clear done", Msg.ClearDone),
+        ]),
+        ...rows(model.items),
+    ])
+}

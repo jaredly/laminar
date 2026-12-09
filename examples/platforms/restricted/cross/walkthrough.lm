@@ -1,0 +1,5 @@
+app { pf: platform "../../author-walkthrough/step2" }
+import pf.Console
+import ./Report
+
+fn main() { Report.banner(Console.line, "author-walkthrough") }

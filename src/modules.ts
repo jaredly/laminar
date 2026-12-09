@@ -231,7 +231,11 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                 incoming.source,
                 incoming.item.loc,
             );
-        const parsed = parseSource(source.text);
+        // The schema library is one large `impl` item; give its parse more work than user code.
+        const parsed = parseSource(
+            source.text,
+            source.id === schemaModuleId ? { grammarLimits: { maxSteps: 1_000_000 } } : {},
+        );
         const unit: ModuleUnit = {
             source,
             items: [],

@@ -1,0 +1,8 @@
+type Model := {
+    /// The current count.
+    count: Int,
+}
+
+impl Model {
+    derive schema
+}

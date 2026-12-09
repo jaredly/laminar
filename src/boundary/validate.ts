@@ -371,6 +371,16 @@ export function validateBoundary(
         );
         wrapperChecks.set(exported.definition, { check, unitId: unit.id, loc });
         diagnostics.push(...check.diagnostics);
+        // Host-owned lending is implemented for the C and TypeScript products; the Go entry
+        // conversion does not exist yet, so say so instead of failing inside the lowering.
+        if (spec.profile === 'go-native' && check.ownership?.parameters.includes('borrowed'))
+            diagnostics.push(
+                diag(
+                    'boundary/unsupported-lending',
+                    `${exported.definition}: the go-native profile does not accept a borrowed resource parameter on an exported wrapper yet`,
+                    loc,
+                ),
+            );
     }
 
     // Assembly section: structural/path validation only (no filesystem access). The selected
@@ -488,7 +498,7 @@ export function validateBoundary(
         targetKey: targetKey(targetValue),
         abiVersion: spec.abiVersion,
         generatorVersion,
-        conventions: conventionsFor(spec.profile),
+        conventions: conventionsFor(spec.profile, spec.entryPolicy),
         operations,
         roots,
         wireTypes,
@@ -508,7 +518,7 @@ export function validateBoundary(
             abiVersion: spec.abiVersion,
             generatorVersion,
             abiFingerprint: abiFingerprintValue,
-            conventions: conventionsFor(spec.profile),
+            conventions: conventionsFor(spec.profile, spec.entryPolicy),
             effects,
             ownership,
             errors,

@@ -1,0 +1,12 @@
+type Item := {
+    /// Stable identity, handed out by the model.
+    id: Int,
+    /// What has to be done.
+    title: String,
+    /// Whether it is finished.
+    done: Bool,
+}
+
+impl Item {
+    derive schema
+}

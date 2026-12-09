@@ -1,0 +1,7 @@
+import deps/shared/Shared
+
+// Produces a Shared.Token.
+type A := {}
+impl A {
+    fn token() { Shared.make(7) }
+}

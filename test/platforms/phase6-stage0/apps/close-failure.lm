@@ -1,0 +1,10 @@
+app { pf: platform "../pf" }
+import pf.Console
+import pf.Db
+import pf.Sql
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Db.exec(~db, "PIN-STMT")
+    Console.line("pinned; live=${Db.liveStatements(~db)}")
+}

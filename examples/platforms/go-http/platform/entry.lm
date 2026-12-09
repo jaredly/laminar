@@ -1,0 +1,8 @@
+// Appended to the application root by the platform's `link` declaration. The host calls the
+// wrapper once per request. The wrapper never throws: the driver turns every checked error of
+// `handle` into a response, so the result is plain data on the wire. Effects are inferred, so
+// extending the contract never edits this file.
+fn platformHandle(mut request) { Driver.respond(handle, request) }
+
+// Foreign startup explicitly roots platformHandle; final-expression execution is unused.
+()

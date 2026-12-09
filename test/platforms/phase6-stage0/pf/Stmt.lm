@@ -1,0 +1,12 @@
+import Db
+import Sql
+
+type resource Stmt
+
+impl Stmt {
+    hosted prepare  :: (~Db, String)     ={Db.Error, !Sql.Read}> mut Stmt
+    hosted sqlText  :: (~Stmt)           ={!Sql.Read}> String
+    hosted bindInt  :: (~Stmt, Int, Int) ={Db.Error, !Sql.Read}> ()
+    hosted step     :: (~Stmt)           ={Db.Error, !Sql.Write}> Bool
+    hosted finalize :: (mut Stmt)        => ()
+}

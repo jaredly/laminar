@@ -1,0 +1,78 @@
+app { pf: platform "../platform" }
+import pf.Db
+import pf.Log
+import pf.Query
+import pf.Sql
+import pf.Stmt
+import pf.Value
+
+// The `repl` application plus `!trap`, which inserts a row into `t` and then evaluates a
+// deliberate type error. It only builds
+// with `--type-errors defer`: the error is a trap when reached, and no `try` catches it, so the
+// entry ends as an unexpected failure with no cleanup (stage-4 tests: the host replaces the
+// instance, finalizes what was left and rolls the open transaction back).
+//
+// A small SQL request handler. The host opens the database once and calls `handle` for every
+// request; the driver wraps each call in a transaction, so a failing request leaves no trace.
+//
+// A request is SQL text. If its first statement returns columns it is a query and the reply is
+// its rows (one line per row, `|` between values); otherwise every statement runs and the reply
+// is `ok` with the change count. Three requests starting with `!` are reserved: `!ping`,
+// `!changes` (the previous statement's count; a read with no error channel, so a stale handle
+// makes it an unexpected failure, not a checked error) and `!log` (a line for the host's log).
+
+fn show(value) {
+    match value {
+        Value.Null -> "NULL"
+        Value.Integer(n) -> "${n}"
+        Value.Real(x) -> "${x}"
+        Value.Text(s) -> s
+        Value.Blob(b) -> "<blob>"
+    }
+}
+
+fn showRow(row) {
+    match row {
+        [] -> ""
+        [one] -> show(one)
+        [first, ...rest] -> "${show(first)}|${showRow(rest)}"
+    }
+}
+
+fn showRows(rows) {
+    match rows {
+        [] -> ""
+        [one] -> showRow(one)
+        [first, ...rest] -> "${showRow(first)}\n${showRows(rest)}"
+    }
+}
+
+fn columns(~db, sql) {
+    Stmt.withStatement(~db, sql, fn (~d, ~s) { Stmt.columnCount(~s) })
+}
+
+fn run(~db, sql) {
+    if columns(~db, sql) > 0 then {
+        showRows(Query.query(~db, sql, []))
+    } else {
+        Db.exec(~db, sql)
+        "ok ${Db.changes(~db)}"
+    }
+}
+
+handle :: (~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
+fn handle(~db, request) {
+    if request == "!trap" then {
+        Db.exec(~db, "INSERT INTO t(v) VALUES ('trapped')")
+        "${1 + "oops"}"
+    } else {
+    if request == "!ping" then { "pong" } else {
+        if request == "!changes" then { "${Db.changes(~db)}" } else {
+            if request == "!log" then {
+                Log.line("from handle")
+                "logged"
+            } else { run(~db, request) }
+        }
+    }
+    }
+}

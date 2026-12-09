@@ -17,9 +17,10 @@ export const schemaModuleId = 'laminar:schema';
 /**
  * Version of the canonical binary `Input` transport (docs/plans/platforms-plan-phase5.md,
  * stage 2). It is not carried in the byte stream; it participates in `schemaFingerprint`, so a
- * format change invalidates every generated parser, form and bundle artifact.
+ * format change invalidates every generated parser, form and bundle artifact. Version 2 adds
+ * the list and case tags (9 and 10); every version-1 byte string is still valid version 2.
  */
-export const schemaTransportVersion = 1;
+export const schemaTransportVersion = 2;
 
 /**
  * The library source for a program's integer representation. With default integers a
@@ -98,6 +99,8 @@ impl Schema {
         IEnum(String),
         INone,
         ISome(Input),
+        IList(List(Input)),
+        ICase(String, List(Input)),
     ]
 
     // The read-only descriptor algebra. Keys are source field/case names, never backend tags.
@@ -112,12 +115,17 @@ impl Schema {
         EnumKind(List(Case)),
         OptionKind(Descriptor),
         NominalKind(String, Option(String), Descriptor),
+        ListKind(Descriptor),
+        UnionKind(List(UnionCase)),
     ]
     // A field carries its declaration's documentation comment, if it has one, and the
     // declared default value as portable Input, if it has one; the generated decoder is the
     // authority for using either.
     type Field := {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
     type Case := {key: String, description: Option(String)}
+    // A union case with positional, unnamed payload descriptors. Cases of a union are ordered
+    // alphabetically by key (code-point order); a nullary case has an empty payload.
+    type UnionCase := {key: String, description: Option(String), payload: List(Descriptor)}
 
     // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
     type Lookup(t) := [Found(t), Missing, Duplicated]
@@ -156,6 +164,8 @@ impl Schema {
     fn nominalKind(name: String, description: Option(String), inner: Descriptor): Descriptor {
         Descriptor.NominalKind(name, description, inner)
     }
+    fn listKind(inner: Descriptor): Descriptor { Descriptor.ListKind(inner) }
+    fn unionKind(cases: List(UnionCase)): Descriptor { Descriptor.UnionKind(cases) }
     fn field(
         key: String,
         description: Option(String),
@@ -166,6 +176,9 @@ impl Schema {
     }
     fn enumCase(key: String, description: Option(String)): Case {
         Case.{key: key, description: description}
+    }
+    fn unionCase(key: String, description: Option(String), payload: List(Descriptor)): UnionCase {
+        UnionCase.{key: key, description: description, payload: payload}
     }
 
     // Validation helpers shared by generated codecs and descriptor-directed consumers.
@@ -201,6 +214,16 @@ impl Schema {
             [one, ...rest] -> [prependError(prefix, one), ...prepend(prefix, rest)]
         }
     }
+
+    // Linear reversal, for accumulating results in reverse and flipping them once.
+    fn reverseInto(items: List(t), acc: List(t)): List(t) {
+        match items {
+            [] -> acc
+            [first, ...rest] -> reverseInto(rest, [first, ...acc])
+        }
+    }
+
+    fn reverse(items: List(t)): List(t) { reverseInto(items, []) }
 
     fn concat(a: List(t), b: List(t)): List(t) {
         match a {
@@ -345,6 +368,126 @@ impl Schema {
         }
     }
 
+    // ---- List and payload-union decoding helpers for generated codecs ----
+
+    fn itemCountFrom(items: List(t), count: Int): Int {
+        match items {
+            [] -> count
+            [_, ...rest] -> itemCountFrom(rest, count + 1)
+        }
+    }
+
+    fn itemCount(items: List(t)): Int { itemCountFrom(items, 0) }
+
+    // True when a union case carries exactly \`expected\` payload values.
+    fn hasArity(items: List(t), expected: Int): Bool { itemCount(items) == expected }
+
+    // The failure for a case whose payload has the wrong number of values.
+    fn arityError(path: List(String), expected: Int): ValidationError {
+        error(path, "case-arity", "\${showInt(expected)} values")
+    }
+
+    // The path of the element at a zero-based index below \`path\`.
+    fn indexPath(path: List(String), index: Int): List(String) {
+        child(path, showInt(index))
+    }
+
+    fn decodeItems(
+        items: List(Input),
+        decodeOne: (Input, List(String)) ={![]}> Result(t, List(ValidationError)),
+        path: List(String),
+        index: Int,
+        values: List(t),
+        failures: List(ValidationError),
+    ): Result(List(t), List(ValidationError)) {
+        match items {
+            [] -> {
+                match failures {
+                    [] -> Result.Ok(reverse(values))
+                    _ -> Result.Err(reverse(failures))
+                }
+            }
+            [item, ...rest] -> {
+                match decodeOne(item, indexPath(path, index)) {
+                    Result.Ok(value) -> decodeItems(
+                        rest,
+                        decodeOne,
+                        path,
+                        index + 1,
+                        [value, ...values],
+                        failures,
+                    )
+                    Result.Err(errors) -> decodeItems(
+                        rest,
+                        decodeOne,
+                        path,
+                        index + 1,
+                        values,
+                        reverseInto(errors, failures),
+                    )
+                }
+            }
+        }
+    }
+
+    // Decode every element with \`decodeOne\`, which receives the element's own path
+    // (\`path\` plus its zero-based index). All element errors are reported, in order. Linear.
+    fn decodeList(
+        items: List(Input),
+        decodeOne: (Input, List(String)) ={![]}> Result(t, List(ValidationError)),
+        path: List(String),
+    ): Result(List(t), List(ValidationError)) {
+        decodeItems(items, decodeOne, path, 0, [], [])
+    }
+
+    fn encodeItems(
+        items: List(t),
+        encodeOne: (t, List(String)) ={![]}> Result(Input, List(ValidationError)),
+        path: List(String),
+        index: Int,
+        values: List(Input),
+        failures: List(ValidationError),
+    ): Result(Input, List(ValidationError)) {
+        match items {
+            [] -> {
+                match failures {
+                    [] -> Result.Ok(Input.IList(reverse(values)))
+                    _ -> Result.Err(reverse(failures))
+                }
+            }
+            [item, ...rest] -> {
+                match encodeOne(item, indexPath(path, index)) {
+                    Result.Ok(value) -> encodeItems(
+                        rest,
+                        encodeOne,
+                        path,
+                        index + 1,
+                        [value, ...values],
+                        failures,
+                    )
+                    Result.Err(errors) -> encodeItems(
+                        rest,
+                        encodeOne,
+                        path,
+                        index + 1,
+                        values,
+                        reverseInto(errors, failures),
+                    )
+                }
+            }
+        }
+    }
+
+    // Encode every element with \`encodeOne\` (which receives the element's own path) into an
+    // \`IList\`; all element errors are reported, in order. Linear.
+    fn encodeList(
+        items: List(t),
+        encodeOne: (t, List(String)) ={![]}> Result(Input, List(ValidationError)),
+        path: List(String),
+    ): Result(Input, List(ValidationError)) {
+        encodeItems(items, encodeOne, path, 0, [], [])
+    }
+
     fn errorsOf(result: Result(a, List(ValidationError))): List(ValidationError) {
         match result {
             Result.Ok(_) -> []
@@ -356,9 +499,11 @@ impl Schema {
     //
     // \`decodeBytes\` is the one byte parser both native host tokenization and browser POJO
     // encoding end at. Every multi-byte integer is little-endian. Tags are: 1 Bool, 2 String,
-    // 3 Integer, 4 Float (IEEE-754 binary64), 5 Record, 6 Enum, 7 None, 8 Some. Strings and
-    // integer/enum text are a u32 byte length followed by UTF-8; records are a u32 entry count
-    // followed by ordered (key, value) pairs. The parser is total for bounded input: malformed,
+    // 3 Integer, 4 Float (IEEE-754 binary64), 5 Record, 6 Enum, 7 None, 8 Some, 9 List, 10 Case.
+    // Strings and integer/enum text are a u32 byte length followed by UTF-8; records are a u32
+    // entry count followed by ordered (key, value) pairs; a list is a u32 element count followed
+    // by the values; a case is its name as text, a u32 payload count, then the payload values.
+    // Tags 9 and 10 were added in transport version 2. The parser is total for bounded input: malformed,
     // truncated, over-limit or over-deep data is a structured \`transport-*\` error, never a trap.
 
     type Parse := [ParseOk(Input, Int), ParseErr(List(ValidationError))]
@@ -636,6 +781,7 @@ impl Schema {
         }
     }
 
+    // Entries and items are accumulated in reverse and flipped once, so parsing stays linear.
     fn parseEntries(
         count: Int,
         at: Int,
@@ -643,7 +789,7 @@ impl Schema {
         depth: Int,
         ~bytes: ~Vector(U8),
     ): Parse {
-        if count == 0 then { Parse.ParseOk(Input.IRecord(acc), at) } else {
+        if count == 0 then { Parse.ParseOk(Input.IRecord(reverse(acc)), at) } else {
             match parseText(at, ~bytes) {
                 Result.Err(errors) -> Parse.ParseErr(errors)
                 Result.Ok(pair) -> {
@@ -653,7 +799,7 @@ impl Schema {
                         Parse.ParseOk(value, after) -> parseEntries(
                             count - 1,
                             after,
-                            append(acc, (key, value)),
+                            [(key, value), ...acc],
                             depth,
                             ~bytes,
                         )
@@ -672,6 +818,52 @@ impl Schema {
                     Parse.ParseErr(transportError("transport-too-large", "a bounded record"))
                 } else {
                     parseEntries(entries, at + 4, [], depth, ~bytes)
+                }
+            }
+        }
+    }
+
+    type Items := [ItemsOk(List(Input), Int), ItemsErr(List(ValidationError))]
+
+    fn parseItems(count: Int, at: Int, acc: List(Input), depth: Int, ~bytes: ~Vector(U8)): Items {
+        if count == 0 then { Items.ItemsOk(reverse(acc), at) } else {
+            match parseValue(at, depth + 1, ~bytes) {
+                Parse.ParseErr(errors) -> Items.ItemsErr(errors)
+                Parse.ParseOk(value, after) -> parseItems(count - 1, after, [value, ...acc], depth, ~bytes)
+            }
+        }
+    }
+
+    // A u32 count and then that many values; \`what\` names the container in the limit error.
+    fn parseCounted(at: Int, depth: Int, what: String, ~bytes: ~Vector(U8)): Items {
+        match readU32(at, ~bytes) {
+            Result.Err(errors) -> Items.ItemsErr(errors)
+            Result.Ok(count) -> {
+                let items = Int.fromInteger(count)
+                if items > transportLimit() then {
+                    Items.ItemsErr(transportError("transport-too-large", what))
+                } else {
+                    parseItems(items, at + 4, [], depth, ~bytes)
+                }
+            }
+        }
+    }
+
+    fn parseList(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match parseCounted(at, depth, "a bounded list", ~bytes) {
+            Items.ItemsErr(errors) -> Parse.ParseErr(errors)
+            Items.ItemsOk(items, next) -> Parse.ParseOk(Input.IList(items), next)
+        }
+    }
+
+    fn parseCase(at: Int, depth: Int, ~bytes: ~Vector(U8)): Parse {
+        match parseText(at, ~bytes) {
+            Result.Err(errors) -> Parse.ParseErr(errors)
+            Result.Ok(pair) -> {
+                let (name, next) = pair
+                match parseCounted(next, depth, "a bounded payload", ~bytes) {
+                    Items.ItemsErr(errors) -> Parse.ParseErr(errors)
+                    Items.ItemsOk(items, after) -> Parse.ParseOk(Input.ICase(name, items), after)
                 }
             }
         }
@@ -699,8 +891,12 @@ impl Schema {
                         Parse.ParseOk(Input.INone, at + 1)
                     } else if tag == 8 then {
                         parseSome(at + 1, depth, ~bytes)
+                    } else if tag == 9 then {
+                        parseList(at + 1, depth, ~bytes)
+                    } else if tag == 10 then {
+                        parseCase(at + 1, depth, ~bytes)
                     } else {
-                        Parse.ParseErr(transportError("transport-tag", "an Input tag 1 through 8"))
+                        Parse.ParseErr(transportError("transport-tag", "an Input tag 1 through 10"))
                     }
                 }
             }

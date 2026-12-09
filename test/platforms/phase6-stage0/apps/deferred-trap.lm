@@ -1,0 +1,30 @@
+app { pf: platform "../pf" }
+import pf.Console
+import pf.Db
+import pf.Sql
+
+transaction :: (~Db, (~Db) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Write, ...e]}> a
+fn transaction(~db, body) {
+    Db.exec(~db, "BEGIN")
+    try {
+        let r = body(~db)
+        Db.exec(~db, "COMMIT")
+        r
+    } catch {
+        err -> {
+            try { Db.exec(~db, "ROLLBACK") } catch { _ -> () }
+            throw err
+        }
+    }
+}
+
+main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn main(~db) {
+    Console.line("before")
+    transaction(~db, fn (~d) {
+        Db.exec(~d, "INSERT")
+        let bad = 1 + "x"
+        ()
+    })
+    Console.line("after")
+}

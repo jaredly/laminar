@@ -234,6 +234,8 @@ export type BoundarySpec = {
     /** Resolved or parsed bindings. Omitted means both maps are empty. */
     bindings?: BindingFileInput;
     profile: BoundaryProfile;
+    /** An adapter's declared entry policy; absent means the profile's default. */
+    entryPolicy?: EntryPolicy;
     /** The resolved target, required and checked against the profile. */
     target: TargetConfig;
     abiVersion: number;
@@ -309,7 +311,8 @@ export type BoundaryConventions = {
     /**
      * `single`: one entry per instance (native and Node products). `repeatable`: a successful
      * entry resets the instance to Ready so an embedding host can call again; a fatal outcome
-     * still poisons it. Declared by the profile, not the platform.
+     * still poisons it. The profile sets the default (browser products repeat); an `embedded`
+     * adapter may declare `repeatable` itself (stage 4 of platforms phase 6).
      */
     entryPolicy: EntryPolicy;
     /** ABI 2: resources cross only as top-level handles; a `~Resource` is a call-scoped borrow. */
@@ -319,11 +322,20 @@ export type BoundaryConventions = {
 
 export type EntryPolicy = 'single' | 'repeatable';
 
-/** Browser products are embedded in a page that calls the same instance repeatedly. */
-export const conventionsFor = (profile: BoundaryProfile): BoundaryConventions =>
-    isBrowserProfile(profile)
-        ? { ...BOUNDARY_CONVENTIONS, entryPolicy: 'repeatable' }
-        : BOUNDARY_CONVENTIONS;
+/**
+ * Browser products are embedded in a page that calls the same instance repeatedly. Any other
+ * profile is `single` unless its adapter declared an entry policy (an embedded native or node
+ * product whose host enters the wrapper more than once).
+ */
+export const conventionsFor = (
+    profile: BoundaryProfile,
+    entryPolicy?: EntryPolicy,
+): BoundaryConventions => {
+    const policy = entryPolicy ?? (isBrowserProfile(profile) ? 'repeatable' : 'single');
+    return policy === BOUNDARY_CONVENTIONS.entryPolicy
+        ? BOUNDARY_CONVENTIONS
+        : { ...BOUNDARY_CONVENTIONS, entryPolicy: policy };
+};
 
 export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
     synchronous: true,
