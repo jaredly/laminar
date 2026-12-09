@@ -47,6 +47,8 @@ impl Snapshot {
             Schema.Input.IFloat(value) -> value - value == 0.0
             Schema.Input.IRecord(entries) -> finiteEntries(entries)
             Schema.Input.ISome(inner) -> finite(inner)
+            Schema.Input.IList(items) -> finiteItems(items)
+            Schema.Input.ICase(_, items) -> finiteItems(items)
             _ -> true
         }
     }
@@ -55,6 +57,13 @@ impl Snapshot {
         match entries {
             [] -> true
             [(_, value), ...rest] -> if finite(value) then finiteEntries(rest) else false
+        }
+    }
+
+    fn finiteItems(items: List(Schema.Input)): Bool {
+        match items {
+            [] -> true
+            [item, ...rest] -> if finite(item) then finiteItems(rest) else false
         }
     }
 
@@ -103,6 +112,17 @@ impl Snapshot {
             Schema.Input.IEnum(text) -> [6, ...putText(text, tail)]
             Schema.Input.INone -> [7, ...tail]
             Schema.Input.ISome(inner) -> [8, ...put(inner, tail)]
+            Schema.Input.IList(items) -> [9, ...putU32(count(items, 0), putItems(items, tail))]
+            Schema.Input.ICase(name, items) -> {
+                [10, ...putText(name, putU32(count(items, 0), putItems(items, tail)))]
+            }
+        }
+    }
+
+    fn putItems(items: List(Schema.Input), tail: List(Int)): List(Int) {
+        match items {
+            [] -> tail
+            [item, ...rest] -> put(item, putItems(rest, tail))
         }
     }
 
