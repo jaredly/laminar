@@ -206,114 +206,25 @@ type Backing_Vector_String_4f3c2fd8c1 struct {
 	read0 Vector_String
 }
 
-func numberOrZero(text string) (int64, Union_NotADigit_String, bool) {
-	v1 := Union_Empty_NotADigit_String{}
-	v2 := false
-	_ = v1
-	var v22 int64
-	caught0: for {
-		raised1_value, raised1_error, raised1_failed := number(text)
-		if raised1_failed {
-			v1 = raised1_error
-			v2 = true
-			break caught0
-		}
-		v22 = raised1_value
-		break caught0
-	}
-	if v2 {
-		var v9 int64
-		switch v1.tag {
-		case Union_Empty_NotADigit_String_Empty:
-			v9 = int64(0)
-		default:
-			v13 := v1
-			var v15 Union_NotADigit_String
-			switch v13.tag {
-			case Union_Empty_NotADigit_String_NotADigit:
-				v16 := v13.v1
-				v15 = Union_NotADigit_String{tag: Union_NotADigit_String_NotADigit, v0: v16}
-			default:
-				panic("unmatched case")
+func digits(chars List_Char, total int64) (int64, Union_NotADigit_String, bool) {
+	for {
+		var v1 int64
+		switch chars.tag {
+		case List_Char_nil:
+			v1 = total * int64(1)
+		case List_Char_cons:
+			v7 := *chars.v1
+			rest := v7.item1
+			c := v7.item0
+			raised0_value, raised0_error, raised0_failed := digit(c)
+			if raised0_failed {
+				return int64(0), raised0_error, true
 			}
-			v19 := v15
-			v21 := v19
-			return int64(0), v21, true
+			chars, total = rest, total * int64(10) + raised0_value
+			continue
 		}
-		v22 = v9
+		return v1, Union_NotADigit_String{}, false
 	}
-	return v22, Union_NotADigit_String{}, false
-}
-
-func session(text string) (string, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
-	v12 := log(append(Vector_String{}, "nothing yet"))
-	_, raised2_error, raised2_failed := record(text, Lens_Vector_String{read: v12.read})
-	if raised2_failed {
-		v19 := *v12.read
-		if v12.restore != nil {
-			v12.restore(v12.context, v19)
-		} else {
-		}
-		return "", raised2_error, true
-	}
-	v23 := *v12.read
-	if v12.restore != nil {
-		v12.restore(v12.context, v23)
-	} else {
-	}
-	return "done", Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}, false
-}
-
-func twice_function(f Callable_int64_to_int64_a709efbc22, x int64) int64 {
-	first := f.invoke0(f.environment, x)
-	return f.invoke0(f.environment, first)
-}
-
-func record(text string, out Lens_Vector_String) (Unit, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
-	raised3_value, raised3_error, raised3_failed := native1(nil, int64(0), Lens_Vector_String{read: out.read})
-	if raised3_failed {
-		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised3_error.v0}, true
-	}
-	v5 := "reading '" + text + "'"
-	if raised3_value.restore != nil {
-		raised3_value.restore(raised3_value.context, v5)
-	} else {
-		*raised3_value.read = v5
-	}
-	raised4_value, raised4_error, raised4_failed := number(text)
-	if raised4_failed {
-		return Unit{}, convertError0(raised4_error), true
-	}
-	raised5_value, raised5_error, raised5_failed := native1(nil, int64(0), Lens_Vector_String{read: out.read})
-	if raised5_failed {
-		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised5_error.v0}, true
-	}
-	v19 := "read " + strconv.FormatInt(raised4_value, 10)
-	if raised5_value.restore != nil {
-		raised5_value.restore(raised5_value.context, v19)
-	} else {
-		*raised5_value.read = v19
-	}
-	return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}, false
-}
-
-func halve(n int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
-	raised6_value, raised6_error, raised6_failed := native0(nil, n, int64(2))
-	if raised6_failed {
-		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: raised6_error.v0}, true
-	}
-	var v9 int64
-	if (!(raised6_value == int64(0))) {
-		v16 := Union_Odd_Int{tag: Union_Odd_Int_Odd, v0: n * int64(1)}
-		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_Odd, v1: v16.v0}, true
-	} else {
-		raised7_value, raised7_error, raised7_failed := native3(nil, n, int64(2))
-		if raised7_failed {
-			return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: raised7_error.v0}, true
-		}
-		v9 = raised7_value
-	}
-	return v9, Union_DivisionByZero_Odd_Int{}, false
 }
 
 func attempt(text string) (string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
@@ -321,15 +232,15 @@ func attempt(text string) (string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
 	v2 := false
 	_ = v1
 	var v25 string
-	caught8: for {
-		raised9_value, raised9_error, raised9_failed := session(text)
-		if raised9_failed {
-			v1 = raised9_error
+	caught2: for {
+		raised3_value, raised3_error, raised3_failed := session(text)
+		if raised3_failed {
+			v1 = raised3_error
 			v2 = true
-			break caught8
+			break caught2
 		}
-		v25 = raised9_value
-		break caught8
+		v25 = raised3_value
+		break caught2
 	}
 	if v2 {
 		var v9 string
@@ -356,18 +267,6 @@ func attempt(text string) (string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
 		v25 = v9
 	}
 	return v25, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
-}
-
-func twice_function_2(f Callable_int64_to_int64_25d0c6e1a4, x int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
-	raised10_value, raised10_error, raised10_failed := f.invoke0(f.environment, x)
-	if raised10_failed {
-		return int64(0), raised10_error, true
-	}
-	raised11_value, raised11_error, raised11_failed := f.invoke0(f.environment, raised10_value)
-	if raised11_failed {
-		return int64(0), raised11_error, true
-	}
-	return raised11_value, Union_DivisionByZero_Odd_Int{}, false
 }
 
 func digit(c rune) (int64, Union_NotADigit_String, bool) {
@@ -399,25 +298,173 @@ func digit(c rune) (int64, Union_NotADigit_String, bool) {
 	return v1, Union_NotADigit_String{}, false
 }
 
-func digits(chars List_Char, total int64) (int64, Union_NotADigit_String, bool) {
-	for {
-		var v1 int64
-		switch chars.tag {
-		case List_Char_nil:
-			v1 = total * int64(1)
-		case List_Char_cons:
-			v7 := *chars.v1
-			rest := v7.item1
-			c := v7.item0
-			raised12_value, raised12_error, raised12_failed := digit(c)
-			if raised12_failed {
-				return int64(0), raised12_error, true
-			}
-			chars, total = rest, total * int64(10) + raised12_value
-			continue
+func numberOrZero(text string) (int64, Union_NotADigit_String, bool) {
+	v1 := Union_Empty_NotADigit_String{}
+	v2 := false
+	_ = v1
+	var v22 int64
+	caught4: for {
+		raised5_value, raised5_error, raised5_failed := number(text)
+		if raised5_failed {
+			v1 = raised5_error
+			v2 = true
+			break caught4
 		}
-		return v1, Union_NotADigit_String{}, false
+		v22 = raised5_value
+		break caught4
 	}
+	if v2 {
+		var v9 int64
+		switch v1.tag {
+		case Union_Empty_NotADigit_String_Empty:
+			v9 = int64(0)
+		default:
+			v13 := v1
+			var v15 Union_NotADigit_String
+			switch v13.tag {
+			case Union_Empty_NotADigit_String_NotADigit:
+				v16 := v13.v1
+				v15 = Union_NotADigit_String{tag: Union_NotADigit_String_NotADigit, v0: v16}
+			default:
+				panic("unmatched case")
+			}
+			v19 := v15
+			v21 := v19
+			return int64(0), v21, true
+		}
+		v22 = v9
+	}
+	return v22, Union_NotADigit_String{}, false
+}
+
+func log(lines Vector_String) Lens_Vector_String {
+	v1 := lines
+	v2 := Lens_Vector_String{read: &v1}
+	v2.restore = func(_ any, replacement Vector_String) Unit {
+		open := replacement
+		v4 := Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{}
+		v5 := false
+		_ = v4
+		caught6: for {
+			back0 := new(Backing_Vector_String_4f3c2fd8c1)
+			back0.read0 = open
+			v12 := Lens_Vector_String{read: &back0.read0}
+			raised7_value, raised7_error, raised7_failed := native2(nil, int64(0), v12)
+			if raised7_failed {
+				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v0: raised7_error.v0}
+				v5 = true
+				break caught6
+			}
+			v15 := *raised7_value.read
+			v16 := *raised7_value.read
+			if raised7_value.restore != nil {
+				raised7_value.restore(raised7_value.context, v16)
+			} else {
+			}
+			_, raised8_error, raised8_failed := native1(nil, "closing the log, " + v15)
+			if raised8_failed {
+				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v1: raised8_error.v0}
+				v5 = true
+				break caught6
+			}
+			break caught6
+		}
+		if v5 {
+			switch v4.tag {
+			case Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError:
+			case Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds:
+			}
+		}
+		return Unit{}
+	}
+	return v2
+}
+
+func twice_function(f Callable_int64_to_int64_a709efbc22, x int64) int64 {
+	first := f.invoke0(f.environment, x)
+	return f.invoke0(f.environment, first)
+}
+
+func closure(n int64) int64 {
+	return n * int64(3)
+}
+
+func session(text string) (string, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
+	v12 := log(append(Vector_String{}, "nothing yet"))
+	_, raised9_error, raised9_failed := record(text, Lens_Vector_String{read: v12.read})
+	if raised9_failed {
+		v19 := *v12.read
+		if v12.restore != nil {
+			v12.restore(v12.context, v19)
+		} else {
+		}
+		return "", raised9_error, true
+	}
+	v23 := *v12.read
+	if v12.restore != nil {
+		v12.restore(v12.context, v23)
+	} else {
+	}
+	return "done", Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}, false
+}
+
+func halve(n int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
+	raised10_value, raised10_error, raised10_failed := native3(nil, n, int64(2))
+	if raised10_failed {
+		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: raised10_error.v0}, true
+	}
+	var v9 int64
+	if (!(raised10_value == int64(0))) {
+		v16 := Union_Odd_Int{tag: Union_Odd_Int_Odd, v0: n * int64(1)}
+		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_Odd, v1: v16.v0}, true
+	} else {
+		raised11_value, raised11_error, raised11_failed := native0(nil, n, int64(2))
+		if raised11_failed {
+			return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: raised11_error.v0}, true
+		}
+		v9 = raised11_value
+	}
+	return v9, Union_DivisionByZero_Odd_Int{}, false
+}
+
+func twice_function_2(f Callable_int64_to_int64_25d0c6e1a4, x int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
+	raised12_value, raised12_error, raised12_failed := f.invoke0(f.environment, x)
+	if raised12_failed {
+		return int64(0), raised12_error, true
+	}
+	raised13_value, raised13_error, raised13_failed := f.invoke0(f.environment, raised12_value)
+	if raised13_failed {
+		return int64(0), raised13_error, true
+	}
+	return raised13_value, Union_DivisionByZero_Odd_Int{}, false
+}
+
+func record(text string, out Lens_Vector_String) (Unit, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
+	raised14_value, raised14_error, raised14_failed := native2(nil, int64(0), Lens_Vector_String{read: out.read})
+	if raised14_failed {
+		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised14_error.v0}, true
+	}
+	v5 := "reading '" + text + "'"
+	if raised14_value.restore != nil {
+		raised14_value.restore(raised14_value.context, v5)
+	} else {
+		*raised14_value.read = v5
+	}
+	raised15_value, raised15_error, raised15_failed := number(text)
+	if raised15_failed {
+		return Unit{}, convertError0(raised15_error), true
+	}
+	raised16_value, raised16_error, raised16_failed := native2(nil, int64(0), Lens_Vector_String{read: out.read})
+	if raised16_failed {
+		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised16_error.v0}, true
+	}
+	v19 := "read " + strconv.FormatInt(raised15_value, 10)
+	if raised16_value.restore != nil {
+		raised16_value.restore(raised16_value.context, v19)
+	} else {
+		*raised16_value.read = v19
+	}
+	return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}, false
 }
 
 func describe(text string) string {
@@ -425,15 +472,15 @@ func describe(text string) string {
 	v2 := false
 	_ = v1
 	var v15 string
-	caught14: for {
-		raised15_value, raised15_error, raised15_failed := numberOrZero(text)
-		if raised15_failed {
-			v1 = raised15_error
+	caught17: for {
+		raised18_value, raised18_error, raised18_failed := numberOrZero(text)
+		if raised18_failed {
+			v1 = raised18_error
 			v2 = true
-			break caught14
+			break caught17
 		}
-		v15 = strconv.FormatInt(raised15_value, 10)
-		break caught14
+		v15 = strconv.FormatInt(raised18_value, 10)
+		break caught17
 	}
 	if v2 {
 		var v11 string
@@ -453,60 +500,13 @@ func number(text string) (int64, Union_Empty_NotADigit_String, bool) {
 		v8 := Union_Empty{tag: Union_Empty_Empty, v0: Unit{}}
 		return int64(0), Union_Empty_NotADigit_String{tag: Union_Empty_NotADigit_String_Empty, v0: v8.v0}, true
 	} else {
-		raised16_value, raised16_error, raised16_failed := digits(char_list_List_Char(text), int64(0))
-		if raised16_failed {
-			return int64(0), Union_Empty_NotADigit_String{tag: Union_Empty_NotADigit_String_NotADigit, v1: raised16_error.v0}, true
+		raised19_value, raised19_error, raised19_failed := digits(char_list_List_Char(text), int64(0))
+		if raised19_failed {
+			return int64(0), Union_Empty_NotADigit_String{tag: Union_Empty_NotADigit_String_NotADigit, v1: raised19_error.v0}, true
 		}
-		v5 = raised16_value
+		v5 = raised19_value
 	}
 	return v5, Union_Empty_NotADigit_String{}, false
-}
-
-func log(lines Vector_String) Lens_Vector_String {
-	v1 := lines
-	v2 := Lens_Vector_String{read: &v1}
-	v2.restore = func(_ any, replacement Vector_String) Unit {
-		open := replacement
-		v4 := Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{}
-		v5 := false
-		_ = v4
-		caught17: for {
-			back3 := new(Backing_Vector_String_4f3c2fd8c1)
-			back3.read0 = open
-			v12 := Lens_Vector_String{read: &back3.read0}
-			raised18_value, raised18_error, raised18_failed := native1(nil, int64(0), v12)
-			if raised18_failed {
-				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v0: raised18_error.v0}
-				v5 = true
-				break caught17
-			}
-			v15 := *raised18_value.read
-			v16 := *raised18_value.read
-			if raised18_value.restore != nil {
-				raised18_value.restore(raised18_value.context, v16)
-			} else {
-			}
-			_, raised19_error, raised19_failed := native2(nil, "closing the log, " + v15)
-			if raised19_failed {
-				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v1: raised19_error.v0}
-				v5 = true
-				break caught17
-			}
-			break caught17
-		}
-		if v5 {
-			switch v4.tag {
-			case Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError:
-			case Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds:
-			}
-		}
-		return Unit{}
-	}
-	return v2
-}
-
-func closure(n int64) int64 {
-	return n * int64(3)
 }
 
 func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464 {
@@ -516,21 +516,21 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 	var v132 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464
 	caught20: for {
 		v8 := describe("42")
-		_, raised21_error, raised21_failed := native2(nil, v8)
+		_, raised21_error, raised21_failed := native1(nil, v8)
 		if raised21_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised21_error.v0}
 			v2 = true
 			break caught20
 		}
 		v19 := describe("")
-		_, raised22_error, raised22_failed := native2(nil, v19)
+		_, raised22_error, raised22_failed := native1(nil, v19)
 		if raised22_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised22_error.v0}
 			v2 = true
 			break caught20
 		}
 		v30 := describe("4x2")
-		_, raised23_error, raised23_failed := native2(nil, v30)
+		_, raised23_error, raised23_failed := native1(nil, v30)
 		if raised23_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised23_error.v0}
 			v2 = true
@@ -542,7 +542,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			v2 = true
 			break caught20
 		}
-		_, raised25_error, raised25_failed := native2(nil, raised24_value)
+		_, raised25_error, raised25_failed := native1(nil, raised24_value)
 		if raised25_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised25_error.v0}
 			v2 = true
@@ -554,14 +554,14 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			v2 = true
 			break caught20
 		}
-		_, raised27_error, raised27_failed := native2(nil, raised26_value)
+		_, raised27_error, raised27_failed := native1(nil, raised26_value)
 		if raised27_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised27_error.v0}
 			v2 = true
 			break caught20
 		}
 		v65 := twice_function(Callable_int64_to_int64_a709efbc22{environment: nil, invoke0: closure_callable}, int64(2))
-		_, raised28_error, raised28_failed := native2(nil, strconv.FormatInt(v65, 10))
+		_, raised28_error, raised28_failed := native1(nil, strconv.FormatInt(v65, 10))
 		if raised28_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised28_error.v0}
 			v2 = true
@@ -577,7 +577,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 				v75 = true
 				break caught29
 			}
-			_, raised31_error, raised31_failed := native2(nil, strconv.FormatInt(raised30_value, 10))
+			_, raised31_error, raised31_failed := native1(nil, strconv.FormatInt(raised30_value, 10))
 			if raised31_failed {
 				v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised31_error.v0}
 				v2 = true
@@ -589,7 +589,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 				v75 = true
 				break caught29
 			}
-			_, raised33_error, raised33_failed := native2(nil, strconv.FormatInt(raised32_value, 10))
+			_, raised33_error, raised33_failed := native1(nil, strconv.FormatInt(raised32_value, 10))
 			if raised33_failed {
 				v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised33_error.v0}
 				v2 = true
@@ -601,7 +601,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			switch v74.tag {
 			case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_Odd:
 				v108 := v74.v2
-				_, raised34_error, raised34_failed := native2(nil, strconv.FormatInt(v108, 10) + " is odd")
+				_, raised34_error, raised34_failed := native1(nil, strconv.FormatInt(v108, 10) + " is odd")
 				if raised34_failed {
 					v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised34_error.v0}
 					v2 = true
@@ -642,34 +642,26 @@ func printInt(x int64) {
 	fmt.Print(x)
 }
 
-func closure_callable(_ any, arg0 int64) int64 {
-	return closure(arg0)
-}
-
 func halve_callable(_ any, arg0 int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
 	return halve(arg0)
 }
 
-func laminarRem(a int64, b int64) int64 {
-	return a % b
+func closure_callable(_ any, arg0 int64) int64 {
+	return closure(arg0)
+}
+
+func laminarDiv(a int64, b int64) int64 {
+	return a / b
 }
 
 func native0(environment any, arg0 int64, arg1 int64) (int64, Union_DivisionByZero, bool) {
 	if arg1 == 0 {
 		return int64(0), Union_DivisionByZero{tag: Union_DivisionByZero_DivisionByZero, v0: Unit{}}, true
 	}
-	return laminarRem(arg0, arg1), Union_DivisionByZero{}, false
+	return laminarDiv(arg0, arg1), Union_DivisionByZero{}, false
 }
 
-func native1(environment any, arg0 int64, arg1 Lens_Vector_String) (Lens_string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
-	if arg0 < 0 || arg0 >= int64(len(*arg1.read)) {
-		return Lens_string{}, Union_IndexOutOfBounds_Tuple_Int_Int{tag: Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, v0: Tuple_Int_Int{item0: arg0, item1: int64(len(*arg1.read))}}, true
-	}
-	at := &(*arg1.read)[arg0]
-	return Lens_string{read: at}, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
-}
-
-func native2(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
+func native1(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
 	outputText := arg0 + "\n"
 	written, err := io.WriteString(os.Stdout, outputText)
 	if err == nil && written != len(outputText) {
@@ -681,15 +673,23 @@ func native2(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_Str
 	return Unit{}, Union_IoError_Tuple_String_String_String{}, false
 }
 
-func laminarDiv(a int64, b int64) int64 {
-	return a / b
+func native2(environment any, arg0 int64, arg1 Lens_Vector_String) (Lens_string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
+	if arg0 < 0 || arg0 >= int64(len(*arg1.read)) {
+		return Lens_string{}, Union_IndexOutOfBounds_Tuple_Int_Int{tag: Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, v0: Tuple_Int_Int{item0: arg0, item1: int64(len(*arg1.read))}}, true
+	}
+	at := &(*arg1.read)[arg0]
+	return Lens_string{read: at}, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
+}
+
+func laminarRem(a int64, b int64) int64 {
+	return a % b
 }
 
 func native3(environment any, arg0 int64, arg1 int64) (int64, Union_DivisionByZero, bool) {
 	if arg1 == 0 {
 		return int64(0), Union_DivisionByZero{tag: Union_DivisionByZero_DivisionByZero, v0: Unit{}}, true
 	}
-	return laminarDiv(arg0, arg1), Union_DivisionByZero{}, false
+	return laminarRem(arg0, arg1), Union_DivisionByZero{}, false
 }
 
 func convertError0(from Union_Empty_NotADigit_String) Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String {

@@ -50,25 +50,6 @@ type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
 }
 
-func replace(needle int64, repl int64, lst Lens_List_Int) Unit {
-	for {
-		v4 := *lst.read
-		switch v4.tag {
-		case List_Int_cons:
-			v6 := v4.v1
-			one := ((*v6)).item0
-			if (one == needle) {
-				(*v6).item0 = repl
-			} else {
-				lst = Lens_List_Int{read: &(*v6).item1}
-				continue
-			}
-		case List_Int_nil:
-		}
-		return Unit{}
-	}
-}
-
 func find(needle int64, lst Lens_List_Int) Fields_Option_Int {
 	v4 := *lst.read
 	v24 := Fields_Option_Int{}
@@ -87,6 +68,25 @@ func find(needle int64, lst Lens_List_Int) Fields_Option_Int {
 		v24 = Fields_Option_Int{tag: Option_Int_None}
 	}
 	return v24
+}
+
+func replace(needle int64, repl int64, lst Lens_List_Int) Unit {
+	for {
+		v4 := *lst.read
+		switch v4.tag {
+		case List_Int_cons:
+			v6 := v4.v1
+			one := ((*v6)).item0
+			if (one == needle) {
+				(*v6).item0 = repl
+			} else {
+				lst = Lens_List_Int{read: &(*v6).item1}
+				continue
+			}
+		case List_Int_nil:
+		}
+		return Unit{}
+	}
 }
 
 func entry() List_Int {

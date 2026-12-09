@@ -36,7 +36,9 @@ const unreachable: Record<string, string> = {
     'open-import': 'lowering, which only a fault in the checker fails',
     'open-signature': 'checks signatures that come from outside the source',
     'record-erasure': 'a pass for the legacy decomposition',
-    'row-kind': 'no program found: other row rules refuse one first',
+    'resource-parameterized':
+        'guards an invariant of `type resource`, whose grammar takes no type parameters',
+    'row-kind':'no program found: other row rules refuse one first',
     'typed-lowering': 'lowering, which only a fault in the checker fails',
     'union-erasure': 'a pass for the legacy decomposition',
     'unnamed-definition': 'only `Checker.define` reports it, which no source reaches',
