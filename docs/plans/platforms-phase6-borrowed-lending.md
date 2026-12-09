@@ -82,6 +82,14 @@ parameter kind.
 Anything not in this table (resources in records, owned wrapper parameters, retained borrows) is
 not implemented by this phase.
 
+**Implemented in stage 4** (see the plan's [Stage 4 findings](platforms-plan-phase6.md#stage-4-findings)
+for what differed): the first four rows, for the C and TypeScript profiles. The manifest field is
+`entryPolicy` on an adapter (`single` or `repeatable`), valid for `repeatable` only on an `embedded`
+product and not on `go-native`; the Go entry conversion and Go lifecycle are not written, and a Go
+adapter gets `boundary/unsupported-lending` or `platform/entry-policy`. No new diagnostic code was
+needed for the wrapper cases: a `~R` parameter is accepted, and `mut R` parameters and resource
+results keep `boundary/resource-placement`.
+
 ## Alternatives considered
 
 - **Pass the handle as a plain `U64` and recover a resource in Laminar.** Rejected: it forges a

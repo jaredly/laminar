@@ -1,0 +1,57 @@
+// The database connection. `Db` is a linear opaque resource that the *embedding host* owns: the
+// host opens the database once, lends it to each entry as the borrowed `~Db` of `handle` and
+// closes it itself. There is no hosted `open` or `close` here, so neither the application nor the
+// driver can obtain, keep, duplicate or release a connection. Statements live in `Stmt`.
+//
+// Layout rule (stage-0 finding V1): a module may publish only the resource named like itself, so
+// anything that mentions both `Db` and `Stmt` is declared in `Stmt` or `Query`.
+//
+// Everything below the hosted operations is ordinary Laminar code.
+
+import Sql
+
+type resource Db
+
+impl Db {
+    // `Syntax` covers every statement the engine rejects while preparing it (parse errors, missing
+    // tables and columns); `Constraint` carries the engine's message (`CHECK constraint failed:
+    // ...`); `Busy` is a locked database; `Misuse` is a lifetime or argument mistake detected by the
+    // host (stale handle, bind index out of range, wrong column type, no current row); `Range` is
+    // an `Int` the adapter cannot carry exactly (ts-node: outside +/-2^53); `Io` is everything else
+    // the host reports as expected (cannot open, disk full, not a database).
+    type Error = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
+
+    // Runs one or more statements that return no rows.
+    hosted exec           :: (~Db, String) ={Error, !Sql.Write}> ()
+    hosted changes        :: (~Db)         ={!Sql.Read}> Int
+    // The rowid of the latest insert. A rowid beyond +/-2^53 is `Range` on ts-node.
+    hosted lastInsertId   :: (~Db)         ={Error, !Sql.Read}> Int
+    // True between a BEGIN (or an outermost SAVEPOINT) and its end.
+    hosted inTransaction  :: (~Db)         ={!Sql.Read}> Bool
+    // Statements prepared on this connection and not yet finalized.
+    hosted liveStatements :: (~Db)         ={!Sql.Read}> Int
+
+    // Runs `body` between a SAVEPOINT and its RELEASE (a COMMIT when outermost). Any checked
+    // error, including a runtime-checked one such as a division by zero, rolls back to the
+    // savepoint and is rethrown; a failing rollback never masks the original error. Nested calls
+    // nest as savepoints, so an inner failure the caller catches undoes only the inner work.
+    //
+    // A deferred type error, a host failure or a host exception is not a checked error: it runs no
+    // cleanup and poisons the instance; the host rolls the open transaction back before it lends the
+    // connection again (see the Readme).
+    transaction :: (~Db, (~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Write, ...e]}> a
+    fn transaction(~db, body) {
+        exec(~db, "SAVEPOINT lm_tx")
+        try {
+            let result = body(~db)
+            exec(~db, "RELEASE lm_tx")
+            result
+        } catch {
+            err -> {
+                try { exec(~db, "ROLLBACK TO lm_tx") } catch { _ -> () }
+                try { exec(~db, "RELEASE lm_tx") } catch { _ -> () }
+                throw err
+            }
+        }
+    }
+}

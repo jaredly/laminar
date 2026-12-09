@@ -227,6 +227,7 @@ export function emitBoundary(
                 : undefined;
         const lowered = lowerTs(boundary.program, {
             ...(options.optimization !== undefined ? { optimization: options.optimization } : {}),
+            entryGuard: true,
             exports: boundary.roots.map((root) => ({
                 name: root.binding.symbol,
                 definition: root.definition,

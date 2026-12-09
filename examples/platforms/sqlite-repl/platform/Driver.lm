@@ -1,0 +1,31 @@
+import Db
+import Log
+import Sql
+
+type Driver := []
+
+// The driver wraps every request in one transaction and turns the outcome into data: a wrapper
+// of a host-owned product cannot throw (ts-node rejects any thrown error in an exported wrapper,
+// and one portable contract is simpler than two). A request that returns commits; a checked
+// `Db.Error` rolls the whole request back to where it started and is reported in the reply, and
+// the next request starts from the committed state. Reply codes: 0 ok, 1 Syntax, 2 Constraint,
+// 3 Busy, 4 Misuse, 5 Io, 6 Range; `body` is the application's string, or the error message.
+//
+// `Driver` is exposed because the linking wrapper calls it, so everything public here is callable
+// by an application; nothing privileged lives on it.
+impl Driver {
+    respond :: ((~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String, ~Db, String) ={!Sql.Read, !Sql.Write, !Log.Write}> {code: Int, body: String}
+    fn respond(handler, ~db, request) {
+        try {
+            let body = Db.transaction(~db, fn (~d) { handler(~d, request) })
+            {code: 0, body: body}
+        } catch {
+            Syntax(m) -> {code: 1, body: m}
+            Constraint(m) -> {code: 2, body: m}
+            Busy -> {code: 3, body: "database is locked"}
+            Misuse(m) -> {code: 4, body: m}
+            Io(m) -> {code: 5, body: m}
+            Range(m) -> {code: 6, body: m}
+        }
+    }
+}

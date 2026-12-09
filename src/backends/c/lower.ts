@@ -1635,8 +1635,26 @@ export function lowerC(
                         read && read.kind !== 'code' && read.kind !== 'tag'
                             ? read.layout
                             : undefined;
-                    if (direction === 'in' || !readLayout)
-                        return unsupported('A resource borrow has no wire conversion');
+                    if (!readLayout) return unsupported('A resource borrow has no wire conversion');
+                    if (direction === 'in') {
+                        // Host-owned lending: the host passes a handle, the program sees the
+                        // ordinary lens over a one-case resource cell that only this call can
+                        // reach. The entry releases the cell as soon as the call returns.
+                        const child = wireHelper(plan, readLayout, 'in');
+                        const readType = type(readLayout);
+                        body.push(
+                            cc`${readType} *cell = ${use('allocate_context')}(sizeof *cell);`,
+                            cc`int status = ${use(child)}(value, cell);`,
+                            {
+                                head: 'if (status)',
+                                body: [`${use('release_context')}(cell);`, 'return status;'],
+                            },
+                            cc`*out = (${ctype}){0};`,
+                            'out->read = cell;',
+                            'return LM_CONV_OK;',
+                        );
+                        return;
+                    }
                     const child = wireHelper(plan, readLayout, 'out');
                     body.push(
                         { head: 'if (!value.read)', body: ['return LM_CONV_INVALID;'] },
@@ -2062,6 +2080,8 @@ export function lowerC(
                 });
             const concreteArgs: Statement[] = [];
             const callArgs: string[] = [];
+            /** Lens cells made for borrowed resource parameters; released once the call returns. */
+            const borrowedCells: string[] = [];
             entry.signature.parameters.forEach((parameter, index) => {
                 const layoutId = abi.arguments[index]!;
                 const value = wireVar('argument');
@@ -2077,6 +2097,7 @@ export function lowerC(
                     });
                 } else unsupported('Parameter without an argument struct');
                 callArgs.push(value);
+                if (parameter.kind === 'resource') borrowedCells.push(value);
             });
             const raised = wireVar('raised');
             const call = cc`${use(codes.get(code.id)!)}(NULL${callArgs.map((a) => cc`, ${a}`).join('')})`;
@@ -2095,9 +2116,12 @@ export function lowerC(
                 },
                 cc`*${arena} = (lm_arena){0};`,
             ];
+            const releaseBorrows = borrowedCells.map(
+                (cell) => cc`${use('release_context')}(${cell}.read);`,
+            );
             if (abi.error) {
                 const err = wireVar('error');
-                body.push(cc`${returns(abi)} ${raised} = ${call};`);
+                body.push(cc`${returns(abi)} ${raised} = ${call};`, ...releaseBorrows);
                 const arms: Statement[] = [];
                 entry.signature.errors.cases.forEach((casePlan) => {
                     const concrete = errorPayload(abi.error!, casePlan.name);
@@ -2183,7 +2207,11 @@ export function lowerC(
                     ...finish('LM_STATUS_OK'),
                 );
             } else {
-                body.push(cc`${type(abi.result)} ${raised} = ${call};`, ...allocateArena);
+                body.push(
+                    cc`${type(abi.result)} ${raised} = ${call};`,
+                    ...releaseBorrows,
+                    ...allocateArena,
+                );
                 const helper = wireHelper(entry.signature.result, abi.result, 'out');
                 const s = wireVar('status');
                 body.push(

@@ -1,0 +1,83 @@
+// A prepared statement. `Stmt` is a linear resource owned by one `withStatement` call, which
+// finalizes it on every checked exit. Hosts keep a statement tied to its database: closing the
+// database finalizes it, and every later use of the handle is a host-detected misuse.
+//
+// The statement state machine is the same on every adapter. `step` moves a fresh or reset
+// statement to a row or to done; a further `step` on a finished statement is `Misuse` (call
+// `reset` first); column reads need a current row and a matching storage class.
+
+import Db
+import Sql
+
+type resource Stmt
+
+impl Stmt {
+    hosted prepare        :: (~Db, String)             ={Db.Error, !Sql.Read}> mut Stmt
+    // Binding indexes are 1-based. Bindings survive `reset`; an unbound parameter is NULL.
+    hosted bindNull       :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> ()
+    hosted bindInt        :: (~Stmt, Int, Int)         ={Db.Error, !Sql.Read}> ()
+    hosted bindFloat      :: (~Stmt, Int, Float)       ={Db.Error, !Sql.Read}> ()
+    hosted bindText       :: (~Stmt, Int, String)      ={Db.Error, !Sql.Read}> ()
+    hosted bindBlob       :: (~Stmt, Int, mut Vector(U8)) ={Db.Error, !Sql.Read}> ()
+    hosted parameterCount :: (~Stmt)                   ={!Sql.Read}> Int
+    // True when a row is available, false when the statement is done.
+    hosted step           :: (~Stmt)                   ={Db.Error, !Sql.Write}> Bool
+    hosted columnCount    :: (~Stmt)                   ={!Sql.Read}> Int
+    hosted columnName     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> String
+    // 1 integer, 2 float, 3 text, 4 blob, 5 null (SQLite's storage classes). Columns are 0-based.
+    hosted columnType     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> Int
+    // Typed reads are strict: the column must hold that storage class. The one conversion is
+    // `columnText` on an integer, which gives its exact decimal text (the way to carry a 64-bit
+    // value across ts-node); `columnFloat` also accepts an integer.
+    hosted columnInt      :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> Int
+    hosted columnFloat    :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> Float
+    hosted columnText     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> String
+    hosted columnBlob     :: (~Stmt, Int)              ={Db.Error, !Sql.Read}> mut Vector(U8)
+    hosted reset          :: (~Stmt)                   ={!Sql.Read}> ()
+    hosted finalize       :: (mut Stmt)                => ()
+
+    // Prepares `sql`, runs `body` with the database and the statement, and finalizes the
+    // statement on every checked exit. The database stays usable inside `body` (`exec`, nested
+    // statements), because the callback receives both borrows (stage-0 findings F1-F3).
+    withStatement :: (~Db, String, (~Db, ~Stmt) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Read, ...e]}> a
+    fn withStatement(~db, sql, body) {
+        let mut stmt = prepare(~db, sql)
+        try {
+            let result = body(~db, ~stmt)
+            finalize(stmt)
+            result
+        } catch {
+            err -> {
+                finalize(stmt)
+                throw err
+            }
+        }
+    }
+
+    // The same for two statements that are live together. An inner callback cannot borrow an
+    // outer `~Stmt` (stage-0 finding F3), so a body that needs two statements receives both here.
+    withStatements :: (~Db, String, String, (~Db, ~Stmt, ~Stmt) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Read, ...e]}> a
+    fn withStatements(~db, first, second, body) {
+        let mut a = prepare(~db, first)
+        let result = try {
+            let mut b = prepare(~db, second)
+            try {
+                let inner = body(~db, ~a, ~b)
+                finalize(b)
+                inner
+            } catch {
+                err -> {
+                    finalize(b)
+                    throw err
+                }
+            }
+        } catch {
+            err -> {
+                finalize(a)
+                throw err
+            }
+        }
+        finalize(a)
+        result
+    }
+}

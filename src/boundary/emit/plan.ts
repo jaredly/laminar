@@ -198,9 +198,19 @@ export type CompiledBoundary = {
     readonly go: GoBoundaryOptions;
 };
 
-const wrapperParameters = (signature: SemanticType): { kind: 'data' }[] => {
+/**
+ * Data parameters are ordinary values. The one lens a wrapper accepts is a call-scoped borrow of
+ * a resource (host-owned lending), a thin lens over the one-case resource cell the entry makes.
+ */
+const wrapperParameters = (
+    signature: SemanticType,
+): ({ kind: 'data' } | { kind: 'lens'; topology: { kind: 'thin' } })[] => {
     if (signature.tag !== 'fn') throw Error('A boundary wrapper must be a function');
-    return signature.args.map(() => ({ kind: 'data' as const }));
+    return signature.args.map((argument) =>
+        argument.tag === 'flow'
+            ? { kind: 'lens' as const, topology: { kind: 'thin' as const } }
+            : { kind: 'data' as const },
+    );
 };
 
 /** Walk a wire plan alongside its concrete layout to find the `Vector(U8)` layout, if any. */

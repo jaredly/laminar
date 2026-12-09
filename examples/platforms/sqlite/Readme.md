@@ -136,6 +136,12 @@ differs by adapter, by design.
 - Not covered: statement caching (none; `reset` reuse is explicit), user-defined SQL functions and
   collations, blob streaming, a read-only tier, `ATTACH` policy.
 
+## A product with a host-owned database
+
+[`../sqlite-repl`](../sqlite-repl/Readme.md) (stage 4) is the same SQL layer with the database owned by
+the embedding host, lent to a repeatedly entered `handle` as a borrowed handle. It shares the SQL modules
+and the vendored sources with this platform byte for byte.
+
 ## Extending it
 
 `Db.busyTimeout` is the proof that an operation can be added to this platform by declarations and

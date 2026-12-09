@@ -31,7 +31,12 @@ import {
     typeIdentifier,
 } from './module-path.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import { SUPPORTED_ABI_VERSIONS, isCProfile, type BoundaryProfile } from './boundary/types.ts';
+import {
+    SUPPORTED_ABI_VERSIONS,
+    isBrowserProfile,
+    isCProfile,
+    type BoundaryProfile,
+} from './boundary/types.ts';
 import { CompileError } from './frontend.ts';
 import { parseSource } from './parse.ts';
 import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
@@ -60,6 +65,13 @@ export type PlatformAdapter = {
     assembly?: Record<string, unknown>;
     /** `embedded` products need an external embedding host and cannot be run by `laminar run`. */
     product?: 'executable' | 'embedded';
+    /**
+     * `single` (the default for native and node products): an instance serves one entry.
+     * `repeatable`: a successful entry returns the instance to Ready so the host that embeds
+     * the product can enter again. Only an `embedded` product may declare it, because an
+     * executable's own startup code makes exactly one entry.
+     */
+    entryPolicy?: 'single' | 'repeatable';
 };
 /** Source that links an application to the platform's entry wrappers. */
 export type PlatformLink = {
@@ -303,6 +315,9 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 (x.product === undefined ||
                     x.product === 'executable' ||
                     x.product === 'embedded') &&
+                (x.entryPolicy === undefined ||
+                    x.entryPolicy === 'single' ||
+                    x.entryPolicy === 'repeatable') &&
                 [x.operations, x.exports].every(
                     (map) =>
                         map === undefined ||
@@ -1047,9 +1062,30 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             if (definition.kind === 'nominal' && definition.resource)
                 authorizedResources.add(identity);
     }
+    // The entry policy is the adapter's declaration, checked against what the product is: an
+    // executable's own startup makes one entry, so only an embedded product may repeat. The Go
+    // lifecycle does not implement the policy yet.
+    if (adapter.entryPolicy === 'repeatable') {
+        const embedded =
+            adapter.product === 'embedded' ||
+            (adapter.product === undefined && isBrowserProfile(adapter.profile));
+        if (!embedded)
+            fail(
+                input.config,
+                'entry-policy',
+                `Adapter ${adapter.id} declares entryPolicy "repeatable" but is an executable product; only an "embedded" product is entered more than once`,
+            );
+        if (adapter.profile === 'go-native')
+            fail(
+                input.config,
+                'entry-policy',
+                `Adapter ${adapter.id} declares entryPolicy "repeatable", which the go-native profile does not implement`,
+            );
+    }
     const spec: BoundarySpec = {
         profile: adapter.profile,
         target: input.target,
+        ...(adapter.entryPolicy ? { entryPolicy: adapter.entryPolicy } : {}),
         abiVersion: adapter.abiVersion,
         ownerId: platform.id,
         adapterId: adapter.id,

@@ -3,7 +3,8 @@
 Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
-(`sqlite`). Later phase-6 stages extend it (lending, request handlers, distribution). The runnable material is
+(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`). Later
+phase-6 stages extend it (request handlers, distribution). The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
 
@@ -162,7 +163,8 @@ Two kinds of change always sit on the compiler side:
 
 - **New data shapes.** Anything outside the wire subset above.
 - **New instruction semantics.** New completion conventions (suspending operations), new entry
-  policies, host re-entry, new allocator or scheduler behavior, and new profiles. A platform
+  policies (stage 4 added `repeatable` for embedded products and borrowed handles on wrappers; see
+  below), host re-entry, new allocator or scheduler behavior, and new profiles. A platform
   declaration cannot change what a call means, only which calls exist.
 
 ### Staying inside the subset
@@ -254,6 +256,50 @@ taught about writing one:
   engine messages, never planner output or later wording. Where an adapter cannot match a rule it
   narrows what is advertised: ts-node cannot hand back a 64-bit `Int`, so `columnInt` reports a
   checked `Range` and exact values travel as text.
+
+## Lending a host-owned resource to repeated entries
+
+[`examples/platforms/sqlite-repl`](../examples/platforms/sqlite-repl/Readme.md) (stage 4, tested by
+`test/platforms/phase6-sqlite-repl.test.ts`) is the worked example of an **embedded** product: the
+host that embeds the generated program owns a resource (a database connection) and calls the program
+repeatedly, lending the resource to each call. Unlike the sections above, this needed compiler work, and
+the guide's boundary line now reads: declarations and adapters can add operations; the *shape of an
+entry* (what a host may pass in, how often it may enter) is the compiler's.
+
+- **Declare the entry in `platform.json`.** The wrapper (`entries`) is exported per adapter as usual. The
+  adapter says `"product": "embedded"` (the host brings its own `main`, so `laminar run` refuses the
+  product and you use `build`) and `"entryPolicy": "repeatable"`: after an entry that ends normally the
+  instance is ready for another. `single` stays the default; `repeatable` on an executable product, or
+  on `go-native`, is `platform/entry-policy`. A fatal outcome still poisons a native instance.
+- **The wrapper takes a borrowed handle, not a resource.** `fn platformHandle(~db, request) { ... }`
+  accepts a `~R` parameter at the top level and nothing else resource-shaped: `mut R` parameters, resources
+  in records or error payloads and resource results stay `boundary/resource-placement`. The host passes
+  the `uint64` handle (`bigint` on ts-node); the program sees an ordinary lens over a cell that exists
+  only for the call, so it cannot store, duplicate or release it. Go is not supported yet
+  (`boundary/unsupported-lending`).
+- **Return data, never throw.** ts-node rejects any thrown error in an exported wrapper, so the wrapper
+  catches every checked error and returns a record (here `{code, body}`); one signature then works on
+  every adapter. Do the catching and any per-request transaction in an unexposed or `Driver` function
+  the wrapper calls.
+- **Leave open and close to the host.** The platform declares no `open` or `close`; the host calls its own
+  functions on its own handle table. Nothing the program can name can create, keep or end the resource.
+- **The host enforces the handle rules.** Handles carry a tag bit, a resource-kind bit, a generation and
+  an index, so a closed handle, a reused slot and a handle of another kind all fail the lookup. Report
+  them as a checked `Misuse` where an error channel exists (the driver's first operation always has
+  one). Mark the resource lent for the duration of an entry and refuse a second lend (`connection in use`).
+- **One entry at a time per instance, and a documented error otherwise.** C returns the lifecycle status
+  (`LM_STATUS_LIFECYCLE_ERROR`, "entry is not available") and ts-node throws `LifecycleError` with the same
+  message when an entry starts while another runs, for instance from a hosted operation that calls back
+  into the program. Hosts that want more concurrency use more instances (the
+  [concurrency contract](plans/platforms-phase6-concurrency-contract.md)).
+- **An unexpected failure is not cleaned up by the program.** A trap or a host failure runs no Laminar
+  cleanup: the host destroys a poisoned native instance, finalizes what the entry left, rolls back the
+  open transaction on the lent connection and continues with a fresh instance and the same handle.
+  Checked errors, including a failing request's rollback, are ordinary data and poison nothing.
+
+The compiler work this took (`src/boundary/transfer.ts`, the C and TypeScript lowerings, the manifest
+loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler rejects the platform with
+`boundary/lens`, which the test pins.
 
 ## The extensibility gate
 

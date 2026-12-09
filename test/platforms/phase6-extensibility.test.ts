@@ -28,6 +28,7 @@ import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
     cpSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -455,6 +456,18 @@ if (!baseAvailable && process.env.LAMINAR_REQUIRE_EXTENSIBILITY)
             'fetch the full history (actions/checkout with fetch-depth: 0)',
     );
 
+/**
+ * The `node_modules` holding this checkout's dependencies: normally `<repo>/node_modules`, but in
+ * a git worktree of a checkout whose packages were installed elsewhere that directory is empty
+ * and they resolve from a parent, so walk up to the first one that has the formatter dependency
+ * (stage-3 finding G9).
+ */
+function dependencies(): string {
+    for (let dir = repoRoot; dir !== join(dir, '..'); dir = join(dir, '..'))
+        if (existsSync(join(dir, 'node_modules', 'oxfmt'))) return join(dir, 'node_modules');
+    return join(repoRoot, 'node_modules');
+}
+
 /** `src/` and everything else at the base commit, with this checkout's dependencies. */
 let pristineRoot: string | undefined;
 function pristine(): string {
@@ -467,7 +480,7 @@ function pristine(): string {
         maxBuffer: 1 << 30,
     });
     if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
-    symlinkSync(join(repoRoot, 'node_modules'), join(root, 'node_modules'));
+    symlinkSync(dependencies(), join(root, 'node_modules'));
     return (pristineRoot = root);
 }
 

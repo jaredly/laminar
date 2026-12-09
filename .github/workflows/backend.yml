@@ -254,6 +254,15 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_SQLITE: '1'
         run: bun test test/platforms/phase6-sqlite.test.ts
+      # Stage 4: sqlite-repl, a host-owned database lent to repeated entries (the first stage that
+      # changes src/): borrowed resource parameters on exported wrappers, the adapter-declared
+      # repeatable entry policy and the ts-node re-entry guard. C and ts-node; the compiler read
+      # from the opening commit is asserted to reject the platform.
+      - name: sqlite-repl host-owned handle and repeated entry (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_SQLITE: '1'
+        run: bun test test/platforms/phase6-sqlite-repl.test.ts
 
   # Keep the original required check name for the complete backend gate.
   backend:

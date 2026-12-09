@@ -317,10 +317,12 @@ describe('the wire subset at hosted signatures', () => {
             for (const target of targets) expect(codeOf(w, target)).toBe('ok');
         });
 
-    it('rejects a borrowed resource in an exported wrapper', () => {
-        const w = workspace(body('    ()'), {
+    // Stage 4 (host-owned lending) lifted the stage-0 rule for exactly one form: a call-scoped
+    // `~R` parameter on an exported wrapper. Owned resources and resource results stay rejected.
+    const wrapperWith = (signature: string, body: string) =>
+        workspace(body0(), {
             files: {
-                'entry.lm': `${readFileSync(join(fixture, 'pf/entry.lm'), 'utf8')}\nplatformPeek :: (~Db) ={!Sql.Read}> Int\nfn platformPeek(~db) { Db.liveStatements(~db) }\n`,
+                'entry.lm': `${readFileSync(join(fixture, 'pf/entry.lm'), 'utf8')}\nplatformPeek :: ${signature}\nfn platformPeek${body}\n`,
             },
             manifest: (json) => {
                 json.entries.push('platformPeek');
@@ -333,7 +335,28 @@ describe('the wire subset at hosted signatures', () => {
                               : 'platformPeek';
             },
         });
-        for (const target of targets) expect(codeOf(w, target)).toBe('boundary/lens');
+    function body0() {
+        return body('    ()');
+    }
+    it('accepts a borrowed resource parameter on an exported wrapper (C and ts-node)', () => {
+        const w = wrapperWith('(~Db) ={!Sql.Read}> Int', '(~db) { Db.liveStatements(~db) }');
+        expect(codeOf(w, 'native')).toBe('ok');
+        expect(codeOf(w, 'ts')).toBe('ok');
+    });
+    it('says plainly that go-native does not take a borrowed wrapper parameter yet', () => {
+        const w = wrapperWith('(~Db) ={!Sql.Read}> Int', '(~db) { Db.liveStatements(~db) }');
+        expect(codeOf(w, 'go')).toBe('boundary/unsupported-lending');
+    });
+    it('still rejects an owned resource parameter and a resource result on a wrapper', () => {
+        const owned = wrapperWith('(mut Db) => Int', '(mut db) { Db.closeForce(db) }');
+        const result = wrapperWith(
+            '(String) ={Db.Error, !Sql.Open}> mut Db',
+            '(path) { Db.open(path) }',
+        );
+        for (const target of targets) {
+            expect(codeOf(owned, target)).toBe('boundary/resource-placement');
+            expect(codeOf(result, target)).toBe('boundary/resource-placement');
+        }
     });
 });
 

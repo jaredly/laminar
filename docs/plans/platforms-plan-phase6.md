@@ -3,7 +3,8 @@
 Status: draft (2026-12-08); stage 0 done (2026-12-08, see [Stage 0 findings](#stage-0-findings));
 stage 1 done (2026-12-08, see [Stage 1 findings](#stage-1-findings)); stage 2 done (2026-12-08,
 see [Stage 2 findings](#stage-2-findings)); stage 3 done with the Go adapter not built (2026-12-08,
-see [Stage 3 findings](#stage-3-findings)). Implements
+see [Stage 3 findings](#stage-3-findings)); stage 4 done on C and ts-node (2026-12-08, see
+[Stage 4 findings](#stage-4-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -50,7 +51,7 @@ application (the parent rejects that design).
 | `type resource` | Linear opaque nominal; owned `mut R` and borrowed `~R` parameters in hosted signatures; resources only at the top level of a hosted signature | Enough for `sqlite` (`Db`, `Stmt`); host-owned lending needs track-B work. |
 | Handles | `uint64` scalar | Host adapters can add generation checks without compiler support. |
 | Wire subset | unit, bool, U8/U32/Int/U64, Float, String, `Vector(U8)`, closed records | New data shapes (lists of records, payload unions) are compiler work and are explicitly avoided or documented. |
-| Entry policy | `single` or `repeatable`; exported wrappers cannot take resources | Host-owned lending (stage 4) lifts the second restriction, borrowed only. |
+| Entry policy | `single` or `repeatable`; exported wrappers cannot take resources | Stage 4 lifted both limits: an embedded adapter may declare `repeatable` and a wrapper may take a borrowed `~R` (C and ts-node). |
 | Concurrency | One entry at a time; main-task completion ends the run; no host re-entry | Needs a written contract before `go-http` concurrency or `worker-queue`. |
 | Profiles | `c-native`, `go-native`, `ts-node` advertised; `ts-browser`, `wasm-browser` exist (CI pending); `emscripten-node` not advertised | No new profile is required for the examples below. |
 | Package model | Local packages with identity, exposure and authority checks; no remote fetching | Track C adds fetching as a caller-side shim; the compiler core stays I/O-free. |
@@ -65,7 +66,7 @@ resolver/assembler. Ordering is in [Stages](#stages); this table says what each 
 | 1 | `author-walkthrough` (`clock`/`env`/`random`-style) | C, Go, ts-node | A new host operation added by declarations and adapters alone; where the declaration boundary ends | None (CI-enforced) |
 | 2 | `restricted` (read-only filesystem and stdout) with a hostile-library fixture | C, Go, ts-node | Aliases, dependencies and first-class values cannot recover ambient authority | None |
 | 3 | `sqlite` | C, ts-node (Go not advertised; see [Stage 3 findings](#stage-3-findings)) | Dependent long-lived resources, transaction cleanup, checked versus unexpected errors, dishonest-host detection | None for the platform; stage 4 for host-owned lending |
-| 4 | `sqlite-repl` (a product of #3) | Go, ts-node (C optional) | A host-owned long-lived handle lent to repeated sequential entries | Yes: borrowed resource parameters on exported wrappers |
+| 4 | `sqlite-repl` (a product of #3) | C, ts-node (Go not advertised; see [Stage 4 findings](#stage-4-findings)) | A host-owned long-lived handle lent to repeated sequential entries | Yes: borrowed resource parameters on exported wrappers, an adapter-declared `repeatable` policy, a ts-node re-entry guard |
 | 5 | `go-http` | Go only | Request-handler contract, repeated entry, then concurrent entries; single-backend specialization with a clear rejection diagnostic | Concurrency contract; possibly per-entry task isolation |
 | 6 | `tea-ui` (model/update/view) | ts-browser plus a terminal host | Application-supplied `Model`/`Msg`, a host-held model across calls, schema-derived save/restore | Possibly longer-lived model handles |
 | 7 | `worker-queue` | Go, ts-node | Host-triggered async callbacks, shutdown with outstanding tasks, cancellation policy | Async lifecycle contract |
@@ -337,6 +338,13 @@ applies only if one is added first).
 Gate: repeated sequential entries against one open database on every adapter, state persisting
 between calls, failing entries rolling back without poisoning later ones, stale and closed handles
 detected, overlapping entries rejected with a documented error.
+
+Status: done on C and ts-node (2026-12-08). Platform, applications and Readme:
+`examples/platforms/sqlite-repl` (`platform/`, `apps/`); test: `test/platforms/phase6-sqlite-repl.test.ts`
+(about 35 s, a step of the `platform-extensibility` CI job with `LAMINAR_REQUIRE_SQLITE=1`). This is the
+first stage that changed `src/` (eight files, listed in the [Stage 4 findings](#stage-4-findings)). The
+Go clause is not applicable (no Go adapter) and the compiler does not support a Go lender yet; Go gets a
+diagnostic instead.
 
 ### Stage 5 — `go-http` (sequential)
 
@@ -847,3 +855,113 @@ runs on C and ts-node**. Nothing else in stages 4 to 7 depended on the sqlite Go
   contract change" clause.
 - **Test cost.** One `bun test` file of several minutes with both toolchains is the largest platform
   suite; later stages should add adapters to the same corpus table rather than new builds per case.
+
+## Stage 4 findings
+
+Built: `examples/platforms/sqlite-repl` (see its [Readme](../../examples/platforms/sqlite-repl/Readme.md)).
+The platform `local:sqlite-repl` is `sqlite` with the database owned by the embedding host: modules `Sql`,
+`Db`, `Stmt`, `Value`, `Query` (shared byte for byte with `sqlite`, except `Db`, which has no `open`, `close`
+or `withSecond`), `Log` (one hosted `line`, effect `Write`) and `Driver`; 23 hosted operations; the contract
+requires `handle :: (~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String`. Both adapters are
+`embedded` products with `entryPolicy: repeatable`. The embedding hosts are line-oriented repls with one
+protocol (C: `host/c/main.c`; ts-node: `host/ts/driver.ts`), driven by stdin scripts. Applications: `repl`
+(an SQL request handler) and `trap` (the same plus a deliberate deferred type error).
+
+### Compiler changes (`src/`)
+
+| File | Change |
+| --- | --- |
+| `src/boundary/transfer.ts` | A wrapper parameter may be a call-scoped borrow of an authorized resource (`~R`, not an owned lens); owned resources, resources in records and any resource result keep `boundary/resource-placement` |
+| `src/boundary/emit/plan.ts` | Wrapper roots declare a `lens` (thin) entry argument for a borrowed parameter instead of `data` |
+| `src/backends/c/lower.ts` | The entry converts a handle into the lens: a one-case resource cell from `allocate_context`, a lens over it, released right after the call returns |
+| `src/backends/ts/lower.ts` | An exported wrapper may take a `~R`: public parameter `bigint`, passed to the program as `rt.cell({tag: <resource>, items: [handle]})`; new option `entryGuard` (see below) |
+| `src/boundary/emit/index.ts` | Sets `entryGuard` for every platform ts product (`ts-node` and `ts-browser`) |
+| `src/boundary/types.ts`, `src/boundary/validate.ts` | `BoundarySpec.entryPolicy`; `conventionsFor(profile, policy)` (the adapter's policy, else the profile's); `boundary/unsupported-lending` for a Go wrapper with a borrowed parameter |
+| `src/platform.ts` | Adapter field `entryPolicy` (`single` or `repeatable`), shape-checked on load and validated against the product and profile: `platform/entry-policy` for `repeatable` on an executable product or on `go-native` |
+
+Everything else (the Go lifecycle, Go entry conversion, the C runtime, the TypeScript runtime source) is
+unchanged. The ts-node guard class `LifecycleError` is emitted next to the wrappers, not added to the
+runtime source, so no existing generated-code golden changes. The abi fingerprint of an embedded adapter
+differs from the same adapter declared `single` (tested), so cached builds cannot mix policies. One
+existing test changed: the stage-0 case "a borrowed resource in an exported wrapper is `boundary/lens`" is
+now "accepted on C and ts-node, `boundary/unsupported-lending` on Go", with the owned-parameter and
+resource-result cases kept rejected.
+
+### Gate result
+
+| Gate item | Result |
+| --- | --- |
+| Repeated sequential entries on one open database, every adapter | **Met** on C and ts-node, in `ordinary+strict` and `optimized+deferred`: scripts of a dozen requests each, and a 1000-write run (1100 requests) from one instance and one connection. A 400 000-request run of `!ping` on C took under a second. |
+| State persisting between calls | **Met**: writes of one entry are read by later ones; a file database outlives the process and a second run sees the committed rows. |
+| Failing entries roll back without poisoning later ones | **Met** for checked errors (`Constraint`, `Syntax`, a multi-statement request whose second statement fails): the whole request is undone (the driver wraps it in `Db.transaction`) and the next request, on the same instance, succeeds and sees the rolled-back state. For an *unexpected* failure (a deferred type error) the instance is poisoned as designed; the host replaces it (C) and rolls the open transaction back, then continues (`trap` app: the row inserted by the trapping request is gone, and a second trap behaves the same). |
+| Stale and closed handles detected | **Met**: a closed handle, a reopened slot (new generation) and a statement-kind forgery are each `Misuse("stale database handle")` as data in the reply, whichever side meets them first (the host refuses to lend a stale handle; `!stale` and `!wrongkind` bypass the host's check to show the program-side one). |
+| Overlapping entries rejected with a documented error | **Met**: a nested entry from a hosted operation on the same instance is `LifecycleError` ("entry is not available") on both adapters; on the same connection the host answers `connection in use`. The outer request completes and later ones run. |
+| The opening compiler rejects the platform (the stage is compiler work) | **Pinned**: the compiler extracted from `22c11aa` fails with `boundary/lens` on both adapters (the wrapper with `~Db`), so "`src/` unchanged" is not what this stage claims. |
+
+### Findings that affect later stages
+
+- **E1. Wrappers return data, and the driver is the place to catch.** `Driver.respond` takes the
+  application's `handle`, runs it in `Db.transaction` and maps `Db.Error` to a `{code, body}` record. The
+  record is an ordinary closed record at the wire (`f_<hex>` fields in C; a plain object in ts-node), so
+  the wrapper's signature carries no error row on either adapter. `go-http` (stage 5) will want the same
+  shape for its checked-error to HTTP-status mapping.
+- **E2. The entry wrapper is annotation-free even with a lent handle.** `fn platformHandle(~db, request)
+  { Driver.respond(handle, ~db, request) }` is inferred, so finding L2 holds for borrowed parameters too;
+  the contract is written on `handle` (which the application must annotate: F4, R1).
+- **E3. `panic` is a checked error, so an unexpected failure needs a deferred type error.** A program
+  that calls `panic` must list `Panic` in its error row (`undeclared-throw`), so it cannot be made into a
+  fatal through `handle`'s contract; `trap.lm` uses a deferred type error (a build with `--type-errors
+  defer`). A stale handle does not produce a fatal either: the driver's first operation (the savepoint) has
+  an error channel, so the misuse arrives as a checked `Misuse`; a hosted operation without one, such as
+  `Db.changes`, reports a stale handle as a host failure only when a program reaches it first.
+- **E4. ts-node instances are not poisoned.** `entryPolicy` is a native-lifecycle notion; the generated
+  module has one entry flag, released in a `finally`, so a thrown error leaves the module reusable. The
+  host treats a thrown error as fatal (reclaims, rolls back, continues). A fresh instance would need a new
+  process or a module reload and is not done. The native adapters differ on purpose: after a fatal the C
+  host destroys the instance and creates one.
+- **E5. The ts-node guard covers ts-browser too.** `entryGuard` is set for every ts platform product, so a
+  hosted operation re-entering any exported wrapper gets `LifecycleError` in both profiles. No browser
+  test covers the guard (the phase-5 browser suites still pass); stage 6 should add one.
+- **E6. The C entry allocates one cell per entry and frees it.** The lens needs storage for the
+  one-case resource value; it is an `allocate_context` block released after the call. If the entry ends in
+  a fatal (a `longjmp`) the cell is reclaimed when the instance is destroyed (the instance tracks its
+  allocations). An ASan build (`--sanitize`) of the repl ran the protocol script clean; the sandbox could
+  not measure resident memory, so "no growth per entry" rests on the code (alloc, release) and not a
+  measurement.
+- **E7. Assembly does not follow symlinks.** `host/c/vendor` as a symlink to the `sqlite` copy fails with
+  `symlinks are not supported`, so the 9.7 MB amalgamation is in the tree twice (git stores one blob). The
+  test pins that the shared files are identical. A package that shares sources with another needs a
+  copy, or a manifest feature (a shared root) that does not exist.
+- **E8. A package cannot hold two products.** Adapters are selected by profile, so one `platform.json`
+  cannot offer an executable and an embedded `c-native` product (`--adapter` would work, but `--target
+  native` would become ambiguous and break every existing application). A product of a platform is a
+  second package. This is the shape stages 5 and 7 should expect for variants of one platform.
+- **E9. The embedded C product is still a built executable.** The assembler has no library output for native
+  profiles: an embedded product ships its own `main` (the repl) in the adapter's sources. `product:
+  "embedded"` only stops `laminar run`; tests build the artifact and run it with a script on stdin
+  (`runArtifact(..., {stdin})`). A real embedder links the generated sources into its own program.
+- **E10. The stage-1 test had finding G9's latent problem.** In a git worktree whose packages are
+  installed in a parent checkout, `phase6-extensibility.test.ts` linked an empty `node_modules` into the
+  pristine tree and ten pristine-compiler cases failed with `Cannot find package 'oxfmt'`. It now walks up
+  to the first `node_modules` that has the dependency, as the stage-3 test does (the only change to the
+  extensibility test; the pristine-compiler claims and the `PHASE6_BASE` commit are unchanged, and the
+  stage-3 `busyTimeout` comparison still builds with the opening commit's compiler).
+- **E11. Not tested or not done.** Concurrent entries from several threads on C (the instance state is
+  atomic and the host's lend flag is not; the repl is single-threaded), a Go lender and a Go `repeatable`
+  lifecycle (both rejected with a diagnostic), `ts-browser` lending, a Linux build, Node other than 24.13,
+  resident memory per entry, and a program that leaks a statement across entries (the checker rejects
+  every leak it can write; a host-side close finalizes and reports any that a dishonest declaration
+  leaves, exit 71, as in stage 3 but not exercised here).
+
+### Notes for later stages
+
+- **Stage 5 (`go-http`).** The Go adapter needs the lifecycle and the entry conversion first if it wants
+  the lent-handle form (`repeatable` and `boundary/unsupported-lending` are both rejected for Go today).
+  `go-http` as specified (request and response records, no resource) needs neither: a pool of one
+  instance and a fresh instance per request would serve with `single`. Decide there; the fingerprint
+  already separates the policies.
+- **Stage 6 (`tea-ui`).** Serialized snapshots, as decided; the borrowed handle is available for a host-owned
+  DOM or canvas resource, and ts-browser already had `repeatable`.
+- **Stage 7 (concurrency).** The lend flag and the instance check are the two rejection points; concurrent
+  hosts use one instance per entry and a synchronized or exclusive connection (`connection in use`).
+  Re-entry on ts-node is now `LifecycleError` for every platform product.
