@@ -106,16 +106,18 @@ function utf8(bytes: Uint8Array): string {
     return out;
 }
 
-/** The part of the generated `descriptor` this file reads: scalar names, record fields, options. */
+/** The part of the generated `descriptor` this file reads: scalar names, record fields, options, list items, union cases. */
 export type Shape = {
     kind: string;
     name?: string;
     fields?: readonly { key: string; shape: Shape }[];
     inner?: Shape;
+    item?: Shape;
+    cases?: readonly { name: string; payload?: readonly Shape[] }[];
 };
 
 /**
- * Decode canonical snapshot bytes into the generated `ModelInput` form. The encoding is
+ * Decode canonical snapshot bytes into the generated `ModelInput` form (tags 1 through 10). The encoding is
  * self-describing (tags give the structure), but the generated form writes `U8` and `U32` as JS
  * numbers where the bytes carry decimal text, so the generated `descriptor` is consulted for those.
  * The generated `encodeInput` takes the result back to the same bytes, which is how the tests
@@ -167,6 +169,22 @@ export function decodeSnapshot(bytes: Uint8Array, shape?: Shape): unknown {
                 return { tag: 'None' };
             case 8:
                 return { tag: 'Some', value: value(shape?.inner) };
+            case 9: {
+                const count = u32();
+                const items: unknown[] = [];
+                for (let i = 0; i < count; i++) items.push(value(shape?.item));
+                return items;
+            }
+            case 10: {
+                // A union case: the name, then its positional payload. The generated form has no
+                // `items` for a case without values.
+                const name = text();
+                const count = u32();
+                const payload = shape?.cases?.find((one) => one.name === name)?.payload;
+                const items: unknown[] = [];
+                for (let i = 0; i < count; i++) items.push(value(payload?.[i]));
+                return count === 0 ? { tag: name } : { tag: name, items };
+            }
             default:
                 throw new Error(`unknown snapshot tag ${String(tag)} at ${at - 1}`);
         }

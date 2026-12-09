@@ -55,6 +55,10 @@ import {
     formUpdate,
     pressed,
     scripts,
+    todo,
+    todoScreen,
+    todoScript,
+    TODO_TITLE,
     type Cmd,
     type Model,
     type Script,
@@ -273,7 +277,7 @@ describe('the tea-ui platform: layout and contract', () => {
     });
 
     it('checks every application, on both profiles', () => {
-        for (const name of ['counter', 'form', 'fatal'])
+        for (const name of ['counter', 'form', 'fatal', 'todo'])
             for (const target of ['ts', 'ts-browser'] as const)
                 expect(codeOf(app(name), target, { typeErrors: name === 'fatal' ? 'defer' : 'strict' })).toBe('ok');
         // `fatal` contains a deliberate type error, so it only builds deferred.
@@ -318,20 +322,38 @@ describe('the tea-ui platform: layout and contract', () => {
         const msgText = readFileSync(join(appsDir, 'counter/Msg.lm'), 'utf8');
         const mainText = readFileSync(join(appsDir, 'counter/main.lm'), 'utf8');
 
-        it('rejects a Model with a list field (lists are not in the derived-schema subset)', () => {
+        it('accepts a Model with a list field', () => {
             const file = workspace({
                 'Model.lm': modelText.replace('count: Int,', 'count: Int,\n    items: List(Int),'),
-                'main.lm': mainText.replace('Model.{count: 0, handled: 0}', 'Model.{count: 0, handled: 0, items: []}'),
+                'main.lm': mainText
+                    .replace('Model.{count: 0, handled: 0}', 'Model.{count: 0, handled: 0, items: []}')
+                    .replace(
+                        'Model.{count: count, handled: model.handled + 1}',
+                        'Model.{count: count, handled: model.handled + 1, items: [count, ...model.items]}',
+                    ),
             });
-            expect(codeOf(file)).toBe('schema-unsupported');
+            expect(codeOf(file)).toBe('ok');
         });
 
-        it('rejects a Msg that is a union with payloads', () => {
+        it('accepts a Msg that is a union with payloads', () => {
             const file = workspace({
                 'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Add(Int)\n'),
                 'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Add(n) -> accepted(model, model.count + n)\n        Msg.Refuse -> throw'),
             });
-            expect(codeOf(file)).toBe('schema-unsupported');
+            expect(codeOf(file)).toBe('ok');
+        });
+
+        it('still rejects a recursive Msg (recursion is a later extension)', () => {
+            const direct = workspace({
+                'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Again(Msg)\n'),
+                'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Again(_) -> model\n        Msg.Refuse -> throw'),
+            });
+            expect(codeOf(direct)).toBe('schema-cycle');
+            const throughList = workspace({
+                'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Many(List(Msg))\n'),
+                'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Many(_) -> model\n        Msg.Refuse -> throw'),
+            });
+            expect(codeOf(throughList)).toBe('schema-cycle');
         });
 
         it('rejects an update that throws more than Ui.Error', () => {
@@ -416,6 +438,19 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
         const screens = run.stdout.join('\n').split('\n\n').map((block) => block.split('\n'));
         let seen = 0;
         counterScript.steps.forEach((step, index) => {
+            if (step.expect.screen === undefined) return;
+            seen += 1;
+            expect(screens[index]).toEqual(step.expect.screen);
+        });
+        expect(seen).toBe(5);
+    });
+
+    it('renders the task list on the terminal: a checkbox and a button per task, numbered in order', () => {
+        const run = terminal(build(app('todo'), 'ts'), todoScript.steps.map((s) => s.cmd), ['screen']);
+        expect(run.status).toBe(0);
+        const screens = run.stdout.join('\n').split('\n\n').map((block) => block.split('\n'));
+        let seen = 0;
+        todoScript.steps.forEach((step, index) => {
             if (step.expect.screen === undefined) return;
             seen += 1;
             expect(screens[index]).toEqual(step.expect.screen);
@@ -567,13 +602,66 @@ describe('schema-derived save and restore', () => {
         const browser = await browserModule(build(app('form'), 'ts-browser'));
         const instance = browser.createApp();
         instance.start();
-        const frame = instance.command({ op: 'send', msg: { kind: 'Rename', text: 'é😀' } });
+        const frame = instance.command({ op: 'send', msg: { tag: 'Rename', items: ['é😀'] } });
         const viaJson = browser.createApp().command({ op: 'restoreModel', model: frame.model });
         expect(viaJson.status).toBe(0);
         expect(viaJson.snapshot).toBe(frame.snapshot);
         // The same model with a field the schema forbids is refused before the program runs.
         const bad = browser.createApp().command({ op: 'restoreModel', model: { ...frame.model, extra: 1 } });
         expect([bad.status, bad.message]).toEqual([1, 'unknown:extra']);
+    });
+
+    it('restores every snapshot of the todo trace (lists and payload unions) to the same snapshot, model and view', async () => {
+        const browser = await browserModule(build(app('todo'), 'ts-browser'));
+        const instance = browser.createApp();
+        const fresh = browser.createApp();
+        let restored = 0;
+        for (const step of todoScript.steps) {
+            const frame = instance.command(step.cmd);
+            if (frame.status !== 0) continue;
+            const again = fresh.restore(browser.fromHex(frame.snapshot));
+            expect(again.status).toBe(0);
+            expect(again.snapshot).toBe(frame.snapshot);
+            expect(again.model).toEqual(frame.model);
+            expect(again.view).toBe(frame.view);
+            restored += 1;
+        }
+        expect(restored).toBeGreaterThan(20);
+    });
+
+    it('writes the same bytes from the program and the generated encoder for lists and unions', async () => {
+        const browser = await browserModule(build(app('todo'), 'ts-browser'));
+        // Model: a list of records, in the generated JSON form; the program restores and re-saves it.
+        const model = todo(
+            [
+                { id: '1', title: TODO_TITLE, done: true },
+                { id: '9007199254740991', title: '', done: false },
+                { id: '-3', title: 'x', done: false },
+            ],
+            4,
+        );
+        const encoded = browser.encodeModelInput(model);
+        expect(encoded.ok).toBe(true);
+        const viaProgram = browser.createApp().restore(encoded.bytes!);
+        expect(viaProgram.status).toBe(0);
+        expect(viaProgram.snapshot).toBe(browser.toHex(encoded.bytes!));
+        expect(viaProgram.model).toEqual(model);
+        // A message is tag 10, the case name, a u32 payload count, then the payload values (here an
+        // integer, tag 3 with decimal text, and a string, tag 2), and the program accepts those bytes.
+        const msg = browser.encodeMsg({ tag: 'Rename', items: ['2', 'é'] });
+        expect(msg.ok).toBe(true);
+        expect(browser.toHex(msg.bytes!)).toBe(
+            '0a06000000' + '52656e616d65' + '02000000' + '03' + '01000000' + '32' + '02' + '02000000' + 'c3a9',
+        );
+        const instance = browser.createApp();
+        instance.restore(encoded.bytes!);
+        const renamed = instance.sendBytes(msg.bytes!, 'send');
+        expect(renamed.status).toBe(3);
+        expect(renamed.message).toBe('no task 2');
+        const ok = browser.encodeMsg({ tag: 'Rename', items: ['-3', 'é'] });
+        const changed = instance.sendBytes(ok.bytes!, 'send');
+        expect(changed.status).toBe(0);
+        expect((changed.model as typeof model).items[2]!.title).toBe('é');
     });
 
     it('keeps a model across processes through a state file on the terminal host', () => {

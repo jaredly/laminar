@@ -1,6 +1,5 @@
 // laminar: dual
 app { pf: platform "../../platform" }
-import ./Kind
 import ./Mode
 import ./Model
 import ./Msg
@@ -8,8 +7,8 @@ import ./Point
 import pf.Node
 import pf.Ui
 
-// A model with every shape the snapshot format carries, and a message record with payload slots.
-// The corpus drives it with Unicode and control characters in `name`, a `big` that passes 2^53, a
+// A model with every shape the snapshot format carries, and a message union whose cases carry
+// their own values. The corpus drives it with Unicode and control characters in `name`, a `big` that passes 2^53, a
 // `ratio` that reaches subnormal and non-finite values, options and nested records.
 
 init :: () ={![]}> Model
@@ -107,33 +106,29 @@ fn mark(model: Model): Model {
 
 update :: (Model, Msg) ={Ui.Error, ![]}> Model
 fn update(model, msg) {
-    match msg.kind {
-        Kind.Rename -> {
-            if msg.text == "" then { throw Rejected("name is empty") } else {
-                Model.{ ...model, name = msg.text }
+    match msg {
+        Msg.Rename(name) -> {
+            if name == "" then { throw Rejected("name is empty") } else {
+                Model.{ ...model, name = name }
             }
         }
-        Kind.Toggle -> flip(model)
-        Kind.Cycle -> cycle(model)
-        Kind.Louder -> louder(model, msg.amount)
-        Kind.Tick -> tick(model)
-        Kind.Shift -> shift(model)
-        Kind.Grow -> scaled(model, power(10.0, 100))
-        Kind.Shrink -> divided(model, power(10.0, 100))
-        Kind.Halve -> divided(model, 2.0)
-        Kind.Third -> divided(Model.{ ...model, ratio = Float.fromInt(msg.amount) }, 3.0)
-        Kind.Annotate -> Model.{ ...model, note = Option.Some(msg.text) }
-        Kind.Unnote -> Model.{ ...model, note = Option.None }
-        Kind.Move -> move(model, msg.amount)
-        Kind.Mark -> mark(model)
-        Kind.Unmark -> Model.{ ...model, marker = Option.None }
-        Kind.Oops -> throw Rejected(msg.text)
+        Msg.Toggle -> flip(model)
+        Msg.Cycle -> cycle(model)
+        Msg.Louder(amount) -> louder(model, amount)
+        Msg.Tick -> tick(model)
+        Msg.Shift -> shift(model)
+        Msg.Grow -> scaled(model, power(10.0, 100))
+        Msg.Shrink -> divided(model, power(10.0, 100))
+        Msg.Halve -> divided(model, 2.0)
+        Msg.Third(amount) -> divided(Model.{ ...model, ratio = Float.fromInt(amount) }, 3.0)
+        Msg.Annotate(text) -> Model.{ ...model, note = Option.Some(text) }
+        Msg.Unnote -> Model.{ ...model, note = Option.None }
+        Msg.Move(amount) -> move(model, amount)
+        Msg.Mark -> mark(model)
+        Msg.Unmark -> Model.{ ...model, marker = Option.None }
+        Msg.Oops(why) -> throw Rejected(why)
     }
 }
-
-fn press(kind: Kind): Msg { Msg.{kind: kind, text: "", amount: 0} }
-
-fn pressBy(kind: Kind, amount: Int): Msg { Msg.{kind: kind, text: "", amount: amount} }
 
 fn modeName(mode: Mode): String {
     match mode {
@@ -161,21 +156,21 @@ view :: (Model) ={![]}> Node(Msg)
 fn view(model) {
     Node.Column([
         Node.Text("name: ${model.name}"),
-        Node.Checkbox("agreed", model.agreed, press(Kind.Toggle)),
+        Node.Checkbox("agreed", model.agreed, Msg.Toggle),
         Node.Text("mode: ${modeName(model.mode)}  volume: ${model.volume}  ticks: ${model.ticks}"),
         Node.Text("big: ${model.big}  ratio: ${model.ratio}"),
         Node.Text(noteLine(model.note)),
         Node.Text("spot: (${model.spot.x}, ${model.spot.y})  ${markerLine(model.marker)}"),
         Node.Row([
-            Node.Button("cycle", press(Kind.Cycle)),
-            Node.Button("louder", pressBy(Kind.Louder, 40)),
-            Node.Button("quieter", pressBy(Kind.Louder, -40)),
-            Node.Button("tick", press(Kind.Tick)),
+            Node.Button("cycle", Msg.Cycle),
+            Node.Button("louder", Msg.Louder(40)),
+            Node.Button("quieter", Msg.Louder(-40)),
+            Node.Button("tick", Msg.Tick),
         ]),
         Node.Row([
-            Node.Button("move", pressBy(Kind.Move, 3)),
-            Node.Button("mark", press(Kind.Mark)),
-            Node.Button("unmark", press(Kind.Unmark)),
+            Node.Button("move", Msg.Move(3)),
+            Node.Button("mark", Msg.Mark),
+            Node.Button("unmark", Msg.Unmark),
         ]),
     ])
 }

@@ -366,12 +366,18 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 - **Platform code can serialize an application type generically.** `Model.schema()` in `entry.lm` hands the
   driver a `Schema(model)`; `Schema.decodeBytes` reads the canonical bytes and a small Laminar writer
   (`Snapshot.lm`) produces them. The generated TypeScript codec writes the same bytes, and the tests assert the
-  two agree on every frame.
+  two agree on every frame, including frames that hold lists and payload unions (the `todo` app and
+  `test/snapshot-writer-lists.test.ts`). The writer sizes the output first and fills one vector, so its stack depth
+  is the nesting of the value, not its length. The host's own snapshot reader (`decodeSnapshot` in
+  `host/*/view.ts`, which turns bytes into the generated JSON form for a frame) is a third reader of the format
+  and must learn any new tag.
 - **A tree is a string at the wire.** A recursive union is not transferable, so `view` returns an ordinary
   `Node(Msg)` and the driver renders it to JSON; messages in it travel as their canonical bytes in hex.
-- **What `derive schema` cannot carry decides what a `Msg` and a `Model` look like.** No lists, no payload unions,
-  no recursion: a message is a record of a kind (an enum) and payload slots, and a collection in the model is
-  something the application encodes itself. An ineligible type fails the contract with `schema-unsupported`.
+- **What `derive schema` carries decides what a `Msg` and a `Model` look like.** Lists and payload unions are
+  carried (`apps/todo`: a `List(Item)` model and a `Msg` with `Add(String)`, `Rename(Int, String)`, ...; and
+  `apps/form`: a sixteen-case `Msg`, the cases that carry nothing next to the ones that carry a `String` or an
+  `Int`). Recursion is not (task 04): a `Msg` that contains itself, directly or through a list, still fails the
+  contract with `schema-cycle`. See the next section for the exact rules.
 - **Integer division is a checked failure even by a constant**, and exported wrappers on the TypeScript profiles
   must not throw. The platform's own helpers use `/` and `%`, so each entry point wraps its body in a `try` that
   catches everything (status 5). An application cannot hide behind that: `update`'s row is closed
@@ -380,6 +386,67 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   type-checked) and the terminal host (`ts-node`, standard input) take the same JSON commands and return the same
   frame, so one corpus compares them. Shared host code is copied (assembly does not follow symlinks) and a test pins
   the copies identical.
+
+### What `derive schema` carries
+
+| Laminar type | Schema shape | External JavaScript form |
+| --- | --- | --- |
+| `Bool`, `String`, `Float` | scalar | `boolean`, `string`, finite `number` |
+| `U8`, `U32` | scalar | `number` |
+| `Int`, `U64` | scalar | canonical decimal text |
+| `Option(T)` | option | `{tag: "None"}` or `{tag: "Some", value}` |
+| closed record | record, fields in declaration order | plain object |
+| nominal union, every case without values | enum, cases in declaration order | the case name |
+| nominal union, at least one case with values | union, cases **sorted by name** | `{tag: "Rect", items: [a, b]}`; `items` absent for a case without values |
+| `List(T)` | list | plain array `T[]` |
+
+- **Enum versus union.** A union whose cases all carry nothing stays an enum, with the declaration order and the
+  fingerprint it always had. As soon as one case carries a value the type is a union and its cases are sorted by
+  name (code-point order, the same comparison the error rows use), whatever the source order. Adding a payload to
+  an enum therefore changes its shape kind, reorders its cases and changes the schema fingerprint; that is a
+  breaking change for saved data and rebuilds cached artifacts. Reordering the cases of a union in the source
+  changes nothing.
+- **Payloads are positional.** A case's values have no names: `Rename(Int, String)` is `items: [id, title]`.
+  Each value is any supported type, so a case can carry a list, an option, a record or another union.
+- **Errors.** The two decoders (the Laminar one and the generated JavaScript validator) agree on codes and paths.
+  `union-tag` (expected `A|B|C`) is an unknown or missing `tag`; `case-arity` (expected `N values`) is the wrong
+  number of values, including `items` on a case that has none; the value at position `i` of a case, and the
+  element at index `i` of a list, report the path `[..., "i"]` with the ordinary codes of their own type; an
+  `items` or list that is not an array is `shape`. Every error in a list or a case is collected, not only the first.
+- **Defaults.** A `List` or union field cannot have a default (`schema-default-unsupported`); a record that
+  holds one must be given the field. Option, scalar, enum and record defaults are as before.
+- **Recursion** (a type that reaches itself, through a field, a payload or a list) is rejected with
+  `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
+  reference stay `schema-unsupported`; so do `Vector(t)`, tuples and maps.
+- **Size.** The generated code is linear in the data, but the TypeScript backend passes a list between functions
+  by deep copy, so a model or message holding thousands of list elements can overflow the host stack and costs
+  more than linear time per call (`Snapshot.lm` documents about five to eight thousand elements). Keep a hosted
+  model small; collections that need to be large are a job for a platform operation, not for a snapshot.
+
+### The snapshot and transport byte format
+
+The canonical `Schema.Input` encoding (`schemaTransportVersion` 2) is the one format that `Schema.decodeBytes`,
+the generated `encodeInput` and `Snapshot.lm` share. Every integer is little-endian; a "text" is a u32 byte
+length and then UTF-8.
+
+| Tag | Meaning | Payload |
+| --- | --- | --- |
+| 1 | Bool | one byte, 0 or 1 |
+| 2 | String | text |
+| 3 | Integer | text, canonical decimal |
+| 4 | Float | 8 bytes, IEEE-754 binary64 (never non-finite) |
+| 5 | Record | u32 entry count, then (key text, value) pairs in schema order |
+| 6 | Enum | the case name as text |
+| 7 | None | none |
+| 8 | Some | one value |
+| 9 | List | u32 element count, then the values |
+| 10 | Case | the case name as text, u32 payload count, then the payload values |
+
+The version is not in the byte stream: it only feeds the schema fingerprint. Version 2 added tags 9 and 10
+and nothing else, so every version-1 snapshot still decodes; the bump makes generated artifacts and bundle caches
+rebuild. The decoder is total for bounded input (1 MiB, nesting depth 64; a list's length does not count towards
+depth) and reports `transport-truncated`, `transport-trailing`, `transport-tag` (expected "1 through 10"),
+`transport-depth`, `transport-malformed` and `transport-too-large` instead of trapping.
 
 ## Distributing a platform or library
 

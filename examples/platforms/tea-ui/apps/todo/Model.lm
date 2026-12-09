@@ -1,0 +1,14 @@
+import ./Item
+
+// A list of records in the model. The platform saves it with its derived schema, so the list is
+// carried as a real collection rather than as numbered slots.
+type Model := {
+    /// The tasks, oldest first.
+    items: List(Item),
+    /// The identity the next task gets.
+    nextId: Int,
+}
+
+impl Model {
+    derive schema
+}

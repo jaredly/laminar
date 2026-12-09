@@ -59,7 +59,7 @@ application field.
 - `platformRunArgs(tokens: String) -> Int` — `tokens` is `argv[1..]` joined with NUL bytes. A NUL
   cannot occur inside a POSIX or Go argument, so nothing is lost.
 - `platformRunInput(bytes: Vector(U8)) -> Int` — the canonical, versioned `Input` byte encoding
-  (`schemaTransportVersion` 1), for hosts that validate a POJO first. Stage 4's native hosts use
+  (`schemaTransportVersion` 2), for hosts that validate a POJO first. Stage 4's native hosts use
   the argv entry; the browser hosts use the byte entry.
 
 Both entries end at the checked decoder; the JavaScript validator is only an early, agreeing
@@ -157,7 +157,7 @@ draw(target: CanvasTarget, config: unknown) // DrawResult
 type-checked but is not part of the test gate.
 
 `draw` validates the plain object with the generated runtime, encodes the canonical
-`schemaTransportVersion` 1 bytes and enters `platformRunInput`; the Laminar decoder remains the only
+`schemaTransportVersion` 2 bytes and enters `platformRunInput`; the Laminar decoder remains the only
 constructor of `Config`. A `DrawResult` is `{ ok: true }`, `{ kind: 'invalid', errors }` (code and
 path match the native CLI), `{ kind: 'rejected' }` or `{ kind: 'fatal' }`. A target smaller than
 the fixed 32 x 24 frame is a fatal result.
@@ -199,7 +199,7 @@ decoder, so the codes agree except where a front end owns the failure (`canonica
 
 - **Resources**: declare `type resource Name` in a platform module; hosted operations take
   `mut Name` (owned) or `~Name` (borrowed for the call) only at the top level. Requires ABI 2.
-- **Transport**: `platformRunInput` receives the canonical `schemaTransportVersion` 1 byte encoding
+- **Transport**: `platformRunInput` receives the canonical `schemaTransportVersion` 2 byte encoding
   (tags for Bool/String/Integer/Float/Record/Enum/None/Some; 1 MiB and depth-64 limits);
   `Schema.decodeBytes` parses it and calls the same typed decoder.
 - **Entry policy**: browser profiles are `repeatable`; native and Node are `single`.
