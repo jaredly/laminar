@@ -1,0 +1,9 @@
+app { pf: platform "./laminar_modules/platform" }
+import pf.Console
+import deps/a/A
+import deps/b/B
+
+// Both libraries are loaded and checked, but no value crosses between them.
+fn main() {
+    Console.line("loaded")
+}

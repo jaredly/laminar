@@ -43,6 +43,7 @@ import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { CompileError, type TypeErrorMode } from './frontend.ts';
 import type { Mode } from './frontend/mode.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
+import type { ModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
 import {
     headerItems,
@@ -109,6 +110,13 @@ export type PlatformProjectRequest = {
     /** Supply a target without probing a foreign toolchain (tool-free emission). */
     resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
     onTypeErrors?: (errors: CompileError) => void;
+    /**
+     * The module host used to load application and library sources. Defaults to the filesystem
+     * host. A caller that mounts content-addressed packages (`cli/distribution`) supplies a host
+     * that assigns every source a path-independent id; the platform package itself is always
+     * loaded from the directory the application header names.
+     */
+    moduleHost?: ModuleHost;
 };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -342,7 +350,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         root,
         contract,
         config,
-        host: createFilesystemModuleHost(),
+        host: request.moduleHost ?? createFilesystemModuleHost(),
         profile,
         adapterId: adapter.id,
         target,

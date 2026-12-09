@@ -1,0 +1,13 @@
+// The shared dependency of the diamond. `Token` is a nominal type: its identity is the source
+// that declares it, so it is one type exactly when every user reaches the same bundle (same hash).
+// Version 1.1.0: identical behavior, different content, therefore a different hash and a
+// different type.
+type Shared := [Token(Int)]
+impl Shared {
+    fn make(n) { Shared.Token(n) }
+    fn value(t) {
+        match t {
+            Shared.Token(n) -> n
+        }
+    }
+}

@@ -1,0 +1,5 @@
+// Written for the `local:restricted` platform: the manifest pins that identity.
+type FsReport := {}
+impl FsReport {
+    fn title() { "fs report" }
+}

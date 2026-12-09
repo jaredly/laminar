@@ -7,7 +7,8 @@ see [Stage 3 findings](#stage-3-findings)); stage 4 done on C and ts-node (2026-
 [Stage 4 findings](#stage-4-findings)); stage 5 done (2026-12-08, see
 [Stage 5 findings](#stage-5-findings)); stage 6 done (2026-12-08, see
 [Stage 6 findings](#stage-6-findings)); stage 7 done on Go and ts-node (2026-12-08, see
-[Stage 7 findings](#stage-7-findings)). Implements
+[Stage 7 findings](#stage-7-findings)); stage 8 done (2026-12-08, see [Stage 8 findings](#stage-8-findings));
+the closing [Phase 6 status](#phase-6-status) lists which parent gates are met, narrowed or open. Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -74,7 +75,7 @@ resolver/assembler. Ordering is in [Stages](#stages); this table says what each 
 | 6 | `tea-ui` (model/update/view) | ts-browser plus a terminal host (ts-node) | Application-supplied `Model`/`Msg`, a host-held model across calls (serialized snapshots), schema-derived save/restore | None (stage 6 changed no `src/`) |
 | 7 | `worker-queue` | Go, ts-node | Host-triggered async callbacks, shutdown with outstanding tasks, cancellation policy | None: the contract of stage 0 was enough (stage 7 changed no `src/`) |
 | 8 | Cross-platform libraries | C, Go, ts-node | A callback-based pure library works on every platform; a platform-importing library is rejected under another platform identity | None expected |
-| 9 | Remote bundle and diamond dependency (track C) | n/a | Fetch, verify, lock, cache, offline rebuild, package identity under shared dependencies | Caller-side resolver, lockfile format |
+| 9 | Remote bundle and diamond dependency (track C) | C, Go, ts-node (an `author-walkthrough` platform bundle) | Fetch, verify, lock, cache, offline rebuild, package identity under shared dependencies | Caller-side resolver and lockfile (`cli/distribution`); one optional `src/` field (stage 8) |
 
 ## Settled decisions
 
@@ -415,6 +416,13 @@ Gate: a pinned remote platform bundle builds reproducibly from the lockfile on a
 adapters; changing one byte of the bundle fails before checking; no compiler-core module gains
 filesystem or network access.
 
+Status: done (2026-12-08). Tooling: `cli/distribution/` (archive, manifests and lockfile, fetch and blob cache, install,
+resolver) and the `cli/dist.ts` command; `cli/laminar.ts` mounts a lock found beside the application. Fixtures:
+`test/platforms/phase6-distribution/` (libraries and applications); test: `test/platforms/phase6-distribution.test.ts` (45
+tests, about 7 s warm; a step of the `platform-extensibility` CI job with `LAMINAR_REQUIRE_DISTRIBUTION=1`). `src/` changed
+in one place, an optional `moduleHost` field on the project request (`src/platform-project.ts`); the path-independent keys
+the stage needed are made caller-side, not by changing the compiler. See the [Stage 8 findings](#stage-8-findings).
+
 ## Cross-cutting acceptance
 
 - Portable checks need no foreign toolchain; adapter builds are separate stages in CI. No test
@@ -440,8 +448,9 @@ filesystem or network access.
 5. ~~Statement caching in `sqlite`: none, or an explicit reuse API (measure with `report`).~~ None:
    explicit `reset` reuse only (stage 0, F9; the stage 3 `report` scan of 100 000 rows takes about a
    second on both adapters including process start-up).
-6. Lockfile granularity: per application or per platform, and how to represent platform-specific
-   library dependencies pinned to a selected platform identity.
+6. ~~Lockfile granularity: per application or per platform, and how to represent platform-specific
+   library dependencies pinned to a selected platform identity.~~ Per application (one platform per lock);
+   a library pins a platform id in its manifest and a mismatch is refused (stage 8, S6).
 
 ## Deferred
 
@@ -1251,3 +1260,146 @@ opening commit's compiler, unlike stages 5 and 6: `worker-queue` uses stage 4's 
   first Linux run, and nothing was run on Windows (the signals do not exist there). The cold-cache duration of the new CI step
   was not measured.
 - **Throughput and fairness**: nothing measures events per second, queue fairness under load, or a bounded queue.
+
+## Stage 8 findings
+
+Built: `cli/distribution/` (caller-side tooling; nothing under `src/` imports it) and the `cli/dist.ts` command, documented in the
+[platform author guide](../platform-author-guide.md#distributing-a-platform-or-library). Pieces: a canonical **bundle archive**
+(`laminar-bundle 1`, entries sorted by path, no metadata; the SHA-256 of the bytes is the package identity); a package manifest
+(`laminar-package.json`: id, exact version, kind `platform` or `library`, optional platform pin, dependency edges); a project file
+(`laminar.json`: the platform, direct dependencies and `id@version` sources as http(s) URLs or relative paths) and the generated
+**lockfile** (`laminar.lock.json`: per package id, version, kind, hash, source, platform pin and the hash each alias resolves to);
+a **fetch shim** (global `fetch` with a streamed size cap and a timeout, or a local file) and a content-addressed **blob cache**
+that re-hashes on read; `lock`, `install` (online or `--offline`), `verify` and `pack` commands; and a **resolver** that gives the
+existing loader a `ModuleHost` serving `import deps/<alias>/<Module>` from the importing package's locked edges, with
+path-independent source ids. `laminar check|run|build|test` mount the lock when `laminar.lock.json` sits beside the application.
+Fixtures: `test/platforms/phase6-distribution/` (a shared library in two versions, `A` and `B` that use it, a library pinned to
+`local:restricted`, three applications). The pinned remote platform bundle is `author-walkthrough` step 2 plus a manifest (C, Go
+and ts-node adapters); `restricted` is the platform a library can pin. Measured on macOS/arm64 with Go 1.26.3, Node 24.13.1 and
+Apple clang 21, the 45 tests take about 7 s warm.
+
+### Compiler changes (`src/`)
+
+One, in `src/platform-project.ts`: the project request takes an optional `moduleHost` (default: the filesystem host, so every
+existing caller is unchanged). The compiler core gained no filesystem or network access: the test walks the import closure of
+`compiler-core.ts`, `frontend.ts`, `modules.ts`, `platform.ts`, `sources.ts`, `module-path.ts`, `stable-hash.ts` and
+`boundary/validate.ts` (about 90 to 170 modules) and fails on any `fs`, `http(s)`, `net`, `child_process`, `os`, `path` and similar
+import; asserts that none of the node-side drivers is reachable from it; that no file under `src/` imports `cli/` or the
+distribution tooling or contains a network call at all; and that in the tooling only `fetch.ts` does. (Emission and assembly were
+never I/O-free and are outside that set: `boundary/emit/index.ts` reaches `backends/ts/build.ts`.) `cli/laminar.ts` changed to
+mount a lock and to take the test-command source id from the prepared project. Re-run for this change: `phase4`,
+`stage4-commands` (one failure, the pre-existing "unknown targets and adapters fail before probing" of stage 5 H9) and
+`phase6-restricted`; the long suites that call `prepareProject` (`sqlite`, `sqlite-repl`, `go-http`, `tea-ui`, `concurrency`)
+were not re-run for an addition that is a default-preserving optional field.
+
+### Gate result
+
+| Gate item | Result |
+| --- | --- |
+| 8a. Content-hashed bundle archive, caller-side resolver supplying package data to the existing loader, lockfile with id, version, hash and dependency edges | **Met.** The archive is deterministic (file order does not matter, no metadata) and the reader accepts only the exact canonical encoding (14 refusal cases pinned). The resolver supplies a `ModuleHost` and source ids to the unchanged loader; the lock holds id, version, kind, hash, source, pin and per-alias hashes, serialized canonically (the same inputs in two directories give identical lockfile bytes). |
+| 8b. Hash mismatch, tampered archive, missing lock entry, offline rebuild | **Met.** One changed byte anywhere in a served bundle (header, manifest, a source byte, the end marker) is `distribution/hash-mismatch` and nothing is parsed, cached or extracted; a valid archive of other content is refused identically; a changed byte through the `dist.ts install` command exits 2 and writes nothing. A tampered cache entry is an error naming the entry. A lock entry that is missing, a missing lockfile, an edited installed tree (every build re-hashes the installed directories), an unlocked `deps/` import, a stale edge and a manifest that disagrees with what asked for it each fail with their own code. An offline install from a copy of the cache fetches nothing (the server is stopped), and without the cache fails with `offline-miss`. |
+| 8b. Cache keys include the content hash; extraction path never leaks into identity | **Met for locked projects** (S1). A `distribution` fingerprint (id, version and hash of the platform and every library) joins the build-key inputs. Two project directories, two cache locations and two machines give identical ABI and lowering fingerprints, identical emitted files and an assembly-cache hit (`miss` then `hit`), and no generated file contains any location. |
+| 8c. Same hash unifies nominal identity; different hashes stay distinct with a clear diagnostic | **Met.** Through `A` and `B` the same-hash `Shared.Token` is one source id and one type, and the program runs (`value 8`). With `B` on `shared@1.1.0` the same call is a `type-mismatch`, and `explainDiagnostics` adds the package, both hashes and versions and who requires each. Without the note the checker alone says only that two same-named types differ. |
+| Local static HTTP server, no external network | **Met.** `node:http` on `127.0.0.1:0` inside the test. |
+| Gate: a pinned remote platform bundle builds reproducibly from the lockfile on all supported adapters | **Met on C, Go and ts-node** on this machine: lock and install over HTTP in one directory, then a second directory with only the lockfile and a copy of the cache, offline. Both build and run (`hello from a locked platform`), with equal assembly fingerprints, equal staged inventories and equal lowering keys. Go and ts-node executables are byte-identical; **a C executable is not** (S8). |
+| Gate: changing one byte fails before checking | **Met** (above), including through the CLI. |
+| Gate: no compiler-core module gains filesystem or network access | **Met and tested** (import-closure test above). |
+
+### Findings
+
+- **S1. The path leak was the application's source id, so path independence is caller-side and opt-in.** Stage 0 (V12) saw
+  different ABI and lowering keys for the same sources in two roots. Dumping the checked program showed every occurrence of the
+  root in the application's own ids (`module/<encoded path>@main/...`, hundreds of occurrences in a hello program, plus `sourceId`); the platform's modules were
+  never the problem because their ids come from the declared id (`package/<id>/...`). Giving the application root and its
+  local modules a root-relative id (`app:main.lm`) made the ABI key, the lowering key and the emitted files equal across roots on
+  all three profiles. That is done by the caller (`sourceId` plus a module host), not by default, because a different id changes
+  nothing else and the existing tests and CLI keep the old ids; so **a project without a lockfile keeps the V12 behavior** and a
+  test pins it (named id: keys differ; root-relative id: equal). The stage 0 alternative (mount a bundle at a path derived from its
+  hash) was not needed: bundles are mounted under the project and their paths never become identity.
+- **S2. The loader had no notion of a library package.** Libraries were only local relative imports. The new import form
+  `import deps/<alias>/<Module>` is resolved entirely in the caller's `ModuleHost` (no loader change): the platform's
+  `resolveImport` calls the host for every non-platform path and checks only that the lexical and canonical paths lie inside the
+  application directory, so installed packages must live under the application's directory (`laminar_modules/`), and the lock and
+  the application file sit together. The host maps the alias through the importer's edges (the application's from the lock, a
+  library's from its manifest), serves only files inside the target package, and refuses a library's imports of another package,
+  the platform or the application (`deps/shared/../../platform/Console` is `Import escapes package`).
+- **S3. Package identity is declared id plus content hash, assembled from two places.** Library source ids are
+  `bundle/<id>@<hash>/<path>`. The platform keeps `package/<platform id>/<path>` (unchanged, so nothing about platform identity
+  moved) and its hash enters the build key through the `distribution` fingerprint beside the content-based `platform-package` and
+  `platform-schema` ones (the stage 6 note: a bundle's key keeps the schema fingerprint; it does).
+- **S4. Directory names cannot be imports.** A store directory is named by its hash, which may start with a digit, and import
+  paths need lowercase directory names, so `laminar_modules` content is unreachable by path anyway. The host's refusal is a
+  second layer (and the only one for `laminar_modules/platform`, which the platform loader already blocks for non-owned files).
+- **S5. One platform per project, at a fixed path.** The platform extracts to `laminar_modules/platform`, so the application
+  header is constant text (`platform "./laminar_modules/platform"`) and the same on every machine; libraries extract to
+  `laminar_modules/store/<hash>`. `install` replaces a directory with a fresh extraction (never merges) and removes any store
+  entry the lock does not list.
+- **S6. Platform pinning for libraries (stage 2, R6) is a manifest field, checked at lock and install.** A library's `"platform"`
+  names the platform id it was written for; a lock whose platform differs fails with `distribution/platform-mismatch` naming both
+  identities and the library. The pin is a manifest declaration, not something the checker verifies (a library is still checked
+  against whatever platform is selected), and an unpinned library behaves as before. Open question 6 closes: per application,
+  with the pin carried in the lock entry.
+- **S7. The lockfile is per application and deliberately small.** One platform, root aliases, and a package list with a hash
+  edge per alias; versions are exact (no ranges), cycles and missing entries are errors, and equal inputs serialize to equal
+  bytes. A package's manifest must match its lock entry on id, version, kind, edge set and pin (`lock-stale`).
+- **S8. A C executable is not byte-reproducible.** Building the same project twice into two directories with the cache off gives
+  two different `bin/program` hashes on macOS/arm64 with Apple clang (the strings do not contain the temporary directory; the cause
+  was not isolated: a linker or object-metadata property). Go and ts-node executables were identical across two machines in the
+  test. Reproducibility is therefore claimed for keys, staged sources, recipes and behavior on every adapter and byte-identical
+  output only for Go and ts-node. Not checked on Linux.
+- **S9. Mixed process and server tests need an asynchronous spawn.** A `spawnSync` of the command while the in-process bundle
+  server is up starves the server and every request times out (the first CLI test took 30 s to fail); the command tests use
+  `spawn` and await the exit.
+- **S10. The `distribution` fingerprint covers every locked package, used or not.** An unused library in the lock changes the key.
+  That is conservative on purpose (the key stays a function of the lock); a finer key would need the checker to report which
+  packages a build used.
+
+### Deferred, not done, not verified
+
+- A real remote host, a registry, version ranges or a solver, signatures or a transparency log, authentication, and `https`
+  policy beyond the runtime's `fetch` (the tests use plain `http` on loopback). `file:` and relative paths are supported as sources.
+- Making root-relative application ids the default. That is the real fix for V12 outside locked projects; it touches every
+  `sourceId` caller and was not attempted.
+- A command that edits `laminar.json`, updates one package or prunes the cache; the hash-named cache grows without bound.
+- Windows (paths, symlink policy and case folding are checked but nothing ran there), Linux (the first CI run is the real
+  check of the C and Go builds and the C reproducibility note), and bundles of host sources shared between packages (stage 4 E7:
+  assembly does not follow symlinks, so a shared source is copied into each bundle).
+- Library bundles carrying foreign code (a library with host sources) and a library that needs a specific platform *version*; the
+  pin is by id only.
+- The new CI step has not run (the workflow edit is untested).
+
+## Phase 6 status
+
+Written at the close of stage 8 from the stage findings; "met" means a test in this repository passes locally on macOS/arm64
+(Go 1.26.3, Node 24.13.1, Bun 1.4.2, Apple clang 21), not that CI has run.
+
+| Parent gate | Status | What narrows or leaves it open |
+| --- | --- | --- |
+| 1. A host operation is added with `src/` unchanged, enforced by a CI check | **Met** | Stage 1 builds `author-walkthrough` steps 1 and 2 (C, Go, ts-node) with the compiler extracted from the opening commit; stage 3 does the same for `Db.busyTimeout`, on C and ts-node only (the sqlite Go adapter was not built). The job runs only with full git history. |
+| 2. Both boundaries (declarations versus compiler work) are in a platform-author guide | **Met** | The guide has the wire subset and the table of diagnostics for what needs compiler work, and a section per stage. |
+| 3. A platform exercises each of dependent long-lived resources, repeated entry with a host-owned handle, and a single-backend platform with a clear rejection | **Met, narrowed** | `sqlite` (dependent `Db`/`Stmt`) and `sqlite-repl` (borrowed host-owned `Db`) run on **C and ts-node only**; `--target go` is rejected (`platform/unsupported-adapter` and `boundary/unsupported-lending`). `go-http` and the sqlite rejection give the single-backend case. Stage 3's clause "adding the Go adapter needed no change to the C adapter or contract" is untested. |
+| 4. A pinned remote bundle builds reproducibly from a lockfile and fails clearly on hash mismatch | **Met, narrowed** | Local loopback HTTP only, no registry, signatures or version ranges; reproducible on C, Go and ts-node by keys, staged inventory and behavior, byte-identical executables only for Go and ts-node; path-independent keys only for projects with a lockfile (S1). |
+
+Track results: **A (extensibility)** met by stages 1 and 3. **B (richer domains)** built for resources, lending, request handlers,
+snapshots and host-triggered callbacks, with the limits below. **C (distribution)** met as above.
+
+Open or deferred, from the stage findings:
+
+- **Nothing in CI has run.** The `platform-extensibility` job's phase-6 steps (stages 1 to 8) and phase 5's `wasm-browser` job have
+  never executed; every phase-6 result is from one macOS/arm64 machine. No Linux or glibc build (the SQLite wrapper's GCC pragmas,
+  stage 3 G3, and the C reproducibility note, S8), no Windows, no other Go or Node version, cold-cache CI durations unmeasured
+  (the `sqlite` and `tea-ui` files take minutes).
+- **Go.** No `sqlite` Go adapter (the vendoring measurement and its reasons are in stage 3), no Go lender or `repeatable` lifecycle
+  (stage 4 E11), no C adapter for `go-http` or `worker-queue`.
+- **Concurrency.** Concurrent lending of one host-owned handle across threads is unbuilt and untested (the C lend flag is not
+  atomic); a ts-node instance pool does not exist; persistence of undelivered events and interrupting a handler are out of scope;
+  throughput and fairness are unmeasured.
+- **Browsers.** `tea-ui`'s DOM mounting is type-checked and never executed; the stage 4 re-entry guard has no ts-browser test.
+- **Compiler gaps recorded, not fixed:** application-root diagnostics are positioned in rewritten text (stage 2 R1); the C include
+  scanner refuses real-world sources (G1, worked around by a pinned rewrite of the vendored amalgamation, whose provenance is a
+  registry copy and not sqlite.org's, G2); a C host failure reaches `main` without its message (G4); `derive schema` carries no
+  lists, payload unions or recursion (T2); the wire subset is unchanged (payload unions, `Option`, `List`, typed vectors,
+  callbacks stay compiler work); path-independent keys outside locked projects (S1); `Float` negative zero in `tea-ui` snapshots
+  (T3); two copies of shared host sources (E7, T8).
+- **Not claimed:** allocator or scheduler extensions, general foreign-retained closures, a registry, arbitrary build scripts,
+  composing several selected platforms in one application, `sqlite` read-only mode (open question 2) and `Db.queryAs`.

@@ -88,6 +88,7 @@ import {
     isPlatformApplication,
     prepareProject,
     runProject,
+    type PlatformProjectRequest,
 } from '../src/platform-project.ts';
 
 const usage = `usage: laminar check <file> [--published]
@@ -400,7 +401,7 @@ async function main(argv: string[]): Promise<number> {
                     'platform/unsupported-target',
                     `Explicit platforms support --target native, wasm32, go, ts, ts-browser or wasm-browser, not ${target}`,
                 );
-            const request = {
+            const plainRequest: PlatformProjectRequest = {
                 file,
                 text: source,
                 sourceId: canonical,
@@ -411,8 +412,27 @@ async function main(argv: string[]): Promise<number> {
                 optimize: args.optimize,
                 onTypeErrors,
             };
+            // A lockfile beside the application mounts the locked packages (cli/distribution):
+            // the installed tree is re-verified against the lock before anything is checked.
+            const locked = existsSync(join(dirname(canonical), 'laminar.lock.json'))
+                ? await import('./distribution/index.ts')
+                : undefined;
+            const resolution = locked?.loadResolution(dirname(canonical));
+            const request = resolution
+                ? locked!.lockedRequest(resolution, plainRequest)
+                : plainRequest;
+            const prepare = (r: PlatformProjectRequest) => {
+                try {
+                    const prepared = prepareProject(r);
+                    return resolution ? locked!.withDistribution(prepared, resolution) : prepared;
+                } catch (error) {
+                    throw resolution && error instanceof CompileError
+                        ? locked!.explainDiagnostics(error, resolution)
+                        : error;
+                }
+            };
             if (args.command === 'test') {
-                const project = prepareProject({
+                const project = prepare({
                     ...request,
                     resolveTarget: (profile) =>
                         profile === 'ts-node'
@@ -432,7 +452,7 @@ async function main(argv: string[]): Promise<number> {
                 const reports = runTests(project.root.text, {
                     ...project.moduleOptions,
                     platformSelection: project.selection,
-                    source: { id: canonical, path: resolve(file) },
+                    source: { id: project.root.id, path: resolve(file) },
                     typeErrors,
                     onTypeErrors,
                     dependencies: args.dependencies,
@@ -442,7 +462,7 @@ async function main(argv: string[]): Promise<number> {
                 process.stdout.write(formatReports(reports, file));
                 return reports.some((r) => r.failure) ? 1 : 0;
             }
-            const project = prepareProject(request);
+            const project = prepare(request);
             if (args.command === 'check') {
                 console.log(`${file}: ok`);
                 return 0;
@@ -651,6 +671,8 @@ async function main(argv: string[]): Promise<number> {
             );
         else if (error instanceof BackendDiagnostic)
             console.error(`${file}: error [${error.code}]: ${error.message}`);
+        else if (error instanceof Error && error.name === 'DistributionError')
+            console.error(`${file}: error [${(error as Error & { code: string }).code}]: ${error.message}`);
         else console.error(`${file}: ${(error as Error).message}`);
         return 1;
     }

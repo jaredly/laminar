@@ -1,0 +1,9 @@
+{
+    "schemaVersion": 1,
+    "id": "acme/a",
+    "version": "1.0.0",
+    "kind": "library",
+    "dependencies": {
+        "shared": { "id": "acme/shared", "version": "1.0.0" }
+    }
+}

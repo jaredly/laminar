@@ -3,8 +3,8 @@
 Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
-(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Later
-phase-6 stages extend it (distribution). The runnable material is
+(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Stage 8 added a section on distributing
+bundles (a lockfile, verification, diamond dependencies). The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
 
@@ -380,6 +380,103 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   type-checked) and the terminal host (`ts-node`, standard input) take the same JSON commands and return the same
   frame, so one corpus compares them. Shared host code is copied (assembly does not follow symlinks) and a test pins
   the copies identical.
+
+## Distributing a platform or library
+
+Stage 8 ([`cli/distribution`](../cli/distribution), [`cli/dist.ts`](../cli/dist.ts), tested by
+`test/platforms/phase6-distribution.test.ts`) adds pinned remote packages without changing the semantic
+platform contract. It is **caller-side tooling**: the compiler core still never opens a file or a socket
+(the test walks the import closure of the core and fails on any filesystem, network or process import). The
+only `src/` change is an optional `moduleHost` field on `prepareProject`'s request, so a caller can hand the
+existing loader a module host it built.
+
+### The pieces
+
+| File | Written by | Role |
+| --- | --- | --- |
+| `laminar-package.json` at the bundle root | the package author | `schemaVersion`, `id`, exact `version`, `kind` (`platform` or `library`), optional `platform` (a library pins the platform id it was written for), `dependencies` (alias to `{id, version}`; libraries only) |
+| `<name>.lmb` | `dist.ts pack <dir> -o <file>` | the bundle: a canonical archive of the directory |
+| `laminar.json` beside the application | the application author | the platform and the direct dependencies as `id`/`version`, and `sources` (`id@version` to an http(s) URL or a path relative to the file) |
+| `laminar.lock.json` | `dist.ts lock` | for every package: id, version, kind, **hash**, source, platform pin and the **hash each alias resolves to**; the application's own aliases and the platform's hash |
+| `laminar_modules/` | `dist.ts install` | `platform/` (fixed path, so the application header never changes) and `store/<sha256>/` for libraries |
+
+The archive is `laminar-bundle 1`, then `file <size> <path>` entries followed by the raw bytes, sorted by the
+UTF-8 bytes of the path, then `end`. No timestamps, modes or owners are recorded, so a directory packs to one
+byte string and the SHA-256 of those bytes (`sha256:` plus 64 hex digits) is the package's identity. The reader
+refuses anything that is not the exact encoding of its own contents (unsorted or duplicate entries, a size with
+a leading zero, trailing bytes), unsafe paths (absolute, `..`, backslash, colon, control characters),
+case-colliding paths, a name that is both a file and a directory, and archives over the entry and size limits.
+
+```text
+bun cli/dist.ts pack <directory> -o <bundle.lmb>     # prints the hash
+bun cli/dist.ts lock    [project] [--cache-dir D]    # laminar.json  -> laminar.lock.json
+bun cli/dist.ts install [project] [--cache-dir D] [--offline]
+bun cli/dist.ts verify  [project]                    # installed trees still match the lock
+bun cli/laminar.ts check|run|build|test app.lm       # mounts the lock when laminar.lock.json sits beside app.lm
+```
+
+`project` is the application's directory. The application selects the platform with the fixed header
+`app { pf: platform "./laminar_modules/platform" }` and imports a library as `import deps/<alias>/<Module>`,
+where `<alias>` is an alias the importing package declares: the application's aliases come from the lockfile,
+a library's from its own manifest. Nothing else reaches an installed package (not by path, not through another
+package's directory), and a platform bundle has no dependencies.
+
+### What is checked, in this order
+
+1. Bytes arrive from the blob cache (`--cache-dir`, default `~/.cache/laminar/bundles`, entries named by hash
+   and re-hashed when read) or from the lock's `source`.
+2. The **hash of the raw bytes** is compared with the lockfile. A mismatch (`distribution/hash-mismatch`)
+   stops there: nothing is parsed, cached, extracted or checked, wherever the changed byte is, and a valid
+   archive of different content is refused as well.
+3. The archive is unpacked strictly (`distribution/bad-archive`).
+4. The package manifest must agree with the lock entry: id, version, kind, the dependency edges and the platform
+   pin (`distribution/lock-stale`, `manifest-mismatch`); a platform bundle's `platform.json` must declare the
+   manifest's id (`id-mismatch`).
+5. A fresh directory replaces the old one, and anything under `laminar_modules` the lock no longer lists is
+   removed. Before every build the commands re-hash each installed directory (`installed-tampered`), so an edited
+   tree is an error instead of a different build.
+
+A lock that does not describe a closed, acyclic graph, or a missing lockfile, is refused (`bad-lockfile`,
+`dependency-cycle`, `missing-lock`). `--offline` never touches the network and names a package missing from the
+cache (`offline-miss`), so a machine with only the lockfile and a copy of the cache rebuilds the same artifact.
+
+### Identity and build keys
+
+- **Platform sources** keep `package/<platform id>/<path>` as their source id, as before: the declared id, not
+  the extraction path.
+- **Library sources** get `bundle/<package id>@sha256:<hash>/<path in the bundle>`. The same hash is the same
+  source id, so a nominal type declared in a shared dependency is one type however many libraries reached it; a
+  different hash is a different id, hence a different type.
+- **Application sources** get `app:<path below the application directory>`. This is the part that was
+  path-dependent (plan stage 0, V12): a source id embeds the file's real path, and the id is part of every
+  definition identity, so the same sources in two directories produced different ABI and lowering fingerprints
+  and a different declaration order in generated C. The caller sets the id (`lockedRequest`); a project without
+  a lockfile keeps the old ids, and its keys still depend on where the checkout is (tested, so that the day this
+  becomes the default the test says so).
+- `withDistribution` adds one `distribution` fingerprint (id, version and hash of the platform and every
+  library) to the build-key inputs, in addition to the content-based `platform-package` and `platform-schema`
+  fingerprints. Two project directories, two cache locations and two machines give identical ABI and lowering
+  fingerprints, identical emitted files and an assembly-cache hit.
+
+### Diamonds and platform pins
+
+Two libraries that need the same package at the same version share one hash, one set of source ids and one
+type. If they need different versions the lock keeps both. A checker error that follows (a value from one used
+as the other reads as "expected `Token`, found `Token`") is annotated by `explainDiagnostics` with the package,
+each hash and version, and which package requires it; the lock also exposes `splits`. Fix it by aligning the
+versions in `laminar.json`.
+
+A library may set `"platform": "<platform id>"` in its manifest. Locking or installing under a different
+platform fails with `distribution/platform-mismatch`, naming both identities, which closes the gap recorded in
+stage 2 (R6: a source library is otherwise re-checked against whatever platform is selected).
+
+### Trust and limits
+
+A hash pins bytes, not trustworthiness: a platform bundle carries host sources (C, Go, TypeScript) that are
+compiled and run, so locking one is trusting its adapters as much as before (decision 3's trust model is
+unchanged). There is no registry, version-range resolution, signature or transparency log, no per-platform
+lockfile, and no `https` certificate policy beyond what the runtime's `fetch` does; a redirect is harmless
+because the hash decides. Host sources shared between packages still have to be copied into each bundle.
 
 ## The extensibility gate
 

@@ -1,0 +1,6 @@
+app { pf: platform "./laminar_modules/platform" }
+import pf.Console
+
+fn main() {
+    Console.line("hello from a locked platform")
+}

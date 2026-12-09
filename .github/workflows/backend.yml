@@ -287,6 +287,17 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_CONCURRENCY: '1'
         run: bun test test/platforms/phase6-concurrency.test.ts
+      # Stage 8: distribution. Bundle archive, lockfile, the caller-side fetch shim and resolver
+      # (cli/distribution), verification, cache integration and diamond dependencies. Bundles are
+      # served by a static HTTP server on loopback inside the test, so no external network is used.
+      # The gate builds a pinned platform bundle from its lockfile on the C, Go and ts-node adapters
+      # (this job has all three toolchains) and asserts the import boundary: nothing under src/
+      # touches the filesystem or the network in the compiler core.
+      - name: distribution bundles, lockfile, diamond dependencies and adapter builds (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_DISTRIBUTION: '1'
+        run: bun test test/platforms/phase6-distribution.test.ts
 
   # Keep the original required check name for the complete backend gate.
   backend:
