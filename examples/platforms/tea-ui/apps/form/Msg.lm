@@ -1,0 +1,14 @@
+import ./Kind
+
+// A message is a kind plus the two payload slots it may use. A union with payloads is not a
+// derivable schema (stage 6 findings), so this is the shape a model/update application gives its
+// messages.
+type Msg := {
+    kind: Kind,
+    text: String = "",
+    amount: Int = 0,
+}
+
+impl Msg {
+    derive schema
+}

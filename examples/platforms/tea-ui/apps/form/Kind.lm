@@ -1,0 +1,38 @@
+type Kind := [
+    /// Set the name to `text`; rejected when empty.
+    Rename
+    /// Flip `agreed`.
+    Toggle
+    /// Draft, Review, Done, Draft, ...
+    Cycle
+    /// Add `amount` to the volume; rejected when it leaves 0 to 255.
+    Louder
+    /// Count one tick.
+    Tick
+    /// Double `big`.
+    Shift
+    /// Multiply `ratio` by 1e100; the model cannot be saved once it overflows.
+    Grow
+    /// Multiply `ratio` by 1e-100.
+    Shrink
+    /// Halve `ratio`.
+    Halve
+    /// Set `ratio` to `amount / 3`.
+    Third
+    /// Set the note to `text`.
+    Annotate
+    /// Clear the note.
+    Unnote
+    /// Move the position by `amount` right and `amount` up.
+    Move
+    /// Remember the position.
+    Mark
+    /// Forget it.
+    Unmark
+    /// Always rejected, with `text` as the reason.
+    Oops
+]
+
+impl Kind {
+    derive schema
+}

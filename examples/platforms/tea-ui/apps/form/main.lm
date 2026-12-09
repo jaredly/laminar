@@ -1,0 +1,181 @@
+// laminar: dual
+app { pf: platform "../../platform" }
+import ./Kind
+import ./Mode
+import ./Model
+import ./Msg
+import ./Point
+import pf.Node
+import pf.Ui
+
+// A model with every shape the snapshot format carries, and a message record with payload slots.
+// The corpus drives it with Unicode and control characters in `name`, a `big` that passes 2^53, a
+// `ratio` that reaches subnormal and non-finite values, options and nested records.
+
+init :: () ={![]}> Model
+fn init() {
+    Model.{
+        name: "unnamed",
+        agreed: false,
+        mode: Mode.Draft,
+        volume: U8.fromInteger(10),
+        ticks: U32.fromInteger(0),
+        big: U64.fromInteger(1),
+        ratio: 1.5,
+        note: Option.None,
+        spot: Point.{x: 0, y: 0},
+        marker: Option.None,
+    }
+}
+
+fn next(mode: Mode): Mode {
+    match mode {
+        Mode.Draft -> Mode.Review
+        Mode.Review -> Mode.Done
+        Mode.Done -> Mode.Draft
+    }
+}
+
+// A spread consumes the model, so every value that depends on it is read first.
+// `U8.fromInteger` is checked, so the range test comes first and the failure is a rejection.
+fn louder(model: Model, amount: Int): Model {
+    let level = Int.fromInteger(model.volume) + amount
+    if level < 0 || level > 255 then { throw Rejected("volume out of range") } else {
+        try {
+            let volume = U8.fromInteger(level)
+            Model.{ ...model, volume = volume }
+        } catch {
+            _ -> throw Rejected("volume out of range")
+        }
+    }
+}
+
+fn flip(model: Model): Model {
+    let agreed = Bool.not(model.agreed)
+    Model.{ ...model, agreed = agreed }
+}
+
+fn cycle(model: Model): Model {
+    let mode = next(model.mode)
+    Model.{ ...model, mode = mode }
+}
+
+fn tick(model: Model): Model {
+    let ticks = model.ticks + U32.fromInteger(1)
+    Model.{ ...model, ticks = ticks }
+}
+
+fn shift(model: Model): Model {
+    // The shift count is a constant, so the checked `NegativeShift` cannot happen.
+    let big = try {
+        bitShiftLeft(model.big, 1)
+    } catch {
+        _ -> U64.fromInteger(0)
+    }
+    Model.{ ...model, big = big }
+}
+
+// There is no exponent literal.
+fn power(base: Float, exponent: Int): Float {
+    if exponent == 0 then { 1.0 } else { base * power(base, exponent - 1) }
+}
+
+fn scaled(model: Model, factor: Float): Model {
+    let ratio = model.ratio * factor
+    Model.{ ...model, ratio = ratio }
+}
+
+fn divided(model: Model, divisor: Float): Model {
+    // Division is a checked operation even on floats; the divisors here are never zero.
+    let ratio = try {
+        model.ratio / divisor
+    } catch {
+        _ -> model.ratio
+    }
+    Model.{ ...model, ratio = ratio }
+}
+
+fn move(model: Model, amount: Int): Model {
+    let spot = Point.{x: model.spot.x + amount, y: model.spot.y - amount}
+    Model.{ ...model, spot = spot }
+}
+
+fn mark(model: Model): Model {
+    let marker = Option.Some(model.spot)
+    Model.{ ...model, marker = marker }
+}
+
+update :: (Model, Msg) ={Ui.Error, ![]}> Model
+fn update(model, msg) {
+    match msg.kind {
+        Kind.Rename -> {
+            if msg.text == "" then { throw Rejected("name is empty") } else {
+                Model.{ ...model, name = msg.text }
+            }
+        }
+        Kind.Toggle -> flip(model)
+        Kind.Cycle -> cycle(model)
+        Kind.Louder -> louder(model, msg.amount)
+        Kind.Tick -> tick(model)
+        Kind.Shift -> shift(model)
+        Kind.Grow -> scaled(model, power(10.0, 100))
+        Kind.Shrink -> divided(model, power(10.0, 100))
+        Kind.Halve -> divided(model, 2.0)
+        Kind.Third -> divided(Model.{ ...model, ratio = Float.fromInt(msg.amount) }, 3.0)
+        Kind.Annotate -> Model.{ ...model, note = Option.Some(msg.text) }
+        Kind.Unnote -> Model.{ ...model, note = Option.None }
+        Kind.Move -> move(model, msg.amount)
+        Kind.Mark -> mark(model)
+        Kind.Unmark -> Model.{ ...model, marker = Option.None }
+        Kind.Oops -> throw Rejected(msg.text)
+    }
+}
+
+fn press(kind: Kind): Msg { Msg.{kind: kind, text: "", amount: 0} }
+
+fn pressBy(kind: Kind, amount: Int): Msg { Msg.{kind: kind, text: "", amount: amount} }
+
+fn modeName(mode: Mode): String {
+    match mode {
+        Mode.Draft -> "draft"
+        Mode.Review -> "review"
+        Mode.Done -> "done"
+    }
+}
+
+fn noteLine(note: Option(String)): String {
+    match note {
+        Option.Some(text) -> "note: ${text}"
+        Option.None -> "no note"
+    }
+}
+
+fn markerLine(marker: Option(Point)): String {
+    match marker {
+        Option.Some(point) -> "marker: (${point.x}, ${point.y})"
+        Option.None -> "no marker"
+    }
+}
+
+view :: (Model) ={![]}> Node(Msg)
+fn view(model) {
+    Node.Column([
+        Node.Text("name: ${model.name}"),
+        Node.Checkbox("agreed", model.agreed, press(Kind.Toggle)),
+        Node.Text("mode: ${modeName(model.mode)}  volume: ${model.volume}  ticks: ${model.ticks}"),
+        Node.Text("big: ${model.big}  ratio: ${model.ratio}"),
+        Node.Text(noteLine(model.note)),
+        Node.Text("spot: (${model.spot.x}, ${model.spot.y})  ${markerLine(model.marker)}"),
+        Node.Row([
+            Node.Button("cycle", press(Kind.Cycle)),
+            Node.Button("louder", pressBy(Kind.Louder, 40)),
+            Node.Button("quieter", pressBy(Kind.Louder, -40)),
+            Node.Button("tick", press(Kind.Tick)),
+        ]),
+        Node.Row([
+            Node.Button("move", pressBy(Kind.Move, 3)),
+            Node.Button("mark", press(Kind.Mark)),
+            Node.Button("unmark", press(Kind.Unmark)),
+        ]),
+    ])
+}

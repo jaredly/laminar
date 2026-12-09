@@ -1,0 +1,10 @@
+type Point := {
+    /// Horizontal position.
+    x: Int,
+    /// Vertical position.
+    y: Int,
+}
+
+impl Point {
+    derive schema
+}

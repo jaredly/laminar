@@ -1,0 +1,9 @@
+platform "local:tea-ui"
+requires {
+    type Model derives schema
+    type Msg derives schema
+    init :: () ={![]}> Model
+    update :: (Model, Msg) ={Ui.Error, ![]}> Model
+    view :: (Model) ={![]}> Node(Msg)
+}
+exposes [Node, Ui, Driver]

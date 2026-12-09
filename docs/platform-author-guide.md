@@ -3,7 +3,7 @@
 Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
-(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`). Later
+(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`). Later
 phase-6 stages extend it (distribution). The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
@@ -324,6 +324,35 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
 - **Test through the real thing.** Start the built executable on port 0, read the address from its first stdout line
   and speak raw HTTP over a socket so the bytes are exact; patch a copy of the host to prove timing and failure
   claims (an overlap probe, a panicking operation).
+
+## Application-supplied types and a host-held model
+
+[`examples/platforms/tea-ui`](../examples/platforms/tea-ui/Readme.md) (stage 6, tested by
+`test/platforms/phase6-tea-ui.test.ts`) is a model/update/view platform with no hosted operation and no
+`src/` change. The application supplies `Model` and `Msg` as `type X derives schema` requirements plus
+`init`, `update` and `view`; the platform's Laminar code does everything else.
+
+- **Hold Laminar data as a snapshot, not a handle.** An owned resource cannot outlive an entry, and a model is
+  data. Each wrapper takes the previous snapshot (`Vector(U8)`, the canonical `Schema.Input` encoding) and
+  returns a closed record `{status, model, view, message}`. The host keeps the bytes; any number of snapshots
+  can be in flight, saved or restored.
+- **Platform code can serialize an application type generically.** `Model.schema()` in `entry.lm` hands the
+  driver a `Schema(model)`; `Schema.decodeBytes` reads the canonical bytes and a small Laminar writer
+  (`Snapshot.lm`) produces them. The generated TypeScript codec writes the same bytes, and the tests assert the
+  two agree on every frame.
+- **A tree is a string at the wire.** A recursive union is not transferable, so `view` returns an ordinary
+  `Node(Msg)` and the driver renders it to JSON; messages in it travel as their canonical bytes in hex.
+- **What `derive schema` cannot carry decides what a `Msg` and a `Model` look like.** No lists, no payload unions,
+  no recursion: a message is a record of a kind (an enum) and payload slots, and a collection in the model is
+  something the application encodes itself. An ineligible type fails the contract with `schema-unsupported`.
+- **Integer division is a checked failure even by a constant**, and exported wrappers on the TypeScript profiles
+  must not throw. The platform's own helpers use `/` and `%`, so each entry point wraps its body in a `try` that
+  catches everything (status 5). An application cannot hide behind that: `update`'s row is closed
+  (`={Ui.Error, ![]}>`), so its own division is `undeclared-throw`.
+- **Two host loops, one command language.** The browser host (`ts-browser`, DOM-free renderer; mounting is only
+  type-checked) and the terminal host (`ts-node`, standard input) take the same JSON commands and return the same
+  frame, so one corpus compares them. Shared host code is copied (assembly does not follow symlinks) and a test pins
+  the copies identical.
 
 ## The extensibility gate
 

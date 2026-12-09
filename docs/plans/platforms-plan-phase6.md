@@ -5,7 +5,8 @@ stage 1 done (2026-12-08, see [Stage 1 findings](#stage-1-findings)); stage 2 do
 see [Stage 2 findings](#stage-2-findings)); stage 3 done with the Go adapter not built (2026-12-08,
 see [Stage 3 findings](#stage-3-findings)); stage 4 done on C and ts-node (2026-12-08, see
 [Stage 4 findings](#stage-4-findings)); stage 5 done (2026-12-08, see
-[Stage 5 findings](#stage-5-findings)). Implements
+[Stage 5 findings](#stage-5-findings)); stage 6 done (2026-12-08, see
+[Stage 6 findings](#stage-6-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -69,7 +70,7 @@ resolver/assembler. Ordering is in [Stages](#stages); this table says what each 
 | 3 | `sqlite` | C, ts-node (Go not advertised; see [Stage 3 findings](#stage-3-findings)) | Dependent long-lived resources, transaction cleanup, checked versus unexpected errors, dishonest-host detection | None for the platform; stage 4 for host-owned lending |
 | 4 | `sqlite-repl` (a product of #3) | C, ts-node (Go not advertised; see [Stage 4 findings](#stage-4-findings)) | A host-owned long-lived handle lent to repeated sequential entries | Yes: borrowed resource parameters on exported wrappers, an adapter-declared `repeatable` policy, a ts-node re-entry guard |
 | 5 | `go-http` | Go only | Request-handler contract, sequential entries (a fresh instance per request under one lock), concurrent entries in stage 7; single-backend specialization with a clear rejection diagnostic | Only the rejection wording (stage 5); concurrency is stage 7 |
-| 6 | `tea-ui` (model/update/view) | ts-browser plus a terminal host | Application-supplied `Model`/`Msg`, a host-held model across calls, schema-derived save/restore | Possibly longer-lived model handles |
+| 6 | `tea-ui` (model/update/view) | ts-browser plus a terminal host (ts-node) | Application-supplied `Model`/`Msg`, a host-held model across calls (serialized snapshots), schema-derived save/restore | None (stage 6 changed no `src/`) |
 | 7 | `worker-queue` | Go, ts-node | Host-triggered async callbacks, shutdown with outstanding tasks, cancellation policy | Async lifecycle contract |
 | 8 | Cross-platform libraries | C, Go, ts-node | A callback-based pure library works on every platform; a platform-importing library is rejected under another platform identity | None expected |
 | 9 | Remote bundle and diamond dependency (track C) | n/a | Fetch, verify, lock, cache, offline rebuild, package identity under shared dependencies | Caller-side resolver, lockfile format |
@@ -373,6 +374,12 @@ renderer test harness in CI, DOM mounting type-checked) and a terminal host.
 
 Gate: identical model/message traces on both hosts for a shared corpus; schema-derived
 save/restore round-trips; changing `Model` invalidates generated codecs.
+
+Status: done (2026-12-08). Platform, applications and Readme: `examples/platforms/tea-ui` (`platform/`,
+`apps/counter`, `apps/form`, `apps/fatal`); test: `test/platforms/phase6-tea-ui.test.ts` with the corpus
+`test/platforms/tea-ui-corpus.ts` (44 tests, about 4 minutes; a step of the `platform-extensibility` CI job, no
+foreign toolchain). Serialized snapshots, as stage 0 decided. `src/` was not modified. Nothing runs in a browser: the
+DOM mounting is compiled and never executed. See the [Stage 6 findings](#stage-6-findings).
 
 ### Stage 7 — concurrency and async callbacks
 
@@ -1054,3 +1061,94 @@ limit + 1, 200 at the limit); usage errors (exit 64); HEAD, 201/204/418 and repe
 - **Stage 7.** Build on `go-http`: drop the lock, keep one instance per request, give shared host state its own
   concurrency mode and test shutdown with several requests in flight. Add a cancellation poll only with a measured
   need (concurrency contract, decision 4).
+
+## Stage 6 findings
+
+Built: `examples/platforms/tea-ui` (see its [Readme](../../examples/platforms/tea-ui/Readme.md)). The platform
+`local:tea-ui` has modules `Node` (the view vocabulary), `Ui` (`Ui.Error = [Rejected(String)]`), `Snapshot` (a writer for
+the canonical `Schema.Input` bytes), `Render` (a view tree as JSON) and `Driver`; **no hosted operation**; two adapters,
+`ts-browser` and `ts-node`, both embedded and repeatable. The contract requires `type Model derives schema`,
+`type Msg derives schema`, `init`, `update` (row `={Ui.Error, ![]}>`) and `view :: (Model) ={![]}> Node(Msg)`. Three
+wrappers (`platformStart`, `platformRestore`, `platformStep`) take and return snapshot bytes and a closed record
+`{status, model, view, message}`. Applications: `counter`, `form` (every shape the snapshot carries; a message is a record
+of a kind and payload slots) and `fatal` (a deliberate type error in `update`, built with `--type-errors defer`).
+
+### Compiler changes (`src/`)
+
+None. The derived-schema requirement (`type Model derives schema`), generic use of `Model.schema()` from platform code
+and the `Schema.decodeBytes`/`Schema.encode` API from phase 5 were enough, as were stage 4's `repeatable` and ts guard.
+Checked once by hand (not in CI): the compiler from the opening commit `22c11aa` builds the form application for both
+profiles from a copy with the two stage-4 dependencies removed (the manifest's `entryPolicy` and the hosts' import of
+`LifecycleError`), and the terminal host's 228-command trace is byte-identical to the current compiler's.
+
+### Gate result
+
+| Gate item | Result |
+| --- | --- |
+| Identical model/message traces on both hosts for a shared corpus | **Met.** Three scripts (counter 19 commands, form 228, fatal 7) run on the terminal host (ts-node as a child process over standard input) and the browser host (ts-browser imported in process): the frames, which hold the snapshot bytes, the decoded model, the program's own view JSON, the status and the message, are equal, in ordinary+strict and optimized+deferred builds. The form trace is also checked step by step against an independent TypeScript oracle of its `update` (`Float` bits through the subnormal range to zero, a `U64` that passes 2^53 and wraps, Unicode and control characters, options, nested records, ranges and rejections). |
+| Schema-derived save/restore round-trips | **Met.** Every one of the 220 successful snapshots of the form trace restores to the same snapshot, model and view; the Laminar `Snapshot` writer and the generated TypeScript `encodeInput` write identical bytes for every frame, and the program reads what the generated encoder writes (`restoreModel`); a state file carries a model between two terminal processes; six malformed snapshots and another application's snapshot are structured status-1 errors that leave the host's snapshot alone. |
+| Changing `Model` invalidates generated codecs | **Met.** Seven variants of `counter`'s `Model` (field with and without a default added, renamed, removed, retyped; default changed; description changed) each change the generated `schema/model.ts`, the `Model` shape fingerprint, the `platform-schema` fingerprint and the build key (ts-browser; ts-node for one), and leave `Msg`'s codec and shape alone; a `Msg` change moves only `Msg`'s; a `view`-only change moves neither codec and does move the build key; a host-source edit changes the key but not the Laminar output. Behavior under each change is also run: a new field with a default migrates an old snapshot, a changed default applies only to a model that omits the field, and the other four changes refuse the old snapshot with the schema's own codes. |
+| DOM-free renderer in CI, DOM mounting type-checked | **Met as stated.** `vdom.ts` (virtual tree, HTML, action lookup) is what the tests drive; `dom.ts` is compiled with the DOM library in the ts-browser build and a type error appended to it fails the build (tested); it is never executed. |
+
+### Findings that affect later stages or the language
+
+- **T1. Application-supplied types in a platform contract already work.** `requires {{ type Model derives schema }}` plus
+  `Model.schema()` in `entry.lm` hands platform code a typed `Schema(model)`; the driver is generic over it
+  (`Driver.step(modelSchema, msgSchema, update, view, ...)`). This is the phase-5 `Config` mechanism used twice, with
+  functions over both types in the contract (`update :: (Model, Msg) ...`, `view :: (Model) ={{![]}}> Node(Msg)`).
+  An application must annotate `init`, `update` and `view` with the contract's signatures: an inferred structural
+  parameter does not match the nominal `Model`.
+- **T2. `derive schema` is the limit on what a TEA program can say.** No lists, no unions with payloads, no
+  recursion (the derive plan's documented subset): a `Msg` is a fieldless enum or a record of a kind and payload slots,
+  a `Model` cannot hold a collection, and `schema-unsupported` is the diagnostic for both (tested for a list field and a
+  payload union). Widening it (lists, payload unions) is compiler work in the schema derivation and its generated codecs;
+  not attempted. A platform that wants collections today has the application encode them into a `String` field.
+- **T3. The snapshot writer is ordinary Laminar code.** `Snapshot.lm` (about 200 lines) writes the canonical bytes of
+  a `Schema.Input`, which closes the gap stage 0 named. `Float` has no bit cast: the writer takes the value apart
+  arithmetically (scaling by a power of two, `Float.floor` for the significand) and round-trips every finite value
+  bit for bit, **except negative zero**, which it writes as positive zero (the sign of zero is unreadable: `1.0 / -0.0`
+  is a checked division by zero). A non-finite `Float` is refused by the writer (status 4 "cannot save"): `Schema.encode`
+  accepts infinity, and the first draft looped forever normalizing it.
+- **T4. `Float.floor` returns `Int`, and every `/` and `%` is a checked `DivisionByZero`,** including float division and a
+  constant divisor; there is no exponent literal (`1.0e100` parses as a field access). Exported wrappers on the TypeScript
+  profiles cannot carry an error row (V10), so each entry point in `Driver.lm` wraps its body in a catch-all (status 5);
+  the contract's closed `update` row makes the application deal with its own divisions (`undeclared-throw`, tested).
+- **T5. A record update consumes the record.** `Model.{{...model, f = v}}` is the update form (`=`, not `:`), and a value that
+  reads `model` has to be bound with `let` first; reading `model.x` inside the update expression is `plain-lens`.
+  `NegativeShift` is a checked error on `bitShiftLeft` even for a constant count.
+- **T6. A view is a string at the wire, with messages inside.** A recursive union is not transferable, so `view` returns an
+  ordinary `Node(Msg)` and the driver renders it to JSON; each button or checkbox carries the canonical bytes of its
+  message in hex, which the host feeds to the next `platformStep`. This keeps `Msg` typed (a click cannot produce a
+  value the application did not put in the view) without a callback crossing the boundary.
+- **T7. Rejection and failure semantics.** `Ui.Rejected` is a checked error the driver turns into status 3 with the
+  snapshot it was given (and its view re-rendered). An unexpected failure (a deferred type error in `update`) is an
+  exception to the host; the TypeScript module is reusable afterwards (stage 4 E4), the host keeps its snapshot, and
+  the `fatal` corpus checks that later entries run normally on both hosts.
+- **T8. Shared host code is copied, and pinned.** Both hosts need one parser and snapshot reader (`view.ts`); assembly
+  does not follow symlinks (stage 4 E7) and a manifest has no shared root, so the file exists twice and a test asserts
+  the copies are identical. A manifest-level shared source root would remove it.
+- **T9. `operations` is optional for a platform without hosted operations:** the adapters' `operations` tables are `{{}}`
+  and the assembly block need not name an operations file. The browser build compiles with the DOM library; `dom.ts`
+  exists only in that adapter.
+- **T10. Build cost.** A ts build takes about 5.5 s, so the trace table builds each (application, profile, mode) once
+  and the codec-invalidation matrix emits without building; the file takes about {MINUTES} minutes.
+
+### Deferred, not done, not verified
+
+- Anything in a real browser: the DOM mounting is type-checked only (event handling, focus and accessibility
+  included). A browser or `jsdom` job would be the next step and is not claimed.
+- Stage 4's entry guard on ts-browser (E5 asked for a browser test): the platform has no hosted operation, so no program
+  can re-enter an entry and the guard cannot be exercised here.
+- `Cmd`, subscriptions, text input widgets (a `Msg` with a free-text slot works, `Rename` in `form`, but `Node` has no
+  input widget and a callback from a widget is not serializable), lists in a model (T2), undo beyond keeping old
+  snapshots, and native, Go and Wasm hosts (rejected with the adapter list).
+- Linux, Node versions other than the local one, and a snapshot larger than a few kilobytes (the writer's stack depth
+  follows the longest string or record). The CI step is the first Linux run.
+
+### Notes for later stages
+
+- **Stage 7.** Nothing from stage 6 is needed. The snapshot-in, data-out wrapper is the shape a worker-queue host would
+  also want: state as bytes owned by the host, an instance per entry.
+- **Stage 8.** The two copies of `view.ts` are the kind of duplicated input a shared-root feature would remove; the
+  generated schema modules (`schema/model.ts`, `schema/msg.ts`) are keyed by the `platform-schema` fingerprint, which a
+  bundle's build key must keep including.

@@ -1,0 +1,10 @@
+type Model := {
+    /// The current count.
+    count: Int,
+    /// How many messages have been accepted so far.
+    handled: Int = 0,
+}
+
+impl Model {
+    derive schema
+}

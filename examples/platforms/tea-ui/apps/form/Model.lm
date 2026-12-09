@@ -1,0 +1,31 @@
+import ./Mode
+import ./Point
+
+// One of every shape the snapshot format carries: String, Bool, enum, U8, U32, U64, Float,
+// Option of a scalar and of a record, and a nested record.
+type Model := {
+    /// Display name.
+    name: String,
+    /// Whether the terms were accepted.
+    agreed: Bool,
+    /// Where the form is in its life.
+    mode: Mode,
+    /// Output level, 0 to 255.
+    volume: U8,
+    /// How many ticks were counted.
+    ticks: U32,
+    /// A 64-bit value that doubles; past 2^53 on purpose.
+    big: U64,
+    /// A decimal fraction.
+    ratio: Float,
+    /// An optional note.
+    note: Option(String),
+    /// The current position.
+    spot: Point,
+    /// A remembered position.
+    marker: Option(Point),
+}
+
+impl Model {
+    derive schema
+}

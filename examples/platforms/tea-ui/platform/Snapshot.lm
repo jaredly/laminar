@@ -1,0 +1,221 @@
+// Snapshots: a model (or a message) as the canonical `Schema.Input` byte encoding, version 1.
+// `Schema.decodeBytes` already reads it; this module is the missing writer, ordinary Laminar code
+// over the portable `Schema.Input` algebra (docs/plans/platforms-plan-phase6.md, stage 6).
+//
+// The format is the one the generated TypeScript codecs (`encodeInput`) and `Schema.decodeBytes`
+// share, so a host can build or inspect a snapshot with its own generated schema module. One tag
+// byte per node: 1 bool (0 or 1), 2 string, 3 integer (decimal text), 4 float (8 bytes,
+// little-endian binary64), 5 record (u32 entry count, then key and value pairs), 6 enum case,
+// 7 none, 8 some. Strings, integer text and enum cases are a little-endian u32 byte length and then
+// UTF-8. The writer is canonical: record entries keep the schema's declaration order, so equal
+// values give equal bytes, and restoring a snapshot and saving it again returns the same bytes.
+//
+// Everything is built as a list of byte values and copied into a vector once; the cost is linear in
+// the encoding but the stack depth is the length of the longest string or record, so snapshots are
+// meant for application state, not bulk data. The transport limit (1 MiB) applies to saving too.
+type Snapshot := []
+
+impl Snapshot {
+    // Restore: the same typed decoder every host reaches; invalid bytes give structured errors.
+    fn restore(
+        schema: Schema(t),
+        ~bytes: ~Vector(U8),
+    ): Schema.Result(t, List(Schema.ValidationError)) {
+        Schema.decodeBytes(schema, ~bytes)
+    }
+
+    // Save: `Err` carries the error text (a value the schema cannot encode, or a snapshot over the
+    // transport limit).
+    fn save(schema: Schema(t), value: t): Schema.Result(Vector(U8), String) {
+        match Schema.encode(schema, value) {
+            Schema.Result.Err(errors) -> Schema.Result.Err(Schema.errorsText(errors))
+            Schema.Result.Ok(input) -> encodeInput(input)
+        }
+    }
+
+    // The canonical bytes of one portable value, as a vector. The format has no non-finite float
+    // (`Schema.decodeBytes` rejects one), and `Schema.encode` does not, so it is refused here.
+    fn encodeInput(input: Schema.Input): Schema.Result(Vector(U8), String) {
+        if finite(input) then { pack(bytesOf(input)) } else {
+            Schema.Result.Err("non-finite: a float is infinite or not a number")
+        }
+    }
+
+    // Every float in the value is finite: `x - x` is zero exactly then (infinity and NaN give NaN).
+    fn finite(input: Schema.Input): Bool {
+        match input {
+            Schema.Input.IFloat(value) -> value - value == 0.0
+            Schema.Input.IRecord(entries) -> finiteEntries(entries)
+            Schema.Input.ISome(inner) -> finite(inner)
+            _ -> true
+        }
+    }
+
+    fn finiteEntries(entries: List((String, Schema.Input))): Bool {
+        match entries {
+            [] -> true
+            [(_, value), ...rest] -> if finite(value) then finiteEntries(rest) else false
+        }
+    }
+
+    fn bytesOf(input: Schema.Input): List(Int) { put(input, []) }
+
+    fn pack(bytes: List(Int)): Schema.Result(Vector(U8), String) {
+        let size = count(bytes, 0)
+        if size > Schema.transportLimit() then {
+            Schema.Result.Err("transport-too-large: at most 1048576 bytes")
+        } else {
+            try {
+                let mut out = Vector.array(size, U8.fromInteger(0))
+                fill(bytes, 0, ~out)
+                Schema.Result.Ok(out)
+            } catch {
+                _ -> Schema.Result.Err("snapshot cannot be allocated")
+            }
+        }
+    }
+
+    fn count(items: List(t), total: Int): Int {
+        match items {
+            [] -> total
+            [_, ...rest] -> count(rest, total + 1)
+        }
+    }
+
+    fn fill(bytes: List(Int), at: Int, ~out: ~Vector(U8)): () {
+        match bytes {
+            [] -> ()
+            [byte, ...rest] -> {
+                out[at] := U8.fromInteger(byte)
+                fill(rest, at + 1, ~out)
+            }
+        }
+    }
+
+    // `tail` is whatever follows this node, so no list is ever appended to another one.
+    fn put(input: Schema.Input, tail: List(Int)): List(Int) {
+        match input {
+            Schema.Input.IBool(flag) -> [1, if flag then 1 else 0, ...tail]
+            Schema.Input.IString(text) -> [2, ...putText(text, tail)]
+            Schema.Input.IInteger(text) -> [3, ...putText(text, tail)]
+            Schema.Input.IFloat(value) -> [4, ...putFloat(value, tail)]
+            Schema.Input.IRecord(entries) -> [5, ...putU32(count(entries, 0), putEntries(entries, tail))]
+            Schema.Input.IEnum(text) -> [6, ...putText(text, tail)]
+            Schema.Input.INone -> [7, ...tail]
+            Schema.Input.ISome(inner) -> [8, ...put(inner, tail)]
+        }
+    }
+
+    fn putEntries(entries: List((String, Schema.Input)), tail: List(Int)): List(Int) {
+        match entries {
+            [] -> tail
+            [(key, value), ...rest] -> putText(key, put(value, putEntries(rest, tail)))
+        }
+    }
+
+    // `%` binds more loosely than `+` and `/` tighter, so every remainder is parenthesized.
+    fn putU32(n: Int, tail: List(Int)): List(Int) {
+        [
+            (n % 256),
+            ((n / 256) % 256),
+            ((n / 65536) % 256),
+            ((n / 16777216) % 256),
+            ...tail,
+        ]
+    }
+
+    fn putText(text: String, tail: List(Int)): List(Int) {
+        let chars = String.charList(text)
+        putU32(byteCount(chars, 0), utf8(chars, tail))
+    }
+
+    fn byteCount(chars: List(Char), total: Int): Int {
+        match chars {
+            [] -> total
+            [char, ...rest] -> {
+                let code = Char.code(char)
+                byteCount(
+                    rest,
+                    total + (if code < 128 then 1 else if code < 2048 then 2 else if code < 65536 then 3 else 4),
+                )
+            }
+        }
+    }
+
+    fn utf8(chars: List(Char), tail: List(Int)): List(Int) {
+        match chars {
+            [] -> tail
+            [char, ...rest] -> {
+                let code = Char.code(char)
+                let more = utf8(rest, tail)
+                if code < 128 then { [code, ...more] } else if code < 2048 then {
+                    [192 + code / 64, 128 + (code % 64), ...more]
+                } else if code < 65536 then {
+                    [224 + code / 4096, 128 + (code / 64 % 64), 128 + (code % 64), ...more]
+                } else {
+                    [
+                        240 + code / 262144,
+                        128 + (code / 4096 % 64),
+                        128 + (code / 64 % 64),
+                        128 + (code % 64),
+                        ...more,
+                    ]
+                }
+            }
+        }
+    }
+
+    // A finite binary64 as eight little-endian bytes. There is no bit cast, so the value is taken
+    // apart arithmetically: scaling by a power of two is exact, the exponent is found by
+    // normalizing into [1, 2), and the significand (below 2^53) is read into an Int with
+    // `Float.floor`. The schema encoder rejects non-finite values before this runs. Negative zero
+    // is the one value that does not round-trip bit for bit: it compares equal to zero and the
+    // language has no way to read its sign (`1.0 / -0.0` is a checked division by zero), so it is
+    // written as positive zero.
+    fn putFloat(value: Float, tail: List(Int)): List(Int) {
+        let negative = value < 0.0
+        let magnitude = if negative then { 0.0 - value } else value
+        if magnitude == 0.0 then { putBits(0, 0, negative, tail) } else {
+            normalize(magnitude, 0, negative, tail)
+        }
+    }
+
+    fn normalize(m: Float, e: Int, negative: Bool, tail: List(Int)): List(Int) {
+        if m >= 2.0 then { normalize(m / 2.0, e + 1, negative, tail) } else if m < 1.0 then {
+            normalize(m * 2.0, e - 1, negative, tail)
+        } else if e < 0 - 1022 then {
+            // Subnormal: exponent field 0, significand = value * 2^1074 (m * 2^(e + 1074)).
+            putBits(0, wholeNumber(scale(m, e + 1074)), negative, tail)
+        } else {
+            putBits(e + 1023, wholeNumber((m - 1.0) * 4503599627370496.0), negative, tail)
+        }
+    }
+
+    fn scale(m: Float, power: Int): Float {
+        if power == 0 then { m } else { scale(m * 2.0, power - 1) }
+    }
+
+    // The integer value of a non-negative whole Float below 2^53 (the conversion is exact there,
+    // so the checked failure cannot happen).
+    fn wholeNumber(m: Float): Int {
+        try {
+            Float.floor(m)
+        } catch {
+            _ -> 0
+        }
+    }
+
+    fn putBits(exponent: Int, significand: Int, negative: Bool, tail: List(Int)): List(Int) {
+        [
+            (significand % 256),
+            ((significand / 256) % 256),
+            ((significand / 65536) % 256),
+            ((significand / 16777216) % 256),
+            ((significand / 4294967296) % 256),
+            ((significand / 1099511627776) % 256),
+            ((significand / 281474976710656) % 16) + (exponent % 16) * 16,
+            (exponent / 16) + (if negative then 128 else 0),
+            ...tail,
+        ]
+    }
+}

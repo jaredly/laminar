@@ -270,6 +270,14 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_GO_HTTP: '1'
         run: bun test test/platforms/phase6-go-http.test.ts
+      # Stage 6: tea-ui, a model/update/view platform with serialized snapshots. Both hosts run on
+      # Node and the pinned TypeScript compiler: the terminal host as a child process and the
+      # browser host imported in process with its DOM-free renderer. The DOM mounting code is only
+      # type-checked; no browser is involved. No foreign toolchain is needed.
+      - name: tea-ui model/update/view traces, save and restore, codec invalidation
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bun test test/platforms/phase6-tea-ui.test.ts
 
   # Keep the original required check name for the complete backend gate.
   backend:

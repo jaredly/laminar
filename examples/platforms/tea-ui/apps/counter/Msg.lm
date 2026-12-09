@@ -1,0 +1,16 @@
+type Msg := [
+    /// Add one.
+    Increment
+    /// Subtract one; rejected at zero.
+    Decrement
+    /// Double the count.
+    Double
+    /// Back to zero.
+    Reset
+    /// Always rejected, to exercise the rejection path.
+    Refuse
+]
+
+impl Msg {
+    derive schema
+}

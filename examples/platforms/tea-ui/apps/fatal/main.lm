@@ -1,0 +1,29 @@
+// laminar: dual
+app { pf: platform "../../platform" }
+import ./Model
+import ./Msg
+import pf.Node
+import pf.Ui
+
+// The counter plus `Boom`, whose update evaluates a deliberate type error. It only builds with
+// `--type-errors defer`: the error is a trap when reached, nothing catches it, and the entry ends
+// as an unexpected failure. The host keeps the snapshot it had and later entries run normally.
+
+init :: () ={![]}> Model
+fn init() { Model.{count: 0} }
+
+update :: (Model, Msg) ={Ui.Error, ![]}> Model
+fn update(model, msg) {
+    match msg {
+        Msg.Increment -> Model.{count: model.count + 1}
+        Msg.Boom -> Model.{count: model.count + "oops"}
+    }
+}
+
+view :: (Model) ={![]}> Node(Msg)
+fn view(model) {
+    Node.Column([
+        Node.Text("count: ${model.count}"),
+        Node.Row([Node.Button("+", Msg.Increment), Node.Button("boom", Msg.Boom)]),
+    ])
+}
