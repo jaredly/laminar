@@ -107,9 +107,14 @@ describe('list and union schema shapes (platform unions 01, stage 3)', () => {
         expect(fingerprint(edited)).not.toBe(fingerprint(described));
     });
 
-    it('reports the external JavaScript artifact as unsupported until stage 4', () => {
-        expect(() => generateSchemaArtifactFromShapes(shapes(base), identity)).toThrow(
-            /does not support union schemas yet/,
+    it('generates an external JavaScript artifact for unions and lists', () => {
+        const union = generateSchemaArtifactFromShapes(shapes(base), identity);
+        expect(union.declaration).toBe(
+            'export type MsgInput = { readonly tag: "Move"; readonly items: readonly [string, string] } | { readonly tag: "Quit" } | { readonly tag: "Say"; readonly items: readonly [string] };',
         );
+        expect((union.descriptor as { kind: string }).kind).toBe('union');
+        const record = generateSchemaArtifactFromShapes(shapes(withRecord), identity);
+        expect(record.declaration).toContain('"names": readonly string[]');
+        expect(record.declaration).toContain('"rows": readonly {');
     });
 });
