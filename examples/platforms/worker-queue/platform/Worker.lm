@@ -1,0 +1,36 @@
+// What every handler shares with the host that runs it: the checked errors a handler may end with,
+// the two record shapes the wrapper returns and takes, and the cancellation controls.
+//
+// A handler is one host-triggered entry (platforms phase 6, stage 7). The host decides that a
+// timer fired, a message arrived or a signal came in, and enters the program once with the event
+// as data; nothing here suspends and nothing waits for the host (concurrency contract, decision 2).
+type Worker := []
+
+impl Worker {
+    effect Control
+
+    // Checked errors a handler may throw, one case per way an entry can end other than normally:
+    //   Closed     a host operation was refused because the worker is shutting down
+    //   Invalid    a host operation refused its arguments (the message says which)
+    //   Reject     the handler refuses the event for good (a message goes to the dead letters)
+    //   Retry      the handler asks for the event to be delivered again (messages only, bounded)
+    type Error = [Closed, Invalid(String), Reject(String), Retry(String)]
+
+    // A signal the host received. `name` is `HUP` or `USR2`; `id` numbers signals from 1.
+    type Signal = {name: String, id: Int}
+
+    // What a wrapper returns: `status` 0 ack, 1 retry, 2 reject, 3 closed; `note` the reason.
+    type Reply = {status: Int, note: String}
+
+    // Whether shutdown has been requested. Cooperative cancellation: nothing interrupts an entry,
+    // so a long handler polls this (or `pause`) at its own safe points and returns early.
+    hosted cancelled :: () ={!Control}> Bool
+
+    // Asks the host to shut down: no new entry starts, entries in flight finish, whatever was not
+    // delivered is reported. The caller keeps running until it returns.
+    hosted shutdown :: () ={!Control}> ()
+
+    // Waits up to `ms` milliseconds of real time, or less if cancellation is requested meanwhile,
+    // and says whether it is. An adapter that cannot wait (ts-node: one thread) answers at once.
+    hosted pause :: (Int) ={!Control}> Bool
+}

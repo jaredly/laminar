@@ -278,6 +278,15 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: bun test test/platforms/phase6-tea-ui.test.ts
+      # Stage 7: concurrent entries and host-triggered callbacks. go-http's opt-in `-concurrency`
+      # (a barrier proves overlap, no sleeps), and worker-queue on Go and ts-node (virtual clock for
+      # the corpus; one test per adapter each for real OS signals and the wall clock, which assert
+      # ordering only). Needs the Go toolchain this job installs; loopback only, no external network.
+      - name: concurrency and async callbacks, go-http opt-in and worker-queue (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_CONCURRENCY: '1'
+        run: bun test test/platforms/phase6-concurrency.test.ts
 
   # Keep the original required check name for the complete backend gate.
   backend:

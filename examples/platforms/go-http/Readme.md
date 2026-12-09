@@ -66,18 +66,34 @@ so headers are one string of `name: value` lines separated by `\n`:
 
 ## The host
 
-- **One request, one entry, one fresh instance, one lock.** A Go instance serves one entry and is then
+- **One request, one entry, one fresh instance.** A Go instance serves one entry and is then
   finished (the `single` policy; Go has no lender or `repeatable` lifecycle, stage 4), so the server calls
-  `bindings.New`, `Handle`, `Destroy` per request under a single `sync.Mutex`. Nothing survives a request, so
-  an unexpected failure cannot poison the next one. Setup is cheap: about 0.05 ms per request including
-  HTTP on loopback with keep-alive (optimized build, macOS/arm64).
+  `bindings.New`, `Handle`, `Destroy` per request. Nothing survives a request, so an unexpected failure
+  cannot poison the next one. Setup is cheap: about 0.05 ms per request including HTTP on loopback with
+  keep-alive (optimized build, macOS/arm64).
+- **Concurrency is an opt-in: `-concurrency N`** (stage 7; default 1). A request takes one of N slots for the
+  whole entry, so with the default the server is sequential, exactly as in stage 5, and with `N > 1` up to N
+  requests run at once, each on its own instance (further requests wait for a slot). No manifest field and no
+  compiler support are involved; the program is unchanged. An entry or `Destroy` on an instance that is running
+  is `LifecycleError` whatever N is (tested from inside the entry and from another goroutine).
+- **Shared host state.** The only state instances share is stderr (`Log.line`): its mode is *synchronized*, one
+  lock per line, so lines never interleave. The instance counters are atomics. No handle, borrow or resource
+  crosses an entry (there is none).
 - **Unexpected failure is a 500 that says nothing.** A trap (a deferred type error, see `trap.lm`), a host
   panic or any non-`Ok` outcome answers `500 internal error` and logs `fatal: <code>: <message>` to stderr.
   A Go panic inside a hosted operation is recovered by the generated bindings and reaches the host as the
   fixed message `host or runtime panic`.
-- **Shutdown.** `SIGINT`/`SIGTERM` stop accepting and wait (10 s) for the request in flight, then exit 0.
-- **Process.** `go-http [-addr host:port] [-max-body bytes]` (`GO_HTTP_ADDR` also sets the address). Port 0
-  picks one. The only stdout line is `listening http://<address>`. Exit: 0 clean shutdown, 64 usage or listen
-  failure, 70 serve failure.
+- **Shutdown.** `SIGINT`/`SIGTERM` close the listener at once and wait for every request in flight, up to
+  `-grace` (default 10 s), then print `shutdown: instances created=N destroyed=M live=K` on stderr and exit 0.
+  An entry that has not returned when the grace period ends cannot be interrupted: it is reported
+  (`shutdown: K entry abandoned`), its instance counts as live and the exit status is **71**.
+- **Process.** `go-http [-addr host:port] [-max-body bytes] [-concurrency n] [-grace duration]` (`GO_HTTP_ADDR`
+  also sets the address). Port 0 picks one. The only stdout line is `listening http://<address>`. Exit: 0 clean
+  shutdown, 64 usage or listen failure, 70 serve failure, 71 shutdown with an entry abandoned.
 - Not done here: TLS, HTTP/2 tuning, streaming bodies, trailers, `Expect` handling beyond what `net/http` does,
-  concurrent entries (stage 7).
+  a cancellation poll for handlers (the contract adds one only with a measured need; `worker-queue` has it),
+  Linux (stage 7's tests ran on macOS/arm64 only; CI is the first Linux run).
+
+Stage 7 tests: `test/platforms/phase6-concurrency.test.ts` (a barrier proves overlap, the cap, failure cleanup,
+shutdown with entries in flight, an entry that never returns). Host-triggered callbacks:
+[`worker-queue`](../worker-queue/Readme.md).

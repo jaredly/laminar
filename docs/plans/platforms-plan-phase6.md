@@ -6,7 +6,8 @@ see [Stage 2 findings](#stage-2-findings)); stage 3 done with the Go adapter not
 see [Stage 3 findings](#stage-3-findings)); stage 4 done on C and ts-node (2026-12-08, see
 [Stage 4 findings](#stage-4-findings)); stage 5 done (2026-12-08, see
 [Stage 5 findings](#stage-5-findings)); stage 6 done (2026-12-08, see
-[Stage 6 findings](#stage-6-findings)). Implements
+[Stage 6 findings](#stage-6-findings)); stage 7 done on Go and ts-node (2026-12-08, see
+[Stage 7 findings](#stage-7-findings)). Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
 [phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
@@ -54,7 +55,7 @@ application (the parent rejects that design).
 | Handles | `uint64` scalar | Host adapters can add generation checks without compiler support. |
 | Wire subset | unit, bool, U8/U32/Int/U64, Float, String, `Vector(U8)`, closed records | New data shapes (lists of records, payload unions) are compiler work and are explicitly avoided or documented. |
 | Entry policy | `single` or `repeatable`; exported wrappers cannot take resources | Stage 4 lifted both limits: an embedded adapter may declare `repeatable` and a wrapper may take a borrowed `~R` (C and ts-node). |
-| Concurrency | One entry at a time; main-task completion ends the run; no host re-entry | Needs a written contract before `go-http` concurrency or `worker-queue`. |
+| Concurrency | One entry at a time; main-task completion ends the run; no host re-entry | Contract written in stage 0; stage 7 built on it (an opt-in host option, one instance per entry; see [Stage 7 findings](#stage-7-findings)). |
 | Profiles | `c-native`, `go-native`, `ts-node` advertised; `ts-browser`, `wasm-browser` exist (CI pending); `emscripten-node` not advertised | No new profile is required for the examples below. |
 | Package model | Local packages with identity, exposure and authority checks; no remote fetching | Track C adds fetching as a caller-side shim; the compiler core stays I/O-free. |
 
@@ -69,9 +70,9 @@ resolver/assembler. Ordering is in [Stages](#stages); this table says what each 
 | 2 | `restricted` (read-only filesystem and stdout) with a hostile-library fixture | C, Go, ts-node | Aliases, dependencies and first-class values cannot recover ambient authority | None |
 | 3 | `sqlite` | C, ts-node (Go not advertised; see [Stage 3 findings](#stage-3-findings)) | Dependent long-lived resources, transaction cleanup, checked versus unexpected errors, dishonest-host detection | None for the platform; stage 4 for host-owned lending |
 | 4 | `sqlite-repl` (a product of #3) | C, ts-node (Go not advertised; see [Stage 4 findings](#stage-4-findings)) | A host-owned long-lived handle lent to repeated sequential entries | Yes: borrowed resource parameters on exported wrappers, an adapter-declared `repeatable` policy, a ts-node re-entry guard |
-| 5 | `go-http` | Go only | Request-handler contract, sequential entries (a fresh instance per request under one lock), concurrent entries in stage 7; single-backend specialization with a clear rejection diagnostic | Only the rejection wording (stage 5); concurrency is stage 7 |
+| 5 | `go-http` | Go only | Request-handler contract, sequential entries (a fresh instance per request under one lock), concurrent entries in stage 7 (`-concurrency N`, host option); single-backend specialization with a clear rejection diagnostic | Only the rejection wording (stage 5); none for concurrency (stage 7) |
 | 6 | `tea-ui` (model/update/view) | ts-browser plus a terminal host (ts-node) | Application-supplied `Model`/`Msg`, a host-held model across calls (serialized snapshots), schema-derived save/restore | None (stage 6 changed no `src/`) |
-| 7 | `worker-queue` | Go, ts-node | Host-triggered async callbacks, shutdown with outstanding tasks, cancellation policy | Async lifecycle contract |
+| 7 | `worker-queue` | Go, ts-node | Host-triggered async callbacks, shutdown with outstanding tasks, cancellation policy | None: the contract of stage 0 was enough (stage 7 changed no `src/`) |
 | 8 | Cross-platform libraries | C, Go, ts-node | A callback-based pure library works on every platform; a platform-importing library is rejected under another platform identity | None expected |
 | 9 | Remote bundle and diamond dependency (track C) | n/a | Fetch, verify, lock, cache, offline rebuild, package identity under shared dependencies | Caller-side resolver, lockfile format |
 
@@ -389,6 +390,14 @@ Needs the written contract from stage 0. Add concurrent entries to `go-http` and
 Gate: shutdown with outstanding tasks, cancellation and re-entry during suspension have documented
 and tested behavior; no host retains a borrow; failure cleanup holds under concurrency;
 unsupported overlap still fails with the documented error on adapters that do not opt in.
+
+Status: done on Go and ts-node (2026-12-08), with the limits listed in the
+[Stage 7 findings](#stage-7-findings). `go-http` gained `-concurrency N` (default 1; a semaphore replaced the lock;
+platform and manifest unchanged). `worker-queue` is `examples/platforms/worker-queue` (`platform/`, `apps/jobs`,
+`apps/trap`, Readme): a Go adapter (one instance per event, `-workers N`) and a ts-node adapter (embedded,
+`repeatable`, one thread, no concurrency), one line protocol, a virtual clock. Test:
+`test/platforms/phase6-concurrency.test.ts` with the corpus `test/platforms/worker-queue-corpus.ts` (a step of the
+`platform-extensibility` CI job with `LAMINAR_REQUIRE_CONCURRENCY=1`, which has Go). `src/` was not modified.
 
 ### Stage 8 — distribution (can run in parallel with stages 3–7)
 
@@ -1131,7 +1140,7 @@ profiles from a copy with the two stage-4 dependencies removed (the manifest's `
   and the assembly block need not name an operations file. The browser build compiles with the DOM library; `dom.ts`
   exists only in that adapter.
 - **T10. Build cost.** A ts build takes about 5.5 s, so the trace table builds each (application, profile, mode) once
-  and the codec-invalidation matrix emits without building; the file takes about {MINUTES} minutes.
+  and the codec-invalidation matrix emits without building; the file takes about 4 minutes.
 
 ### Deferred, not done, not verified
 
@@ -1152,3 +1161,93 @@ profiles from a copy with the two stage-4 dependencies removed (the manifest's `
 - **Stage 8.** The two copies of `view.ts` are the kind of duplicated input a shared-root feature would remove; the
   generated schema modules (`schema/model.ts`, `schema/msg.ts`) are keyed by the `platform-schema` fingerprint, which a
   bundle's build key must keep including.
+
+## Stage 7 findings
+
+Built: `go-http` gained concurrent entries, and `examples/platforms/worker-queue` (see its
+[Readme](../../examples/platforms/worker-queue/Readme.md)) is a new platform. Test:
+`test/platforms/phase6-concurrency.test.ts` (68 tests, about 40 s with warm build caches; a step of the
+`platform-extensibility` CI job with `LAMINAR_REQUIRE_CONCURRENCY=1`) and the corpus
+`test/platforms/worker-queue-corpus.ts`. The stage-5 test (now 53 tests) lost its "the probe sees overlap when the lock
+is removed" case (a timing probe; the barrier test replaces it) and was otherwise only retitled and given a probe patch
+that matches the new host.
+
+**`go-http`.** The single `sync.Mutex` is a semaphore of `-concurrency N` slots (default 1, so the default is the
+stage-5 server). Opt-in is a host option, not a manifest field: the compiler has no notion of it and none was added.
+Shared host state is stderr (`Log.line`, *synchronized*: one lock per line) and two atomic instance counters;
+shutdown now prints `instances created=N destroyed=M live=K`, takes `-grace`, and exits **71** with
+`shutdown: K entry abandoned` if an entry does not return in time. **`worker-queue`.** Modules `Worker` (the
+checked error `[Closed, Invalid(String), Reject(String), Retry(String)]`, `cancelled`, `shutdown`, `pause`), `Log`,
+`Queue` (`Message`, `publish`), `Timer` (`Tick`, `after`, `cancel`), `Stats` (`incr`, `get`: a counter shared by
+every entry, synchronized) and `Driver`; three required handlers (`onMessage`, `onTimer`, `onSignal`), three wrappers
+returning a closed `Reply {status, note}`; nine hosted operations. Adapters: `go-native` (executable, a fresh instance
+per event, `-workers N`) and `ts-node` (embedded, `repeatable`, one thread). Both hosts speak one line protocol
+(`push`, `advance`, `signal`, `drain`, `status`, `shutdown`); the clock is virtual, moved only by `advance`;
+`-clock real -auto` drives the same clock from wall time.
+
+### Compiler changes (`src/`)
+
+None. The stage-0 contract (one entry per instance, events instead of suspended operations) needed no new runtime
+mechanism: the Go lifecycle's compare-and-swap already answers an overlapping entry, the stage-4 ts-node guard
+already answers a nested one, and `repeatable` embedded ts-node products already exist. (Not checked against the
+opening commit's compiler, unlike stages 5 and 6: `worker-queue` uses stage 4's `entryPolicy` on ts-node, so it could not build there.)
+
+### Gate result
+
+| Gate item | Result |
+| --- | --- |
+| Shutdown with outstanding tasks: documented and tested | **Met on Go and ts-node, with different power.** Go (`worker-queue`, `-workers 3`): three entries held by a latch, `!stop`, then release: the three finish, the two undelivered messages are reported (`pending message ...`), nothing else starts, exit 0; an entry that never returns is reported (`abandoned m1 wait`, `leaks: abandoned=1`, one live instance) and the exit is 71. `go-http`: `SIGTERM` closes the listener (a connection is refused while four entries are still inside), all four complete, exit 0, `live=0`; a hung entry gives exit 71. ts-node: shutdown is observed between entries (a handler may request it); undelivered events are reported; an entry cannot be abandoned because a handler that never returns blocks the whole process. The policy (drop and report, not persist) is in the Readme. |
+| Cancellation | **Met as the contract states it: cooperative, never preemptive.** `Worker.cancelled`/`Worker.pause`: on Go a polling handler returns after an external `!stop`; on ts-node only a stop the handler requested itself is visible (one thread), and `pause` answers at once. `go-http` has no poll (no measured need). |
+| Re-entry during suspension | **Met on Go and ts-node.** A nested entry and a `Destroy` on a running instance are `LifecycleError` (status 3, `lifecycle`): from inside the entry (Go in both platforms, and the ts-node wrapper) and, on Go, from another goroutine while the entry is suspended in a host operation. The entry that was touched completes, and an entry on another instance runs meanwhile (`worker-queue`, two workers). Entering another instance from a hosted operation stays unspecified, as the contract says, and is not tested. |
+| No host retains a borrow | **Holds by construction, not by exercising a lent handle under concurrency.** Neither platform declares a resource and Go has no lender (stage 4 E11), so there is nothing to lend or retain: a test pins that the platform sources contain no resource, borrow or `mut` parameter and that the generated Go bindings have no handle type. The stage-4 lend flag of the `sqlite-repl` C and ts-node hosts is still non-atomic and concurrent lending from several threads was not built or tested (E11's open item remains open). |
+| Failure cleanup under concurrency | **Met.** `go-http` with `-concurrency 4`: 40 requests, every fourth a host panic: 500 `internal error`, the rest 200, `created=40 destroyed=40 live=0`; with the shipped trap application and `-concurrency 8`: 60 requests, 20 traps, `created=61 destroyed=61 live=0`. `worker-queue` with 6 workers: 30 traps (messages and signals) among 70 events end only their own entries (`dead ... fatal`), 40 ack, `created=70 live=0`. On ts-node (sequential) three traps (a message, a timer, a signal) leave later events running. |
+| Unsupported overlap fails with the documented error on adapters that do not opt in | **Met, with a caveat on "fail".** `go-http` and `worker-queue` on Go do not overlap unless the host is started with `-concurrency N` or `-workers N`; at the default capacity a second request *waits* (that is the sequential slice, not an error), and overlap on one *instance* is `LifecycleError` whatever N is. `worker-queue` on ts-node refuses `-workers n > 1` with a usage error (exit 64) naming `LifecycleError` and answers a nested entry with it. Nothing in the manifest or the compiler declares this: it is host behavior listed in each platform's support table, and the adapters of earlier stages (`sqlite-repl` C and ts-node) are unchanged. |
+
+### Findings that affect later work
+
+- **J1. Overlap is proved with a barrier, never a sleep.** A test hook inside the host (a patched `Log.line` for
+  `go-http`, a latch for `worker-queue`) that completes only when N entries are inside the program at once proves that
+  they overlap; a hook that holds entries until a command releases them (`!hold`/`!release`, a byte on standard input
+  for `go-http`) proves the shutdown and re-entry claims. The remaining timing is deadline-only: every wait is for a line
+  of output or a refused connection and fails with the transcript after 60 s. The only sleeps are inside the program under
+  test (`Worker.pause` waits at most 20 ms per poll; a 30 ms hold in the cap probe, which can only make that assertion
+  pass vacuously, never fail it falsely).
+- **J2. Out-of-band commands act when read.** `!stop`, `!release`, `!status`, `!poke` run in the reader's goroutine while an
+  entry is running; ordered commands (`push`, `drain`, `shutdown`) run in order. A script piped whole must not use the
+  former. The ts-node host has one thread, so it has the ordered form only.
+- **J3. A host that stops listening must end the process.** The first ts-node host left a paused standard input open: a
+  `shutdown` command with the writer's end still open never exited (the real-clock test hung for 208 s before the test
+  helper got a deadline on exit). The host now destroys standard input in its shutdown path, and every wait in the test has
+  a deadline.
+- **J4. A Go unit-case checked error has no payload field.** `Worker.Closed` is `Case = 1` with no `C1V0`; payload cases are
+  `C2V0`, `C3V0`, `C4V0`. A hosted operation may use an error type declared in another module (`Queue.publish` throws
+  `Worker.Error`) as long as that module is imported.
+- **J5. Records of strings and integers need no `mut`.** Unlike go-http's request (it holds a `Vector(U8)`), the three event
+  records and the reply are plain at the wire.
+- **J6. Effect rows repeat.** The contract names its row three times and the driver restates it per wrapper because a
+  handler's effects must be listed (findings F4 and V5). An effect-polymorphic driver (`![...e]`) was not tried and would
+  shorten both.
+- **J7. Node reserves `SIGUSR1`.** The signal events are `SIGHUP` and `SIGUSR2` on both adapters; `SIGINT` and `SIGTERM` are
+  shutdown. Real signals are tested once per adapter and assert the order of events, not time.
+- **J8. Ordering is deterministic only at one worker.** With `-workers 1` the transcript (done lines, log lines, published ids)
+  is a function of the script and is compared line for line across adapters. With N workers the tests compare sorted lines
+  (ids of events published by handlers are racy, so such topics are not used there) and the synchronized counter's results as
+  a set (each value of 1..200 exactly once).
+- **J9. The corpus is the cross-adapter check.** Seven scripts (echo, count, chain, timers set and cancelled, bounded retry,
+  reject, invalid host calls and signals; timer order and replacement; shutdown requested by a handler; an operation refused
+  after shutdown; cooperative cancellation; a nested entry; three traps) give identical normalized transcripts on Go and
+  ts-node, ordinary+strict and optimized+deferred. The only differences by design are the `instances:` line and the Go-only
+  `destroy=lifecycle` part of the nested-entry line.
+
+### Deferred, not done, not verified
+
+- **A pool of instances on ts-node** (a process or module reload per concurrent entry; stage 4 E4), a `c-native` adapter for
+  either platform (a C instance has the atomic state; nothing was built), and any browser host.
+- **Concurrent lending**: a borrowed handle lent to entries on several threads (stage 4 E11) and a lend flag that is atomic.
+- **Persistence**: undelivered messages, timers and signals are dropped at shutdown and reported, never persisted or replayed.
+- **Interrupting a handler**: impossible by design; an entry that does not return is abandoned and the process exits 71.
+  `Worker.pause` uses real time and is not injectable.
+- **Linux, Windows and other Go or Node versions**: everything ran on macOS/arm64 with Go 1.26.3 and Node 24.13; CI is the
+  first Linux run, and nothing was run on Windows (the signals do not exist there). The cold-cache duration of the new CI step
+  was not measured.
+- **Throughput and fairness**: nothing measures events per second, queue fairness under load, or a bounded queue.

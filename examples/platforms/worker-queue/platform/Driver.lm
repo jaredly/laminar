@@ -1,0 +1,53 @@
+import Worker
+import Log
+import Queue
+import Timer
+import Stats
+
+type Driver := []
+
+// The driver is exposed because the linking wrapper calls it; nothing privileged lives on it.
+// Every checked error of a handler becomes a `Reply`, so the wrappers never throw and one portable
+// signature works on every adapter (a ts-node wrapper cannot carry an error row).
+impl Driver {
+    fn reply(status: Int, note: String): Worker.Reply { {status: status, note: note} }
+
+    message :: ((Queue.Message) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> (), Queue.Message) ={!Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> Worker.Reply
+    fn message(handler, message) {
+        try {
+            handler(message)
+            reply(0, "")
+        } catch {
+            Closed -> reply(3, "closed")
+            Invalid(m) -> reply(2, "invalid: ${m}")
+            Reject(m) -> reply(2, m)
+            Retry(m) -> reply(1, m)
+        }
+    }
+
+    timer :: ((Timer.Tick) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> (), Timer.Tick) ={!Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> Worker.Reply
+    fn timer(handler, tick) {
+        try {
+            handler(tick)
+            reply(0, "")
+        } catch {
+            Closed -> reply(3, "closed")
+            Invalid(m) -> reply(2, "invalid: ${m}")
+            Reject(m) -> reply(2, m)
+            Retry(m) -> reply(1, m)
+        }
+    }
+
+    signal :: ((Worker.Signal) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> (), Worker.Signal) ={!Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> Worker.Reply
+    fn signal(handler, signal) {
+        try {
+            handler(signal)
+            reply(0, "")
+        } catch {
+            Closed -> reply(3, "closed")
+            Invalid(m) -> reply(2, "invalid: ${m}")
+            Reject(m) -> reply(2, m)
+            Retry(m) -> reply(1, m)
+        }
+    }
+}

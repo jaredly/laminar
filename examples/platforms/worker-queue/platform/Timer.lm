@@ -1,0 +1,21 @@
+import Worker
+
+// Timers are host events: `after` asks the host to deliver a tick once its clock reaches
+// `now + delay`. The host's clock is injectable (virtual in the tests, wall time with `-clock
+// real`); the program only sees the `now` the tick carries.
+type Timer := []
+
+impl Timer {
+    effect Schedule
+
+    // `name` identifies the timer; `due` is the clock reading it was set for, `now` the reading when
+    // it was delivered.
+    type Tick = {name: String, due: Int, now: Int}
+
+    // Sets a timer; a pending timer of the same name is replaced. `Invalid` for an empty name or a
+    // negative delay.
+    hosted after :: (String, Int) ={Worker.Error, !Schedule}> ()
+
+    // Cancels a pending timer: true if there was one. A timer already delivered cannot be cancelled.
+    hosted cancel :: (String) ={!Schedule}> Bool
+}

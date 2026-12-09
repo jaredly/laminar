@@ -3,7 +3,7 @@
 Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md). It covers the
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
-(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`). Later
+(`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Later
 phase-6 stages extend it (distribution). The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
@@ -317,13 +317,40 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
 - **The driver turns checked errors into data.** `Driver.respond` catches the contract's error union and returns a
   response, so the wrapper never throws and one signature works for any adapter that might join later.
 - **A Go instance serves one entry, so make one per request.** Create, enter and destroy an instance per request
-  under a lock; nothing carries over, so an unexpected failure (a trap, a host panic) is a `500` and the next
-  request is unaffected. It costs about 0.05 ms. Concurrency later means removing the lock and keeping one
-  instance per in-flight request (the [concurrency contract](plans/platforms-phase6-concurrency-contract.md)).
+  (in a slot, see the next section); nothing carries over, so an unexpected failure (a trap, a host panic) is a
+  `500` and the next request is unaffected. It costs about 0.05 ms. Stage 7 made the number of slots the host
+  option `-concurrency` (default 1).
 - **A `mut` record is read with `dup(~r.field)`** and `%` binds more loosely than `+` (stage 5 findings H3, H4).
 - **Test through the real thing.** Start the built executable on port 0, read the address from its first stdout line
   and speak raw HTTP over a socket so the bytes are exact; patch a copy of the host to prove timing and failure
   claims (an overlap probe, a panicking operation).
+
+## Concurrent entries and host-triggered callbacks
+
+Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
+[`worker-queue`](../examples/platforms/worker-queue/Readme.md); tested by
+`test/platforms/phase6-concurrency.test.ts`) needed no compiler work. The rules come from the
+[concurrency contract](plans/platforms-phase6-concurrency-contract.md); what an author does with them:
+
+- **Concurrency is a host choice, not a manifest field.** A Go host that wants overlap keeps one instance per
+  in-flight entry and bounds the number (a semaphore: `go-http -concurrency N`, `worker-queue -workers N`);
+  capacity 1 is the sequential host. An adapter that does not do this (ts-node: one thread, one module) refuses
+  the option with a usage error and answers an overlapping entry with `LifecycleError`. List this in the platform's
+  support table; the compiler does not enforce it.
+- **Declare a concurrency mode for every resource the host shares between instances.** *Synchronized* (one
+  mutex; `Stats.incr` is atomic, `Log.line` writes whole lines) or *exclusive* (a second user is refused).
+  Everything else the host holds belongs to one entry and dies with it.
+- **A wakeup is an event.** Timers, queue messages and signals are the host calling an exported wrapper with data
+  (`Queue.Message`, `Timer.Tick`); `Queue.publish` and `Timer.after` only add events for later. Keep the clock
+  injectable (a virtual clock moved by a command) so tests never wait for time.
+- **Write the shutdown policy down and test it.** Stop starting entries, let the ones in flight finish, report
+  what was dropped, and abandon (and report, nonzero exit) an entry that does not return within a grace period:
+  entries cannot be interrupted. Offer cooperative cancellation as a hosted poll (`Worker.cancelled`).
+- **Test overlap with a barrier, not a sleep.** A hook that completes only when N entries are inside the program
+  at once proves overlap; a hook that holds entries until a command releases them proves shutdown and re-entry
+  claims. A diagnostic command that acts the moment it is read (`!stop`, `!poke`) reaches a host that is busy.
+- **Failure is per entry.** A trap ends one entry; destroy its instance, dead-letter or answer its event, count
+  instances created and destroyed and report any left at shutdown.
 
 ## Application-supplied types and a host-held model
 

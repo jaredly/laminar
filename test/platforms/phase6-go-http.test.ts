@@ -1,7 +1,7 @@
 // Stage 5 of docs/plans/platforms-plan-phase6.md: `go-http` (examples/platforms/go-http), a
 // Go-only request handler. Request and response are closed records; the application supplies
 // `handle`; the Go adapter calls the exported wrapper once per request, on a fresh instance, under
-// one lock.
+// one lock (stage 5; stage 7 made the bound a flag, default 1).
 //
 //   1. layout and contract     toolchain-free: one adapter, the contract, the wire shapes, the
 //                              rejection of every other target before any tool probe, and the
@@ -10,7 +10,9 @@
 //                              bytes on the wire are exactly what the test wrote: Unicode and bytes
 //                              in paths, headers and bodies, checked-error to status mapping, host
 //                              refusals, unexpected failure (a trap and a host panic) answering 500
-//                              without poisoning later requests, one entry at a time, shutdown
+//                              without poisoning later requests, one entry at a time (the default;
+//                              concurrent entries are the stage-7 opt-in, tested in
+//                              phase6-concurrency.test.ts), shutdown
 //
 // Execution needs the Go toolchain and is skipped without it unless LAMINAR_REQUIRE_GO_HTTP=1, which
 // the CI job sets; the toolchain-free parts always run.
@@ -151,7 +153,8 @@ describe('the go-http platform: layout and contract', () => {
         expect(adapter.profile).toBe('go-native');
         expect(adapter.product).toBe('executable');
         // No `entryPolicy`: the Go lifecycle serves one entry per instance, and the host makes a
-        // new instance per request instead (see the Readme); `repeatable` is not needed.
+        // new instance per request instead (see the Readme); `repeatable` is not needed. Concurrent
+        // entries are a host option (`-concurrency`), not a manifest field: no compiler support.
         expect(adapter.entryPolicy).toBeUndefined();
         expect(manifest.entries).toEqual(['platformHandle']);
         expect(adapter.exports).toEqual({ platformHandle: 'Handle' });
@@ -624,7 +627,7 @@ execution('go-http execution: the corpus', () => {
                 expect(server.stderr()).toContain('log: héllo from handle\n');
             });
 
-            it('serves concurrent clients one entry at a time, all correctly', async () => {
+            it('serves concurrent clients (one entry at a time by default), all correctly', async () => {
                 const targets = ['/', '/greet/a', '/missing', '/query?x=1', '/status/418', '/log'];
                 const replies = await Promise.all(
                     Array.from({ length: 48 }, (_, i) => get(server.port, targets[i % targets.length]!)),
@@ -697,17 +700,17 @@ execution('go-http execution: a host that fails or overlaps', () => {
     });
 
     // Probe: the patched Line holds 50 ms inside the entry and reports any second entry that is
-    // inside at the same time. With the single lock there is never one; without it the same probe
-    // reports overlap, so the lock is what the first case measures.
+    // inside at the same time. By default (-concurrency 1) there is never one. That overlap does
+    // happen once a host opts in (-concurrency N) is proved deterministically, with a barrier, in
+    // phase6-concurrency.test.ts (stage 7).
+    // (`sync/atomic` is imported by the host since stage 7.)
     const probe = (go: string) =>
-        go
-            .replace('"sort"', '"sort"\n\t"sync/atomic"')
-            .replace(
-                'func (host) Line(text string) bindings.LmLineOutcome {\n',
-                'var inflight int32\n\nfunc (host) Line(text string) bindings.LmLineOutcome {\n\tif atomic.AddInt32(&inflight, 1) > 1 {\n\t\tlogf("OVERLAP")\n\t}\n\ttime.Sleep(50 * time.Millisecond)\n\tatomic.AddInt32(&inflight, -1)\n',
-            );
+        go.replace(
+            'func (host) Line(text string) bindings.LmLineOutcome {\n',
+            'var inflight int32\n\nfunc (host) Line(text string) bindings.LmLineOutcome {\n\tif atomic.AddInt32(&inflight, 1) > 1 {\n\t\tlogf("OVERLAP")\n\t}\n\ttime.Sleep(50 * time.Millisecond)\n\tatomic.AddInt32(&inflight, -1)\n',
+        );
 
-    it('never runs two entries at once (single lock), and no request fails for it', async () => {
+    it('never runs two entries at once by default (-concurrency 1), and no request fails for it', async () => {
         const w = workspace();
         w.patchHost(probe);
         const server = await start(build(copyApp(w, 'server.lm'), mode));
@@ -717,21 +720,6 @@ execution('go-http execution: a host that fails or overlaps', () => {
         expect(replies.map((reply) => reply.status)).toEqual(Array(12).fill(200));
         expect(server.stderr()).not.toContain('OVERLAP');
         expect(server.stderr().match(/log: /g)).toHaveLength(12);
-        expect((await server.stop()).code).toBe(0);
-    });
-
-    it('the probe does see overlap when the lock is removed', async () => {
-        const w = workspace();
-        w.patchHost((go) =>
-            probe(go).replace('\ts.lock.Lock()\n\tdefer s.lock.Unlock()\n', ''),
-        );
-        const server = await start(build(copyApp(w, 'server.lm'), mode));
-        const replies = await Promise.all(
-            Array.from({ length: 12 }, () => get(server.port, '/log')),
-        );
-        // One instance per request keeps every entry valid even unlocked; the lock is policy.
-        expect(replies.map((reply) => reply.status)).toEqual(Array(12).fill(200));
-        expect(server.stderr()).toContain('OVERLAP');
         expect((await server.stop()).code).toBe(0);
     });
 

@@ -2,14 +2,20 @@
 // program's exported wrapper. Trusted host code (platforms phase 6, stage 5); nothing here is a
 // sandbox.
 //
-// One request is one entry on one fresh instance, and entries are serialized by a single lock:
+// One request is one entry on one fresh instance:
 //
 //   - A Go instance serves one entry and is then finished (the `single` entry policy), so the
 //     server creates an instance per request and destroys it afterwards. No program state, handle
 //     or poisoned instance survives a request, which is what keeps an unexpected failure from
 //     affecting later ones.
-//   - The lock makes the server sequential (stage 5). Concurrent entries would use one instance
-//     per in-flight request and no lock (stage 7, see the concurrency contract).
+//   - How many entries may be in flight is the host's `-concurrency` (platforms phase 6, stage 7;
+//     the concurrency contract, decisions 1 and 3). The default is 1: requests are served one at
+//     a time, as in stage 5. A larger N is an explicit opt-in: up to N requests run at once, each
+//     on its own instance, and further requests wait for a slot. Instances share nothing, so the
+//     program needs no change.
+//   - The only host state instances share is stderr (Log.line). Its concurrency mode is
+//     "synchronized": one lock makes each line atomic. The server's own counters are atomics.
+//     Nothing else is shared, and no handle, borrow or resource crosses an entry.
 //
 // Wire contract with the program (see Http.lm): method, decoded path, raw query, request headers
 // as `name: value` lines (names lower-case, sorted), body bytes in; status, header lines and body
@@ -32,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -42,11 +49,22 @@ import (
 const (
 	exitUsage      = 64
 	exitUnexpected = 70
+	// exitAbandoned: shutdown ended with entries still running (a handler that did not return
+	// within the grace period). They are reported, never silently dropped.
+	exitAbandoned = 71
 )
 
-// stderr is shared by the server and by Log.line, so lines never interleave.
+// stderr is shared by the server and by every instance's Log.line, so lines never interleave:
+// this lock is the "synchronized" concurrency mode of that shared host resource.
 var (
 	stderrLock sync.Mutex
+)
+
+// Instance accounting, so shutdown can say that every instance created was destroyed (or which
+// ones were abandoned). Written by concurrent entries, hence atomics.
+var (
+	instancesCreated   atomic.Int64
+	instancesDestroyed atomic.Int64
 )
 
 func logf(format string, args ...any) {
@@ -65,8 +83,9 @@ func (host) Line(text string) bindings.LmLineOutcome {
 }
 
 type server struct {
-	// lock is the single lock: at most one entry runs at any time.
-	lock    sync.Mutex
+	// slots bounds the entries in flight: a request takes a slot for the whole entry and gives it
+	// back afterwards. Capacity 1 is the sequential server; capacity N is the opt-in concurrent one.
+	slots   chan struct{}
 	maxBody int64
 }
 
@@ -178,17 +197,23 @@ func responseHeaders(text string) ([]header, error) {
 	return parsed, nil
 }
 
-// enter runs the program once, on a fresh instance, under the single lock. It returns the
-// program's response, or a description of the unexpected failure.
+// enter runs the program once, on a fresh instance, in one of the server's slots. It returns the
+// program's response, or a description of the unexpected failure. Whatever happens, the slot is
+// given back and the instance is destroyed: an unexpected failure poisons only its own instance.
 func (s *server) enter(args bindings.LmHandleArgs) (bindings.LmHandleOutcome, error) {
-	s.lock.Lock()
-	defer s.lock.Unlock()
+	s.slots <- struct{}{}
+	defer func() { <-s.slots }()
 	instance, fatal := bindings.New(host{})
 	if fatal != nil {
 		return bindings.LmHandleOutcome{}, fmt.Errorf("%s: %s", fatal.Code, fatal.Message)
 	}
+	instancesCreated.Add(1)
 	out := instance.Handle(args)
-	if destroyed := instance.Destroy(); destroyed != nil && out.Status == bindings.StatusOk {
+	destroyed := instance.Destroy()
+	if destroyed == nil {
+		instancesDestroyed.Add(1)
+	}
+	if destroyed != nil && out.Status == bindings.StatusOk {
 		return out, fmt.Errorf("destroy: %s", destroyed.Message)
 	}
 	if out.Status != bindings.StatusOk {
@@ -202,8 +227,8 @@ func (s *server) enter(args bindings.LmHandleArgs) (bindings.LmHandleOutcome, er
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Everything the host can refuse is refused before the program runs and before the lock is
-	// taken, so a slow or hostile client never holds up the entry.
+	// Everything the host can refuse is refused before the program runs and before a slot is
+	// taken, so a slow or hostile client never holds up an entry.
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, s.maxBody))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
@@ -275,9 +300,11 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func run() int {
 	address := flag.String("addr", envOr("GO_HTTP_ADDR", "127.0.0.1:8080"), "listen address (host:port; port 0 picks one)")
 	maxBody := flag.Int64("max-body", 1<<20, "largest accepted request body in bytes")
+	concurrency := flag.Int("concurrency", 1, "entries in flight at once (1 serves one request at a time)")
+	grace := flag.Duration("grace", 10*time.Second, "how long shutdown waits for entries in flight")
 	flag.Parse()
-	if flag.NArg() != 0 || *maxBody < 0 {
-		fmt.Fprintln(os.Stderr, "usage: go-http [-addr host:port] [-max-body bytes]")
+	if flag.NArg() != 0 || *maxBody < 0 || *concurrency < 1 || *grace < 0 {
+		fmt.Fprintln(os.Stderr, "usage: go-http [-addr host:port] [-max-body bytes] [-concurrency n] [-grace duration]")
 		return exitUsage
 	}
 	listener, err := net.Listen("tcp", *address)
@@ -286,7 +313,7 @@ func run() int {
 		return exitUsage
 	}
 	httpServer := &http.Server{
-		Handler:           &server{maxBody: *maxBody},
+		Handler:           &server{maxBody: *maxBody, slots: make(chan struct{}, *concurrency)},
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          nil,
 	}
@@ -303,14 +330,31 @@ func run() int {
 		return exitUnexpected
 	case <-stop:
 	}
-	// Shutdown waits for in-flight requests, so an entry in progress completes first.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Shutdown closes the listener at once and waits for the requests in flight, so every entry
+	// that started completes. An entry that does not return within the grace period is reported
+	// and abandoned (it cannot be interrupted: entries are not preemptible), the process exits
+	// with exitAbandoned, and the instance is counted as live, never reused.
+	ctx, cancel := context.WithTimeout(context.Background(), *grace)
 	defer cancel()
-	if err := httpServer.Shutdown(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "shutdown: %v\n", err)
+	err = httpServer.Shutdown(ctx)
+	created, destroyed := instancesCreated.Load(), instancesDestroyed.Load()
+	logf("shutdown: instances created=%d destroyed=%d live=%d", created, destroyed, created-destroyed)
+	if created != destroyed {
+		logf("shutdown: %d entr%s abandoned", created-destroyed, plural(created-destroyed))
+		return exitAbandoned
+	}
+	if err != nil {
+		logf("shutdown: %v", err)
 		return exitUnexpected
 	}
 	return 0
+}
+
+func plural(n int64) string {
+	if n == 1 {
+		return "y"
+	}
+	return "ies"
 }
 
 func envOr(name, fallback string) string {

@@ -1,0 +1,7 @@
+platform "local:worker-queue"
+requires {
+    onMessage :: (Queue.Message) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
+    onTimer :: (Timer.Tick) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
+    onSignal :: (Worker.Signal) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
+}
+exposes [Worker, Log, Queue, Timer, Stats, Driver]
