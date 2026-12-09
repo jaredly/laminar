@@ -9,6 +9,7 @@
 import type { Linear, Type, TypeDecl } from './ast.ts';
 import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { TypeDiagnostic } from './types.ts';
+import { compareCodePoints } from '../boundary/fingerprint.ts';
 
 /** What `derive schema` may look at while a file is being expanded. */
 export type SchemaDeriveContext = {
@@ -85,6 +86,16 @@ export type SchemaShape =
     | { kind: 'option'; inner: SchemaShape }
     | { kind: 'record'; fields: ShapeField[] }
     | { kind: 'enum'; cases: { name: string; description?: string }[] }
+    | { kind: 'list'; item: SchemaShape }
+    /**
+     * A union with at least one payload case. Cases are sorted by name in code-point order (the
+     * library does not reorder them); each payload is positional and unnamed, and a nullary case
+     * has an empty payload. A union whose cases are all nullary is an `enum` instead.
+     */
+    | {
+          kind: 'union';
+          cases: { name: string; description?: string; payload: SchemaShape[] }[];
+      }
     | { kind: 'nominal'; ref: NominalRef; name: string };
 type Shape = SchemaShape;
 
@@ -212,12 +223,38 @@ class Shaper {
                         path,
                         'a structural union; declare a nominal type for it so its owner can authorize a schema',
                     );
-                if (type.cases.some((one) => one.args.length))
-                    return this.unsupported(
-                        type.loc,
-                        path,
-                        'a union case with a payload; payload unions are not yet supported',
-                    );
+                if (type.cases.some((one) => one.args.length)) {
+                    const cases: { name: string; description?: string; payload: Shape[] }[] = [];
+                    for (const one of type.cases) {
+                        if (one.effectReference !== undefined)
+                            return this.unsupported(
+                                one.loc,
+                                path,
+                                `the union case \`${one.name}\`, which refers to an effect`,
+                            );
+                        const payload: Shape[] = [];
+                        for (const [index, arg] of one.args.entries()) {
+                            const shape = this.shape(
+                                arg,
+                                [...path, one.name, String(index)],
+                                false,
+                            );
+                            if (!isShape(shape)) return shape;
+                            payload.push(shape);
+                        }
+                        const description = this.context.docs
+                            ? descriptionAt(this.context.docs, one.loc)
+                            : undefined;
+                        cases.push({
+                            name: one.name,
+                            ...(description ? { description } : {}),
+                            payload,
+                        });
+                    }
+                    // Canonical order is by name, so a reordered declaration is the same schema.
+                    cases.sort((a, b) => compareCodePoints(a.name, b.name));
+                    return { kind: 'union', cases };
+                }
                 return {
                     kind: 'enum',
                     // A case's description is its documentation comment, if it has one.
@@ -244,6 +281,10 @@ class Shaper {
                         );
                     const inner = this.shape(args[0]!, path, false);
                     return isShape(inner) ? { kind: 'option', inner } : inner;
+                }
+                if (baseName(full) === 'List' && !hasPrefix(full) && args.length === 1) {
+                    const item = this.shape(args[0]!, path, false);
+                    return isShape(item) ? { kind: 'list', item } : item;
                 }
                 if (args.length)
                     return this.unsupported(
@@ -309,6 +350,12 @@ class Shaper {
             }
             case 'nominal':
                 return this.nominalDefault(value, shape, path, seen);
+            case 'list':
+            case 'union':
+                return this.defaultUnsupported(
+                    path,
+                    'is a list or payload union value, whose defaults are not yet supported',
+                );
         }
     }
 
@@ -770,6 +817,19 @@ const indent = (text: string, spaces: number): string =>
 const schemaRef = (ref: NominalRef): string =>
     ref.kind === 'local' ? `${ref.name}.schema` : ref.placeholder;
 
+/**
+ * A validation path in generated source: literal keys below either the root or a runtime path
+ * variable. A list element's decoder receives its own path as a parameter, so everything below
+ * the element is spelled relative to that variable.
+ */
+type Path = { root?: string; keys: readonly string[] };
+const rootPath: Path = { keys: [] };
+const within = (path: Path, key: string): Path => ({ ...path, keys: [...path.keys, key] });
+const pathSource = (path: Path): string =>
+    path.root === undefined
+        ? JSON.stringify(path.keys)
+        : path.keys.reduce((acc, key) => `Schema.child(${acc}, ${q(key)})`, path.root);
+
 function descriptorOf(out: Out, shape: Shape): string {
     switch (shape.kind) {
         case 'scalar':
@@ -792,6 +852,17 @@ function descriptorOf(out: Out, shape: Shape): string {
         case 'enum':
             return `Schema.enumKind([${shape.cases
                 .map((one) => `Schema.enumCase(${q(one.name)}, ${optionOf(one.description)})`)
+                .join(', ')}])`;
+        case 'list':
+            return `Schema.listKind(${descriptorOf(out, shape.item)})`;
+        case 'union':
+            return `Schema.unionKind([${shape.cases
+                .map(
+                    (one) =>
+                        `Schema.unionCase(${q(one.name)}, ${optionOf(one.description)}, [${one.payload
+                            .map((item) => descriptorOf(out, item))
+                            .join(', ')}])`,
+                )
                 .join(', ')}])`;
         case 'nominal':
             return `Schema.describe(${schemaRef(shape.ref)}())`;
@@ -820,11 +891,15 @@ const expectedOf = (shape: Shape): string =>
           ? 'record'
           : shape.kind === 'option'
             ? 'option'
-            : 'enum';
+            : shape.kind === 'list'
+              ? 'list'
+              : shape.kind === 'union'
+                ? 'union'
+                : 'enum';
 
 /** An expression of type `Result(T, List(ValidationError))` decoding `value` as `shape`. */
-function decodeValue(out: Out, shape: Shape, value: string, path: readonly string[]): string {
-    const p = JSON.stringify(path);
+function decodeValue(out: Out, shape: Shape, value: string, path: Path): string {
+    const p = pathSource(path);
     switch (shape.kind) {
         case 'scalar':
             return `${decodeCall(shape.name)}(Schema.Lookup.Found(${value}), ${p})`;
@@ -856,9 +931,24 @@ function decodeValue(out: Out, shape: Shape, value: string, path: readonly strin
         }
         case 'record':
             return decodeRecordValue(out, shape.fields, value, path);
+        case 'list': {
+            const items = out.fresh('items');
+            const item = out.fresh('item');
+            const at = out.fresh('at');
+            // The element decoder receives the element's own path, so it bakes in no index.
+            return `{
+    match ${value} {
+        Schema.Input.IList(${items}) -> Schema.decodeList(${items}, fn (${item}: Schema.Input, ${at}: List(String)) {
+            ${indent(decodeValue(out, shape.item, item, { keys: [], root: at }), 12)}
+        }, ${p})
+        _ -> Schema.Result.Err([Schema.error(${p}, "shape", "list")])
+    }
+}`;
+        }
         case 'enum':
-            // Only a nominal owner's own backing reaches this; a field of enum type is nominal.
-            throw new Error('An enum shape is decoded by its owner');
+        case 'union':
+            // Only a nominal owner's own backing reaches this; a field of enum or union type is nominal.
+            throw new Error('An enum or union shape is decoded by its owner');
     }
 }
 
@@ -867,39 +957,41 @@ function decodeField(
     shape: Shape,
     key: string,
     entries: string,
-    path: readonly string[],
+    path: Path,
     value: SchemaDefault | undefined,
 ): string {
+    const p = pathSource(path);
     const fallback =
         value === undefined
             ? undefined
             : shape.kind === 'scalar'
-              ? `${decodeCall(shape.name)}(Schema.Lookup.Found(${inputOf(value)}), ${JSON.stringify(path)})`
+              ? `${decodeCall(shape.name)}(Schema.Lookup.Found(${inputOf(value)}), ${p})`
               : decodeValue(out, shape, inputOf(value), path);
     if (shape.kind === 'scalar' && value === undefined)
-        return `${decodeCall(shape.name)}(Schema.lookup(${q(key)}, ${entries}), ${JSON.stringify(path)})`;
+        return `${decodeCall(shape.name)}(Schema.lookup(${q(key)}, ${entries}), ${p})`;
     const found = out.fresh('value');
     const missing =
         fallback ??
         (shape.kind === 'option'
             ? `Schema.Result.Ok(Option.None)`
-            : `Schema.Result.Err([Schema.error(${JSON.stringify(path)}, "missing", ${q(expectedOf(shape))})])`);
+            : `Schema.Result.Err([Schema.error(${p}, "missing", ${q(expectedOf(shape))})])`);
     return `match Schema.lookup(${q(key)}, ${entries}) {
     Schema.Lookup.Found(${found}) -> ${decodeValue(out, shape, found, path)}
     Schema.Lookup.Missing -> ${missing}
-    Schema.Lookup.Duplicated -> Schema.Result.Err([Schema.error(${JSON.stringify(path)}, "duplicate", ${q(expectedOf(shape))})])
+    Schema.Lookup.Duplicated -> Schema.Result.Err([Schema.error(${p}, "duplicate", ${q(expectedOf(shape))})])
 }`;
 }
 
 function decodeOwner(out: Out, shape: Shape, typeName: string, value: string): string {
     if (shape.kind === 'record') {
         // The owner constructs its own nominal record.
-        return decodeRecordValue(out, shape.fields, value, [], typeName);
+        return decodeRecordValue(out, shape.fields, value, rootPath, typeName);
     }
     if (shape.kind === 'enum') return decodeEnum(shape, typeName, value);
+    if (shape.kind === 'union') return decodeUnion(out, shape, typeName, value);
     const item = out.fresh('value');
     const errors = out.fresh('errors');
-    return `match ${decodeValue(out, shape, value, [])} {
+    return `match ${decodeValue(out, shape, value, rootPath)} {
     Schema.Result.Ok(${item}) -> Schema.Result.Ok(${typeName}.(${item}))
     Schema.Result.Err(${errors}) -> Schema.Result.Err(${errors})
 }`;
@@ -910,10 +1002,10 @@ function decodeRecordValue(
     out: Out,
     fields: readonly ShapeField[],
     value: string,
-    path: readonly string[],
+    path: Path,
     typeName?: string,
 ): string {
-    const p = JSON.stringify(path);
+    const p = pathSource(path);
     const entries = out.fresh('entries');
     const own = fields.map((field) => {
         const variable = out.fresh('field');
@@ -925,7 +1017,7 @@ function decodeRecordValue(
                 field.shape,
                 field.key,
                 entries,
-                [...path, field.key],
+                within(path, field.key),
                 field.default,
             ),
         };
@@ -999,7 +1091,75 @@ function decodeEnum(
 }`;
 }
 
-function encodeValue(out: Out, shape: Shape, value: string, path: readonly string[]): string {
+/**
+ * A union owner's decoder: match `ICase(name, items)`, pick the case by name, require the case's
+ * arity, and decode each payload item at its own index. Payload errors are all reported.
+ */
+function decodeUnion(
+    out: Out,
+    shape: Extract<Shape, { kind: 'union' }>,
+    typeName: string,
+    value: string,
+): string {
+    const tag = out.fresh('tag');
+    const items = out.fresh('items');
+    const expected = q(shape.cases.map((one) => one.name).join('|'));
+    const decodeCase = (one: (typeof shape.cases)[number]): string => {
+        if (!one.payload.length)
+            return `match ${items} {
+    [] -> Schema.Result.Ok(${typeName}.${one.name})
+    _ -> Schema.Result.Err([Schema.arityError([], 0)])
+}`;
+        const bound = one.payload.map((item, index) => ({
+            item,
+            index,
+            input: out.fresh('input'),
+            result: out.fresh('part'),
+        }));
+        const errors = out.fresh('errors');
+        const construct = `${typeName}.${one.name}(${bound.map((one) => one.result).join(', ')})`;
+        const failures = bound
+            .map((one) => `Schema.errorsOf(${one.result})`)
+            .reduceRight((rest, one) => `Schema.concat(${one}, ${rest})`, '[]');
+        const success =
+            bound.length === 1
+                ? `match ${bound[0]!.result} {
+    Schema.Result.Ok(${bound[0]!.result}) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
+    Schema.Result.Err(_) -> Schema.Result.Err(${errors})
+}`
+                : `match (${bound.map((one) => one.result).join(', ')}) {
+    (${bound.map((one) => `Schema.Result.Ok(${one.result})`).join(', ')}) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
+    _ -> Schema.Result.Err(${errors})
+}`;
+        return `match ${items} {
+    [${bound.map((one) => one.input).join(', ')}] -> {
+        ${bound
+            .map(
+                (one) =>
+                    `let ${one.result} = ${decodeValue(out, one.item, one.input, within(rootPath, String(one.index)))}`,
+            )
+            .join('\n        ')}
+        let ${errors} = ${failures}
+        ${indent(success, 8)}
+    }
+    _ -> Schema.Result.Err([Schema.arityError([], ${bound.length})])
+}`;
+    };
+    const unknown = `Schema.Result.Err([Schema.error([], "union-tag", ${expected})])`;
+    const chain = shape.cases.length
+        ? `${shape.cases
+              .map((one) => `if ${tag} == ${q(one.name)} then {\n${indent(decodeCase(one), 4)}\n}`)
+              .join(' else ')} else { ${unknown} }`
+        : unknown;
+    return `{
+    match ${value} {
+        Schema.Input.ICase(${tag}, ${items}) -> ${chain}
+        _ -> Schema.Result.Err([Schema.error([], "shape", "union")])
+    }
+}`;
+}
+
+function encodeValue(out: Out, shape: Shape, value: string, path: Path): string {
     switch (shape.kind) {
         case 'scalar':
             return encodeScalar(shape.name, value);
@@ -1010,7 +1170,7 @@ function encodeValue(out: Out, shape: Shape, value: string, path: readonly strin
             return `{
     match Schema.encode(${schemaRef(shape.ref)}(), ${value}) {
         Schema.Result.Ok(${item}) -> Schema.Result.Ok(${item})
-        Schema.Result.Err(${errors}) -> Schema.Result.Err(Schema.prepend(${JSON.stringify(path)}, ${errors}))
+        Schema.Result.Err(${errors}) -> Schema.Result.Err(Schema.prepend(${pathSource(path)}, ${errors}))
     }
 }`;
         }
@@ -1030,8 +1190,18 @@ function encodeValue(out: Out, shape: Shape, value: string, path: readonly strin
         }
         case 'record':
             return encodeRecord(out, shape.fields, value, path);
+        case 'list': {
+            const item = out.fresh('item');
+            const at = out.fresh('at');
+            return `{
+    Schema.encodeList(${value}, fn (${item}, ${at}: List(String)) {
+        ${indent(encodeValue(out, shape.item, item, { keys: [], root: at }), 8)}
+    }, ${pathSource(path)})
+}`;
+        }
         case 'enum':
-            throw new Error('An enum shape is encoded by its owner');
+        case 'union':
+            throw new Error('An enum or union shape is encoded by its owner');
     }
 }
 
@@ -1057,7 +1227,7 @@ function encodeRecord(
     out: Out,
     fields: readonly { key: string; shape: Shape }[],
     value: string,
-    path: readonly string[],
+    path: Path,
     typeName?: string,
 ): string {
     if (!fields.length) return `Schema.Result.Ok(Schema.Input.IRecord([]))`;
@@ -1073,7 +1243,7 @@ function encodeRecord(
         ? parts.reduceRight((rest, one) => `Schema.concat(${one}, ${rest})`, '[]')
         : '[]';
     const fieldText = (field: (typeof bound)[number]) =>
-        encodeValue(out, field.shape, field.variable, [...path, field.key]);
+        encodeValue(out, field.shape, field.variable, within(path, field.key));
     const ok =
         bound.length === 1
             ? `match ${bound[0]!.encoded} {
@@ -1095,7 +1265,8 @@ function encodeRecord(
 }
 
 function encodeOwner(out: Out, shape: Shape, typeName: string, value: string): string {
-    if (shape.kind === 'record') return encodeRecord(out, shape.fields, value, [], typeName);
+    if (shape.kind === 'record') return encodeRecord(out, shape.fields, value, rootPath, typeName);
+    if (shape.kind === 'union') return encodeUnion(out, shape, typeName, value);
     if (shape.kind === 'enum') {
         const arm = shape.cases
             .map(
@@ -1112,6 +1283,55 @@ function encodeOwner(out: Out, shape: Shape, typeName: string, value: string): s
     const inner = out.fresh('inner');
     return `{
     let ${typeName}.(${inner}) = ${value}
-    ${indent(encodeValue(out, shape, inner, []), 4)}
+    ${indent(encodeValue(out, shape, inner, rootPath), 4)}
+}`;
+}
+
+/** A union owner's encoder: one arm per case, building `ICase(name, payload)`. */
+function encodeUnion(
+    out: Out,
+    shape: Extract<Shape, { kind: 'union' }>,
+    typeName: string,
+    value: string,
+): string {
+    const arm = (one: (typeof shape.cases)[number]): string => {
+        if (!one.payload.length)
+            return `${typeName}.${one.name} -> Schema.Result.Ok(Schema.Input.ICase(${q(one.name)}, []))`;
+        const bound = one.payload.map((item, index) => ({
+            item,
+            index,
+            part: out.fresh('part'),
+            encoded: out.fresh('encoded'),
+        }));
+        const errors = out.fresh('errors');
+        const failures = bound
+            .map((one) => `Schema.errorsOf(${one.encoded})`)
+            .reduceRight((rest, one) => `Schema.concat(${one}, ${rest})`, '[]');
+        const built = `Schema.Result.Ok(Schema.Input.ICase(${q(one.name)}, [${bound.map((one) => one.encoded).join(', ')}]))`;
+        const ok =
+            bound.length === 1
+                ? `match ${bound[0]!.encoded} {
+    Schema.Result.Ok(${bound[0]!.encoded}) -> ${built}
+    Schema.Result.Err(_) -> Schema.Result.Err(${errors})
+}`
+                : `match (${bound.map((one) => one.encoded).join(', ')}) {
+    (${bound.map((one) => `Schema.Result.Ok(${one.encoded})`).join(', ')}) -> ${built}
+    _ -> Schema.Result.Err(${errors})
+}`;
+        return `${typeName}.${one.name}(${bound.map((one) => one.part).join(', ')}) -> {
+    ${bound
+        .map(
+            (one) =>
+                `let ${one.encoded} = ${encodeValue(out, one.item, one.part, within(rootPath, String(one.index)))}`,
+        )
+        .join('\n    ')}
+    let ${errors} = ${failures}
+    ${indent(ok, 4)}
+}`;
+    };
+    return `{
+    match ${value} {
+        ${shape.cases.map((one) => indent(arm(one), 8).trimStart()).join('\n        ')}
+    }
 }`;
 }

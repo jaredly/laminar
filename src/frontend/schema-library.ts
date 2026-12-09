@@ -440,6 +440,54 @@ impl Schema {
         decodeItems(items, decodeOne, path, 0, [], [])
     }
 
+    fn encodeItems(
+        items: List(t),
+        encodeOne: (t, List(String)) ={![]}> Result(Input, List(ValidationError)),
+        path: List(String),
+        index: Int,
+        values: List(Input),
+        failures: List(ValidationError),
+    ): Result(Input, List(ValidationError)) {
+        match items {
+            [] -> {
+                match failures {
+                    [] -> Result.Ok(Input.IList(reverse(values)))
+                    _ -> Result.Err(reverse(failures))
+                }
+            }
+            [item, ...rest] -> {
+                match encodeOne(item, indexPath(path, index)) {
+                    Result.Ok(value) -> encodeItems(
+                        rest,
+                        encodeOne,
+                        path,
+                        index + 1,
+                        [value, ...values],
+                        failures,
+                    )
+                    Result.Err(errors) -> encodeItems(
+                        rest,
+                        encodeOne,
+                        path,
+                        index + 1,
+                        values,
+                        reverseInto(errors, failures),
+                    )
+                }
+            }
+        }
+    }
+
+    // Encode every element with \`encodeOne\` (which receives the element's own path) into an
+    // \`IList\`; all element errors are reported, in order. Linear.
+    fn encodeList(
+        items: List(t),
+        encodeOne: (t, List(String)) ={![]}> Result(Input, List(ValidationError)),
+        path: List(String),
+    ): Result(Input, List(ValidationError)) {
+        encodeItems(items, encodeOne, path, 0, [], [])
+    }
+
     fn errorsOf(result: Result(a, List(ValidationError))): List(ValidationError) {
         match result {
             Result.Ok(_) -> []
