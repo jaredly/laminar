@@ -46,18 +46,21 @@ impl Render {
     fn hexOf(schema: Schema(m), message: m): Schema.Result(String, String) {
         match Schema.encode(schema, message) {
             Schema.Result.Err(errors) -> Schema.Result.Err(Schema.errorsText(errors))
-            Schema.Result.Ok(input) -> if Snapshot.finite(input) then {
-                Schema.Result.Ok(hex(Snapshot.bytesOf(input)))
-            } else {
-                Schema.Result.Err("non-finite: a float is infinite or not a number")
+            Schema.Result.Ok(input) -> match Snapshot.encodeInput(input) {
+                Schema.Result.Ok(bytes) -> {
+                    let mut owned = dup(bytes)
+                    Schema.Result.Ok(hexFrom(0, ~owned, ""))
+                }
+                Schema.Result.Err(why) -> Schema.Result.Err(why)
             }
         }
     }
 
-    fn hex(bytes: List(Int)): String {
-        match bytes {
-            [] -> ""
-            [byte, ...rest] -> "${digit(byte / 16)}${digit(byte % 16)}${hex(rest)}"
+    // Two lowercase hex digits per byte, in order.
+    fn hexFrom(at: Int, ~bytes: ~Vector(U8), acc: String): String {
+        if at == Vector.size(~bytes) then { acc } else {
+            let byte = try { Int.fromInteger(dup(~bytes[at])) } catch { _ -> 0 }
+            hexFrom(at + 1, ~bytes, "${acc}${digit(byte / 16)}${digit(byte % 16)}")
         }
     }
 
