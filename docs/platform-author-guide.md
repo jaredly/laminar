@@ -418,9 +418,10 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 - **Recursion** (a type that reaches itself, through a field, a payload or a list) is rejected with
   `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
   reference stay `schema-unsupported`; so do `Vector(t)`, tuples and maps.
-- **Size.** The generated code is linear in the data, but the TypeScript backend passes a list between functions
-  by deep copy, so a model or message holding thousands of list elements can overflow the host stack and costs
-  more than linear time per call (`Snapshot.lm` documents about five to eight thousand elements). Keep a hosted
+- **Size.** The generated code is linear in the data, and a read of a plain value aliases it instead of copying.
+  A list's length therefore does not consume stack or make a loop quadratic; the writer walks a list with self
+  tail calls, so its stack depth is the value's nesting depth. A hosted model is bounded by the transport format
+  (1 MiB, nesting depth 64) and by any non-tail recursion in the code that builds or walks it. Keep a hosted
   model small; collections that need to be large are a job for a platform operation, not for a snapshot.
 
 ### The snapshot and transport byte format

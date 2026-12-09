@@ -191,7 +191,11 @@ describe('Snapshot.lm writer: lists and payload unions', () => {
             },
             input: modelInput({
                 counts: list(int('1'), int('-2'), int('3')),
-                shapes: list(kase('Zed'), kase('Circle', int('5')), kase('Rect', int('2'), int('3'))),
+                shapes: list(
+                    kase('Zed'),
+                    kase('Circle', int('5')),
+                    kase('Rect', int('2'), int('3')),
+                ),
                 grid: list(list(int('1')), list(), list(int('2'), int('3'))),
                 main: some(kase('Rect', int('1'), int('1'))),
             }),
@@ -242,21 +246,29 @@ import Snapshot
 fn range(from: Int, to: Int, acc: List(Int)): List(Int) {
     if to < from then { acc } else { range(from, to - 1, [to, ...acc]) }
 }
-fn ints(items: List(Int)): List(Schema.Input) {
+// Built front to back and reversed, so every loop is a self tail call: the writer's own
+// limits, not the test's list construction, decide how long a list may be.
+fn reverseInputs(xs: List(Schema.Input), acc: List(Schema.Input)): List(Schema.Input) {
+    match xs {
+        [] -> acc
+        [x, ...rest] -> reverseInputs(rest, [x, ...acc])
+    }
+}
+fn ints(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     match items {
-        [] -> []
-        [n, ...rest] -> [Schema.Input.IInteger("\${n}"), ...ints(rest)]
+        [] -> reverseInputs(acc, [])
+        [n, ...rest] -> ints(rest, [Schema.Input.IInteger("\${n}"), ...acc])
     }
 }
 fn even(n: Int): Bool { try { n % 2 == 0 } catch { _ -> false } }
-fn shapes(items: List(Int)): List(Schema.Input) {
+fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     match items {
-        [] -> []
+        [] -> reverseInputs(acc, [])
         [n, ...rest] -> {
             let one = if even(n) then { Schema.Input.ICase("Zed", []) } else {
                 Schema.Input.ICase("Circle", [Schema.Input.IInteger("\${n}")])
             }
-            [one, ...shapes(rest)]
+            shapes(rest, [one, ...acc])
         }
     }
 }
@@ -281,8 +293,8 @@ fn measure(input: Schema.Input): List(Int) {
 {
     let numbers = range(1, ${count}, [])
     measure(Schema.Input.IRecord([
-        ("counts", Schema.Input.IList(ints(numbers))),
-        ("shapes", Schema.Input.IList(shapes(numbers))),
+        ("counts", Schema.Input.IList(ints(numbers, []))),
+        ("shapes", Schema.Input.IList(shapes(numbers, []))),
         ("grid", Schema.Input.IList([])),
         ("main", Schema.Input.INone),
     ]))
@@ -312,21 +324,28 @@ describe('Snapshot.lm writer: long lists', () => {
         expect(execute(bigProgram(150))).toEqual(expectedMeasure(150));
     });
 
-    it('saves 2000 integers and 2000 cases like the generated encoder (compiled TypeScript)', () => {
-        const count = 2000;
+    it('saves 20000 integers and 20000 cases like the generated encoder (compiled TypeScript)', () => {
+        const count = 20000;
         const program = checkProgram(root(bigProgram(count)), { host: host(), mode: 'dual' });
         const compiled = compileTs(program);
         const build = buildTs([{ name: 'snapshot_big', source: compiled.code, stdin: '' }]);
         try {
             expect(build.runs.length).toBeGreaterThan(0);
             for (const run of build.runs) {
-                const outcome = run.result as { result?: unknown; trap?: string; runtimeFailure?: string };
+                const outcome = run.result as {
+                    result?: unknown;
+                    trap?: string;
+                    runtimeFailure?: string;
+                };
                 expect([run.runtime, outcome.runtimeFailure, outcome.trap]).toEqual([
                     run.runtime,
                     undefined,
                     undefined,
                 ]);
-                expect([run.runtime, outcome.result]).toEqual([run.runtime, expectedMeasure(count)]);
+                expect([run.runtime, outcome.result]).toEqual([
+                    run.runtime,
+                    expectedMeasure(count),
+                ]);
             }
         } finally {
             build.cleanup();

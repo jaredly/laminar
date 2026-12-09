@@ -172,6 +172,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         used: boolean;
         captures: readonly unknown[];
         linear: boolean;
+        /** No state or linear capture: the checker lets it be shared, so it is not affine. */
+        shared: boolean;
         clone: () => unknown;
     };
     // Keep ordinary callable signatures; ownership metadata never appears in the ABI.
@@ -199,9 +201,12 @@ export function createRuntime(options: RuntimeOptions = {}) {
         if (typeof value === 'function') {
             const state = closures.get(value);
             if (!state) return;
-            if (debug && state.used) trap('affine-twice');
-            if (debug && state.linear) trap('owned-lens-leak');
-            state.used = true;
+            // A shared closure has no affinity: dropping one holder observes nothing.
+            if (!state.shared) {
+                if (debug && state.used) trap('affine-twice');
+                if (debug && state.linear) trap('owned-lens-leak');
+                state.used = true;
+            }
             state.captures.forEach(dispose);
             disposed++;
             if (debug) options.onDisposeClosure?.();
@@ -213,17 +218,20 @@ export function createRuntime(options: RuntimeOptions = {}) {
         factory: (...captures: C) => (...args: A) => R,
         captures: C,
         linear = false,
+        /** The checker found no state or linear capture, so every holder may call it. */
+        shared = false,
     ): ((...args: A) => R) => {
         const state: ClosureState = {
             used: false,
             captures,
             linear,
-            clone: () => closure(factory, copy(captures), linear),
+            shared,
+            clone: () => closure(factory, copy(captures), linear, shared),
         };
         const fn = factory(...captures);
         const result = (...args: A): R => {
-            if (debug && state.used) trap('affine-twice');
-            state.used = true;
+            if (debug && !shared && state.used) trap('affine-twice');
+            if (!shared) state.used = true;
             return fn(...args);
         };
         closures.set(result, state);

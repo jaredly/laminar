@@ -16,12 +16,12 @@
 // encoded size, then one vector of exactly that size is allocated and `write` fills it, returning
 // the next free position. Every loop over a string, a record's entries or a list's items is a self
 // tail call, which the backends turn into a loop, so the stack depth is the nesting depth of the
-// value and not its length. The remaining limit is the language runtime's: a `List` is a chain of
-// cells, and the TypeScript backend deep-copies a list each time a function receives it, so one
-// list of roughly eight thousand elements (or a string of that many characters) overflows the host
-// stack there whatever the writer does. An earlier version that collected the bytes in a list
-// overflowed at about a thousand elements, which is why the output is never listed here
-// (test/snapshot-writer-lists.test.ts saves 2000-element lists through the compiled backend).
+// value and not its length. A read of a plain value aliases it rather than copying it
+// (docs/plans/ts-shared-reads-plan.md), so passing a long list or a long string to a function does
+// not grow the stack there either. An earlier version that collected the bytes in a list
+// overflowed at about a thousand elements, and a shared read used to deep-copy the list, which
+// overflowed at about eight thousand; that is why the output is never listed here
+// (test/snapshot-writer-lists.test.ts saves 20000-element lists through the compiled backend).
 // Snapshots are meant for application state, not bulk data. The transport limit (1 MiB) applies to
 // saving too.
 

@@ -191,7 +191,10 @@ keep(2 ** 60); // throws LaminarTrap('int-range')
 The runtime holds lens constructors (`ref`, `project`, `borrow`, `cell`, `scoped`,
 `tupleLens`, `constructorLens`), `Char`, `Vector`, numeric dictionaries, structural
 equality, deep copy, display, the ambient dependency context, `LaminarTrap` /
-`LaminarThrow`, and the natives. It imports nothing platform-specific.
+`LaminarThrow`, and the natives. It imports nothing platform-specific. A read of a plain
+binding is an alias, not a copy: `rt.copy` is emitted only for an owned copy, such as an
+explicit `dup`/`!` or the implicit copy of a plain value into `mut` storage. A closure the
+checker finds shareable (no state or linear capture) is not affine at runtime either.
 
 Host services arrive as `TsHost` (all optional): `stdout`, `stdin`, `key`, `seed`,
 `readFileSync`, `writeFileSync`. A missing service traps. `hosts/node.ts` implements
