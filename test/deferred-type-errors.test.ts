@@ -1272,6 +1272,36 @@ other()`;
     });
 });
 
+// Phase 0 of docs/plans/allow-toplevel-errors.md pins today's behavior: a top-level throw is a
+// type error in both modes, and defer replaces the whole entry expression with a trap. Phase 1
+// flips defer to accept it and report the value when it is reached.
+describe('top-level uncaught errors', () => {
+    const source = `type Gone := [Gone]
+fn f() { throw Gone }
+f()`;
+
+    it('strict checking rejects a top-level throw with uncaught-error', () => {
+        let failure: CompileError | undefined;
+        try {
+            checkSourceWithItems(source);
+        } catch (error) {
+            failure = error as CompileError;
+        }
+        expect(failure).toBeInstanceOf(CompileError);
+        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['uncaught-error']);
+        expect(failure!.diagnostics[0]!.message).toBe('Nothing catches Gone, thrown here');
+    });
+
+    it('defer checking reports it and traps the entry rather than running it', () => {
+        const checked = checkSourceWithItems(source, { typeErrors: 'defer' });
+        expect(checked.diagnostics.map((d) => d.code)).toEqual(['uncaught-error']);
+        expect(JSON.stringify(checked.program).match(/"op":"trap"/g)).toHaveLength(1);
+        const trapped = stdoutOf(() => executeTypedProgram(checked.program));
+        expect(trapped?.diagnostic?.code ?? trapped?.code).toBe('uncaught-error');
+        expect(trapped?.message).toBe('Nothing catches Gone, thrown here');
+    });
+});
+
 describe('what still blocks emission', () => {
     const defer = (source: string) => () => checkSourceWithItems(source, { typeErrors: 'defer' });
     const code = (work: () => unknown) => {
