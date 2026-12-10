@@ -473,7 +473,16 @@ export function lowerC(
             ? [
                   ...options.boundary.headers.map((header) => `#include "${header}"`),
                   '#include <string.h>',
-                  'typedef struct lm_arena_block { struct lm_arena_block *previous; unsigned char bytes[]; } lm_arena_block;',
+                  // List arrays hold structs and doubles, so `bytes` must be aligned for any
+                  // wire element. Boundaries without lists keep the byte-aligned declaration.
+                  ...(options.boundary.aggregates.some((entry) => entry.kind === 'list')
+                      ? [
+                            '#include <stddef.h>',
+                            'typedef struct lm_arena_block { struct lm_arena_block *previous; _Alignas(max_align_t) unsigned char bytes[]; } lm_arena_block;',
+                        ]
+                      : [
+                            'typedef struct lm_arena_block { struct lm_arena_block *previous; unsigned char bytes[]; } lm_arena_block;',
+                        ]),
                   'typedef struct { lm_arena_block *last; size_t length; } lm_arena;',
                   'enum { LM_CONV_OK = 0, LM_CONV_INVALID = 1, LM_CONV_ALLOC = 2 };',
               ]
@@ -1611,10 +1620,6 @@ export function lowerC(
     };
     /** Generate (once) the wire<->concrete conversion for one plan at one concrete layout. */
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
-        // Platform unions 03 stage 3 adds the C list conversions; until then fail loudly rather
-        // than fall through to the scalar copy below.
-        if (plan.kind === 'list')
-            return unsupported('List and Vector wire conversions are not implemented in C yet');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
@@ -1690,6 +1695,193 @@ export function lowerC(
                     return;
                 }
                 return unsupported('A resource needs a one-case concrete layout');
+            }
+            // A list or vector. The wire form is an element array view (`data`, `length`); the
+            // concrete form is a vector buffer or a boxed cons chain. Chains are built from the
+            // back and walked forward in loops, never by recursion, so any length converts.
+            if (plan.kind === 'list') {
+                const wireElement = cWireType(plan.element);
+                const invalid: Statement = 'return LM_CONV_INVALID;';
+                if (concreteLayout.kind === 'vector') {
+                    const elementLayout = element(layoutId);
+                    const elementType = type(elementLayout);
+                    const helper = wireHelper(plan.element, elementLayout, direction);
+                    const s = wireVar('status');
+                    if (direction === 'in') {
+                        const elements = wireVar('elements');
+                        const partial: Statement[] = [];
+                        drop({ expression: cc`${elements}[j]`, layout: elementLayout }, partial);
+                        body.push(
+                            { head: 'if (!value.data && value.length)', body: [invalid] },
+                            // Neither the host's array nor the copy can be that large.
+                            {
+                                head: `if (value.length > (uint64_t)(SIZE_MAX / sizeof(${wireElement})) || value.length > (uint64_t)(SIZE_MAX / sizeof(${elementType})))`,
+                                body: [invalid],
+                            },
+                            cc`*out = (${ctype}){0};`,
+                            { head: 'if (!value.length)', body: ['return LM_CONV_OK;'] },
+                            cc`${elementType} *${elements} = ${use('allocate_context')}((size_t)value.length * sizeof *${elements});`,
+                            {
+                                head: 'for (size_t i = 0; i < (size_t)value.length; i++)',
+                                body: [
+                                    cc`int ${s} = ${use(helper)}(value.data[i], &${elements}[i]);`,
+                                    {
+                                        head: `if (${s})`,
+                                        body: [
+                                            // The failing element released itself; free the
+                                            // converted ones, then the buffer, exactly once.
+                                            ...(partial.length
+                                                ? [
+                                                      {
+                                                          head: 'for (size_t j = 0; j < i; j++)',
+                                                          body: partial,
+                                                      } satisfies Statement,
+                                                  ]
+                                                : []),
+                                            cc`${use('release_context')}(${elements});`,
+                                            cc`return ${s};`,
+                                        ],
+                                    },
+                                ],
+                            },
+                            cc`out->elements = ${elements};`,
+                            'out->length = (size_t)value.length;',
+                            'out->capacity = (size_t)value.length;',
+                            'return LM_CONV_OK;',
+                        );
+                    } else {
+                        body.push(
+                            cc`*out = (${wtype}){0};`,
+                            { head: 'if (!value.length)', body: ['return LM_CONV_OK;'] },
+                            {
+                                head: `if (value.length > SIZE_MAX / sizeof(${wireElement}))`,
+                                body: ['return LM_CONV_ALLOC;'],
+                            },
+                            cc`${wireElement} *data = ${use('lm_arena_alloc')}(arena, value.length * sizeof *data);`,
+                            { head: 'if (!data)', body: ['return LM_CONV_ALLOC;'] },
+                            {
+                                head: 'for (size_t i = 0; i < value.length; i++)',
+                                body: [
+                                    cc`int ${s} = ${use(helper)}(value.elements[i], &data[i], arena);`,
+                                    { head: `if (${s})`, body: [cc`return ${s};`] },
+                                ],
+                            },
+                            'out->data = data;',
+                            'out->length = (uint64_t)value.length;',
+                            'return LM_CONV_OK;',
+                        );
+                    }
+                    return;
+                }
+                const getLayout = (id: string) => layouts.get(id);
+                const cons = mapConcreteCase(getLayout, layoutId, {
+                    name: 'cons',
+                    payload: [0, 1],
+                });
+                const nil = mapConcreteCase(getLayout, layoutId, { name: 'nil', payload: [] });
+                if (
+                    concreteLayout.kind !== 'union' ||
+                    !cons ||
+                    !nil ||
+                    cons.storage !== 'boxed' ||
+                    !cons.payloadLayout ||
+                    !cons.items[0]
+                )
+                    return unsupported('A wire list needs a vector or a boxed cons list layout');
+                const headLayout = cons.items[0];
+                const headType = type(headLayout);
+                const cellType = type(cons.payloadLayout);
+                const consTag = tagValue(layoutId, cons.index);
+                const nilTag = tagValue(layoutId, nil.index);
+                const consMember = `v${cons.index}`;
+                const helper = wireHelper(plan.element, headLayout, direction);
+                const s = wireVar('status');
+                const cell = wireVar('cell');
+                if (direction === 'in') {
+                    const list = wireVar('list');
+                    const item = wireVar('item');
+                    const next = wireVar('next');
+                    const releaseHead: Statement[] = [];
+                    drop({ expression: cc`${cell}->item0`, layout: headLayout }, releaseHead);
+                    body.push(
+                        { head: 'if (!value.data && value.length)', body: [invalid] },
+                        {
+                            head: `if (value.length > (uint64_t)(SIZE_MAX / sizeof(${wireElement})))`,
+                            body: [invalid],
+                        },
+                        cc`${ctype} ${list} = (${ctype}){.tag = ${nilTag}};`,
+                        {
+                            head: 'for (uint64_t i = value.length; i > 0; i--)',
+                            body: [
+                                cc`${headType} ${item} = (${headType}){0};`,
+                                cc`int ${s} = ${use(helper)}(value.data[i - 1], &${item});`,
+                                {
+                                    head: `if (${s})`,
+                                    body: [
+                                        // Release the chain built so far, one cell at a time.
+                                        // Every cell is fresh and unshared.
+                                        {
+                                            head: `while (${list}.tag == ${consTag})`,
+                                            body: [
+                                                cc`${cellType} *${cell} = ${list}.as.${consMember};`,
+                                                cc`${ctype} ${next} = ${cell}->item1;`,
+                                                ...releaseHead,
+                                                cc`${use('release_context')}(${cell});`,
+                                                cc`${list} = ${next};`,
+                                            ],
+                                        },
+                                        cc`return ${s};`,
+                                    ],
+                                },
+                                cc`${cellType} *${cell} = ${use('allocate_context')}(sizeof *${cell});`,
+                                cc`*${cell} = (${cellType}){.item0 = ${item}, .item1 = ${list}};`,
+                                cc`${list} = (${ctype}){.tag = ${consTag}, .as.${consMember} = ${cell}};`,
+                            ],
+                        },
+                        cc`*out = ${list};`,
+                        'return LM_CONV_OK;',
+                    );
+                } else {
+                    const cursor = wireVar('cursor');
+                    const count = wireVar('count');
+                    const data = wireVar('data');
+                    body.push(
+                        cc`*out = (${wtype}){0};`,
+                        `size_t ${count} = 0;`,
+                        cc`${ctype} ${cursor} = value;`,
+                        {
+                            head: `while (${cursor}.tag == ${consTag})`,
+                            body: [
+                                cc`${cellType} *${cell} = ${cursor}.as.${consMember};`,
+                                { head: `if (!${cell})`, body: [invalid] },
+                                `${count}++;`,
+                                cc`${cursor} = ${cell}->item1;`,
+                            ],
+                        },
+                        { head: `if (${cursor}.tag != ${nilTag})`, body: [invalid] },
+                        { head: `if (!${count})`, body: ['return LM_CONV_OK;'] },
+                        {
+                            head: `if (${count} > SIZE_MAX / sizeof(${wireElement}))`,
+                            body: ['return LM_CONV_ALLOC;'],
+                        },
+                        cc`${wireElement} *${data} = ${use('lm_arena_alloc')}(arena, ${count} * sizeof *${data});`,
+                        { head: `if (!${data})`, body: ['return LM_CONV_ALLOC;'] },
+                        cc`${cursor} = value;`,
+                        {
+                            head: `for (size_t i = 0; i < ${count}; i++)`,
+                            body: [
+                                cc`${cellType} *${cell} = ${cursor}.as.${consMember};`,
+                                cc`int ${s} = ${use(helper)}(${cell}->item0, &${data}[i], arena);`,
+                                { head: `if (${s})`, body: [cc`return ${s};`] },
+                                cc`${cursor} = ${cell}->item1;`,
+                            ],
+                        },
+                        cc`out->data = ${data};`,
+                        `out->length = (uint64_t)${count};`,
+                        'return LM_CONV_OK;',
+                    );
+                }
+                return;
             }
             // A structural union. Public cases (one-based, canonical order) and the compiler's
             // concrete cases are matched by NAME only; the wire tag is checked before the
