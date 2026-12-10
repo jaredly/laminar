@@ -1,285 +1,349 @@
-# Uncaught errors in top-level items
+# Uncaught errors in top-level items and at platform boundaries
 
 Status: proposal (2026-12-10). Original request:
-[`docs/tasks/allow-toplevel-errors.md`](../tasks/allow-toplevel-errors.md).
+[`docs/tasks/allow-toplevel-errors.md`](../tasks/allow-toplevel-errors.md). The platform case
+was added the same day; see [Platform applications](#platform-applications).
 
 ## Goal
 
-An expression at the top of a file may throw without being caught. In the permissive
-`--type-errors defer` mode (the default of `run`, `build`, `emit` and `test`) such a program
-checks and runs; if the error is reached at runtime it propagates out of the throw point and out
-of the program, the host reports its case and payload, and the process exits nonzero (it stops;
-it does not trap). In `--type-errors strict` mode, and always in `laminar check` and `rejects`
-blocks, it stays the `uncaught-error` diagnostic it is today.
+An expression at the top of a file may throw without being caught. A platform application's
+`main` may throw more errors than the platform's `requires` signature allows. In the permissive
+`--type-errors defer` mode (the default of `run`, `build`, `emit` and `test`) both check and run;
+if the error is reached at runtime it is an **uncaught error**: it unwinds the scopes it leaves,
+is reported, and terminates the run with a nonzero exit. In `--type-errors strict` mode, and
+always in `laminar check` and `rejects` blocks, both stay type errors.
 
-This does not change functions. A definition's throws are already part of its type, and a test
-body is already wrapped in `try` that reports `TestFailed`. Only the program's entry expressions
-gain a way to carry a throw out of the program.
+This does not change functions. A definition's throws are already part of its type. Errors within
+a documented row keep flowing through the typed error channel; only errors *beyond* a declared
+row get the new treatment.
 
 The one sentence to teach:
 
-> In permissive mode a top-level expression may throw. An uncaught throw stops the program, like
-> an uncaught exception in any other language: it unwinds normally, the host reports the error
-> value, and the process exits nonzero. It is a propagated checked error, not a trap/`abort()`.
+> In permissive mode an error may exceed a declared row. It is not caught by anything that does
+> not name it; it unwinds and aborts the run with a report, like an uncaught exception.
 
 ## What happens today
 
-`Inferencer.requireNoThrows` (`src/frontend/infer.ts`) settles the item's throw row and, if it
-has cases, reports `uncaught-error` ("Nothing catches A, B, thrown here"). It runs for every
-member of every checked group. Named definitions normally have an empty item sink because their
-throws belong to the inferred function type, so in practice the diagnostic fires for the
-program's expression items (`use` units). The rule is stated in
-[`docs/done/exceptions-plan.md`](../done/exceptions-plan.md), "The top of the program".
+### Top-level expressions
+
+`Inferencer.requireNoThrows` (`src/frontend/infer.ts`) settles the item's throw row and, if it has
+cases, reports `uncaught-error` ("Nothing catches A, B, thrown here"). Named definitions normally
+have an empty item sink because their throws belong to the inferred function type, so the
+diagnostic fires for the program's expression items.
 
 In `defer` mode the error is a `TypeDiagnostic`, so checking continues, but the entry is a `use`
 unit: the `use` arm in `analyze` (`src/frontend.ts`) retries through `salvage`, which replaces the
 whole top-level expression with a trap because an expression has no signature to recover. The
-item never runs. `laminar check` (always strict) exits 1. Verified on 2026-12-10:
+item never runs. Verified on 2026-12-10: `check` exits 1; `run` prints the type error and then
+`laminar trap [uncaught-error]`.
 
-```sh
-$ cat /tmp/uncaught.lmr
-type E := [Gone]
-fn f() { throw Gone }
-f()
+### Platform applications
 
-$ laminar check /tmp/uncaught.lmr       # exit 1: type error [uncaught-error]
-$ laminar run   /tmp/uncaught.lmr       # prints the type error, then "laminar trap [uncaught-error]"
+A platform contract in `platform.lm` states what the host expects, e.g.
+`examples/platforms/async-cli/platform.lm`:
+
+```text
+requires { main :: () ={Console.OutputError, !Console.Stdout, !Task.Fork,
+                         !Channel.Transfer, !Clock.Pause}> () }
 ```
 
-So defer mode technically lets the file compile, but it never runs the throwing item. That is the
-gap this plan closes.
+The check is ordinary function compatibility, not a special platform rule. Two calls enforce it:
+
+- the linker appends `entry.lm`, whose `platformRun` calls `Driver.run(main)`;
+- `checkPlatformApplication` (`src/platform.ts`) appends a synthetic
+  `platformCheck0 :: (<requirement>) => ()` and calls `platformCheck0(main)`.
+
+`Driver.run` (`examples/platforms/async-cli/Driver.lm`) is typed to accept a callback that throws
+at most `Console.OutputError`, and its body catches only `OutputFailed`. Today an app whose
+`main` also throws, say, `Boom` gets a `throws-mismatch` at `Driver.run(main)` and at the synthetic
+check, then `checkPlatformRequire` relabels one at `main`. `run --type-errors defer` prints the
+diagnostics and still exits nonzero without running the program.
+
+This matters beyond one diagnostic: allowing the call means an error can escape `Driver.run` and
+`platformRun`, whose declared types say they cannot throw. It cannot travel through their typed
+error returns. It has to become fatal.
 
 Relevant existing behavior that must not change:
 
 - `laminar test` catches what a test body throws and reports a failing test
   (`Checker.checkTest` wraps the body in `try`; `src/test-runner.ts` maps the failure to
   `uncaught-error`).
-- A host export whose type can throw is still refused (`unsupported-export` in
-  `src/compiler-core.ts` and `src/backends/ts/lower.ts`). A host has no way to catch a checked
-  error yet; only the program entry gains that ability here.
+- A host export whose type can throw is still refused (`unsupported-export`). A host could not
+  catch the extra error; the same fatal escape could later lift this, but not in this plan.
 - `spawn`ed tasks still may not throw (`throw-in-task`).
 - A `const` still must be literal data, so it cannot throw.
+- Effects and dependency requirements are not relaxed, only throws.
 
 ## Semantics
 
-- In defer mode, a top-level expression with a nonempty throws row is checked normally and its
-  row is recorded as the program entry's throws.
-- Evaluating the expression runs in file order with every other top-level expression. The first
-  uncaught throw stops the program there; later expressions do not run.
-- The error propagates by ordinary unwinding to the program boundary; it is not converted into a
-  trap. The host boundary reports the error's case and payload and exits nonzero. The program's
-  own `print` output arrives first, then the report. A trap remains reserved for invalid code
-  reached under defer (and for compiler-detected faults); it bypasses cleanup and reports a
-  static diagnostic instead of a runtime error value.
+- **Within a declared row**, errors are values and behave exactly as today. `try`/`catch`,
+  platform `catch` arms, and `unsupported-throw` checks are unchanged.
+- **Beyond a declared row** (the program entry's empty row, or a platform contract row), an error
+  is uncaught. No `try` that does not name it catches it. It unwinds the scopes it leaves, is
+  reported, and terminates the run. The process exits nonzero.
+- A top-level expression runs in file order with every other one. The first uncaught throw stops
+  the program there; later expressions do not run.
+- In defer mode no diagnostic is emitted for the allowed case. `check` (strict) is how to ask for
+  the reminder.
 - In strict mode the existing diagnostic and recovery behavior is unchanged.
-- No diagnostic is emitted in defer mode for an uncaught top-level error. It is permitted, not a
-  warning; `check` (strict) is the way to ask for the reminder.
+- For a platform, the contract's throws row is what the platform's own code and host can catch.
+  In defer mode the app may exceed it; anything beyond it is uncaught at the platform boundary,
+  so the platform's normal handling still works (`OutputFailed` -> 74 for async-cli), while an
+  extra error aborts with a report using the platform's fatal-exit convention (70 for the
+  async-cli host driver).
 
-Cleanup is unchanged: an uncaught top-level throw is still an ordinary throw point. The existing
-rules apply, so the checker inserts the unwind steps for every scope the throw leaves and refuses
-one that would leave an own lens unrestored (`unrestored-lens-on-throw`) or a live linear value
-behind (`linear-live-at-throw`). The entry boundary owns nothing of its own, so it adds no
-`finally`-like cleanup.
+Cleanup is unchanged for the scopes between the throw and the escape point: the existing
+throw-point rules apply (`unrestored-lens-on-throw`, `linear-live-at-throw`). Frames between the
+escape point and the program boundary are not unwound, because their types cannot carry a
+handler; in defer mode this is the documented price of running a program that does not type
+check. A trap remains reserved for invalid code reached under defer and for compiler faults.
 
 ## Design
 
-### 1. Checking: gate the rule, keep the row
+The mechanism is a **fatal uncaught escape**, not a widened error ABI. An uncaught error is
+lowered to a throw that is marked uncatchable. Each backend reports its value and terminates.
+This works for the entry and for a platform boundary without threading a new error channel
+through every frame.
 
-`requireNoThrows` already does two separate jobs: settle the sink and close its row (needed by
-inference), and report the diagnostic (the policy). Split them:
+### 1. Checking
+
+#### Top-level expressions
+
+Split `requireNoThrows`'s two jobs: settle and close the row (needed by inference), and report
+the diagnostic (the policy).
 
 - Settle and close as today.
-- If the body is a named definition, or the mode is strict, report `uncaught-error` exactly as
-  today.
-- Otherwise (an expression item in defer mode) keep the resolved row and record it.
+- A named definition, or strict mode, reports `uncaught-error` exactly as today.
+- An expression item in defer mode reports nothing. Its throws stay in the IR as `throw`
+  instructions outside any `try`, which lowering marks uncaught. No new elaboration field is
+  needed for the top-level case.
 
-Plumbing:
+Only expression items are affected; `finishGroup` decides by the AST being a named `fn` versus an
+expression. Constants never reach this with a nonempty row.
 
-- Give `Checker` a `allowEntryThrows: boolean` constructor option, copied by `fork`. `analyze`
-  sets it from `options.typeErrors === 'defer'` (`src/frontend.ts`, where `defer` is already
-  computed). The `rejects` fork (`analyze`'s `checker.fork(..., hidden)`) must force it off,
-  because `rejects` blocks are always strict.
-- Pass it to each `Inferencer` in `Checker.checkGroup`.
-- Add `itemThrows?: Ty` to `Inference`; `Inferencer.requireNoThrows` sets it only for an
-  expression body whose row has cases.
-- In `Inferencer.publish`, pass `this.itemThrows` to `Builder.finish`. `Builder.finish`
-  (`src/frontend/elaborated.ts`) writes it to a new optional
-  `Elaboration['signature'].entryThrows: SemanticType` after converting it with the existing
-  `type(...)`/row conversion. It must be a **closed record row** there, matching
-  `throwsProperty`'s representation, so the typed-IR checker can compare it.
+#### Platform requirement coercion
 
-Only expression items are affected; `finishGroup` decides by the AST being a named `fn`
-(`ast.type === 'fn' && ast.name`) versus an expression. Constants and `impl` members never reach
-this path with a nonempty row.
+In defer mode, allow a function value whose throws row is not contained in the expected row,
+provided every case name present in **both** rows has the same payload type. Cases only in the
+actual row become uncaught; cases only in the expected row can never be thrown. The rest of the
+function type must still fit as it does today: arguments, result and capture unify, the
+dependency row fits, and effects are within the expected set. Record a `throwsCoercions` entry on
+the elaboration: the node, the expected function type and the actual function type. Do not record
+anything when the actual row is already within the expected row; that direction is handled by
+`widen` today.
 
-### 2. Typed IR: give the entry a throws row
+This is deliberately narrow:
 
-Add an optional field to `IRUnit` (`src/typed-ir/typed-ir.ts`):
+- Only shared cases must match. A case with a different payload type, a different result or
+  argument type, more effects, or a different dependency row remains an error even in defer.
+- The two platform sites (`Driver.run(main)` and `platformCheckN(main)`) are ordinary argument
+  fits, so both go through the same path. The synthetic check's adapter is never called; building
+  it is harmless.
+- `rejects` blocks force the off mode, as they do for the top-level rule.
+
+The existing `widen`/`unifyThrows` machinery (`src/frontend/types.ts`, `src/frontend/infer.ts`)
+stays as it is for the accepted direction. The coercion is caught where an argument is fitted to
+a parameter, where both function types are in hand.
+
+This is a general defer-mode relaxation, not a platform-only hook. The platform `requires` check
+is what motivates it, but the two enforcing calls are ordinary source calls and the compiler does
+not tag them as platform-specific. Applying the rule to every argument fit is simpler and
+consistent: in defer mode a callback may exceed what its consumer promises to catch, and the
+excess is fatal if it happens.
+
+### 2. IR: mark the escape
+
+Add an optional flag to the typed-IR `throw` instruction:
 
 ```ts
-/** What evaluating this unit's entry may throw. Only a unit with no `definition` has one. */
-entryThrows?: SemanticType;   // a closed record row, like a function type's `throws`
+/** This throw cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
+uncaught?: true;
 ```
 
-`lowerTypedUnit` (`src/typed-ir/lower-typed.ts`) copies `e.signature.entryThrows` into it.
-`lowerTrappedUnit` and `lowerRecoveredUnit` never set it.
+`lowerTypedUnit` sets it in two situations:
 
-`verifyTypedProgram` (`src/typed-ir/verify-ir.ts`) must treat a unit with `entryThrows` as
-having a boundary handler:
+1. **The program entry.** A throw whose nearest handler is the unit boundary (there is none) is
+   uncaught. This is exactly today's IR shape; the verifier currently rejects it with "Nothing
+   can be thrown from here". Mark these after `insertUnwind` fills in their unwind steps: a
+   `throw` in the entry block, outside any `try` body or handler, is uncaught regardless of how
+   deeply it is nested in `scope`/`case` blocks.
+2. **A throws coercion adapter.** For each `throwsCoercions` entry, lowering synthesizes a
+   wrapper closure of the expected function type. The sketch below shows it as a function of the
+   original for readability; the value handed to the caller is a closure capturing the original:
+   ```text
+   wrap :: (<expected>) => (<expected>)
+   fn wrap(entry) {
+       try {
+           entry()
+       } catch {
+           OutputFailed -> throw OutputFailed     // each case shared with the actual row
+           rest -> <uncaught rest>               // everything only in the actual row
+       }
+   }
+   ```
+   The wrapper's body calls the original with its actual throws; the handler is exhaustive over
+   the actual row, with the `rest` arm covering the difference. The `rest` arm's throw is marked
+   uncaught because the wrapper's declared row is the contract's. Lowering synthesizes this
+   directly (it has both semantic types); it does not re-enter inference.
 
-- Validate `entryThrows`: closed record, no variables, each case's payload a tuple. Reuse the
-  `throwsWithin`/`validType` vocabulary.
-- Before `verifyBlock(u.entry, state)`, install a handler of kind `'function'` with
-  `row: u.entryThrows`, empty `values`, `loans` and `places`, and no lenses. That is exactly the
-  state a throw may leave at a function boundary: nothing of the entry's may stay live.
-  `leave` then accepts a `throw` whose row is within `entryThrows`, and checks unwinding as it
-  already does for function bodies. Today the handler is `nowhere()`, which is why the IR fails
-  with "Nothing can be thrown from here".
-- Keep `fits(entry.type, irPlain(u.signature.type))`: the entry's result type is unchanged;
-  throws are not part of the block's value.
-- Require `entryThrows` only on units without a definition, and require that no `throw` reaches
-  the unit boundary when the field is absent (as today).
+The verifier (`src/typed-ir/verify-ir.ts`):
 
-`eraseRecordForms` (`src/frontend/erase-records.ts`) calls `verifyTypedProgram` unconditionally
-before erasing, so this must land with the frontend change rather than later.
+- Permits an `uncaught` throw at a boundary with no handler. Its `unwind` steps still have to
+  leave no live linear value, loan or owned lens, at the same point a normal throw does.
+- A throw without the flag that reaches a boundary still fails as today; this keeps ordinary
+  functions sound.
+- The wrapper's `uncaught` arm is checked like any other throw for the difference union.
 
-### 3. Optimize and specialize
+No change to `IRUnit.signature`, `IRFunction.type`, specialization, representations or the
+concrete entry ABI is needed. That removes the entry-throws-row design from the first draft of
+this plan.
 
-`prepareProgram` clones the program, so the new field survives. `specializeOptimizedProgram`'s
-`rewrite(copy, substitute, ...)` visits every object and substitutes `record`/`union` nodes, so
-`entryThrows` is specialized with the rest of the unit. Top-level rows contain concrete cases, so
-nothing is generic here; assert that the specialized row is closed.
+### 3. Backends
 
-`eraseUnions` (`src/frontend/erase-unions.ts`) must erase the bare row too. Its `types` walk
-converts `fn.throws` but leaves a bare record alone. In the unit transform, replace
-`entryThrows` with `this.union(this.types(entryThrows))` so layouts see a nominal union like every
-other throws row.
+An `uncaught` throw runs its unwind steps and then reports, in the target's own way.
 
-`settleThrows` needs no change: it only touches instructions. It keeps a call's `unwind` whenever
-the callee's type may throw, which is exactly the uncaught call.
+| Target | Lowering |
+| --- | --- |
+| C (`src/backends/c/lower.ts`) | The `leave` fallback for a throw with no handler currently calls `unsupported('A function that cannot throw has an error to pass on')`. For an `uncaught` throw, run the unwind, print the error's JSON value with the existing printer, then `return 1` from the source function; `main`/the entry runner propagates a nonzero exit. An unflagged throw keeps the existing diagnostic. |
+| Go (`src/backends/go/lower.ts`) | Same shape: unwind, print the error value, `os.Exit(1)` (or `laminarFatal` with a dynamic message). The unflagged fallback is unchanged. |
+| Wasm (`src/backends/wasm/lower.ts`) | Set the existing `error` global from the value, then `unreachable`/trap. The payload is not decoded yet; recorded as a limitation. |
+| TypeScript (`src/backends/ts/lower.ts`) | Throw a distinct class, `LaminarUncaught`, that does not extend `LaminarThrow`. Enclosing `catch` handlers rethrow it (`if (!(error instanceof LaminarThrow)) throw error`), so it is uncatchable by the program. The generated runner and host drivers catch it, report the value, and exit nonzero. |
+| reference (`src/eval-typed.ts`) | Throw a `BackendDiagnostic('uncaught-error', describe(value))` rather than returning `Raised`; it is not a language error and no `catch` sees it. |
+| linear / JS (`src/linear-ir/lower-linear.ts`, `src/backends/js/emit.ts`) | Allow the entry's `Raised` path (today `broken('an entry that throws')`), and report it in `runJs`/`emitJs` rather than treating it as a value. |
 
-### 4. Representation and concrete IR
+The adapter wrapper's extra-case arm is a normal `uncaught` throw, so it needs no wrapper kind in
+the concrete IR: it is just a function whose body ends in an uncaught throw. For an indirect call
+through a callable contract, the adapter closure is created at the coercion site, exactly like
+any other closure.
 
-- `RepresentationAnalysis.roots` (`src/representations/infer-representations.ts`) gains
-  `error?: ValueRepresentation`. At the root work item, when `unit.entryThrows` is present, set
-  `error: data(unit.entryThrows)`; verification in `verify-representations.ts` checks that
-  `root.error` matches `unit.entryThrows` (and that both are absent together).
-- `lowerConcreteProgram` (`src/concrete-ir/lower-concrete.ts`), when creating a non-exported
-  entry, builds `abi: table.abi([], layout(root.result), root.error && storage(root.error))`.
-  The root's error is a `data` representation, so its layout comes straight from `storage`.
-- `verifyConcreteProgram` recomputes each entry's expected ABI
-  (`aid([], storage(root.result))`); include the error layout in that expectation.
-- The exported-wrapper path is untouched: it keeps using `errorTypes` for callable types.
+### 4. Reporting
 
-An entry code object then has an error-bearing ABI, and `backends/c/lower.ts`'s `leave` can use
-`own.error` instead of `unsupported('A function that cannot throw has an error to pass on')`.
+The report is `laminar uncaught error: <value>`, where `<value>` is the same JSON encoding the
+target already uses for results (`{"kind":"variant","name":"Boom","items":[]}`), followed by a
+nonzero exit. The program's own output arrives first. Reference and TypeScript write to stderr;
+C and Go reuse the result printer, which writes to stdout, with the prefix (moving it to stderr
+needs a destination parameter through the generated `print_*` helpers and is a follow-up).
 
-### 5. Host entry behavior
+For a platform, the host driver's fatal-exit convention applies. In async-cli the driver catches
+any `Error`, writes its message and exits 70; a `LaminarUncaught` must carry a message that names
+the case and payload. Compiled platform adapters abort directly (C/Go) or trap (wasm).
 
-Each host runner must handle an entry that returns an error. The report is
-`laminar uncaught error: <value>`, where `<value>` is the same JSON encoding the target already
-uses for results (`{"kind":"variant","name":"Gone","items":[]}`), followed by exit status 1.
+### 5. CLI
 
-| Target | Where | Change |
-| --- | --- | --- |
-| reference | `src/eval-typed.ts`, `main`'s `run` | `isRaised(ran)` becomes `throw new BackendDiagnostic('uncaught-error', describe(ran.error))` instead of the generic "An error nothing caught". `describe` already renders unions and payloads. |
-| TypeScript | `cli/laminar.ts`'s `tsRuntime` runner | Catch `LaminarThrow` in the generated runner (it already imports `LaminarTrap`), print the report with the thrown `value`, set `process.exitCode = 1`. `emit --target ts` consumers see the uncaught `LaminarThrow`, which is documented. |
-| C | `src/backends/c/lower.ts`, `runEntry` | An entry with an error ABI returns the `OutcomeN` struct. Check `.failed`; on failure print the report with the existing printer, then `return 1`. In dispatch mode the per-entry helper returns `int`, and `main` returns it. |
-| Go | `src/backends/go/lower.ts`, `runEntry` | Destructure `result, err, failed := callCode(...)` when the ABI has an error; on failure print the report and `os.Exit(1)` (add `os` to imports). |
-| Wasm | `src/backends/wasm/lower.ts`, entry loop | The existing `error` global already catches an entry throw and executes `trap(4)`; keep that. The error payload is not decoded yet, so wasm aborts with a trap rather than the report. Recorded as a limitation below. |
-| linear / JS | `src/linear-ir/lower-linear.ts`, `entry()` | Today it calls `broken('an entry that throws')`. Add `LinearUnit.throws?: true`; when set, the entry's `Raised` path is the unit's result. `runJs` reports a `Raised` entry as the same `BackendDiagnostic`; `emitJs`'s embedding contract says the entry may return `Raised`. |
-
-For C and Go the existing result printer writes to stdout. The first version reports the uncaught
-error on stdout with the `laminar uncaught error: ` prefix; moving reports to stderr needs a
-destination parameter through the generated `print_*` helpers and is a follow-up. The CLI already
-forwards both streams, and the nonzero exit status disambiguates a report from a result.
-
-### 6. CLI and diagnostics
-
-- `laminar check` is unchanged: strict, exit 1, `uncaught-error` where the throw came from.
-- `run`, `build`, `emit` and `test` with the default defer mode no longer print the
-  `uncaught-error` type diagnostic for a top-level expression, and no longer trap the entry.
-- A run that reaches the uncaught error exits 1. Deferred type errors still do not change a
+- `laminar check` is unchanged: strict, exit 1, `uncaught-error` or `throws-mismatch` where the
+  problem is.
+- `run`, `build`, `emit` and `test` in defer mode no longer print the `uncaught-error` or the
+  platform `throws-mismatch` diagnostics for the allowed cases, and no longer trap the entry.
+- A run that reaches an uncaught error exits nonzero. Deferred type errors still do not change a
   successful command's exit status, as today.
-- Help text: the `--type-errors defer` paragraph in `cli/laminar.ts` and the corresponding
-  language documentation gain one sentence: a top-level expression may throw; the error escapes
-  at the program boundary.
+- Help text: the `--type-errors defer` paragraph gains one sentence: a top-level expression and a
+  platform `main` may throw beyond their declared rows; the error escapes and aborts the run.
 
 ## Stages
 
-1. **Frontend and typed IR.** Split `requireNoThrows`, plumb the mode, record
-   `entryThrows`, teach `verifyTypedProgram`, erase the row, and update the reference evaluator.
-   This is the smallest end-to-end slice: defer checks and the reference target reports the
-   actual error; strict keeps today's behavior. Everything else temporarily fails with a clear
-   backend diagnostic rather than a wrong answer.
-2. **Concrete IR and C/Go.** Root error representation, entry ABI, concrete verification, and
-   the two compiled runners. This covers `run`'s non-reference targets.
-3. **TypeScript.** The generated runner catches `LaminarThrow` and reports it. Cheap, and the
-   target already emits working code.
-4. **Wasm.** Keep the existing `trap(4)` behavior; add a decoder for the `error` global only if the
-   report is worth the exported-memory plumbing. Mark it done when a test asserts a nonzero exit.
-5. **linear / JS.** Add `LinearUnit.throws` and handle a `Raised` entry in `runJs`/`emitJs`, or
-   leave the backend's explicit `unsupported` diagnostic and document that it cannot run such a
-   program yet.
-6. **Docs and task close-out.** Update the CLI help and language documentation; move this plan to
+1. **Top-level entry, reference and TS.** Split `requireNoThrows`, plumb the mode, mark the
+   entry's throw uncaught, permit it in verification, and report in the reference evaluator and
+   the generated TS runner. This is the smallest end-to-end slice for ordinary files.
+2. **C and Go entry.** Lower an uncaught throw to unwind + report + nonzero exit. No ABI change.
+3. **Platform coercion checking.** Allow the wider-to-narrower throws fit in defer, record
+   `throwsCoercions`, and stop the duplicate `throws-mismatch` reports at the two platform sites.
+4. **Platform coercion lowering.** Synthesize the adapter and its uncatchable rest arm. Cover
+   reference and TS first (async-cli), then C/Go.
+5. **Wasm.** Keep the trap behavior; add a payload decoder only if the report is worth the
+   exported-memory plumbing.
+6. **linear / JS.** Allow and report an entry `Raised`, or keep an explicit unsupported diagnostic
+   and document it.
+7. **Docs and close-out.** Update the CLI help and language documentation; move this plan to
    `docs/done/` and mark the task landed.
 
 ## Testing
 
-Add to `test/deferred-type-errors.test.ts` (all using `typeErrors: 'defer'`):
+### Top-level
+
+Add to `test/deferred-type-errors.test.ts` (all with `typeErrors: 'defer'`):
 
 - `checkSourceWithItems` accepts `type E := [Gone]; fn f() { throw Gone }; f()` with no
-  diagnostics; the same source with `typeErrors: 'strict'` (and plain `checkSource`) still throws
-  `uncaught-error`.
-- A case with a payload: `type E := [Failed(Int)]; fn f() { throw Failed(2) }; f()`.
+  diagnostics; plain `checkSource` and `typeErrors: 'strict'` still throw `uncaught-error`.
+- A payload case: `type E := [Failed(Int)]; fn f() { throw Failed(2) }; f()`.
 - A caught top-level throw still works and runs: `try { f() } catch { Gone -> 0 }`.
-- Effects and other type errors in the same file are still deferred and reported.
+- Other type errors in the same file are still deferred and reported.
 - A `rejects` block containing an uncaught top-level throw still rejects (strict).
 - A test body that throws still produces a failing test, not a compile error.
 - A definition that throws still infers its throws row and is unaffected.
 
-Cross-backend execution cases (in the existing shape used by the deferred tests) run the program
-and assert:
+Execution cases, in the existing cross-backend shape:
 
-- reference: the reported message names the case and payload (`Gone` / `Failed(2)`), and the
-  program's earlier `print` output appears first;
-- native and Go: exit status 1, and the output contains `laminar uncaught error:` and the case
-  name;
-- TypeScript: exit status 1 and the same report;
-- wasm: exit status 1 (trap), without asserting the payload for now;
-- linear/JS: skipped until stage 5, with the known `unsupported` diagnostic asserted instead if
-  that is the chosen outcome.
+- reference: the report names the case and payload, after the program's earlier `print` output;
+- native and Go: exit status nonzero and the report contains `laminar uncaught error:` and the
+  case name;
+- TypeScript: exit status nonzero and the same report;
+- wasm: nonzero exit (trap) without asserting the payload yet;
+- linear/JS: skipped until stage 6, with the known diagnostic asserted if that is the outcome.
 
-Also add a strict-mode regression in `test/throws.test.ts`: the existing
-`expect(code('...f()')).toBe('uncaught-error')` cases stay green, because `code` uses strict
-checking.
+Add the strict-mode regression to `test/throws.test.ts`: the existing
+`expect(code('...f()')).toBe('uncaught-error')` cases stay green because `code` is strict.
+
+### Platform
+
+In `test/platforms/phase4.test.ts` (async-cli) or a sibling:
+
+- App `main` throws `Boom` (in addition to `Console.line`'s `OutputFailed`):
+  - `check` (strict) fails with `throws-mismatch`, including the `required main interface`
+    label at `main`;
+  - `prepareProject` with defer succeeds; `runProject` with defer runs;
+  - when `main` returns normally, behavior is unchanged;
+  - when `main` throws `OutputFailed`, the platform still returns 74;
+  - when `main` throws `Boom`, the run exits with the host driver's fatal code (70) and stderr
+    names `Boom` (or the generated report).
+- The same app with a wrong `main` result type, a wrong argument type, or an effect outside the
+  contract still fails in defer.
+- A platform `main` that throws *fewer* errors than the contract still works (existing `widen`
+  path).
+- A platform whose adapter is C or Go, if one is added, exercises the compiled uncaught path.
 
 ## Decisions and open questions
 
-- **Report format.** Recommend `laminar uncaught error: <json>` on stdout for compiled targets and
-  the same text on stderr for reference/TS until the printers can share a destination. If
-  uniformity matters more than scope, make stderr support part of stage 2.
-- **Wasm payload.** The value is already in the `error` global. Decoding it means exporting the
-  tag/payload or a string renderer. Deferred unless the trap-only behavior looks unacceptable.
+- **Fatal escape vs. widened ABI.** Recommend fatal. Propagating an out-of-contract error needs
+  every intermediate frame (`Driver.run`, `platformRun`) to carry an error its type says it
+  cannot throw. That means either widening every actual ABI (a large, cascading change) or
+  aborting at the escape point. Aborting matches defer mode's existing promise for invalid code
+  and the user's expectation that an uncaught error stops the program. The top-level case gets
+  simpler as a result.
+- **Adapter synthesis.** Recommend lowering synthesize it from the recorded coercion; the
+  checker only records types. If that proves awkward, the alternative is to record the coercion
+  at the call node in the elaboration and have `lower-typed.ts` build the wrapper there.
+- **Report format.** Recommend `laminar uncaught error: <json>`; compiled targets print to stdout
+  in the first version, reference/TS to stderr. Make stderr uniform later.
+- **Wasm payload.** The value is already in the `error` global; decoding means exporting it or a
+  renderer. Deferred unless the trap-only behavior is unacceptable.
 - **Earlier expressions on native/Go.** These targets already run only the last top-level
-  expression (documented in the deferred-type-errors plan). An uncaught error in an earlier
-  expression is therefore reported only by reference/TS/linear. Do not change that here.
-- **A diagnostic in defer mode.** Recommend none. If a nudge is wanted, add a non-blocking note
-  (not a type error) later rather than reusing `uncaught-error`.
-- **`check --published` and libraries.** Out of scope: a published library still may not export a
-  function that can throw.
-- **Language server/hover.** The entry's displayed type stays its result type; `entryThrows` is
-  internal. If the playground wants to show it, that is a separate display change.
+  expression (documented in the deferred-type-errors plan). Do not change that here.
+- **A diagnostic in defer mode.** Recommend none. A non-blocking note can come later.
+- **Exports.** Still rejected. The same fatal escape could eventually let a host export exceed
+  its declared row, but that is separate.
+- **`check --published`.** Unchanged: a published library still may not export a function that
+  can throw.
+- **Language server/hover.** The entry's displayed type stays its result type; the coercion and
+  the uncaught flag are internal.
 
 ## Risks
 
 - The typed-IR cleanup rules are strict (`verify-ir.ts`, `leave`): an uncaught throw may not leave
-  temporaries, loans or live owned values. The frontend already computes `unwind` steps for every
-  throw point, including an entry's, so this should hold, but it is the most likely place for a
-  real bug to surface. Add the `LAMINAR_VERIFY_IR=1` test run early.
-- Adding a field to `IRUnit` and the entry ABI changes the concrete graph key and cache identity.
-  That is expected; confirm the build cache invalidates cleanly.
-- `errorTypes` builds a map keyed by function type and does not see a bare entry row. Keep the
-  entry's error path separate (root `error`) rather than teaching `errorTypes` a special case.
-- The reference evaluator's `describe` relies on reporting metadata for nominal types; verify the
-  error payload renders as source-like text for payload unions and records.
+  temporaries, loans or live owned values. The frontend already computes `unwind` for every throw
+  point, so this should hold, but it is the most likely place for a real bug. Add the
+  `LAMINAR_VERIFY_IR=1` test run early.
+- The checker's coercion must be direction-aware. Allowing a value's row to exceed the expected
+  one is new; shared case names must have identical payloads, cases only in the actual row become
+  uncaught, and this applies only in defer. A mistaken symmetric check would accept a payload
+  change and make the consumer's catch arm bind the wrong value.
+- The platform check exercises the same conversion twice (the linker call and the synthetic
+  check). Both must record the coercion, and neither may emit a deferred diagnostic, or the
+  duplicate reports seen today remain.
+- The TS adapter's extra path must not be a `LaminarThrow`; otherwise the platform's own `try`
+  catches it and turns it into an `unmatched-case` trap instead of a boundary report.
+- The reference evaluator must throw a `BackendDiagnostic` for an `uncaught` throw rather than
+  returning `Raised`. Build its message with `describe` so the report names the case and payload,
+  and use the `uncaught-error` code the CLI already formats.
+- Compiled platform adapters and the host's exit convention may disagree (1/2 from
+  `abort`/`os.Exit` vs 70 from the async-cli driver). State the convention per profile in the docs
+  and test the TS path first.
