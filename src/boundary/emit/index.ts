@@ -249,7 +249,7 @@ export function emitBoundary(
         );
         const hasUnion = wireTags.has('union');
         const tsPlan = hasUnion || wireTags.has('list') ? planTsBoundary(boundary) : undefined;
-        const bindingsTs = hasUnion && tsPlan ? generateTsBindings(tsPlan) : undefined;
+        const bindingsTs = tsPlan ? generateTsBindings(tsPlan) : undefined;
         const lowered = lowerTs(boundary.program, {
             ...(tsPlan
                 ? { boundary: tsPlan, ...(bindingsTs ? { bindingsModule: './bindings.js' } : {}) }

@@ -68,7 +68,12 @@ import type {
     GoBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
-import { goUnionNames, goUnionTypeName, mapConcreteCase } from '../../backend/boundary-wire.ts';
+import {
+    goUnionNames,
+    goUnionTypeName,
+    mapConcreteCase,
+    recursiveConversionNotImplemented,
+} from '../../backend/boundary-wire.ts';
 import {
     lowerWritebacks,
     type JoinGroup,
@@ -700,6 +705,10 @@ ${joinCode(
                 return `Lm_${plan.fingerprint}`;
             case 'union':
                 return goUnionTypeName(plan.fingerprint);
+            case 'ref':
+                return plan.target === 'union'
+                    ? goUnionTypeName(plan.fingerprint)
+                    : `Lm_${plan.fingerprint}`;
             case 'list':
                 return `[]${goWireType(plan.element)}`;
         }
@@ -719,6 +728,8 @@ ${joinCode(
             case 'record':
             case 'union':
                 return `${goWireType(plan)}{}`;
+            case 'ref':
+                return 'nil';
             default:
                 return '0';
         }
@@ -731,6 +742,8 @@ ${joinCode(
             ),
         );
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        // Platform unions 04 stages 7 and 8: a recursive reference calls the helper of its target.
+        if (plan.kind === 'ref') throw recursiveConversionNotImplemented('Go');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;

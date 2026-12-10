@@ -16,7 +16,8 @@ export type WireValueKind =
     | 'resource'
     | 'record'
     | 'union'
-    | 'list';
+    | 'list'
+    | 'ref';
 
 /**
  * Which Laminar container sits behind a wire list in one signature position. The wire identity
@@ -50,6 +51,8 @@ export type WireCasePlan = {
 export type WireRecordPlan = {
     readonly kind: 'record';
     readonly fingerprint: string;
+    /** True when the record lies on a type cycle: forward-declared, and a possible `ref` target. */
+    readonly recursive?: true;
     /** Ordered exactly as the generated wire struct declares them. */
     readonly fields: readonly WireFieldPlan[];
 };
@@ -58,6 +61,8 @@ export type WireUnionPlan = {
     readonly kind: 'union';
     /** Full SHA-256 of the canonical wire union (shape kind, cases, discriminators, payload ids). */
     readonly fingerprint: string;
+    /** True when the union lies on a type cycle: forward-declared, and a possible `ref` target. */
+    readonly recursive?: true;
     /**
      * Ordered by discriminator. Map a case to concrete storage by NAME (`mapConcreteCase`); the
      * public discriminator and the compiler's internal tag numbering are unrelated.
@@ -79,22 +84,50 @@ export type WireListPlan = {
 };
 
 /**
+ * A back-reference to a recursive nominal record or union whose body is declared elsewhere (its
+ * aggregate in the aggregate table, which for recursive nominals carries the list containers of
+ * its first expansion in a signature).
+ *
+ * The rule is uniform and independent of where a plan is entered: an edge from a node on a type
+ * cycle to a nominal record or union of the same strongly connected component is a `ref`, and a
+ * plan walk never descends through one (there is nothing below it, so every walk terminates).
+ * A nominal reached from outside its component, or as a signature position's own type, is
+ * expanded once. Hence a `ref` appears only as a record field, a union payload item or a list
+ * element, never as a signature position itself. In C and Go a `ref` that is a field or payload
+ * is a pointer; as a list element it is not (the list already points at its elements), and in
+ * TypeScript it is just the named type.
+ *
+ * Mutually recursive nominals are all `ref`s of each other. Consumers look the target up by
+ * `fingerprint` in the aggregate table.
+ */
+export type WireRefPlan = {
+    readonly kind: 'ref';
+    /** Fingerprint of the referenced aggregate (the same value its own plan carries). */
+    readonly fingerprint: string;
+    /** What the target is, so a spelling needs no table lookup. */
+    readonly target: 'record' | 'union';
+};
+
+/**
  * A generated wire declaration: a record, a union or a list, each after the aggregates it
- * contains. Only C declares lists (`lm_l_<fingerprint>`); Go and TypeScript spell them inline
- * but still walk the entry for dependency order. Aggregate entries are built without signature
- * context, so their `container` values are placeholders.
+ * contains (a recursive component is ordered by its by-value edges, and its members are
+ * forward-declared; see `WireRefPlan`). Only C declares lists (`lm_l_<fingerprint>`); Go and
+ * TypeScript spell them inline but still walk the entry for dependency order. A list's `container`
+ * values are placeholders, except inside the entry of a recursive nominal, which is its first
+ * expansion at a signature position and so carries that position's containers.
  */
 export type WireAggregatePlan = WireRecordPlan | WireUnionPlan | WireListPlan;
 
 export type WireValuePlan =
     | {
-          readonly kind: Exclude<WireValueKind, 'record' | 'union' | 'list'>;
+          readonly kind: Exclude<WireValueKind, 'record' | 'union' | 'list' | 'ref'>;
           /** Full SHA-256 of the canonical wire type. */
           readonly fingerprint: string;
       }
     | WireRecordPlan
     | WireUnionPlan
-    | WireListPlan;
+    | WireListPlan
+    | WireRefPlan;
 
 /**
  * A readable, signature-local name for a union that is directly a parameter or the result of one
@@ -230,6 +263,14 @@ export type TsUnionPlan = {
     }[];
 };
 
+/** One generated TypeScript alias for a recursive record. */
+export type TsRecordPlan = {
+    readonly fingerprint: string;
+    readonly plan: WireRecordPlan;
+    /** Exported type alias (`LmT_<fingerprint>`). */
+    readonly name: string;
+};
+
 /** A readable TS alias (type and constant) for a signature-local union. */
 export type TsUnionAlias = WireUnionAlias & {
     /** The aliased `TsUnionPlan.name`. */
@@ -242,6 +283,11 @@ export type TsBoundaryOptions = {
     readonly aggregates: readonly WireAggregatePlan[];
     /** One entry per wire union, in the same dependency order as `aggregates`. */
     readonly unions: readonly TsUnionPlan[];
+    /**
+     * Recursive records, which need a named alias (`LmT_<fingerprint>`) because a structural
+     * object type cannot name itself. Non-recursive records stay inline.
+     */
+    readonly records: readonly TsRecordPlan[];
     readonly unionAliases: readonly TsUnionAlias[];
     readonly hosts: readonly {
         readonly definition: string;

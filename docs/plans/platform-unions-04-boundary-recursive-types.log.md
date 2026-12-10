@@ -246,3 +246,97 @@ stage 1 test that asserted recursion was rejected (now asserts acceptance).
 - The checker rejects polymorphic recursion (`type P(a) := [Z, S(P(List(a)))]`: "can only mention itself with
   its own parameters"), so `type-too-deep` is reachable only by a long chain of distinct nominals; the test builds
   70 nominal records.
+
+# Stage 3: shared marshalling plan and generated API
+
+Implemented: the plan, ordering and declaration text, with emission still refused. `emitBoundary` keeps its
+two gates (`recursiveTypesNotImplemented`, `nominalSumsNotImplemented`); the gates inside `WirePlans.plan` are
+gone, so `compileBoundary` and `planTsBoundary` plan recursive and nominal-sum boundaries (the stage 1 audit
+found no lowering difference, so the plan layer needs no gate). The TS, C and Go lowerers throw
+`recursiveConversionNotImplemented(...)` (`src/backend/boundary-wire.ts`) when a conversion meets a `ref`.
+All pre-existing snapshots and fingerprints are byte-identical (contracts, fingerprint, emit, the union and
+list plan, emitter and conformance suites pass unchanged). New tests: `test/boundary/recursive-plan.test.ts`
+(plan data, ordering, entry independence, byte-layout search, declarations compiled with clang/Go/tsc) with
+its snapshot.
+
+## Spellings, frozen by compiling a host example first (clang `-std=c11` and `c99 -pedantic -Werror` with
+ASan/UBSan, `go vet` and `go run`, `tsc --strict`)
+
+- C: `typedef struct lm_u_<fp> lm_u_<fp>;` (and `lm_t_<fp>` for a record) for every recursive record and union,
+  in one block before the first aggregate; the definition is then a bare `struct lm_u_<fp> { ... };`. A second
+  `typedef struct T {..} T;` is a C11-only feature and fails `-std=c99 -pedantic`, so do not reuse it. A `ref`
+  record field, union payload item, constructor parameter and getter output is `const T *` and `const T **`; a
+  `ref` as a list element is plain `T` (`lm_l_<fp>` is `{ const T *data; uint64_t length; }`).
+  Non-recursive aggregates keep `typedef struct T {..} T;`, byte for byte.
+- Go: a `ref` slot (field, payload field `C<d>V<i>`, constructor parameter, getter result) is `*T`; a slice
+  element is `[]T`. No forward declaration is needed.
+- TypeScript: a recursive union is its existing `LmU_<fp>` alias, which may name itself. A recursive *record*
+  needs its own alias, `LmT_<fp>` (`export type LmT_<fp> = { readonly kids: LmT_<fp>[]; ... }`), emitted by
+  `generateTsBindings` from the new `TsBoundaryOptions.records` (a bindings module is now also generated for a
+  boundary with a recursive record and no union). Union payloads spell arrays as `T[]` (mutable), as for every
+  union payload, so the plan's `items: [readonly Tree[]]` became `items: readonly [LmU_<fp>[]]`.
+
+## What was built
+
+- `WireRefPlan { kind: 'ref'; fingerprint; target: 'record' | 'union' }`; `recursive?: true` on record and union
+  plans on a cycle; `TsRecordPlan`. `target` is an addition to the plan text so a spelling needs no table
+  lookup.
+- The `ref` rule is **uniform, not stack based**: an edge whose parent is on a cycle and whose child is a nominal
+  record or union of the same component (`WirePlans.isRef`). Entry independent, so one struct per fingerprint
+  and the pointer decision is the same in the declaration and the conversion. A plan expands a recursive
+  nominal only at a signature position or when entered from outside its component. Plan size is linear in the
+  component (no path enumeration). Every cycle contains a nominal (stage 0), so an expansion that never enters
+  a `ref` is finite.
+- Consequence: a `ref` is never a signature position's own type. A parameter `List(Tree)` is a list whose
+  element is a `ref`, and `Tree` is then defined by an aggregate. All in-component edges to a nominal are
+  pointers in C and Go even where a by-value member would have been legal (`Block := {doc: Doc}` inside
+  `Doc`'s list holds `Doc` by pointer). Simpler and uniform over a marginally nicer host struct.
+- **The aggregate table holds the container-accurate definition.** `containers` has no entry for a list
+  reached only through a back-edge (stage 2 finding), and a `ref` hides the target's body, so `WirePlans` keeps,
+  for each recursive nominal, its first expansion at a signature position, found like this: a `ref` met at a
+  position whose resolver walk was not already inside that nominal queues the nominal with that position and
+  the open set; `aggregates()`/`definition(fp)` expand the queue (with the signature's own `containers`). The
+  entry of a recursive nominal in `aggregates` is that expansion (a recursive nominal never reached from a
+  signature falls back to a site-less plan with placeholder `list` containers, which cannot happen for a real
+  boundary). A recursive nominal's lists use the same containers wherever it appears (they come from its
+  declaration), so "first wins" is exact. The container lives in the nominal that holds the list, never in a
+  list aggregate: one list node can be `List` in one nominal and `Vector` in another, which is why a `ref`
+  never targets a list. **`aggregates()` must run after every `signaturePlan`** (it settles the queue); `compileBoundary` and `planTsBoundary` were reordered.
+- `aggregates()` orders each cyclic component with a postorder DFS over by-value edges (not list elements, not
+  `ref`s), members in id order; acyclic components are unchanged. Test: same aggregates and declarations
+  (modulo independent-component order) with the operations in either order.
+- Plan cache: a plan containing a list or a `ref` is only cached when built without a site (it depends on the
+  position); plans without either are shared, as before.
+
+## Audit of plan consumers (all stop at `ref`)
+
+`wireFingerprint` reads shape ids only. `findBytesLayout` follows a `ref` into the definition, once per
+(fingerprint, layout), so a `Vector(U8)` that only a `ref` reaches still yields `bytesLayout` (tested).
+`goWireType` (three copies: `emit/plan.ts`, `emit/go.ts`, `backends/go/lower.ts`), `wireCType` (`emit/c.ts`,
+`backends/c/lower.ts`) and `tsWireType` spell a `ref` as the target's type name. TS `needsAdapter` (true for a
+ref), `unionsIn` and the new `recursiveRecordsIn` (name the target, go no further), `containerKey` and
+`unionsOf` (skip it; comments say why), `toPublic`/`fromPublic` and the lowerers' `wireHelper` (throw
+`recursiveConversionNotImplemented`). `ts/lower.ts` imports the recursive-record aliases beside the union types.
+
+## Notes for later stages
+
+- Stage 4 (TypeScript): a `ref`'s target is found by fingerprint in `TsBoundaryOptions.aggregates` (which holds
+  the definition), so generate one named internal-to-public and public-to-internal function per recursive
+  union/record from that table, and call it by name at a `ref`; `unionsOf` currently collects unions only
+  from signature-position plans, so a recursive union that is only reached by a `ref` there (a `List(Tree)`
+  parameter) needs its adapter from the table. `internalName`'s container key is built from the plan, not the
+  table; the definition fixes the containers, so key recursive adapters by fingerprint alone. The depth counter
+  threads through those named functions. `needsAdapter` is true for any recursive union or record.
+- Stages 7 and 8 (C and Go): `wireHelper` is already memoized by (direction, fingerprint, layout) before its body
+  is generated, so a `ref` can simply call `wireHelper(definition, layout, direction)` and recursion ends at the
+  cached name. Look the definition up in `compiled.c.aggregates` (or have the lowerer's boundary options carry
+  the map). A `ref` field/payload is a pointer (`const T *` in C, `*T` in Go): reject NULL/nil, count depth,
+  allocate the pointee from the arena on output. A `ref` list element is read in place from `data[i]`. The
+  concrete layout of a boxed variant or a recursive record is a pointer to the layout; `findBytesLayout`
+  already skips record fields that are not `value` fields, mirror that care in the conversion.
+- Remove the `emitBoundary` gates for a profile only when its conversions and tests exist (stage 4 for the TS
+  profiles). `recursiveTypesNotImplemented` wording is "planned, ... conversions not yet enabled".
+- The C forward-declaration block names every recursive record and union (not only `ref` targets); it is
+  harmless and keeps the rule trivial.
+- `generateTsBindings` and `lower.ts` now accept recursive record aliases, but nothing consumes them until
+  stage 4 turns emission on; no end-to-end TS test exists for them yet.

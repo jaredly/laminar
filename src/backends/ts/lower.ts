@@ -37,6 +37,7 @@ import { tsWireType } from '../../backend/boundary-wire.ts';
 import {
     WIRE_HELPERS,
     needsAdapter,
+    recursiveRecordsIn,
     fromPublic,
     toPublic,
     unionAdapters,
@@ -2302,16 +2303,23 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             : '';
     const unionPlans = options.boundary?.unions ?? [];
     const publicTypes = new Set<string>();
+    const publicRecords = new Set<string>();
     for (const entry of options.boundary?.exports ?? []) {
         for (const plan of [...entry.signature.parameters, entry.signature.result])
-            if (needsAdapter(plan)) unionsIn(plan, publicTypes);
+            if (needsAdapter(plan)) {
+                unionsIn(plan, publicTypes);
+                recursiveRecordsIn(plan, publicRecords);
+            }
     }
+    const importedTypes = [
+        ...unionPlans.filter((entry) => publicTypes.has(entry.fingerprint)).map((e) => e.name),
+        ...(options.boundary?.records ?? [])
+            .filter((entry) => publicRecords.has(entry.fingerprint))
+            .map((entry) => entry.name),
+    ];
     const typeImport =
-        publicTypes.size && options.bindingsModule
-            ? `import type { ${unionPlans
-                  .filter((entry) => publicTypes.has(entry.fingerprint))
-                  .map((entry) => entry.name)
-                  .join(', ')} } from ${q(options.bindingsModule)};\n`
+        importedTypes.length && options.bindingsModule
+            ? `import type { ${importedTypes.join(', ')} } from ${q(options.bindingsModule)};\n`
             : '';
     // Every signature-position plan that crosses in public form; the adapters are generated from
     // these (not from the shared aggregates) because a list's container is a per-position fact.

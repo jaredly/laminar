@@ -188,15 +188,26 @@ snapshots of the contract output.
 
 ## Stage 3: shared marshalling plan and generated API
 
-1. Add `WireRefPlan { kind: 'ref'; fingerprint }` to `WireValuePlan`: a back-reference to the aggregate being
-   defined. A plan walk must not recurse through a `ref` (it would not terminate); consumers that need the
-   target look it up in the aggregate table by fingerprint.
-2. Aggregates are emitted in component order. Within a cyclic component every member gets a forward
-   declaration before the first definition; definitions follow in a stable order.
+**Done** (declarations only, see [the log](platform-unions-04-boundary-recursive-types.log.md)): the plan,
+ordering, audit and spellings below are built and tested; `emitBoundary` still refuses a recursive boundary
+because no conversion exists yet (the TypeScript, C and Go lowerers refuse a `ref` by name).
+
+1. Add `WireRefPlan { kind: 'ref'; fingerprint; target: 'record' | 'union' }` to `WireValuePlan`: a
+   back-reference to a recursive nominal whose body is declared elsewhere. The rule is uniform and does not
+   depend on where a walk starts: **every edge from a node on a cycle to a nominal record or union of the same
+   strongly connected component is a `ref`**, and a nominal reached from outside its component, or as a
+   signature position's own type, is expanded once. A plan walk never descends through a `ref` (it has no
+   children, so every walk terminates); consumers that need the target look it up in the aggregate table by
+   fingerprint. (The first draft said "the aggregate being defined", a stack-based rule; that makes the
+   spelling depend on the entry and cannot give C and Go one struct per fingerprint.)
+2. Aggregates are emitted in component order. A recursive record or union carries `recursive: true`, every one
+   gets a forward declaration before the first definition, and the definition order inside a component is a
+   postorder over by-value edges (a list's element and a `ref` are behind a pointer and do not count), members
+   visited in id order, so the output does not depend on which signature reached the component.
 3. Audit every plan consumer for the new case and for termination: foreign type spellings, argument structs,
-   outcome and error walks, `findBytesLayout` (it must not loop on a cycle), `wireFingerprint`, TS
-   `needsAdapter`/`unionsIn`/`containerKey` (all recursive walks; make them stop at `ref`). Lean on `tsc`
-   exhaustiveness.
+   outcome and error walks, `findBytesLayout` (it follows a `ref` through the aggregate table, at most once per
+   layout), `wireFingerprint` (reads ids, never children), TS `needsAdapter`/`unionsIn`/`containerKey`/
+   `unionsOf` (all stop at `ref`). Lean on `tsc` exhaustiveness.
 4. Freeze spellings in a compiled host example first: C forward typedef and pointer field; Go pointer field;
    TS recursive alias (`type Tree = {tag:'Leaf', items:[number]} | {tag:'Branch', items:[readonly Tree[]]}`).
 
