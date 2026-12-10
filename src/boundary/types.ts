@@ -261,11 +261,12 @@ export type BoundarySpec = {
      */
     authorizedResources?: readonly string[];
     /**
-     * Internal gate (platform unions 04, stage 1): accept declared nominal sums (`type Msg :=
-     * [Add(String), Done]`) as unions on the wire. Validation, the wire graph and fingerprints
-     * support them, but the emitters are not yet checked against them, so this stays off by
-     * default and `emitBoundary` refuses a boundary that contains one. Remove it when the
-     * emitters pass their tests.
+     * Internal gate (platform unions 04, stages 1 and 2): accept declared nominal sums (`type Msg
+     * := [Add(String), Done]`) as unions on the wire, and recursive nominal types (a cycle
+     * through a union or a list). Validation, the wire graph and fingerprints support them, but
+     * the emitters are not yet checked against them, so this stays off by default and
+     * `emitBoundary` refuses a boundary that contains either. Remove it when the emitters pass
+     * their tests.
      */
     allowNominalSums?: boolean;
 };
@@ -418,8 +419,25 @@ export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 
 export type WireTypeGraph = {
     readonly nodes: ReadonlyMap<WireTypeId, WireTypeNode>;
-    /** Dependencies first (a record or union follows every type it contains); deterministic. */
+    /**
+     * Dependencies first (a record or union follows every type it contains); deterministic. A
+     * recursive group has no such order inside itself: its members are listed together, sorted
+     * by id, after everything outside the group they contain.
+     */
     readonly order: readonly WireTypeId[];
+    /**
+     * Strongly connected components in dependency order (each follows every component it
+     * depends on); `order` is their concatenation. A component is a single node unless it is
+     * recursive.
+     */
+    readonly components: readonly (readonly WireTypeId[])[];
+    /**
+     * The nodes on a cycle: members of a component of two or more nodes, and nodes that contain
+     * themselves. Every cycle passes through a nominal record or sum (Laminar has no structural
+     * recursive types), and a cyclic nominal's id is `["nominal", typeKey]` (its name and concrete
+     * type arguments), so it never depends on which signature reached it first.
+     */
+    readonly cyclic: ReadonlySet<WireTypeId>;
 };
 
 /**

@@ -46,7 +46,10 @@ form and its special-casing", which then reuses this machinery. Update 07's text
   their existing bottom-up id too** (`["nominal", name, fields]` for records, `["nominal-union", name, cases]`
   for sums, see the stage 1 log): node ids are part of `canonicalWire`, so renaming them would move every
   existing fingerprint. Use `["nominal", typeKey]` as a *provisional* id while resolving, and re-key the node to
-  its bottom-up id when no back-edge to it was recorded; only nodes on a cycle keep the typeKey id.
+  its bottom-up id unless it lies on a cycle. "On a cycle" is decided on the finished graph (a strongly
+  connected component of two or more nodes, or a self reference), **not** by whether a back-edge to that node
+  was recorded: in `A` contains `B` contains `A`, only the entry node receives a back-edge, so the recorded-edge
+  rule would give `B` a different id depending on which signature reached the group first (stage 2 log).
 - **Sums reuse the `union` wire shape.** A nominal sum is `{ tag: 'union', nominalId?, cases }` with the
   02 case ordering rule (alphabetical by case name, discriminators from the same base). Nominal and
   structural unions with the same cases are different types, as nominal and structural records already are.
@@ -148,6 +151,12 @@ opaque, resource and linear nominals unchanged; all preexisting fingerprints byt
 
 ## Stage 2: cyclic wire graph, validation, fingerprints
 
+**Done** (gated, see [the log](platform-unions-04-boundary-recursive-types.log.md)): recursion shares the
+stage 1 flag `BoundarySpec.allowNominalSums`, and `emitBoundary`/`WirePlans.plan` refuse a cyclic graph with
+`recursiveTypesNotImplemented` until stage 3. Items 1 to 4 below hold with the refinements recorded in the log:
+ids are settled in a `finish` pass (SCC based), the productivity check is a least-fixed-point "a value
+exists" computation, and `canonicalWire` labels every node that touches a cycle by its iso-recursive form.
+
 1. `resolveValue`'s nominal branch: compute `nominalKey = typeKey(type)`, allocate the node (empty) with id
    `["nominal", key]` and push it on the stack *before* resolving children. A nominal already on the stack
    returns its id and records `builder.cyclic.add(id)`. Fill the node's shape after its children resolve.
@@ -162,6 +171,13 @@ opaque, resource and linear nominals unchanged; all preexisting fingerprints byt
    change the fingerprint of the node you started from.
 4. Move `64` to `boundary/type-too-deep`; `boundary/recursive-type` no longer means "any recursion".
 5. Gate stays on.
+
+For stage 3: `WireTypeGraph` now has `components` (SCCs in dependency order, `order` is their concatenation,
+members of a recursive component sorted by id) and `cyclic` (a set of ids); `wire-graph.ts` exports
+`wireChildren`, `stronglyConnected` and `uninhabitedNodes`. Every cycle contains a nominal node, whose id is
+`["nominal", typeKey]`; the structural list/union/record nodes inside a cycle have ordinary bottom-up ids built
+on it. The stage 2 refusal sits at the top of `WirePlans.plan` and at the top of `emitBoundary`; remove those
+two checks when `ref` plans land.
 
 Tests (`test/boundary/recursive-types.test.ts`): acceptance of `Tree` (through a list), `Chain` (direct),
 mutual recursion (`A` contains `B` contains `A`), recursion through a record field, through a union payload

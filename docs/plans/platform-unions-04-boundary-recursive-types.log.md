@@ -176,3 +176,73 @@ provisional resolution id that cyclic nodes retain.
 - `type T := [Call(() ={}> ())]` is rejected by the checker ("must say what effects it has"), so a
   function-payload sum cannot be written in source; the function-field diagnostic stays covered by the
   structural-union tests.
+
+# Stage 2: cyclic wire graph, validation, fingerprints
+
+Implemented, still gated. Recursion shares the stage 1 flag (`BoundarySpec.allowNominalSums`; with it off, a
+recursive record or sum keeps its old `boundary/unsupported-nominal` or `boundary/recursive-type` rejection).
+`emitBoundary` and `WirePlans.plan` throw `recursiveTypesNotImplemented` for any boundary whose graph has a
+cyclic node (checked before the nominal sum refusal, on all six profiles). No emitter output changed: the
+contracts snapshots, `EXISTING_SHAPES_FINGERPRINT` and every stage 1 to 3 test pass unchanged apart from one
+stage 1 test that asserted recursion was rejected (now asserts acceptance).
+
+## What was built
+
+- `src/boundary/wire-graph.ts` (new): `wireChildren(shape)`, `stronglyConnected(nodes, roots, compare)` (Tarjan;
+  components in dependency order, `cyclic` set) and `uninhabitedNodes(nodes)`.
+- `transfer.ts`: a nominal record or sum is resolved under the provisional id `["nominal", typeKey(type)]`, held
+  on `ValueState.open`. A nominal already open returns that id as a back-edge (`builder.backEdge`, which records
+  the first position) instead of failing. `WireGraphBuilder.finish()` then assigns final ids and builds the
+  graph. `resolveValue` hands out provisional ids, so `checkSignature` remaps its wire parameters, result and
+  checked-error payloads through `finish().remap`. `mergeWireGraphs` re-orders the merged graph.
+- `types.ts`: `WireTypeGraph` gains `components` and `cyclic`; `order` is the concatenation of the components.
+- `fingerprint.ts`: `wireLabeler` (exported for tests); `canonicalWire`, `canonicalErrors` and the operation and
+  export wire signatures write ids through it.
+- Diagnostics: `boundary/recursive-type` now means only "no case without recursion" (reported once per group, at
+  the position that first referred back into it); distinct nesting beyond 64 is `boundary/type-too-deep`.
+
+## Deviations from the plan text (and why)
+
+1. **Which nodes keep the typeKey id.** The plan (as amended in stage 1) said to re-key a node to its bottom-up id
+   "when no back-edge to it was recorded". That is entry dependent for mutual recursion: entering `A` records a
+   back-edge to `A` only, so `B` would get a bottom-up id built on `A`'s typeKey id, while entering `B` gives the
+   reverse; one boundary with signatures entering from both sides would hold two nodes for one type. Instead
+   `finish()` runs Tarjan over the provisional graph, and a nominal keeps the typeKey id iff it is in a cyclic
+   component. Structural nodes inside a cycle (the list in `Tree`, the union inside `Doc`) take bottom-up ids over
+   their children's final ids, which is well defined because every cycle contains a nominal. Acyclic nodes
+   keep exactly the ids of stages 0 to 1 (verified: all pre-existing fingerprints and snapshots byte-identical).
+   The plan text now says this.
+2. **Productivity is a fixed point, not "a union with a case that leaves the component".** A group such as
+   `T := [Leaf(Int), Branch(Pair)]`, `Pair := {a: T, b: V}`, `V := [W(Pair)]` has a union with a leaving case but
+   `V` and `Pair` have no value. `uninhabitedNodes` computes the least fixed point of "a value exists" (scalars,
+   resources and lists always; a record needs all fields; a union needs one case with all payloads) and a
+   recursive group with an uninhabited member is reported once. This accepts and rejects exactly what the plan
+   intended for the listed examples.
+3. **Fingerprint labels instead of renaming nodes.** `canonicalWire` still lists `{id, shape}` sorted by id, but
+   `id` and every reference are written through `wireLabeler`: a node that cannot reach a cycle is named by its id
+   (byte identical to before, nothing allocated when the graph has no cycle), and a node on a cycle or containing
+   one is named `rec:<sha>` of its iso-recursive unfolding (back-edge `["rec", distance up the path]`). Acyclic
+   nodes that contain a cycle need a label too, since their bottom-up ids embed the typeKey text. Tests check the
+   label of `A` and `B` is the same entering from either side, differs between them, and that renaming a case,
+   a payload or the nominal changes the ABI fingerprint.
+4. **Graph order.** Roots are the builder's completion order, so for an acyclic graph `order` is exactly the old
+   order (tested). Members of a recursive component are sorted by id so generated order is entry independent.
+
+## Findings for later stages
+
+- Nominal ids nest: an acyclic nominal's id embeds its children's ids as JSON strings inside JSON, so a chain of
+  nominals nested `n` deep makes ids of size about `2^n` (a pre-existing property; 10 deep is fine, 40 deep
+  ran out of memory building the id). Recursion is not affected (a cyclic nominal's id is its short
+  typeKey), but a long acyclic chain of distinct nominals around a recursive type is. `boundary/type-too-deep`
+  at 64 never fires first for such a chain; if a real program needs deep distinct nesting, switch acyclic ids to a
+  hash of the bottom-up text (that would move every fingerprint, so it needs its own decision).
+- Resolution re-walks a nominal each time it is met (as before), which is what records each list position's
+  container in `containers` (keyed by path). A back-edge position is not walked, so `containers` has no entry
+  for a list reached only through a `ref`; stage 3's `ref` plan must reuse the container of the first expansion
+  (all positions of one type share one Laminar container only if the source says `List` and `Vector`
+  consistently; check this). Unfolding and re-walking enumerate simple paths through a recursive group, which is
+  small for hand-written types (tea-ui's `Node` group is one union and one list).
+- Checked records list fields in code point order (`kids` before `value`), as for nominal records in stage 1.
+- The checker rejects polymorphic recursion (`type P(a) := [Z, S(P(List(a)))]`: "can only mention itself with
+  its own parameters"), so `type-too-deep` is reachable only by a long chain of distinct nominals; the test builds
+  70 nominal records.

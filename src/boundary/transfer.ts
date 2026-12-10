@@ -5,6 +5,7 @@ import type { IRNominalType, IRScheme } from '../typed-ir/typed-ir.ts';
 import { nominalCase, typeKey } from '../typed-ir/typed-ir.ts';
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { compareCodePoints } from './fingerprint.ts';
+import { stronglyConnected, uninhabitedNodes } from './wire-graph.ts';
 import type {
     BoundaryDiagnostic,
     CheckedProgram,
@@ -101,12 +102,47 @@ function numberCases<T extends { name: string }>(
         .map((entry, index) => ({ entry, discriminator: ERROR_CASE_DISCRIMINATOR_BASE + index }));
 }
 
-/** Collects wire nodes dependency-first and deduplicates by canonical shape. */
+const recordId = (
+    nominalId: string | undefined,
+    fields: readonly { name: string; type: WireTypeId }[],
+): WireTypeId =>
+    JSON.stringify([
+        nominalId === undefined ? 'record' : 'nominal',
+        nominalId ?? null,
+        fields.map((field) => [field.name, field.type]),
+    ]);
+
+const unionId = (cases: readonly WireCase[], nominalId: string | undefined): WireTypeId => {
+    const rows = cases.map((entry) => [entry.name, entry.discriminator, entry.payload]);
+    return JSON.stringify(
+        nominalId === undefined ? ['union', rows] : ['nominal-union', nominalId, rows],
+    );
+};
+
+const listId = (element: WireTypeId): WireTypeId => JSON.stringify(['list', element]);
+
+/**
+ * The id a nominal gets while it is being resolved, before its children exist: its name and
+ * concrete type arguments (`Node(Msg)` and `Node(Int)` differ). Only a nominal on a cycle keeps
+ * it as its final id; every other node's id is built from its children (see `finish`), exactly
+ * as before recursion was accepted, so no acyclic id or fingerprint moves.
+ */
+const provisionalId = (key: string): WireTypeId => JSON.stringify(['nominal', key]);
+
+/**
+ * Collects wire nodes dependency-first and deduplicates by canonical shape. Nominal nodes are
+ * added under their provisional id while resolving (so a recursive reference can name them
+ * before they are complete); `finish` assigns final ids and the graph's component structure.
+ */
 class WireGraphBuilder {
     readonly nodes = new Map<WireTypeId, WireTypeNode>();
     readonly order: WireTypeId[] = [];
     /** Which container each wire list position used (`List` or `Vector`), by path key. */
     readonly containers = new Map<string, 'list' | 'vector'>();
+    /** Provisional ids of nominal nodes (their id is not derived from their children). */
+    private readonly provisional = new Set<WireTypeId>();
+    /** Where each recursive nominal was first referenced from inside itself. */
+    readonly backEdges = new Map<WireTypeId, readonly string[]>();
 
     private add(id: WireTypeId, shape: WireShape): WireTypeId {
         if (!this.nodes.has(id)) {
@@ -128,14 +164,15 @@ class WireGraphBuilder {
         });
     }
 
-    record(nominalId: string | undefined, fields: { name: string; type: WireTypeId }[]) {
+    /** A structural record, or a nominal one under its provisional id (`provisional`). */
+    record(
+        nominalId: string | undefined,
+        fields: { name: string; type: WireTypeId }[],
+        provisional?: WireTypeId,
+    ) {
         const canonicalFields = [...fields];
-        const id = JSON.stringify([
-            nominalId === undefined ? 'record' : 'nominal',
-            nominalId ?? null,
-            canonicalFields.map((field) => [field.name, field.type]),
-        ]);
-        return this.add(id, {
+        if (provisional !== undefined) this.provisional.add(provisional);
+        return this.add(provisional ?? recordId(nominalId, canonicalFields), {
             tag: 'record',
             ...(nominalId !== undefined ? { nominalId } : {}),
             fields: canonicalFields,
@@ -147,12 +184,9 @@ class WireGraphBuilder {
      * declared nominal sum carries its `nominalId`, which keeps it distinct from the structural
      * union with the same cases (as a nominal record differs from a structural one).
      */
-    union(cases: readonly WireCase[], nominalId?: string) {
-        const rows = cases.map((entry) => [entry.name, entry.discriminator, entry.payload]);
-        const id = JSON.stringify(
-            nominalId === undefined ? ['union', rows] : ['nominal-union', nominalId, rows],
-        );
-        return this.add(id, {
+    union(cases: readonly WireCase[], nominalId?: string, provisional?: WireTypeId) {
+        if (provisional !== undefined) this.provisional.add(provisional);
+        return this.add(provisional ?? unionId(cases, nominalId), {
             tag: 'union',
             ...(nominalId !== undefined ? { nominalId } : {}),
             cases,
@@ -161,18 +195,97 @@ class WireGraphBuilder {
 
     /** The element id was added first (dependencies first); identity depends only on it. */
     list(element: WireTypeId) {
-        return this.add(JSON.stringify(['list', element]), { tag: 'list', element });
+        return this.add(listId(element), { tag: 'list', element });
     }
 
-    graph(): WireTypeGraph {
-        return { nodes: this.nodes, order: this.order };
+    /** A reference from inside a nominal to itself, recorded at the position that closed it. */
+    backEdge(id: WireTypeId, path: readonly string[]) {
+        if (!this.backEdges.has(id)) this.backEdges.set(id, [...path]);
+        return id;
+    }
+
+    /**
+     * Assign final ids and order the graph. A nominal on a cycle keeps its provisional id, which
+     * depends only on the type, never on which signature reached it first; every other node's id
+     * is built from its children's final ids by the same formulas as before. Returns the final
+     * graph and the map from the ids resolution handed out to final ids.
+     */
+    finish(): { graph: WireTypeGraph; remap: (id: WireTypeId) => WireTypeId } {
+        const raw = this.nodes;
+        const { cyclic: rawCyclic } = stronglyConnected(raw, this.order, compareCodePoints);
+        const finals = new Map<WireTypeId, WireTypeId>();
+        const shapes = new Map<WireTypeId, WireShape>();
+        const finalOf = (id: WireTypeId): WireTypeId => {
+            const known = finals.get(id);
+            if (known !== undefined) return known;
+            const node = raw.get(id);
+            // A dangling reference (a nominal that failed to resolve): validation already failed.
+            if (!node) return id;
+            const shape = node.shape;
+            let out = id;
+            let mapped: WireShape = shape;
+            // A recursive nominal's id is fixed up front: its children refer back to it.
+            if (rawCyclic.has(id) && this.provisional.has(id)) finals.set(id, id);
+            if (shape.tag === 'record') {
+                const fields = shape.fields.map((field) => ({
+                    name: field.name,
+                    type: finalOf(field.type),
+                }));
+                mapped = { ...shape, fields };
+                if (!rawCyclic.has(id) || !this.provisional.has(id))
+                    out = recordId(shape.nominalId, fields);
+            } else if (shape.tag === 'union') {
+                const cases = shape.cases.map((entry) => ({
+                    ...entry,
+                    payload: entry.payload.map(finalOf),
+                }));
+                mapped = { ...shape, cases };
+                if (!rawCyclic.has(id) || !this.provisional.has(id))
+                    out = unionId(cases, shape.nominalId);
+            } else if (shape.tag === 'list') {
+                const element = finalOf(shape.element);
+                mapped = { tag: 'list', element };
+                out = listId(element);
+            }
+            finals.set(id, out);
+            shapes.set(id, mapped);
+            return out;
+        };
+        const nodes = new Map<WireTypeId, WireTypeNode>();
+        const rawFinalOrder: WireTypeId[] = [];
+        for (const id of this.order) {
+            const final = finalOf(id);
+            if (nodes.has(final)) continue;
+            nodes.set(final, { id: final, shape: shapes.get(id)! });
+            rawFinalOrder.push(final);
+        }
+        return { graph: orderedGraph(nodes, rawFinalOrder), remap: finalOf };
     }
 }
 
+/**
+ * Order a set of nodes whose ids are final: `order` is a dependency order (dependencies first,
+ * recursive groups together) and equals `candidate` whenever the graph is acyclic and
+ * `candidate` is already a dependency order.
+ */
+function orderedGraph(
+    nodes: ReadonlyMap<WireTypeId, WireTypeNode>,
+    candidate: readonly WireTypeId[],
+): WireTypeGraph {
+    const { components, cyclic } = stronglyConnected(nodes, candidate, compareCodePoints);
+    return { nodes, order: components.flat(), components, cyclic };
+}
+
 type ValueState = {
-    /** Nominal identities currently being resolved, to reject recursive shapes. */
-    nominals: readonly string[];
+    /**
+     * Nominal types currently being resolved, outermost first, by their provisional id. A nominal
+     * met again while still open is a recursive reference; the depth bounds distinct nesting.
+     */
+    open: readonly WireTypeId[];
 };
+
+/** Distinct nominal types nested this deep are refused (guards runaway generic instantiation). */
+const MAX_NOMINAL_DEPTH = 64;
 
 const SCALARS: Record<string, ScalarTag> = {
     Int: 'int',
@@ -206,8 +319,11 @@ function resolveValue(
         return undefined;
     };
 
-    if (state.nominals.length > 64)
-        return fail('boundary/recursive-type', 'type nesting is too deep or recursive');
+    if (state.open.length > MAX_NOMINAL_DEPTH)
+        return fail(
+            'boundary/type-too-deep',
+            `type nesting is too deep (more than ${MAX_NOMINAL_DEPTH} distinct nominal types inside one another)`,
+        );
 
     switch (type.tag) {
         case 'variable':
@@ -313,7 +429,7 @@ function resolveValue(
                     );
                 // The element reports its own problems at `...[element]`; no extra list
                 // diagnostic. Resources stay top-level only, and the prelude `List` never enters
-                // `state.nominals`, so `List(List(Int))` is not mistaken for a recursive nominal.
+                // the open stack, so `List(List(Int))` is not mistaken for a recursive nominal.
                 const element = resolveValue(
                     type.args[0]!,
                     [...path, 'element'],
@@ -368,12 +484,19 @@ function resolveValue(
                     `opaque type ${name} requires an explicit checked conversion wrapper`,
                     ['Expose a checked wrapper over a public wire record'],
                 );
-            if (state.nominals.includes(name))
-                return fail(
-                    'boundary/recursive-type',
-                    `recursive nominal type ${name} needs a boxed representation not supported in version 1`,
-                );
+            // The nominal's identity is its name and concrete arguments. One already open is a
+            // recursive reference: it names the node being built, whose shape is not known yet.
+            const identity = provisionalId(typeKey(type));
+            if (state.open.includes(identity)) {
+                if (!policy.allowNominalSums)
+                    return fail(
+                        'boundary/recursive-type',
+                        `recursive nominal type ${name} needs a boxed representation not supported in version 1`,
+                    );
+                return builder.backEdge(identity, path);
+            }
             const cases = nominal.cases;
+            const nextState: ValueState = { open: [...state.open, identity] };
             if (cases.length !== 1 || cases[0] !== name) {
                 if (!policy.allowNominalSums)
                     return fail(
@@ -383,13 +506,14 @@ function resolveValue(
                 return resolveNominalSum(
                     type,
                     cases,
+                    identity,
                     path,
                     role,
                     nominalTypes,
                     imports,
                     policy,
                     builder,
-                    { nominals: [...state.nominals, name] },
+                    nextState,
                     diagnostics,
                 );
             }
@@ -407,7 +531,6 @@ function resolveValue(
                 );
             if (backing.rest)
                 return fail('boundary/open-record', `nominal record ${name} has an open row`);
-            const nextState: ValueState = { nominals: [...state.nominals, name] };
             const fields: { name: string; type: WireTypeId }[] = [];
             for (const field of backing.fields) {
                 const resolved = resolveValue(
@@ -425,7 +548,7 @@ function resolveValue(
                 if (resolved !== undefined) fields.push({ name: field.name, type: resolved });
             }
             if (fields.length !== backing.fields.length) return undefined;
-            return builder.record(name, fields);
+            return builder.record(name, fields, identity);
         }
     }
 }
@@ -541,11 +664,12 @@ function resolvePayload(
  * Each case's payload is read from the program's checked constructors, with the type's arguments
  * filled in, and cases are ordered and numbered exactly like a structural union's. The result
  * carries the nominal's identity, so it never coincides with a structural union of the same
- * cases. `state` already includes this nominal.
+ * cases. `state` already includes this nominal, whose provisional id is `identity`.
  */
 function resolveNominalSum(
     type: SemanticType & { tag: 'con' },
     caseNames: readonly string[],
+    identity: WireTypeId,
     path: readonly string[],
     role: SignatureRole,
     nominalTypes: ReadonlyMap<string, IRNominalType>,
@@ -597,7 +721,7 @@ function resolveNominalSum(
         if (payload === undefined) failed = true;
         else cases.push({ name: entry.name, discriminator, payload });
     }
-    return failed ? undefined : builder.union(cases, type.name);
+    return failed ? undefined : builder.union(cases, type.name, identity);
 }
 
 /** True when `type` is an authorized resource the package may move across the boundary. */
@@ -747,7 +871,7 @@ function resolveErrors(
                 imports,
                 policy,
                 builder,
-                { nominals: [] },
+                { open: [] },
                 false,
                 diagnostics,
             );
@@ -779,7 +903,11 @@ export function checkSignature(
                 role.loc,
             ),
         );
-        return { diagnostics, graph: builder.graph(), containers: builder.containers };
+        return {
+            diagnostics,
+            graph: builder.finish().graph,
+            containers: builder.containers,
+        };
     }
     if (signature.capture !== undefined)
         diagnostics.push(
@@ -871,7 +999,7 @@ export function checkSignature(
                     program.imports,
                     policy,
                     builder,
-                    { nominals: [] },
+                    { open: [] },
                     true,
                     diagnostics,
                 );
@@ -896,7 +1024,7 @@ export function checkSignature(
             program.imports,
             policy,
             builder,
-            { nominals: [] },
+            { open: [] },
             allowResources,
             diagnostics,
         );
@@ -921,7 +1049,7 @@ export function checkSignature(
             program.imports,
             policy,
             builder,
-            { nominals: [] },
+            { open: [] },
             allowResources,
             diagnostics,
         );
@@ -946,23 +1074,71 @@ export function checkSignature(
         diagnostics,
     );
 
+    // Resolution handed out provisional ids; settle them into the final graph.
+    const { graph, remap } = builder.finish();
+    reportUnproductiveCycles(graph, builder.backEdges, role, diagnostics);
     const wire =
         wireResult !== undefined && wireParameters.length === signature.args.length
-            ? { parameters: wireParameters, result: wireResult }
+            ? { parameters: wireParameters.map(remap), result: remap(wireResult) }
             : undefined;
     return {
         diagnostics,
         signature,
         wire,
         ownership: ownershipModel,
-        errors,
+        errors: {
+            cases: errors.cases.map((entry) => ({
+                ...entry,
+                payload: entry.payload.map(remap),
+            })),
+        },
         effects,
-        graph: builder.graph(),
+        graph,
         containers: builder.containers,
     };
 }
 
-/** Merge per-signature graphs, keeping dependency order and dropping duplicate nodes. */
+/**
+ * A cycle needs a way out. In a recursive group where no value can be built (`type T := {next:
+ * T}`, `type U := [Only(U)]`, or a group whose every union case leads back into it), no host or
+ * program value exists to transfer. Reported once per group, at the position that closed it.
+ */
+function reportUnproductiveCycles(
+    graph: WireTypeGraph,
+    backEdges: ReadonlyMap<WireTypeId, readonly string[]>,
+    role: SignatureRole,
+    diagnostics: BoundaryDiagnostic[],
+): void {
+    if (!graph.cyclic.size) return;
+    const empty = uninhabitedNodes(graph.nodes);
+    for (const component of graph.components) {
+        if (!component.some((id) => graph.cyclic.has(id) && empty.has(id))) continue;
+        const closing = component.find((id) => backEdges.has(id));
+        const shape = closing === undefined ? undefined : graph.nodes.get(closing)?.shape;
+        const name =
+            shape && (shape.tag === 'record' || shape.tag === 'union')
+                ? shape.nominalId
+                : undefined;
+        diagnostics.push(
+            diag(
+                'boundary/recursive-type',
+                `recursive type${
+                    name === undefined ? '' : ` ${name}`
+                } has no case without recursion, so no finite value exists`,
+                closing === undefined ? ['signature'] : backEdges.get(closing)!,
+                role.loc,
+                [
+                    'Give the type a case that does not contain itself, such as an empty list or a nullary case',
+                ],
+            ),
+        );
+    }
+}
+
+/**
+ * Merge per-signature graphs, keeping dependency order and dropping duplicate nodes. Final ids
+ * do not depend on which signature reached a node, so the same type is one node here.
+ */
 export function mergeWireGraphs(graphs: readonly WireTypeGraph[]): WireTypeGraph {
     const nodes = new Map<WireTypeId, WireTypeNode>();
     const order: WireTypeId[] = [];
@@ -975,7 +1151,7 @@ export function mergeWireGraphs(graphs: readonly WireTypeGraph[]): WireTypeGraph
             order.push(id);
         }
     }
-    return { nodes, order };
+    return orderedGraph(nodes, order);
 }
 
 /** Canonical identity of a checked type, for tests and diagnostics. */

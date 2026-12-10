@@ -111,6 +111,11 @@ const containsList = (plan: WireValuePlan): boolean => {
 export const nominalSumsNotImplemented = (): Error =>
     new Error('Nominal sum wire values are validated but not yet enabled in the boundary emitters');
 
+export const recursiveTypesNotImplemented = (): Error =>
+    new Error(
+        'Recursive wire types are validated and fingerprinted but not yet enabled in the boundary emitters',
+    );
+
 class WirePlans {
     /** Context-free plans: any plan built without a site, and list-free plans from any site. */
     private readonly cache = new Map<WireTypeId, WireValuePlan>();
@@ -126,6 +131,8 @@ class WirePlans {
         if (cached && (site === undefined || !containsList(cached))) return cached;
         const node = this.graph.nodes.get(id);
         if (!node) throw Error(`Missing wire type ${id}`);
+        // Platform unions 04 stage 2 gate: a cyclic node has no finite plan until `ref` plans exist.
+        if (this.graph.cyclic.has(id)) throw recursiveTypesNotImplemented();
         // Platform unions 04 stage 1 gate: see `BoundarySpec.allowNominalSums`.
         if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
             throw nominalSumsNotImplemented();

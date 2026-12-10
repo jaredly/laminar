@@ -22,7 +22,12 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import { compileBoundary, nominalSumsNotImplemented, planTsBoundary } from './plan.ts';
+import {
+    compileBoundary,
+    nominalSumsNotImplemented,
+    planTsBoundary,
+    recursiveTypesNotImplemented,
+} from './plan.ts';
 import { generateTsBindings } from './ts.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -82,6 +87,9 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
+    // Platform unions 04 stage 2 gate: recursive types validate and fingerprint, but no emitter
+    // handles a back-reference yet.
+    if (boundary.wireTypes.cyclic.size) throw recursiveTypesNotImplemented();
     // Platform unions 04 stage 1 gate: validation and the wire graph accept declared nominal sums
     // behind `BoundarySpec.allowNominalSums`, but the emitters are not yet checked against them
     // (the TypeScript profile never consults the marshalling plan, so check here for all). Remove

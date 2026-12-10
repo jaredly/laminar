@@ -1,7 +1,7 @@
 // Platform unions 04, stage 1: declared nominal sums (`type Msg := [Add(String), Done]`) in the
 // wire graph, validation and ABI fingerprints. A nominal sum is a `union` wire node that carries
-// its `nominalId`; recursion is still rejected (stage 2). Acceptance is gated behind the internal
-// `BoundarySpec.allowNominalSums` flag and `emitBoundary` refuses a boundary that contains one
+// its `nominalId`; recursion is covered by recursive-types.test.ts (stage 2). Acceptance is gated
+// behind the internal `BoundarySpec.allowNominalSums` flag and `emitBoundary` refuses a boundary that contains one
 // until the emitters are checked against them.
 import { describe, expect, it } from 'bun:test';
 import {
@@ -265,20 +265,31 @@ describe('nominal sums: validation', () => {
         ]);
     });
 
-    it('keeps rejecting recursion until stage 2', () => {
-        const direct = rejection(
+    it('accepts recursive sums since stage 2 (see recursive-types.test.ts)', () => {
+        const direct = validated(
             sourceFixture(`    type Chain := [End, Link(Int, Chain)]
     at :: (Chain) => ()
     fn at(c) { () }`),
         );
-        expect(direct.map((d) => d.code)).toEqual(['boundary/recursive-type']);
-        expect(direct[0]!.message).toContain('parameter 0.case "Link".payload 1');
-        const throughList = rejection(
+        expect(nominalSums(direct)).toHaveLength(1);
+        expect(direct.wireTypes.cyclic.size).toBe(1);
+        const throughList = validated(
             sourceFixture(`    type Tree := [Leaf(Int), Branch(List(Tree))]
     at :: () => Tree
     fn at() { Leaf(1) }`),
         );
-        expect(throughList.map((d) => d.code)).toEqual(['boundary/recursive-type']);
+        expect(throughList.wireTypes.cyclic.size).toBe(2);
+        // Without the flag nothing about sums changed.
+        const gated = rejection(
+            sourceFixture(
+                `    type Chain := [End, Link(Int, Chain)]
+    at :: (Chain) => ()
+    fn at(c) { () }`,
+                ['at'],
+                false,
+            ),
+        );
+        expect(gated.map((d) => d.code)).toEqual(['boundary/unsupported-nominal']);
     });
 
     it('leaves Option on its own diagnostic', () => {
