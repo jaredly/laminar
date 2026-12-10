@@ -261,6 +261,11 @@ export type InferOptions = {
      */
     definitions?: ReadonlyMap<string, string>;
     recovery?: ExpressionRecovery;
+    /**
+     * Defer mode: a top-level expression may throw beyond the entry's empty row. Its throws
+     * stay in the IR and are marked uncaught there. A named definition still reports.
+     */
+    allowEntryThrows?: boolean;
 };
 /** What expression recovery needs; absent, a body checks exactly as in strict mode. */
 export type ExpressionRecovery = {
@@ -3142,12 +3147,18 @@ export class Inferencer {
         this.throws.settle(item, new Set());
         const row = this.solver.prune(item.row);
         if (row.tag === 'record' && row.fields.length) {
-            const listed = row.fields.map((f) => f.name);
-            this.error(
-                'uncaught-error',
-                item.origins.get(listed[0]!) ?? NOWHERE,
-                `Nothing catches ${listed.join(', ')}, thrown here`,
-            );
+            // In defer mode a top-level expression may throw beyond the entry's row: the throw
+            // escapes and aborts the run. A named definition, strict mode, and every other
+            // item still report it, since none of them has anywhere to carry it.
+            const named = this.ast.type === 'fn' && !!this.ast.name;
+            if (named || !this.options.allowEntryThrows) {
+                const listed = row.fields.map((f) => f.name);
+                this.error(
+                    'uncaught-error',
+                    item.origins.get(listed[0]!) ?? NOWHERE,
+                    `Nothing catches ${listed.join(', ')}, thrown here`,
+                );
+            }
         }
         const tail = this.throws.tail(row);
         if (tail) this.solver.closeRow(tail, NOWHERE);

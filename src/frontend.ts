@@ -982,6 +982,7 @@ function analyze(
                 item.type !== 'import' && !isHeader(item),
         );
     }
+    const defer = options.typeErrors === 'defer';
     const checker = new Checker(
         undefined,
         options.unitId,
@@ -989,6 +990,7 @@ function analyze(
         options.legacyEffects,
         options.serviceBindings,
         options.platformSelection,
+        defer,
     );
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(
@@ -1003,7 +1005,6 @@ function analyze(
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();
-    const defer = options.typeErrors === 'defer';
     const unitId = options.unitId ?? 'unit';
     /** Set by a failure that has no executable recovery. */
     let blocking = false;
@@ -1408,7 +1409,9 @@ function analyze(
             );
             tests.push({
                 rejects: item,
-                checker: checker.fork(`${options.unitId ?? 'unit'}/rejects/${item.loc}`, hidden),
+                checker: checker.fork(`${options.unitId ?? 'unit'}/rejects/${item.loc}`, hidden, {
+                    allowEntryThrows: false,
+                }),
                 outer: outerScope(
                     {
                         types: new Map([...(options.outer?.types ?? []), ...prepared.names.types]),

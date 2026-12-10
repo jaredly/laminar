@@ -176,6 +176,8 @@ export type Instruction =
           /** Checked spawn operation retained when its wrapper is inlined. */
           taskOperation?: string;
           unwind?: UnwindStep[];
+          /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
+          uncaught?: true;
       })
     | (Output & { op: 'move'; slot: SlotRef })
     | (Output & { op: 'acquire'; slot: SlotRef })
@@ -233,6 +235,8 @@ export type Instruction =
           /** Checked spawn operation retained when its wrapper is inlined. */
           taskOperation?: string;
           unwind?: UnwindStep[];
+          /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
+          uncaught?: true;
       })
     /**
      * Stop fatally with a stable diagnostic. `out` is only the block's nominal result: it has
@@ -240,7 +244,13 @@ export type Instruction =
      */
     | (Output & { op: 'trap'; diagnostic: TrapDiagnostic })
     /** Throw the union `value`. The instruction's output is never produced. */
-    | (Output & { op: 'throw'; value: ValueId; unwind: UnwindStep[] })
+    | (Output & {
+          op: 'throw';
+          value: ValueId;
+          unwind: UnwindStep[];
+          /** This throw cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
+          uncaught?: true;
+      })
     /**
      * Run `body`. An error thrown in it and not caught further in is bound to `caught`, a
      * union of everything `body` can throw, and `handler` runs. Both give the result.

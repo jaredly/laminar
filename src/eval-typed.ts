@@ -1395,7 +1395,16 @@ function* runTypedProgram(
                         i.unwind,
                         i.origin,
                     );
-                    if (isRaised(returned)) return returned;
+                    if (isRaised(returned)) {
+                        // Nothing at this boundary names the case, so no `catch` sees it.
+                        if (i.uncaught)
+                            throw new BackendDiagnostic(
+                                'uncaught-error',
+                                describe(returned.error),
+                                returned.origin ?? i.origin,
+                            );
+                        return returned;
+                    }
                     result = returned;
                     break;
                 }
@@ -1419,7 +1428,15 @@ function* runTypedProgram(
                         i.unwind,
                         i.origin,
                     );
-                    if (isRaised(returned)) return returned;
+                    if (isRaised(returned)) {
+                        if (i.uncaught)
+                            throw new BackendDiagnostic(
+                                'uncaught-error',
+                                describe(returned.error),
+                                returned.origin ?? i.origin,
+                            );
+                        return returned;
+                    }
                     result = returned;
                     break;
                 }
@@ -1450,6 +1467,10 @@ function* runTypedProgram(
                 case 'throw': {
                     const thrown = owned(data(take(f, i.value)));
                     yield* enter(unwind(f, i.unwind));
+                    // Nothing at this boundary names the case: it is not a language error, so
+                    // no `catch` sees it. Report it and abort the run.
+                    if (i.uncaught)
+                        throw new BackendDiagnostic('uncaught-error', describe(thrown), i.origin);
                     options.onRaise?.(i.origin);
                     return { kind: 'raised', error: thrown, origin: i.origin };
                 }

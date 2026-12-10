@@ -1184,10 +1184,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             steps: UnwindStep[],
             row: SemanticType | undefined,
             origin: string,
+            /** An `uncaught` throw may leave the unit: nothing there can catch it. */
+            uncaught = false,
         ): void => {
             const to = handler;
-            if (to.kind === 'nowhere') return fail('Nothing can be thrown from here', origin);
-            if (!throwsWithin(row, to.row))
+            if (to.kind === 'nowhere') {
+                if (!uncaught) fail('Nothing can be thrown from here', origin);
+            } else if (!throwsWithin(row, to.row))
                 fail('An error is thrown where it is not expected', origin);
             const s = clone(at);
             const surrounding = handler;
@@ -1218,11 +1221,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 return;
             }
             if (s.held.size) fail('A throw leaves an owned lens unended', origin);
-            for (const lens of to.lenses) {
-                if (!full(s, { place: lens.place, path: [] }))
-                    fail('A throw leaves a lens parameter empty', origin);
-                eq(focus(s, { place: lens.place, path: [] }), lens.write, origin);
-            }
+            if (to.kind === 'function')
+                for (const lens of to.lenses) {
+                    if (!full(s, { place: lens.place, path: [] }))
+                        fail('A throw leaves a lens parameter empty', origin);
+                    eq(focus(s, { place: lens.place, path: [] }), lens.write, origin);
+                }
         };
         /** Make two states one, which they must already agree on. */
         const agree = (first: State, others: State[], places: string[]): void => {
@@ -1470,6 +1474,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             out: SemanticFlow,
             origin: string,
             taskOperation?: string,
+            /** A marked call carries its error past the unit boundary, where nothing catches it. */
+            uncaught = false,
         ): Cap | undefined => {
             if (f.args.length !== args.length) fail('Call arity mismatch');
             supplies(ambient, f.needs, origin);
@@ -1529,7 +1535,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 // The callee leaves its lens arguments as a return would.
                 const left = clone(s);
                 restore(left);
-                leave(left, unwind!, f.throws, origin);
+                leave(left, unwind!, f.throws, origin, uncaught);
             }
             if (f.result.tag === 'plain') restore(s);
             else
@@ -1929,6 +1935,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             i.out.type,
                             i.origin,
                             i.taskOperation,
+                            !!i.uncaught,
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -1954,6 +1961,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             i.out.type,
                             i.origin,
                             i.taskOperation,
+                            !!i.uncaught,
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -2117,7 +2125,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     }
                     case 'throw': {
                         const row = thrownBy(plain(take(s, i.value)));
-                        leave(s, i.unwind, row, i.origin);
+                        leave(s, i.unwind, row, i.origin, !!i.uncaught);
                         break;
                     }
                     case 'try': {

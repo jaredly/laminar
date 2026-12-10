@@ -153,6 +153,8 @@ export class Checker {
         readonly legacyEffects = true,
         readonly serviceBindings: import('../runtime-services.ts').CompilerServiceBindings = new Map(),
         selection?: ResolvedPlatformSelection,
+        /** Defer mode: a top-level expression may throw beyond the entry's empty row. */
+        readonly allowEntryThrows = false,
     ) {
         this.platformSelection =
             selection ??
@@ -569,6 +571,7 @@ export class Checker {
                 spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
                 declarations: this.declaredAt,
+                allowEntryThrows: this.allowEntryThrows,
             },
         );
         const { definitions, constructors } = inferencer.typeDeclarations(nodes);
@@ -655,7 +658,12 @@ export class Checker {
      * A copy that sees every definition so far, apart from the `hidden` ones and whatever
      * mentions a hidden type. Nothing checked by it is published here.
      */
-    fork(unitId: string, hidden?: { values: Set<string>; types: Set<string> }): Checker {
+    fork(
+        unitId: string,
+        hidden?: { values: Set<string>; types: Set<string> },
+        /** `rejects` blocks stay strict, so an uncaught top-level throw still fails there. */
+        overrides?: { allowEntryThrows?: boolean },
+    ): Checker {
         const copy = new Checker(
             this.environment,
             unitId,
@@ -663,6 +671,7 @@ export class Checker {
             this.legacyEffects,
             this.serviceBindings,
             this.platformSelection,
+            overrides?.allowEntryThrows ?? this.allowEntryThrows,
         );
         copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
@@ -841,6 +850,7 @@ export class Checker {
                     definitions: this.definitionIds,
                     recovery: this.recovery,
                     methodMember: (owner, member, loc) => this.methodMember(owner, member, loc),
+                    allowEntryThrows: this.allowEntryThrows,
                 },
                 group,
             );
@@ -1061,6 +1071,7 @@ export class Checker {
                 legacyEffects: this.legacyEffects,
                 spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
+                allowEntryThrows: this.allowEntryThrows,
             },
         );
         const scheme = inferencer.recoverySignature(item, this.statedFor(item, declaration));

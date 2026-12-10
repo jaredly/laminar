@@ -323,6 +323,32 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
     });
 }
 
+/**
+ * Mark the throws in a unit's entry block that nothing catches: their nearest handler is the
+ * unit boundary, which has none. `caught` says whether an enclosing `try` *body* will catch an
+ * error from here. A `try`'s handler is not protected by that `try` — it is where its catches
+ * land — but an enclosing `try` body still catches it. Cleanups belong to a lens's own
+ * deferred execution, so nothing escapes them and they are not walked.
+ *
+ * A call that may throw is marked too: it carries the callee's error to the same boundary.
+ */
+function markUncaughtThrows(block: IRBlock, caught: boolean): void {
+    for (const i of block.instructions) {
+        if (i.op === 'throw') {
+            if (!caught) i.uncaught = true;
+        } else if (i.op === 'call' || i.op === 'native') {
+            if (!caught && i.unwind) i.uncaught = true;
+        } else if (i.op === 'try') {
+            markUncaughtThrows(i.body, true);
+            markUncaughtThrows(i.handler, caught);
+        } else if (i.op === 'scope' || i.op === 'inject') {
+            markUncaughtThrows(i.body, caught);
+        } else if (i.op === 'case' || i.op === 'case-focus') {
+            for (const arm of i.cases) markUncaughtThrows(arm.body, caught);
+        }
+    }
+}
+
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
 export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme[]): IRUnit {
     if (!isElaboration(e))
@@ -1528,6 +1554,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
     pruneDeadCode(entry);
     functions.forEach((f) => pruneDeadCode(f.body));
     insertUnwind(entry, functions, types, catches);
+    markUncaughtThrows(entry, false);
     return freezeTree({
         id: e.id,
         definition: e.source.type === 'fn' && e.source.name ? e.id : undefined,

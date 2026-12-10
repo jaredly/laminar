@@ -12,6 +12,7 @@ import { runJs } from '../src/backends/js/emit.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import {
     CompileError,
+    checkSource,
     checkSourceWithItems,
     compileLibrary,
     compileLinear,
@@ -24,6 +25,7 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { checkTests } from '../src/frontend.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
+import { runTests } from '../src/test-runner.ts';
 
 type Case = {
     source: string;
@@ -1272,12 +1274,15 @@ other()`;
     });
 });
 
-// Phase 0 of docs/plans/allow-toplevel-errors.md pins today's behavior: a top-level throw is a
-// type error in both modes, and defer replaces the whole entry expression with a trap. Phase 1
-// flips defer to accept it and report the value when it is reached.
+// Phase 1 of docs/plans/allow-toplevel-errors.md: in defer mode a top-level expression may throw
+// beyond the entry's empty row. Checking accepts it, and the reference evaluator runs it as an
+// uncaught error that names the case and payload. Strict mode and `rejects` still refuse it.
 describe('top-level uncaught errors', () => {
     const source = `type Gone := [Gone]
 fn f() { throw Gone }
+f()`;
+    const payload = `type Failed := [Failed(Int)]
+fn f() { throw Failed(2) }
 f()`;
 
     it('strict checking rejects a top-level throw with uncaught-error', () => {
@@ -1290,15 +1295,114 @@ f()`;
         expect(failure).toBeInstanceOf(CompileError);
         expect(failure!.diagnostics.map((d) => d.code)).toEqual(['uncaught-error']);
         expect(failure!.diagnostics[0]!.message).toBe('Nothing catches Gone, thrown here');
+        const codes = (work: () => unknown) => {
+            try {
+                work();
+            } catch (error) {
+                return (error as CompileError).diagnostics.map((d) => d.code);
+            }
+            return [];
+        };
+        expect(codes(() => checkSource(source))).toEqual(['uncaught-error']);
+        expect(codes(() => checkSourceWithItems(source, { typeErrors: 'strict' }))).toEqual([
+            'uncaught-error',
+        ]);
     });
 
-    it('defer checking reports it and traps the entry rather than running it', () => {
+    it('defer accepts a top-level throw, which aborts the run when reached', () => {
         const checked = checkSourceWithItems(source, { typeErrors: 'defer' });
-        expect(checked.diagnostics.map((d) => d.code)).toEqual(['uncaught-error']);
-        expect(JSON.stringify(checked.program).match(/"op":"trap"/g)).toHaveLength(1);
-        const trapped = stdoutOf(() => executeTypedProgram(checked.program));
-        expect(trapped?.diagnostic?.code ?? trapped?.code).toBe('uncaught-error');
-        expect(trapped?.message).toBe('Nothing catches Gone, thrown here');
+        expect(checked.diagnostics).toEqual([]);
+        const error = stdoutOf(() => executeTypedProgram(checked.program));
+        expect(error?.code).toBe('uncaught-error');
+        expect(error?.message).toBe('Gone');
+    });
+
+    it('names the payload of an uncaught case', () => {
+        const checked = checkSourceWithItems(payload, { typeErrors: 'defer' });
+        expect(checked.diagnostics).toEqual([]);
+        const error = stdoutOf(() => executeTypedProgram(checked.program));
+        expect(error?.code).toBe('uncaught-error');
+        expect(error?.message).toBe('Failed(2)');
+    });
+
+    it('still reports other deferred type errors beside an accepted throw', () => {
+        const checked = checkSourceWithItems(
+            `type Gone := [Gone]
+fn f() { throw Gone }
+fn bad() { 1 + true }
+f()`,
+            { typeErrors: 'defer' },
+        );
+        expect(checked.diagnostics.map((d) => d.code)).toEqual(['type-mismatch']);
+        const error = stdoutOf(() => executeTypedProgram(checked.program));
+        expect(error?.code).toBe('uncaught-error');
+        expect(error?.message).toBe('Gone');
+    });
+
+    it('a caught top-level throw still works and runs', () => {
+        const checked = checkSourceWithItems(
+            `type E := [Gone]
+fn f() { throw Gone }
+try { f() } catch { Gone -> 0 }`,
+            { typeErrors: 'defer' },
+        );
+        expect(checked.diagnostics).toEqual([]);
+        expect(String(executeTypedProgram(checked.program))).toBe('0');
+    });
+
+    it('a rejects block still rejects an uncaught top-level throw', () => {
+        const [rejection] = checkTests(
+            `rejects "uncaught-error" {
+    type E := [Gone]
+    fn f() { throw Gone }
+    f()
+}`,
+            { typeErrors: 'defer' },
+        );
+        expect((rejection as { failure?: unknown }).failure).toBeUndefined();
+    });
+
+    it('a test body that throws is a failing test, not a compile error', () => {
+        const reports = runTests(
+            `type E := [Gone]
+test "throws" { throw Gone }`,
+            { typeErrors: 'defer' },
+        );
+        expect(reports.map((report) => report.failure?.code)).toEqual(['uncaught-error']);
+    });
+
+    it('a definition that throws still infers its throws row', () => {
+        const checked = checkSourceWithItems(
+            `type E := [Gone]
+fn f() { throw Gone }
+1`,
+            { typeErrors: 'defer' },
+        );
+        expect(checked.diagnostics).toEqual([]);
+        expect(checked.items.find((item) => item.name === 'f')?.throws).toEqual([
+            { name: 'Gone', type: 'Gone' },
+        ]);
+    });
+
+    it('reports an uncaught error after the output before it', () => {
+        const checked = checkSourceWithItems(
+            `fn say(s) {
+    try { print(s) } catch { _ -> () }
+}
+type E := [Failed(Int)]
+fn f() { throw Failed(2) }
+say("before")
+f()`,
+            { typeErrors: 'defer' },
+        );
+        expect(checked.diagnostics).toEqual([]);
+        let output = '';
+        const error = stdoutOf(() =>
+            executeTypedProgram(checked.program, { stdout: (text) => (output += text) }),
+        );
+        expect(output).toBe('before\n');
+        expect(error?.code).toBe('uncaught-error');
+        expect(error?.message).toBe('Failed(2)');
     });
 });
 
