@@ -262,9 +262,10 @@ export type BoundarySpec = {
     authorizedResources?: readonly string[];
     /**
      * Internal gate (platform unions, stage 1): accept closed structural unions in hosted
-     * signatures. Validation, the wire graph and fingerprints support them, but the C/Go/TypeScript
-     * emitters and converters do not yet, so this stays off by default and `emitBoundary`
-     * refuses a boundary that contains a union. Remove it when the emitters land.
+     * signatures. Validation, the wire graph, fingerprints and the C backend (c-native,
+     * emscripten-node, wasm-browser) support them; the Go and TypeScript emitters do not yet, so
+     * this stays off by default and `emitBoundary` still refuses a union on those profiles.
+     * Remove it when the emitters land.
      */
     allowStructuralUnions?: boolean;
 };

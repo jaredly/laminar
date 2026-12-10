@@ -81,12 +81,18 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
-    // Platform unions stage 1 gate: validation and the wire graph accept unions behind
-    // `BoundarySpec.allowStructuralUnions`, but no profile can generate or convert them yet
-    // (the TypeScript profile never consults the marshalling plan, so check here for all).
-    // The shared marshalling plan (stage 2) exists; remove this when the stage 3-5 emitters land.
-    for (const node of boundary.wireTypes.nodes.values())
-        if (node.shape.tag === 'union') throw unionsNotImplemented();
+    // Platform unions gate: validation and the wire graph accept unions behind
+    // `BoundarySpec.allowStructuralUnions`. The C backend (c-native, and emscripten-node and
+    // wasm-browser, which generate the same C) publishes and converts them (stage 3). Go and
+    // TypeScript do not yet (stages 4-5), and the TypeScript profile never consults the
+    // marshalling plan, so refuse them here. Remove each profile from this list as it lands.
+    const cBackedProfile =
+        boundary.profile === 'c-native' ||
+        boundary.profile === 'emscripten-node' ||
+        boundary.profile === 'wasm-browser';
+    if (!cBackedProfile)
+        for (const node of boundary.wireTypes.nodes.values())
+            if (node.shape.tag === 'union') throw unionsNotImplemented();
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,

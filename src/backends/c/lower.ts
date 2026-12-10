@@ -61,7 +61,7 @@ import type {
     CBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
-import { cUnionTypeName } from '../../backend/boundary-wire.ts';
+import { cUnionNames, cUnionTypeName, mapConcreteCase } from '../../backend/boundary-wire.ts';
 
 type Completion = (body: Statement[]) => void;
 /**
@@ -1609,9 +1609,6 @@ export function lowerC(
     };
     /** Generate (once) the wire<->concrete conversion for one plan at one concrete layout. */
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
-        // Platform unions stage 3 adds the conversions; `emitBoundary` refuses unions until then.
-        if (plan.kind === 'union')
-            return unsupported('Structural union wire conversions are not implemented in C');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
@@ -1688,6 +1685,128 @@ export function lowerC(
                 }
                 return unsupported('A resource needs a one-case concrete layout');
             }
+            // A structural union. Public cases (one-based, canonical order) and the compiler's
+            // concrete cases are matched by NAME only; the wire tag is checked before the
+            // selected payload member is read, and only the active payload is validated/copied.
+            if (plan.kind === 'union') {
+                if (concreteLayout.kind !== 'union')
+                    return unsupported('A wire union needs a concrete union layout');
+                const names = cUnionNames(plan);
+                const fail: Statement =
+                    direction === 'in' ? cc`*out = (${ctype}){0};` : cc`*out = (${wtype}){0};`;
+                if (direction === 'out') body.push(fail);
+                plan.cases.forEach((entry, caseIndex) => {
+                    const wire = names.cases[caseIndex]!;
+                    const mapped =
+                        mapConcreteCase((id) => layouts.get(id), layoutId, entry) ??
+                        unsupported(`Union case ${entry.name} has no concrete storage`);
+                    const concreteTag = tagValue(layoutId, mapped.index);
+                    const concreteMember = `v${mapped.index}`;
+                    const arm: Statement[] = [];
+                    const wireItem = (item: number) => `${wire.member}.${wire.items[item]}`;
+                    const itemLayout = (item: number) =>
+                        mapped.items[item] ??
+                        unsupported(`Union case ${entry.name} lost a payload layout`);
+                    if (direction === 'in') {
+                        if (mapped.storage === 'none') {
+                            arm.push(
+                                cc`*out = (${ctype}){.tag = ${concreteTag}};`,
+                                'return LM_CONV_OK;',
+                            );
+                        } else if (entry.payload.length === 1) {
+                            const itemType = type(itemLayout(0));
+                            const item = wireVar('payload');
+                            const s = wireVar('status');
+                            const helper = wireHelper(entry.payload[0]!, itemLayout(0), 'in');
+                            arm.push(
+                                cc`${itemType} ${item} = (${itemType}){0};`,
+                                cc`int ${s} = ${use(helper)}(value.as.${wireItem(0)}, &${item});`,
+                                { head: `if (${s})`, body: [cc`return ${s};`] },
+                            );
+                            if (mapped.storage === 'boxed') {
+                                const box = wireVar('box');
+                                arm.push(
+                                    cc`${itemType} *${box} = ${use('allocate_context')}(sizeof *${box});`,
+                                    cc`*${box} = ${item};`,
+                                    cc`*out = (${ctype}){.tag = ${concreteTag}, .as.${concreteMember} = ${box}};`,
+                                );
+                            } else
+                                arm.push(
+                                    cc`*out = (${ctype}){.tag = ${concreteTag}, .as.${concreteMember} = ${item}};`,
+                                );
+                            arm.push('return LM_CONV_OK;');
+                        } else {
+                            const tupleLayout =
+                                mapped.payloadLayout ??
+                                unsupported(`Union case ${entry.name} lost its payload tuple`);
+                            const tupleType = type(tupleLayout);
+                            const tuple = wireVar('payload');
+                            arm.push(cc`${tupleType} ${tuple} = (${tupleType}){0};`);
+                            entry.payload.forEach((payload, item) => {
+                                const s = wireVar('status');
+                                const helper = wireHelper(payload, itemLayout(item), 'in');
+                                const cleanup: Statement[] = [];
+                                // Release what earlier items allocated; the failing item cleans
+                                // up after itself and leaves its slot zero.
+                                for (let done = 0; done < item; done++)
+                                    drop(
+                                        {
+                                            expression: cc`${tuple}.item${done}`,
+                                            layout: itemLayout(done),
+                                        },
+                                        cleanup,
+                                    );
+                                arm.push(
+                                    cc`int ${s} = ${use(helper)}(value.as.${wireItem(item)}, &${tuple}.item${item});`,
+                                    { head: `if (${s})`, body: [...cleanup, cc`return ${s};`] },
+                                );
+                            });
+                            if (mapped.storage === 'boxed') {
+                                const box = wireVar('box');
+                                arm.push(
+                                    cc`${tupleType} *${box} = ${use('allocate_context')}(sizeof *${box});`,
+                                    cc`*${box} = ${tuple};`,
+                                    cc`*out = (${ctype}){.tag = ${concreteTag}, .as.${concreteMember} = ${box}};`,
+                                );
+                            } else
+                                arm.push(
+                                    cc`*out = (${ctype}){.tag = ${concreteTag}, .as.${concreteMember} = ${tuple}};`,
+                                );
+                            arm.push('return LM_CONV_OK;');
+                        }
+                        body.push({ head: `if (value.tag == ${wire.tag})`, body: arm });
+                    } else {
+                        if (mapped.storage !== 'none') {
+                            if (mapped.storage === 'boxed')
+                                arm.push({
+                                    head: `if (!value.as.${concreteMember})`,
+                                    body: [fail, 'return LM_CONV_INVALID;'],
+                                });
+                            entry.payload.forEach((payload, item) => {
+                                const s = wireVar('status');
+                                const helper = wireHelper(payload, itemLayout(item), 'out');
+                                const source =
+                                    entry.payload.length === 1
+                                        ? mapped.storage === 'boxed'
+                                            ? `*value.as.${concreteMember}`
+                                            : `value.as.${concreteMember}`
+                                        : mapped.storage === 'boxed'
+                                          ? `value.as.${concreteMember}->item${item}`
+                                          : `value.as.${concreteMember}.item${item}`;
+                                arm.push(
+                                    cc`int ${s} = ${use(helper)}(${source}, &out->as.${wireItem(item)}, arena);`,
+                                    { head: `if (${s})`, body: [fail, cc`return ${s};`] },
+                                );
+                            });
+                        }
+                        arm.push(`out->tag = ${wire.tag};`, 'return LM_CONV_OK;');
+                        body.push({ head: `if (value.tag == ${concreteTag})`, body: arm });
+                    }
+                });
+                // A zero, out-of-range or unknown tag: nothing was read from the payload.
+                body.push(fail, 'return LM_CONV_INVALID;');
+                return;
+            }
             // A nominal record whose variant mentions another nominal type is boxed behind a
             // one-case union. Unwrap (and re-wrap on input) around the record conversion.
             if (
@@ -1759,6 +1878,10 @@ export function lowerC(
                     unsupported('Wire record conversion needs a concrete record layout');
                 if (direction === 'in') {
                     body.push(cc`*out = (${ctype}){0};`);
+                    // A failed conversion releases its own partial value and leaves its slot
+                    // zero, which is not necessarily a droppable value (a zero union may name a
+                    // boxed case). So cleanup releases exactly the fields already converted.
+                    const completed: { index: number; layout: string }[] = [];
                     for (const field of plan.fields) {
                         const child = concrete.fields[field.concreteIndex];
                         if (!child || child.kind !== 'value')
@@ -1766,12 +1889,17 @@ export function lowerC(
                         const helper = wireHelper(field.plan, child.layout, 'in');
                         const s = wireVar('status');
                         const failWith: Statement[] = [];
-                        drop({ expression: cc`*out`, layout: layoutId }, failWith);
+                        for (const done of completed)
+                            drop(
+                                { expression: cc`out->item${done.index}`, layout: done.layout },
+                                failWith,
+                            );
                         failWith.push(cc`*out = (${ctype}){0};`);
                         body.push(
                             cc`int ${s} = ${use(helper)}(value.${cWireField(field)}, &out->item${field.concreteIndex});`,
                             { head: `if (${s})`, body: [...failWith, cc`return ${s};`] },
                         );
+                        completed.push({ index: field.concreteIndex, layout: child.layout });
                     }
                     body.push('return LM_CONV_OK;');
                 } else {
@@ -1880,7 +2008,8 @@ export function lowerC(
                 });
                 if (parameter.kind === 'unit') {
                     // A unit parameter carries no payload at all.
-                } else if (parameter.kind === 'record') args.push(cc`, &${value}`);
+                } else if (parameter.kind === 'record' || parameter.kind === 'union')
+                    args.push(cc`, &${value}`);
                 else args.push(cc`, ${value}`);
             });
             const outcome = wireVar('outcome');
