@@ -1,0 +1,246 @@
+import {
+    call,
+    func,
+    get,
+    i32,
+    iff,
+    ins,
+    set,
+    type Instruction as I,
+    type WasmModule,
+} from './syntax.ts';
+export const op = (name: string, ...args: I[]) => ins(name, args);
+export const load = (address: I, offset = 0) => ins('i32.load', [address], offset);
+export const store = (address: I, value: I, offset = 0) =>
+    ins('i32.store', [address, value], offset);
+export const add = (a: I, b: I) => op('i32.add', a, b);
+export const at = (base: I, index: number) => add(base, i32(index * 4));
+export const global = (name: string) => ins('global.get', [], name);
+export const globalSet = (name: string, value: I) => ins('global.set', [value], name);
+export const drop = (value: I) => op('drop', value);
+export const ret = (value: I) => op('return', value);
+export const trap = (code: number): I[] => [call('trap', i32(code)), ins('unreachable')];
+export function runtime(module: WasmModule): void {
+    // An execution-scoped arena. Every pointer is aligned to eight bytes; address 8 is unit.
+    const allocate = func('allocate', 1);
+    allocate.locals = ['old', 'end', 'pages'].map((name) => ({ name, type: 'i32' }));
+    allocate.body = [
+        set('old', global('heap')),
+        iff(op('i32.gt_u', get('p0'), i32(module.memory.max * 65536)), trap(1)),
+        set('end', op('i32.and', add(add(get('old'), get('p0')), i32(15)), i32(-8))),
+        iff(
+            op(
+                'i32.or',
+                op('i32.lt_u', get('end'), get('old')),
+                op('i32.gt_u', get('end'), i32(module.memory.max * 65536)),
+            ),
+            trap(1),
+        ),
+        set('pages', op('i32.shr_u', add(get('end'), i32(65535)), i32(16))),
+        iff(op('i32.gt_u', get('pages'), ins('memory.size')), [
+            iff(
+                op(
+                    'i32.eq',
+                    ins('memory.grow', [op('i32.sub', get('pages'), ins('memory.size'))]),
+                    i32(-1),
+                ),
+                trap(1),
+            ),
+        ]),
+        globalSet('heap', get('end')),
+        store(get('old'), i32(0)),
+        store(get('old'), i32(0), 4),
+        add(get('old'), i32(8)),
+    ];
+    const lensGet = func('lens_get', 1),
+        lensSet = func('lens_set', 2),
+        lensFinish = func('lens_finish', 1);
+    lensGet.locals = ['kind', 'target', 'n', 'result', 'k', 'value'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
+    lensGet.body = [
+        set('kind', load(get('p0'))),
+        set('target', load(get('p0'), 4)),
+        set('n', load(get('p0'), 8)),
+        iff(op('i32.eqz', get('kind')), [ret(load(get('target')))]),
+        iff(op('i32.eq', get('kind'), i32(1)), [
+            set('result', call('allocate', op('i32.mul', get('n'), i32(4)))),
+            {
+                op: 'block',
+                immediate: 'done',
+                args: [],
+                then: [
+                    {
+                        op: 'loop',
+                        immediate: 'again',
+                        args: [],
+                        then: [
+                            ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
+                            store(
+                                add(get('result'), op('i32.mul', get('k'), i32(4))),
+                                call(
+                                    'lens_get',
+                                    load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
+                                ),
+                            ),
+                            set('k', add(get('k'), i32(1))),
+                            ins('br', [], 'again'),
+                        ],
+                    },
+                ],
+            },
+            ret(get('result')),
+        ]),
+        iff(op('i32.eq', get('kind'), i32(2)), [
+            ret(load(add(call('lens_get', get('target')), op('i32.mul', get('n'), i32(4))))),
+        ]),
+        iff(op('i32.eq', get('kind'), i32(6)), [
+            set('value', call('lens_get', get('target'))),
+            iff(load(op('i32.sub', get('value'), i32(8))), [set('n', i32(1))]),
+            ret(load(add(get('value'), op('i32.mul', get('n'), i32(4))))),
+        ]),
+        iff(op('i32.eq', get('kind'), i32(3)), [
+            set('result', call('allocate', i32(8))),
+            store(op('i32.sub', get('result'), i32(8)), i32(1)),
+            store(get('result'), get('n')),
+            store(get('result'), call('lens_get', get('target')), 4),
+            ret(get('result')),
+        ]),
+        call('lens_get', get('target')),
+    ];
+    lensSet.locals = ['kind', 'target', 'n', 'k', 'value'].map((name) => ({ name, type: 'i32' }));
+    lensSet.body = [
+        set('kind', load(get('p0'))),
+        set('target', load(get('p0'), 4)),
+        set('n', load(get('p0'), 8)),
+        iff(op('i32.eqz', get('kind')), [store(get('target'), get('p1')), ret(i32(0))]),
+        iff(op('i32.eq', get('kind'), i32(1)), [
+            {
+                op: 'block',
+                immediate: 'done',
+                args: [],
+                then: [
+                    {
+                        op: 'loop',
+                        immediate: 'again',
+                        args: [],
+                        then: [
+                            ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
+                            drop(
+                                call(
+                                    'lens_set',
+                                    load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
+                                    load(add(get('p1'), op('i32.mul', get('k'), i32(4)))),
+                                ),
+                            ),
+                            set('k', add(get('k'), i32(1))),
+                            ins('br', [], 'again'),
+                        ],
+                    },
+                ],
+            },
+            ret(i32(0)),
+        ]),
+        iff(op('i32.eq', get('kind'), i32(2)), [
+            set('value', call('lens_get', get('target'))),
+            store(add(get('value'), op('i32.mul', get('n'), i32(4))), get('p1')),
+            drop(call('lens_set', get('target'), get('value'))),
+            ret(i32(0)),
+        ]),
+        iff(op('i32.eq', get('kind'), i32(6)), [
+            set('value', call('lens_get', get('target'))),
+            iff(load(op('i32.sub', get('value'), i32(8))), [set('n', i32(1))]),
+            store(add(get('value'), op('i32.mul', get('n'), i32(4))), get('p1')),
+            drop(call('lens_set', get('target'), get('value'))),
+            ret(i32(0)),
+        ]),
+        iff(op('i32.eq', get('kind'), i32(3)), [
+            iff(op('i32.ne', load(get('p1')), get('n')), trap(5)),
+            drop(call('lens_set', get('target'), load(get('p1'), 4))),
+            ret(i32(0)),
+        ]),
+        drop(call('lens_set', get('target'), get('p1'))),
+        i32(0),
+    ];
+    lensFinish.locals = ['kind', 'target', 'n', 'k', 'callback'].map((name) => ({
+        name,
+        type: 'i32',
+    }));
+    lensFinish.body = [
+        iff(load(get('p0'), 20), [ret(i32(0))]),
+        store(get('p0'), i32(1), 20),
+        set('kind', load(get('p0'))),
+        set('target', load(get('p0'), 4)),
+        set('n', load(get('p0'), 8)),
+        set('callback', load(get('p0'), 12)),
+        iff(op('i32.eq', get('kind'), i32(1)), [
+            {
+                op: 'block',
+                immediate: 'done',
+                args: [],
+                then: [
+                    {
+                        op: 'loop',
+                        immediate: 'again',
+                        args: [],
+                        then: [
+                            ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
+                            drop(
+                                call(
+                                    'lens_finish',
+                                    load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
+                                ),
+                            ),
+                            set('k', add(get('k'), i32(1))),
+                            ins('br', [], 'again'),
+                        ],
+                    },
+                ],
+            },
+        ]),
+        iff(
+            op('i32.and', op('i32.ge_u', get('kind'), i32(2)), op('i32.le_u', get('kind'), i32(4))),
+            [drop(call('lens_finish', get('target')))],
+        ),
+        iff(get('callback'), [
+            drop(ins('call_indirect', [load(get('p0'), 16), get('callback')], 1)),
+        ]),
+        i32(0),
+    ];
+    const concat = func('string_concat', 2);
+    concat.locals = ['length', 'bytes', 'result'].map((name) => ({ name, type: 'i32' }));
+    concat.body = [
+        set('length', add(load(get('p0'), 4), load(get('p1'), 4))),
+        set('bytes', call('allocate', get('length'))),
+        ins('memory.copy', [get('bytes'), load(get('p0')), load(get('p0'), 4)]),
+        ins('memory.copy', [
+            add(get('bytes'), load(get('p0'), 4)),
+            load(get('p1')),
+            load(get('p1'), 4),
+        ]),
+        set('result', call('allocate', i32(8))),
+        store(get('result'), get('bytes')),
+        store(get('result'), get('length'), 4),
+        get('result'),
+    ];
+    const union = func('make_union', 2);
+    union.locals = [{ name: 'value', type: 'i32' }];
+    union.body = [
+        set('value', call('allocate', i32(8))),
+        store(op('i32.sub', get('value'), i32(8)), i32(1)),
+        store(get('value'), get('p0')),
+        store(get('value'), get('p1'), 4),
+        get('value'),
+    ];
+    const dispose = func('drop_value', 2);
+    dispose.locals = [{ name: 'entry', type: 'i32' }];
+    dispose.body = [
+        iff(op('i32.or', op('i32.eqz', get('p0')), op('i32.eq', get('p0'), i32(8))), [ret(i32(0))]),
+        set('entry', load(op('i32.sub', get('p0'), i32(4)))),
+        iff(op('i32.eqz', get('entry')), [set('entry', get('p1'))]),
+        iff(get('entry'), [drop(ins('call_indirect', [get('p0'), get('entry')], 1))]),
+        i32(0),
+    ];
+    module.functions.push(allocate, lensGet, lensSet, lensFinish, concat, union, dispose);
+}

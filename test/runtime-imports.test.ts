@@ -1,3 +1,6 @@
+import { emitWasm } from '../src/backends/wasm/emit.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
+import { wasmTarget } from '../src/backend/target.ts';
 import { isHostService } from '../src/host-services.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -147,6 +150,10 @@ for (const entry of runtimeImports)
                 style === 'direct'
                     ? probe
                     : `${dual ? '// laminar: dual\n' : ''}{let ${dual ? 'mut ' : ''}invoke = ${entry.name}\n${probe.replace('// laminar: dual\n', '').replaceAll(new RegExp(`\\b${entry.name}\\b`, 'g'), 'invoke')}}`;
+            if (entry.backends.includes('wasm'))
+                expect(runWasm(emitWasm(compile(source, wasmTarget()))).results[0]).toMatchObject({
+                    name: returned(null).name,
+                });
             if (entry.backends.includes('reference'))
                 expect(
                     referenceRun(

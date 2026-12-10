@@ -5,9 +5,19 @@ export type TargetConfig = {
     triple: string;
     pointerBits: 32 | 64;
     byteOrder: 'little' | 'big';
-    abi: 'c11' | 'go' | 'esnext';
-    toolchain: { compiler: 'clang' | 'gcc' | 'emscripten' | 'go' | 'tsc'; version: string };
-    runtime: 'native' | 'emscripten-node' | 'emscripten-browser' | 'go' | 'js';
+    abi: 'c11' | 'go' | 'esnext' | 'wasm';
+    toolchain: {
+        compiler: 'clang' | 'gcc' | 'emscripten' | 'go' | 'tsc' | 'laminar-wasm';
+        version: string;
+    };
+    runtime:
+        | 'native'
+        | 'emscripten-node'
+        | 'emscripten-browser'
+        | 'go'
+        | 'js'
+        | 'wasm-node'
+        | 'wasm-browser';
     features: readonly string[];
 };
 
@@ -33,12 +43,35 @@ export function targetConfig(config: TargetConfig): TargetConfig {
     if (
         ![32, 64].includes(config.pointerBits) ||
         !['little', 'big'].includes(config.byteOrder) ||
-        !['c11', 'go', 'esnext'].includes(config.abi)
+        !['c11', 'go', 'esnext', 'wasm'].includes(config.abi)
     )
         throw new BackendDiagnostic(
             'invalid-target',
             'Unsupported address width, byte order, or ABI',
         );
+    if (
+        config.abi === 'wasm' ||
+        config.runtime.startsWith('wasm-') ||
+        config.toolchain.compiler === 'laminar-wasm'
+    ) {
+        if (
+            config.abi !== 'wasm' ||
+            config.toolchain.compiler !== 'laminar-wasm' ||
+            config.triple !== 'wasm32-unknown-unknown' ||
+            config.pointerBits !== 32 ||
+            config.byteOrder !== 'little' ||
+            !['wasm-node', 'wasm-browser'].includes(config.runtime)
+        )
+            throw new BackendDiagnostic(
+                'invalid-target',
+                'Direct Wasm requires wasm32 little-endian, laminar-wasm and an explicit Wasm runtime',
+            );
+        if (
+            !config.features.includes('bulk-memory') ||
+            config.features.some((f) => f !== 'bulk-memory')
+        )
+            throw new BackendDiagnostic('invalid-target', 'Unsupported direct Wasm feature');
+    }
     if (config.abi === 'go' && config.toolchain.compiler !== 'go')
         throw new BackendDiagnostic('invalid-target', 'Go ABI requires the Go compiler toolchain');
     if (
@@ -133,5 +166,20 @@ export function goTarget(
         toolchain: { compiler: 'go', version: compilerVersion },
         runtime: options.runtime ?? 'go',
         features: [],
+    });
+}
+
+/** The version identifies Laminar's binary encoding and physical representation. */
+export const wasmEncoderVersion = '1';
+export function wasmTarget(options: { runtime?: 'wasm-node' | 'wasm-browser' } = {}): TargetConfig {
+    return targetConfig({
+        schemaVersion: 1,
+        triple: 'wasm32-unknown-unknown',
+        pointerBits: 32,
+        byteOrder: 'little',
+        abi: 'wasm',
+        toolchain: { compiler: 'laminar-wasm', version: wasmEncoderVersion },
+        runtime: options.runtime ?? 'wasm-node',
+        features: ['bulk-memory'],
     });
 }
