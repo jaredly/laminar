@@ -29,12 +29,41 @@ void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 _Bool unique_context(void *context);
-Fields_Option_Int find(void *environment, int64_t needle, Lens_List_Int lst);
 Unit replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst);
+Fields_Option_Int find(void *environment, int64_t needle, Lens_List_Int lst);
 List_Int entry(void *environment);
 void print_int(int64_t value);
 void print_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
+Unit replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst) {
+    (void)environment;
+    List_Int v4 = *lst.read;
+    Unit v3 = {0};
+    switch (v4.tag) {
+        case List_Int_cons:
+        {
+            Tuple_Int_List_Int *v5 = v4.as.v1;
+            int64_t one = ((*v5)).item0;
+            Unit v7 = {0};
+            if (one == needle) {
+                (*v5).item0 = repl;
+                v7 = (Unit){0};
+            }
+            else {
+                Lens_List_Int v15 = (Lens_List_Int){.read=&(*v5).item1};
+                v7 = replace(NULL, needle, repl, v15);
+            }
+            v3 = v7;
+            break;
+        }
+        case List_Int_nil:
+        {
+            v3 = (Unit){0};
+            break;
+        }
+    }
+    return v3;
+}
 Fields_Option_Int find(void *environment, int64_t needle, Lens_List_Int lst) {
     (void)environment;
     List_Int v4 = *lst.read;
@@ -66,35 +95,6 @@ Fields_Option_Int find(void *environment, int64_t needle, Lens_List_Int lst) {
         }
     }
     return v22;
-}
-Unit replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst) {
-    (void)environment;
-    List_Int v4 = *lst.read;
-    Unit v3 = {0};
-    switch (v4.tag) {
-        case List_Int_cons:
-        {
-            Tuple_Int_List_Int *v5 = v4.as.v1;
-            int64_t one = ((*v5)).item0;
-            Unit v7 = {0};
-            if (one == needle) {
-                (*v5).item0 = repl;
-                v7 = (Unit){0};
-            }
-            else {
-                Lens_List_Int v15 = (Lens_List_Int){.read=&(*v5).item1};
-                v7 = replace(NULL, needle, repl, v15);
-            }
-            v3 = v7;
-            break;
-        }
-        case List_Int_nil:
-        {
-            v3 = (Unit){0};
-            break;
-        }
-    }
-    return v3;
 }
 List_Int entry(void *environment) {
     (void)environment;

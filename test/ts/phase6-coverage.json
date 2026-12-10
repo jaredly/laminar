@@ -1943,5 +1943,17 @@
             "impl: cases and fields spliced from nested types"
         ],
         "deferred": {}
+    },
+    "record-default-samples.ts:recordDefaultSamples": {
+        "claimed": [
+            "defaults of every literal shape",
+            "explicit values win, including zero, false and None",
+            "a default lowers like the literal it stands for",
+            "nested defaults and construction through an alias",
+            "integer defaults keep their exact text",
+            "an opaque type fills its own defaults",
+            "defaults are filled in dual mode too"
+        ],
+        "deferred": {}
     }
 }

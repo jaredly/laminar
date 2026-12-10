@@ -14,27 +14,15 @@ type Driver := []
 impl Driver {
     hosted report :: (String) => ()
 
-    fn runArgs(
-        schema: Schema(t),
-        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
-        tokens: String,
-    ): Int {
+    fn runArgs(schema: Schema(t), entry: (t, ~Canvas) ={!Canvas.Draw}> (), tokens: String): Int {
         run(schema, entry, Cli.parse(schema, Cli.splitNul(tokens)))
     }
 
-    fn runInput(
-        schema: Schema(t),
-        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
-        ~bytes: ~Vector(U8),
-    ): Int {
+    fn runInput(schema: Schema(t), entry: (t, ~Canvas) ={!Canvas.Draw}> (), ~bytes: ~Vector(U8)): Int {
         run(schema, entry, Schema.decodeBytes(schema, ~bytes))
     }
 
-    fn run(
-        schema: Schema(t),
-        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
-        parsed: Schema.Result(t, List(Schema.ValidationError)),
-    ): Int {
+    fn run(schema: Schema(t), entry: (t, ~Canvas) ={!Canvas.Draw}> (), parsed: Schema.Result(t, List(Schema.ValidationError))): Int {
         match parsed {
             Schema.Result.Err(errors) -> {
                 report(Schema.errorsText(errors))
@@ -44,10 +32,7 @@ impl Driver {
         }
     }
 
-    fn runEntry(
-        entry: (t, ~Canvas) ={!Canvas.Draw}> (),
-        config: t,
-    ): Int {
+    fn runEntry(entry: (t, ~Canvas) ={!Canvas.Draw}> (), config: t): Int {
         let mut canvas = Canvas.create(32, 24)
         entry(config, ~canvas)
         Canvas.present(~canvas)
