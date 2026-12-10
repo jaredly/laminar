@@ -6,16 +6,34 @@ snapshot roundtrip entirely.
 ## Goal
 
 The host holds an opaque handle, and the model stays live as a Laminar value in the instance between
-entries. A step is `update` on the stored value, with no conversion at all. Laminar values are
-immutable, so structural sharing comes for free.
+entries. A step is `update` on the stored value, with no conversion at all. Plain shared Laminar values can alias without copying. Retention removes model serialization,
+but ownership rules still matter: mutable owned storage and explicit duplication do not acquire
+structural sharing merely by being put in a table.
+
+## Spike findings
+
+A TS-first investigation and executable prototype are in
+[`spikes/retained-values/README.md`](../../spikes/retained-values/README.md).
+The generated TS module and its runtime persist across entries; a module-local Map retains the
+identical generated model across another entry. There is no automatic state-reset blocker on TS,
+but there is no supported retained storage API either. Existing resource lending does not supply
+one. The spike deliberately bypasses public boundary validation; it is not production support.
+
+On the optimized todo workload, keeping the model live reduced step + JSON view time by roughly
+2–3x through 250 items. Rendering dominated the retained path. These measurements compare with
+the current snapshot writer, not the native-codec baseline proposed in 05. Recommendation: pursue
+an opt-in compiler-generated TS session with private state, explicit close, transactional commit,
+and an initial restriction to transitively plain shareable models; measure 05 before committing
+to the broader runtime convention. See the spike for lifecycle rules, limitations and commands.
 
 ## Why it is blocked today
 
 - "An owned resource cannot outlive an entry", and resources are top-level only
   (`resources: 'top-level-handle'`).
 - `entryPolicy: repeatable` means the instance is ready for another entry. The guide does not say
-  that program state persists across entries, and this has **not been confirmed**. If the instance
-  state resets, that is a second blocker.
+  that arbitrary program state persists across entries. The spike confirms that generated TS
+  module state persists; application-owned persistent storage still needs a new convention.
+  C/Go/Wasm persistence was not established by this spike.
 
 ## Scope
 
@@ -32,8 +50,8 @@ immutable, so structural sharing comes for free.
 
 ## Open questions
 
-- First verify whether program state persists across `repeatable` entries. A quick spike answers
-  it.
+- TS module persistence is verified by the spike. Define session isolation and explicit lifecycle
+  behavior; the existing TS entry guard resets in `finally`, even after unexpected errors.
 - Does this belong in the compiler (new convention) or in the platform (a library over existing
   resources)?
 - Interaction with ownership and `borrowed` wrappers (stage 4 of phase 6).
