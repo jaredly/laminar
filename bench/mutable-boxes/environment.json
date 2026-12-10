@@ -1,0 +1,24 @@
+{
+  "revision": "9aa00b61946a43fb46c9b80c3c1bf006d1deb30d",
+  "dirty": "?? bench/mutable-boxes/",
+  "timestamp": "2026-12-10T03:21:16.782Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "release": "25.6.0",
+    "cpu": "Apple M5 Pro"
+  },
+  "bun": "1.4.2",
+  "clang": "Apple clang version 21.0.0 (clang-2100.0.123.102)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode-26.4.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin",
+  "go": "go version go1.26.3 darwin/arm64",
+  "goRuntime": {
+    "GOGC": "(default)",
+    "GOMEMLIMIT": "(default)",
+    "GOMAXPROCS": "(default)"
+  },
+  "quick": false,
+  "sanitize": false,
+  "samples": 7,
+  "visits": 50000000,
+  "timing": "process startup, one construction, repeated updates, consuming checksum and cleanup; excludes compilation"
+}
