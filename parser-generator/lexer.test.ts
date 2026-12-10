@@ -242,6 +242,18 @@ it('should do a wrapper with single list kind', () => {
         "end": 17,
         "kind": "{",
         "loc": 0,
+        "separators": [
+          {
+            "end": 5,
+            "kind": ",",
+            "loc": 4,
+          },
+          {
+            "end": 10,
+            "kind": ",",
+            "loc": 9,
+          },
+        ],
         "type": "wrapper",
       }
     `);
@@ -313,6 +325,33 @@ it('should do a wrapper with multi list kind', () => {
         "end": 13,
         "kind": "{",
         "loc": 0,
+        "separators": [
+          {
+            "end": 3,
+            "kind": ",",
+            "loc": 2,
+          },
+          {
+            "end": 5,
+            "kind": ",",
+            "loc": 4,
+          },
+          {
+            "end": 7,
+            "kind": ";",
+            "loc": 6,
+          },
+          {
+            "end": 9,
+            "kind": ",",
+            "loc": 8,
+          },
+          {
+            "end": 11,
+            "kind": ",",
+            "loc": 10,
+          },
+        ],
         "type": "wrapper",
       }
     `);
@@ -439,6 +478,28 @@ it('three levels deep', () => {
           "end": 26,
           "kind": "(",
           "loc": 1,
+          "separators": [
+            {
+              "end": 8,
+              "kind": ",",
+              "loc": 7,
+            },
+            {
+              "end": 11,
+              "kind": ";",
+              "loc": 10,
+            },
+            {
+              "end": 20,
+              "kind": ",",
+              "loc": 19,
+            },
+            {
+              "end": 23,
+              "kind": ";",
+              "loc": 22,
+            },
+          ],
           "type": "wrapper",
         },
         "end": 27,

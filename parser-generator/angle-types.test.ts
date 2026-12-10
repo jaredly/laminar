@@ -49,7 +49,9 @@ it('keeps unattached and compound angle operators available', () => {
         expect(compact(one('a' + op + 'b'))).toEqual(['', 'a', op, 'b']);
     }
     expect(compact(one('1<2'))).toEqual(['', '1', '<', '2']);
-    expect(compact(one('a/* gap */<b'))).toEqual(['', 'a', '<', 'b']);
+    // Comments separate atoms (lexer-improvements), so this reads like `a <b`.
+    expect(compact(one('a/* gap */<b'))).toEqual(compact(one('a <b')));
+    expect(compact(one('a <b'))).toEqual([' ', 'a', ['', '<', 'b']]);
     expect(compact(readFile('a<b', grammarConfig).node)).toEqual(['\n', ['', 'a', '<', 'b']]);
     expect(compact(readFile('a<b', { ...defaultConfig, attachedAngles: false }).node)).toEqual([
         '\n',
