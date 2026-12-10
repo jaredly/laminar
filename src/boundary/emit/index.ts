@@ -83,14 +83,10 @@ export function emitBoundary(
     options: EmitOptions = {},
 ): EmittedBoundary {
     // Platform unions 03 gate: validation and the wire graph accept lists behind
-    // `BoundarySpec.allowBoundaryLists`. The C profiles convert them (stage 3); Go and
-    // TypeScript do not yet (stages 4-5), and the TypeScript profile never consults the
-    // marshalling plan, so check here. Remove when the remaining emitters land.
-    if (
-        boundary.profile !== 'c-native' &&
-        boundary.profile !== 'emscripten-node' &&
-        boundary.profile !== 'wasm-browser'
-    )
+    // `BoundarySpec.allowBoundaryLists`. The C and Go profiles convert them (stages 3-4); the
+    // TypeScript profiles do not yet (stage 5), and they never consult the marshalling plan, so
+    // check here. Remove when the TypeScript emitter lands.
+    if (boundary.profile === 'ts-node' || boundary.profile === 'ts-browser')
         for (const node of boundary.wireTypes.nodes.values())
             if (node.shape.tag === 'list') throw listsNotImplemented();
     const loweringFingerprint = `sha256:${stableHash(

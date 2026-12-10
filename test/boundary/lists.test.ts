@@ -120,9 +120,9 @@ describe('lists: gate', () => {
         expect(boundary.wireTypes.nodes.has('bytes')).toBe(true);
     });
 
-    it('refuses to emit a boundary that carries a list until the Go and TypeScript emitters land', () => {
+    it('refuses to emit a boundary that carries a list until the TypeScript emitters land', () => {
         const boundary = result(list(con('Int')));
-        for (const profile of ['go-native', 'ts-node', 'ts-browser'] as const)
+        for (const profile of ['ts-node', 'ts-browser'] as const)
             expect(() => emitBoundary({ ...boundary, profile })).toThrow(/not yet implemented/);
     });
 });

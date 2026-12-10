@@ -731,10 +731,6 @@ ${joinCode(
             ),
         );
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
-        // Platform unions 03 stage 4 adds the Go list conversions; until then fail loudly rather
-        // than fall through to the scalar copy below.
-        if (plan.kind === 'list')
-            return unsupported('List and Vector wire conversions are not implemented in Go yet');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
@@ -776,6 +772,133 @@ ${joinCode(
                         'return value.v0, true',
                     );
             } else unsupported('A resource needs a one-case concrete layout');
+        } else if (plan.kind === 'list') {
+            // A host slice and a concrete vector or boxed cons chain. Both directions copy, so
+            // no storage is shared with the host's slice, and neither recurses: chains are built
+            // from the back and walked forward in loops, so any length converts.
+            const failure = direction === 'in' ? zero(layoutId) : 'nil';
+            const out = boundaryVar('out');
+            const ok = boundaryVar('ok');
+            const index = boundaryVar('index');
+            const item = boundaryVar('item');
+            if (concreteLayout.kind === 'vector') {
+                const elementLayout = element(layoutId);
+                const helper = wireHelper(plan.element, elementLayout, direction);
+                if (direction === 'in') {
+                    body.push(
+                        {
+                            head: 'if len(value) == 0',
+                            body: [`return ${concrete}{}, true`],
+                        },
+                        `${out} := make(${concrete}, len(value))`,
+                        `var ${ok} bool`,
+                        {
+                            head: `for ${index}, ${item} := range value`,
+                            body: [
+                                `${out}[${index}], ${ok} = ${helper}(${item})`,
+                                { head: `if !${ok}`, body: [`return ${failure}, false`] },
+                            ],
+                        },
+                        `return ${out}, true`,
+                    );
+                } else {
+                    body.push(
+                        { head: 'if len(value) == 0', body: ['return nil, true'] },
+                        `${out} := make(${wire}, len(value))`,
+                        `var ${ok} bool`,
+                        {
+                            head: `for ${index}, ${item} := range value`,
+                            body: [
+                                `${out}[${index}], ${ok} = ${helper}(${item})`,
+                                { head: `if !${ok}`, body: [`return ${failure}, false`] },
+                            ],
+                        },
+                        `return ${out}, true`,
+                    );
+                }
+            } else {
+                const cons = mapConcreteCase((id) => layouts.get(id), layoutId, {
+                    name: 'cons',
+                    payload: [0, 1],
+                });
+                const nil = mapConcreteCase((id) => layouts.get(id), layoutId, {
+                    name: 'nil',
+                    payload: [],
+                });
+                if (
+                    concreteLayout.kind !== 'union' ||
+                    !cons ||
+                    !nil ||
+                    cons.storage !== 'boxed' ||
+                    !cons.payloadLayout ||
+                    !cons.items[0]
+                )
+                    return unsupported('A wire list needs a vector or a boxed cons list layout');
+                const headLayout = cons.items[0];
+                const consTag = tagValue(layoutId, cons.index);
+                const nilTag = tagValue(layoutId, nil.index);
+                const consMember = `v${cons.index}`;
+                const helper = wireHelper(plan.element, headLayout, direction);
+                if (direction === 'in') {
+                    const cell = boundaryVar('cell');
+                    const head = boundaryVar('head');
+                    body.push(
+                        `${out} := ${concrete}{tag: ${nilTag}}`,
+                        `var ${ok} bool`,
+                        `var ${head} ${type(headLayout)}`,
+                        {
+                            head: `for ${index} := len(value) - 1; ${index} >= 0; ${index}--`,
+                            body: [
+                                `${head}, ${ok} = ${helper}(value[${index}])`,
+                                { head: `if !${ok}`, body: [`return ${failure}, false`] },
+                                `${cell} := new(${type(cons.payloadLayout)})`,
+                                `*${cell} = ${type(
+                                    cons.payloadLayout,
+                                )}{item0: ${head}, item1: ${out}}`,
+                                `${out} = ${concrete}{tag: ${consTag}, ${consMember}: ${cell}}`,
+                            ],
+                        },
+                        `return ${out}, true`,
+                    );
+                } else {
+                    const cursor = boundaryVar('cursor');
+                    const count = boundaryVar('count');
+                    const cell = boundaryVar('cell');
+                    body.push(
+                        `${count} := 0`,
+                        `${cursor} := value`,
+                        {
+                            head: `for ${cursor}.tag == ${consTag}`,
+                            body: [
+                                {
+                                    head: `if ${cursor}.${consMember} == nil`,
+                                    body: [`return ${failure}, false`],
+                                },
+                                `${count}++`,
+                                `${cursor} = ${cursor}.${consMember}.item1`,
+                            ],
+                        },
+                        {
+                            head: `if ${cursor}.tag != ${nilTag}`,
+                            body: [`return ${failure}, false`],
+                        },
+                        { head: `if ${count} == 0`, body: ['return nil, true'] },
+                        `${out} := make(${wire}, ${count})`,
+                        `var ${ok} bool`,
+                        `${cursor} = value`,
+                        {
+                            head: `for ${index} := 0; ${index} < ${count}; ${index}++`,
+                            body: [
+                                `${cell} := ${cursor}.${consMember}`,
+                                `${out}[${index}], ${ok} = ${helper}(${cell}.item0)`,
+                                { head: `if !${ok}`, body: [`return ${failure}, false`] },
+                                `${cursor} = ${cell}.item1`,
+                            ],
+                        },
+                        `return ${out}, true`,
+                    );
+                }
+            }
         } else if (plan.kind === 'union') {
             // A structural union. Public cases (one-based, canonical order) and the compiler's
             // concrete cases are matched by NAME only. Only the active case's payload is

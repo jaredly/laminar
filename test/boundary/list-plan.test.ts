@@ -322,9 +322,9 @@ describe('list generated API spellings', () => {
 });
 
 describe('list gate', () => {
-    it('still refuses to emit a boundary containing a list for Go and TypeScript', () => {
+    it('still refuses to emit a boundary containing a list for TypeScript', () => {
         const boundary = boundaryOf({ a: fnType([], plain(list(con('Int')))) });
-        for (const profile of ['go-native', 'ts-node', 'ts-browser'] as const)
+        for (const profile of ['ts-node', 'ts-browser'] as const)
             expect(() => emitBoundary({ ...boundary, profile })).toThrow(/not yet implemented/);
     });
 });
