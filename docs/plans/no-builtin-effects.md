@@ -42,33 +42,25 @@ Existing platforms under `examples/platforms/`: `portable-cli` (stdout line only
 `async-cli` (Console + Task + Channel + Clock, TS), `hello-cli`, `go-http`, `worker-queue`, and
 others. None offers line input, key input, files or random numbers.
 
-## Decisions to confirm before starting
+## Decisions (confirmed)
 
-These are the judgment calls in this plan. Defaults are chosen so the work can proceed without
-waiting, but the first two change the shape of the result.
-
-1. **Scope: only the two named functions, or the whole compatibility platform?** The request says
-   "and any other effectful functions". **Default: the whole thing**, staged so each step lands
-   green: first add `demo-io` and migrate examples (Stages 1-3), then delete the ambient globals one
-   family at a time (Stage 4), then delete the compatibility platform and its dual code path
-   (Stage 5). Stopping after Stage 4 for the I/O families still satisfies the literal request.
-2. **Is `print` an effect we remove?** It is by far the most used, and tests print from tiny
-   fixtures. **Default: yes, remove it**, and let tests that need output either use a test
-   platform (see Stage 4) or the reference evaluator's host capture. If that proves too noisy,
-   fall back to leaving `print` last and treating it as its own follow-up.
-3. **Servers.** The four `server*.lm` examples need sockets, tasks, channels and sleep, which no
-   existing platform provides together. **Default: leave them for a separate `demo-net` platform
-   (or `go-http`), and do not block the I/O removal on them.** Until then they are the only
-   remaining users of the compatibility platform, so Stage 5 waits on them. Alternative: move them
-   onto the existing `async-cli` plus a small network module.
-4. **Backends.** Which backends must `demo-io` support? **Default: reference evaluator and TS first
-   (what the examples and web playground use), then C and Go for the operations the compatibility
-   path supports today.** `docs/wasm-backend.md` already says the wasm backend only has stdout, so
-   it is out of scope and stays that way.
+1. **Scope: the whole compatibility platform**, not just `getInput`/`waitKey`. Staged so each step
+   lands green (Stages 1-3 add and migrate, Stage 4 removes families, Stage 5 deletes the
+   compatibility platform and its dual code path).
+2. **`print` and `write` are removed too.** Tests that need output use a test platform or the
+   evaluator's host capture.
+3. **Servers go to a new `demo-net` platform** (sockets, `Task`, `Channel`, `Clock.sleep`, plus the
+   console output the examples use). The four `server*.lm` examples migrate onto it. Stage 5 depends
+   on this, since they are otherwise the last compatibility users.
+4. **Backends: every backend except wasm**, for both `demo-io` and `demo-net`: reference evaluator,
+   TS, C and Go. Where the old compatibility path did not support an operation on a backend (for
+   example sockets on TS today: `unsupported-import`), the platform declares that backend
+   unsupported for that operation rather than inventing support; call out each such gap in the
+   platform Readme. Wasm keeps its stdout-only status and is out of scope.
 
 ## Design: the `demo-io` platform
 
-Location: `examples/platforms/demo-io/`, following the `portable-cli` / `async-cli` layout
+Location: `examples/platforms/demo-io/` (and `demo-net`, see Stage 2b), following the `portable-cli` / `async-cli` layout
 (`platform.lm`, `platform.json`, `Driver.lm`, `entry.lm`, public modules, `host/<adapter>/`).
 Documented as a demo/teaching platform: interactive, blocking, not for production.
 
@@ -105,10 +97,10 @@ things stand". It fails loudly if a later stage forgets a user. Delete it in Sta
 
 1. Create the platform with `Console`, `File`, `Random` as above, `platform.json` bindings per
    adapter, and `Driver.lm`/`entry.lm` (copy from `portable-cli`, widen `requires`).
-2. Reference evaluator/TS adapter first, reusing the existing `readLine`/`readKey`/`readFileSync`
-   implementations from `src/node-host.ts` rather than rewriting them. Then Go and C adapters for
-   operations the compatibility path supports on those backends today (check `backends` in
-   `runtime-imports.ts` per operation; do not claim a backend the old path lacked).
+2. Adapters for the reference evaluator and TS first, reusing the existing
+   `readLine`/`readKey`/`readFileSync` implementations from `src/node-host.ts` rather than rewriting
+   them. Then Go and C adapters, which are required (all backends but wasm). Check `backends` in
+   `runtime-imports.ts` per operation and record any operation the old path lacked on a backend.
 3. Add a conformance test next to `test/platforms/phase6-extensibility.test.ts` style tests: a
    scripted-stdin program that calls `getInput` twice and `waitKey` once, a file round-trip, and a
    seeded `Random.below` sequence, on every backend the platform declares.
@@ -141,6 +133,17 @@ Things to watch:
 
 Exit: every migrated example checks and, where it ran before, runs to the same output.
 
+### Stage 2b: build `demo-net` and migrate the servers
+
+`examples/platforms/demo-net/`: `Console` (`print`), `Network` (`listen`, `accept`, `recv`, `send`,
+`closeHandle`, with `InvalidPort`/`InvalidHandle`/`IoError`), `Task` (`spawn`), `Channel`
+(`new`/`send`/`recv`), `Clock` (`sleep`). Start from `async-cli`, which already has
+`Console`/`Task`/`Channel`/`Clock`, and add `Network` (see also `go-http` for the existing socket
+adapter). Copy semantics from the existing runtime imports; do not redesign them. Migrate
+`server.lm`, `server-bounded.lm`, `server-pool.lm`, `server-workers.lm`, keeping their `sleep`/task
+lifecycle behavior. Add a conformance test (open a port, one request, clean shutdown) per supported
+backend.
+
 ### Stage 3: migrate `web/useProgram.ts` and docs
 
 Point the playground host at the platform's operations (or at the evaluator host options the
@@ -158,8 +161,8 @@ Each family is its own commit, with the matching tests migrated in the same comm
    runtime implementations**: `demo-io`'s adapters bind to them (see below).
 2. `readBytes`, `writeFile`, `writeBytes`.
 3. `random`.
-4. `print`, `write` (see decision 2).
-5. `spawn`, `sleep`, channels and network, only once `server*.lm` have a home (decision 3).
+4. `print`, `write` (decision 2).
+5. `spawn`, `sleep`, channels and network, after Stage 2b has moved `server*.lm` to `demo-net`.
 
 For each removal, a source that still calls the removed name must fail with a clear "unbound name"
 error that suggests the platform module; add one negative test per family so the removal is locked in.
