@@ -1423,7 +1423,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         e = global(i.instance);
                         break;
                     case 'need':
-                        e = `rt.need${typeArgs([flow(i.out.type)])}(${q(i.name)})`;
+                        e = `rt.need${typeArgs([flow(i.out.type)])}(${q(i.name)}${
+                            i.out.type.tag === 'plain' && i.out.type.mode === 'shared'
+                                ? ', true'
+                                : ''
+                        })`;
                         break;
                     case 'supply':
                         e = `rt.supply(${name(i.value)})`;
@@ -1603,7 +1607,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                     : []),
                             ],
                         };
-                        if (i.op === 'copy-read') {
+                        // A shared read of a plain value is an alias. The value is immutable and
+                        // cannot be written through, so a copy is unobservable; only an owned
+                        // read (an explicit `dup`/`!`) materializes independent storage.
+                        if (i.op === 'copy-read' && t.mode !== 'shared') {
                             e = `rt.copy(${e})`;
                             structured = {
                                 kind: 'call',
@@ -2002,7 +2009,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         const nested = u.functions.find((v) => v.id === i.function)!;
                         // A factory snapshots values, rather than closing over mutable places.
                         // Dictionaries can change during a self-tail loop, so snapshot them too.
-                        e = `rt.closure((${nested.captures.map((c, k) => `capture${k}${annotation(c.lens ? `Lens<${type(c.type)},${type(c.lens.write)}>` : type(c.type))}`).join(',')})=>${functionCode(u, nested)},[${i.captures.map((c) => name(c.value))}]${asConst},${nested.captures.some((c) => c.lens)})`;
+                        // A closure with no state or linear capture is shared by the checker, so
+                        // debug builds must not treat every holder as the same affine one.
+                        const shareable = options.debug && nested.type.capture === undefined;
+                        e = `rt.closure((${nested.captures.map((c, k) => `capture${k}${annotation(c.lens ? `Lens<${type(c.type)},${type(c.lens.write)}>` : type(c.type))}`).join(',')})=>${functionCode(u, nested)},[${i.captures.map((c) => name(c.value))}]${asConst},${nested.captures.some((c) => c.lens)}${shareable ? ',true' : ''})`;
                         const ds = [...(declaration ? required.get(declaration)! : [])];
                         if (ds.length)
                             e = `((${ds.map((p) => `num_${name(p)}${annotation(`Num<${name(p)}>`)}`).join(',')})=>${e})(${ds.map((p) => 'num_' + name(p))})`;
