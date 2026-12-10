@@ -611,6 +611,7 @@ export function lowerConcreteProgram(
                             ...(i.share ? { share: true as const } : {}),
                             ...(i.detached ? { detached: true as const } : {}),
                             ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
+                            ...(i.uncaught ? { uncaught: true as const } : {}),
                             wrapper: w.id,
                             abi: w.abi,
                         };
@@ -630,6 +631,7 @@ export function lowerConcreteProgram(
                         ...(i.share ? { share: true as const } : {}),
                         ...(i.detached ? { detached: true as const } : {}),
                         ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
+                        ...(i.uncaught ? { uncaught: true as const } : {}),
                         abi: entry.abi,
                         field: entry.field,
                     };

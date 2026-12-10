@@ -164,6 +164,8 @@ export type ConcreteInstruction =
           detached?: true;
           /** Present when the call may throw: see the typed call. */
           unwind?: UnwindStep[];
+          /** This call cannot be caught: it reports and aborts. See the typed call. */
+          uncaught?: true;
           abi: string;
           /** The callee record's entry for an indirect call; absent for a direct call
            * of statically known code, which alone names a `wrapper`. */

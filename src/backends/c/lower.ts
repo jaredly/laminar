@@ -3137,6 +3137,98 @@ export function lowerC(
                 unsupported('Wrapper has no callable function'),
         );
     };
+    // Test-only structured result adapter; never exports borrowed storage. Declared here
+    // because an uncaught throw is printed while the code below is lowered.
+    let printLoops = 0;
+    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
+    const print = (expr: Expr, id: string, body: Statement[]) => {
+        const l = layout(id);
+        const descriptor = layoutReportingDescriptor(l.key, descriptors);
+        if (descriptor) {
+            body.push(`fputs(${JSON.stringify(JSON.stringify(descriptor.opaque))}, stdout);`);
+            return;
+        }
+        if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
+        else if (isWordStorage(l.kind)) body.push(`${use('print_uint')}(${expr});`);
+        else if (l.kind === 'char') body.push(`${use('print_char')}(${expr});`);
+        else if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
+        else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);
+        else if (l.kind === 'unit') body.push('fputs("null", stdout);');
+        else if (l.kind === 'string') body.push(`${use('print_string')}(${expr});`);
+        else if (l.kind === 'vector') {
+            // Nested vectors nest loops; each needs its own index.
+            const i = `i${printLoops++}`;
+            const each: Statement[] = [{ head: `if (${i})`, body: ["putchar(',');"] }];
+            print(`${dot(expr, 'elements')}[${i}]`, element(id), each);
+            body.push(
+                "putchar('[');",
+                {
+                    head: `for (size_t ${i} = 0; ${i} < ${dot(expr, 'length')}; ${i}++)`,
+                    body: each,
+                },
+                "putchar(']');",
+            );
+        } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {
+            body.push("putchar('[');");
+            l.fields.forEach((f, i) => {
+                if (i) body.push("putchar(',');");
+                print(field(expr, i), (f as { layout: string }).layout, body);
+            });
+            body.push("putchar(']');");
+        } else if (l.kind === 'union') {
+            const names = l.fields.map((f) => f.name);
+            const list = names.length === 2 && names[0] === 'nil' && names[1] === 'cons';
+            const name = unionHelper('print', id, 'void', (body) => {
+                if (list) {
+                    // The reference protocol prints cons cells as one JSON array.
+                    const cell = variant(id, 1);
+                    const tail = layout(cell.layout).fields[1] as { layout: string };
+                    if (tail.layout !== id) return unsupported('List tail changed its layout');
+                    body.push('int first = 1;', "putchar('[');");
+                    const loop: Statement[] = [
+                        { head: 'if (!first)', body: ["putchar(',');"] },
+                        'first = 0;',
+                    ];
+                    print(
+                        field(payload('value', id, 1), 0),
+                        (layout(cell.layout).fields[0] as { layout: string }).layout,
+                        loop,
+                    );
+                    loop.push(`value = ${field(payload('value', id, 1), 1)};`);
+                    body.push(
+                        { head: cText`while (value.tag == ${tagValue(id, 1)})`, body: loop },
+                        "putchar(']');",
+                    );
+                    return;
+                }
+                l.fields.forEach((f, n) => {
+                    const v = variant(id, n);
+                    const arm: Statement[] = [
+                        `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[", stdout);`,
+                    ];
+                    const contents = payload('value', id, n);
+                    const arity = constructorArity(program.semantic.generic.imports, l.key, f.name);
+                    if (arity === undefined) return unsupported(`Unknown constructor ${f.name}`);
+                    if (arity === 1) print(contents, v.layout, arm);
+                    else
+                        for (let k = 0; k < arity; k++) {
+                            if (k) arm.push("putchar(',');");
+                            print(
+                                field(contents, k),
+                                (layout(v.layout).fields[k] as { layout: string }).layout,
+                                arm,
+                            );
+                        }
+                    arm.push('fputs("]}", stdout);');
+                    body.push({
+                        head: `${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
+                        body: arm,
+                    });
+                });
+            });
+            body.push(`${name}(${expr});`);
+        } else unsupported('Entry result requires a host contract');
+    };
     const functions: TranslationUnit['functions'] = program.code.map((c) =>
         refs.within(codes.get(c.id)!, () => {
             const values = new Map<string, Expr>(),
@@ -4246,6 +4338,7 @@ export function lowerC(
                 steps: readonly UnwindStep[],
                 output: Statement[],
                 before?: (body: Statement[]) => void,
+                uncaught = false,
             ): void => {
                 const saved = storage.snapshot(),
                     pendingLenses = [loans, held].map((map) => [map, [...map]] as const);
@@ -4273,6 +4366,20 @@ export function lowerC(
                         else if (expression !== undefined)
                             drop({ expression, layout: outputLayouts.get(step.value)! }, way);
                     }
+                }
+                if (uncaught) {
+                    // Nothing in the program can catch this: report the value after the
+                    // unwind above and stop the process. `exit` works from a dispatch
+                    // wrapper too, where `return` has no status to give.
+                    exit.push('fputs("laminar uncaught error: ", stdout);');
+                    print(error, from, exit);
+                    exit.push("putchar('\\n');", 'fflush(stdout);', 'exit(1);');
+                    storage.reset(saved);
+                    for (const [map, entries] of pendingLenses) {
+                        map.clear();
+                        entries.forEach(([key, lens]) => map.set(key, lens));
+                    }
+                    return;
                 }
                 const handler = handlers[handlers.length - 1];
                 const forwarded =
@@ -4790,7 +4897,7 @@ export function lowerC(
                                 // Taken before anything on the way out can write its storage.
                                 const thrown = fresh();
                                 cell(thrown, type(from), value(i.value), body);
-                                leave(thrown, from, i.unwind, body);
+                                leave(thrown, from, i.unwind, body, undefined, !!i.uncaught);
                             }
                             values.set(i.out.id, zero(id));
                             continue;
@@ -5389,6 +5496,7 @@ export function lowerC(
                                     i.unwind ?? [],
                                     failure,
                                     finishAdapters,
+                                    !!i.uncaught,
                                 );
                                 declare(id, cc`${raised}.as.ok`, body, name, { pure: true });
                             } else
@@ -5686,97 +5794,6 @@ export function lowerC(
             ],
         },
     );
-    // Test-only structured result adapter; never exports borrowed storage.
-    let printLoops = 0;
-    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
-    const print = (expr: Expr, id: string, body: Statement[]) => {
-        const l = layout(id);
-        const descriptor = layoutReportingDescriptor(l.key, descriptors);
-        if (descriptor) {
-            body.push(`fputs(${JSON.stringify(JSON.stringify(descriptor.opaque))}, stdout);`);
-            return;
-        }
-        if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
-        else if (isWordStorage(l.kind)) body.push(`${use('print_uint')}(${expr});`);
-        else if (l.kind === 'char') body.push(`${use('print_char')}(${expr});`);
-        else if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
-        else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);
-        else if (l.kind === 'unit') body.push('fputs("null", stdout);');
-        else if (l.kind === 'string') body.push(`${use('print_string')}(${expr});`);
-        else if (l.kind === 'vector') {
-            // Nested vectors nest loops; each needs its own index.
-            const i = `i${printLoops++}`;
-            const each: Statement[] = [{ head: `if (${i})`, body: ["putchar(',');"] }];
-            print(`${dot(expr, 'elements')}[${i}]`, element(id), each);
-            body.push(
-                "putchar('[');",
-                {
-                    head: `for (size_t ${i} = 0; ${i} < ${dot(expr, 'length')}; ${i}++)`,
-                    body: each,
-                },
-                "putchar(']');",
-            );
-        } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {
-            body.push("putchar('[');");
-            l.fields.forEach((f, i) => {
-                if (i) body.push("putchar(',');");
-                print(field(expr, i), (f as { layout: string }).layout, body);
-            });
-            body.push("putchar(']');");
-        } else if (l.kind === 'union') {
-            const names = l.fields.map((f) => f.name);
-            const list = names.length === 2 && names[0] === 'nil' && names[1] === 'cons';
-            const name = unionHelper('print', id, 'void', (body) => {
-                if (list) {
-                    // The reference protocol prints cons cells as one JSON array.
-                    const cell = variant(id, 1);
-                    const tail = layout(cell.layout).fields[1] as { layout: string };
-                    if (tail.layout !== id) return unsupported('List tail changed its layout');
-                    body.push('int first = 1;', "putchar('[');");
-                    const loop: Statement[] = [
-                        { head: 'if (!first)', body: ["putchar(',');"] },
-                        'first = 0;',
-                    ];
-                    print(
-                        field(payload('value', id, 1), 0),
-                        (layout(cell.layout).fields[0] as { layout: string }).layout,
-                        loop,
-                    );
-                    loop.push(`value = ${field(payload('value', id, 1), 1)};`);
-                    body.push(
-                        { head: cText`while (value.tag == ${tagValue(id, 1)})`, body: loop },
-                        "putchar(']');",
-                    );
-                    return;
-                }
-                l.fields.forEach((f, n) => {
-                    const v = variant(id, n);
-                    const arm: Statement[] = [
-                        `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[", stdout);`,
-                    ];
-                    const contents = payload('value', id, n);
-                    const arity = constructorArity(program.semantic.generic.imports, l.key, f.name);
-                    if (arity === undefined) return unsupported(`Unknown constructor ${f.name}`);
-                    if (arity === 1) print(contents, v.layout, arm);
-                    else
-                        for (let k = 0; k < arity; k++) {
-                            if (k) arm.push("putchar(',');");
-                            print(
-                                field(contents, k),
-                                (layout(v.layout).fields[k] as { layout: string }).layout,
-                                arm,
-                            );
-                        }
-                    arm.push('fputs("]}", stdout);');
-                    body.push({
-                        head: `${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
-                        body: arm,
-                    });
-                });
-            });
-            body.push(`${name}(${expr});`);
-        } else unsupported('Entry result requires a host contract');
-    };
     /**
      * Host ABI. Float and Bool pass by value; unit is omitted. A String argument is
      * a borrowed (bytes, length) pair that is copied; a String result is an owned

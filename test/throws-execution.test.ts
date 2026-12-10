@@ -1,12 +1,20 @@
 import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource } from '../src/frontend.ts';
-import { checkSourceWithItems, compileLibrary, compileSource, compileTs } from '../src/compiler.ts';
+import {
+    buildCompiled,
+    checkSourceWithItems,
+    compileLibrary,
+    compileSource,
+    compileTs,
+} from '../src/compiler.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
 import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir/typed-ir.ts';
@@ -15,9 +23,11 @@ import { throwsSamples } from './backend/throws-samples.ts';
 
 export const reference = (source: string) => {
     let output = '';
-    const value = successfulValue(executeTypedProgram(checkSource(checkedEntry(source), { mode: 'dual' }), {
-        stdout: (text) => (output += text),
-    }));
+    const value = successfulValue(
+        executeTypedProgram(checkSource(checkedEntry(source), { mode: 'dual' }), {
+            stdout: (text) => (output += text),
+        }),
+    );
     return { output, value };
 };
 
@@ -133,11 +143,96 @@ try { f(0) } catch { Bad -> f(1) }`)) {
     }, 60_000);
 });
 
+// Phase 3 of docs/plans/allow-toplevel-errors.md: the C and Go targets report an uncaught
+// top-level error and exit nonzero. The same `leave` path serves the inline `main` and the
+// dispatch-mode `test_N` wrapper, so both are exercised.
+describe('an uncaught top-level error in the compiled targets', () => {
+    const source = `fn say(s) {
+    try { print(s) } catch { _ -> () }
+}
+type E := [Failed(Int)]
+fn f() { throw Failed(2) }
+say("before")
+f()`;
+    const promised = (stdout: string) => {
+        expect(stdout).toContain('laminar uncaught error:');
+        expect(stdout).toContain('Failed');
+    };
+    const targetFor = (backend: 'native' | 'go') =>
+        backend === 'native'
+            ? detectTarget('native')
+            : goTarget(spawnSync('go', ['version'], { encoding: 'utf8' }).stdout.trim());
+
+    for (const backend of ['native', 'go'] as const)
+        (backendAvailable(backend) ? it : it.skip)(
+            `${backend} reports a top-level error from the inline entry`,
+            async () => {
+                const directory = mkdtempSync(join(tmpdir(), 'laminar-uncaught-'));
+                try {
+                    const file = join(directory, 'main.lm');
+                    writeFileSync(file, source);
+                    const run = Bun.spawn(
+                        [
+                            process.execPath,
+                            join(import.meta.dir, '../cli/laminar.ts'),
+                            'run',
+                            file,
+                            '--target',
+                            backend,
+                        ],
+                        { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' },
+                    );
+                    const [stdout, , status] = await Promise.all([
+                        new Response(run.stdout).text(),
+                        new Response(run.stderr).text(),
+                        run.exited,
+                    ]);
+                    expect(status).toBe(1);
+                    promised(stdout);
+                } finally {
+                    rmSync(directory, { recursive: true, force: true });
+                }
+            },
+            60_000,
+        );
+
+    for (const backend of ['native', 'go'] as const)
+        (backendAvailable(backend) ? it : it.skip)(
+            `${backend} reports a top-level error from a dispatch entry`,
+            () => {
+                const target = targetFor(backend);
+                const options = { target, typeErrors: 'defer' as const };
+                const entries = compileSource(source, options)
+                    .program.units.filter((u) => !u.definition)
+                    .map((u) => u.id);
+                expect(entries.length).toBe(2);
+                const compiled = compileSource(source, { ...options, dispatch: entries });
+                const built = buildCompiled(compiled, target);
+                try {
+                    const run = Bun.spawnSync(
+                        [built.command, ...built.args, String(entries.length - 1)],
+                        {
+                            stdout: 'pipe',
+                            stderr: 'pipe',
+                        },
+                    );
+                    expect(run.exitCode).toBe(1);
+                    promised(run.stdout.toString());
+                } finally {
+                    rmSync(built.directory, { recursive: true, force: true });
+                }
+            },
+            60_000,
+        );
+});
+
 it('adds nothing to the instance of a function whose callback cannot throw', () => {
     const sample = throwsSamples.find(
         (s) => s.name === 'one higher-order function with a pure and a throwing callback',
     )!;
-    const { code } = compileSource(checkedEntry(sample.source), { target: wasm32Emscripten('test') });
+    const { code } = compileSource(checkedEntry(sample.source), {
+        target: wasm32Emscripten('test'),
+    });
     const instances = [...code.matchAll(/^(\w+) (twice\w*)\(.*\) \{\n([\s\S]*?)^\}/gm)].map(
         ([, result, , body]) => ({ result: result!, body: body! }),
     );
@@ -166,9 +261,9 @@ describe('what cannot be compiled yet', () => {
 
     it('a host export that can throw', () => {
         expect(rejection(library(throwing))).toBe('unsupported-export');
-        expect(
-            rejection(library('// laminar: dual\nfn f() { fn () { throw Big } }')),
-        ).toBe('unsupported-export');
+        expect(rejection(library('// laminar: dual\nfn f() { fn () { throw Big } }'))).toBe(
+            'unsupported-export',
+        );
         expect(rejection(library('// laminar: dual\nfn f(n) { n + 1 }'))).toBe('accepted');
     });
 });
@@ -181,8 +276,7 @@ describe('throwing programs in the IR verifier', () => {
         const found: UnwindStep[][] = [];
         const visit = (b: IRBlock): void =>
             b.instructions.forEach((i) => {
-                if ((i.op === 'throw' || i.op === 'call') && i.unwind?.length)
-                    found.push(i.unwind);
+                if ((i.op === 'throw' || i.op === 'call') && i.unwind?.length) found.push(i.unwind);
                 nestedBlocks(i).forEach(visit);
             });
         for (const unit of program.units) unit.functions.forEach((f) => visit(f.body));
@@ -219,9 +313,12 @@ describe('throwing programs in the IR verifier', () => {
         expect(runs.some(rejected)).toBe(true);
     });
     it('rejects a throw that leaves an owned lens unended', () => {
-        const runs = tampered('an owned lens captured by a closure that throws ends once', (steps) => {
-            steps.splice(0, steps.length, ...steps.filter((s) => s.kind !== 'end'));
-        });
+        const runs = tampered(
+            'an owned lens captured by a closure that throws ends once',
+            (steps) => {
+                steps.splice(0, steps.length, ...steps.filter((s) => s.kind !== 'end'));
+            },
+        );
         expect(runs.some(rejected)).toBe(true);
     });
     it('rejects a throw that keeps a temporary', () => {

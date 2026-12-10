@@ -2564,6 +2564,111 @@ ${joinCode(
         }
     }
 
+    // Test-only structured result adapter. Declared here because an uncaught throw is
+    // printed while the code below is lowered.
+    const printers = new Set<string>();
+    const printerNames = new Map<string, string>();
+    let printLoops = 0;
+    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
+    const print = (expr: Expr, id: string, body: Statement[]) => {
+        const l = layout(id);
+        const descriptor = layoutReportingDescriptor(l.key, descriptors);
+        if (descriptor) {
+            body.push(`fmt.Print(${JSON.stringify(JSON.stringify(descriptor.opaque))})`);
+            return;
+        }
+        if (isWordStorage(l.kind)) {
+            body.push(go`fmt.Print(${expr})`);
+        } else if (l.kind === 'i64') {
+            body.push(go`printInt(${expr})`);
+        } else if (l.kind === 'char') {
+            body.push(go`printString(string(${expr}))`);
+        } else if (l.kind === 'f64') {
+            body.push(go`printNumber(${expr})`);
+        } else if (l.kind === 'bool') {
+            body.push(go`if ${expr} { fmt.Print("true") } else { fmt.Print("false") }`);
+        } else if (l.kind === 'unit') {
+            body.push('fmt.Print("null")');
+        } else if (l.kind === 'string') {
+            body.push(go`printString(${expr})`);
+        } else if (l.kind === 'vector') {
+            // Nested vectors nest loops; each needs its own index.
+            const i = `i${printLoops++}`;
+            const each: Statement[] = [{ head: go`if ${i} > 0`, body: ['fmt.Print(",")'] }];
+            print(go`(${expr})[${i}]`, element(id), each);
+            body.push(
+                'fmt.Print("[")',
+                { head: go`for ${i} := range ${expr}`, body: each },
+                'fmt.Print("]")',
+            );
+        } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {
+            body.push('fmt.Print("[")');
+            l.fields.forEach((f, i) => {
+                if (i) body.push('fmt.Print(",")');
+                print(dot(expr, f.name), (f as { layout: string }).layout, body);
+            });
+            body.push('fmt.Print("]")');
+        } else if (l.kind === 'union') {
+            if (!printerNames.has(id))
+                printerNames.set(id, packageNames.unique(`print_${type(id)}`));
+            const name = printerNames.get(id)!;
+            if (!printers.has(id)) {
+                printers.add(id);
+                const body: Statement[] = [];
+                const names = l.fields.map((f) => f.name);
+                if (names.length === 2 && names[0] === 'nil' && names[1] === 'cons') {
+                    // The reference protocol prints cons cells as one JSON array.
+                    const cell = variant(id, 1);
+                    const head = (layout(cell.layout).fields[0] as { layout: string }).layout;
+                    const loop: Statement[] = [
+                        { head: 'if !first', body: ['fmt.Print(",")'] },
+                        'first = false',
+                    ];
+                    print(go`(*value.v1).item0`, head, loop);
+                    loop.push('value = (*value.v1).item1');
+                    body.push(
+                        'first := true',
+                        'fmt.Print("[")',
+                        { head: go`for value.tag == ${tagValue(id, 1)}`, body: loop },
+                        'fmt.Print("]")',
+                    );
+                } else
+                    l.fields.forEach((f, n) => {
+                        const v = variant(id, n);
+                        const arm: Statement[] = [
+                            go`fmt.Print("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[")`,
+                        ];
+                        const arity = constructorArity(
+                            program.semantic.generic.imports,
+                            l.key,
+                            f.name,
+                        );
+                        if (arity === undefined)
+                            return unsupported(goText`Unknown constructor ${f.name}`);
+                        const contents = payload('value', id, n);
+                        if (arity === 1) print(contents, v.layout, arm);
+                        else
+                            for (let k = 0; k < arity; k++) {
+                                if (k) arm.push('fmt.Print(",")');
+                                print(
+                                    dot(contents, `item${k}`),
+                                    (layout(v.layout).fields[k] as { layout: string }).layout,
+                                    arm,
+                                );
+                            }
+                        arm.push('fmt.Print("]}")');
+                        body.push({
+                            head: go`${n ? 'else if' : 'if'} value.tag == ${tagValue(id, n)}`,
+                            body: arm,
+                        });
+                    });
+                helpers.push({ signature: goText`func ${name}(value ${type(id)})`, body });
+            }
+            body.push(go`${name}(${expr})`);
+        } else {
+            unsupported('Entry result requires a supported test layout');
+        }
+    };
     const functions: GoFunction[] = program.code.map((c) => {
         const locals = new GoLocals();
         const checkedResults: { name: string; bind: (needed: boolean) => void }[] = [];
@@ -3855,6 +3960,7 @@ ${joinCode(
             steps: readonly UnwindStep[],
             output: Statement[],
             before?: (body: Statement[]) => void,
+            uncaught = false,
         ): void => {
             const saved = storage.snapshot(),
                 pendingLenses = [loans, held].map((map) => [map, [...map]] as const);
@@ -3873,6 +3979,21 @@ ${joinCode(
                     if (places.has(step.slot.place))
                         storage.put(ref(step.slot), { expression: zero(unit.id), layout: unit.id });
                 } else if (step.kind === 'discard') lenses.get(step.value)?.finish(way);
+            }
+            if (uncaught) {
+                // Nothing in the program can catch this: report the value after the
+                // unwind above and stop the process. `os.Exit` works from a dispatch
+                // wrapper too, where a plain `return` would only end the wrapper.
+                hostImports.add('os');
+                exit.push('fmt.Print("laminar uncaught error: ")');
+                print(error, from, exit);
+                exit.push('fmt.Println()', 'os.Exit(1)');
+                storage.reset(saved);
+                for (const [map, entries] of pendingLenses) {
+                    map.clear();
+                    entries.forEach(([key, lens]) => map.set(key, lens));
+                }
+                return;
             }
             const handler = handlers[handlers.length - 1];
             const forwarded =
@@ -4722,6 +4843,7 @@ ${joinCode(
                                 i.unwind ?? [],
                                 failure,
                                 finishAdapters,
+                                !!i.uncaught,
                             );
                             if (isLens) {
                                 declare(id, goText`${raised}_value`, body, name);
@@ -4800,7 +4922,7 @@ ${joinCode(
                         } else {
                             body.push(locals.declaration(thrown, type(from), value(i.value)));
                             locals.mutable(thrown);
-                            leave(thrown, from, i.unwind, body);
+                            leave(thrown, from, i.unwind, body, undefined, !!i.uncaught);
                         }
                         values.set(i.out.id, zero(id));
                         continue;
@@ -5412,110 +5534,6 @@ ${joinCode(
         signature: 'func printInt(x int64)',
         body: ['fmt.Print(x)'],
     });
-
-    const printers = new Set<string>();
-    const printerNames = new Map<string, string>();
-    let printLoops = 0;
-    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
-    const print = (expr: Expr, id: string, body: Statement[]) => {
-        const l = layout(id);
-        const descriptor = layoutReportingDescriptor(l.key, descriptors);
-        if (descriptor) {
-            body.push(`fmt.Print(${JSON.stringify(JSON.stringify(descriptor.opaque))})`);
-            return;
-        }
-        if (isWordStorage(l.kind)) {
-            body.push(go`fmt.Print(${expr})`);
-        } else if (l.kind === 'i64') {
-            body.push(go`printInt(${expr})`);
-        } else if (l.kind === 'char') {
-            body.push(go`printString(string(${expr}))`);
-        } else if (l.kind === 'f64') {
-            body.push(go`printNumber(${expr})`);
-        } else if (l.kind === 'bool') {
-            body.push(go`if ${expr} { fmt.Print("true") } else { fmt.Print("false") }`);
-        } else if (l.kind === 'unit') {
-            body.push('fmt.Print("null")');
-        } else if (l.kind === 'string') {
-            body.push(go`printString(${expr})`);
-        } else if (l.kind === 'vector') {
-            // Nested vectors nest loops; each needs its own index.
-            const i = `i${printLoops++}`;
-            const each: Statement[] = [{ head: go`if ${i} > 0`, body: ['fmt.Print(",")'] }];
-            print(go`(${expr})[${i}]`, element(id), each);
-            body.push(
-                'fmt.Print("[")',
-                { head: go`for ${i} := range ${expr}`, body: each },
-                'fmt.Print("]")',
-            );
-        } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {
-            body.push('fmt.Print("[")');
-            l.fields.forEach((f, i) => {
-                if (i) body.push('fmt.Print(",")');
-                print(dot(expr, f.name), (f as { layout: string }).layout, body);
-            });
-            body.push('fmt.Print("]")');
-        } else if (l.kind === 'union') {
-            if (!printerNames.has(id))
-                printerNames.set(id, packageNames.unique(`print_${type(id)}`));
-            const name = printerNames.get(id)!;
-            if (!printers.has(id)) {
-                printers.add(id);
-                const body: Statement[] = [];
-                const names = l.fields.map((f) => f.name);
-                if (names.length === 2 && names[0] === 'nil' && names[1] === 'cons') {
-                    // The reference protocol prints cons cells as one JSON array.
-                    const cell = variant(id, 1);
-                    const head = (layout(cell.layout).fields[0] as { layout: string }).layout;
-                    const loop: Statement[] = [
-                        { head: 'if !first', body: ['fmt.Print(",")'] },
-                        'first = false',
-                    ];
-                    print(go`(*value.v1).item0`, head, loop);
-                    loop.push('value = (*value.v1).item1');
-                    body.push(
-                        'first := true',
-                        'fmt.Print("[")',
-                        { head: go`for value.tag == ${tagValue(id, 1)}`, body: loop },
-                        'fmt.Print("]")',
-                    );
-                } else
-                    l.fields.forEach((f, n) => {
-                        const v = variant(id, n);
-                        const arm: Statement[] = [
-                            go`fmt.Print("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[")`,
-                        ];
-                        const arity = constructorArity(
-                            program.semantic.generic.imports,
-                            l.key,
-                            f.name,
-                        );
-                        if (arity === undefined)
-                            return unsupported(goText`Unknown constructor ${f.name}`);
-                        const contents = payload('value', id, n);
-                        if (arity === 1) print(contents, v.layout, arm);
-                        else
-                            for (let k = 0; k < arity; k++) {
-                                if (k) arm.push('fmt.Print(",")');
-                                print(
-                                    dot(contents, `item${k}`),
-                                    (layout(v.layout).fields[k] as { layout: string }).layout,
-                                    arm,
-                                );
-                            }
-                        arm.push('fmt.Print("]}")');
-                        body.push({
-                            head: go`${n ? 'else if' : 'if'} value.tag == ${tagValue(id, n)}`,
-                            body: arm,
-                        });
-                    });
-                helpers.push({ signature: goText`func ${name}(value ${type(id)})`, body });
-            }
-            body.push(go`${name}(${expr})`);
-        } else {
-            unsupported('Entry result requires a supported test layout');
-        }
-    };
 
     // Printing unit (including tuples made only of units) observes no result
     // storage. Execute the entry for its effects without introducing a local.
