@@ -68,6 +68,49 @@ export class LaminarThrow extends Error {
     }
 }
 
+/**
+ * An error beyond the row of the scope it left, so nothing in the program names it. It is
+ * deliberately not a `LaminarThrow`: every generated `catch` rethrows anything else, so a
+ * `try` cannot catch it. The runner (or a host driver) reports it and exits nonzero.
+ */
+export class LaminarUncaught extends Error {
+    readonly value: unknown;
+    constructor(value: unknown) {
+        super(describeUncaught(value));
+        this.name = 'LaminarUncaught';
+        this.value = value;
+    }
+}
+
+/** A thrown value as source would write it, for a host driver that prints `error.message`. */
+function describeUncaught(value: unknown): string {
+    if (value instanceof Vector) return '[:' + value.items.map(describeUncaught).join(', ') + ':]';
+    if (value instanceof Char) return "'" + String.fromCodePoint(value.code) + "'";
+    if (Array.isArray(value)) return '(' + value.map(describeUncaught).join(', ') + ')';
+    if (value && typeof value === 'object') {
+        if ('tag' in value && 'items' in value && Array.isArray(value.items)) {
+            const items = value.items as unknown[];
+            return (
+                reportingName(String(value.tag)) +
+                (items.length ? '(' + items.map(describeUncaught).join(', ') + ')' : '')
+            );
+        }
+        return (
+            '{' +
+            Object.keys(value)
+                .sort()
+                .map(
+                    (key) =>
+                        key + ': ' + describeUncaught((value as Record<string, unknown>)[key]),
+                )
+                .join(', ') +
+            '}'
+        );
+    }
+    if (typeof value === 'string') return JSON.stringify(value);
+    return String(value);
+}
+
 /** Host services only the runtime's driver can answer. */
 export type HostRequest = { op: 'input' } | { op: 'key'; milliseconds: number };
 /** A host may answer a suspended request with a declared I/O failure. */
@@ -578,7 +621,12 @@ export function createRuntime(options: RuntimeOptions = {}) {
         try {
             return callback();
         } catch (error) {
-            if (error instanceof LaminarTrap || error instanceof LaminarThrow) throw error;
+            if (
+                error instanceof LaminarTrap ||
+                error instanceof LaminarThrow ||
+                error instanceof LaminarUncaught
+            )
+                throw error;
             throw new LaminarThrow({
                 tag: 'IoError',
                 items: [
@@ -606,7 +654,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         try {
             result = under(new Map(needs).set(name, value), body);
         } catch (error) {
-            if (error instanceof LaminarThrow) dispose(value);
+            if (error instanceof LaminarThrow || error instanceof LaminarUncaught) dispose(value);
             throw error;
         }
         dispose(value);
@@ -622,7 +670,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             dispose(value);
             return result;
         } catch (error) {
-            if (error instanceof LaminarThrow) dispose(value);
+            if (error instanceof LaminarThrow || error instanceof LaminarUncaught) dispose(value);
             throw error;
         }
     } as <R>(name: string, value: unknown, body: () => Run<R>) => Run<R>;
@@ -697,6 +745,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             try {
                 return stdin();
             } catch (error) {
+                if (error instanceof LaminarUncaught) throw error;
                 return hostFailure(error);
             }
         }
@@ -704,6 +753,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         try {
             return key(request.milliseconds);
         } catch (error) {
+            if (error instanceof LaminarUncaught) throw error;
             return hostFailure(error);
         }
     };

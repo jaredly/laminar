@@ -323,15 +323,19 @@ try {
     const result = main(nodeHost());
     process.stdout.write(JSON.stringify(canonical(resultProtocol(result))) + '\\n');
 } catch (error) {
-    if (!(error instanceof LaminarTrap)) throw error;
-    const at = error.source;
-    process.stderr.write(
-        at
-            ? 'laminar trap [' + error.code + ']: ' + error.message + '\\n' +
-                  at.file + ':' + at.span.start + '-' + at.span.end + '\\n'
-            : 'trap ' + error.code + '\\n',
-    );
-    process.exitCode = 1;
+    if (error instanceof LaminarUncaught) {
+        process.stderr.write('laminar uncaught error: ' + scalarDescribe(error.value) + '\\n');
+        process.exitCode = 1;
+    } else if (error instanceof LaminarTrap) {
+        const at = error.source;
+        process.stderr.write(
+            at
+                ? 'laminar trap [' + error.code + ']: ' + error.message + '\\n' +
+                      at.file + ':' + at.span.start + '-' + at.span.end + '\\n'
+                : 'trap ' + error.code + '\\n',
+        );
+        process.exitCode = 1;
+    } else throw error;
 }
 `;
 
@@ -342,7 +346,7 @@ function runTs(code: string, time = false): number {
     writeFileSync(join(directory, 'program.ts'), code);
     writeFileSync(
         join(directory, 'runner.ts'),
-        `import { main, resultProtocol, LaminarTrap } from './program.ts';
+        `import { main, resultProtocol, LaminarTrap, LaminarUncaught, scalarDescribe } from './program.ts';
 ${tsRuntime(host)}
 `,
     );

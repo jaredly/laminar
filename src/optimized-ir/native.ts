@@ -136,6 +136,7 @@ function rewriteBlock(b: IRBlock, uses: Map<ValueId, number>): void {
                     instance: global.instance,
                     args: i.args,
                     ...(i.unwind ? { unwind: i.unwind } : {}),
+                    ...(i.uncaught ? { uncaught: true } : {}),
                 });
                 continue;
             }

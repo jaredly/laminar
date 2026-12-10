@@ -135,7 +135,9 @@ for (const backend of selectedBackends()) {
                 ]);
                 expect(stdout).toBe('');
                 expect(status).toBe(target === 'go' ? 2 : 1);
-                expect(stderr).toContain('uncaught-error');
+                expect(stderr).toContain(
+                    target === 'ts' ? 'laminar uncaught error:' : 'uncaught-error',
+                );
             } finally {
                 rmSync(directory, { recursive: true, force: true });
             }

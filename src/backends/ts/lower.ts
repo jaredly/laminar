@@ -1529,7 +1529,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             kind: 'throw',
                             value: {
                                 kind: 'new',
-                                callee: { kind: 'verbatim-literal', source: 'LaminarThrow' },
+                                callee: {
+                                    kind: 'verbatim-literal',
+                                    source: i.uncaught ? 'LaminarUncaught' : 'LaminarThrow',
+                                },
                                 args: [reference(i.value)],
                             },
                         });
@@ -1910,6 +1913,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                               `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
                                       )
                                       .join('');
+                        // An uncaught call carries the callee's error past the unit boundary:
+                        // rethrow it as the class no program `catch` accepts.
+                        const throwOut = i.uncaught
+                            ? 'throw new LaminarUncaught(error.value);'
+                            : 'throw error;';
                         if (
                             !initialize &&
                             !finish &&
@@ -1945,7 +1953,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                             },
                                             args: i.args.map(reference),
                                         };
-                            if (!effectiveUnwind(i).length) structured = invocation;
+                            if (!effectiveUnwind(i).length && !i.uncaught)
+                                structured = invocation;
                             else if (
                                 i.out.type.tag === 'plain' &&
                                 !reportingDescriptor(i.out.type.value, descriptors)
@@ -1972,7 +1981,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                         handler: [
                                             {
                                                 kind: 'opaque',
-                                                source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(effectiveUnwind(i))}throw error;`,
+                                                source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(effectiveUnwind(i))}${throwOut}`,
                                             },
                                         ],
                                     },
@@ -1980,7 +1989,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 continue;
                             }
                         }
-                        if ((effectiveUnwind(i).length || finish) && i.out.type.tag === 'plain') {
+                        if (
+                            (effectiveUnwind(i).length || finish || i.uncaught) &&
+                            i.out.type.tag === 'plain'
+                        ) {
                             emit(initialize);
                             statements.push({
                                 kind: 'declare',
@@ -2003,7 +2015,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 handler: [
                                     {
                                         kind: 'opaque',
-                                        source: `if(!(error instanceof LaminarThrow))throw error;${finish}${unwindActions(effectiveUnwind(i))}throw error;`,
+                                        source: `if(!(error instanceof LaminarThrow))throw error;${finish}${unwindActions(effectiveUnwind(i))}${throwOut}`,
                                     },
                                 ],
                             });
@@ -2013,9 +2025,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 emit(`markReported(${spelling(i.out.id)},${q(descriptor)});`);
                             continue;
                         }
-                        if (effectiveUnwind(i).length || finish) {
+                        if (effectiveUnwind(i).length || finish || i.uncaught) {
                             const unwind = unwindActions(effectiveUnwind(i));
-                            const body = `${initialize}let result${annotation(flow(i.out.type))};try {result=${invoke};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}throw error;}${i.out.type.tag === 'flow' ? `return rt.scoped(result,${closeFn(finish)});` : finish + 'return result;'}`;
+                            const body = `${initialize}let result${annotation(flow(i.out.type))};try {result=${invoke};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}${throwOut}}${i.out.type.tag === 'flow' ? `return rt.scoped(result,${closeFn(finish)});` : finish + 'return result;'}`;
                             e = suspending
                                 ? `yield* (function*(){${body}})()`
                                 : `(()=>{${body}})()`;

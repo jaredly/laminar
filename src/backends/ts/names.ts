@@ -4,7 +4,7 @@ import { identifier } from './syntax.ts';
 
 // Includes internal runtime declarations and lowering helpers, as well as public ABI names.
 const reserved =
-    `rt program main startProgram disposalCount Char Vector EMPTY Empty Path Tagged LaminarTrap LaminarThrow HostRequest HostReply Request Run SchedulerTask Channel isRun Lens TupleValue Reads Writes trap full getPath setPath TsHost RuntimeOptions createRuntime resultProtocol caughtValue recordRest RuntimeList stringChars markReported reportedMarker reportingName Num checkedInt scalarError numInt numFloat bigNum numExact numU32 numU64 smallWord numU8 wordBits scalarEqual scalarEscapes quoteScalar displayData displayScalarValue scalarDisplay DisplayShape scalarDescribe roundInt scalarOrder entryContext pending drain settle ownedState error matched value result v k step record held closeNeed capture0 dict0 Math Number BigInt Object Symbol JSON Generator`.split(
+    `rt program main startProgram disposalCount Char Vector EMPTY Empty Path Tagged LaminarTrap LaminarThrow LaminarUncaught HostRequest HostReply Request Run SchedulerTask Channel isRun Lens TupleValue Reads Writes trap full getPath setPath TsHost RuntimeOptions createRuntime resultProtocol caughtValue recordRest RuntimeList stringChars markReported reportedMarker reportingName Num checkedInt scalarError numInt numFloat bigNum numExact numU32 numU64 smallWord numU8 wordBits scalarEqual scalarEscapes quoteScalar displayData displayScalarValue scalarDisplay DisplayShape scalarDescribe roundInt scalarOrder entryContext pending drain settle ownedState error matched value result v k step record held closeNeed capture0 dict0 Math Number BigInt Object Symbol JSON Generator`.split(
         ' ',
     );
 export class TsNames {

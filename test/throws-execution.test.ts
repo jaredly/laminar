@@ -1,7 +1,11 @@
 import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkSource } from '../src/frontend.ts';
-import { compileLibrary, compileSource } from '../src/compiler.ts';
+import { checkSourceWithItems, compileLibrary, compileSource, compileTs } from '../src/compiler.ts';
+import { buildTs } from '../src/backends/ts/build.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
@@ -43,6 +47,91 @@ for (const sample of throwsSamples)
             compileSource(checkedEntry(sample.source), { target: wasm32Emscripten('test') }),
         ).not.toThrow();
     });
+
+// Phase 2 of docs/plans/allow-toplevel-errors.md: an error beyond the entry's empty row is
+// uncatchable. The TypeScript runtime throws a class no generated `catch` accepts, and the runner
+// reports it and exits nonzero. `buildTs` runs each generated module under both runtimes.
+describe('an uncaught top-level error in the TypeScript target', () => {
+    const outcomes = (source: string) => {
+        const program = checkSourceWithItems(source, { typeErrors: 'defer' }).program;
+        const build = buildTs([{ name: 'uncaught', source: compileTs(program).code }]);
+        try {
+            return build.runs.map((run) => ({
+                runtime: run.runtime,
+                stdout: run.stdout,
+                result: (run.result as { uncaught?: unknown }).uncaught,
+            }));
+        } finally {
+            build.cleanup();
+        }
+    };
+    const outputThenFail = `fn say(s) {
+    try { print(s) } catch { _ -> () }
+}
+type E := [Failed(Int)]
+fn f() { throw Failed(2) }
+say("before")
+f()`;
+
+    it('reports the case and payload after the output before it', () => {
+        for (const outcome of outcomes(outputThenFail)) {
+            expect(outcome.stdout).toBe('before\n');
+            expect(outcome.result).toEqual({ tag: 'Failed', items: [2] });
+        }
+    });
+
+    it('reports a direct top-level throw', () => {
+        for (const outcome of outcomes('type E := [Failed(Int)]\nthrow Failed(2)')) {
+            expect(outcome.stdout).toBe('');
+            expect(outcome.result).toEqual({ tag: 'Failed', items: [2] });
+        }
+    });
+
+    it('reports a builtin failure at the top level', () => {
+        for (const outcome of outcomes('1 / 0')) {
+            expect(outcome.stdout).toBe('');
+            expect(outcome.result).toEqual({ tag: 'DivisionByZero', items: [] });
+        }
+    });
+
+    it('an enclosing try does not catch an error thrown from its handler', () => {
+        for (const outcome of outcomes(`type E := [Bad, Worse(Int)]
+fn f(n) { if n < 1 then throw Bad else throw Worse(2) }
+try { f(0) } catch { Bad -> f(1) }`)) {
+            expect(outcome.stdout).toBe('');
+            expect(outcome.result).toEqual({ tag: 'Worse', items: [2] });
+        }
+    });
+
+    it('the run command prints the report and exits nonzero', async () => {
+        const directory = mkdtempSync(join(tmpdir(), 'laminar-uncaught-'));
+        try {
+            const file = join(directory, 'main.lm');
+            writeFileSync(file, outputThenFail);
+            const run = Bun.spawn(
+                [
+                    process.execPath,
+                    join(import.meta.dir, '../cli/laminar.ts'),
+                    'run',
+                    file,
+                    '--target',
+                    'ts',
+                ],
+                { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' },
+            );
+            const [stdout, stderr, status] = await Promise.all([
+                new Response(run.stdout).text(),
+                new Response(run.stderr).text(),
+                run.exited,
+            ]);
+            expect(stdout).toBe('before\n');
+            expect(stderr).toBe('laminar uncaught error: Failed(2)\n');
+            expect(status).toBe(1);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 60_000);
+});
 
 it('adds nothing to the instance of a function whose callback cannot throw', () => {
     const sample = throwsSamples.find(

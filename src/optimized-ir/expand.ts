@@ -80,6 +80,7 @@ function expandBlock(b: IRBlock, ids: Set<ValueId>): void {
                       }
                     : {}),
                 ...(i.unwind ? { unwind: i.unwind } : {}),
+                ...(i.uncaught ? { uncaught: true as const } : {}),
             });
         } else instructions.push(i);
         nestedBlocks(i).forEach((nested) => expandBlock(nested, ids));
