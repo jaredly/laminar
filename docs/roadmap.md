@@ -35,6 +35,8 @@ Completed and superseded plans, research notes, and duplicate logs/handoffs are 
 
 ## Not started
 
+- [ ] [Boundary payload unions and constructors](plans/platform-unions-02-boundary-payload-unions.md) — Proposed stages 1–6: closed structural-union wire shapes and fingerprints, generated constructors and inspection, C/Go/TypeScript conversions with ownership validation, and conformance across all six profiles. Update the author walkthrough to exercise both `Found(String)` and `Missing`. Uses the canonical case order chosen by [schema lists and payload unions](plans/platform-unions-01-derive-schema-lists-and-unions.md); its deferred defaults are not a prerequisite. Lists, nominal sums and recursive boundary types remain separate work.
+
 - [ ] [Borrowed iterators and mergesort](plans/borrowed-iterators-plan.md) — Proposed phases 0–4: restore a reliable benchmark baseline, loop throwing self calls, lower direct element access, remeasure, then decide whether borrowed cursors justify implementation. Existing hand-edited ablations are evidence, not implementation of these phases. **Dependency within the plan:** cursor work follows the earlier lowering/measurement phases; speed alone requires the stated measured-gain gate.
 
 - [ ] [C green threads](plans/c-green-threads-plan.md) — Proposed cooperative stackful runtime, typed channels/timers, fairness and host integration, followed by optional parallel execution. Effects-based runtime-mode inference is a follow-up in [effects tracking](plans/effects-tracking-plan.md); the green-thread runtime can start without waiting for it.

@@ -1,0 +1,921 @@
+# Laminar Language Guide
+
+Laminar is a statically checked, expression-oriented language built around **flow typing**:
+functions can consume values, borrow storage through lenses, and put values back with a
+different type. Its compiler has reference execution and several compiled backends.
+
+This guide describes the language implemented in this checkout. It uses **pure mode** unless
+a snippet starts with `// laminar: dual`. Each unlabelled Laminar code block is an independent
+example. For a compact generation reference, see the [LLM cheatsheet](language-cheatsheet.md).
+
+## Contents
+
+- [Getting started](#getting-started)
+- [Source and expressions](#source-and-expressions)
+- [Values and operators](#values-and-operators)
+- [Functions and types](#functions-and-types)
+- [Ownership modes](#ownership-modes)
+- [Assignment and lenses](#assignment-and-lenses)
+- [Control flow and patterns](#control-flow-and-patterns)
+- [Lists and vectors](#lists-and-vectors)
+- [Records](#records)
+- [Unions and nominal types](#unions-and-nominal-types)
+- [Type members and modules](#type-members-and-modules)
+- [Dependencies, errors, and effects](#dependencies-errors-and-effects)
+- [Constants and tests](#constants-and-tests)
+- [Platforms and host operations](#platforms-and-host-operations)
+- [Common mistakes](#common-mistakes)
+
+## Getting started
+
+From the repository root, check and run a source file with:
+
+```sh
+bun run laminar check main.lm
+bun run laminar run main.lm --target reference --type-errors strict
+bun run laminar test main.lm --type-errors strict
+```
+
+`check` always rejects type errors. By default, `run`, `build`, `emit`, and `test` report type
+errors but defer them to fatal runtime traps if the invalid code is reached. Therefore a
+successful run alone does **not** prove a program type checks. Use `check` and strict execution
+while developing.
+
+A program may contain definitions and top-level expressions. An ordinary standalone program
+can end in an expression; it does not need a `main` function. Explicit platforms supply their
+own entry contract, often a function named `main`.
+
+```laminar
+fn inc(~x) { x := x + 1 }
+
+{
+    let count = 4
+    inc(~count)
+    count
+}
+```
+
+The final value is `5`. Although `let` has no `mut` marker here, pure-mode storage can be
+assigned and borrowed. Dual mode uses different binding rules, described below.
+
+## Source and expressions
+
+Use `.lm` files, `//` line comments, and `/* ... */` block comments. Type names and constructor
+tags start with a capital letter; ordinary function, constant, and local names conventionally
+start with a lowercase letter. Apostrophes can occur in identifiers, as in `length'`.
+
+Blocks sequence expressions and return their last expression. Use newlines to separate block
+items. A binding is `let pattern = expression`, and its scope is the rest of its block.
+`()` is unit, useful when only an effect or update matters. There is no explicit `return`
+statement. Parentheses group expressions or construct tuples; `{}` is an empty record.
+
+```laminar
+fn twice(n) {
+    let doubled = n * 2
+    doubled
+}
+
+(twice(3), (), {answer: 42})
+```
+
+Call syntax is `f(a, b)`, including `f()` for zero arguments. Arity matters: `f((a, b))` passes
+one tuple argument, whereas `f(a, b)` passes two arguments. Use braces or parentheses around a
+compound expression when its extent would otherwise be unclear.
+
+## Values and operators
+
+### Scalar types
+
+| Type | Meaning / literal |
+| --- | --- |
+| `Int` | Signed 64-bit integer; `42`, `0xff`, `-3` |
+| `Float` | IEEE-754 double; `1.5`, `2.0` |
+| `U8`, `U32`, `U64` | Unsigned words, selected by type context or conversion |
+| `Bool` | `true`, `false` |
+| `Char` | A Unicode scalar, such as `'a'`, `'\n'` |
+| `String` | `"hello"`, `"value: ${expression}"` |
+| `()` | Unit |
+
+A decimal integer literal can become a numeric type required by context, and defaults to `Int`.
+A decimal-point literal is `Float`. A literal does not by itself make a definition generic:
+`fn twice(x) { x * 2 }` defaults to `Int`; use a `Float` signature or `2.0` for floating-point
+code. Hexadecimal integer literals are supported. Negative expressions are supported, but
+negative numeric patterns are not.
+
+`Int` is logically 64-bit; the default TypeScript integer representation uses JavaScript numbers
+and has a safe-integer range restriction. Use `--ints exact` for exact `Int` arithmetic on the
+TypeScript backend where supported. Do not assume every platform adapter supports that option.
+Unsigned words have their fixed widths, including wrapping arithmetic.
+
+There is no implicit conversion between established numeric types. Use `Float.fromInt`,
+`Float.round`, `Float.floor`, `Float.ceil`, `Float.trunc`, `Int.fromInteger`, or
+`U8.fromInteger` / `U32.fromInteger` / `U64.fromInteger`. Integer conversions truncate to the
+result width; they are not checked range conversions. `Char.code` returns a character's code,
+and `Char.fromCode` validates a Unicode scalar.
+
+### Operators
+
+Arithmetic uses `+`, `-`, `*`, `/`, `%`, and unary `-`. Operands must have a common compatible
+numeric type. Equality uses `==` and `!=`; ordering uses `<`, `<=`, `>`, `>=`. Equality requires
+comparable contents, and functions are not comparable. `&&` and `||` short-circuit. Use `not`
+for boolean negation, or `Bool.not(value)`.
+
+The implemented binary precedence, from lowest to highest, is:
+
+| Priority | Operators |
+| --- | --- |
+| 1 | `\|\|` |
+| 2 | `&&` |
+| 3 | `==`, `!=` |
+| 4 | `<`, `>`, `<=`, `>=` |
+| 5 | `%` |
+| 6 | `+`, `-` |
+| 7 | `*`, `/` |
+
+Operators in the same row associate left. In particular, `%` binds **less tightly** than `+`;
+write parentheses when mixing them. `not a == b && c` means `(not (a == b)) && c`. Do not infer
+additional operators from another language: use the global `bitAnd`, `bitOr`, `bitXor`,
+`bitNot`, `bitShiftLeft`, `bitShiftRight`, `bitRotateLeft`, and `bitRotateRight` for word operations.
+
+Integer arithmetic wraps at its fixed width; integer division and remainder can raise
+`DivisionByZero`. String
+interpolation consumes its inputs in pure mode just as other value expressions do. Interpolate
+supported display values such as scalars and strings; arbitrary containers and opaque values do
+not acquire a display conversion merely because the CLI can print a final result.
+
+## Functions and types
+
+Definitions infer parameter, result, ownership, dependency, error, and effect information.
+A separate signature uses `::`; parameter and result annotations use `:`.
+
+```laminar
+identity :: (a) => a
+fn identity(x) { x }
+
+fn add(x: Int, y: Int): Int { x + y }
+
+fn apply(f, x) { f(x) }
+
+(identity(true), add(2, 3), apply(fn (n) { n + 1 }, 9))
+```
+
+Anonymous functions use `fn (args) { body }`. They are not JavaScript arrow functions.
+Function types use `(A, B) => C`; a single tuple parameter has type `((A, B)) => C`.
+Type applications use parentheses: `List(Int)`, `Vector(String)`, `Option(Int)`.
+Lowercase variables in signatures stand for generic types; they are not explicit call-site type
+arguments. Type aliases use `type Name = T` or `type Name(a) = T`.
+
+Top-level functions are reusable polymorphic definitions. Local stored values, including local
+function values, are monomorphic. In pure mode a locally stored function is consumed by a call,
+even if it came from a reusable top-level definition. Call the top-level name directly when each
+use needs fresh polymorphism. Local named functions can be written inside blocks, but do not
+assume they have top-level reuse or generalization rules.
+
+Functions and nominal types may be mutually recursive within a module. Recursion uses one type
+per definition within its recursive group: polymorphic recursion is unsupported. Use signatures
+when recursive error/dependency inference otherwise becomes ambiguous. Repeated work is normally
+written with recursive functions and `match`/`if`, rather than `for` or `while` syntax.
+
+Constraints such as `Numeric(a)`, `Copyable`, row `lacks`, and printed `where` clauses describe
+inference results. They are not source-level `where` declarations; do not paste diagnostic type
+printing blindly into a signature.
+
+## Ownership modes
+
+The root file's mode selects the policy for the whole program. Default is `pure`. To select
+dual mode, put `// laminar: dual` on the first nonblank line, or pass `--mode dual` to the CLI.
+An explicit file pragma must agree with the selected mode. Imported files inherit the policy;
+conflicting explicit pragmas are errors.
+
+### Pure mode: explicit consumption and duplication
+
+Reading a local value consumes it, including numbers, strings, tuples, and function values.
+Unused owned values may be dropped, so the rule is affine (at most once), rather than requiring
+every value to be used. To keep a value available, borrow it or explicitly copy it.
+
+```laminar
+{
+    let n = 6
+    let doubled = dup(~n) + n
+    doubled
+}
+```
+
+`dup(~n)` copies the contents while preserving `n`. `!n` is shorthand for `dup(~n)`;
+`!record.field` and `!vector[index]` also copy places. After the later `n` read, that storage
+is empty until assigned again. Plain pure-mode values can change type when replenished.
+`mut` and `type linear` belong to dual mode and are rejected in pure mode.
+
+A branch join preserves availability conservatively: if any possible branch consumes a value,
+it cannot be read after the branch unless replenished. This applies to short-circuit operators
+too. A literal condition does not excuse inconsistent ownership paths.
+
+### Dual mode: shared values and owned `mut` storage
+
+| Form | Meaning in dual mode |
+| --- | --- |
+| `let x = value` / `fn f(x)` | Shared, immutable binding / parameter |
+| `let mut x = value` / `fn f(mut x)` | Owned binding / parameter |
+| `fn f(~x)` | Borrowed lens parameter |
+| `fn f(mut ~x)` | Takes ownership of an owned lens |
+
+Shared bindings may be read repeatedly. They cannot be assigned or borrowed as source lenses.
+Owned aggregates move when consumed; owned scalar reads have copying behavior, so code should
+not generalize scalar convenience to lists, records, vectors, or closures.
+
+```laminar
+// laminar: dual
+fn sum(xs) {
+    match xs {
+        [] -> 0
+        [head, ...tail] -> head + sum(tail)
+    }
+}
+fn bump(~xs) {
+    match ~xs {
+        [] -> ()
+        [head, ...tail] -> {
+            head := head + 1
+            bump(~tail)
+        }
+    }
+}
+{
+    let original = [1, 2, 3]
+    let mut editable = dup(original)
+    bump(~editable)
+    (sum(original), sum(editable), sum(original))
+}
+```
+
+Use `dup(sharedValue)` to obtain an owned copy of shared data. Use `dup(~ownedPlace)` or
+`!ownedPlace` to preserve owned storage. `dup(ownedValue)` is rejected: it would move the very
+value being copied. `dup(~sharedValue)` is rejected because shared bindings cannot be lensed.
+A shared aggregate cannot initialize `mut` storage, fill an owned slot, or be passed to a
+`mut` parameter without copying. A fresh constructed value is owned and can be used directly.
+Binding an owned value to an ordinary shared binding freezes it.
+
+In written dual-mode function types, unmarked positions are shared and `mut` marks owned ones:
+`(String) => String`, `(mut String) => mut String`, `(mut ~a) => mut ~a`.
+A signature must agree with parameter ownership. A result can be published as shared by freezing
+an owned result; a shared result cannot be promised as owned.
+
+### Linear resources and closures
+
+Dual mode can declare `type linear Token := Int`. A linear value must be transferred or
+consumed exactly once; it cannot be copied or silently dropped. Store it with `let mut` and
+accept it with `mut` parameters. A nominal type containing linear data must itself be declared
+linear. A linear alias is not supported.
+
+```laminar
+// laminar: dual
+type linear Token := Int
+fn finish(mut token) {
+    match token { mut Token.(number) -> number }
+}
+{
+    let mut token = Token.(42)
+    finish(token)
+}
+```
+
+The `mut` match arm keeps destructured bindings owned in dual mode. An ordinary arm binds
+shared values; keep ownership explicit when a pattern extracts linear payloads.
+
+Closures capture values when created. Pure-mode captures move; dual-mode shared captures stay
+shared and owned captures transfer ownership. Borrowing an outer variable inside a closure is
+rejected; a closure cannot outlive or secretly retain someone else's borrowed storage.
+
+Dual-mode function kinds describe what their holder may do:
+
+| Function type prefix | Holder's permission |
+| --- | --- |
+| Ordinary function | Call, copy, and drop, subject to its contents |
+| `once (A) => B` | Call once or drop |
+| `linear (A) => B` | Must call once |
+
+A closure capturing mutable owned state can be `once`; one capturing a linear value or an
+owned lens is linear. `once` and `linear` imply ownership (`mut`). A locally stored callback
+is not automatically reusable just because its syntax looks like a normal function.
+
+## Assignment and lenses
+
+### `:=` is a swap
+
+`place := value` installs a value and returns the previous contents of the place at the moment
+of the swap. If evaluating the right side already consumed those contents, the previous slot
+is empty and the result is unit.
+
+```laminar
+{
+    let x = 1
+    let previous = x := 2
+    let updateResult = x := x + 3
+    (previous, updateResult, x)
+}
+```
+
+The result is `(1, (), 5)`. This explains why `fn inc(~x) { x := x + 1 }` returns unit,
+whereas `fn take(~x) { x := () }` returns the original value and changes the caller's storage
+to unit. In dual mode scalar copying can leave the old contents present; append `()` when an
+update function should promise unit regardless of that distinction.
+
+Assignment is not spelled `=`; `=` initializes a binding or appears in record-update syntax.
+Do not treat `:=` as a statement-only operation or assume it always returns unit.
+
+### Borrow storage with `~`
+
+A lens gives a function temporary access to storage, with an obligation to put a value back.
+Use `~` at the parameter and at the call. A lens is a distinct mode, not an ordinary reference
+value you can freely store in records or lists.
+
+```laminar
+fn first(~(a, b)) { ~a }
+fn replaceWithText(~x) { x := "updated" }
+
+{
+    let pair = (10, true)
+    replaceWithText(~first(~pair))
+    pair
+}
+```
+
+The result is `("updated", true)`. In a signature, `A/B` describes a lens that starts with
+`A` and must end with `B`; `~A` abbreviates `A/A`. For example, a selector can have signature
+`((a, b)/(c, b)) => a/c`. Lenses may appear in any argument position, and a function can return
+a lens. Call a lens-returning function in lens position with `~f(...)`, or assign directly to
+its result with `f(...) := value`.
+
+`let alias = ~place` keeps a persistent alias until its enclosing scope ends. During that time,
+access to overlapping owner storage is suspended. A nested alias similarly suspends access
+through its parent. End an alias's lifetime with a nested block before reading the owner.
+
+```laminar
+{
+    let pair = (1, 2)
+    {
+        let left = ~fst(~pair)
+        left := 9
+        ()
+    }
+    pair
+}
+```
+
+Every borrowed focus must be full when its lifetime ends, including on a checked throw.
+Reading through an alias may empty it in pure mode; replenish it before scope exit. Raw returned
+lenses must be rooted in lens parameters, not in local variables that would disappear.
+
+Two arguments to one call cannot borrow overlapping storage. Different elements of one vector
+count as overlapping for this check. Copy one element before making a call that borrows another,
+or use a purpose-built operation such as `Vector.swapElements`.
+
+### Borrowed destructuring and fixed lenses
+
+`let (a, b) = ~pair`, `let {x, y} = ~record`, and `match ~value { ... }` bind lenses into the
+original data. Mutations write through. A borrowed match reconstructs the selected constructor
+when its scope closes; it must preserve the case and the payload types it matched. It cannot
+bind a union `...rest` arm. Every focus must be replenished.
+
+A lens can also assemble a constructor from separate focuses: `~Some(x)`, for example.
+Such a lens can be **fixed**: you can inspect and mutate its payloads, but cannot replace the
+assembled constructor as a whole. Fixed types use `=A` (same endpoints) or `A/=B` (different
+endpoints). Do not assume every lens accepts whole-value assignment. Structural constructor
+lenses and vector slices have this restriction.
+
+### Computed lenses and cleanup
+
+A computed lens can expose a temporary value and run restoration code later:
+
+```laminar
+fn shifted(~x) ~{
+    lens final <- x + 2
+    x := final - 2
+}
+
+{
+    let n = 1
+    shifted(~n) := 10
+    n
+}
+```
+
+The result is `8`. `lens final <- initial` evaluates `initial` once to create the focus.
+When the consumer finishes, `final` binds its **final** contents, and the remaining body runs
+as cleanup. Here the temporary's final `10` is translated back into the original storage.
+The cleanup pattern describes the final value, so it can differ in type from the initial value.
+Cleanup cannot throw a checked error. This is specialized lens syntax inside `~{ ... }`, not a
+general replacement for `let`.
+
+In dual mode a producer borrowing caller storage returns a borrowed lens. A producer managing
+its own temporary can return an owned lens. Such a lens may be transferred to a `mut ~x`
+parameter or an owning closure, and its eventual holder is responsible for ending it. A reborrow
+of someone else's lens cannot be transferred this way.
+
+## Control flow and patterns
+
+`if condition then yes else no` returns an expression. Alternatively, use
+`if condition { ... } else { ... }`. Put `else` on the same line as the preceding `}`.
+The braced form may omit `else` only when the true branch produces unit or never returns.
+Both returning branches must agree in type and leave compatible ownership states.
+
+```laminar
+fn classify(n) {
+    if dup(~n) < 0 then "negative" else if n == 0 then "zero" else "positive"
+}
+classify(3)
+```
+
+`match value { pattern -> expression ... }` supports booleans, literal patterns, tuples,
+records, list patterns, and constructor patterns. Separate arms with newlines or semicolons.
+`_` ignores a value; a lowercase binding matches the whole remaining value.
+
+```laminar
+fn describe(xs) {
+    match xs {
+        [] -> "empty"
+        [head, ...tail] -> {
+            let _ = tail
+            "starts with ${head}"
+        }
+    }
+}
+describe([3, 4])
+```
+
+Matches must be exhaustive, including payloads: `Case(1)` does not cover `Case(2)`. Integer,
+float, character, and string literal patterns need a catch-all. Boolean matches can cover
+`true` and `false` explicitly. `let` and parameter patterns must be irrefutable for their input
+type. A nominal union containing several cases cannot be destructured by a single-case `let`.
+
+A final `...rest -> body` arm narrows a union to the cases not completely handled by earlier
+arms. In contrast, `other -> other` preserves the whole original type. Use the latter to
+update one constructor and keep all other values unchanged. Empty matches are unsupported.
+
+## Lists and vectors
+
+Lists and vectors are different types with different literal and access syntax.
+
+| Operation | List | Vector |
+| --- | --- | --- |
+| Type | `List(a)` | `Vector(a)` |
+| Empty | `[]` | `[::]` |
+| Literal | `[1, 2, 3]` | `[:1, 2, 3:]` |
+| Prefix / tail | `[head, ...tail]` | No list-tail pattern |
+| Access | `match` / recursion | Index lens `~v[i]` |
+
+Lists are homogeneous, nominal prelude data. `[x, ...xs]` constructs a prefix with a tail; it
+is not an arbitrary JavaScript-style array spread. Use recursive functions to map or fold.
+`String.charList(text)` produces `List(Char)`.
+
+Vector indexing is **lens-only**. A bare `v[i]` in value position is rejected. Copy with
+`dup(~v[i])` or `!v[i]`, update with `v[i] := value`, pass `~v[i]`, or bind `let element = ~v[i]`.
+Nested index lenses are supported. Elements cannot change type or remain empty, and bounds
+failures are checked errors.
+
+```laminar
+try {
+    let v = [:10, 20:]
+    let first = dup(~v[0])
+    v[1] := first + 1
+    (Vector.size(~v), v)
+} catch {
+    _ -> (0, [::])
+}
+```
+
+Use `Vector.array(length, initializer)` for repeated initialization; the initializer must be
+copyable. Other builtin members are `Vector.swapElements(i, j, ~v)` and
+`Vector.slice(start, end, ~v)`. A slice is a fixed lens: its elements can be updated but its whole
+vector cannot be replaced. In dual mode, bind an editable vector with `let mut`, even if only
+copying elements; shared vectors cannot be borrowed for indexed access.
+
+## Records
+
+Records are structural and independent of field order: `{x: 1, y: true}`. Project with `r.x`,
+lens with `~r.x`, and assign with `r.x := value`. A pure-mode projection moves that field;
+the remainder still has its own availability. Patterns can rename fields (`{x: horizontal}`),
+ignore fields, or bind the rest (`{x, ...rest}`). Borrowed record patterns cannot bind `...rest`.
+
+Record types have no width subtyping. A function that accepts exactly `{x: Int}` cannot be
+assumed to accept `{x: Int, y: Bool}`. Use an open row, such as `{x: Int, ...r}` or
+`{x: Int, ..._}`, to describe additional fields. Ordinary field access can infer these rows.
+
+Record update syntax consumes and rebuilds a record:
+
+| Expression | Operation |
+| --- | --- |
+| `{...r, label: value}` | Add a field that must be absent |
+| `{...r, label = value}` | Update an existing field, retaining its type |
+| `{...r, -label}` | Remove an existing field |
+| `{...r, -label = value}` | Replace an existing field, permitting a type change |
+
+```laminar
+fn rename(r) { {...r, name = "Laminar"} }
+fn changeAgeType(r) { {...r, -age = "unknown"} }
+
+changeAgeType(rename({name: "Lam", age: 5}))
+```
+
+Update items apply left to right; duplicate fields are rejected. Multiple spreads cannot contain
+conflicting fields, and at most one spread can have unknown fields at a given point. Pure-mode
+code can move and rename a field with `{...r, -old, new: r.old}`. Update operands and computed
+spreads evaluate before place spreads are taken, allowing this form.
+
+Nominal records also have fields, but their nominal type must already be known at the access.
+Their declared field types cannot be changed by assignment. A field-only function without a
+signature generally infers a structural record parameter; annotate it if it must accept a
+particular nominal record.
+
+## Unions and nominal types
+
+### Structural unions
+
+Capitalized tags need no declaration: `Circle(2)` and `Empty` are structural union cases.
+A union type is `[Circle(Int), Empty]`; `[Circle(Int), ...r]` has an open case row. Different
+constructors returned by branches join into one union. A tag has no global arity: the union
+containing it determines its payload.
+
+```laminar
+fn area(shape) {
+    match shape {
+        Circle(r) -> 3 * dup(~r) * r
+        Rect(w, h) -> w * h
+    }
+}
+(area(Circle(2)), area(Rect(3, 4)))
+```
+
+A misspelled capitalized tag creates another case. A catch-all may hide that error, so use
+qualified nominal constructors where the type is fixed. Structural unions and aliases cannot
+be recursive.
+
+### Nominal declarations
+
+`type Name := Backing` creates a distinct type; `type Name = Backing` is only an alias.
+The backing may be a scalar, tuple, record, or closed union. An open record or union cannot
+serve as the backing. Recursive data must pass through nominal types.
+
+```laminar
+type UserId := Int
+type Point := {x: Int, y: Int}
+type Tree(a) := [Leaf(a), Node(Tree(a), Tree(a))]
+
+fn total(tree) {
+    match tree {
+        Tree.Leaf(n) -> n
+        Node(left, right) -> total(left) + total(right)
+    }
+}
+
+(UserId.(7), Point.{x: 1, y: 2}, total(Tree.Node(Leaf(3), Leaf(4))))
+```
+
+| Backing | Construct | Destructure / pattern |
+| --- | --- | --- |
+| Scalar or tuple | `UserId.(7)` | `UserId.(n)` |
+| Record | `Point.{x: 1, y: 2}` | `Point.{x, y}` |
+| Union | `Tree.Leaf(3)` | `Tree.Leaf(n)` |
+
+Recursive references within a mutually recursive type group must pass the type parameters
+unchanged and in order. Type arguments cannot expand at each recursive step.
+
+Bare tags and record literals become nominal only when an expected nominal type is already
+known. A qualified pattern in any arm supplies context for other patterns at that position.
+A constructor supplies context for its arguments. In ordinary expressions inference order can
+matter: `[Color.Red, Green]` can establish a nominal list while `[Green, Color.Red]` does not.
+A variable already holding structural data does not implicitly become nominal. Scalars always
+require the explicit wrapper.
+
+Prelude `Some(value)` and `None` default to nominal `Option` when no stronger context says
+otherwise. For example, `Some(3)` has `Option(Int)` type. Other bare tags have no such default.
+Thrown cases remain structural, even when spelled `Some` or `None`.
+
+### Nominal record defaults
+
+A nongeneric, nonlinear nominal record may give fields literal defaults:
+
+```laminar
+type Settings := {
+    width: U32 = 800,
+    title: String = "Untitled",
+    enabled: Bool,
+}
+{
+    let settings = Settings.{enabled: true}
+    (settings.width, settings.title, settings.enabled)
+}
+```
+
+Omitted fields with defaults are filled during construction; explicit values win. An omitted
+field without a default is still an error, including an `Option` field unless it explicitly
+defaults to `None`. Defaults must be closed literal data: no calls, operators, interpolation,
+spreads, references to constants, or references to other fields. Nested nominal literals may
+use their own defaults. Defaults are not supported on structural records, aliases, generic or
+linear nominal declarations, or function parameters. Record spreads cannot rely on filling an
+omitted defaulted field. Defaults do not change pattern matching or the record's field types.
+
+### Opaque types
+
+`type opaque Token := String` hides its representation from other files. Importers may name,
+pass, borrow, and replace the whole value, and call public operations. They cannot construct,
+match, project, or update its backing. The defining file, including its tests and helpers, can.
+The combined dual-mode modifier order is `type linear opaque Token := T`.
+
+Transparent nominal types inherit equality from comparable contents. Opaque types require
+`derive eq` inside their own `impl` to opt into equality:
+
+```laminar
+type opaque Token := String
+impl Token {
+    derive eq
+    fn make(text) { Token.(text) }
+}
+Token.make("same") == Token.make("same")
+```
+
+Opacity does not change copying or dropping capabilities. Automatic result formatting redacts
+opaque contents; it does not grant them interpolation or `print` support.
+
+## Type members and modules
+
+### `impl` and receiver calls
+
+An `impl Name { ... }` adds functions, constants, and nested types to a nominal type declared in
+the same scope. There is at most one `impl` per type. Aliases, imported types, builtin types,
+and prelude types cannot receive user `impl` blocks. Members see each other by plain name,
+regardless of declaration order. Outside the block, use `Type.member`.
+
+```laminar
+type Counter := Int
+impl Counter {
+    const zero = Counter.(0)
+    fn add(Counter.(n), amount) { Counter.(n + amount) }
+    fn value(Counter.(n)) { n }
+}
+Counter.zero.add(3).value()
+```
+
+When a receiver already has a known nominal type, `receiver.member(args)` calls
+`Type.member(receiver, args)`. There is no automatic borrowing: a lens-first member needs an
+explicit qualified call, such as `Vector.size(~v)`, rather than `v.size()`.
+`~receiver.member(...)` requests the call's returned lens, not a borrowed receiver.
+
+An unresolved or structural receiver may instead call a function stored in a record field.
+`(r.f)(args)` explicitly calls the field. A bare `r.f` is field access, not a bound method;
+use `Type.f` to obtain the member function as a value.
+
+### Source modules
+
+A capitalized module file, such as `collections/Stack.lm`, must declare the matching top-level
+nominal type `Stack`. That type and its `impl` members form the public interface, including
+nested types and their members. Other definitions are private. A type module cannot have
+top-level executable expressions or unnamed functions. A lowercase program file is an entry,
+not an importable module.
+
+For example, these two blocks belong in separate files.
+
+`collections/Stack.lm`:
+
+```laminar
+// file: collections/Stack.lm
+type Stack(a) := List(a)
+impl Stack {
+    const empty = Stack.([])
+    fn push(Stack.(items), item) { Stack.([item, ...items]) }
+}
+```
+
+`main.lm`:
+
+```laminar
+// file: main.lm
+import collections/Stack as S exposing [empty, push]
+push(S.push(empty, 1), 2)
+```
+
+Imports must precede other items. Paths are unquoted, slash-separated, and omit `.lm`. Bare
+paths resolve from the source root (the CLI defaults to the entry directory); `./` and `../`
+resolve from the importing file. Use lowercase directory identifiers and a capitalized final
+type name, with exact filesystem case. Import cycles are rejected.
+
+`as S` changes the local type name. `exposing [member]` selects direct public members. There are
+no wildcard imports, constructor-only imports, per-member aliases, or re-export declarations.
+Without `exposing`, call `Stack.push(...)`. An empty nominal union, `type Math := []`, can serve
+as a namespace for members; it has no constructible values.
+
+### Builtin type members
+
+These are available without imports:
+
+| Owner | Members |
+| --- | --- |
+| `Vector` | `array`, `size`, `swapElements`, `slice` |
+| `String` | `charList` |
+| `Char` | `code`, `fromCode` |
+| `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` |
+| `Int`, `U8`, `U32`, `U64` | `fromInteger` |
+| `Bool` | `not` |
+
+The old global spellings (`size`, `array`, `charList`, `toFloat`, etc.) have been removed.
+`List` and `Option` have their constructors but no collection member library. Do not invent
+`List.map` or `Vector.push`. See [builtin modules](builtin-modules.md) for the inventory.
+
+## Dependencies, errors, and effects
+
+These are three distinct parts of a function's contract, written together in the braces of
+`={...}>` when explicit. Inference propagates them through calls and callbacks.
+
+| Entry in `={...}>` | Meaning |
+| --- | --- |
+| `log: (String) => ()` or a record alias | Injected dependencies |
+| `[BadInput(String)]` or a union alias | Checked errors the function may throw |
+| `!Sleep`, `![Sleep, Random]`, `!e` | Effects / effect row |
+
+### Dependency injection
+
+`#name` reads a dependency. `inject name = value` supplies it for the rest of the block.
+Needs are inferred, including needs of callees. A closure gets its dependencies from its caller,
+not by capturing the environment at creation.
+
+```laminar
+fn noon() { "noon" }
+fn greeting(who) { "${#clock()} ${who}" }
+
+{
+    inject clock = noon
+    greeting("Lam")
+}
+```
+
+A top-level expression must have all its dependencies supplied. Dependency entries are reusable,
+so they cannot be linear. Injecting a function with needs resolves those needs at injection.
+Pure mode only permits top-level functions as injected function values.
+
+In a definition signature, `=>` allows inference. `={}>` fixes dependencies and checked errors
+to none; it does not by itself forbid effects. `={Http, Clock}>` combines record aliases;
+`={log: (String) => (), ...e}>` lists a field and an open row. Recursive calls under `inject`
+may need a closed dependency signature to keep their environment type stable.
+
+### Checked errors
+
+`throw Case(payload)` raises a structural union value. `try expression catch { pattern -> body }`
+handles matching cases and returns either the successful body's value or a handler result.
+Unmatched errors propagate. Nominal union values cannot themselves be thrown, but structural
+error payloads may contain nominal data.
+
+```laminar
+type InputError = [Negative(Int)]
+checked :: (Int) ={InputError}> Int
+fn checked(n) {
+    if dup(~n) < 0 then throw Negative(n) else n
+}
+
+try { checked(-2) } catch {
+    Negative(n) -> 0 - n
+}
+```
+
+A catch arm for an error the body cannot throw is rejected as unreachable. A final `...rest`
+arm can bind the remaining error cases. A top-level expression cannot leave any checked error
+uncaught; wrap fallible work in `try/catch`, or let an explicit platform's driver handle it.
+Even operations that seem safe for a particular input, such as indexed access or integer
+division, may have an inferred error contract to handle.
+
+A signature `={[A, B(Int)]}>` bounds the body's errors. With a union in the braces, that union
+specifies the thrown row and a separate variable covers dependencies. `={e, []}>` allows
+inferred dependencies but no checked errors. A lone `={e}>` can stand for both dependencies
+and errors. In a nominal backing or dependency function type, bare `=>` means no dependencies
+or checked errors, and stored function types also require explicit effects.
+
+Throws must preserve ownership obligations. All lenses ending on the way out must be full,
+and cleanup runs from inner scopes outward. No untransferred linear value may be left live.
+For an update involving a fallible function, compute from a copy before emptying the target:
+
+```laminar
+fn parse(n) { if dup(~n) < 0 then throw Negative(n) else n }
+fn update(~x) {
+    let next = parse(dup(~x))
+    x := next
+    ()
+}
+
+try {
+    let n = 3
+    update(~n)
+    n
+} catch { _ -> 0 }
+```
+
+`x := parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
+caller catches the error. Cleanup bodies and spawned tasks must not let checked errors escape.
+Fatal runtime traps, including deferred type errors and unexpected host failures, are not
+catchable checked errors and do not promise Laminar cleanup.
+
+### Effects
+
+Effects describe interactions such as sleeping, randomness, and I/O. They are not exceptions
+and cannot be caught. `![]` explicitly permits no effects; omitting an effect annotation on an
+ordinary definition lets inference determine them.
+
+```laminar
+pause :: () ={!Sleep}> ()
+fn pause() { sleep(1) }
+
+quiet :: (a) ={![]}> a
+fn quiet(x) { x }
+```
+
+`effect Name` declares an effect identity, including inside a type's `impl`. A function type
+stored in a nominal type must explicitly state its effects; for example,
+`type Action := [Run(() ={![]}> ())]`. Effect annotations on lens types use a suffix such as
+`~Int ![]` to describe deferred lens work. Explicit platforms control which effectful hosted
+operations an application may use.
+
+## Constants and tests
+
+`const name = literalData` works at file scope or in an `impl`. Constants may contain scalars,
+strings without interpolation, tuples, records, lists, vectors, nominal constructors, and
+other constants. Calls, operators, functions, spreads, interpolation, and dependencies are not
+constant initializers. References may point forward, but cycles are rejected.
+
+```laminar
+const greeting = "hello"
+const pair = (greeting, [1, 2])
+
+fn answer() { 6 * 7 }
+
+(greeting, greeting, pair, answer())
+```
+
+Each constant reference constructs a fresh value; a generic empty collection can be used at
+different types. A constant is not a place: it cannot be borrowed, assigned, indexed, or directly
+projected as storage. Bind it locally first when access requires a place. Dual-mode constant
+uses are owned, so `let mut editable = Type.initial` can be valid. Linear constants are rejected.
+
+Tests are file-level items:
+
+```laminar
+fn inc(~x) { x := x + 1 }
+
+test "increments in place" {
+    let n = 2
+    inc(~n)
+    assertEqual(n, 3)
+}
+
+rejects "use-after-move" {
+    let n = 2
+    (n, n)
+}
+```
+
+`test "description" { ... }` executes assertions. `rejects "diagnostic-code" { ... }` checks
+that code is refused, independently of deferred runtime error policy. An optional second string
+matches diagnostic message text. Imported module tests retain access to their own private
+helpers. Run `bun run laminar test main.lm --dependencies --type-errors strict` to include
+reachable dependency tests.
+
+## Platforms and host operations
+
+Single-file programs can use the bundled compatibility host's operations, such as `print`,
+`getInput`, `sleep`, and `random`. These retain global spellings, unlike the collection and
+conversion members. They have checked contracts and backend limits; do not assume arbitrary
+host-language libraries or implicit foreign imports are available.
+
+An explicit platform application begins with a header of the form
+`app { pf: platform "../platform-path" }`, imports public modules as `import pf.Console`,
+and supplies the functions required by that platform. The platform defines startup, permitted
+effects, checked errors, and adapter support. Its modules declare `hosted name :: signature`
+operations; `type resource Name` declares a platform-owned linear opaque resource. These are
+platform authoring facilities, not a way for an ordinary application to invent host functions.
+
+Concurrency services include `spawn`, channels (`chanNew`, `chanSend`, `chanRecv`), and `sleep`
+where the selected host supports them. A task cannot capture a borrowed alias or let checked
+errors escape. Transfer owned resources/lenses to an owning callback when required. See the
+[runnable platforms](../examples/platforms), [platform author guide](platform-author-guide.md),
+and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation
+is another specialized facility; see the schema examples and tests before using `derive` forms
+beyond opaque equality.
+
+## Common mistakes
+
+- **Mixing modes:** default pure code cannot reuse locals freely; dual-mode shared bindings cannot
+  be mutated. Select a mode first and apply its rules consistently.
+- **Confusing copying forms:** pure or owned storage uses `dup(~place)` / `!place`; dual shared
+  data uses `dup(value)`. A lens into shared data is invalid.
+- **Assuming assignment returns unit:** `:=` returns the old contents still present at the swap.
+- **Keeping aliases live too long:** finish their nested block before accessing the owner.
+- **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
+- **Using `[]` for a vector:** it is a list; vectors use `[: ... :]` and `[::]`.
+- **Using aliases as nominal constructors:** only `:=` creates a new nominal identity.
+- **Relying on contextual constructors too early:** qualify the constructor or provide a signature.
+- **Calling a lens-first member as a method:** use `Vector.size(~v)`, not `v.size()`.
+- **Ignoring fallible restoration:** never leave borrowed storage empty across a throwing call.
+- **Treating old snapshots as specifications:** some historical examples exercise unchecked APIs.
+  Validate new code with the current strict checker.
+
+The [frontend grammar](../src/frontend/laminar.cst),
+[implemented inference rules](done/type-inference.md), and language tests under
+[`test/`](../test) provide more detail on corner cases. Some older design documents describe
+proposals or historical syntax; implementation and strict checking take precedence.
