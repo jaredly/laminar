@@ -2,7 +2,7 @@
 //
 // This is ordinary userland Laminar: the compiler knows none of these declarations. A type
 // owner (Settings.lm) hand-writes the member that the eventual `derive schema` will generate,
-// and consumers reach it only through `Schema(T)`. See docs/plans/derive-schema-plan.md.
+// and consumers reach it only through `Schema(T)`. See docs/done/derive-schema-plan.md.
 //
 // The prototype runs in dual mode, which keeps the ownership rules out of the interface proof.
 // It is still pure in the effects sense: every operation is synchronous and effect-free.

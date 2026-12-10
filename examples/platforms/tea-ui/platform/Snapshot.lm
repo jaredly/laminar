@@ -17,7 +17,7 @@
 // the next free position. Every loop over a string, a record's entries or a list's items is a self
 // tail call, which the backends turn into a loop, so the stack depth is the nesting depth of the
 // value and not its length. A read of a plain value aliases it rather than copying it
-// (docs/plans/ts-shared-reads-plan.md), so passing a long list or a long string to a function does
+// (docs/done/ts-shared-reads-plan.md), so passing a long list or a long string to a function does
 // not grow the stack there either. An earlier version that collected the bytes in a list
 // overflowed at about a thousand elements, and a shared read used to deep-copy the list, which
 // overflowed at about eight thousand; that is why the output is never listed here

@@ -1,4 +1,4 @@
-// Stage 1 of docs/plans/derive-schema-plan.md: prove the public schema interface with
+// Stage 1 of docs/done/derive-schema-plan.md: prove the public schema interface with
 // userland code. The modules under schema-stage1/ are ordinary Laminar files; the compiler
 // has no schema-specific behaviour in this stage.
 

@@ -1,5 +1,5 @@
 /**
- * Record field defaults on every execution backend (docs/plans/record-field-defaults-plan.md,
+ * Record field defaults on every execution backend (docs/done/record-field-defaults-plan.md,
  * stage 4). The samples are values only: defaults lower as ordinary constants, constructors
  * and records, so every backend must agree with the reference evaluator without a
  * default-specific path.

@@ -1,7 +1,7 @@
 # Host bindings assembly and cache
 
 Status: implemented for stage 3 of
-[host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md). Stage 1 validates the
+[host bindings and artifacts](done/host-bindings-and-artifacts-plan.md). Stage 1 validates the
 boundary, stage 2 emits C/Go code, and stage 3 validates an adapter's assembly declaration, stages
 host inputs and generated files, invokes only the selected profile's tools, and publishes a
 versioned artifact inventory. Stage 4 adds complete verified cache storage/restoration and the

@@ -1,4 +1,4 @@
-// Backend-neutral boundary model (stage 1 of docs/plans/host-bindings-and-artifacts-plan.md).
+// Backend-neutral boundary model (stage 1 of docs/done/host-bindings-and-artifacts-plan.md).
 //
 // Everything here is produced by `validateBoundary`; the fixture builder and, later, the parent
 // supply the same inputs. Nothing in this module reads files, invokes tools, or selects an

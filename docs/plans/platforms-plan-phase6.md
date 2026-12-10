@@ -11,7 +11,7 @@ see [Stage 3 findings](#stage-3-findings)); stage 4 done on C and ts-node (2026-
 the closing [Phase 6 status](#phase-6-status) lists which parent gates are met, narrowed or open. Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
-[phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
+[phase 5](../done/platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
 an implementation sequence and a set of example platforms that prove the system's flexibility.
 Names, formats and file layouts below are proposals for this phase, not claims about the current
 tree. Items marked **verify** were assumptions about existing code to be checked before the stage

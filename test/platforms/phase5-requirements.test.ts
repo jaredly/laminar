@@ -1,4 +1,4 @@
-// Stage 1 of docs/plans/platforms-plan-phase5.md: contract type requirements that ask for a
+// Stage 1 of docs/done/platforms-plan-phase5.md: contract type requirements that ask for a
 // schema capability, canonical resolution of the application-supplied type, and source-linked
 // diagnostics. The checks are toolchain-free and adapter-independent, so every case runs
 // against several selections without probing or emitting a foreign artifact.

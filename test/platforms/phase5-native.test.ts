@@ -1,4 +1,4 @@
-// Stage 4 of docs/plans/platforms-plan-phase5.md: the `imageDraw` platform and its native
+// Stage 4 of docs/done/platforms-plan-phase5.md: the `imageDraw` platform and its native
 // adapters. One application type drives command-line parsing, validation and drawing on C and
 // Go. The platform's `Cli`/`Driver` walk the schema; application source names no parser.
 //

@@ -1,4 +1,4 @@
-// Stage 4 of docs/plans/derive-schema-plan.md: external JavaScript artifacts and backend
+// Stage 4 of docs/done/derive-schema-plan.md: external JavaScript artifacts and backend
 // parity for checked schema operations.
 //
 // The TypeScript declaration and runtime validator come from the same checked shape as the

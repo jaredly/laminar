@@ -5,7 +5,7 @@ Status: implemented (2026-12-07).
 A platform package currently splits its configuration across `platform.json` and `assembly.toml`.
 This plan merges the build recipe into `platform.json`, removes the TOML format and its parser, and
 fixes the duplication and indirection that the split caused. It follows
-[platforms-plan.md](platforms-plan.md) phase 2 and the stage 4 notes in
+[platforms-plan.md](../plans/platforms-plan.md) phase 2 and the stage 4 notes in
 [platform-effects-and-runtime-migration-plan.md](platform-effects-and-runtime-migration-plan.md);
 the assembly schema itself comes from [host-bindings-and-artifacts-plan.md](host-bindings-and-artifacts-plan.md)
 stage 3 and is documented in [../host-bindings-assembly.md](../host-bindings-assembly.md).
@@ -189,7 +189,7 @@ Do this as one change; the pieces do not stand alone.
 - [../host-bindings-api.md](../host-bindings-api.md) (the `assembly` row of the fixture/production
   table): "Explicit TOML and declared file bytes" becomes the declaration object.
 - [platform-effects-and-runtime-migration-plan.md](platform-effects-and-runtime-migration-plan.md)
-  stage 4 notes and [platforms-plan.md](platforms-plan.md): add a note that the assembly lives in
+  stage 4 notes and [platforms-plan.md](../plans/platforms-plan.md): add a note that the assembly lives in
   `platform.json`, superseding the "existing version-1 assembly TOML" description. Do not rewrite
   history in those plans.
 - `docs/host-bindings-codegen.md` and the host-bindings plan: fix any TOML mentions found by the

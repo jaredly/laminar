@@ -1,4 +1,4 @@
-// Stage 2 of docs/plans/platforms-plan-phase5.md: schema transport and generated
+// Stage 2 of docs/done/platforms-plan-phase5.md: schema transport and generated
 // configuration artifacts.
 //
 // One `Config` drives a JavaScript validator, a canonical binary `Input` encoder and the

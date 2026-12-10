@@ -1,4 +1,4 @@
-// Generation of the `T.schema()` member for `derive schema` (docs/plans/derive-schema-plan.md,
+// Generation of the `T.schema()` member for `derive schema` (docs/done/derive-schema-plan.md,
 // stage 2).
 //
 // The compiler emits ordinary Laminar source and parses it back into the impl's AST, so the

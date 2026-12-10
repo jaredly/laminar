@@ -1,4 +1,4 @@
-// Stage 5 of docs/plans/platforms-plan-phase5.md: the browser profiles. One application and
+// Stage 5 of docs/done/platforms-plan-phase5.md: the browser profiles. One application and
 // `Config` produce a TS form/canvas module (`ts-browser`) and a Wasm/JS bundle (`wasm-browser`)
 // that agree with the native executables on validation, pixels and bounds behavior. Pixel
 // buffers are compared; no browser is involved. Each product is built once and then driven

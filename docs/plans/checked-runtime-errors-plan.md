@@ -29,7 +29,7 @@ separately below; do not quietly leave a source domain error in that category.
 
 ## Exception: deferred type errors
 
-The [deferred type errors plan](deferred-type-errors-plan.md), implemented since this was
+The [deferred type errors plan](../done/deferred-type-errors-plan.md), implemented since this was
 written, adds one deliberate source-reachable trap. Under `--type-errors defer` (the default
 for `run`, `build`, `emit` and `test`), reaching code that failed to check is a fatal `trap`.
 It is not part of any throws row, `try` cannot catch it, and no cleanup runs after it. It does

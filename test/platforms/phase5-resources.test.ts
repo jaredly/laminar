@@ -1,4 +1,4 @@
-// Stage 3 of docs/plans/platforms-plan-phase5.md: platform-owned resource handles and
+// Stage 3 of docs/done/platforms-plan-phase5.md: platform-owned resource handles and
 // call-scoped borrows. Contract checking is toolchain-free, so acceptance and diagnostics run
 // against every adapter without building a foreign artifact.
 import { describe, expect, it } from 'bun:test';

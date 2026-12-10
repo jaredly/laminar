@@ -2,9 +2,9 @@
 
 Status: implemented in Stages 0–5 on 2026-12-02. Validation and retained
 conservative boundaries are recorded below.
-Related: [TypeScript backend plan](ts-codegen-plan.md),
-[compiler output readability](compiler-output-readability.md), and
-[shared imperative backend core](shared-backend-core.md).
+Related: [TypeScript backend plan](../plans/ts-codegen-plan.md),
+[compiler output readability](../plans/compiler-output-readability.md), and
+[shared imperative backend core](../plans/shared-backend-core.md).
 
 ## Goal
 

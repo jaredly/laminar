@@ -1,7 +1,7 @@
 # Plan: host bindings and artifacts
 
 Status: done (2026-12-05); all four implementation gates completed and verified. Extracted from the
-[platforms plan](platforms-plan.md#plan-breakdown-before-implementation) as a bounded prerequisite:
+[platforms plan](../plans/platforms-plan.md#plan-breakdown-before-implementation) as a bounded prerequisite:
 implement synchronous C/Go host bindings and artifact assembly, then hand the completed machinery
 to the parent for platform integration. Names and schemas below are proposed implementation
 interfaces, not features available today. The contracts below are the selected design for this

@@ -1,7 +1,7 @@
 # Shared generic optimization: API, contracts and reuse audit
 
 Stages 0–7, 2026-12-03. This document fixes the contracts for the implementation in
-[the staged plan](plans/shared-generic-optimization-plan.md). Stage 1 implements the
+[the staged plan](done/shared-generic-optimization-plan.md). Stage 1 implements the
 verified optimization boundary; Stage 2 adds the direct native form and its first
 canonicalization pass. Stage 3 adds shared provenance and scalar-read canonicalization.
 Stage 4 adds shared simplification and lowering permissions; Stage 5 consumes them in

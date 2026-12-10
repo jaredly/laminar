@@ -1,7 +1,7 @@
 # Host bindings code generation
 
 Status: implemented and verified for
-[host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md). This document
+[host bindings and artifacts](done/host-bindings-and-artifacts-plan.md). This document
 describes the generated C and Go interfaces, generated names, the outcome/lifecycle protocol,
 copy/release ownership, and the declarative recipe consumed by assembly. No
 manifest parsing, file staging, toolchain invocation or caching happens in `emitBoundary`.

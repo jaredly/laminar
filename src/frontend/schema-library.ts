@@ -1,4 +1,4 @@
-// The compiler-supplied `Schema` module for `derive schema` (docs/plans/derive-schema-plan.md).
+// The compiler-supplied `Schema` module for `derive schema` (docs/done/derive-schema-plan.md).
 //
 // This is ordinary Laminar source, parsed and checked like any dependency. It is injected as a
 // virtual `Schema` module, and only into programs that actually use `derive schema`, so a
@@ -15,7 +15,7 @@ export const schemaModulePath = '/laminar/Schema.lm';
 export const schemaModuleId = 'laminar:schema';
 
 /**
- * Version of the canonical binary `Input` transport (docs/plans/platforms-plan-phase5.md,
+ * Version of the canonical binary `Input` transport (docs/done/platforms-plan-phase5.md,
  * stage 2). It is not carried in the byte stream; it participates in `schemaFingerprint`, so a
  * format change invalidates every generated parser, form and bundle artifact. Version 2 adds
  * the list and case tags (9 and 10); every version-1 byte string is still valid version 2.
