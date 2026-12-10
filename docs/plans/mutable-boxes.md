@@ -226,6 +226,10 @@ standing in for reference counts. This is out of scope for the first pass.
    Reproduce with `bun bench/mutable-boxes/run.ts`; correctness and sanitizer
    profiles are documented in the [benchmark README](../../bench/mutable-boxes/README.md).
 
+The next compiler change is specified in [owned box reuse](owned-box-reuse.md).
+Other measurement work is tracked in the
+[benchmark follow-up task](../tasks/mutable-boxes-benchmark-followups.md).
+
 ## Open questions
 
 - Is Go reuse worth it given cheap allocation, or should Go stop at step 1?
