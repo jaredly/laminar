@@ -28,16 +28,16 @@ fn attempt(~db, sql) {
 
 fn prepared(~db, sql) {
     try {
-        Stmt.withStatement(~db, sql, fn (~d, ~s) { "prepared ${Stmt.columnCount(~s)} columns" })
+        let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
+        "prepared ${Stmt.columnCount(~s)} columns"
     } catch { err -> describe(err) }
 }
 
 fn bindInt(~db, sql, index) {
     try {
-        Stmt.withStatement(~db, sql, fn (~d, ~s) {
-            Stmt.bindInt(~s, index, 7)
-            "bound ${index} of ${Stmt.parameterCount(~s)}"
-        })
+        let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
+        Stmt.bindInt(~s, index, 7)
+        "bound ${index} of ${Stmt.parameterCount(~s)}"
     } catch { err -> describe(err) }
 }
 
@@ -72,7 +72,8 @@ fn main(~db) {
     Console.line("bind without parameters: ${bindInt(~db, "SELECT 1", 1)}")
 
     // the statement state machine: bind needs a fresh statement, step stops at done
-    let states = Stmt.withStatement(~db, "SELECT ?", fn (~d, ~s) {
+    let states = {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT ?"))
         Stmt.bindInt(~s, 1, 10)
         Console.line("step 1: ${Stmt.step(~s)}")
         let late = try { Stmt.bindInt(~s, 1, 11)
@@ -85,15 +86,16 @@ fn main(~db) {
         Stmt.bindInt(~s, 1, 12)
         Console.line("after reset: ${Stmt.step(~s)} ${Stmt.columnInt(~s, 0)}")
         "states"
-    })
+    }
     Console.line(states)
 
     // a failed step needs a reset too
-    Stmt.withStatement(~db, "INSERT INTO parent VALUES (1, 'dup', 1)", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "INSERT INTO parent VALUES (1, 'dup', 1)"))
         let first = try { "${Stmt.step(~s)}" } catch { err -> describe(err) }
         Console.line("failing step: ${first}")
         let second = try { "${Stmt.step(~s)}" } catch { err -> describe(err) }
         Console.line("step after failure: ${second}")
-    })
+    }
     Console.line("live after: ${Db.liveStatements(~db)}")
 }

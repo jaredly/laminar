@@ -75,11 +75,12 @@ fn main(~db) {
 
     // 64-bit extremes round-trip exactly as text
     Console.line("big as text:")
-    Stmt.withStatement(~db, "SELECT big, typeof(big), CAST(big AS TEXT) FROM notes WHERE title = 'big'", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT big, typeof(big), CAST(big AS TEXT) FROM notes WHERE title = 'big'"))
         if Stmt.step(~s) then {
             Console.line("  ${Stmt.columnText(~s, 0)} ${Stmt.columnText(~s, 1)} ${Stmt.columnText(~s, 2)}")
         } else { Console.line("  missing") }
-    })
+    }
 
     // aggregates and an empty result
     showRows(Query.query(~db, "SELECT count(*), sum(pinned), max(score), min(title) FROM notes", []))

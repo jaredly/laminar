@@ -1,4 +1,4 @@
-// rejected: borrowed-capture. An inner callback that uses an outer statement.
+// rejected: borrowed-capture. A closure that captures a borrowed statement.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
@@ -6,10 +6,11 @@ import pf.Stmt
 import pf.Sql
 
 main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
+fn capture(~outer) {
+    let body = fn () { Stmt.step(~outer) }
+    body()
+}
 fn main(~db) {
-    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~outer) {
-        Stmt.withStatement(~d, "SELECT 2", fn (~d2, ~inner) {
-            Stmt.step(~outer)
-        })
-    })
+    let outer = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+    capture(~outer)
 }

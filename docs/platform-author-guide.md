@@ -224,11 +224,15 @@ taught about writing one:
 - **One resource per module, a third module for code that mentions two.** A module may publish only
   the resource named like itself, so `Db` and `Stmt` are separate modules and an operation taking both
   (`Stmt.prepare(~db, sql)`) is declared in the later one.
-- **Scope the dependent resource with a callback.** An owned resource cannot be live across a call
-  that can throw unless a `catch` consumes it, and a lens-style producer would borrow the parent for
-  the child's whole life. A helper such as `Stmt.withStatement(~db, sql, fn (~d, ~s) { ... })` prepares,
-  runs the body with both borrows and finalizes on every checked exit. A callback cannot borrow an
-  outer lens, so a body that needs two live statements gets a second helper (`withStatements`).
+- **Scope resources with ownership-taking lens producers.** Prepare first, then pass the owned
+  resource to a producer: `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`. The producer uses
+  `lens s <- stmt` and calls `finalize(s)` in its cleanup body, so scope exit and checked errors
+  finalize the statement automatically. Because the producer takes `mut Stmt`, not `~Db`, it retains
+  no database borrow: the database stays usable and multiple statement lenses compose directly.
+  There is no need for callback helpers for one, two or more statements. This does not enforce the
+  parent lifetime statically; keep statements inside the connection's lifetime, and the host detects
+  misuse if the parent is closed first. A cleanup cannot throw; operations such as `Db.close` that
+  report checked errors still need an explicit error policy.
 - **A consuming operation that can fail still consumes.** `Db.close` always releases the handle and
   then reports a problem (`Misuse("statements outstanding: n")`), because the program has no handle
   to retry with.

@@ -621,7 +621,10 @@ const dishonest: Dishonest[] = [
         name: 'a host that forgets to release a statement is reported when the database closes',
         prepare: forgetStatementRelease,
         body: `fn main(~db) {
-    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) { Stmt.step(~s) })
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+        Stmt.step(~s)
+    }
     Console.line("statement scope left; live @{Db.liveStatements(~db)}")
 }`,
         status: 65,
@@ -730,7 +733,10 @@ const dishonest: Dishonest[] = [
     } catch { err -> describe(err) }
     Console.line("exec after shut: @{executed}")
     let prepared = try {
-        Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) { "prepared" })
+        {
+            let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+            "prepared"
+        }
     } catch { err -> describe(err) }
     Console.line("prepare after shut: @{prepared}")
     Console.line("live: @{Db.liveStatements(~db)}")
@@ -759,11 +765,12 @@ const dishonest: Dishonest[] = [
         name: 'a deferred type error inside a statement scope is a trap that leaks both handles',
         prepare: () => {},
         body: `fn main(~db) {
-    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) {
-        Console.line("in scope; live @{Db.liveStatements(~d)}")
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+        Console.line("in scope; live @{Db.liveStatements(~db)}")
         let bad = 1 + "x"
         Stmt.step(~s)
-    })
+    }
     Console.line("not reached")
 }`,
         status: 70,

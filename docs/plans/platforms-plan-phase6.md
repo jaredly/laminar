@@ -494,6 +494,12 @@ trusted: `phase5-resources`, `boundary/resources`, `boundary/conformance`, `runt
 
 ### Findings that change the design
 
+**Statement API correction:** F2/F3 below record the original callback-based design. The SQLite
+examples now use `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`: the lens producer takes an owned
+statement, not a database borrow, and finalizes it in its cleanup body. This avoids the lifetime-long
+parent borrow of F2 and the callback captures of F3, so `withStatement`/`withStatements` are unnecessary.
+`Db.withSecond` still preserves checked close errors explicitly; lens cleanups cannot throw.
+
 - **F1. An owned resource cannot be live across a throwing call unless a `catch` consumes it.**
   `linear-live-at-throw` rejects `let mut s = Stmt.prepare(...)` followed by any call that can
   throw, and the same for an owned `Db`. Two scopes work. (a) A lens producer (`fn statement(~db, sql)

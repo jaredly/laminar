@@ -25,7 +25,8 @@ fn rowid(~db) {
 
 main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(~db) {
-    Stmt.withStatement(~db, "SELECT 9007199254740991, 9007199254740992, -9007199254740991, -9007199254740992, 9223372036854775807, -9223372036854775808", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 9007199254740991, 9007199254740992, -9007199254740991, -9007199254740992, 9223372036854775807, -9223372036854775808"))
         Stmt.step(~s)
         Console.line("2^53-1:      ${readInt(~s, 0)}")
         Console.line("2^53:        ${readInt(~s, 1)}")
@@ -34,7 +35,7 @@ fn main(~db) {
         Console.line("int64 max:   ${readInt(~s, 4)}")
         Console.line("int64 min:   ${readInt(~s, 5)}")
         Console.line("as text:     ${Stmt.columnText(~s, 4)} ${Stmt.columnText(~s, 5)}")
-    })
+    }
 
     Db.exec(~db, "CREATE TABLE t(id INTEGER PRIMARY KEY, label TEXT)")
     Db.exec(~db, "INSERT INTO t VALUES (9223372036854775807, 'max')")
@@ -43,9 +44,10 @@ fn main(~db) {
     Console.line("rowid small: ${rowid(~db)}")
 
     // arithmetic on the largest safe value stays exact on every adapter
-    Stmt.withStatement(~db, "SELECT ?", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT ?"))
         Stmt.bindInt(~s, 1, 9007199254740991)
         Stmt.step(~s)
         Console.line("bound back:  ${readInt(~s, 0)}")
-    })
+    }
 }
