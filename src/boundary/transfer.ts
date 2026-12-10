@@ -31,6 +31,8 @@ export type TransferPolicy = {
     resourceOwnerId: string;
     /** ABI 2 is required before any resource may cross. */
     abiVersion: number;
+    /** Internal gate: accept declared nominal sums (see `BoundarySpec.allowNominalSums`). */
+    allowNominalSums?: boolean;
 };
 
 export type SignatureRole = {
@@ -140,13 +142,21 @@ class WireGraphBuilder {
         });
     }
 
-    /** `cases` are already in canonical order; payload ids were added (dependencies first). */
-    union(cases: readonly WireCase[]) {
-        const id = JSON.stringify([
-            'union',
-            cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
-        ]);
-        return this.add(id, { tag: 'union', cases });
+    /**
+     * `cases` are already in canonical order; payload ids were added (dependencies first). A
+     * declared nominal sum carries its `nominalId`, which keeps it distinct from the structural
+     * union with the same cases (as a nominal record differs from a structural one).
+     */
+    union(cases: readonly WireCase[], nominalId?: string) {
+        const rows = cases.map((entry) => [entry.name, entry.discriminator, entry.payload]);
+        const id = JSON.stringify(
+            nominalId === undefined ? ['union', rows] : ['nominal-union', nominalId, rows],
+        );
+        return this.add(id, {
+            tag: 'union',
+            ...(nominalId !== undefined ? { nominalId } : {}),
+            cases,
+        });
     }
 
     /** The element id was added first (dependencies first); identity depends only on it. */
@@ -364,11 +374,25 @@ function resolveValue(
                     `recursive nominal type ${name} needs a boxed representation not supported in version 1`,
                 );
             const cases = nominal.cases;
-            if (cases.length !== 1 || cases[0] !== name)
-                return fail(
-                    'boundary/unsupported-nominal',
-                    `nominal type ${name} is not a transparent record`,
+            if (cases.length !== 1 || cases[0] !== name) {
+                if (!policy.allowNominalSums)
+                    return fail(
+                        'boundary/unsupported-nominal',
+                        `nominal type ${name} is not a transparent record`,
+                    );
+                return resolveNominalSum(
+                    type,
+                    cases,
+                    path,
+                    role,
+                    nominalTypes,
+                    imports,
+                    policy,
+                    builder,
+                    { nominals: [...state.nominals, name] },
+                    diagnostics,
                 );
+            }
             const payload = nominalCase(imports, type, name);
             if (!payload || payload.length !== 1)
                 return fail(
@@ -456,26 +480,124 @@ function resolveUnion(
             failed = true;
             continue;
         }
-        const payload: WireTypeId[] = [];
-        for (const [index, item] of field.type.items.entries()) {
-            const resolved = resolveValue(
-                item,
-                [...casePath, `payload ${index}`],
-                role,
-                nominalTypes,
-                imports,
-                policy,
-                builder,
-                state,
-                false,
-                diagnostics,
-            );
-            if (resolved === undefined) failed = true;
-            else payload.push(resolved);
+        const payload = resolvePayload(
+            field.type.items,
+            casePath,
+            role,
+            nominalTypes,
+            imports,
+            policy,
+            builder,
+            state,
+            diagnostics,
+        );
+        if (payload === undefined) {
+            failed = true;
+            continue;
         }
         cases.push({ name: field.name, discriminator, payload });
     }
     return failed ? undefined : builder.union(cases);
+}
+
+/**
+ * Resolve one case's positional payload types at `...payload <n>`. Every independent failure is
+ * reported; the result is undefined when any payload failed.
+ */
+function resolvePayload(
+    items: readonly SemanticType[],
+    casePath: readonly string[],
+    role: SignatureRole,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+    imports: readonly IRScheme[],
+    policy: TransferPolicy,
+    builder: WireGraphBuilder,
+    state: ValueState,
+    diagnostics: BoundaryDiagnostic[],
+): WireTypeId[] | undefined {
+    const payload: WireTypeId[] = [];
+    let failed = false;
+    for (const [index, item] of items.entries()) {
+        const resolved = resolveValue(
+            item,
+            [...casePath, `payload ${index}`],
+            role,
+            nominalTypes,
+            imports,
+            policy,
+            builder,
+            state,
+            false,
+            diagnostics,
+        );
+        if (resolved === undefined) failed = true;
+        else payload.push(resolved);
+    }
+    return failed ? undefined : payload;
+}
+
+/**
+ * Resolve a declared nominal sum (`type Msg := [Add(String), Done]`) onto the union wire shape.
+ * Each case's payload is read from the program's checked constructors, with the type's arguments
+ * filled in, and cases are ordered and numbered exactly like a structural union's. The result
+ * carries the nominal's identity, so it never coincides with a structural union of the same
+ * cases. `state` already includes this nominal.
+ */
+function resolveNominalSum(
+    type: SemanticType & { tag: 'con' },
+    caseNames: readonly string[],
+    path: readonly string[],
+    role: SignatureRole,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+    imports: readonly IRScheme[],
+    policy: TransferPolicy,
+    builder: WireGraphBuilder,
+    state: ValueState,
+    diagnostics: BoundaryDiagnostic[],
+): WireTypeId | undefined {
+    if (!caseNames.length) {
+        diagnostics.push(
+            diag(
+                'boundary/empty-union',
+                `nominal type ${type.name} has no cases and is not transferable`,
+                path,
+                role.loc,
+            ),
+        );
+        return undefined;
+    }
+    const cases: WireCase[] = [];
+    let failed = false;
+    for (const { entry, discriminator } of numberCases(caseNames.map((name) => ({ name })))) {
+        const casePath = [...path, `case ${JSON.stringify(entry.name)}`];
+        const items = nominalCase(imports, type, entry.name);
+        if (!items) {
+            diagnostics.push(
+                diag(
+                    'boundary/unsupported-nominal',
+                    `nominal type ${type.name} has no checked constructor for case ${entry.name}`,
+                    casePath,
+                    role.loc,
+                ),
+            );
+            failed = true;
+            continue;
+        }
+        const payload = resolvePayload(
+            items,
+            casePath,
+            role,
+            nominalTypes,
+            imports,
+            policy,
+            builder,
+            state,
+            diagnostics,
+        );
+        if (payload === undefined) failed = true;
+        else cases.push({ name: entry.name, discriminator, payload });
+    }
+    return failed ? undefined : builder.union(cases, type.name);
 }
 
 /** True when `type` is an authorized resource the package may move across the boundary. */

@@ -116,3 +116,63 @@ None contradict the plan. Two small text edits were made so later stages are not
   `type X = List(...)` aliases in the new fixtures and tests (write `List(...)` inline) and consider filing it.
 - The existing `state.nominals` guard is keyed by the bare nominal name, so today `Node(Int)` nested in
   `Node(Msg)` would also read as recursion. Stage 2's `typeKey` identity removes that, as planned.
+
+# Stage 1: nominal sums on the wire (no recursion yet)
+
+Implemented as specified. A declared nominal sum (a nominal whose cases are not the single
+self-named record form) resolves through `resolveNominalSum` in `src/boundary/transfer.ts`: each case
+payload is read with `nominalCase(imports, type, caseName)`, resolved through the shared `resolvePayload`
+helper (also used by structural unions), and the cases are numbered with `numberCases` (code point order,
+`ERROR_CASE_DISCRIMINATOR_BASE`). The node is `{tag: 'union', nominalId, cases}`; the id is
+`["nominal-union", nominalId, [[name, discriminator, payload]...]]` (structural ids stay
+`["union", ...]`). `nominalId` is the bare checked nominal name (such as `@%2Fapp%2FHost%2Elm@Host.Msg`),
+like a nominal record's, so two instantiations of one generic sum (`Tagged(Int)`, `Tagged(String)`) share a
+`nominalId` and differ by payload ids. A phantom parameter that does not change any payload would therefore
+dedupe two instantiations into one node; harmless on the wire, and stage 2's `typeKey` identity removes it.
+`fingerprint.ts` (`canonicalWireShape`) and `emit/plan.ts` (`wireFingerprint`) add `nominalId` only when
+present, so every structural union, list and record is byte-identical (the pinned
+`EXISTING_SHAPES_FINGERPRINT` and the contracts snapshots did not move).
+
+Diagnostics. Payload problems read `parameter 0.case "Chars".payload 0: ...` and every independent one is
+reported. A nominal with no cases is `boundary/empty-union`; a case without a checked constructor is
+`boundary/unsupported-nominal`. `Option` still hits its own rejection first; opaque, linear and resource
+checks and the `state.nominals.includes(name)` recursion check still precede the sum branch, so recursive
+sums (`Chain`, `Tree`) are still `boundary/recursive-type` until stage 2.
+
+Gate. `BoundarySpec.allowNominalSums` (to `TransferPolicy.allowNominalSums`) accepts them; without it the old
+`nominal type X is not a transparent record` rejection is unchanged. `emitBoundary` and `WirePlans.plan`
+refuse a boundary containing a union node with a `nominalId` (`nominalSumsNotImplemented`).
+
+## Audit of the plan consumers (item 3): no lowering difference
+
+Ran the gate disabled in a scratch (not committed): `Msg := [Zed, Alpha(Int), Mid(String, Int)]`,
+`Wrap := [Wrap(Msg, List(Msg)), Bare]` as exported-wrapper parameters and result, and as hosted-operation
+parameters and result, on `ts-node`, `c-native` and `go-native`.
+
+- The wire-facing generated files (`bindings.h`, `bindings.c`, `bindings.go`, `bindings.ts`, the
+  `bindings.json` contracts) are identical to the same program written with structural unions, modulo the
+  fingerprints in names. Only `program.c`, `program.go` and `program.ts` differ, in internal type names.
+- Executed round trips: C (clang, ASan and UBSan, `-O0` and `-O2`), Go (`go run`) and TS (Bun, including
+  the invalid-case path `unknown case "Nope"`) all converted the nominal sums correctly, in parameters, results,
+  as a case payload and as a list element. Internally the nominal layout numbers cases in declaration order and
+  boxes payloads that mention a nominal (C: `Tuple_... *v0`), and `mapConcreteCase` finds them by name, so the
+  existing union conversions need no change.
+- So the gate is only a test-coverage gate. Remove it once each profile has emitter tests with a nominal sum
+  (the stage 4 TS tests, stage 7/8 C and Go tests, or earlier if convenient). Plan consumers that walk
+  `WireValuePlan` by `kind` need no change for nominal sums; the next ones that matter are the cycle-aware
+  walks of stages 2 and 3.
+
+## Plan correction (affects stage 2)
+
+Stage 2 proposed `["nominal", typeKey]` as the id of every nominal node. Node ids are serialized by
+`canonicalWire`, so that would change the id (and therefore the fingerprint) of every existing nominal
+record. The plan text now says acyclic nominal nodes keep their bottom-up id, and the `typeKey` id is only a
+provisional resolution id that cyclic nodes retain.
+
+## Incidental
+
+- Types a hosted operation exposes must be declared inside the `impl` (otherwise `Public ... exposes
+  private nominal type`). Test fixtures declare nominal sums there.
+- `type T := [Call(() ={}> ())]` is rejected by the checker ("must say what effects it has"), so a
+  function-payload sum cannot be written in source; the function-field diagnostic stays covered by the
+  structural-union tests.

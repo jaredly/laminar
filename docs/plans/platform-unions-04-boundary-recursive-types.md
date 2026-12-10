@@ -42,7 +42,11 @@ form and its special-casing", which then reuses this machinery. Update 07's text
   `["nominal", typeKey(concreteType)]` (name plus concrete type arguments, so `Node(Msg)` and `Node(Int)`
   differ), allocated *before* the fields or cases are resolved. Resolving a nominal that is already on the
   resolution stack returns that id as a back-edge instead of `boundary/recursive-type`. Structural nodes keep
-  bottom-up ids, so every pre-existing id and fingerprint is unchanged.
+  bottom-up ids, so every pre-existing id and fingerprint is unchanged. **Acyclic nominal nodes must keep
+  their existing bottom-up id too** (`["nominal", name, fields]` for records, `["nominal-union", name, cases]`
+  for sums, see the stage 1 log): node ids are part of `canonicalWire`, so renaming them would move every
+  existing fingerprint. Use `["nominal", typeKey]` as a *provisional* id while resolving, and re-key the node to
+  its bottom-up id when no back-edge to it was recorded; only nodes on a cycle keep the typeKey id.
 - **Sums reuse the `union` wire shape.** A nominal sum is `{ tag: 'union', nominalId?, cases }` with the
   02 case ordering rule (alphabetical by case name, discriminators from the same base). Nominal and
   structural unions with the same cases are different types, as nominal and structural records already are.
@@ -120,6 +124,10 @@ Settle the unverified assumptions before building on them:
    stage 6 (not before stages 1 to 5).
 
 ## Stage 1: nominal sums on the wire (no recursion yet)
+
+**Done** (gated, see [the log](platform-unions-04-boundary-recursive-types.log.md)): the gate is
+`BoundarySpec.allowNominalSums` plus an `emitBoundary`/`WirePlans` refusal; an ungated audit found no lowering
+difference, so the gate can be removed as soon as emitter tests exist for each profile.
 
 1. In `resolveValue`'s nominal branch, accept a nominal whose cases are not the transparent-record form:
    resolve each case's payload through `nominalCase`, build a union with `nominalId`, and keep every other

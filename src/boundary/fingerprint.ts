@@ -132,6 +132,7 @@ function canonicalWireShape(shape: WireShape): unknown {
             // Cases are already in canonical case-name order, so source order never matters.
             return {
                 tag: 'union',
+                ...(shape.nominalId !== undefined ? { nominalId: shape.nominalId } : {}),
                 cases: shape.cases.map((entry) => ({
                     name: entry.name,
                     discriminator: entry.discriminator,

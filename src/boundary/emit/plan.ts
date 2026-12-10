@@ -69,6 +69,7 @@ const wireFingerprint = (shape: WireShape): string => {
         return stableHash(
             canonicalJson({
                 kind: 'union',
+                ...(shape.nominalId !== undefined ? { nominalId: shape.nominalId } : {}),
                 cases: shape.cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
             }),
         );
@@ -107,6 +108,9 @@ const containsList = (plan: WireValuePlan): boolean => {
     }
 };
 
+export const nominalSumsNotImplemented = (): Error =>
+    new Error('Nominal sum wire values are validated but not yet enabled in the boundary emitters');
+
 class WirePlans {
     /** Context-free plans: any plan built without a site, and list-free plans from any site. */
     private readonly cache = new Map<WireTypeId, WireValuePlan>();
@@ -122,6 +126,9 @@ class WirePlans {
         if (cached && (site === undefined || !containsList(cached))) return cached;
         const node = this.graph.nodes.get(id);
         if (!node) throw Error(`Missing wire type ${id}`);
+        // Platform unions 04 stage 1 gate: see `BoundarySpec.allowNominalSums`.
+        if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
+            throw nominalSumsNotImplemented();
         const fingerprint = wireFingerprint(node.shape);
         const child = (...segments: string[]): PlanSite | undefined =>
             site && { path: [...site.path, ...segments], containers: site.containers };

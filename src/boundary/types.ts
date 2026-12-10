@@ -260,6 +260,14 @@ export type BoundarySpec = {
      * appear as top-level hosted-operation values, and only when the ABI is version 2 or later.
      */
     authorizedResources?: readonly string[];
+    /**
+     * Internal gate (platform unions 04, stage 1): accept declared nominal sums (`type Msg :=
+     * [Add(String), Done]`) as unions on the wire. Validation, the wire graph and fingerprints
+     * support them, but the emitters are not yet checked against them, so this stays off by
+     * default and `emitBoundary` refuses a boundary that contains one. Remove it when the
+     * emitters pass their tests.
+     */
+    allowNominalSums?: boolean;
 };
 
 /** Fixed outcome status values from the plan. */
@@ -389,7 +397,16 @@ export type WireShape =
      * (code point) case-name order and numbered from `ERROR_CASE_DISCRIMINATOR_BASE`, the same
      * rule checked-error rows use. This is a value shape, never the checked-error channel.
      */
-    | { tag: 'union'; cases: readonly WireCase[] }
+    | {
+          tag: 'union';
+          /**
+           * Present for a declared nominal sum (`type Msg := [..]`): its canonical nominal
+           * identity. Absent for a structural union. The two are different types even when their
+           * cases coincide.
+           */
+          nominalId?: string;
+          cases: readonly WireCase[];
+      }
     /**
      * An ordered, finite sequence of one element type. Both `List(t)` and `Vector(t)` (other than
      * `Vector(U8)`, which is `bytes`) map here: which Laminar container sits behind the wire is a
