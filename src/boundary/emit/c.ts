@@ -9,7 +9,12 @@ import type {
     WireUnionPlan,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
-import { commentSafe, cUnionNames, cUnionTypeName } from '../../backend/boundary-wire.ts';
+import {
+    commentSafe,
+    cRecordTypeName,
+    cUnionNames,
+    cUnionTypeName,
+} from '../../backend/boundary-wire.ts';
 import type { ValidatedBoundary } from '../types.ts';
 
 const wireCType = (plan: WireValuePlan): string => {
@@ -32,13 +37,26 @@ const wireCType = (plan: WireValuePlan): string => {
         case 'resource':
             return 'uint64_t';
         case 'record':
-            return `lm_t_${plan.fingerprint}`;
+            return cRecordTypeName(plan.fingerprint);
         case 'union':
             return cUnionTypeName(plan.fingerprint);
+        case 'ref':
+            return plan.target === 'union'
+                ? cUnionTypeName(plan.fingerprint)
+                : cRecordTypeName(plan.fingerprint);
         case 'list':
             return `lm_l_${plan.fingerprint}`;
     }
 };
+
+/**
+ * The type of a record field, union payload item or constructor parameter. A back-reference to a
+ * recursive nominal is a pointer to its (forward-declared, still incomplete) struct; the host owns
+ * the pointee for the call, and a present value is never NULL. A list element is not a slot: the
+ * list already points at its elements, so `wireCType` of a `ref` is right there.
+ */
+const slotCType = (plan: WireValuePlan): string =>
+    plan.kind === 'ref' ? `const ${wireCType(plan)} *` : `${wireCType(plan)} `;
 
 const cComment = (text: string): string =>
     `/* ${text.replace(/\*\//g, '* /').replace(/[\r\n]+/g, ' ')} */`;
@@ -58,20 +76,20 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
         cComment(
             `cases: ${union.cases.map((entry) => `${entry.discriminator}=${commentSafe(entry.name)}`).join(', ')}`,
         ),
-        `typedef struct ${T} {`,
+        union.recursive ? `struct ${T} {` : `typedef struct ${T} {`,
         '    uint32_t tag; /* one-based case discriminator; zero is invalid */',
         '    union {',
         ...union.cases.map((entry, index) => {
             const member = names.cases[index]!;
             const fields = entry.payload.length
                 ? entry.payload
-                      .map((payload, item) => `${wireCType(payload)} ${member.items[item]};`)
+                      .map((payload, item) => `${slotCType(payload)}${member.items[item]};`)
                       .join(' ')
                 : 'uint8_t reserved;';
             return `        struct { ${fields} } ${member.member};${cComment(entry.name)}`;
         }),
         '    } as;',
-        `} ${T};`,
+        union.recursive ? '};' : `} ${T};`,
         'enum {',
         ...union.cases.map(
             (entry, index) =>
@@ -82,11 +100,11 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
             const member = names.cases[index]!;
             const parameters = entry.payload.length
                 ? entry.payload
-                      .map((payload, item) => `${wireCType(payload)} ${member.items[item]}`)
+                      .map((payload, item) => `${slotCType(payload)}${member.items[item]}`)
                       .join(', ')
                 : 'void';
             const outputs = entry.payload
-                .map((payload, item) => `${wireCType(payload)} *out${item}`)
+                .map((payload, item) => `${slotCType(payload)}*out${item}`)
                 .join(', ');
             return [
                 '',
@@ -160,7 +178,28 @@ const listDeclaration = (list: WireListPlan): string[] => [
     `typedef struct lm_l_${list.fingerprint} { const ${wireCType(list.element)} *data; uint64_t length; } lm_l_${list.fingerprint};`,
 ];
 
-// Records, unions and lists share one dependency order: each follows every aggregate it contains.
+/**
+ * A recursive record or union is forward-declared before the first definition, so a member of its
+ * component can hold a pointer to it (or a list of it) before it is complete. Its definition is
+ * then a bare `struct` (a second `typedef` would be a C11 feature). Nothing is emitted otherwise.
+ */
+const forwardDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] => {
+    const names = aggregates.flatMap((aggregate) =>
+        (aggregate.kind === 'record' || aggregate.kind === 'union') && aggregate.recursive
+            ? [wireCType(aggregate)]
+            : [],
+    );
+    return names.length
+        ? [
+              '',
+              cComment('forward declarations of recursive wire types'),
+              ...names.map((name) => `typedef struct ${name} ${name};`),
+          ]
+        : [];
+};
+
+// Records, unions and lists share one dependency order: each follows every aggregate it contains
+// by value (a recursive component is ordered by those edges alone).
 const aggregateDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] =>
     aggregates.flatMap((record) =>
         record.kind === 'union'
@@ -177,16 +216,24 @@ const aggregateDeclarations = (aggregates: CBoundaryOptions['aggregates']): stri
                                 .join(', ') || '(empty record)'
                         }`,
                     ),
-                    `typedef struct lm_t_${record.fingerprint} {`,
+                    record.recursive
+                        ? `struct lm_t_${record.fingerprint} {`
+                        : `typedef struct lm_t_${record.fingerprint} {`,
                     ...(record.fields.length
                         ? record.fields.map(
                               (field) =>
-                                  `    ${wireCType(field.plan)} f_${field.hex};${cComment(field.name)}`,
+                                  `    ${slotCType(field.plan)}f_${field.hex};${cComment(field.name)}`,
                           )
                         : ['    uint8_t reserved; /* empty record placeholder */']),
-                    `} lm_t_${record.fingerprint};`,
+                    record.recursive ? '};' : `} lm_t_${record.fingerprint};`,
                 ],
     );
+
+/** The wire type declarations of a plan on their own, in definition order (for tests and tools). */
+export const cAggregateDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] => [
+    ...forwardDeclarations(aggregates),
+    ...aggregateDeclarations(aggregates),
+];
 
 const errorDeclarations = (errors: CBoundaryOptions['errors']): string[] =>
     errors.flatMap((row) => errorDeclaration(row));
@@ -281,6 +328,7 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '    void (*release)(void *context);',
         '} lm_owner;',
         'typedef struct { const char *code; const char *message; } lm_failure;',
+        ...forwardDeclarations(plan.aggregates),
         ...aggregateDeclarations(plan.aggregates),
         ...unionAliasDeclarations(plan),
         ...errorDeclarations(plan.errors),

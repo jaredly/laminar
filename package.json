@@ -25,7 +25,8 @@
     "r": "bun cli/run.ts",
     "laminar": "bun cli/laminar.ts",
     "web": "vite web",
-    "web:build": "vite build web --outDir ../dist/web"
+    "web:build": "vite build web --outDir ../dist/web",
+    "test:wasm": "bun test test/wasm"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

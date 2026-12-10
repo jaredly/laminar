@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { compileWasmSource } from '../src/compiler-core.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
 import { compatibilityDisplayBinding } from '../src/runtime-services.ts';
 import { dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
@@ -6,12 +8,12 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * Laminar compiler command.
  *
  *   laminar check <file> [--published]
- *   laminar emit  <file> [--target native|wasm32|go|ts|ts-browser|wasm-browser] [-o <path>]
+ *   laminar emit  <file> [--target native|wasm32|wasm|go|ts|ts-browser|wasm-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
- *   laminar run   <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
+ *   laminar run   <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
@@ -92,11 +94,11 @@ import {
 } from '../src/platform-project.ts';
 
 const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm32|go|ts|ts-browser|wasm-browser] [-o <path>] [--export <name,...> --header <path>] [--concrete]
+       laminar emit <file> [--target native|wasm32|wasm|go|ts|ts-browser|wasm-browser] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
-       laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize] [--time]
+       laminar run <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize] [--sanitize] [--time]
        laminar run <file> --target ts [--i ./some/runtime/dir] [--ints default|exact]
-       laminar build <file> [--target native|wasm32|go|reference|js|ts-browser|wasm-browser] [--optimize] [--sanitize]
+       laminar build <file> [--target native|wasm32|wasm|go|reference|js|ts-browser|wasm-browser] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        explicit platform (an app header): [--target native|go] [--adapter <id>]
            [-o <artifact-directory>] (emit, build; absent or empty); run passes -- <args> through.
@@ -233,12 +235,15 @@ function parseArgs(argv: string[]) {
             ? ['reference', 'native', 'go']
             : [
                   ...targetNames,
+                  'wasm',
                   ...(command === 'run' || command === 'emit' ? ['ts'] : []),
                   ...(command === 'run' ? ['reference', 'js'] : []),
                   ...(command === 'build' ? ['js', 'ts'] : []),
                   ...(command === 'check' ? ['ts'] : []),
                   // Browser products exist only for platform applications.
-                  ...(command === 'emit' || command === 'build' ? ['ts-browser', 'wasm-browser'] : []),
+                  ...(command === 'emit' || command === 'build'
+                      ? ['ts-browser', 'wasm-browser']
+                      : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
     let target = flags.target ?? (command === 'test' ? 'reference' : 'native');
@@ -442,12 +447,12 @@ async function main(argv: string[]): Promise<number> {
                               : profile === 'wasm-browser'
                                 ? detectWasmBrowserTarget()
                                 : detectTarget(
-                                  profile === 'c-native'
-                                      ? 'native'
-                                      : profile === 'emscripten-node'
-                                        ? 'wasm32'
-                                        : 'go',
-                              ),
+                                      profile === 'c-native'
+                                          ? 'native'
+                                          : profile === 'emscripten-node'
+                                            ? 'wasm32'
+                                            : 'go',
+                                  ),
                 });
                 const reports = runTests(project.root.text, {
                     ...project.moduleOptions,
@@ -534,6 +539,43 @@ async function main(argv: string[]): Promise<number> {
                 stdin: readLine,
             });
             if (display) printResult(result);
+            return 0;
+        }
+        if (args.target === 'wasm') {
+            if (args.exports.length || args.sanitize)
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    '--target wasm takes no --export or --sanitize',
+                );
+            const compiled = compileWasmSource(source, {
+                ...programOptions,
+                specializeLenses: args.specializeLenses,
+            });
+            if (args.command === 'emit' && args.concrete) {
+                const text = printConcreteProgram(compiled.concrete) + '\n';
+                if (args.output) writeFileSync(args.output, text);
+                else process.stdout.write(text);
+            } else if (args.command === 'emit' || args.command === 'build') {
+                if (!args.output)
+                    throw new CompileError(
+                        'usage',
+                        'usage',
+                        'Binary Wasm output needs -o <module.wasm>',
+                    );
+                writeFileSync(args.output, compiled.bytes);
+            } else {
+                const start = Date.now();
+                process.stdout.write(
+                    runWasm(compiled.bytes, {
+                        seed:
+                            process.env.LAMINAR_SEED === undefined
+                                ? undefined
+                                : Number(process.env.LAMINAR_SEED),
+                    }).text.replaceAll('\x1e', ''),
+                );
+                if (args.time) console.log(`Time: ${Date.now() - start}ms`);
+            }
             return 0;
         }
         // The typed-IR TypeScript backend has no target configuration or concrete IR.
@@ -672,7 +714,9 @@ async function main(argv: string[]): Promise<number> {
         else if (error instanceof BackendDiagnostic)
             console.error(`${file}: error [${error.code}]: ${error.message}`);
         else if (error instanceof Error && error.name === 'DistributionError')
-            console.error(`${file}: error [${(error as Error & { code: string }).code}]: ${error.message}`);
+            console.error(
+                `${file}: error [${(error as Error & { code: string }).code}]: ${error.message}`,
+            );
         else console.error(`${file}: ${(error as Error).message}`);
         return 1;
     }

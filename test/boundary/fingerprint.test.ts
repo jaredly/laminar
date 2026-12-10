@@ -166,6 +166,55 @@ describe('ABI fingerprint', () => {
     });
 });
 
+describe('ABI fingerprint: nominal sums', () => {
+    const sumModule = (cases: string) => ({
+        '/app/Console.lm': `type Console := {}
+impl Console {
+    type Msg := [${cases}]
+    echo :: (Msg) => Msg
+    fn echo(m) { m }
+}`,
+        '/app/main.lm': modules['/app/main.lm'],
+    });
+    const fingerprintOf = (cases: string, allow = true) => {
+        const fixture = buildFixture({
+            modules: sumModule(cases),
+            operations: [operations[0]!],
+        });
+        fixture.spec.allowNominalSums = allow;
+        const result = validateFixture(fixture);
+        return result.ok ? result.value.abiFingerprint : result.diagnostics.map((d) => d.code);
+    };
+
+    it('covers the nominal sum: cases, payloads and discriminators', () => {
+        const base = fingerprintOf('A(Int), B');
+        expect(typeof base).toBe('string');
+        expect(fingerprintOf('A(Int), B')).toBe(base);
+        expect(fingerprintOf('B, A(Int)')).toBe(base);
+        expect(fingerprintOf('A(Int), C')).not.toBe(base);
+        expect(fingerprintOf('A(U32), B')).not.toBe(base);
+        expect(fingerprintOf('A(Int), B, C')).not.toBe(base);
+    });
+
+    it('is gated: without the internal flag a nominal sum is still rejected', () => {
+        expect(fingerprintOf('A(Int), B', false)).toEqual([
+            'boundary/unsupported-nominal',
+            'boundary/unsupported-nominal',
+        ]);
+    });
+
+    it('does not change the fingerprint of a program with no nominal sum', () => {
+        const plain = (allow: boolean) => {
+            const fixture = buildFixture({ modules, operations });
+            fixture.spec.allowNominalSums = allow;
+            const result = validateFixture(fixture);
+            if (!result.ok) throw Error('expected acceptance');
+            return result.value.abiFingerprint;
+        };
+        expect(plain(true)).toBe(plain(false));
+    });
+});
+
 // Lowering keys encode IR float constants independently of structural metadata numbers.
 describe('checked program lowering constants', () => {
     it('preserves integer precision, binary64 signed zero, infinities and canonical NaN', async () => {

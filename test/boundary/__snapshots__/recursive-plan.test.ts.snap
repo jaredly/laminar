@@ -1,0 +1,468 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`recursive generated API spellings matches the declaration snapshots: c 1`] = `
+"
+/* forward declarations of recursive wire types */
+typedef struct lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5;
+typedef struct lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f;
+typedef struct lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3;
+typedef struct lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f;
+typedef struct lm_t_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171 lm_t_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171;
+
+/* wire list 3d3f9c08be4aa285ed4e88b48fea08103c380484b61d2de55b5c80f4ec402682 */
+typedef struct lm_l_3d3f9c08be4aa285ed4e88b48fea08103c380484b61d2de55b5c80f4ec402682 { const lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 *data; uint64_t length; } lm_l_3d3f9c08be4aa285ed4e88b48fea08103c380484b61d2de55b5c80f4ec402682;
+
+/* wire union 27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 */
+/* cases: 1=Branch, 2=Leaf */
+struct lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 {
+    uint32_t tag; /* one-based case discriminator; zero is invalid */
+    union {
+        struct { lm_l_3d3f9c08be4aa285ed4e88b48fea08103c380484b61d2de55b5c80f4ec402682 v0; } c1;/* Branch */
+        struct { int64_t v0; } c2;/* Leaf */
+    } as;
+};
+enum {
+    LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Branch = 1,/* Branch */
+    LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Leaf = 2/* Leaf */
+};
+
+/* case 1: Branch */
+static inline lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5_Branch(lm_l_3d3f9c08be4aa285ed4e88b48fea08103c380484b61d2de55b5c80f4ec402682 v0) {
+    lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Branch;
+    value.as.c1.v0 = v0;
+    return value;
+}
+static inline bool lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__is_Branch(const lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 *value) {
+    return value != NULL && value->tag == LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Branch;
+}
+static inline bool lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__get_Branch(const lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 *value, lm_l_3d3f9c08be4aa285ed4e88b48fea08103c380484b61d2de55b5c80f4ec402682 *out0) {
+    if (value == NULL || value->tag != LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Branch) return false;
+    if (out0) *out0 = value->as.c1.v0;
+    return true;
+}
+
+/* case 2: Leaf */
+static inline lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5_Leaf(int64_t v0) {
+    lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Leaf;
+    value.as.c2.v0 = v0;
+    return value;
+}
+static inline bool lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__is_Leaf(const lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 *value) {
+    return value != NULL && value->tag == LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Leaf;
+}
+static inline bool lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__get_Leaf(const lm_u_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 *value, int64_t *out0) {
+    if (value == NULL || value->tag != LM_U_27A8A6588F340218CFF9FEEC28C95E00A9735B59D0D8B7FB2E376E51DB7174C5_TAG_Leaf) return false;
+    if (out0) *out0 = value->as.c2.v0;
+    return true;
+}
+
+/* wire union 5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f */
+/* cases: 1=End, 2=Link */
+struct lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f {
+    uint32_t tag; /* one-based case discriminator; zero is invalid */
+    union {
+        struct { uint8_t reserved; } c1;/* End */
+        struct { int64_t v0; const lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f *v1; } c2;/* Link */
+    } as;
+};
+enum {
+    LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_End = 1,/* End */
+    LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_Link = 2/* Link */
+};
+
+/* case 1: End */
+static inline lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f_End(void) {
+    lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_End;
+    return value;
+}
+static inline bool lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__is_End(const lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f *value) {
+    return value != NULL && value->tag == LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_End;
+}
+static inline bool lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__get_End(const lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f *value) {
+    if (value == NULL || value->tag != LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_End) return false;
+    return true;
+}
+
+/* case 2: Link */
+static inline lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f_Link(int64_t v0, const lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f *v1) {
+    lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_Link;
+    value.as.c2.v0 = v0;
+    value.as.c2.v1 = v1;
+    return value;
+}
+static inline bool lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__is_Link(const lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f *value) {
+    return value != NULL && value->tag == LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_Link;
+}
+static inline bool lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__get_Link(const lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f *value, int64_t *out0, const lm_u_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f **out1) {
+    if (value == NULL || value->tag != LM_U_5E6FF6895721A4E23EA2CDD1F79B97F430B44FC6F759B89856B8334D4A0DBA8F_TAG_Link) return false;
+    if (out0) *out0 = value->as.c2.v0;
+    if (out1) *out1 = value->as.c2.v1;
+    return true;
+}
+
+/* wire list 5493c382aee6cdbd58c6ddaa7f8e2a5b9536bb265c178d784c1efd60aacf5cc7 */
+typedef struct lm_l_5493c382aee6cdbd58c6ddaa7f8e2a5b9536bb265c178d784c1efd60aacf5cc7 { const lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 *data; uint64_t length; } lm_l_5493c382aee6cdbd58c6ddaa7f8e2a5b9536bb265c178d784c1efd60aacf5cc7;
+
+/* wire union 4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 */
+/* cases: 1=X, 2=Y */
+struct lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 {
+    uint32_t tag; /* one-based case discriminator; zero is invalid */
+    union {
+        struct { uint8_t reserved; } c1;/* X */
+        struct { const lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f *v0; } c2;/* Y */
+    } as;
+};
+enum {
+    LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_X = 1,/* X */
+    LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_Y = 2/* Y */
+};
+
+/* case 1: X */
+static inline lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3_X(void) {
+    lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_X;
+    return value;
+}
+static inline bool lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__is_X(const lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 *value) {
+    return value != NULL && value->tag == LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_X;
+}
+static inline bool lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__get_X(const lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 *value) {
+    if (value == NULL || value->tag != LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_X) return false;
+    return true;
+}
+
+/* case 2: Y */
+static inline lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3_Y(const lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f *v0) {
+    lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_Y;
+    value.as.c2.v0 = v0;
+    return value;
+}
+static inline bool lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__is_Y(const lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 *value) {
+    return value != NULL && value->tag == LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_Y;
+}
+static inline bool lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__get_Y(const lm_u_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 *value, const lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f **out0) {
+    if (value == NULL || value->tag != LM_U_4ABFF513A010045BF3ED4921574D062DFD6CCA0A825415B1E29085E1D225AFA3_TAG_Y) return false;
+    if (out0) *out0 = value->as.c2.v0;
+    return true;
+}
+
+/* wire union c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f */
+/* cases: 1=W, 2=Z */
+struct lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f {
+    uint32_t tag; /* one-based case discriminator; zero is invalid */
+    union {
+        struct { lm_l_5493c382aee6cdbd58c6ddaa7f8e2a5b9536bb265c178d784c1efd60aacf5cc7 v0; } c1;/* W */
+        struct { uint8_t reserved; } c2;/* Z */
+    } as;
+};
+enum {
+    LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_W = 1,/* W */
+    LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_Z = 2/* Z */
+};
+
+/* case 1: W */
+static inline lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f_W(lm_l_5493c382aee6cdbd58c6ddaa7f8e2a5b9536bb265c178d784c1efd60aacf5cc7 v0) {
+    lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_W;
+    value.as.c1.v0 = v0;
+    return value;
+}
+static inline bool lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__is_W(const lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f *value) {
+    return value != NULL && value->tag == LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_W;
+}
+static inline bool lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__get_W(const lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f *value, lm_l_5493c382aee6cdbd58c6ddaa7f8e2a5b9536bb265c178d784c1efd60aacf5cc7 *out0) {
+    if (value == NULL || value->tag != LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_W) return false;
+    if (out0) *out0 = value->as.c1.v0;
+    return true;
+}
+
+/* case 2: Z */
+static inline lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f_Z(void) {
+    lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f value;
+    memset(&value, 0, sizeof value);
+    value.tag = LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_Z;
+    return value;
+}
+static inline bool lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__is_Z(const lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f *value) {
+    return value != NULL && value->tag == LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_Z;
+}
+static inline bool lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__get_Z(const lm_u_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f *value) {
+    if (value == NULL || value->tag != LM_U_C9AD968F64FC4F4AA1E13193755E971D64935E554414A0A29A0D31B13A7C156F_TAG_Z) return false;
+    return true;
+}
+
+/* wire list becaafcfc90c40d7998908420d8362c3a5ada62749baeef3ed7d306ec003123f */
+typedef struct lm_l_becaafcfc90c40d7998908420d8362c3a5ada62749baeef3ed7d306ec003123f { const lm_t_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171 *data; uint64_t length; } lm_l_becaafcfc90c40d7998908420d8362c3a5ada62749baeef3ed7d306ec003123f;
+
+/* wire record 529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171 */
+/* field map: f_6b696473=kids, f_76616c7565=value */
+struct lm_t_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171 {
+    lm_l_becaafcfc90c40d7998908420d8362c3a5ada62749baeef3ed7d306ec003123f f_6b696473;/* kids */
+    int64_t f_76616c7565;/* value */
+};"
+`;
+
+exports[`recursive generated API spellings matches the declaration snapshots: go 1`] = `
+"// wire union 27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5
+// cases: 1=Branch, 2=Leaf
+type LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 struct {
+	Case uint32 // one-based case discriminator; zero is invalid
+	C1V0 []LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 // Branch
+	C2V0 int64 // Leaf
+}
+
+const (
+	LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Branch uint32 = 1 // Branch
+	LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Leaf uint32 = 2 // Leaf
+)
+
+// case 1: Branch
+func LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5_Branch(v0 []LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5) LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 {
+	return LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5{Case: LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Branch, C1V0: v0}
+}
+func LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Is_Branch(value LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5) bool {
+	return value.Case == LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Branch
+}
+func LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Get_Branch(value LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5) (v0 []LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5, ok bool) {
+	if value.Case != LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Branch {
+		return
+	}
+	return value.C1V0, true
+}
+
+// case 2: Leaf
+func LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5_Leaf(v0 int64) LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 {
+	return LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5{Case: LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Leaf, C2V0: v0}
+}
+func LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Is_Leaf(value LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5) bool {
+	return value.Case == LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Leaf
+}
+func LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Get_Leaf(value LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5) (v0 int64, ok bool) {
+	if value.Case != LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__Tag_Leaf {
+		return
+	}
+	return value.C2V0, true
+}
+
+// wire union 5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f
+// cases: 1=End, 2=Link
+type LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f struct {
+	Case uint32 // one-based case discriminator; zero is invalid
+	C2V0 int64 // Link
+	C2V1 *LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f // Link
+}
+
+const (
+	LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_End uint32 = 1 // End
+	LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_Link uint32 = 2 // Link
+)
+
+// case 1: End
+func LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f_End() LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f {
+	return LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f{Case: LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_End}
+}
+func LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Is_End(value LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f) bool {
+	return value.Case == LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_End
+}
+func LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Get_End(value LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f) bool {
+	return value.Case == LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_End
+}
+
+// case 2: Link
+func LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f_Link(v0 int64, v1 *LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f) LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f {
+	return LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f{Case: LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_Link, C2V0: v0, C2V1: v1}
+}
+func LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Is_Link(value LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f) bool {
+	return value.Case == LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_Link
+}
+func LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Get_Link(value LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f) (v0 int64, v1 *LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f, ok bool) {
+	if value.Case != LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__Tag_Link {
+		return
+	}
+	return value.C2V0, value.C2V1, true
+}
+
+// wire union 4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3
+// cases: 1=X, 2=Y
+type LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 struct {
+	Case uint32 // one-based case discriminator; zero is invalid
+	C2V0 *LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f // Y
+}
+
+const (
+	LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_X uint32 = 1 // X
+	LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_Y uint32 = 2 // Y
+)
+
+// case 1: X
+func LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3_X() LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 {
+	return LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3{Case: LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_X}
+}
+func LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Is_X(value LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3) bool {
+	return value.Case == LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_X
+}
+func LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Get_X(value LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3) bool {
+	return value.Case == LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_X
+}
+
+// case 2: Y
+func LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3_Y(v0 *LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f) LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 {
+	return LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3{Case: LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_Y, C2V0: v0}
+}
+func LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Is_Y(value LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3) bool {
+	return value.Case == LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_Y
+}
+func LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Get_Y(value LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3) (v0 *LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f, ok bool) {
+	if value.Case != LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__Tag_Y {
+		return
+	}
+	return value.C2V0, true
+}
+
+// wire union c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f
+// cases: 1=W, 2=Z
+type LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f struct {
+	Case uint32 // one-based case discriminator; zero is invalid
+	C1V0 []LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 // W
+}
+
+const (
+	LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_W uint32 = 1 // W
+	LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_Z uint32 = 2 // Z
+)
+
+// case 1: W
+func LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f_W(v0 []LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3) LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f {
+	return LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f{Case: LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_W, C1V0: v0}
+}
+func LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Is_W(value LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f) bool {
+	return value.Case == LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_W
+}
+func LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Get_W(value LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f) (v0 []LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3, ok bool) {
+	if value.Case != LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_W {
+		return
+	}
+	return value.C1V0, true
+}
+
+// case 2: Z
+func LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f_Z() LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f {
+	return LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f{Case: LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_Z}
+}
+func LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Is_Z(value LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f) bool {
+	return value.Case == LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_Z
+}
+func LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Get_Z(value LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f) bool {
+	return value.Case == LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__Tag_Z
+}
+
+// wire record 529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171
+type Lm_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171 struct {
+	F_6b696473 []Lm_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171 // kids
+	F_76616c7565 int64 // value
+}
+"
+`;
+
+exports[`recursive generated API spellings matches the declaration snapshots: typescript 1`] = `
+"// Generated by Laminar's TypeScript boundary: the public API of structural union values.
+// Import these from a host module; the program converts them at the boundary.
+
+/** Recursive wire record 529091580c8bab42. */
+export type LmT_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171 = { readonly kids: LmT_529091580c8bab42c3db9e15c99c6c58267f9653e33f839154389736ffe8d171[]; readonly value: number };
+
+/** Wire union 27a8a6588f340218: Branch | Leaf. */
+export type LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 =
+    | { readonly tag: "Branch"; readonly items: readonly [LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5[]] }
+    | { readonly tag: "Leaf"; readonly items: readonly [number] };
+export const LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5 = {
+    /** Case Branch (public discriminator 1). */
+    ["Branch"]: (v0: LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5[]): Extract<LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5, { readonly tag: "Branch" }> => ({ tag: "Branch", items: [v0] }),
+    /** Case Leaf (public discriminator 2). */
+    ["Leaf"]: (v0: number): Extract<LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5, { readonly tag: "Leaf" }> => ({ tag: "Leaf", items: [v0] }),
+} as const;
+export const LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__is = {
+    ["Branch"]: (value: LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5): value is Extract<LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5, { readonly tag: "Branch" }> => value.tag === "Branch",
+    ["Leaf"]: (value: LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5): value is Extract<LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5, { readonly tag: "Leaf" }> => value.tag === "Leaf",
+} as const;
+export const LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__tags = ["Branch", "Leaf"] as const;
+
+/** Wire union 5e6ff6895721a4e2: End | Link. */
+export type LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f =
+    | { readonly tag: "End" }
+    | { readonly tag: "Link"; readonly items: readonly [number, LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f] };
+export const LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f = {
+    /** Case End (public discriminator 1). */
+    ["End"]: (): Extract<LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f, { readonly tag: "End" }> => ({ tag: "End" }),
+    /** Case Link (public discriminator 2). */
+    ["Link"]: (v0: number, v1: LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f): Extract<LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f, { readonly tag: "Link" }> => ({ tag: "Link", items: [v0, v1] }),
+} as const;
+export const LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__is = {
+    ["End"]: (value: LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f): value is Extract<LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f, { readonly tag: "End" }> => value.tag === "End",
+    ["Link"]: (value: LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f): value is Extract<LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f, { readonly tag: "Link" }> => value.tag === "Link",
+} as const;
+export const LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__tags = ["End", "Link"] as const;
+
+/** Wire union 4abff513a010045b: X | Y. */
+export type LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 =
+    | { readonly tag: "X" }
+    | { readonly tag: "Y"; readonly items: readonly [LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f] };
+export const LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3 = {
+    /** Case X (public discriminator 1). */
+    ["X"]: (): Extract<LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3, { readonly tag: "X" }> => ({ tag: "X" }),
+    /** Case Y (public discriminator 2). */
+    ["Y"]: (v0: LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f): Extract<LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3, { readonly tag: "Y" }> => ({ tag: "Y", items: [v0] }),
+} as const;
+export const LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__is = {
+    ["X"]: (value: LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3): value is Extract<LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3, { readonly tag: "X" }> => value.tag === "X",
+    ["Y"]: (value: LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3): value is Extract<LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3, { readonly tag: "Y" }> => value.tag === "Y",
+} as const;
+export const LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__tags = ["X", "Y"] as const;
+
+/** Wire union c9ad968f64fc4f4a: W | Z. */
+export type LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f =
+    | { readonly tag: "W"; readonly items: readonly [LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3[]] }
+    | { readonly tag: "Z" };
+export const LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f = {
+    /** Case W (public discriminator 1). */
+    ["W"]: (v0: LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3[]): Extract<LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f, { readonly tag: "W" }> => ({ tag: "W", items: [v0] }),
+    /** Case Z (public discriminator 2). */
+    ["Z"]: (): Extract<LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f, { readonly tag: "Z" }> => ({ tag: "Z" }),
+} as const;
+export const LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__is = {
+    ["W"]: (value: LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f): value is Extract<LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f, { readonly tag: "W" }> => value.tag === "W",
+    ["Z"]: (value: LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f): value is Extract<LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f, { readonly tag: "Z" }> => value.tag === "Z",
+} as const;
+export const LmU_c9ad968f64fc4f4aa1e13193755e971d64935e554414a0a29a0d31b13a7c156f__tags = ["W", "Z"] as const;
+
+// Readable aliases for the unions in each signature.
+export type Lm02Arg0 = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5;
+export const Lm02Arg0 = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5;
+export const Lm02Arg0__is = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__is;
+export const Lm02Arg0__tags = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__tags;
+export type Lm02Arg1 = LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f;
+export const Lm02Arg1 = LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f;
+export const Lm02Arg1__is = LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__is;
+export const Lm02Arg1__tags = LmU_5e6ff6895721a4e23ea2cdd1f79b97f430b44fc6f759b89856b8334d4a0dba8f__tags;
+export type Lm02Arg2 = LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3;
+export const Lm02Arg2 = LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3;
+export const Lm02Arg2__is = LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__is;
+export const Lm02Arg2__tags = LmU_4abff513a010045bf3ed4921574d062dfd6cca0a825415b1e29085e1d225afa3__tags;
+export type Lm02Result = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5;
+export const Lm02Result = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5;
+export const Lm02Result__is = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__is;
+export const Lm02Result__tags = LmU_27a8a6588f340218cff9feec28c95e00a9735b59d0d8b7fb2e376e51db7174c5__tags;
+"
+`;

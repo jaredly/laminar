@@ -63,6 +63,7 @@ export type CUnionNames = {
 };
 
 export const cUnionTypeName = (fingerprint: string): string => `lm_u_${fingerprint}`;
+export const cRecordTypeName = (fingerprint: string): string => `lm_t_${fingerprint}`;
 
 export function cUnionNames(
     plan: WireUnionPlan,
@@ -107,6 +108,7 @@ export type GoUnionNames = {
 };
 
 export const goUnionTypeName = (fingerprint: string): string => `LmU_${fingerprint}`;
+export const goRecordTypeName = (fingerprint: string): string => `Lm_${fingerprint}`;
 
 export function goUnionNames(
     plan: WireUnionPlan,
@@ -157,6 +159,18 @@ export type TsUnionNames = {
 };
 
 export const tsUnionTypeName = (fingerprint: string): string => `LmU_${fingerprint}`;
+/** Named alias of a recursive record; every other record is spelled inline. */
+export const tsRecordTypeName = (fingerprint: string): string => `LmT_${fingerprint}`;
+
+/**
+ * Backend conversions of a `ref` plan arrive with the recursive C, Go and TypeScript stages
+ * (platform unions 04, stages 4, 7 and 8). Until then a lowerer that meets one refuses it by name.
+ */
+export const recursiveConversionNotImplemented = (backend: string): Error =>
+    new Error(
+        `Recursive wire values are planned and declared, but ${backend} conversions are not yet ` +
+            'implemented',
+    );
 
 /**
  * TS type text for a wire plan, as the public API sees it. A value whose wire type contains a
@@ -186,15 +200,14 @@ export function tsWireType(
             return 'string';
         case 'bytes':
             return 'Uint8Array';
+        case 'ref':
+            return plan.target === 'union'
+                ? tsUnionTypeName(plan.fingerprint)
+                : tsRecordTypeName(plan.fingerprint);
         case 'record':
-            return plan.fields.length
-                ? `{ ${plan.fields
-                      .map(
-                          (field) =>
-                              `readonly ${tsPropertyKey(field.name)}: ${tsWireType(field.plan, readOnly)}`,
-                      )
-                      .join('; ')} }`
-                : '{}';
+            return plan.recursive
+                ? tsRecordTypeName(plan.fingerprint)
+                : tsRecordTypeText(plan, readOnly);
         case 'union':
             return tsUnionTypeName(plan.fingerprint);
         case 'list': {
@@ -204,6 +217,21 @@ export function tsWireType(
             return `${readOnly ? 'readonly ' : ''}${element.startsWith('readonly ') ? `(${element})` : element}[]`;
         }
     }
+}
+
+/** The inline object type of a record (the right-hand side of a recursive record's alias). */
+export function tsRecordTypeText(
+    plan: import('./boundary-plan.ts').WireRecordPlan,
+    readOnly = false,
+): string {
+    return plan.fields.length
+        ? `{ ${plan.fields
+              .map(
+                  (field) =>
+                      `readonly ${tsPropertyKey(field.name)}: ${tsWireType(field.plan, readOnly)}`,
+              )
+              .join('; ')} }`
+        : '{}';
 }
 
 export function tsUnionNames(

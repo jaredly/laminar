@@ -20,7 +20,7 @@ import {
 export type ImportConvention = 'owned' | 'lens';
 /** Host services an import needs beyond the backend's own allocation and traps. */
 export type HostCapability = 'stdout' | 'stdin' | 'files' | 'threads' | 'network';
-export type ImportBackend = 'reference' | 'c' | 'go' | 'ts';
+export type ImportBackend = 'reference' | 'c' | 'go' | 'ts' | 'wasm';
 
 /**
  * One runtime import. The source signature is the only typing authority; the
@@ -665,10 +665,63 @@ const tsImports = new Set([
     'charList',
     'print',
 ]);
+/** Direct Wasm owns these implementations; host I/O beyond stdout is unavailable. */
+const wasmImports = new Set([
+    '+',
+    '-',
+    '*',
+    '/',
+    '%',
+    '~-',
+    '==',
+    '!=',
+    '<',
+    '>',
+    '<=',
+    '>=',
+    'not',
+    'bitAnd',
+    'bitOr',
+    'bitXor',
+    'bitNot',
+    'bitShiftLeft',
+    'bitShiftRight',
+    'bitRotateLeft',
+    'bitRotateRight',
+    'toU8',
+    'toU32',
+    'toU64',
+    'toInt',
+    'toFloat',
+    'charCode',
+    'charFromCode',
+    'round',
+    'floor',
+    'ceil',
+    'trunc',
+    'assert',
+    'assertEqual',
+    'panic',
+    'random',
+    'heapsize',
+    'fst',
+    'dup',
+    'charList',
+    '[::]',
+    '[:push:]',
+    'array',
+    'size',
+    '[]',
+    'swapElements',
+    'slice',
+    'print',
+    'write',
+]);
 export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((original) => {
-    const entry: RuntimeImport = tsImports.has(original.name)
+    let entry: RuntimeImport = tsImports.has(original.name)
         ? { ...original, backends: [...original.backends, 'ts'] }
         : original;
+    if (wasmImports.has(entry.name)) entry = { ...entry, backends: [...entry.backends, 'wasm'] };
     const errors = checkedErrors[entry.name];
     return errors
         ? {
@@ -701,6 +754,8 @@ const byName = new Map(runtimeImports.map((i) => [i.name, i]));
 /** Host capabilities each runtime profile provides. */
 export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostCapability[]> = {
     native: ['stdout', 'stdin', 'files'],
+    'wasm-node': ['stdout'],
+    'wasm-browser': ['stdout'],
     go: ['stdout', 'stdin', 'files', 'threads', 'network'],
     // The JS/TS runtime provides cooperative tasks and channels, not OS threads.
     js: ['stdout', 'stdin', 'files', 'network', 'threads'],

@@ -1,10 +1,13 @@
 # Mutable heap data: `dup` pays for copies
 
-Status: partly implemented (2026-11-21). Vectors and Go `dup` copying boxes (step 1) are
+Status: measured (2026-12-09). Vectors and Go `dup` copying boxes (step 1) are
 done. The box reuse contract and its lowering (steps 2 and 3) were replaced on
 2026-11-29 by `case-focus` ([direct field lenses](direct-field-lenses.md)), which writes a
-matched box in place instead of rebuilding into it. Owned reuse is not done, and no
-benchmark has been run. The `retains`/`reuses` notes below describe the removed contract.
+matched box in place instead of rebuilding into it. Owned reuse is not done. Step 4 is complete: the
+[current-compiler list/tree measurements](../../bench/mutable-boxes/results.md)
+support pursuing a small verified owned-reuse analysis next. These compare source
+styles, not historical compiler revisions. The `retains`/`reuses` notes below
+describe the removed contract.
 
 Implemented as follows:
 
@@ -215,7 +218,17 @@ standing in for reference counts. This is out of scope for the first pass.
 1. Go `dup` copies boxes, plus aliasing tests.
 2. Concrete IR reuse contract and verifier.
 3. C and Go lowering of reuse.
-4. Measure, then decide whether to pursue direct field lenses or owned reuse.
+4. **Done (2026-12-09):** measure, then decide whether to pursue direct field lenses
+   or owned reuse. [Results and recommendation](../../bench/mutable-boxes/results.md):
+   keep the already implemented direct field lenses in C and Go; pursue a small
+   verified owned-box reuse analysis next. The current source comparison shows
+   a substantial rebuild cost but does not predict the exact gain from owned reuse.
+   Reproduce with `bun bench/mutable-boxes/run.ts`; correctness and sanitizer
+   profiles are documented in the [benchmark README](../../bench/mutable-boxes/README.md).
+
+The next compiler change is specified in [owned box reuse](owned-box-reuse.md).
+Other measurement work is tracked in the
+[benchmark follow-up task](../tasks/mutable-boxes-benchmark-followups.md).
 
 ## Open questions
 

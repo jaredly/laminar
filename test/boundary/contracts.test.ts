@@ -98,3 +98,22 @@ describe('version-1 host binding and artifact contract snapshots', () => {
             }).toMatchSnapshot();
         });
 });
+
+describe('nominal sum gate', () => {
+    // Platform unions 04 stage 1: nominal sums validate behind an internal flag, and the flag
+    // changes nothing else about a boundary's emitted contract.
+    for (const profile of ['c-native', 'go-native'] as const)
+        it(`${profile}: the flag leaves the emitted files byte-identical`, () => {
+            const emit = (allow: boolean) => {
+                const fixture = buildRich(
+                    profile,
+                    profile === 'go-native' ? goNativeTarget : undefined,
+                );
+                fixture.spec.allowNominalSums = allow;
+                const checked = fixture.validate();
+                if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
+                return emitBoundary(checked.value).files.map((file) => [file.path, file.text]);
+            };
+            expect(emit(true)).toEqual(emit(false));
+        });
+});

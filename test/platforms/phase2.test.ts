@@ -66,7 +66,7 @@ test('rejects ambiguity, unavailable targets and ABI mismatch before probing', (
             source(app),
             'c-native',
         ),
-    ).toThrow('exactly one');
+    ).toThrow('has no adapter for profile c-native; supported: go (go-native)');
     expect(() =>
         selectPlatformAdapter(
             { ...platform, adapters: [{ ...platform.adapters[0]!, abiVersion: 99 }] },

@@ -4,6 +4,7 @@
 // lossy JSON number: integers are tagged strings and floats are IEEE-754 bit patterns.
 import { stableHash } from '../stable-hash.ts';
 import type { TargetConfig } from '../backend/target.ts';
+import { wireChildren } from './wire-graph.ts';
 import type {
     BoundaryConventions,
     ErrorRow,
@@ -13,6 +14,7 @@ import type {
     ValidatedWrapper,
     WireShape,
     WireTypeGraph,
+    WireTypeId,
 } from './types.ts';
 
 /** Encode an `Int`/word constant so it survives JSON exactly. */
@@ -110,45 +112,105 @@ function canonicalOwnership(ownership: OwnershipModel): unknown {
     return { parameters: [...ownership.parameters], result: ownership.result };
 }
 
-function canonicalErrors(errors: ErrorRow): unknown {
+function canonicalErrors(errors: ErrorRow, label: WireLabel): unknown {
     return {
         cases: errors.cases.map((entry) => ({
             name: entry.name,
             discriminator: entry.discriminator,
-            payload: [...entry.payload],
+            payload: entry.payload.map(label),
         })),
     };
 }
 
-function canonicalWireShape(shape: WireShape): unknown {
+/** How a node is named in canonical text: its id, or for anything touching a cycle, its form. */
+type WireLabel = (id: WireTypeId) => unknown;
+
+function canonicalWireShape(shape: WireShape, label: WireLabel = (id) => id): unknown {
     switch (shape.tag) {
         case 'record':
             return {
                 tag: 'record',
                 ...(shape.nominalId !== undefined ? { nominalId: shape.nominalId } : {}),
-                fields: shape.fields.map((field) => ({ name: field.name, type: field.type })),
+                fields: shape.fields.map((field) => ({
+                    name: field.name,
+                    type: label(field.type),
+                })),
             };
         case 'union':
             // Cases are already in canonical case-name order, so source order never matters.
             return {
                 tag: 'union',
+                ...(shape.nominalId !== undefined ? { nominalId: shape.nominalId } : {}),
                 cases: shape.cases.map((entry) => ({
                     name: entry.name,
                     discriminator: entry.discriminator,
-                    payload: [...entry.payload],
+                    payload: entry.payload.map(label),
                 })),
             };
         case 'list':
-            return { tag: 'list', element: shape.element };
+            return { tag: 'list', element: label(shape.element) };
         default:
             return { tag: shape.tag };
     }
 }
 
-function canonicalWire(graph: WireTypeGraph): unknown {
+/**
+ * Names nodes in canonical text. A node that cannot reach a cycle is named by its id, exactly
+ * as before recursion existed. A node on a cycle, or that contains one, is named by its
+ * iso-recursive form: the node unfolded from itself as the root, a reference back to a node
+ * already on the current path written `["rec", <distance up the path>]` instead of recursing.
+ * That form depends only on structure and nominal identities, never on how ids are spelled or
+ * which signature reached the cycle first.
+ *
+ * Only nodes outside every cycle are cached: their unfolding never refers above themselves. A
+ * cyclic node's unfolding depends on where it was entered, so each is unfolded from itself.
+ * (Unfolding enumerates simple paths through a recursive group, which stays small for any
+ * group a program writes by hand.)
+ */
+export function wireLabeler(graph: WireTypeGraph): WireLabel {
+    if (!graph.cyclic.size) return (id) => id;
+    // Components are in dependency order, so a component's dependencies are settled before it.
+    const touches = new Set<WireTypeId>();
+    for (const component of graph.components)
+        if (
+            component.some(
+                (id) =>
+                    graph.cyclic.has(id) ||
+                    wireChildren(graph.nodes.get(id)!.shape).some((child) => touches.has(child)),
+            )
+        )
+            for (const id of component) touches.add(id);
+    const unfolded = new Map<WireTypeId, unknown>();
+    const unfold = (id: WireTypeId, path: readonly WireTypeId[]): unknown => {
+        const node = graph.nodes.get(id);
+        if (!node || !touches.has(id)) return id;
+        const at = path.indexOf(id);
+        if (at >= 0) return ['rec', path.length - at];
+        const cached = unfolded.get(id);
+        if (cached !== undefined) return cached;
+        const form = canonicalWireShape(node.shape, (child) => unfold(child, [...path, id]));
+        if (!graph.cyclic.has(id)) unfolded.set(id, form);
+        return form;
+    };
+    const labels = new Map<WireTypeId, string>();
+    return (id) => {
+        if (!touches.has(id)) return id;
+        let label = labels.get(id);
+        if (label === undefined) {
+            label = `rec:${stableHash(canonicalJson(unfold(id, [])))}`;
+            labels.set(id, label);
+        }
+        return label;
+    };
+}
+
+function canonicalWire(graph: WireTypeGraph, label: WireLabel): unknown {
     const nodes = [...graph.nodes.values()]
-        .sort((a, b) => compareCodePoints(a.id, b.id))
-        .map((node) => ({ id: node.id, shape: canonicalWireShape(node.shape) }));
+        .map((node) => ({
+            id: label(node.id) as string,
+            shape: canonicalWireShape(node.shape, label),
+        }))
+        .sort((a, b) => compareCodePoints(a.id, b.id));
     // Node order is a generation convenience, not semantic identity: sorting `nodes` by id
     // makes the fingerprint independent of the order operations/wrappers were validated in.
     return { nodes };
@@ -199,16 +261,17 @@ function canonicalTarget(target: TargetConfig): unknown {
  * `schemaVersion`, `generatorVersion`); none is equated with `targetKey`.
  */
 export function abiFingerprint(input: AbiFingerprintInput): string {
+    const label = wireLabeler(input.wireTypes);
     const operations = [...input.operations]
         .sort((a, b) => compareCodePoints(a.id, b.id))
         .map((operation) => ({
             id: operation.id,
             ownerId: operation.ownerId,
             wire: {
-                parameters: [...operation.wire.parameters],
-                result: operation.wire.result,
+                parameters: operation.wire.parameters.map(label),
+                result: label(operation.wire.result),
             },
-            errors: canonicalErrors(operation.errors),
+            errors: canonicalErrors(operation.errors, label),
             effects: canonicalEffects(operation.effects),
             ownership: canonicalOwnership(operation.ownership),
         }));
@@ -217,10 +280,10 @@ export function abiFingerprint(input: AbiFingerprintInput): string {
         .map((wrapper) => ({
             definition: wrapper.definition,
             wire: {
-                parameters: [...wrapper.wire.parameters],
-                result: wrapper.wire.result,
+                parameters: wrapper.wire.parameters.map(label),
+                result: label(wrapper.wire.result),
             },
-            errors: canonicalErrors(wrapper.errors),
+            errors: canonicalErrors(wrapper.errors, label),
             effects: canonicalEffects(wrapper.effects),
             ownership: canonicalOwnership(wrapper.ownership),
         }));
@@ -249,7 +312,7 @@ export function abiFingerprint(input: AbiFingerprintInput): string {
                 ? { entryPolicy: input.conventions.entryPolicy }
                 : {}),
         },
-        wireTypes: canonicalWire(input.wireTypes),
+        wireTypes: canonicalWire(input.wireTypes, label),
         operations,
         exports,
         bindings: canonicalBindings(input.bindings),

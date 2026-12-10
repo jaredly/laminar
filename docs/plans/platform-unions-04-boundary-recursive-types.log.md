@@ -1,0 +1,342 @@
+# Platform unions 04, stage 0: spike findings
+
+Spike only; no production code changed. All four assumptions of the plan's stage 0 hold. One plan hedge is
+now resolved (item 1) and one plan note is sharpened (item 3). Two incidental observations are at the end.
+
+Method: a scratch copy of `examples/platforms/tea-ui` (outside the repository) with a replacement
+`platform/entry.lm` and a `platform.json` reduced to the one entry `platformStep` and the `ts-node` adapter.
+Bun scripts called `prepareProject` (src/platform-project.ts) on the copy's `apps/todo/main.lm`, then
+`project.validate()` and `emitProject`, and read the checked unit from `project.program.units`. The scratch
+files are not committed.
+
+## 1. Concrete types at link time: confirmed
+
+Scratch wrapper (appended to the application root by the platform's `link` declaration, exactly as
+`entry.lm` is today):
+
+```text
+fn platformStep(model: Model, msg: Msg): {status: Int, model: Model, view: Node(Msg), message: String} {
+    try { let next = update(model, msg); {status: 0, model: next, view: view(next), message: ""} }
+    catch { Rejected(why) -> {status: 3, model: model, view: view(model), message: why} }
+}
+```
+
+It links and checks. The checked signature of the export unit (`unit.signature.type`), with identities
+shortened:
+
+```text
+fn( plain Model:Model, plain Msg:Msg )
+  -> plain record { message: String, model: Model:Model, status: Int, view: pkg-Node:Node(Msg:Msg) }
+quantified: []   (no type variable anywhere)
+```
+
+- `Node(Msg)` is specialized: the argument is the concrete `Msg:Msg`, never a `variable`, so
+  `boundary/unresolved-parameter` does not fire. `nominalCase(program.imports, Node(Msg), 'Column')` returns
+  `[List(Node(Msg))]` and `Button` returns `[String, Msg]`: the instantiated payloads already name
+  `Node(Msg)` again, which is the type-key recursion the plan's `["nominal", typeKey(type)]` id relies on.
+- A parameterized record alias for the result expands. Replacing the result with
+  `type StepA(m, n) = {status: Int, model: m, view: Node(n), message: String}` (note `=`, an alias) and
+  returning `StepA(Model, Msg)` produces the identical checked signature. (A `:=` record would be a
+  nominal; the plan wants the alias.)
+- What the boundary says today, from `project.validate()` on the same entry:
+  - parameter 0 (`Model`, a nominal record) and the result's `model`, `status`, `message` fields pass;
+  - `parameter 1: nominal type Msg is not a transparent record` and
+    `result.field "view": nominal type Node is not a transparent record`, both
+    `boundary/unsupported-nominal`.
+  This matches the plan's "nominal sums are a prerequisite" finding exactly; `Node(Msg)` is rejected for
+  being a sum, not for being unresolved.
+- The checked nominal records its cases in declaration order (`Text, Column, Row, Button, Checkbox`;
+  `Add, ClearDone, Remove, Rename, Toggle`), so stage 1's alphabetical sort is a real reordering step, not a
+  no-op.
+
+No link or specialization fix is needed. Stages 1 to 4 can proceed.
+
+## 2. Structural recursion: confirmed, back-edges are always to nominals
+
+Probed with `checkSource` (src/frontend.ts):
+
+| Declaration | Result |
+| --- | --- |
+| `type T = [Leaf(Int), Branch(List(T))]` | `recursive-alias`: "A type alias cannot expand to itself ... Declare one of them with `:=`" |
+| `type R = {next: R}` | `recursive-alias` |
+| `type L = List(L)` | `recursive-alias` |
+| `type A = {b: B}`, `type B = {a: A}` | `recursive-alias` (`A -> B -> A`) |
+| anonymous `[Leaf(Int), Branch(List(T))]` in a signature | `unknown-type` (no way to name the cycle) |
+| `type T := [Leaf(Int), Branch(List(T))]` | accepted |
+| `type C := [End, Link(Int, C)]` | accepted |
+| `type R := {next: R}` | accepted (the unproductive record cycle the plan rejects at the boundary) |
+| `type A := [X, Y(B)]`, `type B := [Z, W(A)]` | accepted (mutual) |
+| `type T := [Leaf(Int), Branch(List(Alias))]`, `type Alias = {t: T}` | accepted (a cycle may pass through an alias that expands to a record, but still passes through the nominal `T`) |
+
+So every cycle in a wire graph passes through a `:=` nominal, and the plan's "nominal nodes get identity
+before their children" design covers all of them. The `ref` mechanism does not need to cover structural nodes.
+
+## 3. Exported functions share the `WireValuePlan` path: confirmed
+
+- `src/boundary/emit/plan.ts`: `signaturePlan(...)` (line 223) is the only builder of a
+  `BoundarySignaturePlan`, and one `WirePlans` instance serves both `boundary.roots` (exported wrappers,
+  line 425, and again at 599 for the C and Go plans) and `boundary.operations` (hosted, line 431, and 638
+  for C and Go).
+  Parameters, result and checked-error payloads all go through `WirePlans.plan`.
+- `src/boundary/transfer.ts`: exported wrappers and hosted operations both use `checkSignature`
+  (`role.role === 'wrapper'` only changes the resource rules).
+- Empirically, with a structural stand-in for tea-ui's shape (`Model` nominal record plus
+  `msg: [Add(String), Remove(Int)]`, result `{status, model: Model, view: List([Text(String), Num(Int)]),
+  message}`), `validate()` is ok and `emitProject` (ts-node) emits `bindings.ts` with the two
+  `LmU_<fingerprint>` union types, so an export with a union parameter and a record result holding a list
+  of unions already crosses through the same plan.
+- Sharpening for stage 3: `WirePlans.plan` builds a nested tree of plan objects and caches after finishing
+  a node, so it recurses without end on a cyclic wire graph. The `ref` plan is therefore required, not an
+  optimization; `plan()` must return the `ref` for a node already being built.
+
+## 4. The 05 gate: no measurements exist
+
+- `docs/tasks/05-tea-ui-fast-snapshot-codecs.md` still says "Not yet profiled" and its "Done when" (a
+  recorded baseline and an after-measurement) is unmet. `git log` has no implementation commit for task 05 (the only
+  commit touching its file is the task split, 2b38954). There is no timing in `test/platforms/phase6-tea-ui.test.ts`,
+  the tea-ui Readme, `bench/` or any 01 to 03 log.
+- Task 05 needs no boundary change and can run any time. Per the plan, schedule the 05 spike (a step-latency
+  benchmark against model size, timed by phase: decode, update, encode, render, host parse) before stage 6.
+  Stages 1 to 5 are not blocked by it.
+
+## Plan corrections
+
+None contradict the plan. Two small text edits were made so later stages are not misled:
+
+1. Stage 0 now points at this log and records the outcomes in one line.
+2. Stage 6's hedge "if stage 0 shows an alias expands" is resolved: a parameterized `type Step(m, n) = {...}`
+   alias does expand, so use it (with `=`), and the plan now also warns against `List(...)` aliases (see below).
+
+## Incidental observations (not plan-affecting)
+
+- A type alias of a prelude generic is rejected in the backend as `internal: Unknown type List`:
+  `type Items = List(Item)` used in an exported signature fails in `prepareProject`, and
+  `type Alias = List(Int)` fails the same way under `checkSource`. User-generic aliases such as
+  `type StepA(m, n) = {... Node(n)}` work. This is an existing bug outside this task; avoid
+  `type X = List(...)` aliases in the new fixtures and tests (write `List(...)` inline) and consider filing it.
+- The existing `state.nominals` guard is keyed by the bare nominal name, so today `Node(Int)` nested in
+  `Node(Msg)` would also read as recursion. Stage 2's `typeKey` identity removes that, as planned.
+
+# Stage 1: nominal sums on the wire (no recursion yet)
+
+Implemented as specified. A declared nominal sum (a nominal whose cases are not the single
+self-named record form) resolves through `resolveNominalSum` in `src/boundary/transfer.ts`: each case
+payload is read with `nominalCase(imports, type, caseName)`, resolved through the shared `resolvePayload`
+helper (also used by structural unions), and the cases are numbered with `numberCases` (code point order,
+`ERROR_CASE_DISCRIMINATOR_BASE`). The node is `{tag: 'union', nominalId, cases}`; the id is
+`["nominal-union", nominalId, [[name, discriminator, payload]...]]` (structural ids stay
+`["union", ...]`). `nominalId` is the bare checked nominal name (such as `@%2Fapp%2FHost%2Elm@Host.Msg`),
+like a nominal record's, so two instantiations of one generic sum (`Tagged(Int)`, `Tagged(String)`) share a
+`nominalId` and differ by payload ids. A phantom parameter that does not change any payload would therefore
+dedupe two instantiations into one node; harmless on the wire, and stage 2's `typeKey` identity removes it.
+`fingerprint.ts` (`canonicalWireShape`) and `emit/plan.ts` (`wireFingerprint`) add `nominalId` only when
+present, so every structural union, list and record is byte-identical (the pinned
+`EXISTING_SHAPES_FINGERPRINT` and the contracts snapshots did not move).
+
+Diagnostics. Payload problems read `parameter 0.case "Chars".payload 0: ...` and every independent one is
+reported. A nominal with no cases is `boundary/empty-union`; a case without a checked constructor is
+`boundary/unsupported-nominal`. `Option` still hits its own rejection first; opaque, linear and resource
+checks and the `state.nominals.includes(name)` recursion check still precede the sum branch, so recursive
+sums (`Chain`, `Tree`) are still `boundary/recursive-type` until stage 2.
+
+Gate. `BoundarySpec.allowNominalSums` (to `TransferPolicy.allowNominalSums`) accepts them; without it the old
+`nominal type X is not a transparent record` rejection is unchanged. `emitBoundary` and `WirePlans.plan`
+refuse a boundary containing a union node with a `nominalId` (`nominalSumsNotImplemented`).
+
+## Audit of the plan consumers (item 3): no lowering difference
+
+Ran the gate disabled in a scratch (not committed): `Msg := [Zed, Alpha(Int), Mid(String, Int)]`,
+`Wrap := [Wrap(Msg, List(Msg)), Bare]` as exported-wrapper parameters and result, and as hosted-operation
+parameters and result, on `ts-node`, `c-native` and `go-native`.
+
+- The wire-facing generated files (`bindings.h`, `bindings.c`, `bindings.go`, `bindings.ts`, the
+  `bindings.json` contracts) are identical to the same program written with structural unions, modulo the
+  fingerprints in names. Only `program.c`, `program.go` and `program.ts` differ, in internal type names.
+- Executed round trips: C (clang, ASan and UBSan, `-O0` and `-O2`), Go (`go run`) and TS (Bun, including
+  the invalid-case path `unknown case "Nope"`) all converted the nominal sums correctly, in parameters, results,
+  as a case payload and as a list element. Internally the nominal layout numbers cases in declaration order and
+  boxes payloads that mention a nominal (C: `Tuple_... *v0`), and `mapConcreteCase` finds them by name, so the
+  existing union conversions need no change.
+- So the gate is only a test-coverage gate. Remove it once each profile has emitter tests with a nominal sum
+  (the stage 4 TS tests, stage 7/8 C and Go tests, or earlier if convenient). Plan consumers that walk
+  `WireValuePlan` by `kind` need no change for nominal sums; the next ones that matter are the cycle-aware
+  walks of stages 2 and 3.
+
+## Plan correction (affects stage 2)
+
+Stage 2 proposed `["nominal", typeKey]` as the id of every nominal node. Node ids are serialized by
+`canonicalWire`, so that would change the id (and therefore the fingerprint) of every existing nominal
+record. The plan text now says acyclic nominal nodes keep their bottom-up id, and the `typeKey` id is only a
+provisional resolution id that cyclic nodes retain.
+
+## Incidental
+
+- Types a hosted operation exposes must be declared inside the `impl` (otherwise `Public ... exposes
+  private nominal type`). Test fixtures declare nominal sums there.
+- `type T := [Call(() ={}> ())]` is rejected by the checker ("must say what effects it has"), so a
+  function-payload sum cannot be written in source; the function-field diagnostic stays covered by the
+  structural-union tests.
+
+# Stage 2: cyclic wire graph, validation, fingerprints
+
+Implemented, still gated. Recursion shares the stage 1 flag (`BoundarySpec.allowNominalSums`; with it off, a
+recursive record or sum keeps its old `boundary/unsupported-nominal` or `boundary/recursive-type` rejection).
+`emitBoundary` and `WirePlans.plan` throw `recursiveTypesNotImplemented` for any boundary whose graph has a
+cyclic node (checked before the nominal sum refusal, on all six profiles). No emitter output changed: the
+contracts snapshots, `EXISTING_SHAPES_FINGERPRINT` and every stage 1 to 3 test pass unchanged apart from one
+stage 1 test that asserted recursion was rejected (now asserts acceptance).
+
+## What was built
+
+- `src/boundary/wire-graph.ts` (new): `wireChildren(shape)`, `stronglyConnected(nodes, roots, compare)` (Tarjan;
+  components in dependency order, `cyclic` set) and `uninhabitedNodes(nodes)`.
+- `transfer.ts`: a nominal record or sum is resolved under the provisional id `["nominal", typeKey(type)]`, held
+  on `ValueState.open`. A nominal already open returns that id as a back-edge (`builder.backEdge`, which records
+  the first position) instead of failing. `WireGraphBuilder.finish()` then assigns final ids and builds the
+  graph. `resolveValue` hands out provisional ids, so `checkSignature` remaps its wire parameters, result and
+  checked-error payloads through `finish().remap`. `mergeWireGraphs` re-orders the merged graph.
+- `types.ts`: `WireTypeGraph` gains `components` and `cyclic`; `order` is the concatenation of the components.
+- `fingerprint.ts`: `wireLabeler` (exported for tests); `canonicalWire`, `canonicalErrors` and the operation and
+  export wire signatures write ids through it.
+- Diagnostics: `boundary/recursive-type` now means only "no case without recursion" (reported once per group, at
+  the position that first referred back into it); distinct nesting beyond 64 is `boundary/type-too-deep`.
+
+## Deviations from the plan text (and why)
+
+1. **Which nodes keep the typeKey id.** The plan (as amended in stage 1) said to re-key a node to its bottom-up id
+   "when no back-edge to it was recorded". That is entry dependent for mutual recursion: entering `A` records a
+   back-edge to `A` only, so `B` would get a bottom-up id built on `A`'s typeKey id, while entering `B` gives the
+   reverse; one boundary with signatures entering from both sides would hold two nodes for one type. Instead
+   `finish()` runs Tarjan over the provisional graph, and a nominal keeps the typeKey id iff it is in a cyclic
+   component. Structural nodes inside a cycle (the list in `Tree`, the union inside `Doc`) take bottom-up ids over
+   their children's final ids, which is well defined because every cycle contains a nominal. Acyclic nodes
+   keep exactly the ids of stages 0 to 1 (verified: all pre-existing fingerprints and snapshots byte-identical).
+   The plan text now says this.
+2. **Productivity is a fixed point, not "a union with a case that leaves the component".** A group such as
+   `T := [Leaf(Int), Branch(Pair)]`, `Pair := {a: T, b: V}`, `V := [W(Pair)]` has a union with a leaving case but
+   `V` and `Pair` have no value. `uninhabitedNodes` computes the least fixed point of "a value exists" (scalars,
+   resources and lists always; a record needs all fields; a union needs one case with all payloads) and a
+   recursive group with an uninhabited member is reported once. This accepts and rejects exactly what the plan
+   intended for the listed examples.
+3. **Fingerprint labels instead of renaming nodes.** `canonicalWire` still lists `{id, shape}` sorted by id, but
+   `id` and every reference are written through `wireLabeler`: a node that cannot reach a cycle is named by its id
+   (byte identical to before, nothing allocated when the graph has no cycle), and a node on a cycle or containing
+   one is named `rec:<sha>` of its iso-recursive unfolding (back-edge `["rec", distance up the path]`). Acyclic
+   nodes that contain a cycle need a label too, since their bottom-up ids embed the typeKey text. Tests check the
+   label of `A` and `B` is the same entering from either side, differs between them, and that renaming a case,
+   a payload or the nominal changes the ABI fingerprint.
+4. **Graph order.** Roots are the builder's completion order, so for an acyclic graph `order` is exactly the old
+   order (tested). Members of a recursive component are sorted by id so generated order is entry independent.
+
+## Findings for later stages
+
+- Nominal ids nest: an acyclic nominal's id embeds its children's ids as JSON strings inside JSON, so a chain of
+  nominals nested `n` deep makes ids of size about `2^n` (a pre-existing property; 10 deep is fine, 40 deep
+  ran out of memory building the id). Recursion is not affected (a cyclic nominal's id is its short
+  typeKey), but a long acyclic chain of distinct nominals around a recursive type is. `boundary/type-too-deep`
+  at 64 never fires first for such a chain; if a real program needs deep distinct nesting, switch acyclic ids to a
+  hash of the bottom-up text (that would move every fingerprint, so it needs its own decision).
+- Resolution re-walks a nominal each time it is met (as before), which is what records each list position's
+  container in `containers` (keyed by path). A back-edge position is not walked, so `containers` has no entry
+  for a list reached only through a `ref`; stage 3's `ref` plan must reuse the container of the first expansion
+  (all positions of one type share one Laminar container only if the source says `List` and `Vector`
+  consistently; check this). Unfolding and re-walking enumerate simple paths through a recursive group, which is
+  small for hand-written types (tea-ui's `Node` group is one union and one list).
+- Checked records list fields in code point order (`kids` before `value`), as for nominal records in stage 1.
+- The checker rejects polymorphic recursion (`type P(a) := [Z, S(P(List(a)))]`: "can only mention itself with
+  its own parameters"), so `type-too-deep` is reachable only by a long chain of distinct nominals; the test builds
+  70 nominal records.
+
+# Stage 3: shared marshalling plan and generated API
+
+Implemented: the plan, ordering and declaration text, with emission still refused. `emitBoundary` keeps its
+two gates (`recursiveTypesNotImplemented`, `nominalSumsNotImplemented`); the gates inside `WirePlans.plan` are
+gone, so `compileBoundary` and `planTsBoundary` plan recursive and nominal-sum boundaries (the stage 1 audit
+found no lowering difference, so the plan layer needs no gate). The TS, C and Go lowerers throw
+`recursiveConversionNotImplemented(...)` (`src/backend/boundary-wire.ts`) when a conversion meets a `ref`.
+All pre-existing snapshots and fingerprints are byte-identical (contracts, fingerprint, emit, the union and
+list plan, emitter and conformance suites pass unchanged). New tests: `test/boundary/recursive-plan.test.ts`
+(plan data, ordering, entry independence, byte-layout search, declarations compiled with clang/Go/tsc) with
+its snapshot.
+
+## Spellings, frozen by compiling a host example first (clang `-std=c11` and `c99 -pedantic -Werror` with
+ASan/UBSan, `go vet` and `go run`, `tsc --strict`)
+
+- C: `typedef struct lm_u_<fp> lm_u_<fp>;` (and `lm_t_<fp>` for a record) for every recursive record and union,
+  in one block before the first aggregate; the definition is then a bare `struct lm_u_<fp> { ... };`. A second
+  `typedef struct T {..} T;` is a C11-only feature and fails `-std=c99 -pedantic`, so do not reuse it. A `ref`
+  record field, union payload item, constructor parameter and getter output is `const T *` and `const T **`; a
+  `ref` as a list element is plain `T` (`lm_l_<fp>` is `{ const T *data; uint64_t length; }`).
+  Non-recursive aggregates keep `typedef struct T {..} T;`, byte for byte.
+- Go: a `ref` slot (field, payload field `C<d>V<i>`, constructor parameter, getter result) is `*T`; a slice
+  element is `[]T`. No forward declaration is needed.
+- TypeScript: a recursive union is its existing `LmU_<fp>` alias, which may name itself. A recursive *record*
+  needs its own alias, `LmT_<fp>` (`export type LmT_<fp> = { readonly kids: LmT_<fp>[]; ... }`), emitted by
+  `generateTsBindings` from the new `TsBoundaryOptions.records` (a bindings module is now also generated for a
+  boundary with a recursive record and no union). Union payloads spell arrays as `T[]` (mutable), as for every
+  union payload, so the plan's `items: [readonly Tree[]]` became `items: readonly [LmU_<fp>[]]`.
+
+## What was built
+
+- `WireRefPlan { kind: 'ref'; fingerprint; target: 'record' | 'union' }`; `recursive?: true` on record and union
+  plans on a cycle; `TsRecordPlan`. `target` is an addition to the plan text so a spelling needs no table
+  lookup.
+- The `ref` rule is **uniform, not stack based**: an edge whose parent is on a cycle and whose child is a nominal
+  record or union of the same component (`WirePlans.isRef`). Entry independent, so one struct per fingerprint
+  and the pointer decision is the same in the declaration and the conversion. A plan expands a recursive
+  nominal only at a signature position or when entered from outside its component. Plan size is linear in the
+  component (no path enumeration). Every cycle contains a nominal (stage 0), so an expansion that never enters
+  a `ref` is finite.
+- Consequence: a `ref` is never a signature position's own type. A parameter `List(Tree)` is a list whose
+  element is a `ref`, and `Tree` is then defined by an aggregate. All in-component edges to a nominal are
+  pointers in C and Go even where a by-value member would have been legal (`Block := {doc: Doc}` inside
+  `Doc`'s list holds `Doc` by pointer). Simpler and uniform over a marginally nicer host struct.
+- **The aggregate table holds the container-accurate definition.** `containers` has no entry for a list
+  reached only through a back-edge (stage 2 finding), and a `ref` hides the target's body, so `WirePlans` keeps,
+  for each recursive nominal, its first expansion at a signature position, found like this: a `ref` met at a
+  position whose resolver walk was not already inside that nominal queues the nominal with that position and
+  the open set; `aggregates()`/`definition(fp)` expand the queue (with the signature's own `containers`). The
+  entry of a recursive nominal in `aggregates` is that expansion (a recursive nominal never reached from a
+  signature falls back to a site-less plan with placeholder `list` containers, which cannot happen for a real
+  boundary). A recursive nominal's lists use the same containers wherever it appears (they come from its
+  declaration), so "first wins" is exact. The container lives in the nominal that holds the list, never in a
+  list aggregate: one list node can be `List` in one nominal and `Vector` in another, which is why a `ref`
+  never targets a list. **`aggregates()` must run after every `signaturePlan`** (it settles the queue); `compileBoundary` and `planTsBoundary` were reordered.
+- `aggregates()` orders each cyclic component with a postorder DFS over by-value edges (not list elements, not
+  `ref`s), members in id order; acyclic components are unchanged. Test: same aggregates and declarations
+  (modulo independent-component order) with the operations in either order.
+- Plan cache: a plan containing a list or a `ref` is only cached when built without a site (it depends on the
+  position); plans without either are shared, as before.
+
+## Audit of plan consumers (all stop at `ref`)
+
+`wireFingerprint` reads shape ids only. `findBytesLayout` follows a `ref` into the definition, once per
+(fingerprint, layout), so a `Vector(U8)` that only a `ref` reaches still yields `bytesLayout` (tested).
+`goWireType` (three copies: `emit/plan.ts`, `emit/go.ts`, `backends/go/lower.ts`), `wireCType` (`emit/c.ts`,
+`backends/c/lower.ts`) and `tsWireType` spell a `ref` as the target's type name. TS `needsAdapter` (true for a
+ref), `unionsIn` and the new `recursiveRecordsIn` (name the target, go no further), `containerKey` and
+`unionsOf` (skip it; comments say why), `toPublic`/`fromPublic` and the lowerers' `wireHelper` (throw
+`recursiveConversionNotImplemented`). `ts/lower.ts` imports the recursive-record aliases beside the union types.
+
+## Notes for later stages
+
+- Stage 4 (TypeScript): a `ref`'s target is found by fingerprint in `TsBoundaryOptions.aggregates` (which holds
+  the definition), so generate one named internal-to-public and public-to-internal function per recursive
+  union/record from that table, and call it by name at a `ref`; `unionsOf` currently collects unions only
+  from signature-position plans, so a recursive union that is only reached by a `ref` there (a `List(Tree)`
+  parameter) needs its adapter from the table. `internalName`'s container key is built from the plan, not the
+  table; the definition fixes the containers, so key recursive adapters by fingerprint alone. The depth counter
+  threads through those named functions. `needsAdapter` is true for any recursive union or record.
+- Stages 7 and 8 (C and Go): `wireHelper` is already memoized by (direction, fingerprint, layout) before its body
+  is generated, so a `ref` can simply call `wireHelper(definition, layout, direction)` and recursion ends at the
+  cached name. Look the definition up in `compiled.c.aggregates` (or have the lowerer's boundary options carry
+  the map). A `ref` field/payload is a pointer (`const T *` in C, `*T` in Go): reject NULL/nil, count depth,
+  allocate the pointee from the arena on output. A `ref` list element is read in place from `data[i]`. The
+  concrete layout of a boxed variant or a recursive record is a pointer to the layout; `findBytesLayout`
+  already skips record fields that are not `value` fields, mirror that care in the conversion.
+- Remove the `emitBoundary` gates for a profile only when its conversions and tests exist (stage 4 for the TS
+  profiles). `recursiveTypesNotImplemented` wording is "planned, ... conversions not yet enabled".
+- The C forward-declaration block names every recursive record and union (not only `ref` targets); it is
+  harmless and keeps the rule trivial.
+- `generateTsBindings` and `lower.ts` now accept recursive record aliases, but nothing consumes them until
+  stage 4 turns emission on; no end-to-end TS test exists for them yet.

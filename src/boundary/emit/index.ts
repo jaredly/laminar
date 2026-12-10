@@ -22,7 +22,12 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import { compileBoundary, planTsBoundary } from './plan.ts';
+import {
+    compileBoundary,
+    nominalSumsNotImplemented,
+    planTsBoundary,
+    recursiveTypesNotImplemented,
+} from './plan.ts';
 import { generateTsBindings } from './ts.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -82,6 +87,16 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
+    // Platform unions 04 stage 2 gate: recursive types validate and fingerprint, but no emitter
+    // handles a back-reference yet.
+    if (boundary.wireTypes.cyclic.size) throw recursiveTypesNotImplemented();
+    // Platform unions 04 stage 1 gate: validation and the wire graph accept declared nominal sums
+    // behind `BoundarySpec.allowNominalSums`, but the emitters are not yet checked against them
+    // (the TypeScript profile never consults the marshalling plan, so check here for all). Remove
+    // when the emitters pass their tests.
+    for (const node of boundary.wireTypes.nodes.values())
+        if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
+            throw nominalSumsNotImplemented();
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,
@@ -234,7 +249,7 @@ export function emitBoundary(
         );
         const hasUnion = wireTags.has('union');
         const tsPlan = hasUnion || wireTags.has('list') ? planTsBoundary(boundary) : undefined;
-        const bindingsTs = hasUnion && tsPlan ? generateTsBindings(tsPlan) : undefined;
+        const bindingsTs = tsPlan ? generateTsBindings(tsPlan) : undefined;
         const lowered = lowerTs(boundary.program, {
             ...(tsPlan
                 ? { boundary: tsPlan, ...(bindingsTs ? { bindingsModule: './bindings.js' } : {}) }

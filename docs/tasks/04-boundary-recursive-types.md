@@ -42,6 +42,13 @@ Part of the platform-unions set; see [`README.md`](README.md).
   convention for immutable values is an option (see 05 and 06).
 - Does tea-ui keep a `Snapshot` save/restore path for persistence? Probably yes, as an option.
 
+## Plan
+
+The implementation plan is
+[`docs/plans/platform-unions-04-boundary-recursive-types.md`](../plans/platform-unions-04-boundary-recursive-types.md).
+It records one finding: `Msg` and `Node(m)` are *nominal sums*, which the boundary still rejects, so the plan
+adds nominal-sum support as a prerequisite stage (and narrows [07](07-boundary-option.md)).
+
 ## Done when
 
 - A recursive union with a list child transfers on the TS profiles (and C/Go where the platform
