@@ -239,22 +239,152 @@ the case and payload. Compiled platform adapters abort directly (C/Go) or trap (
 - Help text: the `--type-errors defer` paragraph gains one sentence: a top-level expression and a
   platform `main` may throw beyond their declared rows; the error escapes and aborts the run.
 
-## Stages
+## Phases and steps, in order
 
-1. **Top-level entry, reference and TS.** Split `requireNoThrows`, plumb the mode, mark the
-   entry's throw uncaught, permit it in verification, and report in the reference evaluator and
-   the generated TS runner. This is the smallest end-to-end slice for ordinary files.
-2. **C and Go entry.** Lower an uncaught throw to unwind + report + nonzero exit. No ABI change.
-3. **Platform coercion checking.** Allow the wider-to-narrower throws fit in defer, record
-   `throwsCoercions`, and stop the duplicate `throws-mismatch` reports at the two platform sites.
-4. **Platform coercion lowering.** Synthesize the adapter and its uncatchable rest arm. Cover
-   reference and TS first (async-cli), then C/Go.
-5. **Wasm.** Keep the trap behavior; add a payload decoder only if the report is worth the
-   exported-memory plumbing.
-6. **linear / JS.** Allow and report an entry `Raised`, or keep an explicit unsupported diagnostic
-   and document it.
-7. **Docs and close-out.** Update the CLI help and language documentation; move this plan to
-   `docs/done/` and mark the task landed.
+Each phase ends in a state that can be built and tested. Do not start a phase until its
+predecessor's gate is green. Gates are targeted test runs, not the whole suite:
+
+```sh
+LAMINAR_VERIFY_IR=1 bun test test/<relevant>.test.ts
+```
+
+Where a phase changes a compiler stage, also run the smallest end-to-end command that exercises
+it (for example `laminar run --target reference`), and keep the strict-mode suites green.
+
+| Phase | End state | Main risk |
+| --- | --- | --- |
+| 0 | Current behavior pinned by tests | None |
+| 1 | Top-level uncaught errors check in defer and report on the reference target | Verifier permits too much |
+| 2 | TypeScript target reports and exits nonzero | The error is caught as a `LaminarThrow` |
+| 3 | C and Go targets report and exit nonzero | Cleanup on the uncaught path |
+| 4 | Platform contract mismatch is accepted by the checker in defer | Accepting a payload/effect change |
+| 5 | async-cli app with extra `main` errors runs on TS/reference | Adapter synthesis |
+| 6 | C/Go platform adapters | Concrete callable ABI |
+| 7 | Wasm traps | Payload decoding |
+| 8 | linear/JS reports or documents | `Raised` entry contract |
+| 9 | Docs and close-out | None |
+
+### Phase 0 — Pin today's behavior
+
+1. Add characterization tests that record the current outcomes: strict `check` rejects a
+   top-level throw with `uncaught-error`; defer `run` traps the entry; an async-cli app whose
+   `main` throws an extra error fails at `Driver.run(main)` and `platformCheck0(main)` in defer.
+2. Confirm the baseline:
+   `LAMINAR_VERIFY_IR=1 bun test test/throws.test.ts test/deferred-type-errors.test.ts test/checked-entry.test.ts`.
+3. Make no behavior change.
+
+Gate: the baseline is green and the new tests fail for the reasons above where they are meant to
+change, so later phases can flip them deliberately.
+
+### Phase 1 — Top-level checking and typed IR, reference target
+
+1. Thread an `allowEntryThrows` flag from `analyze`'s `defer` through `Checker` to every
+   `Inferencer`. `fork` copies it; the `rejects` fork forces it off.
+2. Split `requireNoThrows`: always settle and close the row; report `uncaught-error` for a named
+   definition or in strict mode; report nothing for an expression item in defer.
+3. Add `uncaught?: true` to the typed-IR `throw` instruction (`src/typed-ir/typed-ir.ts`).
+4. In `lowerTypedUnit`, after `insertUnwind`, mark every `throw` in the unit's entry block that
+   is outside any `try` body or handler as uncaught. The adapter case is not needed yet.
+5. Teach `verifyTypedProgram` to permit an uncaught throw at the unit boundary, while keeping the
+   existing unwind-cleanup checks. An unflagged throw at a boundary still fails.
+6. In the reference evaluator, an uncaught throw runs its unwind and throws
+   `BackendDiagnostic('uncaught-error', describe(value))` instead of returning `Raised`.
+7. Flip the top-level tests: defer accepts; the reference run reports the case and payload; the
+   caught-top-level, `rejects`, test-body and definition cases are unchanged.
+
+Gate: the targeted suites above pass with `LAMINAR_VERIFY_IR=1`, and
+`laminar run <sample> --target reference` exits nonzero naming the case. Other backends may still
+fail; do not assert them yet.
+
+### Phase 2 — TypeScript target
+
+1. Add a `LaminarUncaught` class to the TS runtime. It must not extend `LaminarThrow`, so existing
+   `catch` handlers rethrow it (`if (!(error instanceof LaminarThrow)) throw error`).
+2. Lower an uncaught throw to `throw new LaminarUncaught(value)` after its unwind steps.
+3. Catch it in the CLI's generated `tsRuntime` runner, print `laminar uncaught error: ...`, and
+   set a nonzero exit. Update the example host drivers (async-cli, portable-cli) only where their
+   message would not name the error.
+4. Add the TS execution case and a test that an enclosing `try` in the program does not catch it.
+
+Gate: `laminar run <sample> --target ts` exits nonzero with the report; the targeted TS suites
+pass.
+
+### Phase 3 — C and Go entry
+
+1. In the C `leave`, add the `uncaught` path: run the unwind, print the value with the existing
+   printer, and return nonzero from the source function. Keep the existing diagnostic for an
+   unflagged no-handler throw.
+2. Do the same in Go, using `os.Exit(1)` or `laminarFatal` with a dynamic message.
+3. Cover both dispatch and non-dispatch entry runners.
+4. Add native and Go execution cases to the cross-backend test.
+
+Gate: the native and Go runs exit nonzero with the report; the targeted backend suites pass.
+
+### Phase 4 — Platform contract coercion, checking only
+
+1. Add `throwsCoercions` to the elaboration: node, expected function type, actual function type.
+2. At an argument fit in defer mode, when the actual and expected function types differ only in
+   their throws rows, allow it when every shared case name has the same payload type. Record the
+   coercion. Cases only in the actual row are the uncaught extras; cases only in the expected row
+   never occur.
+3. Leave the existing `widen` path (actual row within expected) untouched, and keep strict mode
+   and `rejects` at the current behavior.
+4. Keep a wrong result/argument type, a payload change, more effects, or a different dependency
+   row as errors in every mode.
+5. Verify that the two platform sites no longer emit deferred `throws-mismatch` diagnostics: the
+   linker's `Driver.run(main)` and the synthetic `platformCheck0(main)`.
+
+Gate: an analysis-level test (no lowering) on the async-cli extra-error app shows no diagnostics
+in defer and the same `throws-mismatch` in strict. `prepareProject` may still fail; that is
+Phase 5.
+
+### Phase 5 — Platform coercion lowering, reference and TypeScript
+
+1. From each coercion, synthesize the adapter closure in lowering: the expected function type,
+   capturing the original value; the body calls the original and catches its actual throws.
+2. Give the handler one arm per shared case that rethrows the same case, and a `rest` arm whose
+   throw is marked uncaught.
+3. Implement it for the reference evaluator and the TS target first. Verify the synthetic
+   `platformCheck0` adapter is built but never called.
+4. Add the async-cli end-to-end tests: normal return unchanged; `OutputFailed` still 74; `Boom`
+   exits with the host's fatal code (70) and names `Boom`.
+
+Gate: the async-cli extra-error app runs under `runProject` with `--target ts` and defer, with the
+three outcomes above. This is the user's motivating case; stop and evaluate before Phase 6.
+
+### Phase 6 — Platform coercion on C and Go
+
+1. Lower the synthesized adapter to a C/Go function whose ABI is the contract's error row.
+2. Make the adapter's `rest` arm the uncaught report/abort path (the same `leave` work as
+   Phase 3).
+3. Add a minimal C- or Go-profile platform fixture if the existing async-cli example stays
+   TS-only, so the compiled adapter path has a test.
+
+Gate: the fixture runs in defer; a contract error is handled as before; an extra error aborts with
+the report.
+
+### Phase 7 — Wasm
+
+1. Lower an uncaught throw to setting the existing `error` global and trapping.
+2. Add a nonzero-exit test; do not assert the payload.
+3. Add a decoder only if the report is worth exporting the value or a renderer.
+
+Gate: the wasm run exits nonzero on an uncaught error.
+
+### Phase 8 — linear / JS
+
+1. Allow the entry `Raised` path and report it in `runJs`; decide what `emitJs` promises to its
+   embedder.
+2. Alternatively keep an explicit unsupported diagnostic and document that this backend cannot run
+   such a program yet.
+
+Gate: the chosen behavior is tested.
+
+### Phase 9 — Docs and close-out
+
+1. Update the CLI help (`--type-errors defer`) and the language documentation.
+2. Move this plan to `docs/done/`, mark the task landed, and note the platform limit per target.
+3. Re-run the targeted suites from every phase, plus the smallest real platform example.
 
 ## Testing
 
