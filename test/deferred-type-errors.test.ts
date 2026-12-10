@@ -12,6 +12,7 @@ import { runJs } from '../src/backends/js/emit.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import {
     CompileError,
+    analyzeProgram,
     checkSource,
     checkSourceWithItems,
     compileLibrary,
@@ -1469,5 +1470,120 @@ describe('what still blocks emission', () => {
             mismatch,
         );
         expect(code(() => compileLinear(`${bad}1`))).toEqual(mismatch);
+    });
+});
+
+// Phase 4 of docs/plans/allow-toplevel-errors.md: in defer a callback may throw cases its
+// parameter's row does not name. Cases both rows name must have the same payload; everything
+// else about the function type still has to fit, and strict mode is unchanged.
+describe('a function argument that throws beyond its parameter', () => {
+    // Lowering the recorded coercion is Phase 5, so these stay at the analysis stage.
+    let next = 0;
+    const analyze = (source: string, typeErrors: 'strict' | 'defer' = 'defer') => {
+        const id = `/coerce-${next++}.lm`;
+        return analyzeProgram({ id, path: id, text: source }, { typeErrors });
+    };
+    const defer = (source: string) => analyze(source).diagnostics.map((d) => d.code);
+    const strict = (source: string) => {
+        try {
+            analyze(source, 'strict');
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            return (error as CompileError).diagnostics.map((d) => d.code);
+        }
+        return [];
+    };
+
+    it('accepts the extra error in defer and records the coercion', () => {
+        const source = `apply :: (() ={[A]}> Int) => Int
+fn apply(g) { 1 }
+fn thing() { throw B
+0 }
+fn go() { apply(thing) }`;
+        const checked = analyze(source);
+        expect(checked.diagnostics).toEqual([]);
+        expect(strict(source)).toEqual(['throws-mismatch']);
+
+        const coercions = checked.elaborations.flatMap((e) =>
+            'throwsCoercions' in e && e.throwsCoercions ? e.throwsCoercions : [],
+        );
+        expect(coercions).toHaveLength(1);
+        expect(coercions[0]!.expected).toMatchObject({
+            tag: 'fn',
+            throws: { tag: 'record', fields: [{ name: 'A' }] },
+        });
+        expect(coercions[0]!.actual).toMatchObject({
+            tag: 'fn',
+            throws: { tag: 'record', fields: [{ name: 'B' }] },
+        });
+    });
+
+    it('records nothing when the value throws within the parameter row', () => {
+        const source = `apply :: (() ={[A, B]}> Int) => Int
+fn apply(g) { 1 }
+fn thing() { throw A
+0 }
+fn go() { apply(thing) }`;
+        const checked = analyze(source);
+        expect(checked.diagnostics).toEqual([]);
+        expect(
+            checked.elaborations.flatMap((e) =>
+                'throwsCoercions' in e && e.throwsCoercions ? e.throwsCoercions : [],
+            ),
+        ).toHaveLength(0);
+    });
+
+    it('rejects a shared case with a different payload type', () => {
+        expect(
+            defer(`apply :: (() ={[A(Int)]}> Int) => Int
+fn apply(g) { 1 }
+fn thing() { throw A("x")
+0 }
+fn go() { apply(thing) }`),
+        ).toContain('throws-mismatch');
+    });
+
+    it('rejects a different result type', () => {
+        expect(
+            defer(`apply :: (() ={[A]}> Int) => Int
+fn apply(g) { 1 }
+fn thing() { throw B
+"x" }
+fn go() { apply(thing) }`),
+        ).toContain('type-mismatch');
+    });
+
+    it('rejects a different parameter type', () => {
+        expect(
+            defer(`apply :: ((Int) ={[A]}> Int) => Int
+fn apply(g) { 1 }
+thing :: (String) ={[B]}> Int
+fn thing(x) { throw B
+1 }
+fn go() { apply(thing) }`),
+        ).toContain('type-mismatch');
+    });
+
+    it('rejects an effect the parameter does not allow', () => {
+        expect(
+            defer(`apply :: (() ={[A], ![]}> Int) => Int
+fn apply(g) { 1 }
+fn thing() { sleep(1)
+ throw B
+1 }
+fn go() { apply(thing) }`),
+        ).toContain('undeclared-effect');
+    });
+
+    it('rejects a dependency the parameter does not provide', () => {
+        expect(
+            defer(`type Clock = {now: () => Int}
+apply :: (() ={[A]}> Int) => Int
+fn apply(g) { 1 }
+fn thing() { #now()
+ throw B
+1 }
+fn go() { apply(thing) }`),
+        ).toContain('needs-mismatch');
     });
 });

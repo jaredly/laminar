@@ -117,6 +117,46 @@ const irrefutable = (p: Pat): boolean =>
     (p.type === 'record' && p.fields.every((f) => irrefutable(f.pat))) ||
     // A wrapper has one shape.
     (p.type === 'constructor' && !!p.wrapper && p.args.every(irrefutable));
+/**
+ * A structural key for solver types, for comparing two resolved types without unifying them.
+ * Metas that are still unknown compare by identity, so attempting a comparison commits nothing.
+ * Effects are not part of type identity, as in `typeKey`.
+ */
+const tyKey = (t: Ty): string => {
+    switch (t.tag) {
+        case 'meta':
+            return `m${t.id}`;
+        case 'rigid':
+            return `r${t.id}`;
+        case 'con':
+            return `c${JSON.stringify([t.name, t.args.map(tyKey)])}`;
+        case 'tuple':
+            return `t${JSON.stringify(t.items.map(tyKey))}`;
+        case 'record':
+            return `o${JSON.stringify([
+                t.fields.map((f) => [f.name, tyKey(f.type)]),
+                t.rest ? tyKey(t.rest) : null,
+            ])}`;
+        case 'union':
+            return `u${tyKey(t.row)}`;
+        case 'needs':
+            return `n${JSON.stringify([
+                t.entries.map((e) => [e.name, tyKey(e.type)]),
+                t.rest ? tyKey(t.rest) : null,
+            ])}`;
+        case 'fn':
+            return `f${JSON.stringify([
+                t.args.map(flowTyKey),
+                flowTyKey(t.result),
+                t.needs ? tyKey(t.needs) : null,
+                t.throws ? tyKey(t.throws) : null,
+            ])}`;
+    }
+};
+const flowTyKey = (f: FlowTy): string =>
+    f.tag === 'plain'
+        ? `p:${tyKey(f.value)}:${tyKey(f.mode)}`
+        : `l:${tyKey(f.read)}:${tyKey(f.write)}:${tyKey(f.replaceable)}:${tyKey(f.owned)}`;
 /** Whether a written type lists needs anywhere. */
 /** Every `!` term written in `type`. */
 const effectTerms = (type: unknown, found = new Set<object>()): Set<object> => {
@@ -7866,25 +7906,81 @@ export class Inferencer {
         // A type variable takes the closure as it is; the definition's drop and copy bounds apply.
         if (expected.tag !== 'fn') return value;
         if (argument.open) return value;
+        // Defer mode: the value may throw cases the parameter does not list.
+        const coerced = this.coercedThrows(argument, expected, node);
+        const thrown = coerced ?? argument.throws;
         const as = (capture: Capture | undefined) =>
-            fn(
-                argument.args,
-                argument.result,
-                capture,
-                argument.needs,
-                argument.throws,
-                argument.effects,
-            );
+            fn(argument.args, argument.result, capture, argument.needs, thrown, argument.effects);
         if (expected.open) {
             expected.open.floor = Math.max(expected.open.floor, kindRank(argument.capture));
             return this.solver.alike(as(expected.capture), expected);
         }
-        if (argument.capture === expected.capture) return value;
+        if (argument.capture === expected.capture) return coerced ? as(expected.capture) : value;
         // Calling a function once is always allowed, so a less restricted one may go where a
         // more restricted one is expected.
         if (expected.capture === 'linear' || !argument.capture) return as(expected.capture);
         if (!accepts?.includes(index)) this.unaccepted(node, argument.capture);
         return as(expected.capture);
+    }
+    /**
+     * Defer mode: a function value may throw cases its parameter's row does not list. Accept it
+     * when every case both rows name has the same payload type; the cases only the value names
+     * escape uncaught at the boundary lowering builds. Returns the row to fit the call with (the
+     * parameter's), or `undefined` when the argument still fits as it is.
+     *
+     * The comparison is structural and commits no substitution. Open rows other than the empty
+     * remainder `widen` adds are left to the ordinary unify/widen path.
+     */
+    private coercedThrows(
+        argument: Ty & { tag: 'fn' },
+        expected: Ty & { tag: 'fn' },
+        node: Linear,
+    ): Ty | undefined {
+        if (!this.options.allowEntryThrows) return undefined;
+        const actual = this.solver.prune(argument.throws ?? NO_THROWS);
+        const wanted = this.solver.prune(expected.throws ?? NO_THROWS);
+        if (actual.tag !== 'record' || wanted.tag !== 'record') return undefined;
+        // What the parameter says it can catch must be settled.
+        if (this.throws.tail(wanted)) return undefined;
+        const tail = this.throws.tail(actual);
+        if (tail && !this.openedByWiden(tail)) return undefined;
+        let extra = false;
+        for (const field of actual.fields) {
+            const match = wanted.fields.find((f) => f.name === field.name);
+            if (!match) {
+                extra = true;
+                continue;
+            }
+            // A shared case must carry the same payload, or the consumer's arm binds wrongly.
+            if (tyKey(this.solver.resolve(field.type)) !== tyKey(this.solver.resolve(match.type)))
+                return undefined;
+        }
+        // The accepted direction is `widen`'s, and records nothing here.
+        if (!extra) return undefined;
+        const loc = (node as { loc: number }).loc;
+        // Only `widen`'s own remainder may be closed here; nothing else can add to it.
+        if (tail && !this.solver.closeRow(tail, loc)) return undefined;
+        const actualType = fn(
+            argument.args,
+            argument.result,
+            argument.capture,
+            argument.needs,
+            this.solver.prune(argument.throws ?? NO_THROWS),
+            argument.effects,
+        );
+        this.builder.throwsCoercions.push({
+            node: this.builder.node(node),
+            expected,
+            actual: actualType,
+        });
+        return wanted;
+    }
+    /** Whether `row` is a remainder that `widen` opened, which nothing else can fill. */
+    private openedByWiden(row: Variable): boolean {
+        return this.widenedThrows.some((opened) => {
+            const t = this.solver.prune(opened);
+            return (t.tag === 'meta' || t.tag === 'rigid') && t.id === row.id;
+        });
     }
     /** A cleanup runs while an error may already be on its way out. */
     private requireNoCleanupThrows(cleanup: Sink, loc: number): void {

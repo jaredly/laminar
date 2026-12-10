@@ -239,6 +239,12 @@ export type Elaboration = {
     methodCalls?: { node: NodeId; callee: NodeId }[];
     /** Pure closure conversion: exactly-once callbacks closed over the current dependencies. */
     supplies?: NodeId[];
+    /**
+     * Defer mode: a function argument whose throws row exceeds the one its parameter states.
+     * `node` is the argument. The cases in `actual` but not `expected` escape uncaught;
+     * lowering wraps the value so the shared cases still pass through its typed channel.
+     */
+    throwsCoercions?: { node: NodeId; expected: SemanticType; actual: SemanticType }[];
     borrows: {
         id: string;
         node: NodeId;
@@ -433,6 +439,7 @@ export class ElaborationBuilder {
         fields: { name: string; type: Ty; value: LiteralValue }[];
     }[] = [];
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
+    readonly throwsCoercions: { node: NodeId; expected: Ty; actual: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
     readonly supplies = new Set<NodeId>();
@@ -674,6 +681,15 @@ export class ElaborationBuilder {
                     : i.arguments.map((a) => ({ ...a, type: type(a.type) })),
             })),
             captures: this.captures.map((c) => ({ ...c, type: type(c.type) })),
+            ...(this.throwsCoercions.length
+                ? {
+                      throwsCoercions: this.throwsCoercions.map((c) => ({
+                          node: c.node,
+                          expected: type(c.expected),
+                          actual: type(c.actual),
+                      })),
+                  }
+                : {}),
             ...(this.recordDefaults.length
                 ? {
                       recordDefaults: this.recordDefaults.map((d) => ({

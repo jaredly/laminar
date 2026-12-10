@@ -1,7 +1,7 @@
-// Phase 0 of docs/plans/allow-toplevel-errors.md pins how a platform application whose `main`
-// throws more than its contract allows currently fails. In defer, checking reports a
-// throws-mismatch at both enforcement sites and preparation still fails. Phases 4 and 5 accept
-// the extra throw and let it abort at run time instead.
+// Phase 4 of docs/plans/allow-toplevel-errors.md: in defer mode the checker accepts a platform
+// `main` that throws beyond its contract when every case both rows list has the same payload.
+// The coercion is recorded on the elaboration; lowering it is Phase 5, so preparation still
+// fails after checking. Strict mode keeps rejecting the call.
 import { afterAll, describe, expect, it } from 'bun:test';
 import {
     cpSync,
@@ -49,7 +49,10 @@ function workspace() {
     const file = join(root, 'app', 'main.lm');
     writeFileSync(file, APP);
     return {
-        request: (typeErrors: 'strict' | 'defer', onTypeErrors?: (error: CompileError) => void) => ({
+        request: (
+            typeErrors: 'strict' | 'defer',
+            onTypeErrors?: (error: CompileError) => void,
+        ) => ({
             file,
             text: readFileSync(file, 'utf8'),
             sourceId: file,
@@ -62,35 +65,35 @@ function workspace() {
 }
 
 describe('async-cli main that throws beyond the contract', () => {
-    it('defer reports throws-mismatch at Driver.run(main) and platformCheck0(main)', () => {
+    it('defer accepts the extra throw: checking reports no diagnostics', () => {
         const reported: CompileError[] = [];
-        expect(() =>
-            prepareProject(workspace().request('defer', (error) => reported.push(error))),
-        ).toThrow(CompileError);
-        const last = reported.at(-1)!;
-        expect(last.diagnostics.map((d) => d.code)).toEqual([
-            'throws-mismatch',
-            'throws-mismatch',
-        ]);
-        expect(last.diagnostics.map((d) => markedText(last, d))).toEqual([
-            'Driver.run(main)',
-            'platformCheck0(main)',
-        ]);
-        for (const diagnostic of last.diagnostics)
-            expect(diagnostic.message).toBe(
-                'These functions throw different errors: [OutputFailed] and [Boom, OutputFailed, ...a]',
-            );
+        let failure: unknown;
+        try {
+            prepareProject(workspace().request('defer', (error) => reported.push(error)));
+        } catch (error) {
+            failure = error;
+        }
+        // Preparation still fails past checking until Phase 5 lowers the adapter.
+        expect(failure).toBeDefined();
+        expect(reported.flatMap((error) => error.diagnostics).map((d) => d.code)).toEqual([]);
+        expect(
+            failure instanceof CompileError ? failure.diagnostics.map((d) => d.code) : [],
+        ).not.toContain('throws-mismatch');
     });
 
-    it('defer fails preparation with the synthetic check relabelled at main', () => {
+    it('strict still reports throws-mismatch at Driver.run(main)', () => {
         let failure: CompileError | undefined;
         try {
-            prepareProject(workspace().request('defer'));
+            prepareProject(workspace().request('strict'));
         } catch (error) {
-            failure = error as CompileError;
+            if (error instanceof CompileError) failure = error;
         }
         expect(failure).toBeInstanceOf(CompileError);
         expect(failure!.diagnostics.map((d) => d.code)).toEqual(['throws-mismatch']);
-        expect(failure!.diagnostics[0]!.primary?.label).toBe('required main interface');
+        const [diagnostic] = failure!.diagnostics;
+        expect(markedText(failure!, diagnostic!)).toBe('Driver.run(main)');
+        expect(diagnostic!.message).toBe(
+            'These functions throw different errors: [OutputFailed] and [Boom, OutputFailed, ...a]',
+        );
     });
 });
