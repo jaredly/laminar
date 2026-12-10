@@ -206,7 +206,12 @@ export function validateBoundary(
         authorizedResources: new Set(spec.authorizedResources ?? []),
         resourceOwnerId: spec.ownerId ?? '',
         abiVersion: spec.abiVersion,
-        allowNominalSums: spec.allowNominalSums === true,
+        // The TypeScript profiles convert nominal sums and recursive types (platform unions 04,
+        // stage 4); C and Go stay behind the internal flag until stages 7 and 8.
+        allowNominalSums:
+            spec.allowNominalSums === true ||
+            spec.profile === 'ts-node' ||
+            spec.profile === 'ts-browser',
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set([

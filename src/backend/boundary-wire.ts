@@ -163,6 +163,14 @@ export const tsUnionTypeName = (fingerprint: string): string => `LmU_${fingerpri
 export const tsRecordTypeName = (fingerprint: string): string => `LmT_${fingerprint}`;
 
 /**
+ * The deepest nesting of recursive values a host adapter converts, on every profile (platform
+ * unions 04). A value's depth is the number of recursive nominal values on its longest path
+ * (the outermost counts as 1): a `Chain` of `n` links ending in `End` has depth `n + 1`. List
+ * length and breadth do not count. A value deeper than this fails validation at its path.
+ */
+export const LM_WIRE_MAX_DEPTH = 1000;
+
+/**
  * Backend conversions of a `ref` plan arrive with the recursive C, Go and TypeScript stages
  * (platform unions 04, stages 4, 7 and 8). Until then a lowerer that meets one refuses it by name.
  */

@@ -1,8 +1,9 @@
 // Platform unions 04, stage 1: declared nominal sums (`type Msg := [Add(String), Done]`) in the
 // wire graph, validation and ABI fingerprints. A nominal sum is a `union` wire node that carries
 // its `nominalId`; recursion is covered by recursive-types.test.ts (stage 2). Acceptance is gated
-// behind the internal `BoundarySpec.allowNominalSums` flag and `emitBoundary` refuses a boundary that contains one
-// until the emitters are checked against them.
+// behind the internal `BoundarySpec.allowNominalSums` flag (always on for the TypeScript profiles
+// since stage 4, covered by ts-recursive.test.ts) and `emitBoundary` refuses a boundary that
+// contains one on the C and Go profiles until their emitters are checked against them.
 import { describe, expect, it } from 'bun:test';
 import {
     emitBoundary,

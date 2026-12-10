@@ -298,9 +298,10 @@ describe('recursive marshalling plan', () => {
         // A union reached only by ref is still named for the public type import.
         const root = signature(planned).parameters[2]!;
         expect(unionsIn(root).size).toBeGreaterThanOrEqual(2);
-        // The conversions arrive with the TypeScript stage; until then a ref is refused by name.
+        // A ref converts by calling the target's named adapter one level deeper (stage 4).
         const inside = walk(signature(planned).parameters[0]!).find((plan) => plan.kind === 'ref')!;
-        expect(() => toPublic(inside, 'v')).toThrow(/not yet implemented/);
+        expect(toPublic(inside, 'v')).toBe(`__lm_pub_${inside.fingerprint}(v, 1)`);
+        expect(toPublic(inside, 'v', 'd')).toBe(`__lm_pub_${inside.fingerprint}(v, d + 1)`);
     });
 
     it('orders a recursive component by by-value edges, independent of the entry', () => {

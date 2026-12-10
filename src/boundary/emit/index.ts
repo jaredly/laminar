@@ -87,16 +87,17 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
-    // Platform unions 04 stage 2 gate: recursive types validate and fingerprint, but no emitter
-    // handles a back-reference yet.
-    if (boundary.wireTypes.cyclic.size) throw recursiveTypesNotImplemented();
-    // Platform unions 04 stage 1 gate: validation and the wire graph accept declared nominal sums
-    // behind `BoundarySpec.allowNominalSums`, but the emitters are not yet checked against them
-    // (the TypeScript profile never consults the marshalling plan, so check here for all). Remove
-    // when the emitters pass their tests.
-    for (const node of boundary.wireTypes.nodes.values())
-        if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
-            throw nominalSumsNotImplemented();
+    // Platform unions 04 stages 1 and 2 gates: recursive types and nominal sums validate and
+    // fingerprint on every profile, but only the TypeScript profiles (stage 4) have conversions.
+    // The C and Go emitters (stages 7 and 8) refuse them until they do; the TypeScript profile
+    // never consults the marshalling plan, so the check is made here for all. Lift it per
+    // profile when that profile's conversions and tests exist.
+    if (boundary.profile !== 'ts-node' && boundary.profile !== 'ts-browser') {
+        if (boundary.wireTypes.cyclic.size) throw recursiveTypesNotImplemented();
+        for (const node of boundary.wireTypes.nodes.values())
+            if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
+                throw nominalSumsNotImplemented();
+    }
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,

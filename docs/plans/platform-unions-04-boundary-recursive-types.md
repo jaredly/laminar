@@ -213,6 +213,13 @@ because no conversion exists yet (the TypeScript, C and Go lowerers refuse a `re
 
 ## Stage 4: TypeScript glue and publication (first, because tea-ui needs only TS)
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `ts-node` and `ts-browser` accept and
+emit nominal sums and recursive types (the C and Go profiles, `emscripten-node` and `wasm-browser` keep both gates).
+Conversions are named adapter functions per recursive union or record, called by name at a `ref` with a depth
+counter checked against the new shared `LM_WIRE_MAX_DEPTH = 1000` (`src/backend/boundary-wire.ts`). Depth is the
+number of recursive nominal values on a path, so `n` chain links are `n + 1` levels. `test/boundary/ts-recursive.test.ts`
+covers the plan's list. The generator version was not advanced (see the log); do it with the last stage.
+
 - `toPublic`/`fromPublic` become named, mutually recursive adapter functions per cyclic union, called by name
   where the plan has a `ref` (inline expansion cannot be unbounded). Thread a depth counter through
   `fromPublic`; exceeding `LM_WIRE_MAX_DEPTH` fails at the path. Internal-to-public conversion is trusted but

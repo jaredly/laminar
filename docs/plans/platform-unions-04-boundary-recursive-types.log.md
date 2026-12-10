@@ -340,3 +340,94 @@ ref), `unionsIn` and the new `recursiveRecordsIn` (name the target, go no furthe
   harmless and keeps the rule trivial.
 - `generateTsBindings` and `lower.ts` now accept recursive record aliases, but nothing consumes them until
   stage 4 turns emission on; no end-to-end TS test exists for them yet.
+
+# Stage 4: TypeScript glue and publication
+
+Implemented for `ts-node` and `ts-browser`. Nominal sums and recursive types are accepted and emitted on those two
+profiles; every other profile is unchanged (C, Go, `emscripten-node` and `wasm-browser` all convert through the C or
+Go lowerers, not the TypeScript adapter, so they keep both gates). No preexisting fingerprint, snapshot or generated
+text moved: the contracts, fingerprint, emit, nominal-sum, recursive-types, recursive-plan, union and list suites
+(including the C, Go and Emscripten conformance runs) pass with only two expectation edits (below). New:
+`test/boundary/ts-recursive.test.ts` (45 tests, optimization on and off, Node and browser staging, tsc strict).
+
+## Gates: how they were lifted for the TypeScript profiles only
+
+- `validateBoundary` computes the transfer policy flag as `spec.allowNominalSums === true || profile is ts-node or
+  ts-browser`. The internal `BoundarySpec.allowNominalSums` flag still exists and still gates C and Go (the stage 1
+  contract and fingerprint tests that toggle it on `c-native` are untouched).
+- `emitBoundary` applies the stage 1 and stage 2 refusals only when the profile is not `ts-node` or `ts-browser`
+  (`recursiveTypesNotImplemented` first, then `nominalSumsNotImplemented`, as before). The gates inside `WirePlans`
+  were already gone in stage 3.
+- Two stale expectations changed: `recursive-plan.test.ts` asserted `toPublic` of a `ref` throws; it now asserts the
+  call text. `recursive-types.test.ts` asserted every profile refuses emission; it now lists the C and Go profiles
+  (the TypeScript profiles are asserted not to throw that error).
+
+## Design of the adapters (`src/backends/ts/wire.ts`)
+
+- **Named functions at a `ref`.** Every node with `recursive: true` (a nominal on a cycle, and the structural union
+  or record inside it) gets named functions `__lm_pub_<fp>(v, d)` and `__lm_int_<fp>(v, path, d)`; a `ref` is a call
+  to the target's function by name, so no expansion is unbounded. A recursive node is named by fingerprint alone
+  (its declaration fixes the list containers, so the plan's container key is dropped for it); a non-recursive union
+  keeps the stage 3 container key. A recursive *record* gets the same pair (inline records are unchanged).
+- **Depth threading.** `deep(plan)` is true for a recursive node, a `ref`, or anything containing one. Only the
+  adapters of deep plans take `d`; every other adapter, and every program without recursion, is byte-identical to
+  before (`DEPTH_HELPERS` is emitted only when a recursive function exists; asserted by a test with a plain
+  nominal sum). `toPublic` and `fromPublic` take a `depth` expression (`'0'` outside generated functions, `'d'`
+  inside). A `ref` hop passes `d + 1`; every other edge passes `d`; each recursive function starts with
+  `__lm_deep(d, path)`, which fails with `nesting is deeper than 1000 levels` when `d >= LM_WIRE_MAX_DEPTH`.
+- **What a level is** (the C and Go stages must match this exactly): the depth of a value is the number of recursive
+  nominal values on its longest path, outermost counted as 1, so `Chain` with `n` links ending in `End` is `n + 1`
+  levels and a `Tree` of nested `Branch` values with one `Leaf` at the bottom is `branches + 1`. At most
+  `LM_WIRE_MAX_DEPTH = 1000` levels are accepted (tested at exactly 1000 and 1001, and 999 versus 1000 links). The
+  structural union or record inside a nominal does not count, and two components that do not refer to each other
+  add (the depth is passed on, not reset). List length and breadth do not count. The constant lives in
+  `src/backend/boundary-wire.ts` as `LM_WIRE_MAX_DEPTH` for the C and Go stages to share.
+- **Both directions are capped.** Public to internal fails with an `invalid-value` `LaminarTrap` at a path
+  (`parameter 0.Branch.items[0][0]...: nesting is deeper than 1000 levels`; `result...` for a hosted result, `hosted
+  <symbol> error...` for an error payload). Internal to public is trusted but cut off the same way (path
+  `internal value`). A cyclic host object (a tree whose child list contains the tree, a self-linked chain, a
+  directory that lists itself) therefore fails after 1000 hops instead of looping or overflowing the stack.
+- **Collecting adapters.** `unionAdapters(plans, aggregates)` now also takes the aggregate table. It walks the
+  signature-position plans, emits functions for each union and each recursive record (first expansion wins, deduplicated
+  by name), records every `ref` fingerprint it meets and then walks the table definition of each recursive nominal
+  that had no expansion in those plans (a `List(Tree)` parameter only reaches `Tree` through a ref). The stage 3 note
+  that definitions carry container-accurate lists holds: a `Tree` reached only by a ref and one reached directly produced
+  one function pair each (asserted).
+- **Frames.** Converting a `Tree` costs about three JS frames per level (named function, list helper, element
+  closure) and a `Chain` one; depth 1000 converts under Bun and under Node's default stack (the built-artifact test runs
+  a 1000-level tree through `appTree` in Node). The program's own representation of these values needs no work from
+  the adapters, and the runtime did not overflow on a 1000-deep tree passed through a hosted call.
+- **Public types.** The stage 3 aliases are what hosts import: `LmU_<fp>` names itself in a recursive union, a recursive
+  record is `LmT_<fp>`, and `bindings.d.ts` and `program.d.ts` carry them (`readonly kids: LmT_..[]`). Narrowing on `tag`
+  works through the alias for `Tree`, `Chain` and `Node(Msg)` (a driver compiled with `tsc --strict` recurses over each),
+  and ill-typed callers (`items: ['1']`, a missing `kids`, a one-item `Link`, a wrong result type) are rejected.
+
+## Test corpus (`test/boundary/ts-recursive.test.ts`)
+
+One Laminar module with `Tree`, `Chain`, a recursive record `Dir`, mutual `A`/`B`, a plain nominal sum `Msg`, tea-ui's
+`Node(Msg)` shape, a record whose field is a structural union that points back (`Cell`) and a hosted operation that
+fails with a declared error carrying a `Tree`. Covers: round trips of object trees, chains, records, mutual recursion
+and `Node(Msg)`; 500-deep, 20000-wide and complete binary trees; depth exactly at 1000 and one over, for hosted
+results as well as parameters; chains of 900 (accepted) and 1100 (rejected); a cyclic host object in four shapes;
+aliasing in both directions (the host and the program each get fresh nodes); a shared substructure (a DAG) accepted and
+returned as independent copies; a recursive error payload next to a real declared error, valid and malformed;
+malformed input and results at exact paths (`unknown case`, arity, non-array, null, sparse, accessor, a missing
+recursive record field); the entry guard; generated text (named adapters, `d + 1` at a back-edge, one function per
+fingerprint, no depth machinery in a non-recursive program, Node and browser programs identical, entry-order
+independence); the Node artifact and the browser staged build; declarations under `tsc --strict`; and the C/Go gate.
+
+## Findings and deviations
+
+- **Generator version not advanced.** The plan says to advance it with the stage that changes output. Doing so moves
+  every ABI fingerprint and cache key and every snapshot, which the task forbids for this stage, and recursive programs
+  could not exist before this stage, so no stale cache entry can hold one. Advance `DEFAULT_GENERATOR_VERSION` in the
+  last stage (or the first stage that enables a native profile), refreshing the pinned fingerprints in one commit.
+- **Copy of a DAG is not shared.** A value that shares substructure converts to a fully expanded copy (and a DAG with
+  doubling sharing per level costs exponential time in its depth). Only a bound on depth exists, as in the plan's
+  `deep-copy-at-boundary` policy; the guide should say "a finite tree".
+- **The checked-error recursion needs a structural alias.** `={...}>` takes closed record, union and row-variable
+  names, so the corpus declares `type HostError = [Broken(String), Bad(Lookup.Tree)]` above the module's nominal
+  (the alias refers to the impl's type, which resolves).
+- **Not done here**: `wasm-browser` uses the C conversions, so it stays gated with C. `phase6-*` tests and the guide
+  were not edited (stage 9). Task text for tea-ui (stage 6) now has what it needs: `platformStep(model, msg)` with
+  `Node(Msg)` crosses as `{tag: 'Column', items: [[...]]}`, `Button` as `{tag: 'Button', items: [label, msg]}`.
