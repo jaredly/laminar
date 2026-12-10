@@ -3,6 +3,7 @@ import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { createExampleCatalog } from '../web/example-catalog.ts';
 import { inspectSource } from '../web/inspect.ts';
+import { platformOnlyMessage } from '../web/platform.ts';
 import { checkSource } from '../src/frontend.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
@@ -25,6 +26,23 @@ it('includes every repository .lm example verbatim and excludes generated files'
         expect(catalog[path.slice(3)]?.source).toBe(source);
     }
     expect(Object.values(catalog).every((sample) => sample.filename.endsWith('.lm'))).toBe(true);
+});
+
+it('explains why platform applications and modules cannot run in the playground', () => {
+    expect(platformOnlyMessage(catalog['examples/guess-my-number.lm'].source)).toContain(
+        'needs a platform',
+    );
+    expect(platformOnlyMessage(catalog['examples/server.lm'].source)).toContain('needs a platform');
+    expect(platformOnlyMessage(catalog['examples/platforms/demo-io/platform.lm'].source)).toContain(
+        'platform definition',
+    );
+    expect(platformOnlyMessage(catalog['examples/platforms/demo-io/Driver.lm'].source)).toContain(
+        'module host',
+    );
+    expect(platformOnlyMessage(catalog['examples/unions.lm'].source)).toBeUndefined();
+    expect(inspectSource(catalog['examples/guess-my-number.lm'].source, 'c').error).toContain(
+        'needs a platform',
+    );
 });
 
 it('discovers new nested examples and keeps duplicate basenames distinct in sorted order', () => {
