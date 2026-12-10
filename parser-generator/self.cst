@@ -43,7 +43,7 @@ RawOption {
 }
 
 function parseList(kind: Id, items: Pat[]): Pat {
-    if ("{[(".includes(kind.text[0])) {
+    if ("{[(<".includes(kind.text[0])) {
         // `[:`, `{:` and `(:` are wrappers of their own.
         const size = kind.text[1] === ":" ? 2 : 1;
         const listKind = kind.text.slice(size);
@@ -75,10 +75,11 @@ WrapperKind:Id {
     "{"
     "("
     "["
+    "<"
 }
 
 ListKind:Id {
-    re"[{([][ ,;:\n]"
+    re"[{([<][ ,;:\n]"
     ","
     ";"
     ""

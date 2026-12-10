@@ -167,7 +167,7 @@ grammar.add('RawOption', [
 ]);
 
 function parseList(kind: Id, items: Pat[]): Pat {
-    if ('{[('.includes(kind.text[0])) {
+    if ('{[(<'.includes(kind.text[0])) {
         const size = kind.text[1] === ':' ? 2 : 1;
         const listKind = kind.text.slice(size);
         return {
@@ -295,11 +295,13 @@ grammar.add('WrapperKind', [
     option(lit('(')),
     // WrapperKind:3
     option(lit('[')),
+    // WrapperKind:4
+    option(lit('<')),
 ]);
 
 grammar.add('ListKind', [
     // ListKind:1
-    option(re(/[{([][ ,;:\n]/)),
+    option(re(/[{([<][ ,;:\n]/)),
     // ListKind:2
     option(lit(',')),
     // ListKind:3

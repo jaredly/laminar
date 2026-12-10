@@ -71,16 +71,23 @@ const fail = (msg: string) => {
     throw new Error(msg);
 };
 
-export const stringify = (node: Node): string => {
+export const stringify = (node: Node, config = defaultConfig): string => {
     if (node.type === 'wrapper') {
-        let child = node.child ? stringify(node.child) : '';
+        let child = node.child ? stringify(node.child, config) : '';
         if (child.includes('\n') || child.length > 50) {
             child = '\n    ' + child.replace(/\n/g, '\n    ') + '\n';
         }
+        // A disallowed prefix (or an empty argument list) still needs a gap.
+        if (
+            node.kind === '<' &&
+            (!child ||
+                (/^[-+/~=*!@:#$%^&<>?.|]/.test(child) && !angleOperator('<' + child, config)))
+        )
+            child = ' ' + child;
         return `${node.kind}${child}${closer[node.kind]}`;
     }
     if (node.type !== 'list') return node.text;
-    const children = node.children.map((child) => stringify(child));
+    const children = node.children.map((child) => stringify(child, config));
     switch (node.kind) {
         case '':
             return children.join('');
@@ -95,7 +102,7 @@ export const stringify = (node: Node): string => {
                                       ? child.text
                                       : JSON.stringify(child), // fail('string text not an id'),
                               ).slice(1, -1)
-                            : '${' + stringify(child) + '}',
+                            : '${' + stringify(child, config) + '}',
                     )
                     .join('') +
                 '"'
@@ -136,10 +143,25 @@ export type Config = {
      * DSL reading, where `name:Rule` must always be a colon list.
      */
     colonPrecedence?: 'contextual' | 'tight';
+    /**
+     * An attached `<` opens an angle wrapper after a name: `Box<a>`.
+     * Comparisons use `a < b`; compound operators such as `<=` keep maximal munch.
+     * Configured prefixes can attach too (`Box<~a>`); others need a gap.
+     * Once opened, angles close at a leading `>` token boundary, including `>>`.
+     */
+    attachedAngles?: boolean;
+    /**
+     * Nonempty operator prefixes allowed immediately after an attached `<`.
+     * Only `<` is consumed; the remainder is lexed normally inside the wrapper.
+     * An empty list keeps every compound operator intact, even after a name.
+     */
+    attachedAnglePrefixes?: readonly string[];
     onComment?: (text: string, loc: number, multi: boolean) => void;
 };
 
 export const defaultConfig: Config = {
+    attachedAngles: true,
+    attachedAnglePrefixes: ['~'],
     id: idrx,
     op: oprx,
     aftercolon: aftercolon,
@@ -154,6 +176,7 @@ export const grammarConfig: Config = {
     ...defaultConfig,
     id: /[0-9a-zA-Z_']+/y,
     colonPrecedence: 'tight',
+    attachedAngles: false,
 };
 
 /** A mistake the lexer found, with the source it is about. */
@@ -295,12 +318,7 @@ export const readFile = (
     };
 };
 
-const addToWrapper = (
-    wrapper: { child?: Node },
-    sep: ListKind,
-    next: Node,
-    levels: ListKind[],
-) => {
+const addToWrapper = (wrapper: { child?: Node }, sep: ListKind, next: Node, levels: ListKind[]) => {
     const level = levels.indexOf(sep);
     if (
         !wrapper.child ||
@@ -412,43 +430,59 @@ const readId = (i: number, text: string, config: Config): void | { i: number; no
     }
 };
 
+/** Never split a compound angle operator unless its continuation is configured. */
+const angleOperator = (text: string, config: Config): boolean =>
+    text === '<' ||
+    (text.startsWith('<') &&
+        !!config.attachedAnglePrefixes?.some(
+            (prefix) => prefix.length > 0 && text.startsWith(prefix, 1),
+        ));
+
+/** Only the preceding token and the current operator token decide attachment. */
+const angleOpener = (
+    i: number,
+    config: Config,
+    token: Node | undefined,
+    previous?: { type: string; text?: string; end?: number },
+): boolean =>
+    !!config.attachedAngles &&
+    previous?.type === 'id' &&
+    previous.end === i &&
+    /^[a-zA-Z_]/.test(previous.text ?? '') &&
+    token?.type === 'op' &&
+    angleOperator(token.text, config);
+
 const read_ = (
     i: number,
     text: string,
     config: Config,
     state?: ReaderState,
+    previous?: Node,
 ): void | { i: number; node: Node } => {
     const idop = readId(i, text, config);
-    if (idop) {
-        return idop;
-    }
+    const angle = angleOpener(i, config, idop?.node, previous);
+    if (idop && !angle) return idop;
 
     switch (text[i]) {
         case '"':
             return readString(i, text, config, state);
         case "'":
             return readChar(i, text);
-        // case '<':
+        case '<':
         case '(':
         case '[':
         case '{': {
-            const result =
-                text[i + 1] === ':'
-                    ? readUntilCloser(
-                          i + 2,
-                          text,
-                          config,
-                          closer[(text[i] + ':') as '[:'],
-                          i,
-                          state,
-                      )
-                    : readUntilCloser(i + 1, text, config, closer[text[i]], i, state);
+            if (text[i] === '<' && !angle) return;
+            const paired = text[i] !== '<' && text[i + 1] === ':';
+            const result = paired
+                ? readUntilCloser(i + 2, text, config, closer[(text[i] + ':') as '[:'], i, state)
+                : readUntilCloser(i + 1, text, config, closer[text[i]], i, state);
             if (!result) throw new LexError(i, 'could not read what is inside ' + text[i]);
             return {
                 i: result.i + (result.closed === false ? 0 : 1),
                 node: {
                     type: 'wrapper',
-                    kind: (text[i] + (text[i + 1] === ':' ? ':' : '')) as WrapperKind,
+                    kind: (text[i] + (paired ? ':' : '')) as WrapperKind,
                     child: result.node,
                     loc: i,
                     end: result.i + (result.closed === false ? 0 : 1),
@@ -548,6 +582,7 @@ const readUntilCloser = (
     // unless what it holds starts after a newline (a block).
     let statementTight = !contextual || parentKind === '\n';
     let firstJoin = true;
+    let previous: Node | undefined;
     const finish = (closed: boolean) => {
         if (node.child) closeLists(node.child);
         return { i, node: node.child, closed };
@@ -649,9 +684,10 @@ const readUntilCloser = (
                     pendingLevel = levels[level];
                     continue;
                 }
-                const next = read_(i, text, config, state);
+                const next = read_(i, text, config, state, previous);
                 if (!next) throw unexpected(text, i, expected, opener);
                 addToWrapper(node, levels[level], next.node, levels);
+                previous = next.node;
                 i = next.i;
             } catch (error) {
                 if (!state || !(error instanceof LexError)) throw error;
@@ -829,9 +865,14 @@ export type SourceToken = {
 /** Lossless lexical events, including damaged suffixes. Uses the reader's token rules. */
 export function scanSource(text: string, config = defaultConfig): SourceToken[] {
     const tokens: SourceToken[] = [];
-    const modes: ({ kind: 'string' } | { kind: 'code'; braces: number })[] = [
-        { kind: 'code', braces: 0 },
+    const modes: ({ kind: 'string' } | { kind: 'code'; braces: number; closers: string[] })[] = [
+        { kind: 'code', braces: 0, closers: [] },
     ];
+    // Match tolerant reading when a closer skips damaged inner wrappers.
+    const closeDelimiter = (mode: { closers: string[] }, expected: string) => {
+        const at = mode.closers.lastIndexOf(expected);
+        if (at !== -1) mode.closers.length = at;
+    };
     const emit = (start: number, end: number, kind: SourceToken['kind']) => {
         if (end > start) tokens.push({ start, end, kind });
         return end;
@@ -845,7 +886,7 @@ export function scanSource(text: string, config = defaultConfig): SourceToken[] 
                 i = emit(i, Math.min(text.length, i + 1 + width), 'escape');
             } else if (text.startsWith('${', i)) {
                 i = emit(i, i + 2, 'punctuation');
-                modes.push({ kind: 'code', braces: 0 });
+                modes.push({ kind: 'code', braces: 0, closers: [] });
             } else if (text[i] === '"') {
                 i = emit(i, i + 1, 'string');
                 modes.pop();
@@ -894,12 +935,16 @@ export function scanSource(text: string, config = defaultConfig): SourceToken[] 
         }
         const pair = /^(?:[([{]:|:[)\]}])/.exec(text.slice(i, i + 2));
         if (pair) {
+            if ('([{'.includes(pair[0][0])) mode.closers.push(closer[pair[0] as '[:']);
+            else closeDelimiter(mode, pair[0]);
             if (pair[0][0] === '{') mode.braces++;
             if (pair[0] === ':}') mode.braces--;
             i = emit(i, i + 2, 'punctuation');
             continue;
         }
         if ('()[]{},;'.includes(text[i])) {
+            if ('([{'.includes(text[i])) mode.closers.push(closer[text[i] as '(']);
+            else if (')]}'.includes(text[i])) closeDelimiter(mode, text[i]);
             if (text[i] === '{') mode.braces++;
             if (text[i] === '}') mode.braces--;
             i = emit(i, i + 1, 'punctuation');
@@ -912,7 +957,22 @@ export function scanSource(text: string, config = defaultConfig): SourceToken[] 
                 continue;
             }
         }
+        if (text[i] === '>' && mode.closers.at(-1) === '>') {
+            mode.closers.pop();
+            i = emit(i, i + 1, 'punctuation');
+            continue;
+        }
         const token = readId(i, text, config);
+        const last = tokens.at(-1);
+        const previous =
+            last?.kind === 'identifier'
+                ? { type: 'id', text: text.slice(last.start, last.end), end: last.end }
+                : undefined;
+        if (angleOpener(i, config, token?.node, previous)) {
+            mode.closers.push('>');
+            i = emit(i, i + 1, 'punctuation');
+            continue;
+        }
         if (token && (token.node.type === 'id' || token.node.type === 'op')) {
             const kind =
                 token.node.type === 'op'
