@@ -122,6 +122,76 @@ elimination yet. Long-running allocation-heavy programs can exhaust the arena ev
 an individually freeing backend would fit in memory. Flattening, reusable allocation,
 proper public exports, and a Wasm GC profile remain future work.
 
+## Key limitations and future work
+
+### Language and runtime coverage
+
+The backend supports the tested synchronous pure and dual language subset, including
+specialized generics, closures and indirect calls, recursive nominal data, type-changing
+slots, owned and returned lenses, manual restoration, and checked errors. Dual mode itself
+is not excluded. The principal remaining language/runtime gap is concurrency:
+
+- **Tasks and channels:** spawn/detached calls, sleep, and channel creation/send/receive
+  have no implementation. There is no scheduler or suspension/resumption protocol.
+- **Host services:** only stdout is provided. `getInput`, `waitKey`, file operations, and
+  network/handle operations are unsupported. Random numbers are implemented, with the seed
+  policy described above. Unsupported imports fail during compilation; they do not fall
+  back to another backend or the reference evaluator.
+
+The acceptance corpus exercises these synchronous features; it is not a claim that every
+program accepted by the frontend has been tested on Wasm. In particular, the stdin/file
+fixtures check rejection rather than execution.
+
+### Execution and interoperability limits
+
+- **Memory use grows during an entry.** Physical storage is reclaimed only at entry
+  completion, even when logical ownership cleanup has already run. Boxed scalars,
+  aggregate references, lens descriptors, and restoration environments add allocation
+  and indirection overhead. A long computation can reach the default 16 MiB arena limit
+  with little live source data. Increasing `maxMemoryPages` raises the budget, not the
+  reclamation rate. A fatal trap does not provide checked-error recovery or unwinding.
+- **Recursion is stack-bounded.** Source recursion, including tail recursion, uses engine
+  calls. Deep recursion can overflow the engine stack. Some generated copy, equality, and
+  disposal helpers also recurse through data.
+- **The ABI is internal.** There are no parameterized public entries, library exports,
+  foreign callbacks, or direct platform adapters. A function-valued result is printed as
+  `"<function>"`, not returned as a callable host handle. The boxed layout is not compatible
+  with C/Emscripten layouts, and `call_indirect` checks core signatures by arity rather
+  than distinguishing every Laminar layout. Layout compatibility relies on concrete-IR
+  verification. The encoder caps signatures at 1,000 parameters/results; the hidden
+  environment consumes one parameter, leaving at most 999 source arguments.
+- **The binary needs its host adapter.** It is not a self-contained WASI executable.
+  Formatting, UTF-8 output, string equality, and Float remainder use `laminar` imports.
+  Parsed JSON results can lose precision for large integers, although the protocol text
+  retains their digits.
+- **Browser support is a compilation/runner API.** Selecting `wasm-browser` in
+  `wasmTarget` does not create a browser application or platform adapter. The current gate
+  runs the same binaries on Bun and Node; it does not run a real-browser integration
+  suite. There is no playground UI or Wasm GC profile.
+
+### Future work
+
+1. **Broaden conformance and measurement.** Extend language/error edge-case coverage,
+   exercise real browser hosts, and measure allocation volume, peak memory, code size,
+   and execution time against the other backends.
+2. **Reduce allocation and reclaim storage during execution.** Unbox values that need no
+   address, consider flattened aggregate ABIs, reduce temporary lens objects, and capture
+   only the state restoration continuations actually need. Add reusable allocation with
+   leak/double-free checks, or design a separate Wasm GC profile. Preserve ownership and
+   restoration ordering independently of the physical reclamation strategy.
+3. **Make deep recursion practical.** Lower self tail calls to loops or introduce an
+   explicitly gated tail-call target feature, including engine compatibility tests.
+4. **Define a public host boundary.** Add parameter/result marshalling, owned handles,
+   callbacks, lifetime and re-entry rules, and direct platform adapters. Version the host
+   import contract; a WASI profile would be a separate target/runtime choice.
+5. **Add services and concurrency deliberately.** Extend declared host capabilities for
+   stdin/files/network, then provide the scheduler and channel/task operations needed for
+   suspending programs while preserving lens restoration and checked-error propagation.
+
+The historical [codegen plan](plans/wasm-codegen-plan.md) contains alternatives for
+flattening, allocation, and Wasm GC. These are design directions, not implemented features
+or a commitment to its original phase ordering.
+
 ## Host boundary and validation
 
 The `laminar` import module supplies scalar/UTF-8 printing and formatting, string equality,
