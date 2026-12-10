@@ -1,12 +1,8 @@
 # No builtin effects: move `getInput`, `waitKey` and friends into a platform
 
-## Request
-
-It looks like `getInput` and `waitKey` are still hanging around, even after we added the whole
-`Platforms` setup. I'd like to remove them from the core runtime, and move them into a platform for
-examples that need it. Examples that don't use a platform, that do use these functions (and any
-other effectful functions like readFile or whatever we have) should be migrated to use a platform.
-Maybe call the platform `demo-io` or something.
+Request: [`docs/tasks/no-builtin-effects.md`](../tasks/no-builtin-effects.md). Remove `getInput`, `waitKey` and the
+other effectful builtins from the core runtime, add a `demo-io` platform, and migrate platformless
+examples onto it.
 
 ## Where things stand
 
