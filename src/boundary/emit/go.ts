@@ -7,6 +7,7 @@ import type {
     GoBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
+import { goUnionTypeName } from '../../backend/boundary-wire.ts';
 
 const goWireType = (plan: WireValuePlan): string => {
     switch (plan.kind) {
@@ -32,21 +33,30 @@ const goWireType = (plan: WireValuePlan): string => {
             return 'uint64';
         case 'record':
             return `Lm_${plan.fingerprint}`;
+        case 'union':
+            return goUnionTypeName(plan.fingerprint);
     }
 };
 
 const comment = (text: string): string => `// ${text.replace(/[\r\n]+/g, ' ')}`;
 
-const recordDeclarations = (records: GoBoundaryOptions['records']): string[] =>
-    records.flatMap((record) => [
-        comment(`wire record ${record.fingerprint}`),
-        `type Lm_${record.fingerprint} struct {`,
-        ...record.fields.map(
-            (field) => `\tF_${field.hex} ${goWireType(field.plan)} // ${field.name}`,
-        ),
-        '}',
-        '',
-    ]);
+// Union declarations, constructors and inspection helpers are published by platform unions
+// stage 4; `emitBoundary` refuses any boundary containing a union until then, so only records
+// reach this point. The aggregate sequence is already in dependency order.
+const recordDeclarations = (aggregates: GoBoundaryOptions['aggregates']): string[] =>
+    aggregates.flatMap((record) =>
+        record.kind !== 'record'
+            ? []
+            : [
+                  comment(`wire record ${record.fingerprint}`),
+                  `type Lm_${record.fingerprint} struct {`,
+                  ...record.fields.map(
+                      (field) => `\tF_${field.hex} ${goWireType(field.plan)} // ${field.name}`,
+                  ),
+                  '}',
+                  '',
+              ],
+    );
 
 const errorDeclarations = (errors: GoBoundaryOptions['errors']): string[] =>
     errors.flatMap((row) => errorDeclaration(row));
@@ -108,7 +118,7 @@ export function generateGo(plan: GoBoundaryOptions): string {
         '\tFailure *Fatal',
         '}',
         '',
-        ...recordDeclarations(plan.records),
+        ...recordDeclarations(plan.aggregates),
         ...errorDeclarations(plan.errors),
         ...outcomeAliases([...plan.hosts, ...plan.exports]),
         '',

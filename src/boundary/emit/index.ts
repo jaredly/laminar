@@ -84,7 +84,7 @@ export function emitBoundary(
     // Platform unions stage 1 gate: validation and the wire graph accept unions behind
     // `BoundarySpec.allowStructuralUnions`, but no profile can generate or convert them yet
     // (the TypeScript profile never consults the marshalling plan, so check here for all).
-    // Remove when the stage 2-5 emitters land.
+    // The shared marshalling plan (stage 2) exists; remove this when the stage 3-5 emitters land.
     for (const node of boundary.wireTypes.nodes.values())
         if (node.shape.tag === 'union') throw unionsNotImplemented();
     const loweringFingerprint = `sha256:${stableHash(

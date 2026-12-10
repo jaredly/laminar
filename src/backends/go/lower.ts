@@ -68,6 +68,7 @@ import type {
     GoBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
+import { goUnionTypeName } from '../../backend/boundary-wire.ts';
 import {
     lowerWritebacks,
     type JoinGroup,
@@ -697,6 +698,8 @@ ${joinCode(
                 return 'uint64';
             case 'record':
                 return `Lm_${plan.fingerprint}`;
+            case 'union':
+                return goUnionTypeName(plan.fingerprint);
         }
     };
     const goWireField = (plan: { hex: string }): string => `F_${plan.hex}`;
@@ -711,6 +714,7 @@ ${joinCode(
             case 'bytes':
                 return 'nil';
             case 'record':
+            case 'union':
                 return `${goWireType(plan)}{}`;
             default:
                 return '0';
@@ -724,6 +728,9 @@ ${joinCode(
             ),
         );
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        // Platform unions stage 4 adds the conversions; `emitBoundary` refuses unions until then.
+        if (plan.kind === 'union')
+            return unsupported('Structural union wire conversions are not implemented in Go');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;

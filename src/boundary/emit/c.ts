@@ -7,6 +7,7 @@ import type {
     CBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
+import { cUnionTypeName } from '../../backend/boundary-wire.ts';
 import type { ValidatedBoundary } from '../types.ts';
 
 const wireCType = (plan: WireValuePlan): string => {
@@ -30,30 +31,40 @@ const wireCType = (plan: WireValuePlan): string => {
             return 'uint64_t';
         case 'record':
             return `lm_t_${plan.fingerprint}`;
+        case 'union':
+            return cUnionTypeName(plan.fingerprint);
     }
 };
 
 const cComment = (text: string): string =>
     `/* ${text.replace(/\*\//g, '* /').replace(/[\r\n]+/g, ' ')} */`;
 
-const recordDeclarations = (records: CBoundaryOptions['records']): string[] =>
-    records.flatMap((record) => [
-        '',
-        cComment(`wire record ${record.fingerprint}`),
-        cComment(
-            `field map: ${
-                record.fields.map((field) => `f_${field.hex}=${field.name}`).join(', ') ||
-                '(empty record)'
-            }`,
-        ),
-        `typedef struct lm_t_${record.fingerprint} {`,
-        ...(record.fields.length
-            ? record.fields.map(
-                  (field) => `    ${wireCType(field.plan)} f_${field.hex};${cComment(field.name)}`,
-              )
-            : ['    uint8_t reserved; /* empty record placeholder */']),
-        `} lm_t_${record.fingerprint};`,
-    ]);
+// Union declarations, constructors and inspection helpers are published by platform unions
+// stage 3; `emitBoundary` refuses any boundary containing a union until then, so only records
+// reach this point. The aggregate sequence is already in dependency order.
+const recordDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] =>
+    aggregates.flatMap((record) =>
+        record.kind !== 'record'
+            ? []
+            : [
+                  '',
+                  cComment(`wire record ${record.fingerprint}`),
+                  cComment(
+                      `field map: ${
+                          record.fields.map((field) => `f_${field.hex}=${field.name}`).join(', ') ||
+                          '(empty record)'
+                      }`,
+                  ),
+                  `typedef struct lm_t_${record.fingerprint} {`,
+                  ...(record.fields.length
+                      ? record.fields.map(
+                            (field) =>
+                                `    ${wireCType(field.plan)} f_${field.hex};${cComment(field.name)}`,
+                        )
+                      : ['    uint8_t reserved; /* empty record placeholder */']),
+                  `} lm_t_${record.fingerprint};`,
+              ],
+    );
 
 const errorDeclarations = (errors: CBoundaryOptions['errors']): string[] =>
     errors.flatMap((row) => errorDeclaration(row));
@@ -113,7 +124,7 @@ const hostParameter = (
     ownership?: string,
 ): string => {
     const base =
-        parameter.kind === 'record'
+        parameter.kind === 'record' || parameter.kind === 'union'
             ? `const ${wireCType(parameter)} *a${index}`
             : `${wireCType(parameter)} a${index}`;
     return parameter.kind === 'resource' && ownership ? `${base} /* ${ownership} handle */` : base;
@@ -148,7 +159,7 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '    void (*release)(void *context);',
         '} lm_owner;',
         'typedef struct { const char *code; const char *message; } lm_failure;',
-        ...recordDeclarations(plan.records),
+        ...recordDeclarations(plan.aggregates),
         ...errorDeclarations(plan.errors),
         ...plan.hosts.flatMap((host) =>
             outcomeDeclaration(host.outcomeType, host.signature.result, host.errorType),

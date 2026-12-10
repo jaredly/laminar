@@ -61,6 +61,7 @@ import type {
     CBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
+import { cUnionTypeName } from '../../backend/boundary-wire.ts';
 
 type Completion = (body: Statement[]) => void;
 /**
@@ -1367,6 +1368,8 @@ export function lowerC(
                 return 'uint64_t';
             case 'record':
                 return `lm_t_${plan.fingerprint}`;
+            case 'union':
+                return cUnionTypeName(plan.fingerprint);
         }
     };
     const cWireField = (field: { hex: string }): string => `f_${field.hex}`;
@@ -1606,6 +1609,9 @@ export function lowerC(
     };
     /** Generate (once) the wire<->concrete conversion for one plan at one concrete layout. */
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        // Platform unions stage 3 adds the conversions; `emitBoundary` refuses unions until then.
+        if (plan.kind === 'union')
+            return unsupported('Structural union wire conversions are not implemented in C');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
