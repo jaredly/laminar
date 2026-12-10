@@ -1,0 +1,1462 @@
+import { wasmRecordSize } from './layout.ts';
+import {
+    maxCollectionBytes,
+    maxCollectionLength,
+    arrayResourceMessage,
+} from '../../resource-limits.ts';
+import { runtimeDefinition } from '../../runtime-services.ts';
+import { requireImport } from '../../runtime-imports.ts';
+import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '../../backend/target.ts';
+import { verifyConcreteProgram } from '../../concrete-ir/verify-concrete.ts';
+import {
+    concreteBlocks,
+    type ConcreteProgram,
+    type ConcreteBlock,
+    type ConcreteLayout,
+} from '../../concrete-ir/concrete-ir.ts';
+import { constructorArity } from '../../concrete-ir/layout-definitions.ts';
+import {
+    decodeLiteral,
+    positions,
+    type IRPattern,
+    type SlotRef,
+    type Cleanup,
+    type UnwindStep,
+} from '../../typed-ir/typed-ir.ts';
+import { reportingName, reportingDescriptors, layoutReportingDescriptor } from '../../reporting.ts';
+import {
+    call,
+    f64,
+    func,
+    get,
+    i32,
+    i64,
+    iff,
+    ins,
+    set,
+    type Instruction as I,
+    type WasmFunction,
+    type WasmModule,
+    type ValueType,
+} from './syntax.ts';
+import {
+    runtime,
+    load,
+    store,
+    op,
+    at,
+    add,
+    global,
+    globalSet,
+    drop,
+    ret,
+    trap,
+} from './runtime.ts';
+
+const unsupported = (message: string): never => {
+    throw new BackendDiagnostic('unsupported-wasm', message);
+};
+class Builder {
+    constructor(
+        readonly fn: WasmFunction,
+        public body = fn.body,
+    ) {}
+    local(type: ValueType = 'i32'): string {
+        const name = `v${this.fn.locals.length}`;
+        this.fn.locals.push({ name, type });
+        return name;
+    }
+    save(value: I, type: ValueType = 'i32'): I {
+        const name = this.local(type);
+        this.body.push(set(name, value));
+        return get(name);
+    }
+    alloc(size: number): I {
+        return this.save(call('allocate', i32(Math.max(size, 8))));
+    }
+    words(values: I[]): I {
+        const p = this.alloc(wasmRecordSize(values.length));
+        values.forEach((v, n) => this.body.push(store(p, v, n * 4)));
+        return p;
+    }
+    scalar(value: I, type: ValueType): I {
+        const p = this.alloc(8);
+        this.body.push(ins(`${type}.store`, [p, value]));
+        return p;
+    }
+    lens(kind: number, target: I, n = 0, callback = 0, env = i32(0)): I {
+        return this.words([i32(kind), target, i32(n), i32(callback), env, i32(0)]);
+    }
+    own(value: I): I {
+        return this.lens(0, this.words([value]));
+    }
+    project(lens: I, n: number): I {
+        return this.lens(2, lens, n);
+    }
+    finish(lens: I): void {
+        this.body.push(drop(call('lens_finish', lens)));
+    }
+}
+export type WasmOptions = {
+    /** Hard bound on the execution arena, in 64KiB pages. */ maxMemoryPages?: number;
+    dispatch?: boolean;
+};
+/**
+ * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
+ * All computation and control flow execute in Wasm; the host only formats scalar output.
+ */
+export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): WasmModule {
+    targetConfig(program.target);
+    if (program.target.abi !== 'wasm' || program.target.toolchain.version !== wasmEncoderVersion)
+        throw new BackendDiagnostic(
+            'invalid-target',
+            'Direct Wasm requires the current wasmTarget() profile',
+        );
+    verifyConcreteProgram(program);
+    const max = options.maxMemoryPages ?? 256;
+    if (!Number.isInteger(max) || max < 1 || max > 32767)
+        throw new BackendDiagnostic('invalid-wasm-memory', 'maxMemoryPages must be in [1, 32767]');
+    const module: WasmModule = {
+        imports: [
+            { name: 'print_number', params: ['f64'], results: [] },
+            { name: 'print_int', params: ['i64'], results: [] },
+            { name: 'print_word', params: ['i64', 'i32'], results: [] },
+            { name: 'print_char', params: ['i32'], results: [] },
+            { name: 'print_string', params: ['i32', 'i32'], results: [] },
+            { name: 'write_string', params: ['i32', 'i32'], results: [] },
+            { name: 'string_equal', params: ['i32', 'i32', 'i32', 'i32'], results: ['i32'] },
+            { name: 'format_number', params: ['f64'], results: ['i32'] },
+            { name: 'format_int', params: ['i64'], results: ['i32'] },
+            { name: 'format_word', params: ['i64'], results: ['i32'] },
+            { name: 'format_char', params: ['i32'], results: ['i32'] },
+            { name: 'quote_string', params: ['i32', 'i32'], results: ['i32'] },
+            { name: 'remainder', params: ['f64', 'f64'], results: ['f64'] },
+            { name: 'putchar', params: ['i32'], results: [] },
+            { name: 'trap', params: ['i32'], results: [] },
+        ].map((i) => ({ ...i, module: 'laminar' })) as WasmModule['imports'],
+        functions: [],
+        globals: [
+            { name: 'heap', value: 16, mutable: true },
+            { name: 'error', value: 0, mutable: true },
+            { name: 'rng', value: -1831433054, mutable: true },
+        ],
+        memory: { min: 1, max },
+        table: [],
+        data: [],
+        exports: [
+            { name: 'allocate', kind: 'function', value: 'allocate' },
+            { name: 'memory', kind: 'memory', value: '' },
+            { name: 'main', kind: 'function', value: 'main' },
+            { name: 'heap', kind: 'global', value: 'heap' },
+            { name: 'rng', kind: 'global', value: 'rng' },
+        ],
+    };
+    runtime(module);
+    const layouts = new Map(program.layouts.map((l) => [l.id, l]));
+    const layout = (id: string): ConcreteLayout =>
+        layouts.get(id) ?? unsupported(`Unknown layout ${id}`);
+    const abis = new Map(program.abis.map((a) => [a.id, a]));
+    const codes = new Map(program.code.map((c, n) => [c.id, `code${n}`]));
+    const wrappers = new Map(program.wrappers.map((w, n) => [w.id, `wrapper${n}`]));
+    const tagNames = [
+        ...new Set(
+            program.layouts
+                .filter((l) => l.kind === 'union')
+                .flatMap((l) => l.fields.map((f) => f.name)),
+        ),
+    ].sort();
+    const tag = (name: string) => {
+        const n = tagNames.indexOf(name);
+        return n < 0 ? unsupported(`Unknown constructor ${name}`) : n + 1;
+    };
+    const table = (name: string) => {
+        let n = module.table.indexOf(name);
+        if (n < 0) {
+            n = module.table.length;
+            module.table.push(name);
+        }
+        return n + 1;
+    };
+    const unit = i32(8);
+    const lensLayout = (id: string) => JSON.parse(layout(id).key)[2] === 'lens';
+    const scalarType = (id: string): ValueType =>
+        ['i64', 'u64'].includes(layout(id).kind)
+            ? 'i64'
+            : layout(id).kind === 'f64'
+              ? 'f64'
+              : 'i32';
+    const scalarRead = (id: string, p: I): I => ins(`${scalarType(id)}.load`, [p]);
+    const literal = (b: Builder, v: Parameters<typeof decodeLiteral>[0] | boolean | null): I => {
+        if (v === null) return unit;
+        if (typeof v === 'boolean') return b.scalar(i32(Number(v)), 'i32');
+        const decoded = decodeLiteral(v);
+        if (typeof decoded === 'number') return b.scalar(f64(decoded), 'f64');
+        if (typeof decoded === 'bigint') return b.scalar(i64(decoded), 'i64');
+        if (decoded.kind === 'char') return b.scalar(i32(decoded.code), 'i32');
+        return b.scalar(
+            decoded.type === 'U64'
+                ? i64(BigInt.asIntN(64, decoded.value))
+                : i32(Number(decoded.value)),
+            decoded.type === 'U64' ? 'i64' : 'i32',
+        );
+    };
+    let dataEnd = 16;
+    const text = (b: Builder, value: string): I => {
+        const bytes = new TextEncoder().encode(value),
+            offset = dataEnd;
+        module.data.push({ offset, bytes });
+        dataEnd += bytes.length;
+        return b.words([i32(offset), i32(bytes.length)]);
+    };
+    const emitText = (body: I[], text: string) => {
+        for (const c of text) body.push(call('putchar', i32(c.codePointAt(0)!)));
+    };
+    const variant = (id: string, name: string) =>
+        layout(id).fields.find((f) => f.name === name) ?? unsupported(`No variant ${name}`);
+    const variantLayout = (id: string, name: string) => {
+        const f = variant(id, name);
+        return 'layout' in f && f.layout ? f.layout : unsupported('Missing payload');
+    };
+    const children = (id: string) =>
+        layout(id).fields.map((f) =>
+            'layout' in f && f.layout ? f.layout : unsupported('Not a data field'),
+        );
+    const printerNames = new Map<string, string>(),
+        cloneNames = new Map<string, string>(),
+        equalityNames = new Map<string, string>();
+    const descriptors = reportingDescriptors(program.semantic.program.nominalTypes);
+    function each(b: Builder, count: I, emit: (index: I) => void): void {
+        const k = b.local(),
+            saved = b.body,
+            body: I[] = [],
+            label = `loop${b.fn.locals.length}`;
+        saved.push(set(k, i32(0)));
+        b.body = body;
+        body.push(ins('br_if', [op('i32.ge_u', get(k), count)], label + 'end'));
+        emit(get(k));
+        body.push(set(k, add(get(k), i32(1))), ins('br', [], label));
+        b.body = saved;
+        saved.push({
+            op: 'block',
+            args: [],
+            immediate: label + 'end',
+            then: [{ op: 'loop', args: [], immediate: label, then: body }],
+        });
+    }
+    const element = (id: string) => (layout(id).fields[0] as { layout: string }).layout;
+    function printer(id: string): string {
+        const existing = printerNames.get(id);
+        if (existing) return existing;
+        const name = `print${printerNames.size}`;
+        printerNames.set(id, name);
+        const fn = func(name, 1, []),
+            b = new Builder(fn),
+            l = layout(id),
+            p = get('p0');
+        module.functions.push(fn);
+        const opaque = layoutReportingDescriptor(l.key, descriptors);
+        if (opaque) {
+            emitText(b.body, JSON.stringify(opaque.opaque));
+            return name;
+        }
+        if (l.kind === 'unit') emitText(b.body, 'null');
+        else if (l.kind === 'bool')
+            b.body.push(
+                iff(
+                    load(p),
+                    (() => {
+                        const out: I[] = [];
+                        emitText(out, 'true');
+                        return out;
+                    })(),
+                    (() => {
+                        const out: I[] = [];
+                        emitText(out, 'false');
+                        return out;
+                    })(),
+                ),
+            );
+        else if (l.kind === 'i64' || l.kind === 'f64')
+            b.body.push(call(l.kind === 'i64' ? 'print_int' : 'print_number', scalarRead(id, p)));
+        else if (['u8', 'u32', 'u64'].includes(l.kind))
+            b.body.push(
+                call(
+                    'print_word',
+                    l.kind === 'u64' ? scalarRead(id, p) : op('i64.extend_i32_u', load(p)),
+                    i32(l.kind === 'u8' ? 8 : l.kind === 'u32' ? 32 : 64),
+                ),
+            );
+        else if (l.kind === 'char') b.body.push(call('print_char', load(p)));
+        else if (l.kind === 'string') b.body.push(call('print_string', load(p), load(p, 4)));
+        else if (l.kind === 'record') {
+            if (program.callables.some((c) => c.layout === id)) {
+                emitText(b.body, '"<function>"');
+                return name;
+            }
+            emitText(b.body, '[');
+            children(id).forEach((child, n) => {
+                if (n) emitText(b.body, ',');
+                b.body.push(call(printer(child), load(p, n * 4)));
+            });
+            emitText(b.body, ']');
+        } else if (l.kind === 'union') {
+            const isList =
+                l.fields
+                    .map((f) => f.name)
+                    .sort()
+                    .join(',') === 'cons,nil';
+            if (isList) {
+                const node = b.local(),
+                    first = b.local();
+                b.body.push(set(node, p), set(first, i32(1)));
+                emitText(b.body, '[');
+                const v = variantLayout(id, 'cons'),
+                    c = children(v),
+                    loopBody: I[] = [];
+                loopBody.push(
+                    ins('br_if', [op('i32.eq', load(get(node)), i32(tag('nil')))], 'end'),
+                );
+                loopBody.push(
+                    iff(op('i32.eqz', get(first)), [call('putchar', i32(44))]),
+                    set(first, i32(0)),
+                    call(printer(c[0]), load(load(get(node), 4))),
+                    set(node, load(load(get(node), 4), 4)),
+                    ins('br', [], 'again'),
+                );
+                b.body.push({
+                    op: 'block',
+                    args: [],
+                    immediate: 'end',
+                    then: [{ op: 'loop', args: [], immediate: 'again', then: loopBody }],
+                });
+                emitText(b.body, ']');
+            } else {
+                for (const f of l.fields) {
+                    const side: I[] = [],
+                        v = variantLayout(id, f.name);
+                    emitText(
+                        side,
+                        `{"kind":"variant","name":${JSON.stringify(reportingName(f.name))},"items":[`,
+                    );
+                    const arity =
+                        constructorArity(program.semantic.program.imports, l.key, f.name) ??
+                        (layout(v).kind === 'unit' ? 0 : 1);
+                    if (arity === 1) side.push(call(printer(v), load(p, 4)));
+                    else if (arity > 1)
+                        children(v).forEach((c, n) => {
+                            if (n) emitText(side, ',');
+                            side.push(call(printer(c), load(load(p, 4), n * 4)));
+                        });
+                    emitText(side, ']}');
+                    b.body.push(
+                        iff(op('i32.eq', load(p), i32(tag(f.name))), [...side, ins('return')]),
+                    );
+                }
+                b.body.push(...trap(5));
+            }
+        } else if (l.kind === 'vector') {
+            emitText(b.body, '[');
+            each(b, load(p, 4), (k) => {
+                b.body.push(
+                    iff(k, [call('putchar', i32(44))]),
+                    call(printer(element(id)), load(add(load(p), op('i32.mul', k, i32(4))))),
+                );
+            });
+            emitText(b.body, ']');
+        } else unsupported(`Printing ${l.kind}`);
+        return name;
+    }
+    function clone(id: string): string {
+        const old = cloneNames.get(id);
+        if (old) return old;
+        const name = `copy${cloneNames.size}`;
+        cloneNames.set(id, name);
+        const fn = func(name, 1),
+            b = new Builder(fn),
+            p = get('p0'),
+            l = layout(id);
+        module.functions.push(fn);
+        if (l.kind === 'record' && !program.callables.some((c) => c.layout === id))
+            b.body.push(b.words(children(id).map((c, n) => call(clone(c), load(p, n * 4)))));
+        else if (l.kind === 'union') {
+            for (const f of l.fields) {
+                const side = new Builder(fn, []);
+                const v = side.save(
+                    call('make_union', load(p), call(clone(variantLayout(id, f.name)), load(p, 4))),
+                );
+                side.body.push(ret(v));
+                b.body.push(iff(op('i32.eq', load(p), i32(tag(f.name))), side.body));
+            }
+            b.body.push(...trap(5));
+        } else if (l.kind === 'vector') {
+            const length = b.save(load(p, 4)),
+                data = b.save(call('allocate', op('i32.mul', length, i32(4))));
+            each(b, length, (k) =>
+                b.body.push(
+                    store(
+                        add(data, op('i32.mul', k, i32(4))),
+                        call(clone(element(id)), load(add(load(p), op('i32.mul', k, i32(4))))),
+                    ),
+                ),
+            );
+            b.body.push(b.words([data, length]));
+        } else b.body.push(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
+        return name;
+    }
+    function equality(id: string): string {
+        const old = equalityNames.get(id);
+        if (old) return old;
+        const name = `equal${equalityNames.size}`;
+        equalityNames.set(id, name);
+        const fn = func(name, 2),
+            b = new Builder(fn),
+            p = get('p0'),
+            q = get('p1'),
+            l = layout(id);
+        module.functions.push(fn);
+        let result: I = i32(1);
+        if (l.kind === 'record')
+            result = children(id).reduce(
+                (a, c, n) => op('i32.and', a, call(equality(c), load(p, n * 4), load(q, n * 4))),
+                result,
+            );
+        else if (l.kind === 'union') {
+            b.body.push(iff(op('i32.ne', load(p), load(q)), [ret(i32(0))]));
+            for (const f of l.fields)
+                b.body.push(
+                    iff(op('i32.eq', load(p), i32(tag(f.name))), [
+                        ret(call(equality(variantLayout(id, f.name)), load(p, 4), load(q, 4))),
+                    ]),
+                );
+            b.body.push(...trap(5));
+            return name;
+        } else if (l.kind === 'vector') {
+            b.body.push(iff(op('i32.ne', load(p, 4), load(q, 4)), [ret(i32(0))]));
+            each(b, load(p, 4), (k) =>
+                b.body.push(
+                    iff(
+                        op(
+                            'i32.eqz',
+                            call(
+                                equality(element(id)),
+                                load(add(load(p), op('i32.mul', k, i32(4)))),
+                                load(add(load(q), op('i32.mul', k, i32(4)))),
+                            ),
+                        ),
+                        [ret(i32(0))],
+                    ),
+                ),
+            );
+        } else if (l.kind === 'string')
+            result = call('string_equal', load(p), load(p, 4), load(q), load(q, 4));
+        else if (l.kind !== 'unit')
+            result = op(`${scalarType(id)}.eq`, scalarRead(id, p), scalarRead(id, q));
+        b.body.push(result);
+        return name;
+    }
+    const displays = new Map<string, string>();
+    function display(id: string, nested = false): string {
+        const key = `${id}:${nested}`,
+            old = displays.get(key);
+        if (old) return old;
+        const fn = func(`display${displays.size}`, 1),
+            b = new Builder(fn),
+            l = layout(id),
+            p = get('p0');
+        displays.set(key, fn.name);
+        module.functions.push(fn);
+        let result: I;
+        if (l.kind === 'unit') result = text(b, '()');
+        else if (l.kind === 'string')
+            result = nested ? call('quote_string', load(p), load(p, 4)) : p;
+        else if (l.kind === 'record') {
+            result = text(b, '(');
+            children(id).forEach((child, n) => {
+                if (n) result = b.save(call('string_concat', result, text(b, ', ')));
+                result = b.save(
+                    call('string_concat', result, call(display(child, true), load(p, n * 4))),
+                );
+            });
+            result = call('string_concat', result, text(b, ')'));
+        } else if (l.kind === 'bool') {
+            const out = b.local();
+            const yes = new Builder(fn, []),
+                no = new Builder(fn, []);
+            yes.body.push(set(out, text(yes, 'true')));
+            no.body.push(set(out, text(no, 'false')));
+            b.body.push(iff(load(p), yes.body, no.body));
+            result = get(out);
+        } else if (l.kind === 'f64') result = call('format_number', scalarRead(id, p));
+        else if (l.kind === 'i64') result = call('format_int', scalarRead(id, p));
+        else if (l.kind === 'char') result = call('format_char', load(p));
+        else if (['u8', 'u32', 'u64'].includes(l.kind))
+            result = call(
+                'format_word',
+                l.kind === 'u64' ? scalarRead(id, p) : op('i64.extend_i32_u', load(p)),
+            );
+        else return unsupported(`String interpolation of ${l.kind}`);
+        b.body.push(result);
+        return fn.name;
+    }
+    function raise(b: Builder, name: string, payload = unit): void {
+        const spelling = tagNames.find((n) => reportingName(n) === name) ?? name;
+        b.body.push(globalSet('error', call('make_union', i32(tag(spelling)), payload)));
+    }
+    function native(
+        b: Builder,
+        definition: string,
+        args: I[],
+        argLayouts: string[],
+        result: string,
+    ): I {
+        definition = runtimeDefinition(program.semantic.program, definition);
+        requireImport(definition, 'wasm', program.target);
+        const name = definition.startsWith('native/') ? definition.slice(7) : definition;
+        const kind = argLayouts.length ? layout(argLayouts[0]).kind : 'unit';
+        const t = argLayouts.length ? scalarType(argLayouts[0]) : 'i32';
+        const a = args[0],
+            c = args[1];
+        const x = a && scalarRead(argLayouts[0], a),
+            y = c && scalarRead(argLayouts[1], c);
+        const box = (value: I, type = scalarType(result)) => b.scalar(value, type);
+        const checked = (condition: I, error: string, payload?: (side: Builder) => I) => {
+            const side = new Builder(b.fn, []);
+            const data = payload
+                ? payload(side)
+                : [
+                        'InvalidCharCode',
+                        'InvalidArrayLength',
+                        'InvalidRandomBound',
+                        'IntConversion',
+                    ].includes(error)
+                  ? a
+                  : error === 'NegativeShift'
+                    ? c
+                    : error === 'AssertionFailed'
+                      ? text(
+                            side,
+                            name === 'assert' ? 'The condition is false' : 'assertEqual failed',
+                        )
+                      : error === 'ResourceLimit'
+                        ? text(side, arrayResourceMessage)
+                        : unit;
+            raise(side, error, data);
+            side.body.push(ret(unit));
+            b.body.push(iff(condition, side.body));
+        };
+        if (name === 'charList') {
+            const cursor = b.local(),
+                end = b.save(add(load(a), load(a, 4))),
+                code = b.local(),
+                byte = b.local();
+            const nil = b.save(call('make_union', i32(tag('nil')), unit)),
+                root = b.words([nil]),
+                tail = b.local();
+            b.body.push(set(cursor, load(a)), set(tail, root));
+            const saved = b.body,
+                body: I[] = [];
+            b.body = body;
+            body.push(
+                ins('br_if', [op('i32.ge_u', get(cursor), end)], 'charsEnd'),
+                set(byte, ins('i32.load8_u', [get(cursor)])),
+                set(cursor, add(get(cursor), i32(1))),
+            );
+            const decode = (count: number, mask: number): I[] => {
+                const nested: I[] = [set(code, op('i32.and', get(byte), i32(mask)))];
+                for (let n = 1; n < count; n++)
+                    nested.push(
+                        set(
+                            code,
+                            op(
+                                'i32.or',
+                                op('i32.shl', get(code), i32(6)),
+                                op('i32.and', ins('i32.load8_u', [get(cursor)]), i32(63)),
+                            ),
+                        ),
+                        set(cursor, add(get(cursor), i32(1))),
+                    );
+                return nested;
+            };
+            body.push(
+                iff(
+                    op('i32.lt_u', get(byte), i32(128)),
+                    [set(code, get(byte))],
+                    [
+                        iff(op('i32.lt_u', get(byte), i32(224)), decode(2, 31), [
+                            iff(op('i32.lt_u', get(byte), i32(240)), decode(3, 15), decode(4, 7)),
+                        ]),
+                    ],
+                ),
+            );
+            const character = b.scalar(get(code), 'i32'),
+                pair = b.words([character, nil]),
+                node = b.save(call('make_union', i32(tag('cons')), pair));
+            body.push(store(get(tail), node), set(tail, at(pair, 1)), ins('br', [], 'chars'));
+            b.body = saved;
+            saved.push({
+                op: 'block',
+                immediate: 'charsEnd',
+                args: [],
+                then: [{ op: 'loop', immediate: 'chars', args: [], then: body }],
+            });
+            return load(root);
+        }
+        if (name === '[::]') return b.words([i32(0), i32(0)]);
+        if (name === '[:push:]') {
+            const old = b.save(load(a, 4)),
+                n = b.save(add(old, i32(1)));
+            const data = b.save(call('allocate', op('i32.mul', n, i32(4))));
+            b.body.push(
+                ins('memory.copy', [data, load(a), op('i32.mul', old, i32(4))]),
+                store(add(data, op('i32.mul', old, i32(4))), c),
+            );
+            return b.words([data, n]);
+        }
+        if (name === 'array') {
+            checked(op('i64.lt_s', x, i64(0n)), 'InvalidArrayLength');
+            checked(
+                op(
+                    'i64.gt_u',
+                    x,
+                    i64(BigInt(Math.min(maxCollectionLength, Math.floor(maxCollectionBytes / 4)))),
+                ),
+                'ResourceLimit',
+            );
+            const n = b.save(op('i32.wrap_i64', x)),
+                data = b.save(call('allocate', op('i32.mul', n, i32(4))));
+            each(b, n, (k) =>
+                b.body.push(
+                    store(add(data, op('i32.mul', k, i32(4))), call(clone(argLayouts[1]), c)),
+                ),
+            );
+            return b.words([data, n]);
+        }
+        if (name === 'size') return box(op('i64.extend_i32_u', load(call('lens_get', a), 4)));
+        if (name === '[]' || name === 'swapElements' || name === 'slice') {
+            const lens = args[name === '[]' ? 1 : 2],
+                vector = b.save(call('lens_get', lens));
+            const length = op('i64.extend_i32_u', load(vector, 4));
+            if (name === 'slice') {
+                checked(
+                    op('i32.or', op('i64.gt_u', x, y), op('i64.gt_u', y, length)),
+                    'InvalidSlice',
+                    (side) => side.words([c, side.scalar(length, 'i64'), a]),
+                );
+                return b.own(
+                    b.words([
+                        add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4))),
+                        op('i32.wrap_i64', op('i64.sub', y, x)),
+                    ]),
+                );
+            }
+            checked(op('i64.ge_u', x, length), 'IndexOutOfBounds', (side) =>
+                side.words([a, side.scalar(length, 'i64')]),
+            );
+            const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(4)));
+            if (name === '[]') return b.lens(0, address);
+            checked(op('i64.ge_u', y, length), 'IndexOutOfBounds', (side) =>
+                side.words([c, side.scalar(length, 'i64')]),
+            );
+            const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(4))),
+                old = b.save(load(address));
+            b.body.push(store(address, load(other)), store(other, old));
+            return unit;
+        }
+        if (name === 'dup') return call(clone(result), call('lens_get', a));
+        if (name === 'fst') return b.project(a, 0);
+        if (name === 'random') {
+            checked(
+                op('i32.or', op('i64.eqz', x), op('i64.ge_u', x, i64(4294967296n))),
+                'InvalidRandomBound',
+            );
+            b.body.push(
+                globalSet(
+                    'rng',
+                    op('i32.xor', global('rng'), op('i32.shl', global('rng'), i32(13))),
+                ),
+                globalSet(
+                    'rng',
+                    op('i32.xor', global('rng'), op('i32.shr_u', global('rng'), i32(17))),
+                ),
+                globalSet(
+                    'rng',
+                    op('i32.xor', global('rng'), op('i32.shl', global('rng'), i32(5))),
+                ),
+            );
+            return box(
+                op('i64.extend_i32_u', op('i32.rem_u', global('rng'), op('i32.wrap_i64', x))),
+            );
+        }
+        if (name === 'heapsize') return box(i64(0n));
+        if (name === 'not') return box(op('i32.eqz', x));
+        if (name === '==' || name === '!=' || name === 'assertEqual') {
+            const eq = call(equality(argLayouts[0]), a, c);
+            if (name === 'assertEqual') {
+                checked(op('i32.eqz', eq), 'AssertionFailed');
+                return unit;
+            }
+            return box(name === '==' ? eq : op('i32.eqz', eq));
+        }
+        if (name === 'assert') {
+            checked(op('i32.eqz', x), 'AssertionFailed');
+            return unit;
+        }
+        if (name === 'panic') {
+            raise(b, 'Panic', a);
+            b.body.push(ret(unit));
+            return unit;
+        }
+        if (name === 'print' || name === 'write') {
+            if (kind !== 'string') unsupported(`${name} requires String`);
+            b.body.push(call('write_string', load(a), load(a, 4)));
+            if (name === 'print') b.body.push(call('putchar', i32(10)));
+            return unit;
+        }
+        if (['+', '-', '*', '/', '%', '~-'].includes(name)) {
+            if (kind === 'string') return unsupported('String concatenation');
+            const base = { '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '%': 'rem' }[name];
+            if (name === '~-') {
+                let value =
+                    t === 'f64'
+                        ? op('f64.neg', x)
+                        : op(`${t}.sub`, t === 'i64' ? i64(0n) : i32(0), x);
+                if (kind === 'u8') value = op('i32.and', value, i32(255));
+                return box(value);
+            }
+            const signed = kind === 'i64',
+                float = t === 'f64';
+            if ((name === '/' || name === '%') && !float) {
+                checked(op(`${t}.eqz`, y), 'DivisionByZero');
+                if (signed) {
+                    // Wasm traps on MIN/-1; Laminar wraps that one quotient.
+                    const out = b.local('i64');
+                    b.body.push(
+                        iff(
+                            op('i64.eq', y, i64(-1n)),
+                            [set(out, name === '/' ? op('i64.sub', i64(0n), x) : i64(0n))],
+                            [set(out, op(`i64.${base}_s`, x, y))],
+                        ),
+                    );
+                    return box(get(out));
+                }
+            }
+            let value =
+                float && name === '%'
+                    ? call('remainder', x, y)
+                    : op(`${t}.${base}${['/', '%'].includes(name) && !float ? '_u' : ''}`, x, y);
+            if (kind === 'u8') value = op('i32.and', value, i32(255));
+            return box(value);
+        }
+        const cmp: Record<string, string> = { '<': 'lt', '>': 'gt', '<=': 'le', '>=': 'ge' };
+        if (cmp[name])
+            return box(
+                op(`${t}.${cmp[name]}${t === 'f64' ? '' : kind === 'i64' ? '_s' : '_u'}`, x, y),
+            );
+        if (name === 'toFloat') return box(op('f64.convert_i64_s', x));
+        if (name === 'charCode') return box(op('i64.extend_i32_u', x));
+        if (name === 'charFromCode') {
+            checked(
+                op(
+                    'i32.or',
+                    op('i64.gt_u', x, i64(0x10ffffn)),
+                    op('i32.and', op('i64.ge_u', x, i64(0xd800n)), op('i64.le_u', x, i64(0xdfffn))),
+                ),
+                'InvalidCharCode',
+            );
+            return box(op('i32.wrap_i64', x));
+        }
+        if (['round', 'floor', 'ceil', 'trunc'].includes(name)) {
+            const rounded = b.save(
+                name === 'round'
+                    ? op(
+                          'f64.add',
+                          op('f64.floor', x),
+                          op(
+                              'f64.convert_i64_s',
+                              op(
+                                  'i64.extend_i32_u',
+                                  op('f64.ge', op('f64.sub', x, op('f64.floor', x)), f64(0.5)),
+                              ),
+                          ),
+                      )
+                    : op(`f64.${name}`, x),
+                'f64',
+            );
+            checked(
+                op(
+                    'i32.or',
+                    op('f64.ne', rounded, rounded),
+                    op(
+                        'i32.or',
+                        op('f64.lt', rounded, f64(-(2 ** 63))),
+                        op('f64.ge', rounded, f64(2 ** 63)),
+                    ),
+                ),
+                'IntConversion',
+            );
+            return box(op('i64.trunc_f64_s', rounded));
+        }
+        if (['toU8', 'toU32', 'toU64', 'toInt'].includes(name)) {
+            const to = scalarType(result);
+            let value =
+                t === to ? x : to === 'i64' ? op('i64.extend_i32_u', x) : op('i32.wrap_i64', x);
+            if (layout(result).kind === 'u8') value = op('i32.and', value, i32(255));
+            return box(value);
+        }
+        const bit: Record<string, string> = {
+            bitAnd: 'and',
+            bitOr: 'or',
+            bitXor: 'xor',
+            bitShiftLeft: 'shl',
+            bitShiftRight: 'shr_u',
+            bitRotateLeft: 'rotl',
+            bitRotateRight: 'rotr',
+        };
+        if (name === 'bitNot')
+            return box(op(`${t}.xor`, x, t === 'i64' ? i64(-1n) : i32(kind === 'u8' ? 255 : -1)));
+        if (bit[name]) {
+            const width = kind === 'u8' ? 8 : t === 'i32' ? 32 : 64;
+            let rhs = y;
+            if (name.startsWith('bitShift') || name.startsWith('bitRotate')) {
+                if (name.startsWith('bitShift'))
+                    checked(op('i64.lt_s', y, i64(0n)), 'NegativeShift');
+                rhs = t === 'i32' ? op('i32.wrap_i64', y) : y;
+            }
+            let value = op(`${t}.${bit[name]}`, x, rhs);
+            if (name.startsWith('bitShift'))
+                value = op(
+                    'select',
+                    t === 'i32' ? i32(0) : i64(0n),
+                    value,
+                    op('i64.ge_u', y, i64(BigInt(width))),
+                );
+            if (kind === 'u8' && name.startsWith('bitRotate')) {
+                const count = op('i32.and', rhs, i32(7)),
+                    back = op('i32.sub', i32(8), count);
+                value =
+                    name === 'bitRotateLeft'
+                        ? op('i32.or', op('i32.shl', x, count), op('i32.shr_u', x, back))
+                        : op('i32.or', op('i32.shr_u', x, count), op('i32.shl', x, back));
+            }
+            if (kind === 'u8') value = op('i32.and', value, i32(255));
+            return box(value);
+        }
+        return unsupported(`Native import ${definition}`);
+    }
+    const disposeNames = new Map<string, string>();
+    function disposer(id: string): string {
+        const old = disposeNames.get(id);
+        if (old) return old;
+        const name = `dispose${disposeNames.size}`;
+        disposeNames.set(id, name);
+        const fn = func(name, 1),
+            b = new Builder(fn),
+            l = layout(id),
+            p = get('p0');
+        module.functions.push(fn);
+        if (lensLayout(id)) b.finish(p);
+        else if (l.kind === 'record') {
+            const callable = program.callables.find((c) => c.layout === id);
+            if (callable) {
+                const env = l.fields.findIndex((f) => f.name === 'environment'),
+                    dispose = l.fields.findIndex((f) => f.name === 'dispose');
+                b.body.push(
+                    iff(load(p, dispose * 4), [
+                        drop(ins('call_indirect', [load(p, env * 4), load(p, dispose * 4)], 1)),
+                    ]),
+                );
+            } else
+                children(id).forEach((c, n) =>
+                    b.body.push(drop(call('drop_value', load(p, n * 4), i32(table(disposer(c)))))),
+                );
+        } else if (l.kind === 'union')
+            for (const f of l.fields)
+                b.body.push(
+                    iff(op('i32.eq', load(p), i32(tag(f.name))), [
+                        drop(
+                            call(
+                                'drop_value',
+                                load(p, 4),
+                                i32(table(disposer(variantLayout(id, f.name)))),
+                            ),
+                        ),
+                    ]),
+                );
+        else if (l.kind === 'vector')
+            each(b, load(p, 4), (k) =>
+                b.body.push(
+                    drop(
+                        call(
+                            'drop_value',
+                            load(add(load(p), op('i32.mul', k, i32(4)))),
+                            i32(table(disposer(element(id)))),
+                        ),
+                    ),
+                ),
+            );
+        b.body.push(i32(0));
+        return name;
+    }
+    type Context = {
+        b: Builder;
+        values: Map<string, I>;
+        places: Map<string, I>;
+        loans: Map<string, I>;
+        types: Map<string, string>;
+        placeTypes: Map<string, string>;
+        lensValues: Set<string>;
+        handler: string;
+    };
+    const contexts: Context[] = [];
+    function context(fn: WasmFunction): Context {
+        return {
+            b: new Builder(fn),
+            values: new Map(),
+            places: new Map(),
+            loans: new Map(),
+            types: new Map(),
+            placeTypes: new Map(),
+            lensValues: new Set(),
+            handler: 'exit',
+        };
+    }
+    function callback(ctx: Context, emit: (c: Context) => void): { index: number; env: I } {
+        const fn = func(`restore${contexts.length}`, 1),
+            next = context(fn);
+        contexts.push(next);
+        module.functions.push(fn);
+        let n = 0;
+        const packed: I[] = [];
+        for (const key of ['values', 'places', 'loans'] as const)
+            for (const [id, value] of ctx[key]) {
+                packed.push(value);
+                next[key].set(id, load(get('p0'), n++ * 4));
+            }
+        next.types = new Map(ctx.types);
+        next.placeTypes = new Map(ctx.placeTypes);
+        next.lensValues = new Set(ctx.lensValues);
+        const env = ctx.b.words(packed);
+        emit(next);
+        next.b.body.push(i32(0));
+        return { index: table(fn.name), env };
+    }
+    function defer(ctx: Context, lens: I, emit: (c: Context) => void): I {
+        const cb = callback(ctx, emit);
+        return ctx.b.lens(4, lens, 0, cb.index, cb.env);
+    }
+    function value(ctx: Context, id: string): I {
+        return ctx.values.get(id) ?? unsupported(`Missing value ${id}`);
+    }
+    function ref(ctx: Context, slot: SlotRef): I {
+        let lens = ctx.places.get(slot.place) ?? unsupported(`Missing place ${slot.place}`);
+        // Paths are logical projections: a one-case union splits into its payload,
+        // while a product splits into its fields. Read the current representation,
+        // since a previous swap or call may have changed this slot's type.
+        for (const n of positions(slot.path)) lens = ctx.b.lens(6, lens, n);
+        return lens;
+    }
+    function refType(ctx: Context, slot: SlotRef): string | undefined {
+        let id = ctx.placeTypes.get(slot.place);
+        for (const n of positions(slot.path)) {
+            if (!id) return;
+            id = children(id)[n];
+        }
+        return id;
+    }
+    function clean(ctx: Context, cleanup: readonly (Cleanup | UnwindStep)[]): void {
+        for (const c of cleanup) {
+            if (c.kind === 'release') {
+                const lens = ctx.loans.get(c.loan);
+                if (lens) ctx.b.finish(lens);
+            } else if (c.kind === 'end') {
+                const lens = ctx.places.get(c.slot.place);
+                if (lens) ctx.b.finish(lens);
+            } else if (c.kind === 'drop-place') {
+                const lens = ref(ctx, c.slot),
+                    type = refType(ctx, c.slot);
+                ctx.b.body.push(
+                    drop(
+                        call(
+                            'drop_value',
+                            call('lens_get', lens),
+                            i32(type ? table(disposer(type)) : 0),
+                        ),
+                    ),
+                );
+                ctx.b.body.push(drop(call('lens_set', lens, unit)));
+            } else if (c.kind === 'discard') {
+                if (ctx.lensValues.has(c.value)) ctx.b.finish(value(ctx, c.value));
+                else if (ctx.types.has(c.value))
+                    ctx.b.body.push(
+                        drop(call(disposer(ctx.types.get(c.value)!), value(ctx, c.value))),
+                    );
+            }
+        }
+    }
+    function bind(ctx: Context, p: IRPattern, input: I, id: string): void {
+        const b = ctx.b;
+        if (p.kind === 'bind') {
+            ctx.places.set(p.slot.place, b.own(input));
+            ctx.placeTypes.set(p.slot.place, id);
+        } else if (p.kind === 'tuple')
+            p.items.forEach((p, n) => bind(ctx, p, load(input, n * 4), children(id)[n]));
+        else if (p.kind === 'constructor') {
+            const v = variantLayout(id, p.name),
+                payload = b.save(load(input, 4));
+            if (p.items.length === 1) bind(ctx, p.items[0], payload, v);
+            else p.items.forEach((p, n) => bind(ctx, p, load(payload, n * 4), children(v)[n]));
+        } else if (p.kind === 'others') bind(ctx, p.inner, input, id);
+        else if (p.kind === 'drop') b.body.push(drop(call(disposer(id), input)));
+        else if (p.kind !== 'literal') unsupported(`Pattern ${p.kind}`);
+    }
+    function condition(ctx: Context, p: IRPattern, input: I, id: string): I {
+        if (p.kind === 'literal') {
+            const v = typeof p.value === 'string' ? text(ctx.b, p.value) : literal(ctx.b, p.value);
+            return call(equality(id), input, v);
+        }
+        if (p.kind === 'tuple')
+            return p.items.reduce(
+                (a, p, n) =>
+                    op('i32.and', a, condition(ctx, p, load(input, n * 4), children(id)[n])),
+                i32(1),
+            );
+        if (p.kind === 'constructor') {
+            // Nested tests must be guarded by the tag, since the other case can have no payload.
+            const out = ctx.b.local(),
+                saved = ctx.b.body,
+                side: I[] = [];
+            ctx.b.body = side;
+            const v = variantLayout(id, p.name),
+                payload = load(input, 4);
+            const cond =
+                p.items.length === 1
+                    ? condition(ctx, p.items[0], payload, v)
+                    : p.items.reduce(
+                          (a, p, n) =>
+                              op(
+                                  'i32.and',
+                                  a,
+                                  condition(ctx, p, load(payload, n * 4), children(v)[n]),
+                              ),
+                          i32(1),
+                      );
+            side.push(set(out, cond));
+            ctx.b.body = saved;
+            saved.push(iff(op('i32.eq', load(input), i32(tag(p.name))), side));
+            return get(out);
+        }
+        if (p.kind === 'others')
+            return p.excluded.reduce(
+                (a, n) => op('i32.and', a, op('i32.ne', load(input), i32(tag(n)))),
+                i32(1),
+            );
+        return i32(1);
+    }
+    function endpoint(id: string): string {
+        const l = layout(id),
+            read = l.fields.find((f) => f.name === 'read'),
+            tagged = l.fields.find((f) => f.kind === 'tag');
+        if (tagged?.kind === 'tag') return tagged.layout;
+        if (read && 'layout' in read && read.layout) return read.layout;
+        const parts = l.fields
+            .filter((f) => f.name.startsWith('item'))
+            .map((f) => endpoint((f as { layout: string }).layout));
+        const existing = program.layouts.find(
+            (l) =>
+                l.kind === 'record' &&
+                l.fields.length === parts.length &&
+                l.fields.every((f, n) => f.kind === 'value' && f.layout === parts[n]),
+        );
+        if (existing) return existing.id;
+        const name = `read:${id}`;
+        layouts.set(name, {
+            id: name,
+            key: '[null,null,"data"]',
+            kind: parts.length ? 'record' : 'unit',
+            fields: parts.map((layout, n) => ({ kind: 'value', layout, name: `item${n}` })),
+        });
+        return name;
+    }
+    function focus(ctx: Context, p: IRPattern, lens: I): I {
+        if (p.kind === 'literal' || (p.kind === 'tuple' && !p.items.length)) return ctx.b.own(unit);
+        if (p.kind === 'tuple')
+            return ctx.b.lens(
+                1,
+                ctx.b.words(p.items.map((p, n) => focus(ctx, p, ctx.b.project(lens, n)))),
+                p.items.length,
+            );
+        if (p.kind === 'constructor') {
+            const payload = ctx.b.project(lens, 1);
+            return p.items.length === 1
+                ? focus(ctx, p.items[0], payload)
+                : ctx.b.lens(
+                      1,
+                      ctx.b.words(p.items.map((p, n) => focus(ctx, p, ctx.b.project(payload, n)))),
+                      p.items.length,
+                  );
+        }
+        return ctx.b.lens(5, lens);
+    }
+    function block(ctx: Context, block: ConcreteBlock): I {
+        const b = ctx.b;
+        for (const i of block.instructions) {
+            if (i.op === 'bind') {
+                bind(ctx, i.pattern, value(ctx, i.value), ctx.types.get(i.value)!);
+                continue;
+            }
+            if (i.op === 'borrow') {
+                const loan =
+                    program.semantic.program.units
+                        .flatMap((u) => u.loans)
+                        .find((l) => l.id === i.loan) ?? unsupported('Missing loan');
+                const lens = value(ctx, i.lens);
+                if (loan.owners) {
+                    ctx.places.set(loan.place, lens);
+                    ctx.placeTypes.set(loan.place, endpoint(ctx.types.get(i.lens)!));
+                }
+                ctx.loans.set(i.loan, lens);
+                continue;
+            }
+            if (i.op === 'trap') {
+                const diagnostics = (module.traps ??= []);
+                const code = 10 + diagnostics.length;
+                diagnostics.push(i.diagnostic);
+                b.body.push(...trap(code));
+                continue;
+            }
+            const out = i.out.id,
+                id = i.out.layout!;
+            ctx.types.set(out, id);
+            if (i.out.type.tag === 'flow') ctx.lensValues.add(out);
+            let result: I;
+            switch (i.op) {
+                case 'constant':
+                    result = literal(b, i.value);
+                    break;
+                case 'string': {
+                    result = text(b, i.head);
+                    for (const part of i.parts) {
+                        result = b.save(
+                            call(
+                                'string_concat',
+                                result,
+                                call(display(ctx.types.get(part.value)!), value(ctx, part.value)),
+                            ),
+                        );
+                        result = b.save(call('string_concat', result, text(b, part.tail)));
+                    }
+                    break;
+                }
+                case 'tuple':
+                    result = b.words(i.items.map((v) => value(ctx, v)));
+                    break;
+                case 'construct': {
+                    const inner =
+                        i.items.length === 0
+                            ? unit
+                            : i.items.length === 1
+                              ? value(ctx, i.items[0])
+                              : b.words(i.items.map((v) => value(ctx, v)));
+                    result = call('make_union', i32(tag(i.name)), inner);
+                    break;
+                }
+                case 'move': {
+                    const lens = ref(ctx, i.slot);
+                    result = b.save(call('lens_get', lens));
+                    b.body.push(drop(call('lens_set', lens, unit)));
+                    if (!i.slot.path.length) ctx.placeTypes.delete(i.slot.place);
+                    break;
+                }
+                case 'scalar-read':
+                case 'copy-read':
+                    result = call(clone(id), call('lens_get', ref(ctx, i.slot)));
+                    break;
+                case 'acquire':
+                    result = b.lens(5, ref(ctx, i.slot));
+                    break;
+                case 'lens-tuple':
+                    result = b.lens(1, b.words(i.items.map((v) => value(ctx, v))), i.items.length);
+                    break;
+                case 'lens-construct': {
+                    const payload =
+                        i.items.length === 1
+                            ? value(ctx, i.items[0])
+                            : b.lens(1, b.words(i.items.map((v) => value(ctx, v))), i.items.length);
+                    result = b.lens(3, payload, tag(i.name));
+                    break;
+                }
+                case 'swap': {
+                    const lens = value(ctx, i.lens);
+                    result = b.save(call('lens_get', lens));
+                    b.body.push(drop(call('lens_set', lens, value(ctx, i.value))));
+                    b.finish(lens);
+                    break;
+                }
+                case 'give':
+                    result =
+                        ('loan' in i.from
+                            ? ctx.loans.get(i.from.loan)
+                            : ctx.places.get(i.from.place)) ?? unsupported('Missing owned lens');
+                    break;
+                case 'scope':
+                    result = blockLower(ctx, i.body);
+                    break;
+                case 'aslens': {
+                    const lens = b.own(value(ctx, i.initial));
+                    ctx.places.set(i.backing, lens);
+                    ctx.placeTypes.set(i.backing, ctx.types.get(i.initial)!);
+                    const cleanup = i.cleanup;
+                    result = defer(ctx, lens, (c) => {
+                        const result = blockLower(c, cleanup);
+                        c.b.body.push(drop(call(disposer(cleanup.layout), result)));
+                    });
+                    break;
+                }
+                case 'make-callable': {
+                    const callable = program.callables.find((c) => c.id === i.callable)!;
+                    const env = b.words(i.captures.map((c) => value(ctx, c.value)));
+                    result = b.words(
+                        layout(callable.layout).fields.map((f) =>
+                            f.name === 'environment'
+                                ? env
+                                : f.name === 'dispose'
+                                  ? i32(table(wrappers.get(callable.dispose)!))
+                                  : i32(
+                                        table(
+                                            wrappers.get(
+                                                callable.entries.find((e) => e.field === f.name)!
+                                                    .wrapper!,
+                                            )!,
+                                        ),
+                                    ),
+                        ),
+                    );
+                    break;
+                }
+                case 'native':
+                case 'invoke': {
+                    if (i.detached) unsupported('Detached tasks');
+                    const abi = abis.get(i.abi)!;
+                    const args = i.args.map((v) => value(ctx, v));
+                    const adapters = i.args.filter((v) => ctx.lensValues.has(v));
+                    if (i.field) {
+                        const callee = value(ctx, i.callee),
+                            fields = layout(ctx.types.get(i.callee)!).fields;
+                        const env = load(
+                                callee,
+                                fields.findIndex((f) => f.name === 'environment') * 4,
+                            ),
+                            entry = load(callee, fields.findIndex((f) => f.name === i.field) * 4);
+                        result = ins('call_indirect', [env, ...args, entry], args.length + 1);
+                    } else {
+                        const w = program.wrappers.find((w) => w.id === i.wrapper)!;
+                        let env = i32(0);
+                        if (i.op === 'invoke') {
+                            const callee = value(ctx, i.callee),
+                                fields = layout(ctx.types.get(i.callee)!).fields;
+                            env = load(
+                                callee,
+                                fields.findIndex((f) => f.name === 'environment') * 4,
+                            );
+                        }
+                        result = call(wrappers.get(w.id)!, env, ...args);
+                    }
+                    result = b.save(result);
+                    if (abi.error) {
+                        const saved = b.body,
+                            failure: I[] = [];
+                        b.body = failure;
+                        [...adapters].reverse().forEach((v) => b.finish(value(ctx, v)));
+                        clean(ctx, i.unwind ?? []);
+                        failure.push(ins('br', [], ctx.handler));
+                        b.body = saved;
+                        b.body.push(iff(global('error'), failure));
+                    }
+                    if (ctx.lensValues.has(out)) {
+                        if (adapters.length)
+                            result = defer(ctx, result, (c) =>
+                                [...adapters].reverse().forEach((v) => c.b.finish(value(c, v))),
+                            );
+                    } else [...adapters].reverse().forEach((v) => b.finish(value(ctx, v)));
+                    break;
+                }
+                case 'case':
+                case 'case-focus': {
+                    const subjectId = ctx.types.get(i.value)!,
+                        subjectLayout = i.op === 'case' ? subjectId : endpoint(subjectId);
+                    const subject = b.save(
+                        i.op === 'case'
+                            ? value(ctx, i.value)
+                            : call('lens_get', value(ctx, i.value)),
+                    );
+                    const joined = b.local(),
+                        label = `case${b.fn.locals.length}`,
+                        saved = b.body;
+                    const branches: I[] = [];
+                    b.body = branches;
+                    const before = {
+                        places: new Map(ctx.places),
+                        loans: new Map(ctx.loans),
+                        placeTypes: new Map(ctx.placeTypes),
+                    };
+                    for (const arm of i.cases) {
+                        ctx.places = new Map(before.places);
+                        ctx.loans = new Map(before.loans);
+                        ctx.placeTypes = new Map(before.placeTypes);
+                        const test = condition(ctx, arm.pattern, subject, subjectLayout),
+                            branch: I[] = [];
+                        b.body = branch;
+                        clean(ctx, arm.setup ?? []);
+                        if ('place' in arm) {
+                            const lens = focus(ctx, arm.pattern, value(ctx, i.value));
+                            ctx.places.set(arm.place, lens);
+                            ctx.loans.set(arm.loan, lens);
+                            // The view layout follows the slots in its body; scalar and tuple projections use the same cells.
+                        } else bind(ctx, arm.pattern, subject, subjectLayout);
+                        const got = blockLower(ctx, arm.body);
+                        branch.push(set(joined, got));
+                        clean(ctx, arm.restored ?? []);
+                        branch.push(ins('br', [], label));
+                        b.body = branches;
+                        branches.push(iff(test, branch));
+                    }
+                    branches.push(...trap(2));
+                    b.body = saved;
+                    b.body.push({ op: 'block', immediate: label, args: [], then: branches });
+                    ctx.places = before.places;
+                    ctx.loans = before.loans;
+                    ctx.placeTypes = before.placeTypes;
+                    result = get(joined);
+                    break;
+                }
+                case 'try': {
+                    const resultLocal = b.local(),
+                        label = `catch${b.fn.locals.length}`,
+                        oldHandler = ctx.handler,
+                        saved = b.body,
+                        attempt: I[] = [];
+                    ctx.handler = label;
+                    b.body = attempt;
+                    attempt.push(set(resultLocal, blockLower(ctx, i.body)));
+                    b.body = saved;
+                    ctx.handler = oldHandler;
+                    saved.push({ op: 'block', immediate: label, args: [], then: attempt });
+                    const handled: I[] = [];
+                    b.body = handled;
+                    ctx.values.set(i.caught.id, b.save(global('error')));
+                    ctx.types.set(i.caught.id, i.caught.layout);
+                    handled.push(
+                        globalSet('error', i32(0)),
+                        set(resultLocal, blockLower(ctx, i.handler)),
+                    );
+                    b.body = saved;
+                    saved.push(iff(global('error'), handled));
+                    result = get(resultLocal);
+                    break;
+                }
+                case 'throw':
+                    b.body.push(globalSet('error', value(ctx, i.value)));
+                    clean(ctx, i.unwind);
+                    b.body.push(ins('br', [], ctx.handler));
+                    result = unit;
+                    break;
+                default:
+                    return unsupported(`Concrete operation ${i.op}`);
+            }
+            const saved = b.save(result);
+            if (!ctx.lensValues.has(out) && layout(id).kind !== 'unit')
+                b.body.push(store(op('i32.sub', saved, i32(4)), i32(table(disposer(id)))));
+            ctx.values.set(out, saved);
+        }
+        let result = block.diverges ? unit : value(ctx, block.result);
+        if (!block.diverges && ctx.lensValues.has(block.result) && block.cleanup.length)
+            result = defer(ctx, result, (c) => clean(c, block.cleanup));
+        else if (!block.diverges) clean(ctx, block.cleanup);
+        return result;
+    }
+    const blockLower = block;
+    for (const c of program.code) {
+        const fn = func(codes.get(c.id)!, c.parameters.length + 1),
+            ctx = context(fn),
+            b = ctx.b;
+        module.functions.push(fn);
+        c.parameters.forEach((p, n) => {
+            if (p.lensPlace) {
+                ctx.places.set(p.lensPlace, get(`p${n + 1}`));
+                ctx.placeTypes.set(p.lensPlace, endpoint(p.layout));
+            } else bind(ctx, p.pattern, get(`p${n + 1}`), p.layout);
+        });
+        c.captures.forEach((capture, n) => {
+            const captured = b.save(load(get('p0'), n * 4));
+            ctx.places.set(
+                capture.place,
+                lensLayout(capture.layout)
+                    ? captured
+                    : b.own(call(clone(capture.layout), captured)),
+            );
+            ctx.placeTypes.set(
+                capture.place,
+                lensLayout(capture.layout) ? endpoint(capture.layout) : capture.layout,
+            );
+        });
+        const result = b.local(),
+            inner: I[] = [],
+            outer = b.body;
+        b.body = inner;
+        inner.push(set(result, blockLower(ctx, c.body)));
+        b.body = outer;
+        outer.push({ op: 'block', args: [], immediate: 'exit', then: inner }, get(result));
+    }
+    for (const w of program.wrappers) {
+        const abi = abis.get(w.abi)!,
+            fn = func(wrappers.get(w.id)!, abi.arguments.length + 1),
+            b = new Builder(fn);
+        module.functions.push(fn);
+        const args = abi.arguments.map((_, n) => get(`p${n + 1}`));
+        if (w.kind === 'invoke') b.body.push(call(codes.get(w.code)!, get('p0'), ...args));
+        else if (w.kind === 'native')
+            b.body.push(native(b, w.definition, args, abi.arguments, abi.result));
+        else if (w.kind === 'dispose') {
+            w.captures.forEach((id, n) =>
+                b.body.push(drop(call(disposer(id), load(get('p0'), n * 4)))),
+            );
+            b.body.push(unit);
+        } else if (w.kind === 'adapt-lens-result')
+            b.body.push(call(wrappers.get(w.source)!, get('p0'), ...args));
+        else unsupported('Hosted platform operations');
+    }
+    const main = func('main', options.dispatch ? 1 : 0, []),
+        b = new Builder(main);
+    module.functions.push(main);
+    if (options.dispatch)
+        b.body.push(iff(op('i32.ge_u', get('p0'), i32(program.entries.length)), trap(6)));
+    for (const [n, entry] of program.entries.entries()) {
+        const c = program.code.find((c) => c.id === entry)!;
+        if (c.parameters.length) unsupported('Entry parameters need an explicit host adapter');
+        const saved = b.body,
+            body: I[] = [];
+        b.body = body;
+        const value = b.save(call(codes.get(entry)!, i32(0)));
+        body.push(
+            iff(global('error'), trap(4)),
+            call('putchar', i32(30)),
+            call(printer(c.body.layout), value),
+            call('putchar', i32(10)),
+            drop(call(disposer(c.body.layout), value)),
+        );
+        b.body = saved;
+        if (options.dispatch) saved.push(iff(op('i32.eq', get('p0'), i32(n)), body));
+        else saved.push(...body);
+    }
+    const arenaStart = Math.ceil(dataEnd / 8) * 8;
+    if (arenaStart >= max * 65536)
+        throw new BackendDiagnostic(
+            'wasm-static-data-too-large',
+            'Static data exceeds the memory limit',
+        );
+    module.memory.min = Math.max(1, Math.ceil(arenaStart / 65536));
+    module.globals.find((g) => g.name === 'heap')!.value = arenaStart;
+    main.body.unshift(globalSet('heap', i32(arenaStart)), globalSet('error', i32(0)));
+    main.body.push(globalSet('heap', i32(arenaStart)));
+    return module;
+}

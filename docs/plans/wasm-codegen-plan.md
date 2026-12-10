@@ -1,10 +1,31 @@
 # Plan: Direct Wasm Backend for Laminar
 
-Status: **Draft, not started.** This is the fourth consumer of `ConcreteProgram`,
-beside C (`src/backends/c/`), Go (`src/backends/go/`), and Zig (`src/backends/zig/`). Like them, it starts
-from verified concrete IR and does no semantic analysis, specialization, or
-representation inference. Nothing in this plan has been checked against a real
-engine yet. Phase 0 exists to do that checking.
+Status: **Implemented with a revised initial representation.** See
+[the backend reference](../wasm-backend.md) for the current contract and limits.
+The design and phased roadmap below are retained as historical proposals, not acceptance
+claims for the implementation.
+
+The implementation lives in `src/backends/wasm/`, consumes the current concrete IR, and
+emits binaries directly in TypeScript. It covers the shared synchronous execution corpus,
+including current integer/word/Char types, checked errors, strings/vectors, owned lenses,
+manual restoration, and recursive nominal data. The corpus runs on Bun and Node; stdin
+and file operations receive explicit unsupported-import diagnostics.
+
+Key changes from this draft:
+
+- Values are boxed references rather than flattened multi-values. Records and recursive
+  unions contain references rather than C-layout payloads.
+- One bounded arena owns an execution. Stable addresses replace the shadow stack, and
+  arena reset replaces individual physical deallocation. Restoration cleanup still runs.
+- Typed indirect core signatures distinguish arity; full layout compatibility remains the
+  verified concrete IR's responsibility.
+- The runner has scalar/UTF-8 formatting helpers as well as output/trap imports. No host
+  helper interprets Laminar instructions.
+- The public API is `compileWasmSource`; CLI `--target wasm` is distinct from the existing
+  Emscripten `wasm32`/`wasm-browser` targets.
+
+The flattening/C-layout oracle, free-list allocator, direct platform/library boundaries,
+playground UI, and Wasm GC exploration below remain future work.
 
 ---
 

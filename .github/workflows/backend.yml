@@ -82,6 +82,26 @@ jobs:
         with:
           name: backend-typescript-failures
           path: ${{ runner.temp }}/laminar-ts-*
+  direct-wasm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: bun install
+      - name: Direct Wasm corpus on Bun and Node (no foreign toolchain)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bun run test:wasm
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: backend-direct-wasm-failures
+          path: ${{ runner.temp }}/laminar-wasm-*
   # Phase-5 gate: the imageDraw corpus against the Wasm/JS bundle. The SDK is pinned so the
   # sysroot and the generated flags are reproducible; this job must not skip for a missing emcc.
   wasm-browser:
@@ -302,8 +322,8 @@ jobs:
   # Keep the original required check name for the complete backend gate.
   backend:
     runs-on: ubuntu-24.04
-    needs: [regression, typescript, execution, algorithms, browser-platforms, platform-extensibility]
+    needs: [regression, typescript, direct-wasm, execution, algorithms, browser-platforms, platform-extensibility]
     if: ${{ always() }}
     steps:
       - name: Require all backend jobs to pass
-        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }} ${{ needs.platform-extensibility.result }}' = 'success success success success success success'
+        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.direct-wasm.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }} ${{ needs.platform-extensibility.result }}' = 'success success success success success success success'

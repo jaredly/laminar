@@ -1,3 +1,6 @@
+import { emitWasm } from './backends/wasm/emit.ts';
+import { wasmTarget } from './backend/target.ts';
+import type { WasmOptions } from './backends/wasm/lower.ts';
 export { bundledPlatformSelection } from './compatibility-platform.ts';
 export type { ResolvedPlatformSelection } from './compatibility-platform.ts';
 import { verifyIR } from './verification.ts';
@@ -111,6 +114,48 @@ export function compileSource(source: string, options: CompileOptions): Compiled
     };
 }
 
+export type CompiledWasm = Omit<Compiled, 'language' | 'code'> & {
+    language: 'wasm';
+    bytes: Uint8Array<ArrayBuffer>;
+};
+/** Browser-safe direct Wasm compilation. No C compiler or external assembler is invoked. */
+export function compileWasmSource(
+    source: string,
+    options: Omit<CompileOptions, 'target'> &
+        Omit<WasmOptions, 'dispatch'> & { target?: TargetConfig } = {},
+): CompiledWasm {
+    const checked = checkedInput(source, options);
+    try {
+        const program = checked.program,
+            optimized = prepareProgram(program, options.optimization);
+        options.onOptimized?.(optimized);
+        const last = optimized.body.units.findLast((u) => !u.definition);
+        const entries = options.dispatch ?? (last ? [last.id] : []);
+        if (!entries.length)
+            throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
+        const concrete = compileOptimizedConcreteProgram(
+            optimized,
+            options.target ?? wasmTarget(),
+            entries.map((unit) => ({ unit, arguments: [] })),
+            { specializeLenses: sourceLensSelectors(checked, options.specializeLenses) },
+        );
+        const bytes = emitWasm(concrete, {
+            maxMemoryPages: options.maxMemoryPages,
+            dispatch: !!options.dispatch,
+        });
+        return {
+            program,
+            optimized,
+            concrete,
+            language: 'wasm',
+            bytes,
+            diagnostics: checked.diagnostics,
+        };
+    } catch (error) {
+        throw backendError(error, checked.sources, checked.program);
+    }
+}
+
 /** Root source spellings resolve before canonical module identities reach specialization. */
 function sourceLensSelectors(
     checked: ReturnType<typeof checkedInput>,
@@ -133,6 +178,12 @@ export function compileProgram(
     options: Omit<CompileOptions, 'mode'>,
 ): Compiled {
     try {
+        if (options.target.abi === 'wasm')
+            throw new CompileError(
+                'backend',
+                'unsupported-target',
+                'Use compileWasmSource for binary Wasm output',
+            );
         const optimized = prepareProgram(program, options.optimization);
         options.onOptimized?.(optimized);
         const last = optimized.body.units.findLast((u) => !u.definition);
