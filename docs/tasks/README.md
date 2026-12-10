@@ -15,6 +15,14 @@ It splits into six tasks:
 | 04 | [Recursive types across the boundary and in `derive schema`; native tea-ui view](04-boundary-recursive-types.md) | 02, 03, 01 |
 | 05 | [Fast snapshot codecs and a baseline measurement](05-tea-ui-fast-snapshot-codecs.md) | none |
 | 06 | [Retained values and handles (no roundtrip)](06-retained-values-and-handles.md) | 05 |
+| 07 | [`Option(t)` across the boundary](07-boundary-option.md) | 02, 03 (follow-up) |
+
+## Status
+
+- 02 (payload unions and constructors) has landed: [plan](../plans/platform-unions-02-boundary-payload-unions.md).
+- 03 (lists and vectors) has landed on all six profiles: [plan](../plans/platform-unions-03-boundary-lists.md),
+  conformance in `test/boundary/list-conformance.test.ts`. `Option(t)` was deliberately left out and is
+  tracked as 07.
 
 ## Suggested order
 
@@ -26,7 +34,7 @@ It splits into six tasks:
 
 ## Gaps noted in the original request
 
-- Lists are not mentioned for the boundary, but `Node(m)` needs them (03).
+- Lists are not mentioned for the boundary, but `Node(m)` needs them (03, done).
 - Constructors: for unions only, or also records and lists?
 - Cross-adapter parity, performance measurement and generic `Node(m)` handling are open questions in
   the tasks above.

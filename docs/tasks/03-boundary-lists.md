@@ -1,5 +1,9 @@
 # 03 — A list wire shape across the platform boundary
 
+**Status: landed** (see [the plan](../plans/platform-unions-03-boundary-lists.md)). `List(t)` and `Vector(t)`
+cross as one `list` wire shape on all six profiles; `Option(t)` was left to [07](07-boundary-option.md).
+The sections below are the original task text.
+
 Part of the platform-unions set; see [`README.md`](README.md).
 
 ## Goal

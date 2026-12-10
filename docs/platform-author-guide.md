@@ -284,7 +284,19 @@ is bytes.
 - **Cost and limits.** Every crossing copies the whole sequence, O(n) per call. The TypeScript adapter adds
   no length limit, but compiled TypeScript deep-copies a list each time it is passed between Laminar
   functions and can overflow the stack for a single list of roughly 8000 elements or more (a documented
-  limit of the compiled TypeScript backend, not of the boundary).
+  limit of the compiled TypeScript backend, not of the boundary). There is no aliasing or no-copy fast
+  path; that is the measurement-driven work of tasks 05 and 06.
+
+Conformance is `test/boundary/list-conformance.test.ts`: one module and one transcript run by a real host
+on each of the six profiles, covering a hosted operation that takes a string and returns a list of records
+(`List({id: Int, name: String})`, reached through an exported wrapper),
+an exported step that takes and returns a list of records (empty, three rows and 20000 rows, with the
+input and the producer's storage clobbered after the call), `Vector(Float)` in and a union that carries
+a list out (`[Found(List(String)), Missing]`), a list of unions, a list of lists, a list of byte vectors
+beside a `List(U8)`, and a list in a checked-error payload next to a real declared error. As for unions,
+a missing toolchain is reported as `UNAVAILABLE` and never counted as parity, and
+`LAMINAR_REQUIRE_LIST_CONFORMANCE=1` makes it a failure. The per-profile suites (`lists`, `list-plan`,
+`c-lists`, `go-lists`, `ts-lists`) exercise malformed values, aliasing and cleanup.
 
 What still needs compiler work:
 
@@ -316,8 +328,10 @@ wire format:
 - A value that may be absent is a closed union (`[Found(String), Missing]`, the walkthrough's `Env.lookup`),
   which every profile now supports. `Option(t)` is still a nominal sum the boundary rejects; use a closed
   union, a closed record with a presence flag (`{found: Bool, value: String}`) or two operations (`has` and `get`).
-- A list becomes a count plus an indexed accessor, or a resource handle with typed accessors
-  (`sqlite` binds and reads columns through a statement handle instead of returning rows).
+- A list is a `List(t)` or `Vector(t)` and crosses as an ordinary sequence (see
+  [Lists and vectors](#lists-and-vectors-at-the-boundary)). Keep a resource handle with typed accessors
+  where *retention* is the point and copying the whole sequence on every call would be wasteful
+  (`sqlite` binds and reads columns through a statement handle instead of returning every row).
 - A nominal sum type (as opposed to a closed structural union) becomes a union of its cases, or a tag plus the
   typed accessors for each case.
 
