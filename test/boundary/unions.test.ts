@@ -1,6 +1,5 @@
 // Platform unions stage 1: closed structural unions in the wire graph, validation and ABI
-// fingerprints. Unions are accepted only behind `BoundarySpec.allowStructuralUnions`; the
-// emitters do not support them yet, so the last block checks that emission refuses them clearly.
+// fingerprints. Structural unions are always accepted; every profile's emitter supports them.
 import { describe, expect, it } from 'bun:test';
 import {
     emitBoundary,
@@ -38,11 +37,8 @@ const record = (fields: Record<string, SemanticType>): SemanticType => ({
 
 const found = (payload: SemanticType = con('String')) => union({ Found: [payload], Missing: [] });
 
-/** A manual one-operation-per-signature spec with the unions gate set as requested. */
-function check(
-    signatures: Record<string, SemanticType>,
-    options: { unions?: boolean; nominals?: unknown[] } = {},
-) {
+/** A manual one-operation-per-signature spec. */
+function check(signatures: Record<string, SemanticType>, options: { nominals?: unknown[] } = {}) {
     const base = buildFixture({ operations: [] });
     if (options.nominals)
         base.program.nominalTypes = [
@@ -73,7 +69,6 @@ function check(
                 exports: [],
             },
         },
-        ...(options.unions === false ? {} : { allowStructuralUnions: true }),
     };
     return validateBoundary(base.program, spec);
 }
@@ -103,26 +98,13 @@ const unionNodes = (boundary: ValidatedBoundary) =>
     );
 
 describe('structural unions: gate', () => {
-    it('keeps the historical rejection unless the internal flag is set', () => {
-        const diagnostics = rejected({ a: fnType([], plain(found())) }, { unions: false });
-        expect(diagnostics.map((d) => d.code)).toEqual(['boundary/unsupported-type']);
-        expect(diagnostics[0]!.message).toBe(
-            'result: structural unions are not transferable; use a closed record',
-        );
-    });
-
-    it('is refused by emission on profiles whose emitters are not ready, allowed on C and Go', () => {
+    it('has no gate: every profile emits a boundary that carries a union', () => {
         const boundary = accepted({ a: fnType([], plain(found())) });
-        // The C backend (and the profiles that generate the same C) publish unions: stage 3;
-        // the Go backend does too: stage 4.
         expect(boundary.profile).toBe('c-native');
         // (This spec has no exported wrapper, so emission may fail later for an unrelated reason.)
         expect(() => emitBoundary(boundary)).not.toThrow(/not yet implemented/);
         for (const profile of ['emscripten-node', 'wasm-browser', 'go-native'] as const)
             expect(() => emitBoundary({ ...boundary, profile })).not.toThrow(/not yet implemented/);
-        // TypeScript stays gated until stage 5.
-        for (const profile of ['ts-node', 'ts-browser'] as const)
-            expect(() => emitBoundary({ ...boundary, profile })).toThrow(/not yet implemented/);
     });
 });
 
@@ -141,7 +123,6 @@ fn main() { () }
             },
             operations: [{ module: '/app/Lookup.lm', name: 'Lookup.lookup', ownerId: 'cli' }],
         });
-        fixture.spec.allowStructuralUnions = true;
         const result = validateFixture(fixture);
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics.map((d) => d.message)));
         const [node] = unionNodes(result.value);
@@ -150,9 +131,6 @@ fn main() { () }
             { name: 'Missing', discriminator: 2, payload: [] },
         ]);
         expect(result.value.operations[0]!.wire.result).toBe(node!.id);
-        // And without the flag the same fixture is refused.
-        fixture.spec.allowStructuralUnions = false;
-        expect(validateFixture(fixture).ok).toBe(false);
     });
 
     it('accepts union parameters and results, numbering cases in code point order', () => {
@@ -439,11 +417,12 @@ fn main() { () }
         },
         operations: [{ module: '/app/Host.lm', name: 'Host.at', ownerId: 'cli' }],
     });
-    fixture.spec.allowStructuralUnions = true;
     return fixture;
 }
 
-// Computed with the pre-union implementation (commit before platform unions stage 1); it must
-// not move.
+// The ABI fingerprint covers the generator version, so advancing it to 2 (union APIs published on
+// every profile) moved this value once, deliberately: it was 152d4681... at generator version 1.
+// The wire node identities asserted above are unchanged since before platform unions, and this
+// constant must not move again unless the generator version or those shapes do.
 const EXISTING_SHAPES_FINGERPRINT =
-    'sha256:152d46814f81b6b1835a124bc53dac5b79f959461bd221f895b454818cfc53a9';
+    'sha256:71b8cbef2bfbbae40ba56a8a14fab9c9d8879db78ce87d068fb01c67363c4b0d';

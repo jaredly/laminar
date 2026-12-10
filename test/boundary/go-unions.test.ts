@@ -68,7 +68,7 @@ fn run_wrapped(value) { Lookup.wrapped(value) }
 const NAMES = ['lookup', 'bytes', 'pair', 'record', 'nested', 'single', 'colors', 'wrapped'];
 const pascal = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
-/** Emit the corpus for the Go profile; unions are enabled explicitly (the internal gate). */
+/** Emit the corpus for the Go profile. */
 function emitCorpus(optimize: boolean): EmittedBoundary {
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
@@ -82,7 +82,6 @@ function emitCorpus(optimize: boolean): EmittedBoundary {
         profile: 'go-native',
         target: goNativeTarget,
     });
-    fixture.spec.allowStructuralUnions = true;
     fixture.spec.bindings = {
         kind: 'parsed',
         file: {

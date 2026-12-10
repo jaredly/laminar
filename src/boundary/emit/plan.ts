@@ -79,11 +79,6 @@ const wireFingerprint = (shape: WireShape): string => {
     );
 };
 
-export const unionsNotImplemented = (): Error =>
-    new Error(
-        'Structural union wire values are validated but not yet implemented by the boundary emitters',
-    );
-
 class WirePlans {
     private readonly cache = new Map<WireTypeId, WireValuePlan>();
     constructor(private readonly graph: ValidatedBoundary['wireTypes']) {}

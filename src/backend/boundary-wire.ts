@@ -158,7 +158,13 @@ export type TsUnionNames = {
 
 export const tsUnionTypeName = (fingerprint: string): string => `LmU_${fingerprint}`;
 
-/** TS type text for a wire plan, as the public API sees it. */
+/**
+ * TS type text for a wire plan, as the public API sees it. A value whose wire type contains a
+ * union uses this public form throughout; in particular bytes are a `Uint8Array` there, copied
+ * to and from the program's internal `Vector` of numbers at the boundary. Values without a union
+ * keep the TypeScript profile's existing representation (a bytes value is still the runtime
+ * `Vector`), so ordinary hosted operations and exports are unchanged.
+ */
 export function tsWireType(plan: import('./boundary-plan.ts').WireValuePlan): string {
     switch (plan.kind) {
         case 'unit':

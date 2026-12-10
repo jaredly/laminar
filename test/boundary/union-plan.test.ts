@@ -1,6 +1,5 @@
 // Platform unions stage 2: the shared marshalling plan and generated-API naming for wire unions.
-// Emission of union declarations and conversions is still gated (stages 3-5); these tests pin the
-// plan data every backend will consume.
+// These tests pin the plan data every backend (C, Go, TypeScript) consumes.
 import { describe, expect, it } from 'bun:test';
 import {
     validateBoundary,
@@ -80,7 +79,6 @@ function boundaryOf(signatures: Record<string, SemanticType>): ValidatedBoundary
                 exports: parsedExports(base),
             },
         },
-        allowStructuralUnions: true,
     };
     const result = validateBoundary(base.program, spec);
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics.map((d) => d.message)));
@@ -492,7 +490,6 @@ fn main() {
             }),
         );
     const bytesLayoutOf = (fixture: ReturnType<typeof source>) => {
-        fixture.spec.allowStructuralUnions = true;
         const result = validateFixture(fixture);
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics.map((d) => d.message)));
         return compileBoundary(result.value, {});

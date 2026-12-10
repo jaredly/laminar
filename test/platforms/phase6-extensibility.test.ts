@@ -6,7 +6,7 @@
 //   step0  a `Console` platform (the starting point)
 //   step1  + a scalar operation              (Random.nextU32)
 //   step2  + a checked error and a String    (Env.get)
-//   step3  + a payload union                 (Env.lookup): rejected, needs compiler work
+//   step3  + a payload union                 (Env.lookup): needed compiler work (now supported)
 //
 // The gate (parent decision 6, part one) is that steps 1 and 2 need no change under `src/`. Three
 // checks enforce it:
@@ -14,7 +14,8 @@
 //   1. Shape of the diff: steps 1 and 2 edit only declarations (`*.lm`), the manifest and the
 //      three adapters' host files, and each adapter changes.
 //   2. Conformance: every step builds and agrees on C, Go and ts-node (execution is skipped per
-//      missing toolchain), and step 3 is rejected the same way everywhere with the documented code.
+//      missing toolchain), and step 3 is accepted everywhere (it was rejected with
+//      `boundary/unsupported-type` before platform unions; the pristine compiler below still is).
 //   3. The pristine compiler: steps 1 and 2 are built and run with the compiler exactly as it was
 //      in the commit that opened phase 6 (`PHASE6_BASE`), extracted with `git archive`. This is
 //      stronger than `git diff --exit-code PHASE6_BASE -- src`: later stages may change `src/` for
@@ -350,24 +351,13 @@ describe('execution parity across C, Go and ts-node', () => {
 });
 
 describe('step 3: a payload union needs compiler work', () => {
-    it('is accepted by the checker but rejected by the boundary on every adapter', () => {
+    // Before platform unions the boundary refused this declaration on every adapter with
+    // `boundary/unsupported-type` (that historical behavior is still asserted below, against the
+    // phase-6 compiler built from `PHASE6_BASE`). The current compiler accepts and emits it;
+    // running both cases against real hosts is the stage-6 walkthrough work.
+    it('is accepted by the checker and by the boundary on every adapter', () => {
         const w = workspace('step3', appText('union-attempt.lm'));
-        // The declaration is ordinary, well-typed Laminar: only the foreign boundary refuses it.
-        for (const target of targets) expect(emitCode(w, target)).toBe('boundary/unsupported-type');
-    });
-
-    it('records the diagnostic an author sees', () => {
-        const w = workspace('step3', appText('union-attempt.lm'));
-        let message = '';
-        try {
-            emitProject(prepareProject(w.request('ts', { resolveTarget: fixedTarget.ts })));
-        } catch (error) {
-            if (!(error instanceof CompileError)) throw error;
-            message = error.diagnostics[0]!.message;
-        }
-        expect(message).toBe(
-            'boundary/unsupported-type: result: structural unions are not transferable; use a closed record',
-        );
+        for (const target of targets) expect(emitCode(w, target)).toBe('ok');
     });
 
     // Each shape an author might reach for, with the diagnostic the boundary gives. Everything
@@ -393,16 +383,6 @@ describe('step 3: a payload union needs compiler work', () => {
         });
     const rejected: [string, string, string][] = [
         [
-            'a payload union result',
-            'hosted probe :: (String) ={!Read}> [Found(String), Missing]',
-            'boundary/unsupported-type',
-        ],
-        [
-            'a payload union parameter',
-            'hosted probe :: ([Found(String), Missing]) ={!Read}> ()',
-            'boundary/unsupported-type',
-        ],
-        [
             'an Option result',
             'hosted probe :: (String) ={!Read}> Option(String)',
             'boundary/unsupported-nominal',
@@ -425,6 +405,8 @@ describe('step 3: a payload union needs compiler work', () => {
             'hosted probe :: (String) ={!Read}> {found: Bool, value: String}',
         ],
         ['Vector(U8)', 'hosted probe :: (String) ={!Read}> Vector(U8)'],
+        ['a payload union result', 'hosted probe :: (String) ={!Read}> [Found(String), Missing]'],
+        ['a payload union parameter', 'hosted probe :: ([Found(String), Missing]) ={!Read}> ()'],
         ['a record parameter', 'hosted probe :: ({a: Int, b: String}) ={!Read}> ()'],
         [
             'a checked error union with payloads (errors are transported, values are not)',
@@ -504,8 +486,9 @@ describe.skipIf(!baseAvailable)(
     `the phase-6 compiler (${PHASE6_BASE.slice(0, 7)}) builds steps 1 and 2`,
     () => {
         it('is the compiler of the opening commit, not this checkout', () => {
-            // The step-3 declaration is rejected by it exactly as by the current compiler, so the
-            // runner below really is a compiler without any later extension.
+            // The step-3 declaration is rejected by it (the current compiler accepts it, since
+            // platform unions), so the runner below really is a compiler without any later
+            // extension.
             const result = pristineLaminar('check', 'union-attempt.lm');
             expect(result.status).toBe(0); // the checker accepts the declaration ...
             const emitted = spawnSync(

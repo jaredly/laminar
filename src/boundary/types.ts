@@ -253,21 +253,13 @@ export type BoundarySpec = {
     authorizedOpaqueTypes?: readonly string[];
     /** Effect names treated as suspending in this version. */
     suspendingEffects?: readonly string[];
-    /** Generated binding format version. Defaults to 1. */
+    /** Generated binding format version. Defaults to `DEFAULT_GENERATOR_VERSION`. */
     generatorVersion?: number;
     /**
      * Canonical identities of the selected platform package's resource types. Only these may
      * appear as top-level hosted-operation values, and only when the ABI is version 2 or later.
      */
     authorizedResources?: readonly string[];
-    /**
-     * Internal gate (platform unions, stage 1): accept closed structural unions in hosted
-     * signatures. Validation, the wire graph, fingerprints and the C backend (c-native,
-     * emscripten-node, wasm-browser) and the Go backend support them; the TypeScript emitters do
-     * not yet, so this stays off by default and `emitBoundary` still refuses a union there.
-     * Remove it when the emitters land.
-     */
-    allowStructuralUnions?: boolean;
 };
 
 /** Fixed outcome status values from the plan. */
@@ -296,7 +288,11 @@ export type LifecycleState = (typeof LIFECYCLE_STATES)[number];
 
 /** Declared error case discriminators are one-based in canonical case-name order. */
 export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
-export const DEFAULT_GENERATOR_VERSION = 1;
+/**
+ * Generated binding format version. Version 2 publishes structural union types, constructors and
+ * inspection helpers (C, Go and TypeScript); it is part of every ABI fingerprint and cache key.
+ */
+export const DEFAULT_GENERATOR_VERSION = 2;
 /** ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows. */
 export const SUPPORTED_ABI_VERSIONS = [1, 2] as const;
 export const RESOURCE_ABI_VERSION = 2;

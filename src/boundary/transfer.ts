@@ -30,8 +30,6 @@ export type TransferPolicy = {
     resourceOwnerId: string;
     /** ABI 2 is required before any resource may cross. */
     abiVersion: number;
-    /** Internal gate: accept closed structural unions (see `BoundarySpec.allowStructuralUnions`). */
-    allowUnions?: boolean;
 };
 
 export type SignatureRole = {
@@ -204,11 +202,6 @@ function resolveValue(
                 'tuples are not transferable; use a closed record',
             );
         case 'union': {
-            if (!policy.allowUnions)
-                return fail(
-                    'boundary/unsupported-type',
-                    'structural unions are not transferable; use a closed record',
-                );
             return resolveUnion(
                 type.row,
                 path,

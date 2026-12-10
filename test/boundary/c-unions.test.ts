@@ -62,7 +62,7 @@ fn run_wrapped(value) { Lookup.wrapped(value) }
 
 const NAMES = ['lookup', 'bytes', 'pair', 'record', 'nested', 'single', 'colors', 'wrapped'];
 
-/** Emit the corpus for the C profile; unions are enabled explicitly (the internal gate). */
+/** Emit the corpus for the C profile. */
 function emitCorpus(
     optimize: boolean,
     profile: 'c-native' | 'emscripten-node' | 'wasm-browser' = 'c-native',
@@ -85,7 +85,6 @@ function emitCorpus(
                       profile === 'wasm-browser' ? 'emscripten-browser' : 'emscripten-node',
                   ),
     });
-    fixture.spec.allowStructuralUnions = true;
     fixture.spec.bindings = {
         kind: 'parsed',
         file: {
