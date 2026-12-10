@@ -72,6 +72,12 @@ export type PlatformAdapter = {
      * executable's own startup code makes exactly one entry.
      */
     entryPolicy?: 'single' | 'repeatable';
+    /**
+     * The target runtime provides the task scheduler (spawn, sleep, channels). A native adapter
+     * whose runtime does so (Go's goroutines and timers) may export an entry that reaches the
+     * runtime services; the boundary stays a synchronous host call.
+     */
+    scheduler?: boolean;
 };
 /** Source that links an application to the platform's entry wrappers. */
 export type PlatformLink = {
@@ -318,6 +324,7 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 (x.entryPolicy === undefined ||
                     x.entryPolicy === 'single' ||
                     x.entryPolicy === 'repeatable') &&
+                (x.scheduler === undefined || typeof x.scheduler === 'boolean') &&
                 [x.operations, x.exports].every(
                     (map) =>
                         map === undefined ||
@@ -770,10 +777,13 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         requirements: platform.requirements.map((requirement) => {
             if (requirement.kind === 'type') return requirement;
             let signature = requirement.signature;
+            // Only rewrite module qualifiers (`Console.print`, `!Network.Network`). A bare
+            // word match would also rewrite the effect name when a module's effect has the
+            // module's name, turning `!Network.Network` into two copies of the alias.
             for (const [i, name] of modules.entries())
                 signature = signature.replace(
-                    new RegExp(`\\b${name}\\b`, 'g'),
-                    `${contractPrefix}${i}`,
+                    new RegExp(`\\b${name}\\.`, 'g'),
+                    `${contractPrefix}${i}.`,
                 );
             return { ...requirement, signature };
         }),
@@ -1099,6 +1109,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         profile: adapter.profile,
         target: input.target,
         ...(adapter.entryPolicy ? { entryPolicy: adapter.entryPolicy } : {}),
+        ...(adapter.scheduler ? { scheduler: true } : {}),
         abiVersion: adapter.abiVersion,
         ownerId: platform.id,
         adapterId: adapter.id,

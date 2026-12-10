@@ -1,0 +1,9 @@
+type Task := {}
+impl Task {
+    effect Spawn
+
+    // Runs the callback on its own task. A closure moves or shares what it captures and can never
+    // borrow, so a task cannot reach another task's mutable data. The callback's effects join the
+    // spawn effect row.
+    hosted spawn :: (mut () ={!e}> ()) ={![Spawn, ...e]}> ()
+}

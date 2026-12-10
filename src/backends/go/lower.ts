@@ -1631,6 +1631,10 @@ ${joinCode(
             ],
         }));
     const hostHelpers = new Map<string, string>();
+    // Go forbids generic function values, and a boundary program binds its functions as local
+    // variables. One helper per received type keeps both the ordinary and boundary programs
+    // compiling; the channel still carries every `Chan(a)` as `chan any`.
+    const hostChanRecvNames = new Map<string, string>();
     // The lowering of a call site runs once per call, so package state is declared once.
     const declareOnce = (name: string, text: string) => {
         if (!hostHelpers.has(`var ${name}`)) {
@@ -1886,12 +1890,18 @@ ${joinCode(
         if (op === 'chanRecv') {
             table();
             // The assertion is inside, so a discarded receive is still a call statement.
-            hostFunction('hostChanRecv', 'func hostChanRecv[T any](handle int64) T', [
-                'channel, ok := hostLookup(handle).(chan any)',
-                { head: 'if !ok', body: ['panic("not a channel handle")'] },
-                'return (<-channel).(T)',
-            ]);
-            return go`hostChanRecv[${type(result)}](${args[0]})`;
+            const element = type(result);
+            let name = hostChanRecvNames.get(element);
+            if (!name) {
+                name = packageNames.unique(`hostChanRecv${hostChanRecvNames.size}`);
+                hostChanRecvNames.set(element, name);
+                hostFunction(name, goText`func ${name}(handle int64) ${element}`, [
+                    'channel, ok := hostLookup(handle).(chan any)',
+                    { head: 'if !ok', body: ['panic("not a channel handle")'] },
+                    `return (<-channel).(${element})`,
+                ]);
+            }
+            return go`${name}(${args[0]})`;
         }
         if (op === 'listen') {
             table();

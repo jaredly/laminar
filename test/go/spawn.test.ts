@@ -1,11 +1,12 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { CompileError, checkSource, compileSource } from '../../src/compiler.ts';
 import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { emitProject, prepareProject } from '../../src/platform-project.ts';
 
 const execute = executionEnabled('go') ? it : it.skip;
 
@@ -119,10 +120,19 @@ it('keeps a server accept loop a loop', () => {
 });
 
 for (const file of ['server.lm', 'server-pool.lm', 'server-bounded.lm', 'server-workers.lm'])
-    it(`checks the ${file} example`, () => {
-        const source = readFileSync(new URL(`../../examples/${file}`, import.meta.url), 'utf8');
-        expect(() => checkSource(source)).not.toThrow();
-        expect(() => compileSource(source, { target: goTarget('test') })).not.toThrow();
+    it(`checks and emits the ${file} example against demo-net`, () => {
+        // Stage 2b gave the servers an `app` header, so they go through the platform-aware path.
+        const path = realpathSync(new URL(`../../examples/${file}`, import.meta.url).pathname);
+        const project = prepareProject({
+            file: path,
+            text: readFileSync(path, 'utf8'),
+            sourceId: path,
+            target: 'go',
+            typeErrors: 'strict',
+            mode: 'dual',
+            resolveTarget: () => goTarget('test'),
+        });
+        expect(() => emitProject(project)).not.toThrow();
     });
 
 it('cannot copy a connection or hand a borrowed one to a task', () => {

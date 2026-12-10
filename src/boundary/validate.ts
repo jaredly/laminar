@@ -401,12 +401,16 @@ export function validateBoundary(
             spec.exports.map((e) => e.definition),
             operationIds,
         );
-        // The TypeScript driver owns a scheduler, so tasks and suspending services are part of
-        // its supported exports. Native profiles keep the synchronous version-1 contract.
+        // The TypeScript driver owns a scheduler, and a native adapter may opt in when its
+        // runtime implements the task services itself (Go's goroutines, channels and timers).
+        // Such an adapter's host still calls the exported entry synchronously, so the version-1
+        // foreign-operation contract is unchanged. Other native profiles keep the synchronous
+        // contract and have no task implementation.
         if (
             behavior.unknown ||
             (spec.profile !== 'ts-node' &&
                 spec.profile !== 'ts-browser' &&
+                !spec.scheduler &&
                 (behavior.suspends || behavior.scheduler))
         )
             diagnostics.push(

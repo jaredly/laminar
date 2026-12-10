@@ -1,0 +1,13 @@
+type Channel := {}
+impl Channel {
+    effect Channel
+
+    // A new unbuffered channel of values of one type, named by a shared handle. Sending and
+    // receiving block until the other side arrives.
+    hosted new :: () ={!Channel}> Chan(a)
+    // Moves a value onto a channel, blocking until a task receives it. A function sent this way
+    // must be called exactly once by whoever receives it.
+    hosted send :: (Chan(a), mut a) ={!Channel}> mut ()
+    // Receives a value from a channel, blocking until a task sends one.
+    hosted recv :: (Chan(a)) ={!Channel}> mut a
+}

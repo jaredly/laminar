@@ -26,23 +26,23 @@ function usersOf(name: string): string[] {
         .sort();
 }
 
-const servers = ['server-bounded.lm', 'server-pool.lm', 'server-workers.lm', 'server.lm'];
-// Stage 2 moved every example except the servers onto `demo-io`; the servers move in stage 2b.
+// Stage 2 moved every example except the servers onto `demo-io`; stage 2b moved the servers onto
+// `demo-net`, so every example now has an `app` header and none resolve an ambient effectful global.
 const expected: Record<string, string[]> = {
-    accept: servers,
-    chanNew: servers,
-    chanRecv: servers,
-    chanSend: servers,
-    closeHandle: servers,
+    accept: [],
+    chanNew: [],
+    chanRecv: [],
+    chanSend: [],
+    closeHandle: [],
     getInput: [],
-    listen: servers,
-    print: servers,
+    listen: [],
+    print: [],
     random: [],
     readBytes: [],
-    recv: servers,
-    send: servers,
-    sleep: servers,
-    spawn: servers,
+    recv: [],
+    send: [],
+    sleep: [],
+    spawn: [],
     waitKey: [],
     write: [],
     writeBytes: [],

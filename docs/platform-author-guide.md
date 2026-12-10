@@ -310,7 +310,7 @@ What still needs compiler work:
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
-| a task, `sleep`, or any suspending operation on a native profile | `boundary/suspending` | a suspending completion convention and scheduler wakeups |
+| a task, `sleep`, or any suspending operation on a native profile without `"scheduler": true` | `boundary/suspending` | a suspending completion convention and scheduler wakeups, or a runtime that implements the task services itself (as `demo-net`'s Go adapter does) |
 
 Two kinds of change always sit on the compiler side:
 

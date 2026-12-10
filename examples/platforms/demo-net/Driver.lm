@@ -1,0 +1,22 @@
+import Console
+import Network
+import Task
+import Channel
+import Clock
+
+type Driver := {}
+impl Driver {
+    // The application callback is supplied by the linking wrapper, so the platform never imports
+    // the application. Exit codes: 0 success, 74 an unhandled I/O or network checked error.
+    run :: (() ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep}> ()) ={!Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep}> Int
+    fn run(entry) {
+        try {
+            entry()
+            0
+        } catch {
+            IoError(_) -> 74
+            InvalidPort(_) -> 74
+            InvalidHandle(_) -> 74
+        }
+    }
+}

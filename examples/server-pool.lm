@@ -5,7 +5,7 @@
 //   curl localhost:8080/mandelbrot  curl localhost:8080/slow   (run more than eight at once)
 //
 // What the language guarantees here, with no locks:
-// - `spawn(task)` runs a closure on its own task. A closure moves or shares what it
+// - `Task.spawn(task)` runs a closure on its own task. A closure moves or shares what it
 //   captures and can never borrow, so a task cannot reach another task's mutable data.
 // - A connection is a `linear` value that exists only as a lens: `connection` produces it and
 //   owns its cleanup, so it is closed when the borrow ends, cannot be copied (`dup(~conn)` is
@@ -16,6 +16,13 @@
 //
 // The listener is still a plain number shared by every worker. Closing it at the end of a scope
 // would need it to be a lens too, which the workers could not then share; see docs/concurrency.md.
+app { pf: platform "./platforms/demo-net" }
+import pf.Console
+import pf.Network
+import pf.Task
+import pf.Channel
+import pf.Clock
+
 // ---- reading the request ----
 
 // the text after the first space of "GET /path HTTP/1.1"
@@ -65,15 +72,15 @@ fn art(y) {
 
 // the request counter lives in one task: it is a parameter, so nothing else can touch it
 fn counter(requests, count) {
-    let reply = chanRecv(requests)
-    chanSend(reply, count + 1)
+    let reply = Channel.recv(requests)
+    Channel.send(reply, count + 1)
     counter(requests, count + 1)
 }
 
 fn nextRequest(requests) {
-    let reply = chanNew()
-    chanSend(requests, reply)
-    chanRecv(reply)
+    let reply = Channel.new()
+    Channel.send(requests, dup(reply))
+    Channel.recv(reply)
 }
 
 fn page(path, requests) {
@@ -82,7 +89,7 @@ fn page(path, requests) {
         "/count" -> ("200 OK", "request number ${nextRequest(requests)}\n")
         "/mandelbrot" -> ("200 OK", art(0))
         "/slow" -> {
-            sleep(1000)
+            Clock.sleep(1000)
             ("200 OK", "that took a second, and nobody waited for it\n")
         }
         _ -> ("404 Not Found", "no page at ${path}\n")
@@ -95,8 +102,8 @@ fn page(path, requests) {
 // replace the original request error or make restoration throw.
 fn report(error) {
     try {match error {
-        IoError({operation, resource, message}) -> print("${operation} ${resource}: ${message}")
-        InvalidHandle({operation, handle}) -> print("${operation}: invalid handle ${handle}")
+        IoError({operation, resource, message}) -> Console.print("${operation} ${resource}: ${message}")
+        InvalidHandle({operation, handle}) -> Console.print("${operation}: invalid handle ${handle}")
     }} catch {IoError(_) -> ()}
 }
 
@@ -106,21 +113,21 @@ type linear Conn := Int
 // borrows: the connection stays where it is. A lens argument comes last.
 fn recvFrom(~conn) {
     match ~conn {
-        Conn.(fd) -> recv(dup(~fd))
+        Conn.(fd) -> Network.recv(dup(~fd))
     }
 }
 
 fn sendTo(text, ~conn) {
     match ~conn {
-        Conn.(fd) -> send(dup(~fd), text)
+        Conn.(fd) -> Network.send(dup(~fd), text)
     }
 }
 
 // the producer owns the cleanup: when a borrow of the connection ends, it is closed
 fn connection(listener) ~{
-    lens conn <- Conn.(accept(listener))
+    lens conn <- Conn.(Network.accept(listener))
     match conn {
-        Conn.(fd) -> try {closeHandle(fd)} catch {error -> report(error)}
+        Conn.(fd) -> try {Network.closeHandle(fd)} catch {error -> report(error)}
     }
 }
 
@@ -134,25 +141,23 @@ fn serveOne(listener, requests) {
 // recursing here, not inside serveOne, is what lets each connection close before the next
 fn worker(listener, requests) {
     try {serveOne(listener, requests)} catch {error -> {report(error)
- sleep(100)}}
+ Clock.sleep(100)}}
     worker(listener, requests)
 }
 
 fn workers(n, listener, requests) {
     if n == 0 then () else {
-        spawn(fn () { worker(listener, requests) })
+        Task.spawn(fn () { worker(listener, requests) })
         workers(n - 1, listener, requests)
     }
 }
 
-try {Completed({
-    let listener = listen(8080)
-    let requests = chanNew()
-    print("listening on http://localhost:8080 with 8 workers")
-    spawn(fn () { counter(requests, 0) })
+fn main() {
+    let listener = Network.listen(8080)
+    let requests = Channel.new()
+    Console.print("listening on http://localhost:8080 with 8 workers")
+    Task.spawn(fn () { counter(requests, 0) })
     workers(8, listener, requests)
     // park the main task; the workers do the serving
-    chanRecv(chanNew())
+    Channel.recv(Channel.new())
 }
-
-)} catch {error -> Failed(error)}
