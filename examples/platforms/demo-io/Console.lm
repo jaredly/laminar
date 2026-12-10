@@ -1,0 +1,19 @@
+// Interactive console operations. Blocking: this is a demo platform, not a production one.
+type Console := {}
+impl Console {
+    effect Stdout
+    effect Stdin
+
+    type Error = [IoError({message: String, operation: String, resource: String})]
+
+    // Writes the string and a newline to stdout.
+    hosted print :: (String) ={Error, !Stdout}> ()
+    // Writes the string to stdout with no newline, then flushes stdout.
+    hosted write :: (String) ={Error, !Stdout}> ()
+    // Writes the prompt to stdout, then reads one stdin line without its newline (end of input
+    // ends the line).
+    hosted getInput :: (String) ={Error, ![Stdin, Stdout]}> String
+    // Flushes stdout, then waits up to the given milliseconds for one byte of stdin and returns
+    // it as a string; "" on timeout or end of input. Adapters that cannot time out block.
+    hosted waitKey :: (Int) ={Error, ![Stdin, Stdout]}> String
+}

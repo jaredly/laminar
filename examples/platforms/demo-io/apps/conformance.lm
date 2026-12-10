@@ -1,0 +1,28 @@
+// laminar: dual
+// Exercises every demo-io operation: scripted stdin (two lines and one key), a file
+// round-trip, and a seeded random sequence. Used by test/platforms/demo-io.test.ts.
+app { pf: platform "../" }
+import pf.Console
+import pf.File
+import pf.Random
+
+fn main() {
+    let first = Console.getInput("first? ")
+    let second = Console.getInput("second? ")
+    let key = Console.waitKey(100)
+    Console.print("[${first}][${second}][${key}]")
+    Console.write("no newline")
+    Console.print("")
+
+    File.writeFile("demo.bin", [:65, 66, 67:])
+    let mut back = dup(File.readBytes("demo.bin"))
+    Console.print("read ${Vector.size(~back)} bytes")
+    File.writeBytes("demo2.bin", dup(~back))
+    let mut again = dup(File.readBytes("demo2.bin"))
+    Console.print("copied ${Vector.size(~again)} bytes")
+
+    let a = Random.below(1000)
+    let b = Random.below(1000)
+    let c = Random.below(1000)
+    Console.print("random ${a} ${b} ${c}")
+}

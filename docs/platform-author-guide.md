@@ -733,6 +733,35 @@ exists): `Db.busyTimeout` is one `hosted` line in `Db.lm`, one manifest entry pe
 function in each of the two adapters (C and ts-node), and the test asserts exactly those four files
 change before building and running the result with the pristine compiler.
 
+## Blocking input, files and random numbers: `demo-io`
+
+`examples/platforms/demo-io` is a teaching platform for programs that read stdin, write files and draw
+random numbers (it replaces the ambient `getInput`, `waitKey`, `print`, `write`, `readBytes`,
+`writeFile`, `writeBytes` and `random`). It is a complete example of three things authors ask about:
+
+- **Blocking input is an ordinary hosted operation.** Native profiles reject *suspending* operations
+  (`boundary/suspending`), and the ts-node profile only suspends through `runtimeServices`. `demo-io` needs
+  neither: `Console.getInput` and `Console.waitKey` are plain `hosted` declarations whose adapters block
+  (`getchar`, a Go `bufio.Reader`, `fs.readSync`). The cost is that a blocked read stalls the whole
+  process, which is fine for a console demo and wrong for anything with tasks. Its `waitKey` therefore
+  ignores its timeout on every adapter.
+- **One error case name per function.** `Console.Error` and `File.Error` both want an `IoError`, but a
+  function's error list may not contain the same case twice (`duplicate-case`). `File` reuses
+  `Console.Error` for I/O failures and declares only its own `InvalidByte`; the driver lists each error
+  type once.
+- **`Vector(U8)` and `Vector(Int)` cross differently on ts-node.** A plain `Vector(U8)` (`readBytes`,
+  `writeBytes`) is the generated runtime's `Vector<number>` (import it from `laminar_generated/program.js`
+  and read `.items`), while `Vector(Int)` (`writeFile`) is an ordinary `number[]` (see
+  [Lists and vectors](#lists-and-vectors-at-the-boundary)). A host that returns a `Uint8Array` for
+  `readBytes` fails inside the first operation that touches it.
+
+In dual-mode sources a hosted result is a shared value: `let mut bytes = dup(File.readBytes(path))`
+before borrowing it with `~`, and pass `dup(~bytes)` to `File.writeBytes`.
+
+`test/platforms/demo-io.test.ts` is the conformance test: scripted stdin through `getInput` twice and
+`waitKey` once, a file round trip, a seeded `Random.below` sequence checked against a reference
+xorshift32, and the three checked errors' exit codes, on C, Go and ts-node.
+
 ## Adding the next operation (checklist)
 
 1. Declare the operation and, if it touches the outside, an effect.

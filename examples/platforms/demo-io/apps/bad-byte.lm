@@ -1,0 +1,7 @@
+// A byte outside [0, 255] is the checked InvalidByte error: the driver exits 65.
+app { pf: platform "../" }
+import pf.File
+
+fn main() {
+    File.writeFile("never-written.bin", [:1, 300:])
+}

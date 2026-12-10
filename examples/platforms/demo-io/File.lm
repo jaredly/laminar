@@ -1,0 +1,18 @@
+import Console
+
+type File := {}
+impl File {
+    effect Read
+    effect Write
+
+    // I/O failures are `Console.Error`'s `IoError`: one case name cannot appear twice in a
+    // function's error list, so a program that uses both modules sees a single `IoError`.
+    type Error = [InvalidByte({index: Int, value: Int})]
+
+    // The bytes of a file, packed. Nothing is decoded.
+    hosted readBytes :: (String) ={Console.Error, !Read}> Vector(U8)
+    // Replaces the file with the given byte values; each must be an integer in [0, 255].
+    hosted writeFile :: (String, Vector(Int)) ={Console.Error, Error, !Write}> ()
+    // Replaces the file with the given bytes.
+    hosted writeBytes :: (String, Vector(U8)) ={Console.Error, !Write}> ()
+}

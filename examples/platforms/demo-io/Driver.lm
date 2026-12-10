@@ -1,0 +1,20 @@
+import Console
+import File
+import Random
+
+type Driver := {}
+impl Driver {
+    // The application callback is supplied by the linking wrapper, so the platform never imports
+    // the application. Exit codes: 0 success, 64 invalid random bound, 65 invalid byte, 74 I/O.
+    run :: (() ={Console.Error, File.Error, Random.Error, !Console.Stdout, !Console.Stdin, !File.Read, !File.Write, !Random.Draw}> ()) ={!Console.Stdout, !Console.Stdin, !File.Read, !File.Write, !Random.Draw}> Int
+    fn run(entry) {
+        try {
+            entry()
+            0
+        } catch {
+            IoError(_) -> 74
+            InvalidByte(_) -> 65
+            InvalidRandomBound(_) -> 64
+        }
+    }
+}

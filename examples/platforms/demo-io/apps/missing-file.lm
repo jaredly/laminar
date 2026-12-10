@@ -1,0 +1,8 @@
+// An unreadable file is the checked IoError: the driver exits 74.
+app { pf: platform "../" }
+import pf.File
+
+fn main() {
+    File.readBytes("no-such-directory/no-such-file")
+    ()
+}
