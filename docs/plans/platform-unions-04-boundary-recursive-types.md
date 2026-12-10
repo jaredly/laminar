@@ -101,6 +101,9 @@ form and its special-casing", which then reuses this machinery. Update 07's text
 
 ## Stage 0: spike and verify (no code kept; write findings to a `.log.md` next to this plan)
 
+**Done**: all four items hold; see [the log](platform-unions-04-boundary-recursive-types.log.md). Task 05's
+measurements do not exist, so the 05 spike must run before stage 6.
+
 Settle the unverified assumptions before building on them:
 
 1. **Concrete types at link time.** Link `entry.lm` for `apps/todo` and print the checked signature of
@@ -234,7 +237,8 @@ but record the measurement before and after.
 
 - **Wrappers** (`entry.lm`): `platformStart() -> Step`, `platformStep(model: Model, msg: Msg) -> Step`, where
   `Step := {status: Int, model: Model, view: Node(Msg), message: String}`. A parameterized `Step(model, msg)`
-  record in `Driver` if stage 0 shows an alias expands at the boundary; otherwise return the anonymous record.
+  record alias in `Driver` (`type Step(m, n) = {...}`, with `=`; stage 0 confirmed it expands at the
+  boundary). Do not alias `List(...)` (`type X = List(t)` fails in the backend today, see the log).
 - **Statuses shrink.** With real values, "bad snapshot" and "bad message" (1, 2) become boundary validation
   failures, handled by the adapter, not statuses. Remaining: `0` ok, `3` rejected (`model` is the model
   given; `view` renders it again; `message` is the reason). `4` (cannot save) moves to the persistence entries
