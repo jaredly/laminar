@@ -1,6 +1,9 @@
 // laminar: dual
 // errors: what a function throws is part of its type, and what a throw leaves behind is
 // cleaned up. run it with `bun cli/laminar.ts run examples/errors.lm`.
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
 
 // ---- throwing and catching ----
 
@@ -63,7 +66,7 @@ fn log(mut lines) ~{
     lens open <- lines
     // Cleanup logging is best effort: neither a missing slot nor failed output
     // may prevent restoration while another error is already unwinding.
-    try {print("closing the log, ${dup(~open[0])}")} catch {
+    try {Console.print("closing the log, ${dup(~open[0])}")} catch {
         IoError(_) -> ()
         IndexOutOfBounds(_) -> ()
     }
@@ -104,20 +107,20 @@ fn halve(n) {
     if n % 2 != 0 then throw Odd(n * 1) else n / 2
 }
 
-// The entry reports failures as data; it cannot propagate checked errors.
-try {Completed({
-    print(describe("42"))
-    print(describe(""))
-    print(describe("4x2"))
-    print(attempt("7"))
-    print(attempt("seven"))
-    print("${twice(fn (n) { n * 3 }, 2)}")
+// The platform accepts only its own errors, so the arithmetic and bounds ones are handled here too.
+fn main() {
     try {
-        print("${twice(halve, 12)}")
-        print("${twice(halve, 6)}")
+        Console.print(describe("42"))
+        Console.print(describe(""))
+        Console.print(describe("4x2"))
+        Console.print(attempt("7"))
+        Console.print(attempt("seven"))
+        Console.print("${twice(fn (n) { n * 3 }, 2)}")
+        Console.print("${twice(halve, 12)}")
+        Console.print("${twice(halve, 6)}")
     } catch {
-        Odd(n) -> print("${n} is odd")
+        Odd(n) -> Console.print("${n} is odd")
+        DivisionByZero -> Console.print("division by zero")
+        IndexOutOfBounds(_) -> Console.print("index out of bounds")
     }
 }
-
-)} catch {error -> Failed(error)}

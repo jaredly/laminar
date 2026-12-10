@@ -1,5 +1,8 @@
 // laminar: dual
 // how to guess my number
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
 type Direction := [Higher, Lower]
 
 fn nextGuess(direction, ~(min, max, lastGuess)) {
@@ -28,14 +31,14 @@ fn handleResponse(response, ~state) {
         }
         "match" -> true
         _ -> {
-            print("I'm sorry, I didn't understand that. Please say 'higher', 'lower', or 'match'")
+            Console.print("I'm sorry, I didn't understand that. Please say 'higher', 'lower', or 'match'")
             false
         }
     }
 }
 
 fn step(steps, ~(min, max, lastGuess)) {
-    let input = getInput("My guess is ${!lastGuess} (higher/lower/match): ")
+    let input = Console.getInput("My guess is ${!lastGuess} (higher/lower/match): ")
     let next = handleResponse(input, ~(min, max, lastGuess))
     match (next) {
         true -> steps
@@ -49,10 +52,12 @@ fn game() {
     (state, steps)
 }
 
-// The entry reports failures as data; it cannot propagate checked errors.
-try {Completed({
-    game()
+// The platform accepts only its own errors, so the arithmetic one is handled here.
+fn main() {
+    try {
+        let (_, steps) = game()
+        Console.print("found it after ${steps} steps")
+    } catch {
+        DivisionByZero -> Console.print("division by zero")
+    }
 }
-)} catch {error -> Failed(error)}
-
-// ir-> block{let _ = setInput(["higher", "higher", "lower", "lower", "match"])}{(game(), logs())}{}

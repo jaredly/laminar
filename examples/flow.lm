@@ -1,3 +1,6 @@
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
 /**
  * This is a translation of flow.fl to my syntax,
  * along with some basic tests of the functions
@@ -331,7 +334,7 @@ fn exec(is, ~(stk, w)) (
             exec(is, ~(stk, w))
         }
         [Right("p"), ...is] -> {
-            print("Ya ${pop(~stk)}")
+            Console.print("Ya ${pop(~stk)}")
             exec(is, ~(stk, w))
         }
         [Right("d"), ...is] -> {
@@ -342,7 +345,7 @@ fn exec(is, ~(stk, w)) (
         }
         [Right(x), ...is] -> {
             // putStrLn("Unrecognised operation:", ~w)
-            print(x)
+            Console.print(x)
             exec(is, ~(stk, w))
         }
     }
@@ -473,7 +476,7 @@ fn avg(fileName, ~w) {
     #putStrLn(
         "This source file has the following average number of words per line:", ~w
     )
-    print("Avg ${fileWords(~(w, f)) / fileLines(~(w, f))}")
+    Console.print("Avg ${fileWords(~(w, f)) / fileLines(~(w, f))}")
     #closeFile(f, ~w)
 }
 
@@ -579,6 +582,9 @@ fn range(n) {
     }
 }
 
-{range(10)}
-
-[10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+fn main() {
+    match range(10) {
+        [first, ..._] -> Console.print("range(10) starts at ${first}")
+        [] -> Console.print("empty")
+    }
+}

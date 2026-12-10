@@ -1,5 +1,8 @@
 // laminar: pure
 // two players take turns at the keyboard.
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
 type Cell := [Empty, X, O]
 // the nine places on the board, left to right and top to bottom
 type Square := [C0, C1, C2, C3, C4, C5, C6, C7, C8]
@@ -30,9 +33,9 @@ fn row(a, b, c, ~board) {
     "${symbol(cellAt(a, ~board))} ${symbol(cellAt(b, ~board))} ${symbol(cellAt(c, ~board))}"
 }
 fn render(~board) {
-    print(row(C0, C1, C2, ~board))
-    print(row(C3, C4, C5, ~board))
-    print(row(C6, C7, C8, ~board))
+    Console.print(row(C0, C1, C2, ~board))
+    Console.print(row(C3, C4, C5, ~board))
+    Console.print(row(C6, C7, C8, ~board))
 }
 // who owns the line, or Empty if nobody does
 fn lineOwner(a, b, c, ~board) {
@@ -80,15 +83,15 @@ fn other(player) {
 }
 // asks until the player names an empty square, then claims it
 fn takeTurn(~player, ~board) {
-    let input = getInput("${symbol(!player)}, pick a square (1-9): ")
+    let input = Console.getInput("${symbol(!player)}, pick a square (1-9): ")
     match parseSquare(input) {
         None -> {
-            print("Please pick a number from 1 to 9.")
+            Console.print("Please pick a number from 1 to 9.")
             takeTurn(~player, ~board)
         }
         Some(square) -> {
             if cellAt(!square, ~board) != Empty then {
-                print("That square is taken.")
+                Console.print("That square is taken.")
                 takeTurn(~player, ~board)
             } else {
                 board[slot(square)] := !player
@@ -114,15 +117,19 @@ fn game() {
     let board = Vector.array(9, Empty)
     let result = play(X, 0, ~board)
     match !result {
-        Won(who) -> print("${symbol(who)} wins!")
-        Draw -> print("It's a draw.")
+        Won(who) -> Console.print("${symbol(who)} wins!")
+        Draw -> Console.print("It's a draw.")
     }
     result
 }
-// The entry reports failures as data; it cannot propagate checked errors.
-try {
-    Completed(
-        {game()} // ir-> block{let _ = setInput(["1", "x", "1", "4", "2", "5", "3"])}{(game(), logs())}{}
-
-    )
-} catch {error -> Failed(error)}
+// The platform accepts only its own errors, so the bounds errors are handled here.
+fn main() {
+    try {
+        let _ = game()
+        ()
+    } catch {
+        IndexOutOfBounds(_) -> Console.print("game failed: index out of bounds")
+        InvalidArrayLength(_) -> Console.print("game failed: bad array length")
+        ResourceLimit(_) -> Console.print("game failed: resource limit")
+    }
+}

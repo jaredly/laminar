@@ -2,6 +2,10 @@
 // renders the Mandelbrot set to mandelbrot.bmp: 24 bits per pixel, uncompressed.
 // run it with `bun cli/laminar.ts run examples/mandelbrot.lm --target native`.
 // examples/mandelbrot-comparison.c writes the same file by hand, for comparing performance.
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+import pf.File
+
 fn width() { 2050 }
 fn height() { 2020 }
 // how many steps a point gets before we call it part of the set
@@ -82,13 +86,19 @@ fn render() {
     let mut bytes = Vector.array(headerBytes() + pixelBytes(), 0)
     header(~bytes)
     paintRows(0, ~bytes)
-    writeFile("mandelbrot.bmp", bytes)
-    print("wrote mandelbrot.bmp, ${width()} x ${height()}")
+    File.writeFile("mandelbrot.bmp", bytes)
+    Console.print("wrote mandelbrot.bmp, ${width()} x ${height()}")
 }
 
-// The entry reports failures as data; it cannot propagate checked errors.
-try {Completed({
-    render()
+// The platform accepts only its own errors, so the arithmetic and bounds errors are handled here.
+fn main() {
+    try {
+        render()
+    } catch {
+        DivisionByZero -> Console.print("render failed: division by zero")
+        IndexOutOfBounds(_) -> Console.print("render failed: index out of bounds")
+        IntConversion(_) -> Console.print("render failed: bad integer conversion")
+        InvalidArrayLength(_) -> Console.print("render failed: bad array length")
+        ResourceLimit(_) -> Console.print("render failed: resource limit")
+    }
 }
-
-)} catch {error -> Failed(error)}

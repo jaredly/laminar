@@ -1,23 +1,58 @@
-import { expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { afterAll, expect, it, setDefaultTimeout } from 'bun:test';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { runArtifact } from '../src/boundary/index.ts';
+import { buildArtifact, prepareProject } from '../src/platform-project.ts';
+import { tsTarget } from '../src/backend/target.ts';
 
-/** Plays an example on the reference evaluator: one scripted key per `waitKey`, "" once spent. */
-const play = (file: string, keys: string, seed = 3, lines: string[] = []) => {
-    let output = '',
-        next = 0,
-        line = 0;
+setDefaultTimeout(120_000);
+
+const roots: string[] = [];
+afterAll(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/**
+ * Builds an example that names the `demo-io` platform for the ts-node adapter and runs it with
+ * scripted stdin (lines for `getInput`, one byte per `waitKey`, "" once spent). `edit` rewrites
+ * the source first; `root` is the artifact directory, where relative output files land.
+ */
+const play = (file: string, stdin = '', seed = 3, edit = (text: string) => text) => {
+    const path = realpathSync(new URL(`../examples/${file}`, import.meta.url).pathname);
+    const project = prepareProject({
+        file: path,
+        text: edit(readFileSync(path, 'utf8')),
+        sourceId: path,
+        target: 'ts',
+        typeErrors: 'strict',
+        mode: 'dual',
+        resolveTarget: () => tsTarget('examples'),
+    });
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-example-')));
+    roots.push(root);
+    const artifact = buildArtifact(project, {
+        destination: join(root, 'build-out'),
+        cache: { mode: 'disabled' },
+    });
+    const result = runArtifact(artifact, {
+        args: [],
+        stdin,
+        environment: { ...process.env, LAMINAR_SEED: String(seed) },
+    });
+    if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+    expect(result.status).toBe(0);
+    return { output: result.stdout, cwd: join(artifact.root, result.cwd) };
+};
+
+/** Plays a platformless example on the reference evaluator. */
+const evaluate = (file: string) => {
+    let output = '';
     const result = executeTypedProgram(
         checkSource(readFileSync(new URL(`../examples/${file}`, import.meta.url), 'utf8')),
-        {
-            stdout: (text) => (output += text),
-            stdin: () => lines[line++] ?? '',
-            key: () => keys[next++] ?? '',
-            seed,
-        },
+        { stdout: (text) => (output += text) },
     );
     expect(result).toMatchObject({ kind: 'variant', name: 'Completed' });
     return { result: (result as { items: unknown[] }).items[0], output };
@@ -27,8 +62,7 @@ const frames = (output: string) => output.split('\x1b[H\x1b[2J').slice(1);
 
 it('snake: eats the food, then runs into the wall', () => {
     // Seed 3 puts the first food at (7, 1); the snake starts at (5, 5) heading right.
-    const { result, output } = play('snake.lm', 'wwwwdd');
-    expect(result).toBe(1);
+    const { output } = play('snake.lm', 'wwwwdd');
     expect(frames(output)[0]).toContain('score: 0');
     expect(output).toContain('game over, score 1\n');
     // the food shows until it is eaten
@@ -36,35 +70,38 @@ it('snake: eats the food, then runs into the wall', () => {
 });
 
 it('snake: q quits with the current score', () => {
-    expect(play('snake.lm', 'wq').result).toBe(0);
+    expect(play('snake.lm', 'wq').output).toContain('game over, score 0\n');
 });
 
 it('snake: a turn onto the neck is ignored', () => {
     // 'a' while heading right would reverse; the snake keeps going right until it crashes.
-    const { result, output } = play('snake.lm', 'aaaa');
-    expect(result).toBe(0);
+    const { output } = play('snake.lm', 'aaaa');
+    expect(output).toContain('game over, score 0\n');
     expect(output).toContain('ooO');
 });
 
 it('tic-tac-toe: X wins down the left column', () => {
-    const { result } = play('tic-tac-toe.lm', '', 3, ['1', '2', '4', '5', '7']);
-    expect(JSON.stringify(result)).toContain('"Won"');
+    expect(play('tic-tac-toe.lm', '1\n2\n4\n5\n7\n').output).toContain('X wins!');
+});
+
+it('guess-my-number: finds the number from the player\'s answers', () => {
+    const { output } = play('guess-my-number.lm', 'higher\nhigher\nlower\nlower\nmatch\n');
+    expect(output).toContain('My guess is 50');
+    expect(output).toContain('found it after 4 steps\n');
 });
 
 it('mandelbrot: writes a well-formed bmp', () => {
-    // A small image keeps the reference evaluator inside its step limit. Ten pixels of 24-bit
-    // colour are 30 bytes, so each row is padded to 32.
-    const path = join(mkdtempSync(join(tmpdir(), 'laminar-')), 'out.bmp');
-    const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
-        .replace(/fn width\(\) \{ \d+ \}/, 'fn width() { 10 }')
-        .replace(/fn height\(\) \{ \d+ \}/, 'fn height() { 8 }')
-        .replace('"mandelbrot.bmp"', JSON.stringify(path));
-    expect(source).toContain('fn width() { 10 }');
-    expect(source).toContain('fn height() { 8 }');
-    expect(
-        executeTypedProgram(checkSource(source), { stdout: () => {}, writeFileSync }),
-    ).toMatchObject({ name: 'Completed' });
-    const bmp = readFileSync(path);
+    // A small image keeps the run short. Ten pixels of 24-bit colour are 30 bytes, so each row is
+    // padded to 32.
+    const { cwd } = play('mandelbrot.lm', '', 3, (text) => {
+        const edited = text
+            .replace(/fn width\(\) \{ \d+ \}/, 'fn width() { 10 }')
+            .replace(/fn height\(\) \{ \d+ \}/, 'fn height() { 8 }');
+        expect(edited).toContain('fn width() { 10 }');
+        expect(edited).toContain('fn height() { 8 }');
+        return edited;
+    });
+    const bmp = readFileSync(join(cwd, 'mandelbrot.bmp'));
     expect(bmp.length).toBe(54 + 32 * 8);
     expect(bmp.subarray(0, 2).toString('latin1')).toBe('BM');
     expect(bmp.readUInt32LE(2)).toBe(bmp.length);
@@ -83,7 +120,7 @@ it('mandelbrot: writes a well-formed bmp', () => {
 });
 
 it('unions: handles shapes that were never declared', () => {
-    expect(play('unions.lm', '').result).toEqual([
+    expect(evaluate('unions.lm').result).toEqual([
         10,
         12,
         { kind: 'variant', name: 'Square', items: [6] },
@@ -92,7 +129,7 @@ it('unions: handles shapes that were never declared', () => {
 });
 
 it('errors: catches, cleans up on the way out, and passes errors through', () => {
-    expect(play('errors.lm', '').output.split('\n')).toEqual([
+    expect(play('errors.lm').output.split('\n')).toEqual([
         '42',
         '0',
         'not a number: x',

@@ -27,35 +27,26 @@ function usersOf(name: string): string[] {
 }
 
 const servers = ['server-bounded.lm', 'server-pool.lm', 'server-workers.lm', 'server.lm'];
+// Stage 2 moved every example except the servers onto `demo-io`; the servers move in stage 2b.
 const expected: Record<string, string[]> = {
     accept: servers,
     chanNew: servers,
     chanRecv: servers,
     chanSend: servers,
     closeHandle: servers,
-    getInput: ['guess-my-number.lm', 'tic-tac-toe-pure.lm', 'tic-tac-toe.lm'],
+    getInput: [],
     listen: servers,
-    print: [
-        'errors.lm',
-        'flow.lm',
-        'guess-my-number.lm',
-        'mandelbrot-pure.lm',
-        'mandelbrot.lm',
-        ...servers,
-        'snake.lm',
-        'tic-tac-toe-pure.lm',
-        'tic-tac-toe.lm',
-    ].sort(),
-    random: ['snake.lm'],
+    print: servers,
+    random: [],
     readBytes: [],
     recv: servers,
     send: servers,
     sleep: servers,
     spawn: servers,
-    waitKey: ['snake.lm'],
-    write: ['snake.lm'],
+    waitKey: [],
+    write: [],
     writeBytes: [],
-    writeFile: ['mandelbrot-pure.lm', 'mandelbrot.lm'],
+    writeFile: [],
 };
 
 test('the ambient effectful globals are exactly the documented set', () => {
