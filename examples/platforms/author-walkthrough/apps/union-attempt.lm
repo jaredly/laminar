@@ -1,8 +1,10 @@
 app { pf: platform "../step3" }
 import pf.Console
 
-// Does not check: step 3 declares a hosted operation returning a payload union. Run
-// `bun cli/laminar.ts check examples/platforms/author-walkthrough/apps/union-attempt.lm`.
+// Declares nothing itself: it only links step 3, whose `Env.lookup` returns a payload union.
+// Before platform unions this application checked but did not build (`boundary/unsupported-type`);
+// the phase-6 compiler test still asserts that. Today it builds on every adapter. See `lookup.lm`
+// for an application that calls the union operations.
 fn main() {
     Console.line("unreachable")
 }

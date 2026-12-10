@@ -32,6 +32,16 @@ import {
 import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
+import type { TsBoundaryOptions } from '../../backend/boundary-plan.ts';
+import { tsWireType } from '../../backend/boundary-wire.ts';
+import {
+    WIRE_HELPERS,
+    containsUnion,
+    fromPublic,
+    toPublic,
+    unionAdapters,
+    unionsIn,
+} from './wire.ts';
 import { countUses } from '../../optimized-ir/native.ts';
 import { nativeNamesInCategory } from '../../native-semantics.ts';
 import {
@@ -79,6 +89,14 @@ export type TsOptions = {
      * native profiles return a lifecycle status for the same overlap.
      */
     entryGuard?: boolean;
+    /**
+     * Platform products: boundary-only wire metadata. Hosted calls and exported wrappers whose
+     * signatures carry structural unions convert them to and from the public discriminated form
+     * (see `./wire.ts`); every other export and operation is unchanged.
+     */
+    boundary?: TsBoundaryOptions;
+    /** Specifier of the generated public bindings module (type-only import). */
+    bindingsModule?: string;
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
 
@@ -448,10 +466,22 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             : '';
         // A borrowed resource arrives as its bare handle; the program sees the ordinary lens over
         // the one-case resource wrapper, which only this call can reach.
-        const argument = (a: SemanticFlow, k: number): string =>
-            borrowedHandle(a)
+        const wire = options.boundary?.exports.find(
+            (entry) => entry.symbol === spec.name,
+        )?.signature;
+        const publicParameter = (k: number) =>
+            wire?.parameters[k] && containsUnion(wire.parameters[k]!)
+                ? wire.parameters[k]
+                : undefined;
+        const publicResult = wire && containsUnion(wire.result) ? wire.result : undefined;
+        const argument = (a: SemanticFlow, k: number): string => {
+            const plan = publicParameter(k);
+            return borrowedHandle(a)
                 ? `rt.cell<unknown, unknown>({tag: ${q(resourceIdentity((a as SemanticFlow & { tag: 'flow' }).read)!)}, items: [${publicParameters[k]}]}) as any`
-                : normalize(publicParameters[k]!, subFlow(a));
+                : plan
+                  ? fromPublic(plan, publicParameters[k]!, q(`${spec.name} parameter ${k}`))
+                  : normalize(publicParameters[k]!, subFlow(a));
+        };
         const call = `${name(unit.definition!)}${typeArguments}(${[
             ...dictionaries,
             ...fn.args.map(argument),
@@ -462,16 +492,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         // control flow, not a half-run generator. A host that needs to answer input requests
         // must call `setHost` first; that keeps the exported signature free of host plumbing.
         const result = flow(subFlow(fn.result));
-        const run = suspending ? `rt.runProgram(${call}) as ${result}` : call;
+        const internal = suspending ? `rt.runProgram(${call}) as ${result}` : call;
+        const run = publicResult ? toPublic(publicResult, `(${internal})`) : internal;
         const body = options.entryGuard
             ? `if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
             : `return ${run};`;
         const wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
             .map(
                 (a, k) =>
-                    `${publicParameters[k]}: ${borrowedHandle(a) ? 'bigint' : flow(subFlow(a))}`,
+                    `${publicParameters[k]}: ${borrowedHandle(a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!) : flow(subFlow(a))}`,
             )
-            .join(', ')}): ${result} { ${body} }`;
+            .join(', ')}): ${publicResult ? tsWireType(publicResult) : result} { ${body} }`;
         wrappers.push(wrapper);
     }
     const { literal, native, nativeExpression } = scalarLowering(
@@ -506,9 +537,50 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const host = `(__laminar_host as any)[${q(hostSymbol)}]`;
             if (i.type.tag !== 'fn') return host;
             const t = i.type;
-            const args = t.args.map((argument, k) => hostArgument(`a${k}`, argument));
-            const result = hostResult('r', t.result);
-            if (args.every((argument, k) => argument === `a${k}`) && result === 'r') return host;
+            const wire = options.boundary?.hosts.find((entry) => entry.definition === i.definition);
+            const label = q(`hosted ${hostSymbol}`);
+            const wireArguments = t.args.map((argument, k) => {
+                const plan = wire?.signature.parameters[k];
+                return plan && containsUnion(plan) ? plan : undefined;
+            });
+            const wireResult =
+                wire && containsUnion(wire.signature.result) ? wire.signature.result : undefined;
+            const wireErrors = (wire?.signature.errors.cases ?? []).filter((entry) =>
+                entry.payload.some(containsUnion),
+            );
+            const args = t.args.map((argument, k) =>
+                wireArguments[k]
+                    ? toPublic(wireArguments[k]!, `a${k}`)
+                    : hostArgument(`a${k}`, argument),
+            );
+            const result = wireResult
+                ? fromPublic(wireResult, 'r', `${label} + " result"`)
+                : hostResult('r', t.result);
+            if (
+                args.every((argument, k) => argument === `a${k}`) &&
+                result === 'r' &&
+                !wireErrors.length
+            )
+                return host;
+            const converters = wireErrors
+                .map(
+                    (entry) =>
+                        `[${q(entry.name)}, [${entry.payload.length}, (items: any[], p: string): unknown[] => [${entry.payload
+                            .map((plan, index) =>
+                                containsUnion(plan)
+                                    ? fromPublic(
+                                          plan,
+                                          `__lm_prop(items, ${index}, p)`,
+                                          `p + ${q(`.items[${index}]`)}`,
+                                      )
+                                    : `items[${index}]`,
+                            )
+                            .join(', ')}]] as const]`,
+                )
+                .join(', ');
+            const call = wireErrors.length
+                ? `let r: any; try { r = f(${args.join(', ')}); } catch (error) { throw __lm_thrown(error, new Map([${converters}]), ${label} + " error"); }`
+                : `const r = f(${args.join(', ')});`;
             // The annotation keeps the shim's public shape identical to the internal
             // function type the caller sees, so the surrounding call needs no changes.
             const parameters = t.args
@@ -516,7 +588,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 .join(',');
             return `((f: any) => (${parameters})${annotation(
                 flow(t.result),
-            )} => { const r = f(${args.join(', ')}); return ${result}; })(${host})`;
+            )} => { ${call} return ${result}; })(${host})`;
         }
         const u = units.get(i.definition);
         if (!u) return fail(`Unknown definition ${i.definition}`);
@@ -2228,6 +2300,23 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         library && !js && options.hostModule && options.hostOperations?.size
             ? `import * as __laminar_host from ${q(options.hostModule)};\n`
             : '';
+    const unionPlans = options.boundary?.unions ?? [];
+    const publicTypes = new Set<string>();
+    for (const entry of options.boundary?.exports ?? []) {
+        for (const plan of [...entry.signature.parameters, entry.signature.result])
+            if (containsUnion(plan)) unionsIn(plan, publicTypes);
+    }
+    const typeImport =
+        publicTypes.size && options.bindingsModule
+            ? `import type { ${unionPlans
+                  .filter((entry) => publicTypes.has(entry.fingerprint))
+                  .map((entry) => entry.name)
+                  .join(', ')} } from ${q(options.bindingsModule)};\n`
+            : '';
+    const adapters =
+        library && !js && unionPlans.length
+            ? `${WIRE_HELPERS}${unionAdapters(options.boundary!.aggregates)}\n`
+            : '';
     // Library hosts configure input/output once, before invoking an exported wrapper. The host
     // stays module-local so exported signatures contain only application values.
     const libraryEntry = library
@@ -2237,6 +2326,6 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         options.entryGuard && wrappers.length
             ? `${js ? '' : 'export '}class LifecycleError extends Error { constructor(message${annotation('string')}) { super(message); this.name = 'LifecycleError'; } }\nlet entryActive${annotation('boolean')} = false;\n`
             : '';
-    const code = `${hostImport}${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
+    const code = `${typeImport}${hostImport}${declarationsPart}${adapters}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
     return { code, castCount, optimized };
 }

@@ -1,0 +1,19 @@
+app { pf: platform "../step3" }
+import pf.Console
+import pf.Env
+
+// `Env.lookup` answers "is it set?" with a payload union instead of a checked error: a hit
+// carries the value, a miss carries nothing. Matching it needs no handler. `Env.describe` sends
+// a union the other way, to the host, which inspects it and answers with the text it saw.
+fn main() {
+    match Env.lookup("WALKTHROUGH_GREETING") {
+        Found(value) -> Console.line("found: ${value}")
+        Missing -> Console.line("missing")
+    }
+    match Env.lookup("WALKTHROUGH_MISSING") {
+        Found(value) -> Console.line("found: ${value}")
+        Missing -> Console.line("missing")
+    }
+    Console.line("host saw: ${Env.describe(Found("héllo ✓"))}")
+    Console.line("host saw: ${Env.describe(Missing)}")
+}

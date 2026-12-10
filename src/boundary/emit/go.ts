@@ -5,8 +5,10 @@
 import type {
     BoundaryErrorPlan,
     GoBoundaryOptions,
+    WireUnionPlan,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
+import { commentSafe, goUnionNames, goUnionTypeName } from '../../backend/boundary-wire.ts';
 
 const goWireType = (plan: WireValuePlan): string => {
     switch (plan.kind) {
@@ -32,21 +34,139 @@ const goWireType = (plan: WireValuePlan): string => {
             return 'uint64';
         case 'record':
             return `Lm_${plan.fingerprint}`;
+        case 'union':
+            return goUnionTypeName(plan.fingerprint);
     }
 };
 
-const comment = (text: string): string => `// ${text.replace(/[\r\n]+/g, ' ')}`;
+const comment = (text: string): string => `// ${text.replace(/[\r\n\u2028\u2029]+/g, ' ')}`;
 
-const recordDeclarations = (records: GoBoundaryOptions['records']): string[] =>
-    records.flatMap((record) => [
-        comment(`wire record ${record.fingerprint}`),
-        `type Lm_${record.fingerprint} struct {`,
-        ...record.fields.map(
-            (field) => `\tF_${field.hex} ${goWireType(field.plan)} // ${field.name}`,
+/**
+ * Declare one wire union: a one-based `Case uint32` (zero is invalid) and typed per-case payload
+ * fields `C<discriminator>V<item>`, the same layout as a checked-error row. Constructors set only
+ * the active case's fields, so inactive fields stay zero; nothing here allocates or copies a
+ * slice. Getters return the typed payload values plus a boolean (zero values on a mismatch).
+ */
+const unionDeclaration = (union: WireUnionPlan): string[] => {
+    const names = goUnionNames(union);
+    const T = names.type;
+    return [
+        comment(`wire union ${union.fingerprint}`),
+        comment(
+            `cases: ${union.cases.map((entry) => `${entry.discriminator}=${commentSafe(entry.name)}`).join(', ')}`,
+        ),
+        `type ${T} struct {`,
+        '\tCase uint32 // one-based case discriminator; zero is invalid',
+        ...union.cases.flatMap((entry, index) =>
+            entry.payload.map(
+                (payload, item) =>
+                    `\t${names.cases[index]!.fields[item]} ${goWireType(payload)} // ${commentSafe(entry.name)}`,
+            ),
         ),
         '}',
         '',
-    ]);
+        'const (',
+        ...union.cases.map(
+            (entry, index) =>
+                `\t${names.cases[index]!.tag} uint32 = ${entry.discriminator} // ${commentSafe(entry.name)}`,
+        ),
+        ')',
+        '',
+        ...union.cases.flatMap((entry, index) => {
+            const member = names.cases[index]!;
+            const parameters = entry.payload
+                .map((payload, item) => `v${item} ${goWireType(payload)}`)
+                .join(', ');
+            const results = [
+                ...entry.payload.map((payload, item) => `v${item} ${goWireType(payload)}`),
+                'ok bool',
+            ].join(', ');
+            return [
+                comment(`case ${entry.discriminator}: ${entry.name}`),
+                `func ${member.constructor}(${parameters}) ${T} {`,
+                `\treturn ${T}{${[
+                    `Case: ${member.tag}`,
+                    ...entry.payload.map((_, item) => `${member.fields[item]}: v${item}`),
+                ].join(', ')}}`,
+                '}',
+                `func ${member.is}(value ${T}) bool {`,
+                `\treturn value.Case == ${member.tag}`,
+                '}',
+                entry.payload.length
+                    ? `func ${member.get}(value ${T}) (${results}) {`
+                    : `func ${member.get}(value ${T}) bool {`,
+                ...(entry.payload.length
+                    ? [
+                          `\tif value.Case != ${member.tag} {`,
+                          '\t\treturn',
+                          '\t}',
+                          `\treturn ${[...member.fields.map((field) => `value.${field}`), 'true'].join(', ')}`,
+                      ]
+                    : [`\treturn value.Case == ${member.tag}`]),
+                '}',
+                '',
+            ];
+        }),
+    ];
+};
+
+/**
+ * Readable signature-local names for the fingerprint-based union API: a type alias plus thin
+ * forwarding declarations, so an alias can never drift from the real functions.
+ */
+const unionAliasDeclarations = (plan: GoBoundaryOptions): string[] => {
+    const unions = new Map<string, WireUnionPlan>();
+    for (const aggregate of plan.aggregates)
+        if (aggregate.kind === 'union') unions.set(aggregate.fingerprint, aggregate);
+    return plan.unionAliases.flatMap((alias) => {
+        const union = unions.get(alias.fingerprint);
+        if (!union) return [];
+        const real = goUnionNames(union);
+        const readable = goUnionNames(union, alias.name);
+        return [
+            comment(
+                `${alias.role === 'result' ? 'result' : `parameter ${alias.index}`} of ${alias.symbol}`,
+            ),
+            `type ${readable.type} = ${real.type}`,
+            'const (',
+            ...readable.cases.map(
+                (entry, index) => `\t${entry.tag} uint32 = ${real.cases[index]!.tag}`,
+            ),
+            ')',
+            ...readable.cases.flatMap((entry, index) => {
+                const target = real.cases[index]!;
+                const payload = union.cases[index]!.payload;
+                const parameters = payload
+                    .map((item, position) => `v${position} ${goWireType(item)}`)
+                    .join(', ');
+                const args = payload.map((_, position) => `v${position}`).join(', ');
+                const results = [...payload.map((item) => goWireType(item)), 'bool'].join(', ');
+                return [
+                    `func ${entry.constructor}(${parameters}) ${readable.type} { return ${target.constructor}(${args}) }`,
+                    `func ${entry.is}(value ${readable.type}) bool { return ${target.is}(value) }`,
+                    `func ${entry.get}(value ${readable.type}) ${payload.length ? `(${results})` : 'bool'} { return ${target.get}(value) }`,
+                ];
+            }),
+            '',
+        ];
+    });
+};
+
+// Records and unions share one dependency order: each follows every aggregate it contains.
+const aggregateDeclarations = (aggregates: GoBoundaryOptions['aggregates']): string[] =>
+    aggregates.flatMap((record) =>
+        record.kind === 'union'
+            ? unionDeclaration(record)
+            : [
+                  comment(`wire record ${record.fingerprint}`),
+                  `type Lm_${record.fingerprint} struct {`,
+                  ...record.fields.map(
+                      (field) => `\tF_${field.hex} ${goWireType(field.plan)} // ${field.name}`,
+                  ),
+                  '}',
+                  '',
+              ],
+    );
 
 const errorDeclarations = (errors: GoBoundaryOptions['errors']): string[] =>
     errors.flatMap((row) => errorDeclaration(row));
@@ -108,7 +228,8 @@ export function generateGo(plan: GoBoundaryOptions): string {
         '\tFailure *Fatal',
         '}',
         '',
-        ...recordDeclarations(plan.records),
+        ...aggregateDeclarations(plan.aggregates),
+        ...unionAliasDeclarations(plan),
         ...errorDeclarations(plan.errors),
         ...outcomeAliases([...plan.hosts, ...plan.exports]),
         '',

@@ -1,8 +1,8 @@
 # Host bindings code generation
 
 Status: implemented and verified for
-[host bindings and artifacts](done/host-bindings-and-artifacts-plan.md). This document
-describes the generated C and Go interfaces, generated names, the outcome/lifecycle protocol,
+[host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md). This document
+describes the generated C, Go and (for unions) TypeScript interfaces, generated names, the outcome/lifecycle protocol,
 copy/release ownership, and the declarative recipe consumed by assembly. No
 manifest parsing, file staging, toolchain invocation or caching happens in `emitBoundary`.
 Assembly and complete caching are documented in [host-bindings-assembly.md](host-bindings-assembly.md).
@@ -197,6 +197,54 @@ func (i *Instance) Destroy() *Fatal
 - Byte slices are deep-copied and strings are UTF-8 validated at each transfer. There are no
   producer release hooks in Go.
 
+## Structural unions
+
+A closed, nonempty structural union (`[Found(String), Missing]`) is a wire shape of its own, shared by
+every profile. The wire graph numbers its cases from **one** in code point order of their names (the
+rule error rows use), orders dependencies first (a union's payloads, and any record or union a record or
+payload contains, are declared before their user) and includes the case names, discriminators and
+ordered payload types in the canonical wire fingerprint, so source order never changes an identity and a
+renamed case does. Wire unions are named `lm_u_<sha256>` (C), `LmU_<sha256>` (Go) and `LmU_<sha256>`
+(TypeScript); checked-error rows keep `lm_e_`/`LmE_` and their own, independent numbering.
+
+- **C** (`c-native`, `emscripten-node`, `wasm-browser`; the Emscripten profiles use the same header). A
+  tagged struct, `uint32_t tag` plus `union { struct { ... } c<n>; ... } as` where `c<n>` is the case's
+  number and fields are `v0`, `v1`, ... A nullary case is `struct { uint8_t reserved; }` (strict C11
+  forbids an empty struct). `bindings.h` declares, per union: an enum of `LM_U_<FP>_TAG_<Case>` constants; per
+  case a `static inline` constructor `lm_u_<fp>_<Case>(v0, ...)` that zeroes the whole value first, a
+  predicate `lm_u_<fp>__is_<Case>(const T *)` and an accessor `lm_u_<fp>__get_<Case>(const T *, out0, ...)`
+  that returns `false` (writing nothing) on a mismatch or `NULL` value and tolerates `NULL` out pointers;
+  and per signature readable aliases (`lm_<symbol>_arg<n>`, `lm_<symbol>_result`, with `#define`s for the
+  constructors, helpers and tag constants). A union parameter of a host callback is passed by `const`
+  pointer. The generated conversion code checks the incoming tag before it reads the selected member and
+  recursively validates and copies only the active payload; the internal (concrete) tag numbering never
+  leaks, because each case is located by name.
+- **Go.** A struct with `Case uint32` and typed per-case fields `C<n>V<k>`. Per union: `LmU_<fp>__Tag_<Case>`
+  constants, constructors `LmU_<fp>_<Case>(v0, ...)`, `LmU_<fp>__Is_<Case>(value)` and
+  `LmU_<fp>__Get_<Case>(value)` returning the payload values and a `bool` (zero values on a mismatch), plus
+  aliases per signature (`Lm<Symbol>Arg<n>`, `Lm<Symbol>Result`, `..._<Case>`, `...__Get_<Case>`). Inactive
+  fields are ignored on input and zero on output; strings and slices are copied at each transfer.
+- **TypeScript** (`ts-node`, `ts-browser`). `laminar_generated/bindings.ts` publishes, per union, a
+  discriminated type (`{ readonly tag: "Found"; readonly items: readonly [string] } | { readonly tag:
+  "Missing" }`), a constructor object of the same name (`LmU_<fp>.Found(v0)`, `.Missing()`), a predicate
+  object `LmU_<fp>__is`, the case names `LmU_<fp>__tags` and per-signature aliases
+  (`Lm<Symbol>Arg<n>`, `Lm<Symbol>Result`). The program module imports only types from it, so the
+  operations module can import the constructors without a cycle. Hosted calls and exported roots are wrapped
+  by adapters that convert between `{tag, items}` and the program's internal representation by case name,
+  validating the case name, the payload container, the exact arity and each payload (data properties only;
+  accessors and missing or sparse tuple slots are rejected) and copying mutable byte payloads. A union is ordinary
+  data and never a `LaminarThrow`. The bindings module is part of the generated inventory and build inputs.
+
+Constructors only assemble values: they never allocate, copy a borrowed buffer or create an owner, so
+payload lifetime is exactly the existing rule (inputs are borrowed for the call and deep-copied; an
+outcome's owner covers every view in its active payload, including those of a union nested anywhere in it
+and those inside a declared-error payload). An invalid tag (zero or out of range), a case name the union
+lacks and a malformed active payload are the fatal `invalid-value`, and a host-produced owner is
+released exactly once on success and on failure. Unions add no ABI change: ABI versions 1 and 2 keep their
+layouts for everything else, and the generator version (part of every cache key) advanced because generated
+APIs changed. The author-facing description, with the host spellings in context, is in the
+[platform author guide](platform-author-guide.md#the-second-boundary-unions-and-where-compiler-work-begins).
+
 ## Copies and ownership
 
 Inputs are borrowed only for the synchronous call. Generated glue copies foreign strings/bytes
@@ -220,9 +268,9 @@ Bool accepts only 0/1 in C.
 
 ## Naming and metadata
 
-- Generated internal C names use `lm_`; Go names use `Lm`. Record/error wire types use the full
-  lowercase SHA-256 of the canonical wire shape, so identical structural records share a type and
-  distinct nominal records do not.
+- Generated internal C names use `lm_`; Go names use `Lm`. Record, union and error wire types use the
+  full lowercase SHA-256 of the canonical wire shape, so identical structural records and unions share a
+  type and distinct nominal records do not.
 - Record fields are `f_`/`F_` plus the lowercase UTF-8 hex of the source name. This is injective,
   avoids keywords and handles non-ASCII names. Source-name comments make the mapping reviewable.
 - Foreign symbols explicitly selected in the binding file stay readable; the generator only adds

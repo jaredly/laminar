@@ -6,7 +6,8 @@
 //   step0  a `Console` platform (the starting point)
 //   step1  + a scalar operation              (Random.nextU32)
 //   step2  + a checked error and a String    (Env.get)
-//   step3  + a payload union                 (Env.lookup): rejected, needs compiler work
+//   step3  + a payload union                 (Env.lookup, Env.describe): needed compiler work,
+//          which platform unions provide; the host builds and inspects unions on each adapter
 //
 // The gate (parent decision 6, part one) is that steps 1 and 2 need no change under `src/`. Three
 // checks enforce it:
@@ -14,7 +15,8 @@
 //   1. Shape of the diff: steps 1 and 2 edit only declarations (`*.lm`), the manifest and the
 //      three adapters' host files, and each adapter changes.
 //   2. Conformance: every step builds and agrees on C, Go and ts-node (execution is skipped per
-//      missing toolchain), and step 3 is rejected the same way everywhere with the documented code.
+//      missing toolchain), and step 3 is accepted everywhere (it was rejected with
+//      `boundary/unsupported-type` before platform unions; the pristine compiler below still is).
 //   3. The pristine compiler: steps 1 and 2 are built and run with the compiler exactly as it was
 //      in the commit that opened phase 6 (`PHASE6_BASE`), extracted with `git archive`. This is
 //      stronger than `git diff --exit-code PHASE6_BASE -- src`: later stages may change `src/` for
@@ -285,7 +287,7 @@ describe('an extension step edits declarations, the manifest and adapters only',
     it('binds every manifest operation to an exported ts-node host function', () => {
         // A missing ts-node symbol is not a build error (it is `f is not a function` at the first
         // call), whereas C and Go fail to compile; see the plan's finding F5.
-        for (const step of ['step0', 'step1', 'step2']) {
+        for (const step of ['step0', 'step1', 'step2', 'step3']) {
             const host = readFileSync(join(walkthrough, step, 'host/ts/host.ts'), 'utf8');
             const adapter = manifest(step).adapters.find((a: any) => a.profile === 'ts-node');
             for (const symbol of Object.values<string>(adapter.operations))
@@ -349,25 +351,71 @@ describe('execution parity across C, Go and ts-node', () => {
     });
 });
 
-describe('step 3: a payload union needs compiler work', () => {
-    it('is accepted by the checker but rejected by the boundary on every adapter', () => {
+describe('step 3: a payload union', () => {
+    // Before platform unions the boundary refused this declaration on every adapter with
+    // `boundary/unsupported-type`; building step 3 was compiler work, not author work. That
+    // historical behavior is still asserted below, against the phase-6 compiler built from
+    // `PHASE6_BASE`. The current compiler accepts and emits the declaration, so step 3 is now
+    // the walkthrough's example of what an author does once the compiler supports unions:
+    // declare a union, implement it on each adapter with the generated constructors and
+    // inspection helpers, and run it.
+    it('is accepted by the checker and by the boundary on every adapter', () => {
         const w = workspace('step3', appText('union-attempt.lm'));
-        // The declaration is ordinary, well-typed Laminar: only the foreign boundary refuses it.
-        for (const target of targets) expect(emitCode(w, target)).toBe('boundary/unsupported-type');
+        for (const target of targets) expect(emitCode(w, target)).toBe('ok');
     });
 
-    it('records the diagnostic an author sees', () => {
-        const w = workspace('step3', appText('union-attempt.lm'));
-        let message = '';
-        try {
-            emitProject(prepareProject(w.request('ts', { resolveTarget: fixedTarget.ts })));
-        } catch (error) {
-            if (!(error instanceof CompileError)) throw error;
-            message = error.diagnostics[0]!.message;
+    it('edits only declarations, the manifest and the adapters, relative to step 2', () => {
+        const diff = diffSteps('step2', 'step3');
+        expect(diff.removed).toEqual([]);
+        expect(diff.added).toEqual([]);
+        for (const path of diff.changed)
+            expect(path).toMatch(
+                /^(Env\.lm|platform\.json|host\/(c\/main\.c|go\/main\.go|ts\/host\.ts))$/,
+            );
+        for (const adapter of ['c/main.c', 'go/main.go', 'ts/host.ts'])
+            expect(diff.changed).toContain(`host/${adapter}`);
+        const [before, after] = [manifest('step2'), manifest('step3')];
+        for (const [index, adapter] of after.adapters.entries()) {
+            const old = before.adapters[index];
+            expect(
+                Object.keys(adapter.operations).filter((key) => !(key in old.operations)),
+            ).toEqual(['Env.lookup', 'Env.describe']);
+            expect({ ...adapter, operations: 0 }).toEqual({ ...old, operations: 0 });
         }
-        expect(message).toBe(
-            'boundary/unsupported-type: result: structural unions are not transferable; use a closed record',
+    });
+
+    // Both cases, through real hosts: the host builds `Found("héllo ✓")` and `Missing()` with the
+    // generated constructors (a hosted result), and inspects the same two values on the way back
+    // (a hosted parameter). C, Go and ts-node must print the same text. The walkthrough has no
+    // browser or Emscripten adapters; those profiles run the same union corpus in
+    // test/boundary/union-conformance.test.ts.
+    const lookupOutput = 'found: héllo ✓\nmissing\nhost saw: Found(héllo ✓)\nhost saw: Missing\n';
+    it('constructs and inspects both cases on every available adapter', () => {
+        agree(
+            'step3',
+            'lookup.lm',
+            { status: 0, stdout: lookupOutput },
+            { WALKTHROUGH_GREETING: 'héllo ✓' },
         );
+    });
+
+    it('keeps the earlier applications working unchanged', () => {
+        agree('step3', 'hello.lm', {
+            status: 0,
+            stdout: 'hello from the walkthrough platform\n',
+        });
+        agree(
+            'step3',
+            'env.lm',
+            {
+                status: 0,
+                stdout:
+                    'greeting: héllo ✓\nnot found: WALKTHROUGH_MISSING\n' +
+                    'invalid: name must not contain = or NUL\n',
+            },
+            { WALKTHROUGH_GREETING: 'héllo ✓' },
+        );
+        agree('step3', 'env-escape.lm', { status: 66, stdout: 'before\n' });
     });
 
     // Each shape an author might reach for, with the diagnostic the boundary gives. Everything
@@ -393,16 +441,6 @@ describe('step 3: a payload union needs compiler work', () => {
         });
     const rejected: [string, string, string][] = [
         [
-            'a payload union result',
-            'hosted probe :: (String) ={!Read}> [Found(String), Missing]',
-            'boundary/unsupported-type',
-        ],
-        [
-            'a payload union parameter',
-            'hosted probe :: ([Found(String), Missing]) ={!Read}> ()',
-            'boundary/unsupported-type',
-        ],
-        [
             'an Option result',
             'hosted probe :: (String) ={!Read}> Option(String)',
             'boundary/unsupported-nominal',
@@ -425,6 +463,8 @@ describe('step 3: a payload union needs compiler work', () => {
             'hosted probe :: (String) ={!Read}> {found: Bool, value: String}',
         ],
         ['Vector(U8)', 'hosted probe :: (String) ={!Read}> Vector(U8)'],
+        ['a payload union result', 'hosted probe :: (String) ={!Read}> [Found(String), Missing]'],
+        ['a payload union parameter', 'hosted probe :: ([Found(String), Missing]) ={!Read}> ()'],
         ['a record parameter', 'hosted probe :: ({a: Int, b: String}) ={!Read}> ()'],
         [
             'a checked error union with payloads (errors are transported, values are not)',
@@ -504,8 +544,13 @@ describe.skipIf(!baseAvailable)(
     `the phase-6 compiler (${PHASE6_BASE.slice(0, 7)}) builds steps 1 and 2`,
     () => {
         it('is the compiler of the opening commit, not this checkout', () => {
-            // The step-3 declaration is rejected by it exactly as by the current compiler, so the
-            // runner below really is a compiler without any later extension.
+            // Before and after. This assertion is deliberately historical: the pristine compiler
+            // (PHASE6_BASE, before platform unions) checks the step-3 declaration but rejects it
+            // at the boundary with `boundary/unsupported-type`, whereas the current compiler
+            // accepts and runs it (see "step 3: a payload union" above, which asserts the
+            // current behavior). Keeping both proves the runner below really is a compiler
+            // without any later extension, and that steps 1-2 needed no compiler change while
+            // step 3 did.
             const result = pristineLaminar('check', 'union-attempt.lm');
             expect(result.status).toBe(0); // the checker accepts the declaration ...
             const emitted = spawnSync(

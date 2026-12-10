@@ -5,8 +5,10 @@
 import type {
     BoundaryErrorPlan,
     CBoundaryOptions,
+    WireUnionPlan,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
+import { commentSafe, cUnionNames, cUnionTypeName } from '../../backend/boundary-wire.ts';
 import type { ValidatedBoundary } from '../types.ts';
 
 const wireCType = (plan: WireValuePlan): string => {
@@ -30,30 +32,144 @@ const wireCType = (plan: WireValuePlan): string => {
             return 'uint64_t';
         case 'record':
             return `lm_t_${plan.fingerprint}`;
+        case 'union':
+            return cUnionTypeName(plan.fingerprint);
     }
 };
 
 const cComment = (text: string): string =>
     `/* ${text.replace(/\*\//g, '* /').replace(/[\r\n]+/g, ' ')} */`;
 
-const recordDeclarations = (records: CBoundaryOptions['records']): string[] =>
-    records.flatMap((record) => [
+/**
+ * Declare one wire union: a one-based `uint32_t tag` (zero is invalid) and a C union of per-case
+ * payload structs named `c<discriminator>`, the same layout as a checked-error row. Nullary cases
+ * keep a reserved byte so the struct is never empty in strict C11. Constructors zero the whole
+ * value first, so inactive storage is deterministic; nothing here allocates or copies a view.
+ */
+const unionDeclaration = (union: WireUnionPlan): string[] => {
+    const names = cUnionNames(union);
+    const T = names.type;
+    return [
         '',
-        cComment(`wire record ${record.fingerprint}`),
+        cComment(`wire union ${union.fingerprint}`),
         cComment(
-            `field map: ${
-                record.fields.map((field) => `f_${field.hex}=${field.name}`).join(', ') ||
-                '(empty record)'
-            }`,
+            `cases: ${union.cases.map((entry) => `${entry.discriminator}=${commentSafe(entry.name)}`).join(', ')}`,
         ),
-        `typedef struct lm_t_${record.fingerprint} {`,
-        ...(record.fields.length
-            ? record.fields.map(
-                  (field) => `    ${wireCType(field.plan)} f_${field.hex};${cComment(field.name)}`,
-              )
-            : ['    uint8_t reserved; /* empty record placeholder */']),
-        `} lm_t_${record.fingerprint};`,
-    ]);
+        `typedef struct ${T} {`,
+        '    uint32_t tag; /* one-based case discriminator; zero is invalid */',
+        '    union {',
+        ...union.cases.map((entry, index) => {
+            const member = names.cases[index]!;
+            const fields = entry.payload.length
+                ? entry.payload
+                      .map((payload, item) => `${wireCType(payload)} ${member.items[item]};`)
+                      .join(' ')
+                : 'uint8_t reserved;';
+            return `        struct { ${fields} } ${member.member};${cComment(entry.name)}`;
+        }),
+        '    } as;',
+        `} ${T};`,
+        'enum {',
+        ...union.cases.map(
+            (entry, index) =>
+                `    ${names.cases[index]!.tag} = ${entry.discriminator}${index + 1 < union.cases.length ? ',' : ''}${cComment(entry.name)}`,
+        ),
+        '};',
+        ...union.cases.flatMap((entry, index) => {
+            const member = names.cases[index]!;
+            const parameters = entry.payload.length
+                ? entry.payload
+                      .map((payload, item) => `${wireCType(payload)} ${member.items[item]}`)
+                      .join(', ')
+                : 'void';
+            const outputs = entry.payload
+                .map((payload, item) => `${wireCType(payload)} *out${item}`)
+                .join(', ');
+            return [
+                '',
+                cComment(`case ${entry.discriminator}: ${entry.name}`),
+                `static inline ${T} ${member.constructor}(${parameters}) {`,
+                `    ${T} value;`,
+                '    memset(&value, 0, sizeof value);',
+                `    value.tag = ${member.tag};`,
+                ...entry.payload.map(
+                    (_, item) =>
+                        `    value.as.${member.member}.${member.items[item]} = ${member.items[item]};`,
+                ),
+                '    return value;',
+                '}',
+                `static inline bool ${member.is}(const ${T} *value) {`,
+                `    return value != NULL && value->tag == ${member.tag};`,
+                '}',
+                `static inline bool ${member.get}(const ${T} *value${outputs ? `, ${outputs}` : ''}) {`,
+                `    if (value == NULL || value->tag != ${member.tag}) return false;`,
+                ...entry.payload.map(
+                    (_, item) =>
+                        `    if (out${item}) *out${item} = value->as.${member.member}.${member.items[item]};`,
+                ),
+                '    return true;',
+                '}',
+            ];
+        }),
+    ];
+};
+
+/**
+ * Readable signature-local names for the fingerprint-based union API. Everything is an alias: a
+ * type synonym plus object-like macros, so an alias can never drift from the real functions.
+ */
+const unionAliasDeclarations = (plan: CBoundaryOptions): string[] => {
+    const unions = new Map<string, WireUnionPlan>();
+    for (const aggregate of plan.aggregates)
+        if (aggregate.kind === 'union') unions.set(aggregate.fingerprint, aggregate);
+    return plan.unionAliases.flatMap((alias) => {
+        const union = unions.get(alias.fingerprint);
+        if (!union) return [];
+        const real = cUnionNames(union);
+        const readable = cUnionNames(union, alias.name);
+        return [
+            '',
+            cComment(
+                `${alias.role === 'result' ? 'result' : `parameter ${alias.index}`} of ${alias.symbol}`,
+            ),
+            `typedef ${real.type} ${readable.type};`,
+            ...readable.cases.flatMap((entry, index) => {
+                const target = real.cases[index]!;
+                return [
+                    `#define ${entry.tag} ${target.tag}`,
+                    `#define ${entry.constructor} ${target.constructor}`,
+                    `#define ${entry.is} ${target.is}`,
+                    `#define ${entry.get} ${target.get}`,
+                ];
+            }),
+        ];
+    });
+};
+
+// Records and unions share one dependency order: each follows every aggregate it contains.
+const aggregateDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] =>
+    aggregates.flatMap((record) =>
+        record.kind === 'union'
+            ? unionDeclaration(record)
+            : [
+                  '',
+                  cComment(`wire record ${record.fingerprint}`),
+                  cComment(
+                      `field map: ${
+                          record.fields.map((field) => `f_${field.hex}=${field.name}`).join(', ') ||
+                          '(empty record)'
+                      }`,
+                  ),
+                  `typedef struct lm_t_${record.fingerprint} {`,
+                  ...(record.fields.length
+                      ? record.fields.map(
+                            (field) =>
+                                `    ${wireCType(field.plan)} f_${field.hex};${cComment(field.name)}`,
+                        )
+                      : ['    uint8_t reserved; /* empty record placeholder */']),
+                  `} lm_t_${record.fingerprint};`,
+              ],
+    );
 
 const errorDeclarations = (errors: CBoundaryOptions['errors']): string[] =>
     errors.flatMap((row) => errorDeclaration(row));
@@ -107,13 +223,9 @@ const argsDeclaration = (typeName: string, parameters: readonly WireValuePlan[])
     `} ${typeName};`,
 ];
 
-const hostParameter = (
-    parameter: WireValuePlan,
-    index: number,
-    ownership?: string,
-): string => {
+const hostParameter = (parameter: WireValuePlan, index: number, ownership?: string): string => {
     const base =
-        parameter.kind === 'record'
+        parameter.kind === 'record' || parameter.kind === 'union'
             ? `const ${wireCType(parameter)} *a${index}`
             : `${wireCType(parameter)} a${index}`;
     return parameter.kind === 'resource' && ownership ? `${base} /* ${ownership} handle */` : base;
@@ -134,6 +246,10 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '#include <stddef.h>',
         '#include <stdint.h>',
         '#include <stdbool.h>',
+        // Union constructors zero their whole value with `memset`.
+        ...(plan.aggregates.some((aggregate) => aggregate.kind === 'union')
+            ? ['#include <string.h>']
+            : []),
         '',
         'typedef struct lm_instance lm_instance;',
         'typedef uint32_t lm_status;',
@@ -148,7 +264,8 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '    void (*release)(void *context);',
         '} lm_owner;',
         'typedef struct { const char *code; const char *message; } lm_failure;',
-        ...recordDeclarations(plan.records),
+        ...aggregateDeclarations(plan.aggregates),
+        ...unionAliasDeclarations(plan),
         ...errorDeclarations(plan.errors),
         ...plan.hosts.flatMap((host) =>
             outcomeDeclaration(host.outcomeType, host.signature.result, host.errorType),
@@ -318,7 +435,9 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '',
         'void lm_complete(lm_instance *instance, int failed) {',
         `    atomic_store(&instance->state, failed ? LM_STATE_FAILED : ${
-            boundary.conventions.entryPolicy === 'repeatable' ? 'LM_STATE_READY' : 'LM_STATE_FINISHED'
+            boundary.conventions.entryPolicy === 'repeatable'
+                ? 'LM_STATE_READY'
+                : 'LM_STATE_FINISHED'
         });`,
         '}',
         '',

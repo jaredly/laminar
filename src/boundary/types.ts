@@ -253,7 +253,7 @@ export type BoundarySpec = {
     authorizedOpaqueTypes?: readonly string[];
     /** Effect names treated as suspending in this version. */
     suspendingEffects?: readonly string[];
-    /** Generated binding format version. Defaults to 1. */
+    /** Generated binding format version. Defaults to `DEFAULT_GENERATOR_VERSION`. */
     generatorVersion?: number;
     /**
      * Canonical identities of the selected platform package's resource types. Only these may
@@ -288,7 +288,11 @@ export type LifecycleState = (typeof LIFECYCLE_STATES)[number];
 
 /** Declared error case discriminators are one-based in canonical case-name order. */
 export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
-export const DEFAULT_GENERATOR_VERSION = 1;
+/**
+ * Generated binding format version. Version 2 publishes structural union types, constructors and
+ * inspection helpers (C, Go and TypeScript); it is part of every ABI fingerprint and cache key.
+ */
+export const DEFAULT_GENERATOR_VERSION = 2;
 /** ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows. */
 export const SUPPORTED_ABI_VERSIONS = [1, 2] as const;
 export const RESOURCE_ABI_VERSION = 2;
@@ -378,22 +382,35 @@ export type WireShape =
           nominalId?: string;
           /** Ordered exactly as the checked record's fields are. */
           fields: readonly { name: string; type: WireTypeId }[];
-      };
+      }
+    /**
+     * A closed, nonempty structural union with positional payloads. Cases are in canonical
+     * (code point) case-name order and numbered from `ERROR_CASE_DISCRIMINATOR_BASE`, the same
+     * rule checked-error rows use. This is a value shape, never the checked-error channel.
+     */
+    | { tag: 'union'; cases: readonly WireCase[] };
 
 export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 
 export type WireTypeGraph = {
     readonly nodes: ReadonlyMap<WireTypeId, WireTypeNode>;
-    /** Record dependencies first; deterministic. */
+    /** Dependencies first (a record or union follows every type it contains); deterministic. */
     readonly order: readonly WireTypeId[];
 };
 
-export type ErrorCase = {
+/**
+ * One case of a tagged row: a name, its one-based discriminator in canonical case-name order,
+ * and positional payload types. Shared by value unions and checked-error rows, whose meanings
+ * stay distinct even though the numbering rule is the same.
+ */
+export type WireCase = {
     name: string;
     /** One-based in canonical case-name order. */
     discriminator: number;
     payload: readonly WireTypeId[];
 };
+
+export type ErrorCase = WireCase;
 
 export type ErrorRow = { cases: readonly ErrorCase[] };
 

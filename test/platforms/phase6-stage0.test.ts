@@ -278,11 +278,6 @@ describe('the wire subset at hosted signatures', () => {
         ['Option(Int)', 'hosted f :: (~Probe) => Option(Int)', 'boundary/unsupported-nominal'],
         ['a tuple', 'hosted f :: (~Probe) => (Int, String)', 'boundary/unsupported-tuple'],
         [
-            'a payload union result',
-            'hosted f :: (~Probe) => [A(Int), B(String)]',
-            'boundary/unsupported-type',
-        ],
-        [
             'a callback parameter',
             'hosted f :: (~Probe, (Int) => Int) => Int',
             'boundary/unresolved-parameter',
@@ -299,6 +294,8 @@ describe('the wire subset at hosted signatures', () => {
     const accepted: [string, string][] = [
         ['Vector(U8)', 'hosted f :: (~Probe) => Vector(U8)'],
         ['a closed record', 'hosted f :: (~Probe) => {a: Int, b: String}'],
+        // Structural unions were rejected here until platform unions made them transferable.
+        ['a payload union result', 'hosted f :: (~Probe) => [A(Int), B(String)]'],
         ['Float, Bool, U8, U32', 'hosted f :: (~Probe, Float, Bool, U8, U32) => U32'],
         ['two owned resources in', 'hosted f :: (mut Probe, mut Probe) => mut Probe'],
         [

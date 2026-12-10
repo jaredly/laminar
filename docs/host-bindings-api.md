@@ -74,10 +74,11 @@ Both directions use exactly this subset:
 | `U8`, `U32`, `Int`, `U64`, `Float`, `String` | Accepted as scalars.                                                     |
 | `Vector(U8)`                                 | The designated byte sequence. Other `Vector` element types are rejected. |
 | Closed record                                | Empty, nested, non-recursive records with transferable fields.           |
+| Structural union                             | Closed, nonempty, non-recursive; each case a tuple of transferable payloads (positional). Cases are numbered from one in code point order of their names. |
 | Checked-error payloads                       | A closed error row whose cases are tuples of transferable payloads.      |
 
 Rejected with field-qualified diagnostics: open records, recursive nominal shapes, `Char`,
-non-empty tuples, structural unions, function fields, `List`/`Option`/`Chan` and other
+non-empty tuples, open or empty unions, function fields, `List`/`Option`/`Chan` and other
 collections, lens/borrow positions, `capture`d function values, linear resources and opaque
 values, residual `needs`, unresolved type parameters and suspending operations/effects.
 

@@ -11,6 +11,7 @@ import type {
     ResolvedBindings,
     ValidatedOperation,
     ValidatedWrapper,
+    WireShape,
     WireTypeGraph,
 } from './types.ts';
 
@@ -119,26 +120,33 @@ function canonicalErrors(errors: ErrorRow): unknown {
     };
 }
 
+function canonicalWireShape(shape: WireShape): unknown {
+    switch (shape.tag) {
+        case 'record':
+            return {
+                tag: 'record',
+                ...(shape.nominalId !== undefined ? { nominalId: shape.nominalId } : {}),
+                fields: shape.fields.map((field) => ({ name: field.name, type: field.type })),
+            };
+        case 'union':
+            // Cases are already in canonical case-name order, so source order never matters.
+            return {
+                tag: 'union',
+                cases: shape.cases.map((entry) => ({
+                    name: entry.name,
+                    discriminator: entry.discriminator,
+                    payload: [...entry.payload],
+                })),
+            };
+        default:
+            return { tag: shape.tag };
+    }
+}
+
 function canonicalWire(graph: WireTypeGraph): unknown {
     const nodes = [...graph.nodes.values()]
         .sort((a, b) => compareCodePoints(a.id, b.id))
-        .map((node) =>
-            node.shape.tag === 'record'
-                ? {
-                      id: node.id,
-                      shape: {
-                          tag: 'record',
-                          ...(node.shape.nominalId !== undefined
-                              ? { nominalId: node.shape.nominalId }
-                              : {}),
-                          fields: node.shape.fields.map((field) => ({
-                              name: field.name,
-                              type: field.type,
-                          })),
-                      },
-                  }
-                : { id: node.id, shape: { tag: node.shape.tag } },
-        );
+        .map((node) => ({ id: node.id, shape: canonicalWireShape(node.shape) }));
     // Node order is a generation convenience, not semantic identity: sorting `nodes` by id
     // makes the fingerprint independent of the order operations/wrappers were validated in.
     return { nodes };
