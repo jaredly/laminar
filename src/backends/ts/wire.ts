@@ -16,6 +16,7 @@
 // module, where the runtime (`Vector`, `LaminarTrap`, `LaminarThrow`) is already in scope, so the
 // separate public bindings module never imports the program (no operations/program cycle).
 import type { WireUnionPlan, WireValuePlan } from '../../backend/boundary-plan.ts';
+import { recursiveConversionNotImplemented } from '../../backend/boundary-wire.ts';
 
 const q = JSON.stringify;
 
@@ -27,6 +28,8 @@ export function needsAdapter(plan: WireValuePlan): boolean {
     switch (plan.kind) {
         case 'union':
         case 'list':
+        // A recursive reference is a union or a record that holds one, in public form.
+        case 'ref':
             return true;
         case 'record':
             return plan.fields.some((field) => needsAdapter(field.plan));
@@ -35,9 +38,14 @@ export function needsAdapter(plan: WireValuePlan): boolean {
     }
 }
 
-/** Fingerprints of every union a plan mentions, in first-use order. */
+/**
+ * Fingerprints of every union a plan mentions, in first-use order. A `ref` has nothing below it
+ * (that is what makes a walk finish), so it names its target and goes no further.
+ */
 export function unionsIn(plan: WireValuePlan, out = new Set<string>()): Set<string> {
-    if (plan.kind === 'union') {
+    if (plan.kind === 'ref') {
+        if (plan.target === 'union') out.add(plan.fingerprint);
+    } else if (plan.kind === 'union') {
         out.add(plan.fingerprint);
         for (const entry of plan.cases) entry.payload.forEach((item) => unionsIn(item, out));
     } else if (plan.kind === 'record') plan.fields.forEach((field) => unionsIn(field.plan, out));
@@ -50,6 +58,8 @@ export function unionsIn(plan: WireValuePlan, out = new Set<string>()): Set<stri
  * Two signatures share a union's fingerprint but may reach a list payload through different
  * containers, and building the internal value needs to know which, so the public-to-internal
  * adapter is named by this key as well. The internal-to-public direction reads either container.
+ * A `ref` ends the walk (it has no children): the lists inside a recursive nominal are the same
+ * wherever it appears, so they add nothing to the key of a plan that only refers to it.
  */
 function containerKey(plan: WireValuePlan, out: string[] = []): string {
     if (plan.kind === 'list') {
@@ -62,6 +72,23 @@ function containerKey(plan: WireValuePlan, out: string[] = []): string {
     return out.join('');
 }
 
+/**
+ * Fingerprints of every recursive record a plan mentions (each has a named public alias). Like
+ * `unionsIn`, stops at a `ref`.
+ */
+export function recursiveRecordsIn(plan: WireValuePlan, out = new Set<string>()): Set<string> {
+    if (plan.kind === 'ref') {
+        if (plan.target === 'record') out.add(plan.fingerprint);
+    } else if (plan.kind === 'record') {
+        if (plan.recursive) out.add(plan.fingerprint);
+        plan.fields.forEach((field) => recursiveRecordsIn(field.plan, out));
+    } else if (plan.kind === 'union')
+        for (const entry of plan.cases)
+            entry.payload.forEach((item) => recursiveRecordsIn(item, out));
+    else if (plan.kind === 'list') recursiveRecordsIn(plan.element, out);
+    return out;
+}
+
 const publicName = (fingerprint: string): string => `__lm_pub_${fingerprint}`;
 const internalName = (plan: WireUnionPlan): string => {
     const key = containerKey(plan);
@@ -71,6 +98,9 @@ const internalName = (plan: WireUnionPlan): string => {
 /** Internal value -> public value. `expression` must be cheap to repeat or a plain name. */
 export function toPublic(plan: WireValuePlan, expression: string): string {
     switch (plan.kind) {
+        case 'ref':
+            // Platform unions 04 stage 4: a call to the target's named adapter function.
+            throw recursiveConversionNotImplemented('TypeScript');
         case 'bytes':
             return `Uint8Array.from((${expression} as any).items as number[])`;
         case 'record': {
@@ -114,6 +144,8 @@ export function fromPublic(plan: WireValuePlan, expression: string, path: string
             return `__lm_bytes(${expression}, ${path})`;
         case 'resource':
             return expression;
+        case 'ref':
+            throw recursiveConversionNotImplemented('TypeScript');
         case 'record': {
             const fields = plan.fields
                 .map(
@@ -158,7 +190,11 @@ function __lm_bytes(v: unknown, path: string): Vector<number> { if (!(v instance
 function __lm_thrown(error: unknown, converters: ReadonlyMap<string, readonly [number, (items: any[], path: string) => unknown[]]>, path: string): unknown { if (!(error instanceof LaminarThrow)) return error; const value: any = error.value; if (typeof value !== 'object' || value === null) return error; const entry = converters.get(value.tag); if (entry === undefined) return error; const where = path + '.' + value.tag; return new LaminarThrow({ tag: value.tag, items: entry[1](__lm_items(value, entry[0], where), where) }); }
 `;
 
-/** Every union a set of signature-position plans reaches, nested ones included. */
+/**
+ * Every union a set of signature-position plans reaches, nested ones included. A `ref` ends the
+ * walk; the adapter of a recursive union it names is generated from that union's own expansion
+ * (platform unions 04 stage 4 decides how those adapters are collected).
+ */
 function unionsOf(plans: readonly WireValuePlan[]): WireUnionPlan[] {
     const found: WireUnionPlan[] = [];
     const visit = (plan: WireValuePlan): void => {

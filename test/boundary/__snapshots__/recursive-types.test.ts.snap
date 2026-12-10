@@ -1,0 +1,146 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`recursive types: contract picture Tree through a list 1`] = `
+{
+  "abiFingerprint": "sha256:74aab94938aea21dfb30b56b0be356eedc9f5263249a86535eb4d4f528a3e47d",
+  "components": [
+    [
+      "int#0",
+    ],
+    [
+      "list#1",
+      "Tree",
+    ],
+    [
+      "unit#3",
+    ],
+  ],
+  "cyclic": [
+    "list#1",
+    "Tree",
+  ],
+  "nodes": [
+    {
+      "int#0": "int",
+    },
+    {
+      "list#1": {
+        "list": "Tree",
+      },
+    },
+    {
+      "Tree": {
+        "union": [
+          "1 Branch(list#1)",
+          "2 Leaf(int#0)",
+        ],
+      },
+    },
+    {
+      "unit#3": "unit",
+    },
+  ],
+  "operations": [
+    {
+      "errors": [],
+      "parameters": [
+        "Tree",
+      ],
+      "result": "Tree",
+    },
+  ],
+}
+`;
+
+exports[`recursive types: contract picture mutual recursion and a generic recursive type 1`] = `
+{
+  "abiFingerprint": "sha256:b92afa50f2a8055f371cd31eb4ecdbc20afeb10f95365d06142b096ab2d48e0b",
+  "components": [
+    [
+      "A",
+      "B",
+    ],
+    [
+      "string#2",
+    ],
+    [
+      "Msg",
+    ],
+    [
+      "list#4",
+      "Node",
+    ],
+    [
+      "unit#6",
+    ],
+  ],
+  "cyclic": [
+    "A",
+    "B",
+    "list#4",
+    "Node",
+  ],
+  "nodes": [
+    {
+      "A": {
+        "union": [
+          "1 X()",
+          "2 Y(B)",
+        ],
+      },
+    },
+    {
+      "B": {
+        "union": [
+          "1 W(A)",
+          "2 Z()",
+        ],
+      },
+    },
+    {
+      "string#2": "string",
+    },
+    {
+      "Msg": {
+        "union": [
+          "1 Add(string#2)",
+          "2 Done()",
+        ],
+      },
+    },
+    {
+      "list#4": {
+        "list": "Node",
+      },
+    },
+    {
+      "Node": {
+        "union": [
+          "1 Button(string#2, Msg)",
+          "2 Column(list#4)",
+          "3 Text(string#2)",
+        ],
+      },
+    },
+    {
+      "unit#6": "unit",
+    },
+  ],
+  "operations": [
+    {
+      "errors": [],
+      "parameters": [
+        "A",
+      ],
+      "result": "B",
+    },
+    {
+      "errors": [],
+      "parameters": [
+        "Msg",
+      ],
+      "result": "Node",
+    },
+  ],
+}
+`;

@@ -23,6 +23,8 @@ It splits into six tasks:
 - 03 (lists and vectors) has landed on all six profiles: [plan](../plans/platform-unions-03-boundary-lists.md),
   conformance in `test/boundary/list-conformance.test.ts`. `Option(t)` was deliberately left out and is
   tracked as 07.
+- 04 has an implementation plan (not started): [plan](../plans/platform-unions-04-boundary-recursive-types.md).
+  It adds nominal-sum support as a prerequisite, which narrows 07 to `Option` alone.
 
 ## Suggested order
 

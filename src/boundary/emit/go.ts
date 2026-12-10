@@ -8,7 +8,12 @@ import type {
     WireUnionPlan,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
-import { commentSafe, goUnionNames, goUnionTypeName } from '../../backend/boundary-wire.ts';
+import {
+    commentSafe,
+    goRecordTypeName,
+    goUnionNames,
+    goUnionTypeName,
+} from '../../backend/boundary-wire.ts';
 
 const goWireType = (plan: WireValuePlan): string => {
     switch (plan.kind) {
@@ -33,13 +38,26 @@ const goWireType = (plan: WireValuePlan): string => {
         case 'resource':
             return 'uint64';
         case 'record':
-            return `Lm_${plan.fingerprint}`;
+            return goRecordTypeName(plan.fingerprint);
         case 'union':
             return goUnionTypeName(plan.fingerprint);
+        case 'ref':
+            return plan.target === 'union'
+                ? goUnionTypeName(plan.fingerprint)
+                : goRecordTypeName(plan.fingerprint);
         case 'list':
             return `[]${goWireType(plan.element)}`;
     }
 };
+
+/**
+ * The type of a record field, union payload item, constructor parameter or getter result. A
+ * back-reference to a recursive nominal is a pointer (Go needs no forward declaration, but a struct
+ * cannot contain itself by value; a present value is never nil). A slice element is not a slot:
+ * `[]T` already holds its elements indirectly, so `goWireType` of a `ref` is right there.
+ */
+const goSlotType = (plan: WireValuePlan): string =>
+    plan.kind === 'ref' ? `*${goWireType(plan)}` : goWireType(plan);
 
 const comment = (text: string): string => `// ${text.replace(/[\r\n\u2028\u2029]+/g, ' ')}`;
 
@@ -62,7 +80,7 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
         ...union.cases.flatMap((entry, index) =>
             entry.payload.map(
                 (payload, item) =>
-                    `\t${names.cases[index]!.fields[item]} ${goWireType(payload)} // ${commentSafe(entry.name)}`,
+                    `\t${names.cases[index]!.fields[item]} ${goSlotType(payload)} // ${commentSafe(entry.name)}`,
             ),
         ),
         '}',
@@ -77,10 +95,10 @@ const unionDeclaration = (union: WireUnionPlan): string[] => {
         ...union.cases.flatMap((entry, index) => {
             const member = names.cases[index]!;
             const parameters = entry.payload
-                .map((payload, item) => `v${item} ${goWireType(payload)}`)
+                .map((payload, item) => `v${item} ${goSlotType(payload)}`)
                 .join(', ');
             const results = [
-                ...entry.payload.map((payload, item) => `v${item} ${goWireType(payload)}`),
+                ...entry.payload.map((payload, item) => `v${item} ${goSlotType(payload)}`),
                 'ok bool',
             ].join(', ');
             return [
@@ -139,10 +157,10 @@ const unionAliasDeclarations = (plan: GoBoundaryOptions): string[] => {
                 const target = real.cases[index]!;
                 const payload = union.cases[index]!.payload;
                 const parameters = payload
-                    .map((item, position) => `v${position} ${goWireType(item)}`)
+                    .map((item, position) => `v${position} ${goSlotType(item)}`)
                     .join(', ');
                 const args = payload.map((_, position) => `v${position}`).join(', ');
-                const results = [...payload.map((item) => goWireType(item)), 'bool'].join(', ');
+                const results = [...payload.map((item) => goSlotType(item)), 'bool'].join(', ');
                 return [
                     `func ${entry.constructor}(${parameters}) ${readable.type} { return ${target.constructor}(${args}) }`,
                     `func ${entry.is}(value ${readable.type}) bool { return ${target.is}(value) }`,
@@ -164,14 +182,17 @@ const aggregateDeclarations = (aggregates: GoBoundaryOptions['aggregates']): str
                 []
               : [
                     comment(`wire record ${record.fingerprint}`),
-                    `type Lm_${record.fingerprint} struct {`,
+                    `type ${goRecordTypeName(record.fingerprint)} struct {`,
                     ...record.fields.map(
-                        (field) => `\tF_${field.hex} ${goWireType(field.plan)} // ${field.name}`,
+                        (field) => `\tF_${field.hex} ${goSlotType(field.plan)} // ${field.name}`,
                     ),
                     '}',
                     '',
                 ],
     );
+
+/** The wire type declarations of a plan on their own (for tests and tools). */
+export const goAggregateDeclarations = aggregateDeclarations;
 
 const errorDeclarations = (errors: GoBoundaryOptions['errors']): string[] =>
     errors.flatMap((row) => errorDeclaration(row));

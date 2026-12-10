@@ -15,11 +15,13 @@ import type {
     GoBoundaryHostPlan,
     GoBoundaryOptions,
     TsBoundaryOptions,
+    TsRecordPlan,
     TsUnionAlias,
     TsUnionPlan,
     WireAggregatePlan,
     WireFieldPlan,
     WireListPlan,
+    WireRecordPlan,
     WireUnionAlias,
     WireUnionPlan,
     WireValuePlan,
@@ -28,9 +30,11 @@ import {
     cUnionNames,
     cUnionTypeName,
     encodeCaseIdentifier,
+    goRecordTypeName,
     goUnionNames,
     goUnionTypeName,
     mapConcreteCase,
+    tsRecordTypeName,
     tsUnionNames,
     tsUnionTypeName,
     tsUnionTypeText,
@@ -38,6 +42,7 @@ import {
 import { stableHash } from '../../stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
 import { listContainerKey } from '../types.ts';
+import { wireChildren } from '../wire-graph.ts';
 import type {
     ErrorRow,
     ListContainers,
@@ -69,6 +74,7 @@ const wireFingerprint = (shape: WireShape): string => {
         return stableHash(
             canonicalJson({
                 kind: 'union',
+                ...(shape.nominalId !== undefined ? { nominalId: shape.nominalId } : {}),
                 cases: shape.cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
             }),
         );
@@ -94,23 +100,76 @@ type PlanSite = {
     readonly containers: ListContainers | undefined;
 };
 
-const containsList = (plan: WireValuePlan): boolean => {
+/**
+ * A plan that depends on its signature position: it holds a list (whose container is a position
+ * fact) or a `ref` (whose first expansion is recorded against the position). Such a plan is not
+ * reused across positions.
+ */
+const positional = (plan: WireValuePlan): boolean => {
     switch (plan.kind) {
         case 'list':
+        case 'ref':
             return true;
         case 'record':
-            return plan.fields.some((field) => containsList(field.plan));
+            return plan.fields.some((field) => positional(field.plan));
         case 'union':
-            return plan.cases.some((entry) => entry.payload.some(containsList));
+            return plan.cases.some((entry) => entry.payload.some(positional));
         default:
             return false;
     }
 };
 
+export const nominalSumsNotImplemented = (): Error =>
+    new Error('Nominal sum wire values are validated but not yet enabled in the boundary emitters');
+
+export const recursiveTypesNotImplemented = (): Error =>
+    new Error(
+        'Recursive wire types are validated, fingerprinted and planned, but their conversions are ' +
+            'not yet enabled in the boundary emitters',
+    );
+
+/** A recursive nominal a signature walk named, to expand where the resolver first walked it. */
+type PendingDefinition = {
+    readonly id: WireTypeId;
+    readonly site: PlanSite;
+    /** Recursive nominals open at that position, before this one. */
+    readonly open: ReadonlySet<WireTypeId>;
+};
+
+const NONE: ReadonlySet<WireTypeId> = new Set();
+
 class WirePlans {
-    /** Context-free plans: any plan built without a site, and list-free plans from any site. */
+    /** Context-free plans: built without a site, or with no list or ref (from any site). */
     private readonly cache = new Map<WireTypeId, WireValuePlan>();
-    constructor(private readonly graph: ValidatedBoundary['wireTypes']) {}
+    /** Index of each node's strongly connected component, for nodes on a cycle only. */
+    private readonly component = new Map<WireTypeId, number>();
+    /**
+     * The first expansion of each recursive nominal built at a signature position, by fingerprint.
+     * It carries that position's list containers (a recursive nominal's lists use the same
+     * containers wherever it appears, because they come from its declaration).
+     */
+    private readonly definitions = new Map<string, WireRecordPlan | WireUnionPlan>();
+    private readonly pending: PendingDefinition[] = [];
+    constructor(private readonly graph: ValidatedBoundary['wireTypes']) {
+        graph.components.forEach((members, index) => {
+            for (const member of members)
+                if (graph.cyclic.has(member)) this.component.set(member, index);
+        });
+    }
+
+    private isNominal(id: WireTypeId): boolean {
+        const shape = this.graph.nodes.get(id)?.shape;
+        return (
+            (shape?.tag === 'record' || shape?.tag === 'union') && shape.nominalId !== undefined
+        );
+    }
+
+    /** Is `child` reached from `parent` through a back-reference (see `WireRefPlan`)? */
+    private isRef(parent: WireTypeId | undefined, child: WireTypeId): boolean {
+        if (parent === undefined || !this.graph.cyclic.has(child) || !this.isNominal(child))
+            return false;
+        return this.component.get(parent) === this.component.get(child);
+    }
 
     /**
      * A plan's only context-dependent part is each list's `container`, which comes from the
@@ -118,11 +177,29 @@ class WirePlans {
      * a list are therefore rebuilt per position and cached only when built without a site.
      */
     plan(id: WireTypeId, site?: PlanSite): WireValuePlan {
-        const cached = this.cache.get(id);
-        if (cached && (site === undefined || !containsList(cached))) return cached;
+        return this.build(id, site, undefined, NONE);
+    }
+
+    private build(
+        id: WireTypeId,
+        site: PlanSite | undefined,
+        parent: WireTypeId | undefined,
+        open: ReadonlySet<WireTypeId>,
+    ): WireValuePlan {
         const node = this.graph.nodes.get(id);
         if (!node) throw Error(`Missing wire type ${id}`);
         const fingerprint = wireFingerprint(node.shape);
+        if (this.isRef(parent, id)) {
+            // The resolver walks a recursive nominal once per position and not again below itself,
+            // so the first expansion is queued unless the nominal is already open here.
+            if (site && !open.has(id) && !this.definitions.has(fingerprint))
+                this.pending.push({ id, site, open });
+            return { kind: 'ref', fingerprint, target: node.shape.tag as 'record' | 'union' };
+        }
+        const cached = this.cache.get(id);
+        if (cached && (site === undefined || !positional(cached))) return cached;
+        const recursive = this.graph.cyclic.has(id);
+        const inside = recursive && this.isNominal(id) ? new Set([...open, id]) : open;
         const child = (...segments: string[]): PlanSite | undefined =>
             site && { path: [...site.path, ...segments], containers: site.containers };
         let value: WireValuePlan;
@@ -133,21 +210,24 @@ class WirePlans {
                 container: (site?.containers?.get(listContainerKey(site.path)) ?? 'list') as
                     | 'list'
                     | 'vector',
-                element: this.plan(node.shape.element, child('element')),
+                element: this.build(node.shape.element, child('element'), id, inside),
             };
             value = list;
         } else if (node.shape.tag === 'union') {
             value = {
                 kind: 'union',
                 fingerprint,
+                ...(recursive ? { recursive: true as const } : {}),
                 cases: node.shape.cases.map((entry) => ({
                     name: entry.name,
                     discriminator: entry.discriminator,
                     ident: encodeCaseIdentifier(entry.name),
                     payload: entry.payload.map((payload, index) =>
-                        this.plan(
+                        this.build(
                             payload,
                             child(`case ${JSON.stringify(entry.name)}`, `payload ${index}`),
+                            id,
+                            inside,
                         ),
                     ),
                 })),
@@ -160,26 +240,91 @@ class WirePlans {
                 name: field.name,
                 hex: utf8Hex(field.name),
                 concreteIndex: order.indexOf(field.name),
-                plan: this.plan(field.type, child(`field ${JSON.stringify(field.name)}`)),
+                plan: this.build(
+                    field.type,
+                    child(`field ${JSON.stringify(field.name)}`),
+                    id,
+                    inside,
+                ),
             }));
-            value = { kind: 'record', fingerprint, fields };
+            value = {
+                kind: 'record',
+                fingerprint,
+                ...(recursive ? { recursive: true as const } : {}),
+                fields,
+            };
         }
-        if (site === undefined || !containsList(value)) this.cache.set(id, value);
+        if (site === undefined || !positional(value)) this.cache.set(id, value);
+        if (
+            site &&
+            recursive &&
+            this.isNominal(id) &&
+            (value.kind === 'record' || value.kind === 'union') &&
+            !this.definitions.has(fingerprint)
+        )
+            this.definitions.set(fingerprint, value);
         return value;
+    }
+
+    /** Expand every recursive nominal a signature walk referred to but did not expand itself. */
+    private settle(): void {
+        for (let item = this.pending.shift(); item; item = this.pending.shift())
+            if (!this.definitions.has(wireFingerprint(this.graph.nodes.get(item.id)!.shape)))
+                this.build(item.id, item.site, undefined, item.open);
+    }
+
+    /** The first expansion of the recursive nominal with this fingerprint, if any position has it. */
+    definition(fingerprint: string): WireRecordPlan | WireUnionPlan | undefined {
+        this.settle();
+        return this.definitions.get(fingerprint);
     }
 
     /**
      * Every record, union and list, in the graph's single dependency order (an aggregate follows
      * all it contains), so a record of lists, a list of unions and a union of records all declare
-     * validly. Checked-error declarations are separate and follow this sequence.
+     * validly. A recursive component is ordered by its by-value edges (every other child first;
+     * a list's element and a `ref` do not count, they sit behind a pointer), with members visited
+     * in id order so the result does not depend on which signature reached the component. Call
+     * after building the signature plans: a recursive nominal's entry is its first expansion at a
+     * signature position, which holds that position's list containers. Checked-error
+     * declarations are separate and follow this sequence.
      */
     aggregates(): WireAggregatePlan[] {
-        return this.graph.order
-            .map((id) => this.plan(id))
+        this.settle();
+        return this.graph.components
+            .flatMap((members) =>
+                members.some((member) => this.graph.cyclic.has(member))
+                    ? this.definitionOrder(members)
+                    : members,
+            )
+            .map((id) => {
+                const plan = this.plan(id);
+                return (plan.kind === 'record' || plan.kind === 'union') && plan.recursive
+                    ? (this.definitions.get(plan.fingerprint) ?? plan)
+                    : plan;
+            })
             .filter(
                 (plan): plan is WireAggregatePlan =>
                     plan.kind === 'record' || plan.kind === 'union' || plan.kind === 'list',
             );
+    }
+
+    /** Postorder over by-value edges inside one recursive component (a DAG, see `isRef`). */
+    private definitionOrder(members: readonly WireTypeId[]): WireTypeId[] {
+        const inside = new Set(members);
+        const seen = new Set<WireTypeId>();
+        const out: WireTypeId[] = [];
+        const visit = (id: WireTypeId): void => {
+            if (seen.has(id)) return;
+            seen.add(id);
+            const shape = this.graph.nodes.get(id)!.shape;
+            if (shape.tag !== 'list')
+                for (const next of wireChildren(shape))
+                    if (inside.has(next) && !this.isRef(id, next)) visit(next);
+            out.push(id);
+        };
+        members.forEach(visit);
+        return out;
     }
 }
 
@@ -287,9 +432,13 @@ const goWireType = (plan: WireValuePlan): string => {
         case 'resource':
             return 'uint64';
         case 'record':
-            return `Lm_${plan.fingerprint}`;
+            return goRecordTypeName(plan.fingerprint);
         case 'union':
             return goUnionNames(plan).type;
+        case 'ref':
+            return plan.target === 'union'
+                ? goUnionTypeName(plan.fingerprint)
+                : goRecordTypeName(plan.fingerprint);
         case 'list':
             return `[]${goWireType(plan.element)}`;
     }
@@ -397,6 +546,19 @@ const aliasSuffix = (site: AliasSite, argument: string, result: string): string 
  */
 export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
     const wires = new WirePlans(boundary.wireTypes);
+    const taken = new Set<string>();
+    const exports = boundary.roots.map((root) => ({
+        symbol: root.binding.symbol,
+        base: unique(`Lm${goPascal(suffixOf(root.binding.symbol, 'export'))}`, taken, ''),
+        signature: signaturePlan(root.wire, root.errors, wires, root.containers),
+    }));
+    const hosts = boundary.operations.map((operation) => ({
+        definition: operation.id,
+        symbol: operation.binding.symbol,
+        base: unique(`Lm${goPascal(suffixOf(operation.binding.symbol, 'host'))}`, taken, ''),
+        signature: signaturePlan(operation.wire, operation.errors, wires, operation.containers),
+    }));
+    // After every signature: a recursive nominal's entry is its first expansion at a position.
     const aggregates = wires.aggregates();
     const unions: TsUnionPlan[] = aggregates.flatMap((aggregate) => {
         if (aggregate.kind !== 'union') return [];
@@ -418,18 +580,17 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
             },
         ];
     });
-    const taken = new Set<string>();
-    const exports = boundary.roots.map((root) => ({
-        symbol: root.binding.symbol,
-        base: unique(`Lm${goPascal(suffixOf(root.binding.symbol, 'export'))}`, taken, ''),
-        signature: signaturePlan(root.wire, root.errors, wires, root.containers),
-    }));
-    const hosts = boundary.operations.map((operation) => ({
-        definition: operation.id,
-        symbol: operation.binding.symbol,
-        base: unique(`Lm${goPascal(suffixOf(operation.binding.symbol, 'host'))}`, taken, ''),
-        signature: signaturePlan(operation.wire, operation.errors, wires, operation.containers),
-    }));
+    const records: TsRecordPlan[] = aggregates.flatMap((aggregate) =>
+        aggregate.kind === 'record' && aggregate.recursive
+            ? [
+                  {
+                      fingerprint: aggregate.fingerprint,
+                      plan: aggregate,
+                      name: tsRecordTypeName(aggregate.fingerprint),
+                  },
+              ]
+            : [],
+    );
     const reserved = new Set<string>(taken);
     reserveUnionNames(reserved, aggregates, tsDerived, tsUnionTypeName);
     const sites = [...exports, ...hosts].flatMap((entry) =>
@@ -445,6 +606,7 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
     return {
         aggregates,
         unions,
+        records,
         unionAliases,
         hosts: hosts.map(({ definition, symbol, signature }) => ({
             definition,
@@ -486,11 +648,22 @@ function findBytesLayout(
     concrete: ConcreteProgram,
     plan: WireValuePlan,
     layoutId: string,
+    definition: (fingerprint: string) => WireRecordPlan | WireUnionPlan | undefined,
+    seen = new Set<string>(),
 ): string | undefined {
     const layouts = (id: string) => concrete.layouts.find((entry) => entry.id === id);
     const layout = layouts(layoutId);
     if (!layout) return undefined;
     if (plan.kind === 'bytes') return layoutId;
+    if (plan.kind === 'ref') {
+        // A recursive nominal's body is walked once per concrete layout: the plan has no content
+        // below a ref, so the table lookup is the only way in, and `seen` ends any cycle.
+        const key = `${plan.fingerprint}|${layoutId}`;
+        const target = definition(plan.fingerprint);
+        if (!target || seen.has(key)) return undefined;
+        seen.add(key);
+        return findBytesLayout(concrete, target, layoutId, definition, seen);
+    }
     if (plan.kind === 'union') {
         for (const entry of plan.cases) {
             const mapped = mapConcreteCase(layouts, layoutId, entry);
@@ -498,7 +671,7 @@ function findBytesLayout(
             for (const [item, payload] of entry.payload.entries()) {
                 const itemLayout = mapped.items[item];
                 const found = itemLayout
-                    ? findBytesLayout(concrete, payload, itemLayout)
+                    ? findBytesLayout(concrete, payload, itemLayout, definition, seen)
                     : undefined;
                 if (found) return found;
             }
@@ -516,25 +689,25 @@ function findBytesLayout(
                     ? elements.layout
                     : undefined;
             return elementLayout
-                ? findBytesLayout(concrete, plan.element, elementLayout)
+                ? findBytesLayout(concrete, plan.element, elementLayout, definition, seen)
                 : undefined;
         }
         const mapped = mapConcreteCase(layouts, layoutId, { name: 'cons', payload: [0, 1] });
         const head = mapped?.items[0];
-        return head ? findBytesLayout(concrete, plan.element, head) : undefined;
+        return head ? findBytesLayout(concrete, plan.element, head, definition, seen) : undefined;
     }
     if (plan.kind !== 'record') return undefined;
     // A boxed nominal record is a one-case union around its record payload.
     if (layout.kind === 'union' && layout.fields.length === 1) {
         const variant = layout.fields[0]!;
         if (variant.kind !== 'code' && variant.kind !== 'tag' && variant.layout)
-            return findBytesLayout(concrete, plan, variant.layout);
+            return findBytesLayout(concrete, plan, variant.layout, definition, seen);
         return undefined;
     }
     for (const field of plan.fields) {
         const concreteField = layout.fields[field.concreteIndex];
         if (!concreteField || concreteField.kind !== 'value') continue;
-        const found = findBytesLayout(concrete, field.plan, concreteField.layout);
+        const found = findBytesLayout(concrete, field.plan, concreteField.layout, definition, seen);
         if (found) return found;
     }
     return undefined;
@@ -558,7 +731,6 @@ export function compileBoundary(
         hostOperations: boundary.operations.map((operation) => operation.id),
     });
     const wires = new WirePlans(boundary.wireTypes);
-    const aggregates = wires.aggregates();
     const errors = new Map<string, BoundaryErrorPlan>();
     const rememberError = (plan: BoundaryErrorPlan) => errors.set(plan.fingerprint, plan);
 
@@ -570,7 +742,9 @@ export function compileBoundary(
     let bytesLayout: string | undefined;
 
     const noteBytes = (plan: WireValuePlan, layoutId: string) => {
-        bytesLayout ??= findBytesLayout(concrete, plan, layoutId);
+        bytesLayout ??= findBytesLayout(concrete, plan, layoutId, (fingerprint) =>
+            wires.definition(fingerprint),
+        );
     };
     /** Bytes may first appear in a checked-error payload rather than an argument/result. */
     const noteErrorBytes = (errorLayout: string | undefined, plan: BoundarySignaturePlan) => {
@@ -684,6 +858,9 @@ export function compileBoundary(
             ownership: operation.ownership.parameters,
         });
     });
+
+    // After every signature: a recursive nominal's entry is its first expansion at a position.
+    const aggregates = wires.aggregates();
 
     // Readable aliases come last so they never move an existing generated name. They avoid every
     // call base (and its `_outcome`/`_args`/`Outcome`/`Args` types) and every fingerprint API.

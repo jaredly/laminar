@@ -206,6 +206,7 @@ export function validateBoundary(
         authorizedResources: new Set(spec.authorizedResources ?? []),
         resourceOwnerId: spec.ownerId ?? '',
         abiVersion: spec.abiVersion,
+        allowNominalSums: spec.allowNominalSums === true,
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set([

@@ -61,7 +61,12 @@ import type {
     CBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
-import { cUnionNames, cUnionTypeName, mapConcreteCase } from '../../backend/boundary-wire.ts';
+import {
+    cUnionNames,
+    cUnionTypeName,
+    mapConcreteCase,
+    recursiveConversionNotImplemented,
+} from '../../backend/boundary-wire.ts';
 
 type Completion = (body: Statement[]) => void;
 /**
@@ -1379,6 +1384,10 @@ export function lowerC(
                 return `lm_t_${plan.fingerprint}`;
             case 'union':
                 return cUnionTypeName(plan.fingerprint);
+            case 'ref':
+                return plan.target === 'union'
+                    ? cUnionTypeName(plan.fingerprint)
+                    : `lm_t_${plan.fingerprint}`;
             case 'list':
                 return `lm_l_${plan.fingerprint}`;
         }
@@ -1620,6 +1629,8 @@ export function lowerC(
     };
     /** Generate (once) the wire<->concrete conversion for one plan at one concrete layout. */
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        // Platform unions 04 stages 7 and 8: a recursive reference calls the helper of its target.
+        if (plan.kind === 'ref') throw recursiveConversionNotImplemented('C');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
