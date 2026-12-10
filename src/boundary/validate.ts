@@ -205,6 +205,7 @@ export function validateBoundary(
         authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
         authorizedResources: new Set(spec.authorizedResources ?? []),
         resourceOwnerId: spec.ownerId ?? '',
+        allowLists: spec.allowBoundaryLists === true,
         abiVersion: spec.abiVersion,
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.

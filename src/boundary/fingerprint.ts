@@ -138,6 +138,8 @@ function canonicalWireShape(shape: WireShape): unknown {
                     payload: [...entry.payload],
                 })),
             };
+        case 'list':
+            return { tag: 'list', element: shape.element };
         default:
             return { tag: shape.tag };
     }

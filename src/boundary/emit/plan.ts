@@ -79,6 +79,11 @@ const wireFingerprint = (shape: WireShape): string => {
     );
 };
 
+export const listsNotImplemented = (): Error =>
+    new Error(
+        'List and Vector wire values are validated but not yet implemented by the boundary emitters',
+    );
+
 class WirePlans {
     private readonly cache = new Map<WireTypeId, WireValuePlan>();
     constructor(private readonly graph: ValidatedBoundary['wireTypes']) {}
@@ -88,6 +93,9 @@ class WirePlans {
         if (cached) return cached;
         const node = this.graph.nodes.get(id);
         if (!node) throw Error(`Missing wire type ${id}`);
+        // Platform unions 03 stage 1 gate: the wire graph and fingerprints know lists, but the
+        // marshalling plan does not yet. Remove when stage 2 adds the list plan branch.
+        if (node.shape.tag === 'list') throw listsNotImplemented();
         const fingerprint = wireFingerprint(node.shape);
         if (node.shape.tag === 'union') {
             const value: WireValuePlan = {

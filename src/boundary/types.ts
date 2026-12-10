@@ -260,6 +260,13 @@ export type BoundarySpec = {
      * appear as top-level hosted-operation values, and only when the ABI is version 2 or later.
      */
     authorizedResources?: readonly string[];
+    /**
+     * Internal gate (platform unions 03, stage 1): accept `List(t)` and `Vector(t)` in hosted
+     * signatures. Validation, the wire graph and fingerprints support them, but the C/Go/TypeScript
+     * emitters and converters do not yet, so this stays off by default and `emitBoundary` refuses
+     * a boundary that contains a list. Remove it when the emitters land.
+     */
+    allowBoundaryLists?: boolean;
 };
 
 /** Fixed outcome status values from the plan. */
@@ -388,7 +395,13 @@ export type WireShape =
      * (code point) case-name order and numbered from `ERROR_CASE_DISCRIMINATOR_BASE`, the same
      * rule checked-error rows use. This is a value shape, never the checked-error channel.
      */
-    | { tag: 'union'; cases: readonly WireCase[] };
+    | { tag: 'union'; cases: readonly WireCase[] }
+    /**
+     * An ordered, finite sequence of one element type. Both `List(t)` and `Vector(t)` (other than
+     * `Vector(U8)`, which is `bytes`) map here: which Laminar container sits behind the wire is a
+     * per-signature marshalling fact, not part of the ABI identity.
+     */
+    | { tag: 'list'; element: WireTypeId };
 
 export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 

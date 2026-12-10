@@ -22,7 +22,7 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import { compileBoundary, planTsBoundary } from './plan.ts';
+import { compileBoundary, listsNotImplemented, planTsBoundary } from './plan.ts';
 import { generateTsBindings } from './ts.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -82,6 +82,12 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
+    // Platform unions 03 stage 1 gate: validation and the wire graph accept lists behind
+    // `BoundarySpec.allowBoundaryLists`, but no profile can generate or convert them yet (the
+    // TypeScript profile never consults the marshalling plan, so check here for all). Remove
+    // when the stage 2-5 emitters land.
+    for (const node of boundary.wireTypes.nodes.values())
+        if (node.shape.tag === 'list') throw listsNotImplemented();
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,

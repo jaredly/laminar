@@ -30,6 +30,8 @@ export type TransferPolicy = {
     resourceOwnerId: string;
     /** ABI 2 is required before any resource may cross. */
     abiVersion: number;
+    /** Internal gate: accept lists and vectors (see `BoundarySpec.allowBoundaryLists`). */
+    allowLists?: boolean;
 };
 
 export type SignatureRole = {
@@ -82,7 +84,7 @@ export function describe(path: readonly string[]): string {
     }, '');
 }
 
-type ScalarTag = Exclude<WireShape['tag'], 'record' | 'resource' | 'union'>;
+type ScalarTag = Exclude<WireShape['tag'], 'record' | 'resource' | 'union' | 'list'>;
 
 /**
  * Canonical order and numbering for a tagged row's cases: code point order of case names,
@@ -142,6 +144,11 @@ class WireGraphBuilder {
             cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
         ]);
         return this.add(id, { tag: 'union', cases });
+    }
+
+    /** The element id was added first (dependencies first); identity depends only on it. */
+    list(element: WireTypeId) {
+        return this.add(JSON.stringify(['list', element]), { tag: 'list', element });
     }
 
     graph(): WireTypeGraph {
@@ -279,10 +286,39 @@ function resolveValue(
                     !element.args.length
                 )
                     return builder.scalar('bytes');
+                if (!policy.allowLists)
+                    return fail(
+                        'boundary/unsupported-collection',
+                        'only Vector(U8) is transferable; other collections are unsupported',
+                    );
+            }
+            if (name === 'Option')
                 return fail(
-                    'boundary/unsupported-collection',
-                    'only Vector(U8) is transferable; other collections are unsupported',
+                    'boundary/unsupported-nominal',
+                    'Option is not transferable yet; it is handled separately from lists',
                 );
+            if ((name === 'Vector' || name === 'List') && policy.allowLists) {
+                if (type.args.length !== 1)
+                    return fail(
+                        'boundary/unsupported-type',
+                        `${name} takes exactly one type argument, found ${type.args.length}`,
+                    );
+                // The element reports its own problems at `...[element]`; no extra list
+                // diagnostic. Resources stay top-level only, and the prelude `List` never enters
+                // `state.nominals`, so `List(List(Int))` is not mistaken for a recursive nominal.
+                const element = resolveValue(
+                    type.args[0]!,
+                    [...path, 'element'],
+                    role,
+                    nominalTypes,
+                    imports,
+                    policy,
+                    builder,
+                    state,
+                    false,
+                    diagnostics,
+                );
+                return element === undefined ? undefined : builder.list(element);
             }
             const nominal = nominalTypes.get(name);
             if (!nominal)
