@@ -111,16 +111,17 @@ describe('structural unions: gate', () => {
         );
     });
 
-    it('is refused by emission on profiles whose emitters are not ready, allowed on C', () => {
+    it('is refused by emission on profiles whose emitters are not ready, allowed on C and Go', () => {
         const boundary = accepted({ a: fnType([], plain(found())) });
-        // The C backend (and the profiles that generate the same C) publish unions: stage 3.
+        // The C backend (and the profiles that generate the same C) publish unions: stage 3;
+        // the Go backend does too: stage 4.
         expect(boundary.profile).toBe('c-native');
         // (This spec has no exported wrapper, so emission may fail later for an unrelated reason.)
         expect(() => emitBoundary(boundary)).not.toThrow(/not yet implemented/);
-        for (const profile of ['emscripten-node', 'wasm-browser'] as const)
+        for (const profile of ['emscripten-node', 'wasm-browser', 'go-native'] as const)
             expect(() => emitBoundary({ ...boundary, profile })).not.toThrow(/not yet implemented/);
-        // Go and TypeScript stay gated until stages 4-5.
-        for (const profile of ['go-native', 'ts-node', 'ts-browser'] as const)
+        // TypeScript stays gated until stage 5.
+        for (const profile of ['ts-node', 'ts-browser'] as const)
             expect(() => emitBoundary({ ...boundary, profile })).toThrow(/not yet implemented/);
     });
 });

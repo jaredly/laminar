@@ -68,7 +68,7 @@ import type {
     GoBoundaryOptions,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
-import { goUnionTypeName } from '../../backend/boundary-wire.ts';
+import { goUnionNames, goUnionTypeName, mapConcreteCase } from '../../backend/boundary-wire.ts';
 import {
     lowerWritebacks,
     type JoinGroup,
@@ -728,9 +728,6 @@ ${joinCode(
             ),
         );
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
-        // Platform unions stage 4 adds the conversions; `emitBoundary` refuses unions until then.
-        if (plan.kind === 'union')
-            return unsupported('Structural union wire conversions are not implemented in Go');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
@@ -775,6 +772,101 @@ ${joinCode(
                         'return value.v0, true',
                     );
             } else unsupported('A resource needs a one-case concrete layout');
+        } else if (plan.kind === 'union') {
+            // A structural union. Public cases (one-based, canonical order) and the compiler's
+            // concrete cases are matched by NAME only. Only the active case's payload is
+            // validated and copied: inactive wire fields are ignored on input and left zero on
+            // output, and an unknown or zero `Case` fails the conversion (an invalid-value fatal).
+            if (concreteLayout.kind !== 'union')
+                return unsupported('A wire union needs a concrete union layout');
+            const names = goUnionNames(plan);
+            const fail = `return ${direction === 'in' ? zero(layoutId) : goZeroWire(plan)}, false`;
+            plan.cases.forEach((entry, caseIndex) => {
+                const wireCase = names.cases[caseIndex]!;
+                const mapped =
+                    mapConcreteCase((id) => layouts.get(id), layoutId, entry) ??
+                    unsupported(`Union case ${entry.name} has no concrete storage`);
+                const concreteTag = tagValue(layoutId, mapped.index);
+                const member = `v${mapped.index}`;
+                const itemLayout = (item: number) =>
+                    mapped.items[item] ??
+                    unsupported(`Union case ${entry.name} lost a payload layout`);
+                const arm: Statement[] = [];
+                if (direction === 'in') {
+                    const construct = (contents?: string) =>
+                        `return ${concrete}{tag: ${concreteTag}${contents ? `, ${member}: ${contents}` : ''}}, true`;
+                    if (mapped.storage === 'none') {
+                        // A nullary case may still be boxed in the concrete layout; give it a
+                        // fresh empty cell so a later read never meets a nil pointer.
+                        const cell =
+                            mapped.field.kind === 'pointer' && mapped.field.layout
+                                ? `&${type(mapped.field.layout)}{}`
+                                : undefined;
+                        arm.push(construct(cell));
+                    } else {
+                        const values = entry.payload.map((payload, item) => {
+                            const value = boundaryVar('item');
+                            const ok = boundaryVar('ok');
+                            const helper = wireHelper(payload, itemLayout(item), 'in');
+                            arm.push(`${value}, ${ok} := ${helper}(value.${wireCase.fields[item]})`, {
+                                head: `if !${ok}`,
+                                body: [fail],
+                            });
+                            return value;
+                        });
+                        let contents: string;
+                        if (entry.payload.length === 1) contents = values[0]!;
+                        else {
+                            const tuple = boundaryVar('tuple');
+                            const tupleType = type(
+                                mapped.payloadLayout ??
+                                    unsupported(`Union case ${entry.name} lost its payload tuple`),
+                            );
+                            arm.push(
+                                `${tuple} := ${tupleType}{${values
+                                    .map((value, item) => `item${item}: ${value}`)
+                                    .join(', ')}}`,
+                            );
+                            contents = tuple;
+                        }
+                        if (mapped.storage === 'boxed') {
+                            const box = boundaryVar('box');
+                            arm.push(`${box} := new(${type(mapped.payloadLayout!)})`, `*${box} = ${contents}`);
+                            contents = box;
+                        }
+                        arm.push(construct(contents));
+                    }
+                    body.push({ head: `if value.Case == ${wireCase.tag}`, body: arm });
+                } else {
+                    const out = boundaryVar('out');
+                    const ok = boundaryVar('ok');
+                    arm.push(`var ${out} ${wire}`);
+                    if (mapped.storage !== 'none') {
+                        arm.push(`var ${ok} bool`);
+                        if (mapped.storage === 'boxed')
+                            arm.push({ head: `if value.${member} == nil`, body: [fail] });
+                        entry.payload.forEach((payload, item) => {
+                            const helper = wireHelper(payload, itemLayout(item), 'out');
+                            const source =
+                                entry.payload.length === 1
+                                    ? mapped.storage === 'boxed'
+                                        ? `*value.${member}`
+                                        : `value.${member}`
+                                    : mapped.storage === 'boxed'
+                                      ? `value.${member}.item${item}`
+                                      : `value.${member}.item${item}`;
+                            arm.push(
+                                `${out}.${wireCase.fields[item]}, ${ok} = ${helper}(${source})`,
+                                { head: `if !${ok}`, body: [fail] },
+                            );
+                        });
+                    }
+                    arm.push(`${out}.Case = ${wireCase.tag}`, `return ${out}, true`);
+                    body.push({ head: `if value.tag == ${concreteTag}`, body: arm });
+                }
+            });
+            // A zero, out-of-range or unknown tag: nothing was read from any payload.
+            body.push(fail);
         } else if (
             plan.kind === 'record' &&
             concreteLayout.kind === 'union' &&
