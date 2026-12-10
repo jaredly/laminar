@@ -5,8 +5,7 @@
 // faults keep their own classification). Everything is skipped (explicitly, not counted as
 // parity) when the Go toolchain is missing.
 //
-// Lists are only reachable through the internal `BoundarySpec.allowBoundaryLists` gate until the
-// TypeScript emitter lands, so the fixture sets it directly. A checked-error payload uses
+// A checked-error payload uses
 // `Vector(String)` because `List` is not nameable inside a `type` alias (a language limitation
 // unrelated to the boundary); the wire form is the same list.
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -109,7 +108,6 @@ function emitCorpus(optimize: boolean): EmittedBoundary {
         profile: 'go-native',
         target: goNativeTarget,
     });
-    fixture.spec.allowBoundaryLists = true;
     fixture.spec.bindings = {
         kind: 'parsed',
         file: {

@@ -260,13 +260,6 @@ export type BoundarySpec = {
      * appear as top-level hosted-operation values, and only when the ABI is version 2 or later.
      */
     authorizedResources?: readonly string[];
-    /**
-     * Internal gate (platform unions 03, stage 1): accept `List(t)` and `Vector(t)` in hosted
-     * signatures. Validation, the wire graph and fingerprints support them, but the C/Go/TypeScript
-     * emitters and converters do not yet, so this stays off by default and `emitBoundary` refuses
-     * a boundary that contains a list. Remove it when the emitters land.
-     */
-    allowBoundaryLists?: boolean;
 };
 
 /** Fixed outcome status values from the plan. */
@@ -297,9 +290,10 @@ export type LifecycleState = (typeof LIFECYCLE_STATES)[number];
 export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
 /**
  * Generated binding format version. Version 2 publishes structural union types, constructors and
- * inspection helpers (C, Go and TypeScript); it is part of every ABI fingerprint and cache key.
+ * inspection helpers (C, Go and TypeScript); version 3 adds list and vector values (a C array
+ * view, a Go slice, a JavaScript array). It is part of every ABI fingerprint and cache key.
  */
-export const DEFAULT_GENERATOR_VERSION = 2;
+export const DEFAULT_GENERATOR_VERSION = 3;
 /** ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows. */
 export const SUPPORTED_ABI_VERSIONS = [1, 2] as const;
 export const RESOURCE_ABI_VERSION = 2;

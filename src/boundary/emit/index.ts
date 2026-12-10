@@ -22,7 +22,7 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import { compileBoundary, listsNotImplemented, planTsBoundary } from './plan.ts';
+import { compileBoundary, planTsBoundary } from './plan.ts';
 import { generateTsBindings } from './ts.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -82,13 +82,6 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
-    // Platform unions 03 gate: validation and the wire graph accept lists behind
-    // `BoundarySpec.allowBoundaryLists`. The C and Go profiles convert them (stages 3-4); the
-    // TypeScript profiles do not yet (stage 5), and they never consult the marshalling plan, so
-    // check here. Remove when the TypeScript emitter lands.
-    if (boundary.profile === 'ts-node' || boundary.profile === 'ts-browser')
-        for (const node of boundary.wireTypes.nodes.values())
-            if (node.shape.tag === 'list') throw listsNotImplemented();
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,
@@ -234,14 +227,18 @@ export function emitBoundary(
                 ? `../${joinRelative(moduleStage, operations.replace(/\.tsx?$/, '.js'))}`
                 : undefined;
         // Public structural-union API: a separate generated module the host imports for
-        // constructors and types. The program imports only its types, never the reverse.
-        const hasUnion = [...boundary.wireTypes.nodes.values()].some(
-            (node) => node.shape.tag === 'union',
+        // constructors and types. The program imports only its types, never the reverse. A
+        // boundary with lists but no union still needs the adapter plan, but no bindings module.
+        const wireTags = new Set(
+            [...boundary.wireTypes.nodes.values()].map((node) => node.shape.tag),
         );
-        const tsPlan = hasUnion ? planTsBoundary(boundary) : undefined;
-        const bindingsTs = tsPlan ? generateTsBindings(tsPlan) : undefined;
+        const hasUnion = wireTags.has('union');
+        const tsPlan = hasUnion || wireTags.has('list') ? planTsBoundary(boundary) : undefined;
+        const bindingsTs = hasUnion && tsPlan ? generateTsBindings(tsPlan) : undefined;
         const lowered = lowerTs(boundary.program, {
-            ...(bindingsTs && tsPlan ? { boundary: tsPlan, bindingsModule: './bindings.js' } : {}),
+            ...(tsPlan
+                ? { boundary: tsPlan, ...(bindingsTs ? { bindingsModule: './bindings.js' } : {}) }
+                : {}),
             ...(options.optimization !== undefined ? { optimization: options.optimization } : {}),
             entryGuard: true,
             exports: boundary.roots.map((root) => ({

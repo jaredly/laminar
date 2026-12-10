@@ -32,11 +32,11 @@ import {
 import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
-import type { TsBoundaryOptions } from '../../backend/boundary-plan.ts';
+import type { TsBoundaryOptions, WireValuePlan } from '../../backend/boundary-plan.ts';
 import { tsWireType } from '../../backend/boundary-wire.ts';
 import {
     WIRE_HELPERS,
-    containsUnion,
+    needsAdapter,
     fromPublic,
     toPublic,
     unionAdapters,
@@ -470,10 +470,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             (entry) => entry.symbol === spec.name,
         )?.signature;
         const publicParameter = (k: number) =>
-            wire?.parameters[k] && containsUnion(wire.parameters[k]!)
+            wire?.parameters[k] && needsAdapter(wire.parameters[k]!)
                 ? wire.parameters[k]
                 : undefined;
-        const publicResult = wire && containsUnion(wire.result) ? wire.result : undefined;
+        const publicResult = wire && needsAdapter(wire.result) ? wire.result : undefined;
         const argument = (a: SemanticFlow, k: number): string => {
             const plan = publicParameter(k);
             return borrowedHandle(a)
@@ -541,12 +541,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const label = q(`hosted ${hostSymbol}`);
             const wireArguments = t.args.map((argument, k) => {
                 const plan = wire?.signature.parameters[k];
-                return plan && containsUnion(plan) ? plan : undefined;
+                return plan && needsAdapter(plan) ? plan : undefined;
             });
             const wireResult =
-                wire && containsUnion(wire.signature.result) ? wire.signature.result : undefined;
+                wire && needsAdapter(wire.signature.result) ? wire.signature.result : undefined;
             const wireErrors = (wire?.signature.errors.cases ?? []).filter((entry) =>
-                entry.payload.some(containsUnion),
+                entry.payload.some(needsAdapter),
             );
             const args = t.args.map((argument, k) =>
                 wireArguments[k]
@@ -567,7 +567,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     (entry) =>
                         `[${q(entry.name)}, [${entry.payload.length}, (items: any[], p: string): unknown[] => [${entry.payload
                             .map((plan, index) =>
-                                containsUnion(plan)
+                                needsAdapter(plan)
                                     ? fromPublic(
                                           plan,
                                           `__lm_prop(items, ${index}, p)`,
@@ -2304,7 +2304,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const publicTypes = new Set<string>();
     for (const entry of options.boundary?.exports ?? []) {
         for (const plan of [...entry.signature.parameters, entry.signature.result])
-            if (containsUnion(plan)) unionsIn(plan, publicTypes);
+            if (needsAdapter(plan)) unionsIn(plan, publicTypes);
     }
     const typeImport =
         publicTypes.size && options.bindingsModule
@@ -2313,10 +2313,23 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                   .map((entry) => entry.name)
                   .join(', ')} } from ${q(options.bindingsModule)};\n`
             : '';
+    // Every signature-position plan that crosses in public form; the adapters are generated from
+    // these (not from the shared aggregates) because a list's container is a per-position fact.
+    const adapted: WireValuePlan[] = [];
+    for (const entry of options.boundary?.exports ?? [])
+        adapted.push(
+            ...[...entry.signature.parameters, entry.signature.result].filter(needsAdapter),
+        );
+    for (const entry of options.boundary?.hosts ?? [])
+        adapted.push(
+            ...[
+                ...entry.signature.parameters,
+                entry.signature.result,
+                ...entry.signature.errors.cases.flatMap((errorCase) => errorCase.payload),
+            ].filter(needsAdapter),
+        );
     const adapters =
-        library && !js && unionPlans.length
-            ? `${WIRE_HELPERS}${unionAdapters(options.boundary!.aggregates)}\n`
-            : '';
+        library && !js && adapted.length ? `${WIRE_HELPERS}${unionAdapters(adapted)}\n` : '';
     // Library hosts configure input/output once, before invoking an exported wrapper. The host
     // stays module-local so exported signatures contain only application values.
     const libraryEntry = library

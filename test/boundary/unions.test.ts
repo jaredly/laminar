@@ -265,7 +265,7 @@ impl Host {
                 [],
                 plain(
                     union({
-                        Found: [con('String'), con('Vector', con('Int'))],
+                        Found: [con('String'), con('Option', con('Int'))],
                         Both: [con('Char')],
                         Fine: [con('U8')],
                     }),
@@ -278,8 +278,8 @@ impl Host {
                 'result.case "Both".payload 0: Char is not in the version-1 transfer subset',
             ],
             [
-                'boundary/unsupported-collection',
-                'result.case "Found".payload 1: only Vector(U8) is transferable; other collections are unsupported',
+                'boundary/unsupported-nominal',
+                'result.case "Found".payload 1: Option is not transferable yet; it is handled separately from lists',
             ],
         ]);
     });
@@ -301,15 +301,11 @@ impl Host {
         expect(recursive.ok).toBe(false);
         if (!recursive.ok)
             expect(recursive.diagnostics.map((d) => d.code)).toContain('boundary/recursive-type');
-        for (const payload of [con('Option', con('String')), con('List', con('Int'))])
-            expect(
-                rejected({ a: fnType([], plain(union({ P: [payload] }))) }).map((d) => d.code),
-            ).toEqual(['boundary/unsupported-nominal']);
         expect(
-            rejected({ a: fnType([], plain(union({ P: [con('Vector', con('Int'))] }))) }).map(
+            rejected({ a: fnType([], plain(union({ P: [con('Option', con('String'))] }))) }).map(
                 (d) => d.code,
             ),
-        ).toEqual(['boundary/unsupported-collection']);
+        ).toEqual(['boundary/unsupported-nominal']);
     });
 
     it('does not accept a union where a resource may appear or a function field', () => {
@@ -420,9 +416,9 @@ fn main() { () }
     return fixture;
 }
 
-// The ABI fingerprint covers the generator version, so advancing it to 2 (union APIs published on
-// every profile) moved this value once, deliberately: it was 152d4681... at generator version 1.
-// The wire node identities asserted above are unchanged since before platform unions, and this
-// constant must not move again unless the generator version or those shapes do.
+// The ABI fingerprint covers the generator version, so advancing it (to 2 for union APIs, to 3 for
+// lists) moves this value deliberately: it was 152d4681... at generator version 1 and 71b8cbef...
+// at version 2. The wire node identities asserted above are unchanged since before platform
+// unions, and this constant must not move again unless the generator version or those shapes do.
 const EXISTING_SHAPES_FINGERPRINT =
-    'sha256:71b8cbef2bfbbae40ba56a8a14fab9c9d8879db78ce87d068fb01c67363c4b0d';
+    'sha256:def7528ec3ccca112fd429666c8220bb82d0e6695a249323be5a6db31db82399';

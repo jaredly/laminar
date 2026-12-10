@@ -84,11 +84,6 @@ const wireFingerprint = (shape: WireShape): string => {
     );
 };
 
-export const listsNotImplemented = (): Error =>
-    new Error(
-        'List and Vector wire values are validated but not yet implemented by the boundary emitters',
-    );
-
 /**
  * Where a plan is being built: the validation path of the position and the signature's list
  * containers. Without a site (the aggregate declaration walk) every list is a placeholder

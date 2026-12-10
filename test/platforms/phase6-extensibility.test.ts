@@ -445,16 +445,6 @@ describe('step 3: a payload union', () => {
             'hosted probe :: (String) ={!Read}> Option(String)',
             'boundary/unsupported-nominal',
         ],
-        [
-            'a List result',
-            'hosted probe :: () ={!Read}> List(String)',
-            'boundary/unsupported-nominal',
-        ],
-        [
-            'a Vector of Strings',
-            'hosted probe :: () ={!Read}> Vector(String)',
-            'boundary/unsupported-collection',
-        ],
         ['a tuple', 'hosted probe :: () ={!Read}> (Int, String)', 'boundary/unsupported-tuple'],
     ];
     const accepted: [string, string][] = [
@@ -465,6 +455,13 @@ describe('step 3: a payload union', () => {
         ['Vector(U8)', 'hosted probe :: (String) ={!Read}> Vector(U8)'],
         ['a payload union result', 'hosted probe :: (String) ={!Read}> [Found(String), Missing]'],
         ['a payload union parameter', 'hosted probe :: ([Found(String), Missing]) ={!Read}> ()'],
+        // Lists and vectors were rejected here until platform unions 03 made them transferable.
+        ['a List result', 'hosted probe :: () ={!Read}> List(String)'],
+        ['a Vector of Strings', 'hosted probe :: () ={!Read}> Vector(String)'],
+        [
+            'a list of records parameter and result',
+            'hosted probe :: (List({id: Int, name: String})) ={!Read}> List({id: Int, name: String})',
+        ],
         ['a record parameter', 'hosted probe :: ({a: Int, b: String}) ={!Read}> ()'],
         [
             'a checked error union with payloads (errors are transported, values are not)',
@@ -550,7 +547,8 @@ describe.skipIf(!baseAvailable)(
             // accepts and runs it (see "step 3: a payload union" above, which asserts the
             // current behavior). Keeping both proves the runner below really is a compiler
             // without any later extension, and that steps 1-2 needed no compiler change while
-            // step 3 did.
+            // step 3 did. The same compiler also rejects `List`/`Vector(t)` (lists, platform
+            // unions 03), which the current compiler accepts.
             const result = pristineLaminar('check', 'union-attempt.lm');
             expect(result.status).toBe(0); // the checker accepts the declaration ...
             const emitted = spawnSync(

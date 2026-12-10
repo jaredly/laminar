@@ -31,8 +31,6 @@ export type TransferPolicy = {
     resourceOwnerId: string;
     /** ABI 2 is required before any resource may cross. */
     abiVersion: number;
-    /** Internal gate: accept lists and vectors (see `BoundarySpec.allowBoundaryLists`). */
-    allowLists?: boolean;
 };
 
 export type SignatureRole = {
@@ -291,18 +289,13 @@ function resolveValue(
                     !element.args.length
                 )
                     return builder.scalar('bytes');
-                if (!policy.allowLists)
-                    return fail(
-                        'boundary/unsupported-collection',
-                        'only Vector(U8) is transferable; other collections are unsupported',
-                    );
             }
             if (name === 'Option')
                 return fail(
                     'boundary/unsupported-nominal',
                     'Option is not transferable yet; it is handled separately from lists',
                 );
-            if ((name === 'Vector' || name === 'List') && policy.allowLists) {
+            if (name === 'Vector' || name === 'List') {
                 if (type.args.length !== 1)
                     return fail(
                         'boundary/unsupported-type',

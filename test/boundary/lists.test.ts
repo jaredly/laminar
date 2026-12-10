@@ -1,9 +1,8 @@
 // Platform unions 03 stage 1: `List(t)` and `Vector(t)` in the wire graph, validation and ABI
-// fingerprints. Acceptance is gated behind `BoundarySpec.allowBoundaryLists` until every emitter
-// converts lists (stage 5), so these tests turn the gate on explicitly.
+// fingerprints. (The stage-1 acceptance gate was removed in stage 5, once every emitter converted
+// lists.)
 import { describe, expect, it } from 'bun:test';
 import {
-    emitBoundary,
     validateBoundary,
     type BoundarySpec,
     type HostedOperationInput,
@@ -44,7 +43,7 @@ const tuple = (...items: SemanticType[]): SemanticType => ({
 });
 const item = record({ id: con('Int'), name: con('String') });
 
-type Options = { nominals?: unknown[]; lists?: boolean };
+type Options = { nominals?: unknown[] };
 
 function check(signatures: Record<string, SemanticType>, options: Options = {}) {
     const base = buildFixture({ operations: [] });
@@ -65,7 +64,6 @@ function check(signatures: Record<string, SemanticType>, options: Options = {}) 
         ...base.spec,
         operations,
         exports: [],
-        ...(options.lists === false ? {} : { allowBoundaryLists: true }),
         bindings: {
             kind: 'parsed',
             file: {
@@ -105,27 +103,6 @@ const listNodes = (boundary: ValidatedBoundary) =>
 
 const result = (type: SemanticType, options?: Options) =>
     accepted({ a: fnType([], plain(type)) }, options);
-
-describe('lists: gate', () => {
-    it('is rejected with the historical diagnostics while the gate is off', () => {
-        const off = { lists: false };
-        expect(
-            rejected({ a: fnType([], plain(list(con('Int')))) }, off).map((d) => d.code),
-        ).toEqual(['boundary/unsupported-nominal']);
-        expect(
-            rejected({ a: fnType([], plain(vector(con('Int')))) }, off).map((d) => d.code),
-        ).toEqual(['boundary/unsupported-collection']);
-        // Vector(U8) is bytes either way.
-        const boundary = accepted({ a: fnType([], plain(vector(con('U8')))) }, off);
-        expect(boundary.wireTypes.nodes.has('bytes')).toBe(true);
-    });
-
-    it('refuses to emit a boundary that carries a list until the TypeScript emitters land', () => {
-        const boundary = result(list(con('Int')));
-        for (const profile of ['ts-node', 'ts-browser'] as const)
-            expect(() => emitBoundary({ ...boundary, profile })).toThrow(/not yet implemented/);
-    });
-});
 
 describe('lists: validation', () => {
     it('accepts List and Vector of scalars as parameters and results', () => {
@@ -195,7 +172,6 @@ fn main() { () }
                 { module: '/app/Host.lm', name: 'Host.score', ownerId: 'cli' },
             ],
         });
-        fixture.spec.allowBoundaryLists = true;
         const validated = validateFixture(fixture);
         if (!validated.ok) throw Error(JSON.stringify(validated.diagnostics.map((d) => d.message)));
         const boundary = validated.value;
@@ -320,18 +296,13 @@ fn main() { () }
     });
 
     it('leaves Option on a nominal diagnostic that no longer reads like any other nominal', () => {
-        for (const options of [{ lists: false }, {}]) {
-            const diagnostics = rejected(
-                { a: fnType([], plain(con('Option', con('Int')))) },
-                options,
-            );
-            expect(diagnostics.map((d) => [d.code, d.message])).toEqual([
-                [
-                    'boundary/unsupported-nominal',
-                    'result: Option is not transferable yet; it is handled separately from lists',
-                ],
-            ]);
-        }
+        const diagnostics = rejected({ a: fnType([], plain(con('Option', con('Int')))) });
+        expect(diagnostics.map((d) => [d.code, d.message])).toEqual([
+            [
+                'boundary/unsupported-nominal',
+                'result: Option is not transferable yet; it is handled separately from lists',
+            ],
+        ]);
         // A list of Option reports Option at the element path.
         expect(
             rejected({ a: fnType([], plain(list(con('Option', con('Int'))))) })[0]!.message,
@@ -404,15 +375,13 @@ describe('lists: wire identity and fingerprints', () => {
             plain(vector(con('U8'))),
             record({ Bad: tuple(con('Int')), Empty: tuple() }),
         );
-        const withGate = accepted({ a: signature });
-        const withoutGate = accepted({ a: signature }, { lists: false });
-        expect([...withGate.wireTypes.nodes.keys()]).toEqual([
+        const boundary = accepted({ a: signature });
+        expect([...boundary.wireTypes.nodes.keys()]).toEqual([
             'string',
             'u32',
             '["record",null,[["a","string"],["b","u32"]]]',
             'bytes',
             'int',
         ]);
-        expect(withGate.abiFingerprint).toBe(withoutGate.abiFingerprint);
     });
 });

@@ -268,13 +268,6 @@ describe('the wire subset at hosted signatures', () => {
         });
 
     const rejected: [string, string, string][] = [
-        [
-            'Vector of records',
-            'hosted f :: (~Probe) => Vector({a: Int, b: String})',
-            'boundary/unsupported-collection',
-        ],
-        ['Vector(Int)', 'hosted f :: (~Probe) => Vector(Int)', 'boundary/unsupported-collection'],
-        ['List(String)', 'hosted f :: (~Probe) => List(String)', 'boundary/unsupported-nominal'],
         ['Option(Int)', 'hosted f :: (~Probe) => Option(Int)', 'boundary/unsupported-nominal'],
         ['a tuple', 'hosted f :: (~Probe) => (Int, String)', 'boundary/unsupported-tuple'],
         [
@@ -294,6 +287,10 @@ describe('the wire subset at hosted signatures', () => {
     const accepted: [string, string][] = [
         ['Vector(U8)', 'hosted f :: (~Probe) => Vector(U8)'],
         ['a closed record', 'hosted f :: (~Probe) => {a: Int, b: String}'],
+        // Lists and vectors were rejected here until platform unions 03 made them transferable.
+        ['Vector of records', 'hosted f :: (~Probe) => Vector({a: Int, b: String})'],
+        ['Vector(Int)', 'hosted f :: (~Probe) => Vector(Int)'],
+        ['List(String)', 'hosted f :: (~Probe) => List(String)'],
         // Structural unions were rejected here until platform unions made them transferable.
         ['a payload union result', 'hosted f :: (~Probe) => [A(Int), B(String)]'],
         ['Float, Bool, U8, U32', 'hosted f :: (~Probe, Float, Bool, U8, U32) => U32'],

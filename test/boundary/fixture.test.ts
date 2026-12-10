@@ -297,7 +297,7 @@ fn main() { () }
         const base = buildFixture({ operations: [] });
         const outer: SemanticType = {
             tag: 'record',
-            fields: [{ name: 'items', type: con('Vector', con('Int')) }],
+            fields: [{ name: 'items', type: con('Char') }],
         };
         const result = validateBoundary(
             base.program,
@@ -312,7 +312,7 @@ fn main() { () }
         expect(result.ok).toBe(false);
         if (result.ok) return;
         const diagnostic = result.diagnostics.find(
-            (entry) => entry.code === 'boundary/unsupported-collection',
+            (entry) => entry.code === 'boundary/unsupported-type',
         )!;
         expect(diagnostic.message).toContain('field "items"');
     });
@@ -427,7 +427,6 @@ fn main() { () }
     it('rejects unsupported types with stable codes', () => {
         const base = buildFixture({ operations: [] });
         const cases: [string, SemanticType, string][] = [
-            ['vector-int', con('Vector', con('Int')), 'boundary/unsupported-collection'],
             ['char', con('Char'), 'boundary/unsupported-type'],
             [
                 'tuple',
@@ -439,7 +438,7 @@ fn main() { () }
                 { tag: 'record', fields: [{ name: 'f', type: fnType([], plain(con('Int'))) }] },
                 'boundary/function-field',
             ],
-            ['list', con('List', con('Int')), 'boundary/unsupported-nominal'],
+            ['option', con('Option', con('Int')), 'boundary/unsupported-nominal'],
             ['channel', con('Chan', con('Int')), 'boundary/resource'],
             [
                 'variable',

@@ -1,10 +1,9 @@
 // Platform unions 03 stage 2: the shared marshalling plan and generated API spellings for wire
-// lists. Acceptance stays gated (`allowBoundaryLists`), so these tests build plans directly and
+// lists. These tests build plans directly and
 // pin the data C, Go and TypeScript consume: one `list` plan per wire list, the per-signature
 // container (`List` or `Vector`) kept outside the fingerprint, declaration order and dedupe.
 import { describe, expect, it } from 'bun:test';
 import {
-    emitBoundary,
     validateBoundary,
     type BoundarySpec,
     type HostedOperationInput,
@@ -60,7 +59,6 @@ function boundaryOf(signatures: Record<string, SemanticType>): ValidatedBoundary
     const spec: BoundarySpec = {
         ...base.spec,
         operations,
-        allowBoundaryLists: true,
         bindings: {
             kind: 'parsed',
             file: {
@@ -217,7 +215,6 @@ describe('list marshalling plan', () => {
                 modules: { '/app/main.lm': `fn main(${parameters}) { () }\n()` },
                 operations: [],
             });
-            fixture.spec.allowBoundaryLists = true;
             const result = validateFixture(fixture);
             if (!result.ok) throw Error(JSON.stringify(result.diagnostics.map((d) => d.message)));
             return compileBoundary(result.value, {});
@@ -318,13 +315,5 @@ describe('list generated API spellings', () => {
         expect(tsWireType(a.parameters[0]!, true)).toBe('readonly (readonly string[])[]');
         expect(tsWireType(a.parameters[0]!)).toBe('string[][]');
         expect(tsWireType(a.result)).toBe('Uint8Array[]');
-    });
-});
-
-describe('list gate', () => {
-    it('still refuses to emit a boundary containing a list for TypeScript', () => {
-        const boundary = boundaryOf({ a: fnType([], plain(list(con('Int')))) });
-        for (const profile of ['ts-node', 'ts-browser'] as const)
-            expect(() => emitBoundary({ ...boundary, profile })).toThrow(/not yet implemented/);
     });
 });

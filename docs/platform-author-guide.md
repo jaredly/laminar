@@ -67,6 +67,8 @@ At a hosted signature the boundary accepts:
 
 - unit, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`;
 - `Vector(U8)` as bytes;
+- `List(t)` and `Vector(t)` of any of the above, as an ordinary sequence (a C array view, a Go slice, a
+  JavaScript array; see [Lists and vectors](#lists-and-vectors-at-the-boundary));
 - closed records of the above, nested to any depth;
 - closed, nonempty **structural unions** whose cases carry positional payloads of the above (several
   values, records, other unions), as a parameter or a result, in a record or in a checked-error payload
@@ -165,7 +167,7 @@ a union may sit in a record, in a payload of another union and in a checked-erro
 all-nullary union (`[Red, Green, Blue]`) is a union too. Open rows, empty unions, recursion, resources
 in a payload and everything outside the wire subset keep their diagnostics
 (`boundary/open-union`, `boundary/empty-union`, `boundary/recursive-type`, ...). Nominal sums such as
-`Option`, `List`, general vectors and recursive types are separate work (see the table below), and
+`Option` and recursive types are separate work (see the table below), and
 callbacks and open unions stay out.
 
 - **Ordering.** Case names are sorted by Unicode code point and numbered from **one**, whatever the source
@@ -259,6 +261,31 @@ beside a real declared error. A profile whose toolchain is missing is skipped wi
 missing toolchain a failure. The per-profile suites (`unions`, `c-unions`, `go-unions`, `ts-unions`)
 exercise malformed values and lifecycle.
 
+### Lists and vectors at the boundary
+
+`List(t)` and `Vector(t)` (for `t` other than `U8`, which stays bytes) cross as one wire shape, a
+finite ordered sequence of `t`; which Laminar container sits behind it is a per-signature fact and is not
+part of the ABI identity, so `List(Int)` and `Vector(Int)` share a fingerprint. Elements may be any
+transferable type, including records, unions and lists. `List(U8)` is a list of numbers; `Vector(U8)`
+is bytes.
+
+- **C and Go.** C passes a generated `lm_l_<fingerprint>` view (`data` and `length`; `data` may be `NULL`
+  only when `length` is zero) and Go a plain slice (nil and empty are both the empty list). Inputs are
+  borrowed for the call and copied; outputs are producer-owned and released with the existing outcome.
+- **TypeScript.** A parameter is `readonly T[]` and a result is `T[]`, where `T` is the public element
+  type (`Uint8Array` for bytes, discriminated objects for unions). The program converts to and from its
+  internal cons chains and vectors in generated adapters, iteratively (a long list never recurses) and by
+  copy, so neither side aliases the other's array. Lists add no constructors, predicates or generated
+  namespace of their own; a program with lists but no union emits no `bindings.ts`. Input must be an
+  actual `Array` (a typed array is rejected), dense, with no accessors; each element is validated at a
+  path such as `parameter 0[3].name`, and a bad value is the fatal `invalid-value`. A value that contains
+  a list or a union crosses in public form throughout; a plain `Vector(U8)` on its own keeps the profile's
+  existing representation.
+- **Cost and limits.** Every crossing copies the whole sequence, O(n) per call. The TypeScript adapter adds
+  no length limit, but compiled TypeScript deep-copies a list each time it is passed between Laminar
+  functions and can overflow the stack for a single list of roughly 8000 elements or more (a documented
+  limit of the compiled TypeScript backend, not of the boundary).
+
 What still needs compiler work:
 
 | An operation that mentions | Diagnostic | Needs compiler work for |
@@ -266,8 +293,8 @@ What still needs compiler work:
 | a closed, nonempty payload union (parameter, result, in a record or an error payload) | accepted | none: supported |
 | an open union, a union with no cases | `boundary/open-union`, `boundary/empty-union` | not planned: list every case |
 | a recursive type, including a union that contains itself | `boundary/recursive-type` | a boxed or reference representation |
-| `Option(t)`, `List(t)` and other nominal sums | `boundary/unsupported-nominal` | nominal collection and sum shapes (a nominal sum could reuse the union wire layout) |
-| `Vector(t)` for any `t` but `U8` | `boundary/unsupported-collection` | typed vectors |
+| `List(t)` or `Vector(t)` of anything transferable | accepted | none: supported |
+| `Option(t)` and other nominal sums | `boundary/unsupported-nominal` | nominal sum shapes (a nominal sum could reuse the union wire layout); `Option` is tracked separately from lists |
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
