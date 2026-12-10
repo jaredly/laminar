@@ -72,6 +72,17 @@ RejectedItems {
     ["{" one:FileItem] -> [one]
 }
 
+// Both spellings build the same AST. Angle brackets must attach to the name.
+TypeParams:Id[] {
+    ["(," ...args:id] -> args
+    ["<," ...args:id] -> args
+}
+
+TypeArgs:Type[] {
+    ["(," ...args:Type] -> args
+    ["<," ...args:Type] -> args
+}
+
 TypeDecl {
     // A platform-owned resource: linear and opaque by construction, over a compiler-chosen
     // handle scalar. The backing is synthesized as the builtin `U64`; `invented` keeps a
@@ -84,21 +95,21 @@ TypeDecl {
         loc: node.loc,
     })
     [" " "type" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, loc: node.loc})
-    [" " "type" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, loc: node.loc})
+    [" " "type" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, loc: node.loc})
     [" " "type" "linear" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, loc: node.loc})
-    [" " "type" "linear" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, loc: node.loc})
+    [" " "type" "linear" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, loc: node.loc})
     [" " "type" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, loc: node.loc})
-    [" " "type" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, loc: node.loc})
+    [" " "type" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, loc: node.loc})
     [" " "type" "linear" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, loc: node.loc})
-    [" " "type" "linear" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, loc: node.loc})
+    [" " "type" "linear" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, loc: node.loc})
     [" " "type" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, opaque: true, loc: node.loc})
-    [" " "type" "opaque" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, opaque: true, loc: node.loc})
+    [" " "type" "opaque" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, opaque: true, loc: node.loc})
     [" " "type" "linear" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, opaque: true, loc: node.loc})
-    [" " "type" "linear" "opaque" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, opaque: true, loc: node.loc})
+    [" " "type" "linear" "opaque" ["" name:id args:TypeParams] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, opaque: true, loc: node.loc})
     [" " "type" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, opaque: true, loc: node.loc})
-    [" " "type" "opaque" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, opaque: true, loc: node.loc})
+    [" " "type" "opaque" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, opaque: true, loc: node.loc})
     [" " "type" "linear" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, opaque: true, loc: node.loc})
-    [" " "type" "linear" "opaque" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, opaque: true, loc: node.loc})
+    [" " "type" "linear" "opaque" ["" name:id args:TypeParams] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, opaque: true, loc: node.loc})
 }
 
 function pcons(items:Pat[], loc:number) {
@@ -185,7 +196,7 @@ TypePart {
     ["" "/="] -> ({kind: "over", fixed: true, loc: node.loc} as TypePart)
     ["" "~"] -> ({kind: "borrow", fixed: false, loc: node.loc} as TypePart)
     ["" "="] -> ({kind: "borrow", fixed: true, loc: node.loc} as TypePart)
-    ["" ["(," ...args:Type]] -> ({kind: "args", args, loc: node.loc} as TypePart)
+    ["" args:TypeArgs] -> ({kind: "args", args, loc: node.loc} as TypePart)
     ["" name:id] -> ({kind: "word", name, loc: node.loc} as TypePart)
     ["" type:Type] -> ({kind: "type", type, loc: node.loc} as TypePart)
 }
@@ -320,13 +331,13 @@ Type {
     ["" "=" left:Type] -> ({type: "lens", left, replaceable: false, loc: node.loc})
     ["" left:Type "/" right:Type] -> ({type: "lens", left, right, loc: node.loc})
     ["" left:Type "/=" right:Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
-    ["" name:id ["(," ...args:Type]] -> ({type: "constr", name, args, loc: node.loc})
-    // An applied type lexes flat, as its name and its parentheses, so a lens of one needs rules
+    ["" name:id args:TypeArgs] -> ({type: "constr", name, args, loc: node.loc})
+    // An applied type lexes flat, as its name and its argument wrapper, so a lens of one needs rules
     // of its own. The right of a `/` is whatever follows it.
-    ["" "~" name:id ["(," ...args:Type]] -> ({type: "lens", left: applied(name, args, name.loc), loc: node.loc})
-    ["" "=" name:id ["(," ...args:Type]] -> ({type: "lens", left: applied(name, args, name.loc), replaceable: false, loc: node.loc})
-    ["" name:id ["(," ...args:Type] "/" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, loc: node.loc})
-    ["" name:id ["(," ...args:Type] "/=" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, replaceable: false, loc: node.loc})
+    ["" "~" name:id args:TypeArgs] -> ({type: "lens", left: applied(name, args, name.loc), loc: node.loc})
+    ["" "=" name:id args:TypeArgs] -> ({type: "lens", left: applied(name, args, name.loc), replaceable: false, loc: node.loc})
+    ["" name:id args:TypeArgs "/" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, loc: node.loc})
+    ["" name:id args:TypeArgs "/=" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, replaceable: false, loc: node.loc})
     ["" left:Type "/" ...right:*Type] -> ({type: "lens", left, right, loc: node.loc})
     ["" left:Type "/=" ...right:*Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
     // `G.R`, a nested type. No rule above takes a `.`, so these change what none of them reads.

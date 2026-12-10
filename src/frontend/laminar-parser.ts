@@ -430,6 +430,32 @@ grammar.add('RejectedItems', [
     ),
 ]);
 
+grammar.add('TypeParams', [
+    // TypeParams:1
+    option(
+        wrapper('(', list(',', many('args', 'id'))),
+        ({ args, node }: { args: Id[]; node: Node }): Id[] => args,
+    ),
+    // TypeParams:2
+    option(
+        wrapper('<', list(',', many('args', 'id'))),
+        ({ args, node }: { args: Id[]; node: Node }): Id[] => args,
+    ),
+]);
+
+grammar.add('TypeArgs', [
+    // TypeArgs:1
+    option(
+        wrapper('(', list(',', many('args', 'Type'))),
+        ({ args, node }: { args: Type[]; node: Node }): Type[] => args,
+    ),
+    // TypeArgs:2
+    option(
+        wrapper('<', list(',', many('args', 'Type'))),
+        ({ args, node }: { args: Type[]; node: Node }): Type[] => args,
+    ),
+]);
+
 grammar.add('TypeDecl', [
     // TypeDecl:1
     option(
@@ -466,7 +492,7 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
             rest('alias', 'Type', false),
         ),
@@ -512,7 +538,7 @@ grammar.add('TypeDecl', [
             ' ',
             lit('type'),
             lit('linear'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
             rest('alias', 'Type', false),
         ),
@@ -550,7 +576,7 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit(':='),
             rest('backing', 'Type', false),
         ),
@@ -596,7 +622,7 @@ grammar.add('TypeDecl', [
             ' ',
             lit('type'),
             lit('linear'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit(':='),
             rest('backing', 'Type', false),
         ),
@@ -643,7 +669,7 @@ grammar.add('TypeDecl', [
             ' ',
             lit('type'),
             lit('opaque'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
             rest('alias', 'Type', false),
         ),
@@ -693,7 +719,7 @@ grammar.add('TypeDecl', [
             lit('type'),
             lit('linear'),
             lit('opaque'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
             rest('alias', 'Type', false),
         ),
@@ -741,7 +767,7 @@ grammar.add('TypeDecl', [
             ' ',
             lit('type'),
             lit('opaque'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit(':='),
             rest('backing', 'Type', false),
         ),
@@ -791,7 +817,7 @@ grammar.add('TypeDecl', [
             lit('type'),
             lit('linear'),
             lit('opaque'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            list('', b('name', 'id'), b('args', 'TypeParams')),
             lit(':='),
             rest('backing', 'Type', false),
         ),
@@ -1193,7 +1219,7 @@ grammar.add('TypePart', [
     ),
     // TypePart:11
     option(
-        list('', wrapper('(', list(',', many('args', 'Type')))),
+        list('', b('args', 'TypeArgs')),
         ({ args, node }: { args: Type[]; node: Node }): TypePart =>
             ({ kind: 'args', args, loc: node.loc }) as TypePart,
     ),
@@ -1744,7 +1770,7 @@ grammar.add('Type', [
     ),
     // Type:6
     option(
-        list('', b('name', 'id'), wrapper('(', list(',', many('args', 'Type')))),
+        list('', b('name', 'id'), b('args', 'TypeArgs')),
         ({ name, args, node }: { name: Id; args: Type[]; node: Node }): Type => ({
             type: 'constr',
             name,
@@ -1754,7 +1780,7 @@ grammar.add('Type', [
     ),
     // Type:7
     option(
-        list('', lit('~'), b('name', 'id'), wrapper('(', list(',', many('args', 'Type')))),
+        list('', lit('~'), b('name', 'id'), b('args', 'TypeArgs')),
         ({ name, args, node }: { name: Id; args: Type[]; node: Node }): Type => ({
             type: 'lens',
             left: applied(name, args, name.loc),
@@ -1763,7 +1789,7 @@ grammar.add('Type', [
     ),
     // Type:8
     option(
-        list('', lit('='), b('name', 'id'), wrapper('(', list(',', many('args', 'Type')))),
+        list('', lit('='), b('name', 'id'), b('args', 'TypeArgs')),
         ({ name, args, node }: { name: Id; args: Type[]; node: Node }): Type => ({
             type: 'lens',
             left: applied(name, args, name.loc),
@@ -1773,13 +1799,7 @@ grammar.add('Type', [
     ),
     // Type:9
     option(
-        list(
-            '',
-            b('name', 'id'),
-            wrapper('(', list(',', many('args', 'Type'))),
-            lit('/'),
-            rest('right', 'Type', false),
-        ),
+        list('', b('name', 'id'), b('args', 'TypeArgs'), lit('/'), rest('right', 'Type', false)),
         ({
             name,
             args,
@@ -1799,13 +1819,7 @@ grammar.add('Type', [
     ),
     // Type:10
     option(
-        list(
-            '',
-            b('name', 'id'),
-            wrapper('(', list(',', many('args', 'Type'))),
-            lit('/='),
-            rest('right', 'Type', false),
-        ),
+        list('', b('name', 'id'), b('args', 'TypeArgs'), lit('/='), rest('right', 'Type', false)),
         ({
             name,
             args,
