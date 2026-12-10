@@ -322,7 +322,9 @@ describe('marshalling plan: unions', () => {
         const contains = (entry: WireAggregatePlan): WireValuePlan[] =>
             entry.kind === 'record'
                 ? entry.fields.map((f) => f.plan)
-                : entry.cases.flatMap((c) => [...c.payload]);
+                : entry.kind === 'list'
+                  ? [entry.element]
+                  : entry.cases.flatMap((c) => [...c.payload]);
         expect(aggregates.map((entry) => entry.kind).sort()).toEqual([
             'record',
             'record',

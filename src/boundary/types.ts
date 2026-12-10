@@ -435,6 +435,16 @@ export type OwnershipModel = {
     result: ParameterOwnership;
 };
 
+/**
+ * The Laminar container behind each wire list of one signature, keyed by `listContainerKey` of
+ * the position's validation path. The wire graph shares one list shape between `List(t)` and
+ * `Vector(t)`, so this is the only record of which one a position used.
+ */
+export type ListContainers = ReadonlyMap<string, 'list' | 'vector'>;
+
+/** Key of a signature position in `ListContainers` (a JSON array of validation path segments). */
+export const listContainerKey = (path: readonly string[]): string => JSON.stringify(path);
+
 export type WireSignature = {
     parameters: readonly WireTypeId[];
     result: WireTypeId;
@@ -443,6 +453,7 @@ export type WireSignature = {
 /** A validated hosted operation, with the metadata later stages marshal by. */
 export type ValidatedOperation = {
     id: string;
+    containers?: ListContainers;
     ownerId: string;
     signature: SemanticType;
     effects?: SemanticEffects;
@@ -456,6 +467,7 @@ export type ValidatedOperation = {
 /** A validated exported wrapper. */
 export type ValidatedWrapper = {
     definition: string;
+    containers?: ListContainers;
     unitId: string;
     signature: SemanticType;
     effects?: SemanticEffects;

@@ -15,7 +15,15 @@ export type WireValueKind =
     | 'bytes'
     | 'resource'
     | 'record'
-    | 'union';
+    | 'union'
+    | 'list';
+
+/**
+ * Which Laminar container sits behind a wire list in one signature position. The wire identity
+ * (and so every fingerprint and generated declaration) is the same for both; only the
+ * conversions differ. `Vector(U8)` is `bytes`, never a list.
+ */
+export type WireListContainer = 'list' | 'vector';
 
 export type WireFieldPlan = {
     /** Source field name, preserved in comments and metadata. */
@@ -57,17 +65,36 @@ export type WireUnionPlan = {
     readonly cases: readonly WireCasePlan[];
 };
 
-/** A generated wire declaration: a record or a union, each after the aggregates it contains. */
-export type WireAggregatePlan = WireRecordPlan | WireUnionPlan;
+export type WireListPlan = {
+    readonly kind: 'list';
+    /** Full SHA-256 of the canonical wire list (shape kind plus the element's wire id). */
+    readonly fingerprint: string;
+    /**
+     * The Laminar container behind this occurrence. It is a per-signature fact and not part of
+     * the fingerprint: two plans with one fingerprint may differ here. Declarations must use
+     * only the fingerprint and the element's declaration, never this field.
+     */
+    readonly container: WireListContainer;
+    readonly element: WireValuePlan;
+};
+
+/**
+ * A generated wire declaration: a record, a union or a list, each after the aggregates it
+ * contains. Only C declares lists (`lm_l_<fingerprint>`); Go and TypeScript spell them inline
+ * but still walk the entry for dependency order. Aggregate entries are built without signature
+ * context, so their `container` values are placeholders.
+ */
+export type WireAggregatePlan = WireRecordPlan | WireUnionPlan | WireListPlan;
 
 export type WireValuePlan =
     | {
-          readonly kind: Exclude<WireValueKind, 'record' | 'union'>;
+          readonly kind: Exclude<WireValueKind, 'record' | 'union' | 'list'>;
           /** Full SHA-256 of the canonical wire type. */
           readonly fingerprint: string;
       }
     | WireRecordPlan
-    | WireUnionPlan;
+    | WireUnionPlan
+    | WireListPlan;
 
 /**
  * A readable, signature-local name for a union that is directly a parameter or the result of one
@@ -134,7 +161,7 @@ export type CBoundaryOptions = {
     readonly headers: readonly string[];
     readonly exports: readonly CBoundaryExportPlan[];
     readonly hosts: readonly CBoundaryHostPlan[];
-    /** Wire record and union declarations in one dependency order: each follows its contents. */
+    /** Wire record, union and list declarations in one dependency order: each follows its contents. */
     readonly aggregates: readonly WireAggregatePlan[];
     /** Distinct error declarations, sorted by fingerprint; declared after all aggregates. */
     readonly errors: readonly BoundaryErrorPlan[];
@@ -173,7 +200,7 @@ export type GoBoundaryOptions = {
     readonly packageName: string;
     readonly exports: readonly GoBoundaryExportPlan[];
     readonly hosts: readonly GoBoundaryHostPlan[];
-    /** Wire record and union declarations in one dependency order: each follows its contents. */
+    /** Wire record, union and list declarations in one dependency order: each follows its contents. */
     readonly aggregates: readonly WireAggregatePlan[];
     readonly errors: readonly BoundaryErrorPlan[];
     /** Readable per-signature union aliases, in export-then-host signature order. */

@@ -165,7 +165,10 @@ export const tsUnionTypeName = (fingerprint: string): string => `LmU_${fingerpri
  * keep the TypeScript profile's existing representation (a bytes value is still the runtime
  * `Vector`), so ordinary hosted operations and exports are unchanged.
  */
-export function tsWireType(plan: import('./boundary-plan.ts').WireValuePlan): string {
+export function tsWireType(
+    plan: import('./boundary-plan.ts').WireValuePlan,
+    readOnly = false,
+): string {
     switch (plan.kind) {
         case 'unit':
             return 'null';
@@ -188,12 +191,18 @@ export function tsWireType(plan: import('./boundary-plan.ts').WireValuePlan): st
                 ? `{ ${plan.fields
                       .map(
                           (field) =>
-                              `readonly ${tsPropertyKey(field.name)}: ${tsWireType(field.plan)}`,
+                              `readonly ${tsPropertyKey(field.name)}: ${tsWireType(field.plan, readOnly)}`,
                       )
                       .join('; ')} }`
                 : '{}';
         case 'union':
             return tsUnionTypeName(plan.fingerprint);
+        case 'list': {
+            // Parameters are `readonly T[]` (the host's array is only read); results are `T[]`.
+            // Union payloads are shared across signatures, so they always spell `T[]`.
+            const element = tsWireType(plan.element, readOnly);
+            return `${readOnly ? 'readonly ' : ''}${element.startsWith('readonly ') ? `(${element})` : element}[]`;
+        }
     }
 }
 
@@ -218,7 +227,7 @@ export function tsUnionNames(
 export function tsCaseObjectType(entry: WireCasePlan): string {
     const tag = `readonly tag: ${JSON.stringify(entry.name)}`;
     if (!entry.payload.length) return `{ ${tag} }`;
-    return `{ ${tag}; readonly items: readonly [${entry.payload.map(tsWireType).join(', ')}] }`;
+    return `{ ${tag}; readonly items: readonly [${entry.payload.map((item) => tsWireType(item)).join(', ')}] }`;
 }
 
 /** The union's public TS type text: the discriminated union of its case objects. */

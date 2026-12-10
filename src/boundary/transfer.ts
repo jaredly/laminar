@@ -9,6 +9,7 @@ import type {
     BoundaryDiagnostic,
     CheckedProgram,
     ErrorRow,
+    ListContainers,
     OwnershipModel,
     ParameterOwnership,
     SourceMark,
@@ -19,7 +20,7 @@ import type {
     WireTypeId,
     WireTypeNode,
 } from './types.ts';
-import { ERROR_CASE_DISCRIMINATOR_BASE, RESOURCE_ABI_VERSION } from './types.ts';
+import { ERROR_CASE_DISCRIMINATOR_BASE, RESOURCE_ABI_VERSION, listContainerKey } from './types.ts';
 
 export type TransferPolicy = {
     authorizedOpaqueTypes: ReadonlySet<string>;
@@ -53,6 +54,8 @@ export type SignatureCheck = {
     effects?: SemanticEffects;
     /** The wire nodes this signature needed, for merging into the boundary graph. */
     graph: WireTypeGraph;
+    /** Which container (`List` or `Vector`) each wire list position of this signature uses. */
+    containers: ListContainers;
 };
 
 const diag = (
@@ -102,6 +105,8 @@ function numberCases<T extends { name: string }>(
 class WireGraphBuilder {
     readonly nodes = new Map<WireTypeId, WireTypeNode>();
     readonly order: WireTypeId[] = [];
+    /** Which container each wire list position used (`List` or `Vector`), by path key. */
+    readonly containers = new Map<string, 'list' | 'vector'>();
 
     private add(id: WireTypeId, shape: WireShape): WireTypeId {
         if (!this.nodes.has(id)) {
@@ -318,7 +323,12 @@ function resolveValue(
                     false,
                     diagnostics,
                 );
-                return element === undefined ? undefined : builder.list(element);
+                if (element === undefined) return undefined;
+                builder.containers.set(
+                    listContainerKey(path),
+                    name === 'Vector' ? 'vector' : 'list',
+                );
+                return builder.list(element);
             }
             const nominal = nominalTypes.get(name);
             if (!nominal)
@@ -654,7 +664,7 @@ export function checkSignature(
                 role.loc,
             ),
         );
-        return { diagnostics, graph: builder.graph() };
+        return { diagnostics, graph: builder.graph(), containers: builder.containers };
     }
     if (signature.capture !== undefined)
         diagnostics.push(
@@ -833,6 +843,7 @@ export function checkSignature(
         errors,
         effects,
         graph: builder.graph(),
+        containers: builder.containers,
     };
 }
 

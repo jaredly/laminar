@@ -700,6 +700,8 @@ ${joinCode(
                 return `Lm_${plan.fingerprint}`;
             case 'union':
                 return goUnionTypeName(plan.fingerprint);
+            case 'list':
+                return `[]${goWireType(plan.element)}`;
         }
     };
     const goWireField = (plan: { hex: string }): string => `F_${plan.hex}`;
@@ -712,6 +714,7 @@ ${joinCode(
             case 'string':
                 return '""';
             case 'bytes':
+            case 'list':
                 return 'nil';
             case 'record':
             case 'union':
@@ -728,6 +731,10 @@ ${joinCode(
             ),
         );
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        // Platform unions 03 stage 4 adds the Go list conversions; until then fail loudly rather
+        // than fall through to the scalar copy below.
+        if (plan.kind === 'list')
+            return unsupported('List and Vector wire conversions are not implemented in Go yet');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
@@ -759,10 +766,7 @@ ${joinCode(
                         `return ${child}(*value.read)`,
                     );
                 }
-            } else if (
-                concreteLayout.kind === 'union' &&
-                concreteLayout.fields.length === 1
-            ) {
+            } else if (concreteLayout.kind === 'union' && concreteLayout.fields.length === 1) {
                 const tag = tagValue(layoutId, 0);
                 if (direction === 'in')
                     body.push(`return ${concrete}{tag: ${tag}, v0: value}, true`);
@@ -808,10 +812,13 @@ ${joinCode(
                             const value = boundaryVar('item');
                             const ok = boundaryVar('ok');
                             const helper = wireHelper(payload, itemLayout(item), 'in');
-                            arm.push(`${value}, ${ok} := ${helper}(value.${wireCase.fields[item]})`, {
-                                head: `if !${ok}`,
-                                body: [fail],
-                            });
+                            arm.push(
+                                `${value}, ${ok} := ${helper}(value.${wireCase.fields[item]})`,
+                                {
+                                    head: `if !${ok}`,
+                                    body: [fail],
+                                },
+                            );
                             return value;
                         });
                         let contents: string;
@@ -831,7 +838,10 @@ ${joinCode(
                         }
                         if (mapped.storage === 'boxed') {
                             const box = boundaryVar('box');
-                            arm.push(`${box} := new(${type(mapped.payloadLayout!)})`, `*${box} = ${contents}`);
+                            arm.push(
+                                `${box} := new(${type(mapped.payloadLayout!)})`,
+                                `*${box} = ${contents}`,
+                            );
                             contents = box;
                         }
                         arm.push(construct(contents));

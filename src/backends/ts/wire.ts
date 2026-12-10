@@ -19,6 +19,8 @@ export function containsUnion(plan: WireValuePlan): boolean {
             return true;
         case 'record':
             return plan.fields.some((field) => containsUnion(field.plan));
+        case 'list':
+            return containsUnion(plan.element);
         default:
             return false;
     }
@@ -30,6 +32,7 @@ export function unionsIn(plan: WireValuePlan, out = new Set<string>()): Set<stri
         out.add(plan.fingerprint);
         for (const entry of plan.cases) entry.payload.forEach((item) => unionsIn(item, out));
     } else if (plan.kind === 'record') plan.fields.forEach((field) => unionsIn(field.plan, out));
+    else if (plan.kind === 'list') unionsIn(plan.element, out);
     return out;
 }
 
@@ -52,6 +55,8 @@ export function toPublic(plan: WireValuePlan, expression: string): string {
         }
         case 'union':
             return `${publicName(plan.fingerprint)}(${expression})`;
+        case 'list':
+            return listsNotImplemented();
         default:
             return expression;
     }
@@ -95,7 +100,14 @@ export function fromPublic(plan: WireValuePlan, expression: string, path: string
         }
         case 'union':
             return `${internalName(plan.fingerprint)}(${expression}, ${path})`;
+        case 'list':
+            return listsNotImplemented();
     }
+}
+
+// Platform unions 03 stage 5 adds the TypeScript list adapters; until then fail loudly.
+function listsNotImplemented(): never {
+    throw new Error('List and Vector wire adapters are not implemented for TypeScript yet');
 }
 
 /** The shared validation helpers, emitted once into any module that converts a union. */

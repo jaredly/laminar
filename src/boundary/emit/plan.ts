@@ -19,6 +19,7 @@ import type {
     TsUnionPlan,
     WireAggregatePlan,
     WireFieldPlan,
+    WireListPlan,
     WireUnionAlias,
     WireUnionPlan,
     WireValuePlan,
@@ -36,8 +37,10 @@ import {
 } from '../../backend/boundary-wire.ts';
 import { stableHash } from '../../stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
+import { listContainerKey } from '../types.ts';
 import type {
     ErrorRow,
+    ListContainers,
     ValidatedBoundary,
     ValidatedOperation,
     ValidatedWrapper,
@@ -69,6 +72,8 @@ const wireFingerprint = (shape: WireShape): string => {
                 cases: shape.cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
             }),
         );
+    if (shape.tag === 'list')
+        return stableHash(canonicalJson({ kind: 'list', element: shape.element }));
     if (shape.tag !== 'record') return stableHash(canonicalJson({ kind: shape.tag }));
     return stableHash(
         canonicalJson({
@@ -84,61 +89,101 @@ export const listsNotImplemented = (): Error =>
         'List and Vector wire values are validated but not yet implemented by the boundary emitters',
     );
 
+/**
+ * Where a plan is being built: the validation path of the position and the signature's list
+ * containers. Without a site (the aggregate declaration walk) every list is a placeholder
+ * `'list'`, because declarations depend only on fingerprints.
+ */
+type PlanSite = {
+    readonly path: readonly string[];
+    readonly containers: ListContainers | undefined;
+};
+
+const containsList = (plan: WireValuePlan): boolean => {
+    switch (plan.kind) {
+        case 'list':
+            return true;
+        case 'record':
+            return plan.fields.some((field) => containsList(field.plan));
+        case 'union':
+            return plan.cases.some((entry) => entry.payload.some(containsList));
+        default:
+            return false;
+    }
+};
+
 class WirePlans {
+    /** Context-free plans: any plan built without a site, and list-free plans from any site. */
     private readonly cache = new Map<WireTypeId, WireValuePlan>();
     constructor(private readonly graph: ValidatedBoundary['wireTypes']) {}
 
-    plan(id: WireTypeId): WireValuePlan {
+    /**
+     * A plan's only context-dependent part is each list's `container`, which comes from the
+     * signature position (validation path) rather than the shared wire graph. Plans that contain
+     * a list are therefore rebuilt per position and cached only when built without a site.
+     */
+    plan(id: WireTypeId, site?: PlanSite): WireValuePlan {
         const cached = this.cache.get(id);
-        if (cached) return cached;
+        if (cached && (site === undefined || !containsList(cached))) return cached;
         const node = this.graph.nodes.get(id);
         if (!node) throw Error(`Missing wire type ${id}`);
-        // Platform unions 03 stage 1 gate: the wire graph and fingerprints know lists, but the
-        // marshalling plan does not yet. Remove when stage 2 adds the list plan branch.
-        if (node.shape.tag === 'list') throw listsNotImplemented();
         const fingerprint = wireFingerprint(node.shape);
-        if (node.shape.tag === 'union') {
-            const value: WireValuePlan = {
+        const child = (...segments: string[]): PlanSite | undefined =>
+            site && { path: [...site.path, ...segments], containers: site.containers };
+        let value: WireValuePlan;
+        if (node.shape.tag === 'list') {
+            const list: WireListPlan = {
+                kind: 'list',
+                fingerprint,
+                container: (site?.containers?.get(listContainerKey(site.path)) ?? 'list') as
+                    | 'list'
+                    | 'vector',
+                element: this.plan(node.shape.element, child('element')),
+            };
+            value = list;
+        } else if (node.shape.tag === 'union') {
+            value = {
                 kind: 'union',
                 fingerprint,
                 cases: node.shape.cases.map((entry) => ({
                     name: entry.name,
                     discriminator: entry.discriminator,
                     ident: encodeCaseIdentifier(entry.name),
-                    payload: entry.payload.map((payload) => this.plan(payload)),
+                    payload: entry.payload.map((payload, index) =>
+                        this.plan(
+                            payload,
+                            child(`case ${JSON.stringify(entry.name)}`, `payload ${index}`),
+                        ),
+                    ),
                 })),
             };
-            this.cache.set(id, value);
-            return value;
+        } else if (node.shape.tag !== 'record') {
+            value = { kind: node.shape.tag, fingerprint };
+        } else {
+            const order = concreteOrder(node.shape.fields.map((field) => field.name));
+            const fields: WireFieldPlan[] = node.shape.fields.map((field) => ({
+                name: field.name,
+                hex: utf8Hex(field.name),
+                concreteIndex: order.indexOf(field.name),
+                plan: this.plan(field.type, child(`field ${JSON.stringify(field.name)}`)),
+            }));
+            value = { kind: 'record', fingerprint, fields };
         }
-        if (node.shape.tag !== 'record') {
-            const value: WireValuePlan = { kind: node.shape.tag, fingerprint };
-            this.cache.set(id, value);
-            return value;
-        }
-        const order = concreteOrder(node.shape.fields.map((field) => field.name));
-        const fields: WireFieldPlan[] = node.shape.fields.map((field) => ({
-            name: field.name,
-            hex: utf8Hex(field.name),
-            concreteIndex: order.indexOf(field.name),
-            plan: this.plan(field.type),
-        }));
-        const value: WireValuePlan = { kind: 'record', fingerprint, fields };
-        this.cache.set(id, value);
+        if (site === undefined || !containsList(value)) this.cache.set(id, value);
         return value;
     }
 
     /**
-     * Every record and union, in the graph's single dependency order (an aggregate follows all it
-     * contains), so a record of unions and a union of records both declare validly. Checked-error
-     * declarations are separate and follow this sequence.
+     * Every record, union and list, in the graph's single dependency order (an aggregate follows
+     * all it contains), so a record of lists, a list of unions and a union of records all declare
+     * validly. Checked-error declarations are separate and follow this sequence.
      */
     aggregates(): WireAggregatePlan[] {
         return this.graph.order
             .map((id) => this.plan(id))
             .filter(
                 (plan): plan is WireAggregatePlan =>
-                    plan.kind === 'record' || plan.kind === 'union',
+                    plan.kind === 'record' || plan.kind === 'union' || plan.kind === 'list',
             );
     }
 }
@@ -158,11 +203,24 @@ const errorFingerprint = (cases: readonly BoundaryErrorCasePlan[]): string =>
         }),
     );
 
-function errorPlan(row: ErrorRow, wires: WirePlans): BoundaryErrorPlan {
+function errorPlan(
+    row: ErrorRow,
+    wires: WirePlans,
+    containers: ListContainers | undefined,
+): BoundaryErrorPlan {
     const cases: BoundaryErrorCasePlan[] = row.cases.map((entry) => ({
         name: entry.name,
         discriminator: entry.discriminator,
-        payload: entry.payload.map((id) => wires.plan(id)),
+        payload: entry.payload.map((id, index) =>
+            wires.plan(id, {
+                path: [
+                    'signature',
+                    `errors.case ${JSON.stringify(entry.name)}`,
+                    `payload ${index}`,
+                ],
+                containers,
+            }),
+        ),
     }));
     return { fingerprint: errorFingerprint(cases), cases };
 }
@@ -171,11 +229,14 @@ function signaturePlan(
     wire: { parameters: readonly WireTypeId[]; result: WireTypeId },
     errors: ErrorRow,
     wires: WirePlans,
+    containers: ListContainers | undefined,
 ): BoundarySignaturePlan {
     return {
-        parameters: wire.parameters.map((id) => wires.plan(id)),
-        result: wires.plan(wire.result),
-        errors: errorPlan(errors, wires),
+        parameters: wire.parameters.map((id, index) =>
+            wires.plan(id, { path: [`parameter ${index}`], containers }),
+        ),
+        result: wires.plan(wire.result, { path: ['result'], containers }),
+        errors: errorPlan(errors, wires, containers),
     };
 }
 
@@ -234,6 +295,8 @@ const goWireType = (plan: WireValuePlan): string => {
             return `Lm_${plan.fingerprint}`;
         case 'union':
             return goUnionNames(plan).type;
+        case 'list':
+            return `[]${goWireType(plan.element)}`;
     }
 };
 
@@ -364,13 +427,13 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
     const exports = boundary.roots.map((root) => ({
         symbol: root.binding.symbol,
         base: unique(`Lm${goPascal(suffixOf(root.binding.symbol, 'export'))}`, taken, ''),
-        signature: signaturePlan(root.wire, root.errors, wires),
+        signature: signaturePlan(root.wire, root.errors, wires, root.containers),
     }));
     const hosts = boundary.operations.map((operation) => ({
         definition: operation.id,
         symbol: operation.binding.symbol,
         base: unique(`Lm${goPascal(suffixOf(operation.binding.symbol, 'host'))}`, taken, ''),
-        signature: signaturePlan(operation.wire, operation.errors, wires),
+        signature: signaturePlan(operation.wire, operation.errors, wires, operation.containers),
     }));
     const reserved = new Set<string>(taken);
     reserveUnionNames(reserved, aggregates, tsDerived, tsUnionTypeName);
@@ -419,8 +482,9 @@ const wrapperParameters = (
 };
 
 /**
- * Walk a wire plan alongside its concrete layout to find the `Vector(U8)` layout, if any. Union
- * payloads are walked exactly like record fields, so bytes nested anywhere (including inside a
+ * Walk a wire plan alongside its concrete layout to find the `Vector(U8)` layout, if any. List
+ * elements are walked through the `Vector` or `List` layout. Union payloads are walked exactly like
+ * record fields, so bytes nested anywhere (including inside a
  * checked-error payload) discover the same concrete layout as a top-level byte value.
  */
 function findBytesLayout(
@@ -445,6 +509,24 @@ function findBytesLayout(
             }
         }
         return undefined;
+    }
+    if (plan.kind === 'list') {
+        // A `Vector` stores its element layout under `elements`; a `List` is the prelude
+        // `nil | cons(head, tail)` union whose head is the element. Either way the element
+        // layout is found by name, so a byte vector inside a list still resolves its layout.
+        if (layout.kind === 'vector') {
+            const elements = layout.fields.find((field) => field.name === 'elements');
+            const elementLayout =
+                elements && elements.kind !== 'code' && elements.kind !== 'tag'
+                    ? elements.layout
+                    : undefined;
+            return elementLayout
+                ? findBytesLayout(concrete, plan.element, elementLayout)
+                : undefined;
+        }
+        const mapped = mapConcreteCase(layouts, layoutId, { name: 'cons', payload: [0, 1] });
+        const head = mapped?.items[0];
+        return head ? findBytesLayout(concrete, plan.element, head) : undefined;
     }
     if (plan.kind !== 'record') return undefined;
     // A boxed nominal record is a one-case union around its record payload.
@@ -519,7 +601,7 @@ export function compileBoundary(
         if (!abi) throw Error(`Missing ABI for exported wrapper ${root.definition}`);
         if (abi.arguments.length !== root.wire.parameters.length)
             throw Error(`Wrapper ${root.definition} lost a parameter during lowering`);
-        const signature = signaturePlan(root.wire, root.errors, wires);
+        const signature = signaturePlan(root.wire, root.errors, wires, root.containers);
         rememberError(signature.errors);
         root.wire.parameters.forEach((_, parameter) =>
             noteBytes(signature.parameters[parameter]!, abi.arguments[parameter]!),
@@ -558,7 +640,12 @@ export function compileBoundary(
     const cHosts: CBoundaryHostPlan[] = [];
     const goHosts: GoBoundaryHostPlan[] = [];
     boundary.operations.forEach((operation: ValidatedOperation) => {
-        const signature = signaturePlan(operation.wire, operation.errors, wires);
+        const signature = signaturePlan(
+            operation.wire,
+            operation.errors,
+            wires,
+            operation.containers,
+        );
         rememberError(signature.errors);
         const wrapper = concrete.wrappers.find(
             (candidate) => candidate.kind === 'host' && candidate.definition === operation.id,

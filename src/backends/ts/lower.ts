@@ -500,7 +500,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
             .map(
                 (a, k) =>
-                    `${publicParameters[k]}: ${borrowedHandle(a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!) : flow(subFlow(a))}`,
+                    `${publicParameters[k]}: ${borrowedHandle(a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true) : flow(subFlow(a))}`,
             )
             .join(', ')}): ${publicResult ? tsWireType(publicResult) : result} { ${body} }`;
         wrappers.push(wrapper);

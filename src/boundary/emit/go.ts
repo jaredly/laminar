@@ -36,6 +36,8 @@ const goWireType = (plan: WireValuePlan): string => {
             return `Lm_${plan.fingerprint}`;
         case 'union':
             return goUnionTypeName(plan.fingerprint);
+        case 'list':
+            return `[]${goWireType(plan.element)}`;
     }
 };
 
@@ -157,15 +159,18 @@ const aggregateDeclarations = (aggregates: GoBoundaryOptions['aggregates']): str
     aggregates.flatMap((record) =>
         record.kind === 'union'
             ? unionDeclaration(record)
-            : [
-                  comment(`wire record ${record.fingerprint}`),
-                  `type Lm_${record.fingerprint} struct {`,
-                  ...record.fields.map(
-                      (field) => `\tF_${field.hex} ${goWireType(field.plan)} // ${field.name}`,
-                  ),
-                  '}',
-                  '',
-              ],
+            : record.kind === 'list'
+              ? // A list is a plain slice; there is no generated declaration.
+                []
+              : [
+                    comment(`wire record ${record.fingerprint}`),
+                    `type Lm_${record.fingerprint} struct {`,
+                    ...record.fields.map(
+                        (field) => `\tF_${field.hex} ${goWireType(field.plan)} // ${field.name}`,
+                    ),
+                    '}',
+                    '',
+                ],
     );
 
 const errorDeclarations = (errors: GoBoundaryOptions['errors']): string[] =>

@@ -1370,6 +1370,8 @@ export function lowerC(
                 return `lm_t_${plan.fingerprint}`;
             case 'union':
                 return cUnionTypeName(plan.fingerprint);
+            case 'list':
+                return `lm_l_${plan.fingerprint}`;
         }
     };
     const cWireField = (field: { hex: string }): string => `f_${field.hex}`;
@@ -1609,6 +1611,10 @@ export function lowerC(
     };
     /** Generate (once) the wire<->concrete conversion for one plan at one concrete layout. */
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        // Platform unions 03 stage 3 adds the C list conversions; until then fail loudly rather
+        // than fall through to the scalar copy below.
+        if (plan.kind === 'list')
+            return unsupported('List and Vector wire conversions are not implemented in C yet');
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;

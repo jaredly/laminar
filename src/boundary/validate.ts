@@ -450,6 +450,7 @@ export function validateBoundary(
             ownership: check.ownership,
             errors: check.errors,
             wire: check.wire,
+            ...(check.containers.size ? { containers: check.containers } : {}),
             binding,
             ...(supplied.loc ? { loc: supplied.loc } : {}),
         });
@@ -470,6 +471,7 @@ export function validateBoundary(
             ownership: check.ownership,
             errors: check.errors,
             wire: check.wire,
+            ...(check.containers.size ? { containers: check.containers } : {}),
             binding,
             ...(loc ? { loc } : {}),
         });

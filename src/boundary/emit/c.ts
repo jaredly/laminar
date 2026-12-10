@@ -5,6 +5,7 @@
 import type {
     BoundaryErrorPlan,
     CBoundaryOptions,
+    WireListPlan,
     WireUnionPlan,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
@@ -34,6 +35,8 @@ const wireCType = (plan: WireValuePlan): string => {
             return `lm_t_${plan.fingerprint}`;
         case 'union':
             return cUnionTypeName(plan.fingerprint);
+        case 'list':
+            return `lm_l_${plan.fingerprint}`;
     }
 };
 
@@ -146,29 +149,43 @@ const unionAliasDeclarations = (plan: CBoundaryOptions): string[] => {
     });
 };
 
-// Records and unions share one dependency order: each follows every aggregate it contains.
+/**
+ * Declare one wire list: a read-only element array view, the same shape as `lm_view`. `data` may
+ * be NULL only when `length` is zero. The fingerprint names the element type, not the container,
+ * so `List(t)` and `Vector(t)` share the declaration.
+ */
+const listDeclaration = (list: WireListPlan): string[] => [
+    '',
+    cComment(`wire list ${list.fingerprint}`),
+    `typedef struct lm_l_${list.fingerprint} { const ${wireCType(list.element)} *data; uint64_t length; } lm_l_${list.fingerprint};`,
+];
+
+// Records, unions and lists share one dependency order: each follows every aggregate it contains.
 const aggregateDeclarations = (aggregates: CBoundaryOptions['aggregates']): string[] =>
     aggregates.flatMap((record) =>
         record.kind === 'union'
             ? unionDeclaration(record)
-            : [
-                  '',
-                  cComment(`wire record ${record.fingerprint}`),
-                  cComment(
-                      `field map: ${
-                          record.fields.map((field) => `f_${field.hex}=${field.name}`).join(', ') ||
-                          '(empty record)'
-                      }`,
-                  ),
-                  `typedef struct lm_t_${record.fingerprint} {`,
-                  ...(record.fields.length
-                      ? record.fields.map(
-                            (field) =>
-                                `    ${wireCType(field.plan)} f_${field.hex};${cComment(field.name)}`,
-                        )
-                      : ['    uint8_t reserved; /* empty record placeholder */']),
-                  `} lm_t_${record.fingerprint};`,
-              ],
+            : record.kind === 'list'
+              ? listDeclaration(record)
+              : [
+                    '',
+                    cComment(`wire record ${record.fingerprint}`),
+                    cComment(
+                        `field map: ${
+                            record.fields
+                                .map((field) => `f_${field.hex}=${field.name}`)
+                                .join(', ') || '(empty record)'
+                        }`,
+                    ),
+                    `typedef struct lm_t_${record.fingerprint} {`,
+                    ...(record.fields.length
+                        ? record.fields.map(
+                              (field) =>
+                                  `    ${wireCType(field.plan)} f_${field.hex};${cComment(field.name)}`,
+                          )
+                        : ['    uint8_t reserved; /* empty record placeholder */']),
+                    `} lm_t_${record.fingerprint};`,
+                ],
     );
 
 const errorDeclarations = (errors: CBoundaryOptions['errors']): string[] =>
