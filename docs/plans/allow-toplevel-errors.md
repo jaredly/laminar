@@ -7,9 +7,10 @@ Status: proposal (2026-12-10). Original request:
 
 An expression at the top of a file may throw without being caught. In the permissive
 `--type-errors defer` mode (the default of `run`, `build`, `emit` and `test`) such a program
-checks and runs; if the error is reached at runtime it escapes the program and the host reports
-it. In `--type-errors strict` mode, and always in `laminar check` and `rejects` blocks, it stays
-the `uncaught-error` diagnostic it is today.
+checks and runs; if the error is reached at runtime it propagates out of the throw point and out
+of the program, the host reports its case and payload, and the process exits nonzero (it stops;
+it does not trap). In `--type-errors strict` mode, and always in `laminar check` and `rejects`
+blocks, it stays the `uncaught-error` diagnostic it is today.
 
 This does not change functions. A definition's throws are already part of its type, and a test
 body is already wrapped in `try` that reports `TestFailed`. Only the program's entry expressions
@@ -17,8 +18,9 @@ gain a way to carry a throw out of the program.
 
 The one sentence to teach:
 
-> In permissive mode a top-level expression may throw; the error leaves the program instead of
-> aborting it, just as an uncaught exception leaves any other program.
+> In permissive mode a top-level expression may throw. An uncaught throw stops the program, like
+> an uncaught exception in any other language: it unwinds normally, the host reports the error
+> value, and the process exits nonzero. It is a propagated checked error, not a trap/`abort()`.
 
 ## What happens today
 
@@ -64,8 +66,11 @@ Relevant existing behavior that must not change:
   row is recorded as the program entry's throws.
 - Evaluating the expression runs in file order with every other top-level expression. The first
   uncaught throw stops the program there; later expressions do not run.
-- The host boundary reports the error and exits nonzero. The program's own `print` output arrives
-  first, then the report.
+- The error propagates by ordinary unwinding to the program boundary; it is not converted into a
+  trap. The host boundary reports the error's case and payload and exits nonzero. The program's
+  own `print` output arrives first, then the report. A trap remains reserved for invalid code
+  reached under defer (and for compiler-detected faults); it bypasses cleanup and reports a
+  static diagnostic instead of a runtime error value.
 - In strict mode the existing diagnostic and recovery behavior is unchanged.
 - No diagnostic is emitted in defer mode for an uncaught top-level error. It is permitted, not a
   warning; `check` (strict) is the way to ask for the reminder.
