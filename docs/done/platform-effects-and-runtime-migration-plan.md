@@ -1,6 +1,6 @@
 # Plan: platform effects and runtime migration
 
-Status: stages 1–5 complete (2026-12-06; closeout verification 2026-12-07). Extracted from [platforms](platforms-plan.md) for phase 3,
+Status: stages 1–5 complete (2026-12-06; closeout verification 2026-12-07). Extracted from [platforms](../plans/platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
 implementation sequence. Associated effect declarations and canonical identities are implemented;
 selected-platform runtime-service routing, compatibility runtime/entry migration and normal
@@ -22,12 +22,12 @@ Preserve existing reference, C/native, Go, TS/JS and Emscripten execution paths 
 bindings wherever those paths currently support an operation. This does not advertise new support
 for an operation on a backend. New foreign-host adapters remain limited to the synchronous C/Go
 boundary already implemented. General asynchronous host callbacks, TS/browser platform packaging
-and wider foreign bindings remain [parent phase 4](platforms-plan.md#phase-4-async-drivers-and-wider-backend-coverage).
+and wider foreign bindings remain [parent phase 4](../plans/platforms-plan.md#phase-4-async-drivers-and-wider-backend-coverage).
 The compatibility path must not leave ambient builtins in place until that later phase.
 
 ## Prerequisites and existing implementation
 
-The [effects tracking plan](effects-tracking-plan.md) stages 1–7 provide inference, higher-order
+The [effects tracking plan](../plans/effects-tracking-plan.md) stages 1–7 provide inference, higher-order
 and task propagation, module interfaces, lens cleanup effects and IR verification. Its deferred
 backend optimizations, computed constants and TypeScript coloring do not block migration.
 

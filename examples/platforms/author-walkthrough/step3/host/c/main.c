@@ -100,6 +100,68 @@ static lm_status env_get(void *context, lm_view name, lm_env_get_outcome *out) {
     return out->status;
 }
 
+/* Env.lookup :: (String) ={!Read}> [Found(String), Missing]. A union is built with the generated
+ * constructors, never by hand: `lm_env_lookup_result_Found(view)` and `lm_env_lookup_result_Missing()`
+ * (the readable aliases of the fingerprint-named wire union). Constructors only assemble a value;
+ * they do not copy. The text inside `Found` is borrowed from this host until the generated code
+ * releases `owner`, exactly like a String result. This operation has no checked error, so every
+ * unusable name or value is `Missing`. */
+static lm_status env_lookup(void *context, lm_view name, lm_env_lookup_outcome *out) {
+    (void)context;
+    *out = (lm_env_lookup_outcome){0};
+    out->status = LM_STATUS_OK;
+    out->as.ok.value = lm_env_lookup_result_Missing();
+    if (name.length == 0 || memchr(name.data, '=', name.length) || memchr(name.data, 0, name.length))
+        return out->status;
+    char *key = malloc(name.length + 1);
+    if (!key) return LM_STATUS_FATAL;
+    memcpy(key, name.data, name.length);
+    key[name.length] = 0;
+    const char *value = getenv(key);
+    free(key);
+    if (!value) return out->status;
+    size_t length = strlen(value);
+    if (!valid_utf8((const unsigned char *)value, length)) return out->status;
+    uint8_t *copy = malloc(length ? length : 1);
+    if (!copy) return LM_STATUS_FATAL;
+    memcpy(copy, value, length);
+    out->as.ok.value = lm_env_lookup_result_Found((lm_view){copy, length});
+    out->owner = (lm_owner){copy, free};
+    return out->status;
+}
+
+/* Env.describe :: ([Found(String), Missing]) ={!Read}> String. A union parameter arrives by
+ * pointer and is call-borrowed. Inspect it with the generated helpers: `__get_<Case>` returns
+ * whether the case is active and, only then, writes the payload; `__is_<Case>` only tests. The
+ * case tags are numbered (1 Found, 2 Missing) but a host should use the helpers or the
+ * `LM_ENV_DESCRIBE_ARG0_TAG_<Case>` constants rather than the numbers. */
+static lm_status env_describe(void *context, const lm_env_describe_arg0 *value, lm_env_describe_outcome *out) {
+    (void)context;
+    *out = (lm_env_describe_outcome){0};
+    lm_view found;
+    const char *prefix = "Found(";
+    size_t length;
+    uint8_t *text;
+    if (lm_env_describe_arg0__get_Found(value, &found)) {
+        length = strlen(prefix) + (size_t)found.length + 1;
+        text = malloc(length);
+        if (!text) return LM_STATUS_FATAL;
+        memcpy(text, prefix, strlen(prefix));
+        memcpy(text + strlen(prefix), found.data, (size_t)found.length);
+        text[length - 1] = ')';
+    } else {
+        const char *missing = "Missing";
+        length = strlen(missing);
+        text = malloc(length);
+        if (!text) return LM_STATUS_FATAL;
+        memcpy(text, missing, length);
+    }
+    out->as.ok.value = (lm_view){text, length};
+    out->owner = (lm_owner){text, free};
+    out->status = LM_STATUS_OK;
+    return out->status;
+}
+
 int main(void) {
     walkthrough state = {.random_state = 2463534242u};
     lm_host host = {
@@ -107,6 +169,8 @@ int main(void) {
         .host_line = line,
         .host_next_u32 = next_u32,
         .host_env_get = env_get,
+        .host_env_lookup = env_lookup,
+        .host_env_describe = env_describe,
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};

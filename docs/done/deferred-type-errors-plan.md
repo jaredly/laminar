@@ -58,7 +58,7 @@ may pass into specialization or target code generation.
   and compound instructions.
 - Existing fatal mechanisms include C `abort()`, Go `panic`, and TypeScript's
   `LaminarTrap`. The
-  [checked runtime errors work](checked-runtime-errors-plan.md) made source
+  [checked runtime errors work](../plans/checked-runtime-errors-plan.md) made source
   `panic` a checked `Panic(String)` exception. It cannot implement this feature:
   it changes throws rows and can be caught.
 

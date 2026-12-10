@@ -1,5 +1,5 @@
 // Checked schema shapes published through module interfaces, and the external (JavaScript)
-// artifacts generated from them (docs/plans/derive-schema-plan.md, stage 4).
+// artifacts generated from them (docs/done/derive-schema-plan.md, stage 4).
 //
 // A shape is the same finite structure the generated Laminar codec checks; nominal nodes carry
 // canonical type identities instead of source spellings, so a consumer can resolve nested

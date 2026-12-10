@@ -1,4 +1,4 @@
-// Stage 5 of docs/plans/deferred-type-errors-plan.md: what the command, the test runners and
+// Stage 5 of docs/done/deferred-type-errors-plan.md: what the command, the test runners and
 // the playground do with a program that has type errors. The library APIs stay strict.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';

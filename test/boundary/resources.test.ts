@@ -1,4 +1,4 @@
-// Stage 3 of docs/plans/platforms-plan-phase5.md: a platform resource is created, borrowed,
+// Stage 3 of docs/done/platforms-plan-phase5.md: a platform resource is created, borrowed,
 // read and released through the same synchronous ABI on C, Go and TypeScript. The host sees a
 // bare handle; the compiler keeps the opaque wrapper and the borrow discipline.
 import { afterAll, describe, expect, it } from 'bun:test';

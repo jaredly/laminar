@@ -1,4 +1,4 @@
-// Stage 5 of docs/plans/derive-schema-plan.md: an application-supplied type.
+// Stage 5 of docs/done/derive-schema-plan.md: an application-supplied type.
 //
 // The root imports `Settings as Config`. The alias preserves Settings' canonical identity and
 // its schema capability; no second Config type or export map is manufactured. One Config

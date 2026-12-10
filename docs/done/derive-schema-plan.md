@@ -1,8 +1,8 @@
 # Plan: `derive schema`
 
 Status: stages 1–5 complete at the compiler/library boundary (2026-12-05); the platform
-adapter and `imageDraw` gates remain with the [platforms plan](platforms-plan.md). Extracted from the
-[platforms plan](platforms-plan.md#type-directed-configuration-derivation), before its phase 5.
+adapter and `imageDraw` gates remain with the [platforms plan](../plans/platforms-plan.md). Extracted from the
+[platforms plan](../plans/platforms-plan.md#type-directed-configuration-derivation), before its phase 5.
 The owner-authorized `derive schema` capability is settled there; the API names, metadata syntax
 and encoding choices below are implementation recommendations, not existing language features.
 
@@ -83,7 +83,7 @@ Use a deliberately finite configuration subset, checked before adapter selection
 | Authorized opaque types | Explicit structural exposure or an owner-defined public conversion, as below. |
 
 Lists and payload unions were deferred in the first cut and are now supported (platform-unions
-task 01, [`platform-unions-01-derive-schema-lists-and-unions.md`](platform-unions-01-derive-schema-lists-and-unions.md)).
+task 01, [`platform-unions-01-derive-schema-lists-and-unions.md`](../plans/platform-unions-01-derive-schema-lists-and-unions.md)).
 Defaults for list and union fields are not supported (`schema-default-unsupported`). Still deferred:
 maps, tuples, `Vector(t)`, structural (non-nominal) unions, `Char`, recursive application types (task 04) and
 parameterized user-defined schema declarations. The builtin `Option` composition does not require
@@ -363,7 +363,7 @@ silently select a stricter global policy.
 
 ## Stage 1 decisions and evidence
 
-Stage 1 is a userland prototype in [`test/schema-stage1/`](../../test/schema-stage1/), exercised by
+Stage 1 is a userland prototype in [`test/schema-stage1/`](../../test/schema-stage1), exercised by
 [`test/schema-stage1.test.ts`](../../test/schema-stage1.test.ts). It is ordinary Laminar source:
 the compiler has no schema-specific behaviour. `Settings.lm` is an opaque type with a hand-written
 `schema()` member standing in for the generated one; `Schema.lm` supplies the capability and
@@ -558,7 +558,7 @@ implements the part those phases consume.
   option. The wrapper contains no application-specific parsing or UI; it validates the canonical
   external encoding and stops there, so only the checked decoder constructs the nominal value.
 - **One Config, generic consumers.** The stage-5 fixtures under
-  [`test/schema-stage5/`](../../test/schema-stage5/) are ordinary Laminar modules. `Cli.lm`
+  [`test/schema-stage5/`](../../test/schema-stage5) are ordinary Laminar modules. `Cli.lm`
   tokenizes `--flag value`, walks the descriptor (including nominal, enum and option nodes) and
   builds `Input`; `Form.lm` produces control descriptions from the same descriptor; `Text.lm`
   supplies string helpers. A root that writes `import Settings as Config` uses the identical

@@ -8,11 +8,11 @@ import { compareCodePoints } from './fingerprint.ts';
 import type {
     BoundaryDiagnostic,
     CheckedProgram,
-    ErrorCase,
     ErrorRow,
     OwnershipModel,
     ParameterOwnership,
     SourceMark,
+    WireCase,
     WireShape,
     WireSignature,
     WireTypeGraph,
@@ -74,10 +74,26 @@ export function describe(path: readonly string[]): string {
         if (index === 0) return part;
         return part.startsWith('field ') ||
             part.startsWith('parameter ') ||
-            part.startsWith('case ')
+            part.startsWith('case ') ||
+            // A union payload is addressed through its case: `case "Found".payload 0`.
+            (part.startsWith('payload ') && path[index - 1]?.startsWith('case '))
             ? `${text}.${part}`
             : `${text}[${part}]`;
     }, '');
+}
+
+type ScalarTag = Exclude<WireShape['tag'], 'record' | 'resource' | 'union'>;
+
+/**
+ * Canonical order and numbering for a tagged row's cases: code point order of case names,
+ * numbered from the error-row base. Checked-error rows and value unions share this one rule.
+ */
+function numberCases<T extends { name: string }>(
+    entries: readonly T[],
+): { entry: T; discriminator: number }[] {
+    return [...entries]
+        .sort((a, b) => compareCodePoints(a.name, b.name))
+        .map((entry, index) => ({ entry, discriminator: ERROR_CASE_DISCRIMINATOR_BASE + index }));
 }
 
 /** Collects wire nodes dependency-first and deduplicates by canonical shape. */
@@ -93,7 +109,7 @@ class WireGraphBuilder {
         return id;
     }
 
-    scalar(tag: Exclude<WireShape['tag'], 'record' | 'resource'>) {
+    scalar(tag: ScalarTag) {
         return this.add(tag, { tag });
     }
 
@@ -119,6 +135,15 @@ class WireGraphBuilder {
         });
     }
 
+    /** `cases` are already in canonical order; payload ids were added (dependencies first). */
+    union(cases: readonly WireCase[]) {
+        const id = JSON.stringify([
+            'union',
+            cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
+        ]);
+        return this.add(id, { tag: 'union', cases });
+    }
+
     graph(): WireTypeGraph {
         return { nodes: this.nodes, order: this.order };
     }
@@ -129,7 +154,7 @@ type ValueState = {
     nominals: readonly string[];
 };
 
-const SCALARS: Record<string, WireShape['tag']> = {
+const SCALARS: Record<string, ScalarTag> = {
     Int: 'int',
     U8: 'u8',
     U32: 'u32',
@@ -176,11 +201,19 @@ function resolveValue(
                 'boundary/unsupported-tuple',
                 'tuples are not transferable; use a closed record',
             );
-        case 'union':
-            return fail(
-                'boundary/unsupported-type',
-                'structural unions are not transferable; use a closed record',
+        case 'union': {
+            return resolveUnion(
+                type.row,
+                path,
+                role,
+                nominalTypes,
+                imports,
+                policy,
+                builder,
+                state,
+                diagnostics,
             );
+        }
         case 'fn':
             return fail(
                 'boundary/function-field',
@@ -225,9 +258,7 @@ function resolveValue(
                         'boundary/unsupported-type',
                         `type ${name} does not take type arguments here`,
                     );
-                return builder.scalar(
-                    scalar as Exclude<WireShape['tag'], 'record' | 'resource'>,
-                );
+                return builder.scalar(scalar);
             }
             if (name === 'Char')
                 return fail(
@@ -334,6 +365,78 @@ function resolveValue(
             return builder.record(name, fields);
         }
     }
+}
+
+/**
+ * Resolve a union's row: a closed, nonempty record from case names to tuples of payload types.
+ * Payloads are ordinary values (never resources) and keep the enclosing nominal recursion state;
+ * independent payload problems are all reported.
+ */
+function resolveUnion(
+    row: SemanticType,
+    path: readonly string[],
+    role: SignatureRole,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+    imports: readonly IRScheme[],
+    policy: TransferPolicy,
+    builder: WireGraphBuilder,
+    state: ValueState,
+    diagnostics: BoundaryDiagnostic[],
+): WireTypeId | undefined {
+    const fail = (code: string, message: string) => {
+        diagnostics.push(diag(code, message, path, role.loc));
+        return undefined;
+    };
+    if (row.tag === 'variable')
+        return fail(
+            'boundary/unresolved-parameter',
+            'union cases were not discharged to a concrete closed row',
+        );
+    if (row.tag !== 'record')
+        return fail(
+            'boundary/unsupported-union-row',
+            'a union must be a closed record of case payloads',
+        );
+    if (row.rest)
+        return fail('boundary/open-union', 'open union rows are not transferable; list every case');
+    if (!row.fields.length)
+        return fail('boundary/empty-union', 'a union with no cases is not transferable');
+    const cases: WireCase[] = [];
+    let failed = false;
+    for (const { entry: field, discriminator } of numberCases(row.fields)) {
+        const casePath = [...path, `case ${JSON.stringify(field.name)}`];
+        if (field.type.tag !== 'tuple') {
+            diagnostics.push(
+                diag(
+                    'boundary/unsupported-union-row',
+                    'each union case must be a tuple of payload types',
+                    casePath,
+                    role.loc,
+                ),
+            );
+            failed = true;
+            continue;
+        }
+        const payload: WireTypeId[] = [];
+        for (const [index, item] of field.type.items.entries()) {
+            const resolved = resolveValue(
+                item,
+                [...casePath, `payload ${index}`],
+                role,
+                nominalTypes,
+                imports,
+                policy,
+                builder,
+                state,
+                false,
+                diagnostics,
+            );
+            if (resolved === undefined) failed = true;
+            else payload.push(resolved);
+        }
+        cases.push({ name: field.name, discriminator, payload });
+    }
+    return failed ? undefined : builder.union(cases);
 }
 
 /** True when `type` is an authorized resource the package may move across the boundary. */
@@ -459,10 +562,8 @@ function resolveErrors(
         );
         return { cases: [] };
     }
-    const cases: ErrorCase[] = [];
-    const fields = [...row.fields].sort((a, b) => compareCodePoints(a.name, b.name));
-    let discriminator = ERROR_CASE_DISCRIMINATOR_BASE;
-    for (const field of fields) {
+    const cases: WireCase[] = [];
+    for (const { entry: field, discriminator } of numberCases(row.fields)) {
         const path = [...pathPrefix, `errors.case ${JSON.stringify(field.name)}`];
         if (field.type.tag !== 'tuple') {
             diagnostics.push(
@@ -473,7 +574,6 @@ function resolveErrors(
                     role.loc,
                 ),
             );
-            discriminator++;
             continue;
         }
         const payload: WireTypeId[] = [];
@@ -493,7 +593,6 @@ function resolveErrors(
             if (resolved !== undefined) payload.push(resolved);
         }
         cases.push({ name: field.name, discriminator, payload });
-        discriminator++;
     }
     return { cases };
 }

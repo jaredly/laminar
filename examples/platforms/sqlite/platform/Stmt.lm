@@ -1,4 +1,4 @@
-// A prepared statement. `Stmt` is a linear resource owned by one `withStatement` call, which
+// A prepared statement. `Stmt.scoped` turns an owned statement into a lens, which
 // finalizes it on every checked exit. Hosts keep a statement tied to its database: closing the
 // database finalizes it, and every later use of the handle is a host-detected misuse.
 //
@@ -36,48 +36,11 @@ impl Stmt {
     hosted reset          :: (~Stmt)                   ={!Sql.Read}> ()
     hosted finalize       :: (mut Stmt)                => ()
 
-    // Prepares `sql`, runs `body` with the database and the statement, and finalizes the
-    // statement on every checked exit. The database stays usable inside `body` (`exec`, nested
-    // statements), because the callback receives both borrows (stage-0 findings F1-F3).
-    withStatement :: (~Db, String, (~Db, ~Stmt) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Read, ...e]}> a
-    fn withStatement(~db, sql, body) {
-        let mut stmt = prepare(~db, sql)
-        try {
-            let result = body(~db, ~stmt)
-            finalize(stmt)
-            result
-        } catch {
-            err -> {
-                finalize(stmt)
-                throw err
-            }
-        }
-    }
-
-    // The same for two statements that are live together. An inner callback cannot borrow an
-    // outer `~Stmt` (stage-0 finding F3), so a body that needs two statements receives both here.
-    withStatements :: (~Db, String, String, (~Db, ~Stmt, ~Stmt) ={Db.Error, [...x], !e}> a) ={Db.Error, [...x], ![Sql.Read, ...e]}> a
-    fn withStatements(~db, first, second, body) {
-        let mut a = prepare(~db, first)
-        let result = try {
-            let mut b = prepare(~db, second)
-            try {
-                let inner = body(~db, ~a, ~b)
-                finalize(b)
-                inner
-            } catch {
-                err -> {
-                    finalize(b)
-                    throw err
-                }
-            }
-        } catch {
-            err -> {
-                finalize(a)
-                throw err
-            }
-        }
-        finalize(a)
-        result
+    // Owns an already-prepared statement and finalizes it when the lens ends, including
+    // checked-error exits. Preparation happens before entering this producer, so it retains
+    // no database borrow: callers can use the database and scope more statements alongside it.
+    fn scoped(mut stmt) ~{
+        lens s <- stmt
+        finalize(s)
     }
 }

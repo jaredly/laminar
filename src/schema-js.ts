@@ -1,5 +1,5 @@
 // External JavaScript artifacts generated from a checked schema
-// (docs/plans/derive-schema-plan.md, stage 4).
+// (docs/done/derive-schema-plan.md, stage 4).
 //
 // A TypeScript annotation never validates a value. The declaration and the runtime validator
 // below come from the same checked shape as the generated Laminar codec, so a browser form or

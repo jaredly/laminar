@@ -66,18 +66,31 @@ fn main(~db) {
 
 Modules: `Db` declares the resource, `Db.Error`, `exec`, `changes`, `lastInsertId`, `inTransaction`,
 `liveStatements`, `withSecond` and `transaction`; `Stmt` declares the resource, the typed `bind*` and
-`column*` calls, `step`, `reset`, `finalize`, `withStatement` and `withStatements`; `Query`
+`column*` calls, `step`, `reset`, `finalize` and the ownership-taking lens producer `scoped`; `Query`
 (`query`, `execute`, `row`, `bindAll`) and `Value` (`Null`, `Integer`, `Real`, `Text`, `Blob`) are
 ordinary Laminar. A module may publish only the resource named like itself (stage-0 finding V1), so
 anything that mentions both resources lives in `Stmt` or `Query`.
 
 ## Lifetime and error rules
 
-- Statements are scoped. `Stmt.prepare` is public, but an owned statement cannot be live across a
-  call that can throw unless a `catch` consumes it (finding F1), so applications use
-  `Stmt.withStatement(~db, sql, fn (~d, ~s) { ... })`, which finalizes on every checked exit and
-  keeps the database usable inside the callback. A callback cannot borrow an outer `~Stmt` (F3), so
-  two live statements come from `withStatements` and a second connection from `Db.withSecond`.
+- Statements are scoped with `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`. `scoped` takes
+  ownership of the prepared statement and uses `lens s <- stmt` with `finalize(s)` as its cleanup.
+  Scope exit and checked errors end the lens and finalize the statement automatically. Prepare
+  before entering the producer: it takes no database borrow, so the database stays usable and any
+  number of statement lenses can coexist without callback helpers. For example:
+
+  ```text
+  {
+      let first = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+      let second = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 2"))
+      Stmt.step(~first)
+      Stmt.step(~second)
+  } // both statements are finalized, including if the second prepare or either step throws
+  ```
+
+  The host still ties each statement to its database; the statement lens does not retain a parent
+  borrow. Keep statements inside their connection's lifetime. `Db.withSecond` retains its callback
+  API because closing a connection can report a checked error; lens cleanups cannot throw.
 - `Db.close` always releases. A statement still live host-side when the database closes is
   finalized first and then reported as `Misuse("statements outstanding: n")`.
 - A handle used after release or after its owner closed is a host-detected misuse: a checked

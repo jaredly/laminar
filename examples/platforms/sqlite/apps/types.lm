@@ -57,7 +57,8 @@ fn columns(~s, i, count) {
 
 main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(~db) {
-    Stmt.withStatement(~db, "SELECT 42 AS answer, 2.5 AS ratio, 'héllo 😀' AS greeting, x'00ff10' AS bytes, NULL AS absent, 9007199254740991 AS safe, -9007199254740991 AS safeNegative, x'' AS emptyBlob, '' AS emptyText", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 42 AS answer, 2.5 AS ratio, 'héllo 😀' AS greeting, x'00ff10' AS bytes, NULL AS absent, 9007199254740991 AS safe, -9007199254740991 AS safeNegative, x'' AS emptyBlob, '' AS emptyText"))
         Console.line("count ${Stmt.columnCount(~s)}")
         Console.line("row ${Stmt.step(~s)}")
         columns(~s, 0, Stmt.columnCount(~s))
@@ -81,35 +82,39 @@ fn main(~db) {
         Console.line("column out of range: ${readInt(~s, 9)}")
         Console.line("negative column: ${readInt(~s, 0 - 1)}")
         Console.line("integer after text read: ${kind(Stmt.columnType(~s, 0))}")
-    })
+    }
 
     // reads need a current row
-    Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
         Console.line("before step: ${readInt(~s, 0)}")
         Stmt.step(~s)
         Console.line("on row: ${readInt(~s, 0)}")
         Stmt.step(~s)
         Console.line("after done: ${readInt(~s, 0)}")
-    })
+    }
 
     // floats that must agree on every adapter
-    Stmt.withStatement(~db, "SELECT 0.5, -0.25, 100.0, 1e15, 0.1 + 0.2", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 0.5, -0.25, 100.0, 1e15, 0.1 + 0.2"))
         Stmt.step(~s)
         Console.line("floats ${readFloat(~s, 0)} ${readFloat(~s, 1)} ${readFloat(~s, 2)} ${readFloat(~s, 3)} ${readFloat(~s, 4)}")
-    })
+    }
 
     // a value written as text into an integer-affinity column is stored exactly
     Db.exec(~db, "CREATE TABLE wide(n INTEGER)")
-    Stmt.withStatement(~db, "INSERT INTO wide VALUES (?), (?), (?)", fn (~d, ~s) {
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "INSERT INTO wide VALUES (?), (?), (?)"))
         Stmt.bindText(~s, 1, "9223372036854775807")
         Stmt.bindText(~s, 2, "-9223372036854775808")
         Stmt.bindText(~s, 3, "9007199254740993")
         Stmt.step(~s)
-    })
-    Stmt.withStatement(~db, "SELECT n, typeof(n) FROM wide ORDER BY n", fn (~d, ~s) {
+    }
+    {
+        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT n, typeof(n) FROM wide ORDER BY n"))
         Console.line("wide ${Stmt.step(~s)} ${readText(~s, 0)} ${readText(~s, 1)}")
         Console.line("wide ${Stmt.step(~s)} ${readText(~s, 0)} ${readText(~s, 1)}")
         Console.line("wide ${Stmt.step(~s)} ${readText(~s, 0)} ${readText(~s, 1)}")
         Console.line("wide ${Stmt.step(~s)}")
-    })
+    }
 }

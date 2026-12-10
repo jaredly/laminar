@@ -1,12 +1,15 @@
-// rejected: unrestored-lens. A statement escaping the callback that owns it.
+// rejected: unrestored-lens. A statement escaping the function that borrows it.
 app { pf: platform "../platform" }
 import pf.Console
 import pf.Db
 import pf.Stmt
 import pf.Sql
 
+fn invalid(~s) { s }
+
 main :: (~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(~db) {
-    let kept = Stmt.withStatement(~db, "SELECT 1", fn (~d, ~s) { s })
+    let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+    invalid(~s)
     ()
 }

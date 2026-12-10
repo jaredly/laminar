@@ -1,0 +1,196 @@
+# Laminar LLM Cheatsheet
+
+Generation reference for the current checked language. Details: [Language Guide](language-guide.md).
+Choose a mode first. Do not invent syntax or APIs from Rust, JS, Python, or old Laminar snapshots.
+
+## Validate
+
+```sh
+bun run laminar check main.lm
+bun run laminar run main.lm --target reference --type-errors strict
+bun run laminar test main.lm --type-errors strict
+```
+
+`run/build/emit/test` default to deferred type errors: successful execution is NOT proof of
+valid typing. `check` is always strict. Backend/host support varies.
+
+## Syntax
+
+- `.lm`; `// comment`, `/* comment */`; newline-separated block items.
+- Block result = final expression; no `return`, `for`, `while`, or JS arrow lambdas.
+- `let pattern = expression`; assignment/swap `place := expression`.
+- Unit `()`; empty record `{}`; tuple `(a, b)`; grouping `(a)`.
+- `fn f(x, ~y) { body }`; anonymous `fn (x) { body }`; calls `f(x, ~y)`.
+- `f(a, b)` = two args; `f((a, b))` = one tuple arg.
+- `f :: (A, B) => C` before definition; inline `fn f(x: A): B { ... }`.
+- Type args: `List(Int)`, NOT `List<Int>`. Lowercase type variables: `a`, `b`.
+- Top-level functions/constant schemes instantiate per use. Local stored values/functions are
+  monomorphic; pure-mode local function calls consume the function.
+- Recursive groups are monomorphic internally. No source `where` clauses.
+- Dual destructuring: `match v { mut Tag(x) -> ... }` keeps payloads owned; ordinary arms share.
+
+## Ownership: never mix the two policies
+
+**Pure (default, or `// laminar: pure`):**
+
+- Every local value read consumes it, including scalars. Unused values may be dropped.
+- `let x = value` creates assignable/borrowable storage. No `mut` or `type linear`.
+- Preserve with `dup(~x)` or shorthand `!x`; works for `!r.field`, `!v[i]`.
+- `fn square(x) { dup(~x) * x }` preserves one copy then consumes the original.
+- Reassigning replenishes consumed storage; its type may change.
+
+**Dual (`// laminar: dual` on FIRST nonblank line, or `--mode dual`):**
+
+- `let x = ...`, `fn f(x)` = shared immutable, reusable. Cannot borrow/assign `x`.
+- `let mut x = ...`, `fn f(mut x)` = owned. Aggregates move on use; scalar reads can copy.
+- Fresh values are owned. Ordinary `let` freezes them as shared.
+- Shared → owned copy: `dup(sharedValue)`. Owned → copy: `dup(~ownedPlace)` / `!ownedPlace`.
+- NEVER `dup(ownedValue)` or `dup(~sharedValue)`.
+- `let mut ys = dup(xs)` to edit shared `xs`.
+- Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions.
+- `type linear T := Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
+  parameters. Containing nominal types must be linear too. No linear aliases.
+- `once (...) => ...`: owned callback callable once or droppable. `linear (...) => ...`: must
+  call once. Capturing owned mutable state / linear data can impose these kinds.
+
+All imports use the root's policy; conflicting pragmas fail. After a branch, anything consumed
+on ANY path is unavailable until replenished. Closures capture at creation; never borrow an
+outer binding from inside a closure. Borrowed aliases cannot escape into tasks.
+
+## Lenses and swap semantics
+
+- `fn inc(~x) { x := x + 1 }`; call `inc(~n)`.
+- `A/B` lens: starts with `A`, must finish with `B`. `~A` = `A/A`.
+- `:=` returns old contents STILL PRESENT at swap time. If RHS consumed them, returns `()`.
+  Pure: `let old = x := 2` returns old x; `x := x + 1` returns unit.
+  Dual scalar copying may preserve old contents. Append `()` to promise unit explicitly.
+- Returning lens: `fn first(~(a, b)) { ~a }`. Call as `~first(~pair)` or `first(~pair) := value`.
+- `let alias = ~place` exclusively borrows owner UNTIL BLOCK EXIT. Use an inner block, end it,
+  then read owner. Every borrowed focus must be full on return/scope exit/checked throw.
+- `let (a, b) = ~pair`, `let {x, y} = ~r`, `match ~xs { ... }`: aliases into contents.
+- Borrowed match preserves selected constructor and payload types; no union `...rest` arm.
+- No overlapping lens args in one call; different indices of ONE vector count as overlapping.
+- Fixed lens `=A` or `A/=B`: inspect/update parts, cannot replace whole assembled value.
+  Structural constructor lenses and vector slices are fixed.
+- Raw returned lenses must come from lens parameters, not ordinary local storage.
+- Computed lens: `fn shifted(~x) ~{ lens final <- x + 2` then newline `x := final - 2 }`.
+  `<-` sets up once; remaining body cleans up later using FINAL contents; cleanup cannot throw.
+- Dual `mut ~x` takes OWNERSHIP of an owned lens. A borrowed lens/reborrow cannot be moved there.
+
+## Data and control
+
+| Need | Syntax / rule |
+| --- | --- |
+| Scalars | `Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String` |
+| Literals | `1`, `0xff`, `1.0`, `true`, `'a'`, `"text ${expr}"`; no negative patterns |
+| Numeric context | Integer literals default `Int`; use `2.0` / signature for Float. No implicit numeric conversions |
+| List | `List(a)`, `[]`, `[a, b]`, `[head, ...tail]`; destructure recursively |
+| Vector | `Vector(a)`, `[::]`, `[:a, b:]`; NOT a list |
+| Vector read | ONLY `dup(~v[i])`, `!v[i]`, or borrow `~v[i]`; bare value `v[i]` fails |
+| Vector write | `v[i] := value`; same element type, always restore; dual requires owned `mut` vector |
+| Record | `{x: value, y: value}`; `r.x`, `~r.x`; type `{x: Int, ...r}` for open row |
+| Record pattern | `{x, y: renamed}`, `{x, ...rest}`; borrowed patterns cannot bind rest |
+| Add field | `{...r, x: value}` requires x absent |
+| Update field | `{...r, x = value}` requires x present, same type |
+| Remove field | `{...r, -x}` |
+| Change field type | `{...r, -x = value}` |
+| Structural case | `Ok(value)`, `Empty`; type `[Ok(a), Empty, ...r]` |
+| Alias | `type Name(a) = T`; no new identity, no recursion |
+| Nominal | `type Name(a) := T`; closed backing, recursive data allowed |
+| Scalar wrapper | `UserId.(7)`; pattern `UserId.(n)` |
+| Nominal record | `Point.{x: 1, y: 2}`; pattern `Point.{x, y}` |
+| Nominal union | `Color.Red`, `Tree.Node(left, right)`; patterns same forms |
+| Opaque | `type opaque T := ...`; representation private to file; `derive eq` in own impl for equality |
+| Conditional | `if c then a else b`; or `if c {a} else {b}`; same-line `} else` |
+| No else | `if c { ... }` requires unit/nonreturning branch |
+| Match | `match v { A(x) -> expr; B -> expr }`; newline arms also supported |
+| Catch-all | `_ -> body` drops; `other -> other` retains whole type |
+| Union remainder | FINAL `...rest -> body` removes fully covered earlier cases; structural remainder |
+
+Matches must cover payloads too: `A(1)` alone is not exhaustive. Literal scalar patterns need
+catch-all; Bool can cover both cases. Let/parameter patterns must be irrefutable. No width
+subtyping; use record/union rows. Recursive types must be nominal and preserve recursive type
+arguments unchanged. Bare tags/records become nominal only with already-known expected type;
+qualify to avoid order dependence. Existing structural variables never auto-wrap. Prelude
+`Some`/`None` default to `Option`; other bare tags are structural. Typos can create new tags.
+
+## Operators and builtins
+
+- Arithmetic `+ - * / %`, unary `-`; equality `== !=`; order `< <= > >=`; boolean `not && ||`.
+- `&&` / `||` short-circuit. Low → high: `||`, `&&`, equality, order, `%`, `+ -`, `* /`.
+  `%` binds LESS tightly than `+`. Parenthesize. `not a == b` = `not (a == b)`.
+- Bit ops: `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `bitShiftLeft/Right`, `bitRotateLeft/Right`.
+- `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,
+  `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed.
+- `String.charList(s)`, `Char.code(c)`, `Char.fromCode(i)`.
+- `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
+- `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
+- `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`, `heapsize`.
+- No old globals `size`, `array`, `charList`, `toFloat`, `toU8`, etc. No invented `List.map`.
+- `Int` arithmetic can throw; unsigned arithmetic wraps. Default TS Int has safe-number limits;
+  `--ints exact` where supported. Interpolation accepts supported display scalars/strings,
+  not arbitrary container/opaque values.
+
+## Members, modules, constants
+
+- `impl T { fn ...; const ...; type ... }` (prefer newline items). One impl per local nominal
+  type; none for aliases, imports, builtins, or prelude types. Members call each other by plain name.
+- Known nominal `r.m(a)` = `T.m(r, a)`; NO auto-borrow. Use `Vector.size(~v)`, NOT `v.size()`.
+- `r.m` alone is a field, not a bound method. `T.m` obtains member value; `(r.m)(args)` calls field.
+- `collections/Stack.lm` must declare `type Stack ... := ...`. Public = matching type + impl
+  members recursively; all other definitions private; no top-level executable expressions.
+- Imports BEFORE other items: `import collections/Stack as S exposing [push, empty]`.
+  Unquoted path, no `.lm`; bare from source root, `./` / `../` relative. Exact case; no cycles.
+- Lowercase entry files aren't importable. No wildcards, per-member aliases, or constructor imports.
+- `const name = literalData`: file/impl only; fresh owned value each use; no calls/operators,
+  interpolation/spreads/functions/linear values. Not a place; bind locally before field/index access.
+- Namespace: `type Math := []` plus `impl Math { ... }`.
+- Nominal record defaults: `type Settings := {width: Int = 800, title: String}`;
+  `Settings.{title: "Hi"}` fills width. Only nongeneric, nonlinear nominal records; closed
+  literals only (no const references/calls). No implicit Option default; no default-filling spreads.
+
+## Dependencies, checked errors, effects
+
+- Dependency read `#clock()`; `inject clock = topLevelFunction` for rest of block. Needs inferred.
+  Pure mode injects only top-level function values. Closure needs come from CALLER.
+- `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
+- `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
+  Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
+- Top-level expressions must have NO unresolved dependencies or uncaught checked errors.
+  Wrap fallible arithmetic, indexing, conversion, assertions, and host operations as needed.
+- All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
+  lens before a fallible call: use `let next = parse(dup(~x))` then `x := next` (dual: `let mut next`).
+- No escaping checked errors in cleanup or spawned task. Fatal traps are NOT catchable.
+- Arrow entries: `={log: (String) => (), [Bad(Int)], !Sleep}> Result`.
+  Record entries = dependencies; union entries = throws; `!` entries = effects.
+- Ordinary definition `=>` infers. `={}>` = no needs/throws (effects still inferred).
+  `={e, []}>` = dependency row, no throws; lone `={e}>` can cover needs AND throws.
+  `![]` explicitly forbids effects. Effects aren't exceptions.
+- Nominal backing / dependency function type: bare `=>` = no needs/throws; stored nominal
+  function types MUST state effects, e.g. `type Job := [Run(() ={![]}> ())]`.
+- `effect Name` declares an identity; explicit platforms declare hosted operations/contracts.
+  Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow platform's entry.
+  Compatibility globals include `print`, `getInput`, `sleep`, `random`; check host support/contracts.
+
+## Minimal pure-mode example
+
+```laminar
+fn increment(~x) { x := x + 1 }
+{
+    let pair = (2, 3)
+    {
+        let first = ~fst(~pair)
+        increment(~first)
+        ()
+    }
+    pair
+}
+```
+
+## Tests and final generation check
+
+- `test "name" { assertEqual(actual, expected) }`.
+- `rejects "use-after-move" { let x = 1` newline `(x, x) }` checks rejection.
+- Before emitting code: select mode; count pure/owned uses; replenish every lens; scope aliases;
+  qualify nominal constructors; use index lenses; handle inferred throws; use current builtin names;
+  run strict checker. Do not declare unimplemented host APIs to bypass errors.

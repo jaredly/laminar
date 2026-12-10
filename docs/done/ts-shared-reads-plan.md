@@ -4,9 +4,9 @@ Status: implemented, 2026-12-09. Stage 1 (data reads), Stage 2 (closure bookkeep
 Stage 3 (`#x` reads; the spawned-task context copy is deliberately deferred) and Stage 4
 (tests, docs, measurements) are done. Details in
 [Implementation](#implementation-2026-12-09) below.
-Related: [TypeScript code generation plan](ts-codegen-plan.md),
-[TypeScript backend](../ts-backend.md), [mut and linear ownership](../done/mut-and-linear.md),
-[owned lenses](../done/owned-lenses.md), [shared storage tests](../../test/shared-storage.test.ts),
+Related: [TypeScript code generation plan](../plans/ts-codegen-plan.md),
+[TypeScript backend](../ts-backend.md), [mut and linear ownership](mut-and-linear.md),
+[owned lenses](owned-lenses.md), [shared storage tests](../../test/shared-storage.test.ts),
 and the [snapshot writer tests](../../test/snapshot-writer-lists.test.ts).
 
 ## Goal

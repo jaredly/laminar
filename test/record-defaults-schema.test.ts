@@ -1,4 +1,4 @@
-// Stage 3 of docs/plans/record-field-defaults-plan.md: schema descriptors and decoding.
+// Stage 3 of docs/done/record-field-defaults-plan.md: schema descriptors and decoding.
 //
 // Derivation reads a nominal record declaration's field defaults from the AST, because it
 // runs before the type checker. The generated descriptor publishes each canonical default as

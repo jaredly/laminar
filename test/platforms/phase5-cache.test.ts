@@ -1,4 +1,4 @@
-// Stage 6 of docs/plans/platforms-plan-phase5.md: changing `Config` invalidates every generated
+// Stage 6 of docs/done/platforms-plan-phase5.md: changing `Config` invalidates every generated
 // parser, form, binding and bundle artifact; host changes invalidate linked builds even when the
 // Laminar output is unchanged. Everything here emits without a foreign toolchain and compares the
 // per-file hashes and the assembly (cache) fingerprint.

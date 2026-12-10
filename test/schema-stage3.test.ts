@@ -1,4 +1,4 @@
-// Stage 3 of docs/plans/derive-schema-plan.md: integer range checks for the unsigned
+// Stage 3 of docs/done/derive-schema-plan.md: integer range checks for the unsigned
 // integer scalars, and unknown-key errors sorted by key.
 import { describe, expect, it } from 'bun:test';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';

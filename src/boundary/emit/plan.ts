@@ -14,9 +14,26 @@ import type {
     GoBoundaryExportPlan,
     GoBoundaryHostPlan,
     GoBoundaryOptions,
+    TsBoundaryOptions,
+    TsUnionAlias,
+    TsUnionPlan,
+    WireAggregatePlan,
     WireFieldPlan,
+    WireUnionAlias,
+    WireUnionPlan,
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
+import {
+    cUnionNames,
+    cUnionTypeName,
+    encodeCaseIdentifier,
+    goUnionNames,
+    goUnionTypeName,
+    mapConcreteCase,
+    tsUnionNames,
+    tsUnionTypeName,
+    tsUnionTypeText,
+} from '../../backend/boundary-wire.ts';
 import { stableHash } from '../../stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
 import type {
@@ -36,8 +53,6 @@ const concreteOrder = (names: readonly string[]): string[] =>
 const utf8Hex = (text: string): string =>
     [...new TextEncoder().encode(text)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-const scalarWire = (shape: WireShape): string => (shape.tag === 'record' ? 'record' : shape.tag);
-
 const wireFingerprint = (shape: WireShape): string => {
     if (shape.tag === 'resource')
         return stableHash(
@@ -47,7 +62,14 @@ const wireFingerprint = (shape: WireShape): string => {
                 identity: shape.identity,
             }),
         );
-    if (shape.tag !== 'record') return stableHash(canonicalJson({ kind: scalarWire(shape) }));
+    if (shape.tag === 'union')
+        return stableHash(
+            canonicalJson({
+                kind: 'union',
+                cases: shape.cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
+            }),
+        );
+    if (shape.tag !== 'record') return stableHash(canonicalJson({ kind: shape.tag }));
     return stableHash(
         canonicalJson({
             kind: 'record',
@@ -67,6 +89,20 @@ class WirePlans {
         const node = this.graph.nodes.get(id);
         if (!node) throw Error(`Missing wire type ${id}`);
         const fingerprint = wireFingerprint(node.shape);
+        if (node.shape.tag === 'union') {
+            const value: WireValuePlan = {
+                kind: 'union',
+                fingerprint,
+                cases: node.shape.cases.map((entry) => ({
+                    name: entry.name,
+                    discriminator: entry.discriminator,
+                    ident: encodeCaseIdentifier(entry.name),
+                    payload: entry.payload.map((payload) => this.plan(payload)),
+                })),
+            };
+            this.cache.set(id, value);
+            return value;
+        }
         if (node.shape.tag !== 'record') {
             const value: WireValuePlan = { kind: node.shape.tag, fingerprint };
             this.cache.set(id, value);
@@ -84,12 +120,17 @@ class WirePlans {
         return value;
     }
 
-    records(): Extract<WireValuePlan, { kind: 'record' }>[] {
+    /**
+     * Every record and union, in the graph's single dependency order (an aggregate follows all it
+     * contains), so a record of unions and a union of records both declare validly. Checked-error
+     * declarations are separate and follow this sequence.
+     */
+    aggregates(): WireAggregatePlan[] {
         return this.graph.order
             .map((id) => this.plan(id))
             .filter(
-                (plan): plan is Extract<WireValuePlan, { kind: 'record' }> =>
-                    plan.kind === 'record',
+                (plan): plan is WireAggregatePlan =>
+                    plan.kind === 'record' || plan.kind === 'union',
             );
     }
 }
@@ -183,6 +224,8 @@ const goWireType = (plan: WireValuePlan): string => {
             return 'uint64';
         case 'record':
             return `Lm_${plan.fingerprint}`;
+        case 'union':
+            return goUnionNames(plan).type;
     }
 };
 
@@ -191,6 +234,160 @@ const goErrorType = (plan: BoundaryErrorPlan): string =>
 
 const cErrorType = (plan: BoundaryErrorPlan): string | null =>
     plan.cases.length ? `lm_e_${plan.fingerprint}` : null;
+
+/** A signature position whose wire value is directly a union. */
+type AliasSite = {
+    readonly symbol: string;
+    readonly base: string;
+    readonly role: 'parameter' | 'result';
+    readonly index?: number;
+    readonly plan: WireUnionPlan;
+};
+
+const aliasSites = (
+    symbol: string,
+    base: string,
+    signature: BoundarySignaturePlan,
+): AliasSite[] => [
+    ...signature.parameters.flatMap((plan, index): AliasSite[] =>
+        plan.kind === 'union' ? [{ symbol, base, role: 'parameter', index, plan }] : [],
+    ),
+    ...(signature.result.kind === 'union'
+        ? [{ symbol, base, role: 'result', plan: signature.result } as AliasSite]
+        : []),
+];
+
+/**
+ * Claim a readable alias per site. A candidate is accepted only when neither it nor any name
+ * derived from it (constructors, helpers, tags) is already reserved, so a case named `outcome`
+ * cannot shadow an unrelated generated type. Otherwise a numeric suffix is appended.
+ */
+function claimAliases(
+    sites: readonly AliasSite[],
+    reserved: Set<string>,
+    suffix: (site: AliasSite) => string,
+    separator: string,
+    derived: (plan: WireUnionPlan, name: string) => readonly string[],
+): WireUnionAlias[] {
+    return sites.map((site) => {
+        const stem = `${site.base}${suffix(site)}`;
+        for (let n = 1; ; n++) {
+            const name = n === 1 ? stem : `${stem}${separator}${n}`;
+            const names = derived(site.plan, name);
+            if (names.some((candidate) => reserved.has(candidate))) continue;
+            names.forEach((candidate) => reserved.add(candidate));
+            return {
+                symbol: site.symbol,
+                role: site.role,
+                ...(site.index !== undefined ? { index: site.index } : {}),
+                fingerprint: site.plan.fingerprint,
+                name,
+            };
+        }
+    });
+}
+
+const cDerived = (plan: WireUnionPlan, name: string): string[] => {
+    const names = cUnionNames(plan, name);
+    return [
+        names.type,
+        ...names.cases.flatMap((entry) => [entry.tag, entry.constructor, entry.is, entry.get]),
+    ];
+};
+const goDerived = (plan: WireUnionPlan, name: string): string[] => {
+    const names = goUnionNames(plan, name);
+    return [
+        names.type,
+        ...names.cases.flatMap((entry) => [entry.tag, entry.constructor, entry.is, entry.get]),
+    ];
+};
+const tsDerived = (plan: WireUnionPlan, name: string): string[] => {
+    const names = tsUnionNames(plan, name);
+    return [names.name, names.is, names.tags];
+};
+
+/** Reserve every union's fingerprint-based API names for one backend. */
+const reserveUnionNames = (
+    reserved: Set<string>,
+    aggregates: readonly WireAggregatePlan[],
+    derived: (plan: WireUnionPlan, name: string) => readonly string[],
+    typeName: (fingerprint: string) => string,
+): void => {
+    for (const aggregate of aggregates)
+        if (aggregate.kind === 'union')
+            derived(aggregate, typeName(aggregate.fingerprint)).forEach((name) =>
+                reserved.add(name),
+            );
+};
+
+/** Suffix of a readable alias: `_arg0`/`_result` in C, `Arg0`/`Result` in Go and TypeScript. */
+const aliasSuffix = (site: AliasSite, argument: string, result: string): string =>
+    site.role === 'result' ? result : `${argument}${site.index}`;
+
+/**
+ * Plan the TypeScript profile's generated public union API from the wire graph alone. The
+ * TypeScript profile never concretely lowers a boundary, so this is independent of
+ * `compileBoundary`; it spells the same readable aliases the Go bindings use.
+ */
+export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
+    const wires = new WirePlans(boundary.wireTypes);
+    const aggregates = wires.aggregates();
+    const unions: TsUnionPlan[] = aggregates.flatMap((aggregate) => {
+        if (aggregate.kind !== 'union') return [];
+        const names = tsUnionNames(aggregate);
+        return [
+            {
+                fingerprint: aggregate.fingerprint,
+                plan: aggregate,
+                name: names.name,
+                is: names.is,
+                tags: names.tags,
+                typeText: tsUnionTypeText(aggregate),
+                cases: names.cases.map((entry) => ({
+                    name: entry.name,
+                    discriminator: entry.discriminator,
+                    key: entry.key,
+                    objectType: entry.objectType,
+                })),
+            },
+        ];
+    });
+    const taken = new Set<string>();
+    const exports = boundary.roots.map((root) => ({
+        symbol: root.binding.symbol,
+        base: unique(`Lm${goPascal(suffixOf(root.binding.symbol, 'export'))}`, taken, ''),
+        signature: signaturePlan(root.wire, root.errors, wires),
+    }));
+    const hosts = boundary.operations.map((operation) => ({
+        definition: operation.id,
+        symbol: operation.binding.symbol,
+        base: unique(`Lm${goPascal(suffixOf(operation.binding.symbol, 'host'))}`, taken, ''),
+        signature: signaturePlan(operation.wire, operation.errors, wires),
+    }));
+    const reserved = new Set<string>(taken);
+    reserveUnionNames(reserved, aggregates, tsDerived, tsUnionTypeName);
+    const sites = [...exports, ...hosts].flatMap((entry) =>
+        aliasSites(entry.symbol, entry.base, entry.signature),
+    );
+    const unionAliases: TsUnionAlias[] = claimAliases(
+        sites,
+        reserved,
+        (site) => aliasSuffix(site, 'Arg', 'Result'),
+        '',
+        tsDerived,
+    ).map((alias) => ({ ...alias, target: tsUnionTypeName(alias.fingerprint) }));
+    return {
+        aggregates,
+        unions,
+        unionAliases,
+        hosts: hosts.map(({ definition, symbol, signature }) => ({
+            definition,
+            symbol,
+            signature,
+        })),
+        exports: exports.map(({ symbol, signature }) => ({ symbol, signature })),
+    };
+}
 
 export type CompiledBoundary = {
     readonly concrete: ConcreteProgram;
@@ -213,15 +410,34 @@ const wrapperParameters = (
     );
 };
 
-/** Walk a wire plan alongside its concrete layout to find the `Vector(U8)` layout, if any. */
+/**
+ * Walk a wire plan alongside its concrete layout to find the `Vector(U8)` layout, if any. Union
+ * payloads are walked exactly like record fields, so bytes nested anywhere (including inside a
+ * checked-error payload) discover the same concrete layout as a top-level byte value.
+ */
 function findBytesLayout(
     concrete: ConcreteProgram,
     plan: WireValuePlan,
     layoutId: string,
 ): string | undefined {
-    const layout = concrete.layouts.find((entry) => entry.id === layoutId);
+    const layouts = (id: string) => concrete.layouts.find((entry) => entry.id === id);
+    const layout = layouts(layoutId);
     if (!layout) return undefined;
     if (plan.kind === 'bytes') return layoutId;
+    if (plan.kind === 'union') {
+        for (const entry of plan.cases) {
+            const mapped = mapConcreteCase(layouts, layoutId, entry);
+            if (!mapped) continue;
+            for (const [item, payload] of entry.payload.entries()) {
+                const itemLayout = mapped.items[item];
+                const found = itemLayout
+                    ? findBytesLayout(concrete, payload, itemLayout)
+                    : undefined;
+                if (found) return found;
+            }
+        }
+        return undefined;
+    }
     if (plan.kind !== 'record') return undefined;
     // A boxed nominal record is a one-case union around its record payload.
     if (layout.kind === 'union' && layout.fields.length === 1) {
@@ -257,12 +473,15 @@ export function compileBoundary(
         hostOperations: boundary.operations.map((operation) => operation.id),
     });
     const wires = new WirePlans(boundary.wireTypes);
-    const records = wires.records();
+    const aggregates = wires.aggregates();
     const errors = new Map<string, BoundaryErrorPlan>();
     const rememberError = (plan: BoundaryErrorPlan) => errors.set(plan.fingerprint, plan);
 
     const cTaken = new Set<string>();
     const goTaken = new Set<string>();
+    // Alias sites, in export-then-host order (the same order the plans are built in).
+    const cSites: AliasSite[] = [];
+    const goSites: AliasSite[] = [];
     let bytesLayout: string | undefined;
 
     const noteBytes = (plan: WireValuePlan, layoutId: string) => {
@@ -271,27 +490,13 @@ export function compileBoundary(
     /** Bytes may first appear in a checked-error payload rather than an argument/result. */
     const noteErrorBytes = (errorLayout: string | undefined, plan: BoundarySignaturePlan) => {
         if (!errorLayout) return;
-        const union = concrete.layouts.find((entry) => entry.id === errorLayout);
-        if (!union) return;
+        const layouts = (id: string) => concrete.layouts.find((entry) => entry.id === id);
         for (const casePlan of plan.errors.cases) {
-            const variant = union.fields.find((field) => field.name === casePlan.name);
-            if (!variant || variant.kind === 'code' || variant.kind === 'tag') continue;
-            const payloadLayout = variant.layout;
-            if (!payloadLayout) continue;
+            const mapped = mapConcreteCase(layouts, errorLayout, casePlan);
+            if (!mapped) continue;
             casePlan.payload.forEach((payload, index) => {
-                const field =
-                    casePlan.payload.length === 1
-                        ? undefined
-                        : concrete.layouts.find((entry) => entry.id === payloadLayout)?.fields[
-                              index
-                          ];
-                const concretePayload =
-                    casePlan.payload.length === 1
-                        ? payloadLayout
-                        : field && field.kind === 'value'
-                          ? field.layout
-                          : undefined;
-                if (concretePayload) noteBytes(payload, concretePayload);
+                const itemLayout = mapped.items[index];
+                if (itemLayout) noteBytes(payload, itemLayout);
             });
         }
     };
@@ -319,6 +524,8 @@ export function compileBoundary(
         const goBase = unique(`Lm${goPascal(suffix)}`, goTaken, '');
         const errorType = cErrorType(signature.errors);
         const goError = goErrorType(signature.errors);
+        cSites.push(...aliasSites(root.binding.symbol, base, signature));
+        goSites.push(...aliasSites(root.binding.symbol, goBase, signature));
 
         cExports.push({
             symbol: root.binding.symbol,
@@ -365,6 +572,8 @@ export function compileBoundary(
         const base = unique(`lm_${suffix}`, cTaken);
         const goBase = unique(`Lm${goPascal(suffix)}`, goTaken, '');
         const errorType = cErrorType(signature.errors);
+        cSites.push(...aliasSites(operation.binding.symbol, base, signature));
+        goSites.push(...aliasSites(operation.binding.symbol, goBase, signature));
 
         cHosts.push({
             definition: operation.id,
@@ -386,22 +595,49 @@ export function compileBoundary(
         });
     });
 
+    // Readable aliases come last so they never move an existing generated name. They avoid every
+    // call base (and its `_outcome`/`_args`/`Outcome`/`Args` types) and every fingerprint API.
+    const cReserved = new Set<string>();
+    const goReserved = new Set<string>();
+    for (const base of cTaken)
+        [base, `${base}_outcome`, `${base}_args`].forEach((n) => cReserved.add(n));
+    for (const base of goTaken)
+        [base, `${base}Outcome`, `${base}Args`].forEach((n) => goReserved.add(n));
+    reserveUnionNames(cReserved, aggregates, cDerived, cUnionTypeName);
+    reserveUnionNames(goReserved, aggregates, goDerived, goUnionTypeName);
+    const cAliases = claimAliases(
+        cSites,
+        cReserved,
+        (site) => `_${aliasSuffix(site, 'arg', 'result')}`,
+        '_',
+        cDerived,
+    );
+    const goAliases = claimAliases(
+        goSites,
+        goReserved,
+        (site) => aliasSuffix(site, 'Arg', 'Result'),
+        '',
+        goDerived,
+    );
+
     return {
         concrete,
         c: {
             headers: ['bindings.h', 'bindings_internal.h'],
             exports: cExports,
             hosts: cHosts,
-            records,
+            aggregates,
             errors: [...errors.values()].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1)),
+            unionAliases: cAliases,
             ...(bytesLayout ? { bytesLayout } : {}),
         },
         go: {
             packageName: 'bindings',
             exports: goExports,
             hosts: goHosts,
-            records,
+            aggregates,
             errors: [...errors.values()].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1)),
+            unionAliases: goAliases,
             ...(bytesLayout ? { bytesLayout } : {}),
         },
     };

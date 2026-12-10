@@ -1,7 +1,7 @@
 # Plan: platforms phase 5 — application types, derivation and `imageDraw`
 
 Status: done (2026-12-08), with CI validation of `wasm-browser` still pending (see the closure audit). Implements
-[phase 5 of the platforms plan](platforms-plan.md#phase-5-application-types-derivation-and-imagedraw).
+[phase 5 of the platforms plan](../plans/platforms-plan.md#phase-5-application-types-derivation-and-imagedraw).
 Phases 1–4 are complete. The specification work this phase consumes is in the
 [schema derivation plan](derive-schema-plan.md) (stages 1–5 complete at the compiler/library
 boundary) and the [host bindings plan](host-bindings-and-artifacts-plan.md) (complete). This file

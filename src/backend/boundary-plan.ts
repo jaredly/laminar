@@ -14,7 +14,8 @@ export type WireValueKind =
     | 'string'
     | 'bytes'
     | 'resource'
-    | 'record';
+    | 'record'
+    | 'union';
 
 export type WireFieldPlan = {
     /** Source field name, preserved in comments and metadata. */
@@ -26,18 +27,63 @@ export type WireFieldPlan = {
     readonly plan: WireValuePlan;
 };
 
+/** One case of a wire union, in canonical (code point) case-name order. */
+export type WireCasePlan = {
+    /** Source case name, preserved verbatim in metadata, comments and the TypeScript tag. */
+    readonly name: string;
+    /** One-based public discriminator in canonical case-name order; zero is invalid. */
+    readonly discriminator: number;
+    /** Name encoded as a safe identifier fragment (`encodeCaseIdentifier`). */
+    readonly ident: string;
+    /** Positional payload plans; empty for a nullary case. */
+    readonly payload: readonly WireValuePlan[];
+};
+
+export type WireRecordPlan = {
+    readonly kind: 'record';
+    readonly fingerprint: string;
+    /** Ordered exactly as the generated wire struct declares them. */
+    readonly fields: readonly WireFieldPlan[];
+};
+
+export type WireUnionPlan = {
+    readonly kind: 'union';
+    /** Full SHA-256 of the canonical wire union (shape kind, cases, discriminators, payload ids). */
+    readonly fingerprint: string;
+    /**
+     * Ordered by discriminator. Map a case to concrete storage by NAME (`mapConcreteCase`); the
+     * public discriminator and the compiler's internal tag numbering are unrelated.
+     */
+    readonly cases: readonly WireCasePlan[];
+};
+
+/** A generated wire declaration: a record or a union, each after the aggregates it contains. */
+export type WireAggregatePlan = WireRecordPlan | WireUnionPlan;
+
 export type WireValuePlan =
     | {
-          readonly kind: Exclude<WireValueKind, 'record'>;
+          readonly kind: Exclude<WireValueKind, 'record' | 'union'>;
           /** Full SHA-256 of the canonical wire type. */
           readonly fingerprint: string;
       }
-    | {
-          readonly kind: 'record';
-          readonly fingerprint: string;
-          /** Ordered exactly as the generated wire struct declares them. */
-          readonly fields: readonly WireFieldPlan[];
-      };
+    | WireRecordPlan
+    | WireUnionPlan;
+
+/**
+ * A readable, signature-local name for a union that is directly a parameter or the result of one
+ * hosted operation or exported wrapper. The alias exposes the fingerprint-based union API
+ * (type, constructors, inspection helpers) under a stable, human-chosen name.
+ */
+export type WireUnionAlias = {
+    /** The operation or wrapper foreign symbol this alias belongs to. */
+    readonly symbol: string;
+    readonly role: 'parameter' | 'result';
+    /** Parameter position; absent for the result. */
+    readonly index?: number;
+    readonly fingerprint: string;
+    /** Alias type name; every derived name is built from it by the `boundary-wire` helpers. */
+    readonly name: string;
+};
 
 export type BoundaryErrorCasePlan = {
     readonly name: string;
@@ -88,10 +134,12 @@ export type CBoundaryOptions = {
     readonly headers: readonly string[];
     readonly exports: readonly CBoundaryExportPlan[];
     readonly hosts: readonly CBoundaryHostPlan[];
-    /** Wire record declarations, dependency-first. */
-    readonly records: readonly Extract<WireValuePlan, { kind: 'record' }>[];
-    /** Distinct error declarations, sorted by fingerprint. */
+    /** Wire record and union declarations in one dependency order: each follows its contents. */
+    readonly aggregates: readonly WireAggregatePlan[];
+    /** Distinct error declarations, sorted by fingerprint; declared after all aggregates. */
     readonly errors: readonly BoundaryErrorPlan[];
+    /** Readable per-signature union aliases, in export-then-host signature order. */
+    readonly unionAliases: readonly WireUnionAlias[];
     /** Concrete layout id of `Vector(U8)` when any signature uses bytes. */
     readonly bytesLayout?: string;
 };
@@ -125,8 +173,56 @@ export type GoBoundaryOptions = {
     readonly packageName: string;
     readonly exports: readonly GoBoundaryExportPlan[];
     readonly hosts: readonly GoBoundaryHostPlan[];
-    readonly records: readonly Extract<WireValuePlan, { kind: 'record' }>[];
+    /** Wire record and union declarations in one dependency order: each follows its contents. */
+    readonly aggregates: readonly WireAggregatePlan[];
     readonly errors: readonly BoundaryErrorPlan[];
+    /** Readable per-signature union aliases, in export-then-host signature order. */
+    readonly unionAliases: readonly WireUnionAlias[];
     /** Concrete layout id of `Vector(U8)` when any signature uses bytes. */
     readonly bytesLayout?: string;
+};
+
+/** One generated TypeScript union API: type + constructor namespace + predicate/tag exports. */
+export type TsUnionPlan = {
+    readonly fingerprint: string;
+    readonly plan: WireUnionPlan;
+    /** Exported type alias and constructor namespace constant (`LmU_<fingerprint>`). */
+    readonly name: string;
+    /** Exported predicate namespace constant (`<name>__is`). */
+    readonly is: string;
+    /** Exported case-name list constant (`<name>__tags`). */
+    readonly tags: string;
+    /** TS type text of the discriminated union. */
+    readonly typeText: string;
+    readonly cases: readonly {
+        readonly name: string;
+        readonly discriminator: number;
+        /** Property key text (`Found` or a quoted string) of the constructor and predicate. */
+        readonly key: string;
+        readonly objectType: string;
+    }[];
+};
+
+/** A readable TS alias (type and constant) for a signature-local union. */
+export type TsUnionAlias = WireUnionAlias & {
+    /** The aliased `TsUnionPlan.name`. */
+    readonly target: string;
+};
+
+/** Boundary-only metadata for the TypeScript profile's generated public API. */
+export type TsBoundaryOptions = {
+    /** Every wire aggregate in dependency order (records included, for type text). */
+    readonly aggregates: readonly WireAggregatePlan[];
+    /** One entry per wire union, in the same dependency order as `aggregates`. */
+    readonly unions: readonly TsUnionPlan[];
+    readonly unionAliases: readonly TsUnionAlias[];
+    readonly hosts: readonly {
+        readonly definition: string;
+        readonly symbol: string;
+        readonly signature: BoundarySignaturePlan;
+    }[];
+    readonly exports: readonly {
+        readonly symbol: string;
+        readonly signature: BoundarySignaturePlan;
+    }[];
 };

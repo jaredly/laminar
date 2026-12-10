@@ -1,6 +1,6 @@
 /**
  * Record field defaults across the reference, native, Go and TypeScript backends, plus
- * publication (docs/plans/record-field-defaults-plan.md, stage 4).
+ * publication (docs/done/record-field-defaults-plan.md, stage 4).
  *
  * The value samples run on every backend selected by `LAMINAR_BACKENDS`; native builds both
  * sanitized `-O0` and plain `-O2` (see `expectRun`). Cross-module construction is compiled for

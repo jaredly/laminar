@@ -1,4 +1,4 @@
-// Stages 2 to 4 of docs/plans/deferred-type-errors-plan.md: what fails to check traps where it
+// Stages 2 to 4 of docs/done/deferred-type-errors-plan.md: what fails to check traps where it
 // is reached, signed definitions that cannot be partly checked are published as trapping stubs,
 // and what has no interface poisons its users. Compiled backends run when selected, as in the corpus
 // (`LAMINAR_BACKENDS=reference,linear,native,go,ts`); the reference always runs.

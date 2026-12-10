@@ -58,4 +58,4 @@ writes `aggregate-stage6.json`; historical captures remain intact. The live
 structural assertions to verified focus/copy/checked-cleanup facts, while the
 baseline execution tests retain their original oracle and injected failures.
 The final implementation and validation evidence are recorded in
-[the aggregate plan](../../docs/plans/aggregate-lens-and-error-output-plan.md).
+[the aggregate plan](../../docs/done/aggregate-lens-and-error-output-plan.md).

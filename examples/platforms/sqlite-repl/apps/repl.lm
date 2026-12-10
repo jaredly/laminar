@@ -42,7 +42,8 @@ fn showRows(rows) {
 }
 
 fn columns(~db, sql) {
-    Stmt.withStatement(~db, sql, fn (~d, ~s) { Stmt.columnCount(~s) })
+    let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
+    Stmt.columnCount(~s)
 }
 
 fn run(~db, sql) {

@@ -1,6 +1,6 @@
 # Plan: platforms across compiler backends
 
-Status: phases 1–5 implemented. Emscripten Node is not advertised until a usable CI toolchain validates it (phase 4 closed 2026-12-07), and the phase-5 `wasm-browser` CI job awaits its first run (phase 5 closed 2026-12-08, [details](platforms-plan-phase5.md)); phase 6 remains planned. Two requirements are settled:
+Status: phases 1–5 implemented. Emscripten Node is not advertised until a usable CI toolchain validates it (phase 4 closed 2026-12-07), and the phase-5 `wasm-browser` CI job awaits its first run (phase 5 closed 2026-12-08, [details](../done/platforms-plan-phase5.md)); phase 6 remains planned. Two requirements are settled:
 this work follows [effects tracking](effects-tracking-plan.md), and only platforms introduce effects after this work
 is complete. No effectful builtins remain. The architecture must also support the `imageDraw`
 use case below, including application-supplied types, type-directed derivation and generated host
@@ -20,9 +20,9 @@ and effects/runtime migration plans are linked below.
 
 | Plan to extract | Scope | When needed |
 | --- | --- | --- |
-| [Schema derivation](derive-schema-plan.md) | `derive schema`, supported types, schema traversal, typed construction, opacity, metadata/defaults and JS conversion. This capability is useful beyond platforms. | Before the schema and `imageDraw` work in phase 5. |
-| [Host bindings and artifacts](host-bindings-and-artifacts-plan.md) | Standalone synchronous C/Go boundary generation in both directions, including closed records, ownership/errors, assembly specifications, artifact inventories and caching. Validated using checked-program fixtures through the production API. | Complete before platform integration in phases 1–3. Async drivers, wider backends, schema transport and resources remain later work in this parent. |
-| [Platform effects and runtime migration](platform-effects-and-runtime-migration-plan.md) | Move every effectful builtin behind platforms; cover task/channel integration, effect identities, the compatibility platform and deferred-error behavior. The completion gate is no builtin introducing effects. | Before the migration in phase 3, after effects tracking. |
+| [Schema derivation](../done/derive-schema-plan.md) | `derive schema`, supported types, schema traversal, typed construction, opacity, metadata/defaults and JS conversion. This capability is useful beyond platforms. | Before the schema and `imageDraw` work in phase 5. |
+| [Host bindings and artifacts](../done/host-bindings-and-artifacts-plan.md) | Standalone synchronous C/Go boundary generation in both directions, including closed records, ownership/errors, assembly specifications, artifact inventories and caching. Validated using checked-program fixtures through the production API. | Complete before platform integration in phases 1–3. Async drivers, wider backends, schema transport and resources remain later work in this parent. |
+| [Platform effects and runtime migration](../done/platform-effects-and-runtime-migration-plan.md) | Move every effectful builtin behind platforms; cover task/channel integration, effect identities, the compatibility platform and deferred-error behavior. The completion gate is no builtin introducing effects. | Before the migration in phase 3, after effects tracking. |
 
 The host bindings project can finish without platform syntax or package resolution: it accepts a
 checked program, explicit operation/export identities and a selected assembly specification. Complete
@@ -143,7 +143,7 @@ directory must not impersonate a declared package. Exact header grammar remains 
 
 > Note (2026-12-07): the "separate manifest for host assembly" was later folded into
 > `platform.json`; each adapter now carries an `assembly` object and there is no second file or
-> format. See [platform-config-consolidation-plan.md](platform-config-consolidation-plan.md).
+> format. See [platform-config-consolidation-plan.md](../done/platform-config-consolidation-plan.md).
 
 ### Application requirements and startup
 
@@ -651,7 +651,7 @@ The Go-only selection rejects C before target/toolchain probing. The original pr
 production package and hosted declarations. The synchronous boundary entry API supplies explicit wrapper
 roots without relying on `compileLibrary` or final-expression execution.
 
-Use the completed [host bindings and artifacts project](host-bindings-and-artifacts-plan.md).
+Use the completed [host bindings and artifacts project](../done/host-bindings-and-artifacts-plan.md).
 Write a local CLI platform contract with one entry, output and one checked host failure. Feed its
 checked declarations and wrappers into that project's boundary API, initially through the local
 prototype and then through the package/contract machinery in phase 2. Implement two hosts for the
@@ -693,14 +693,14 @@ or export map, and that required value names are matched directly.
 ### Phase 3: assemble artifacts and migrate ambient I/O
 
 Status: done (2026-12-07). The
-[platform effects and runtime migration plan](platform-effects-and-runtime-migration-plan.md)
-stages 1–5 and the [config consolidation follow-up](platform-config-consolidation-plan.md) are
+[platform effects and runtime migration plan](../done/platform-effects-and-runtime-migration-plan.md)
+stages 1–5 and the [config consolidation follow-up](../done/platform-config-consolidation-plan.md) are
 complete. Normal commands resolve explicit platform selections into the assembler, artifact
 inventory and cache; the bundled compatibility platform preserves existing single-file/CLI behavior;
 and no builtin introduces effects. The deferred/strict × ordinary/optimized error matrix is covered
 on C and Go in `test/platforms/stage4-commands.test.ts`. Phases 5–6 remain planned.
 
-Follow the [platform effects and runtime migration plan](platform-effects-and-runtime-migration-plan.md)
+Follow the [platform effects and runtime migration plan](../done/platform-effects-and-runtime-migration-plan.md)
 for effect identities, runtime-service authorization, compatibility entry behavior and the implementation gates.
 
 Connect platform-resolved host inputs to the completed assembler, artifact inventory and cache API.
@@ -781,7 +781,7 @@ design work rather than an implicit runtime change.
 ### Phase 5: application types, derivation and `imageDraw`
 
 Status: done (2026-12-08); implementation sequence and closure audit in
-[platforms-plan-phase5.md](platforms-plan-phase5.md). The `wasm-browser` CI job has not run yet.
+[platforms-plan-phase5.md](../done/platforms-plan-phase5.md). The `wasm-browser` CI job has not run yet.
 
 Implement named application-supplied types, shared requirement substitution and the supported
 configuration derivations. Add generated schema/constructor operations, JS-facing types and runtime
@@ -829,7 +829,7 @@ The remaining questions are concrete contracts, not reasons to reopen that direc
 - **Foreign binding interface (before the first prototype):** exact declarations in both directions,
   supported transferable types, generated ownership/error conversions and host-ABI versioning.
 - **CLI lifecycle, tasks and effect identities:** the
-  [effects/runtime migration plan](platform-effects-and-runtime-migration-plan.md) specifies
+  [effects/runtime migration plan](../done/platform-effects-and-runtime-migration-plan.md) specifies
   compatibility selection and entry behavior, platform-owned effect identities, authorized task
   runtime services, assembly integration and their implementation gates. Implement those contracts
   before removing effectful builtins; general foreign async lifecycle remains phase 4.

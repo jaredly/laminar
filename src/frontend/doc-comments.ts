@@ -1,4 +1,4 @@
-// Load-bearing documentation comments (docs/plans/doc-comments-plan.md).
+// Load-bearing documentation comments (docs/done/doc-comments-plan.md).
 //
 // A `///` line comment immediately before a declaration describes it. The index is metadata
 // only: it never changes parsing, checking, lowering or runtime behavior, and it is derived

@@ -145,7 +145,7 @@ cut is enough; the diagnostic from Stage 2 stays for anything not supported.
   union and refresh its corpus.
 - Add frames with lists and unions to the TS-codec-vs-`Snapshot.lm` agreement test.
 - Docs: `docs/platform-author-guide.md` ("What `derive schema` cannot carry…", the table, the snapshot
-  bullet), `docs/plans/derive-schema-plan.md` ("Defer lists…" and the algebra block), the
+  bullet), `docs/done/derive-schema-plan.md` ("Defer lists…" and the algebra block), the
   `schemaTransportVersion 1` mentions in `examples/platforms/tea-ui/Readme.md` and
   `examples/platforms/image-draw/Readme.md`, and a transport-format note listing tags 1–10.
 

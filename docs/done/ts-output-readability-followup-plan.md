@@ -7,7 +7,7 @@ baseline observations and examples remain historical evidence; the replacement
 plan owns the architecture, stages, reuse decisions, and acceptance criteria.
 
 Follow-up to [Readable TypeScript output](ts-output-readability-plan.md).
-Related: [TypeScript backend](ts-codegen-plan.md).
+Related: [TypeScript backend](../plans/ts-codegen-plan.md).
 
 ## Goal and evidence
 

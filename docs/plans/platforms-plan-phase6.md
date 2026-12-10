@@ -11,7 +11,7 @@ see [Stage 3 findings](#stage-3-findings)); stage 4 done on C and ts-node (2026-
 the closing [Phase 6 status](#phase-6-status) lists which parent gates are met, narrowed or open. Implements
 [phase 6 of the platforms plan](platforms-plan.md#phase-6-richer-domains-and-distribution).
 Phases 1–5 are complete (the phase-5 `wasm-browser` CI job has not run yet; see
-[phase 5](platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
+[phase 5](../done/platforms-plan-phase5.md)). This file turns the parent's phase-6 paragraph and gate into
 an implementation sequence and a set of example platforms that prove the system's flexibility.
 Names, formats and file layouts below are proposals for this phase, not claims about the current
 tree. Items marked **verify** were assumptions about existing code to be checked before the stage
@@ -493,6 +493,12 @@ trusted: `phase5-resources`, `boundary/resources`, `boundary/conformance`, `runt
 | V14 | Profiles and distribution rows | Not re-exercised: `ts-browser` and `wasm-browser` exist and `emscripten-node` is unadvertised (phase 4 and 5 tests pass); `wasm-browser` CI remains pending. | None for this phase. |
 
 ### Findings that change the design
+
+**Statement API correction:** F2/F3 below record the original callback-based design. The SQLite
+examples now use `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`: the lens producer takes an owned
+statement, not a database borrow, and finalizes it in its cleanup body. This avoids the lifetime-long
+parent borrow of F2 and the callback captures of F3, so `withStatement`/`withStatements` are unnecessary.
+`Db.withSecond` still preserves checked close errors explicitly; lens cleanups cannot throw.
 
 - **F1. An owned resource cannot be live across a throwing call unless a `catch` consumes it.**
   `linear-live-at-throw` rejects `let mut s = Stmt.prepare(...)` followed by any call that can

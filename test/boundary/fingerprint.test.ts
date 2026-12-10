@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
     canonicalJson,
+    DEFAULT_GENERATOR_VERSION,
     encodeFloat,
     encodeInteger,
     float64Bits,
@@ -144,18 +145,24 @@ describe('ABI fingerprint', () => {
         expect(go.ok).toBe(true);
         if (go.ok) expect(go.value.abiFingerprint).not.toBe(base.value.abiFingerprint);
 
-        const generator = validateBoundary(fixture.program, {
-            ...fixture.spec,
-            generatorVersion: 2,
-            bindings: bindingFile(fixture),
-        });
-        expect(generator.ok).toBe(false);
-        if (!generator.ok)
-            expect(
-                generator.diagnostics.some(
-                    (diagnostic) => diagnostic.code === 'boundary/unsupported-generator',
-                ),
-            ).toBe(true);
+        // Only the current generator version is accepted: it is part of the fingerprint, so
+        // advancing it (version 2 publishes unions on every profile) changes every ABI
+        // fingerprint and cache key rather than being selectable per boundary.
+        expect(DEFAULT_GENERATOR_VERSION).toBe(2);
+        for (const generatorVersion of [1, 3]) {
+            const generator = validateBoundary(fixture.program, {
+                ...fixture.spec,
+                generatorVersion,
+                bindings: bindingFile(fixture),
+            });
+            expect(generator.ok).toBe(false);
+            if (!generator.ok)
+                expect(
+                    generator.diagnostics.some(
+                        (diagnostic) => diagnostic.code === 'boundary/unsupported-generator',
+                    ),
+                ).toBe(true);
+        }
     });
 });
 

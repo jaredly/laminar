@@ -56,6 +56,7 @@ effects).
 | --- | --- | --- | --- |
 | 1 | `Random.nextU32 :: () ={!Draw}> U32` | `Random.lm` | `platform.lm`, `Driver.lm`, `platform.json`, three host files |
 | 2 | `Env.get :: (String) ={Error, !Read}> String` with `Error = [Invalid(String), NotFound(String)]` | `Env.lm` | the same seven |
+| 3 | `Env.lookup :: (String) ={!Read}> [Found(String), Missing]` and `Env.describe :: ([Found(String), Missing]) ={!Read}> String` | none | `Env.lm`, `platform.json`, three host files (needed compiler support for unions first) |
 
 The test asserts this shape: no removed files, one new declaration file, no edit to `entry.lm`, and
 a manifest change that is exactly one module and one operation per adapter.
@@ -67,6 +68,9 @@ At a hosted signature the boundary accepts:
 - unit, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`;
 - `Vector(U8)` as bytes;
 - closed records of the above, nested to any depth;
+- closed, nonempty **structural unions** whose cases carry positional payloads of the above (several
+  values, records, other unions), as a parameter or a result, in a record or in a checked-error payload
+  (see [the second boundary](#the-second-boundary-unions-and-where-compiler-work-begins));
 - checked-error rows: closed unions whose cases carry any of the above (including several fields);
 - resources, only at the top level of a hosted signature (phase 5; the `sqlite` platform builds on
   this in stage 3).
@@ -81,6 +85,7 @@ spells it.
 | Operation | `lm_status f(void *context, <args>, lm_<op>_outcome *out)` in the `lm_host` table | method on the host value passed to `bindings.New` | `export function f(...)` in the manifest's `operations` module |
 | Success | set `out->status = LM_STATUS_OK` and `out->as.ok.value` | `Outcome{Status: StatusOk, Value: v}` | return the value (`null` for unit) |
 | Checked error | `LM_STATUS_DECLARED_ERROR`, `out->as.declared.error.tag = n`, payload in `as.c<n>.v<k>` | `StatusDeclaredError`, `Error.Case = n`, payload in `Error.C<n>V<k>` | `throw new LaminarThrow({ tag: 'Case', items: [...] })` |
+| Union value in or out | generated constructors and `__is_`/`__get_` helpers; a union parameter arrives as a `const` pointer | generated `LmU_..._Found(v)` functions and `__Get_`/`__Is_` helpers; a union is a plain struct value | `{ tag: 'Found', items: [v] }` built with the generated constructors; switch on `tag` |
 | Unexpected failure | return `LM_STATUS_FATAL` with `as.failure` | `StatusFatal` | throw any other exception |
 | String in | a call-borrowed `lm_view`: copy it if you keep it | a Go `string` | a JS `string` |
 | String out | a `lm_view` plus `out->owner = {pointer, release}`; the generated code releases it | a Go `string` | a JS `string` |
@@ -127,32 +132,141 @@ Rules every adapter must follow:
   that takes a borrowed resource must restate the thrown-error row exactly (stage-0 finding F4;
   not exercised by the walkthrough).
 
-## The second boundary: where compiler work begins
+## The second boundary: unions, and where compiler work begins
 
-Some changes are not declarations. Step 3 of the walkthrough declares
+Some changes are not declarations. Step 3 of the walkthrough was one of them:
 
 ```text
 hosted lookup :: (String) ={!Read}> [Found(String), Missing]
 ```
 
-It is ordinary, well-typed Laminar: `laminar check` accepts it. The boundary rejects it on every
-adapter:
+It is ordinary, well-typed Laminar, so `laminar check` always accepted it. Until platform unions the
+boundary rejected it on every adapter with
+`boundary/unsupported-type: result: structural unions are not transferable; use a closed record`,
+because a union with data had no wire layout, and nothing an adapter author wrote could implement it.
+The fix was compiler work: a wire layout, validation and ABI fingerprints in `src/boundary/`
+(`transfer.ts`, `fingerprint.ts`), generated C and Go declarations and converters (`src/boundary/emit/`
+and `src/backends/{c,go}/lower.ts`), and TypeScript glue (`src/backends/ts/lower.ts`), with conformance
+tests on every profile. The walkthrough now builds step 3 on all three adapters, and the test keeps
+the old rejection as a historical assertion about the opening compiler.
 
-```text
-boundary/unsupported-type: result: structural unions are not transferable; use a closed record
+That is the shape of the boundary between the two kinds of change: an author declared the
+operation, and then had to wait for the compiler. Once unions are supported, step 3 is an ordinary
+declaration-only extension again (the same three edits as steps 1 and 2): `Env.lookup` builds a union in
+each host, and `Env.describe` takes one and inspects it, so the walkthrough shows construction and
+inspection on C, Go and ts-node. The Emscripten and browser profiles are not walkthrough adapters; they
+run the same union corpus in `test/boundary/union-conformance.test.ts` (see below).
+
+### What a union is at the boundary
+
+A closed structural union (`[Found(String), Missing]`) is accepted when it is nonempty and every
+payload is itself transferable. Payloads are **positional** (`Pair(String, Int)` carries two values),
+a union may sit in a record, in a payload of another union and in a checked-error payload, and an
+all-nullary union (`[Red, Green, Blue]`) is a union too. Open rows, empty unions, recursion, resources
+in a payload and everything outside the wire subset keep their diagnostics
+(`boundary/open-union`, `boundary/empty-union`, `boundary/recursive-type`, ...). Nominal sums such as
+`Option`, `List`, general vectors and recursive types are separate work (see the table below), and
+callbacks and open unions stay out.
+
+- **Ordering.** Case names are sorted by Unicode code point and numbered from **one**, whatever the source
+  order, using the same rule as checked-error rows. Zero is never a valid case. Case names, arities and
+  payload order and types are part of the wire identity (the ABI fingerprint); source order is not.
+  The number is a public discriminator for C and Go. A union's numbers are independent of an error
+  row's: in `Env.Error`, `Invalid` is 1 and `NotFound` is 2, while in `[Found(String), Missing]`
+  `Found` is 1 and `Missing` is 2. A union value is ordinary data, never an error, and travels in the
+  success (or, inside an error case's payload, the declared-error) channel unchanged.
+- **JavaScript representation.** ts-node and ts-browser use the same discriminated object that
+  `LaminarThrow` carries: `{ tag: 'Found', items: ['héllo ✓'] }` and `{ tag: 'Missing' }`. `tag` is the
+  case name, `items` is the positional payload tuple, and a nullary case has **no** `items` property
+  (an `items` on one is invalid). TypeScript hosts switch on `tag`, which narrows `items` to the case's
+  tuple type. No numbering shows up in TypeScript.
+- **Constructors and inspection.** Hosts do not hand-build tagged structs. Each adapter generates one
+  constructor per case, a predicate per case (`is`) and an accessor per case (`get`) that reports whether the
+  case is active and writes the payload only then. Constructors only assemble a value: they do not allocate,
+  copy a borrowed buffer or create an owner, and they zero every inactive field.
+
+| | C | Go | TypeScript |
+| --- | --- | --- | --- |
+| Type | `lm_u_<fingerprint>` (`uint32_t tag` and `as.c<n>.v<k>`) | `LmU_<fingerprint>` (`Case uint32` and `C<n>V<k>` fields) | `LmU_<fingerprint>`, a discriminated union type |
+| Constructor | `lm_u_<fp>_Found(v0)`, `lm_u_<fp>_Missing()` | `LmU_<fp>_Found(v0)`, `LmU_<fp>_Missing()` | `LmU_<fp>.Found(v0)`, `LmU_<fp>.Missing()` |
+| Test a case | `lm_u_<fp>__is_Found(&value)` | `LmU_<fp>__Is_Found(value)` | `LmU_<fp>__is.Found(value)` or `value.tag === 'Found'` |
+| Read a payload | `lm_u_<fp>__get_Found(&value, &out0)` returns `bool` (writes nothing on a mismatch) | `LmU_<fp>__Get_Found(value)` returns the payload and a `bool` (zero values on a mismatch) | `value.items[0]` after narrowing on `tag` |
+| Tag constants | `LM_U_<FP>_TAG_Found`, `LM_U_<FP>_TAG_Missing` | `LmU_<fp>__Tag_Found` | `LmU_<fp>__tags` (the case names) |
+| Readable aliases | per signature, from the binding symbol: `lm_env_lookup_result`, `lm_env_lookup_result_Found`, `lm_env_lookup_result__get_Found`, `LM_ENV_LOOKUP_RESULT_TAG_Found`; parameters are `lm_<symbol>_arg0`, `lm_<symbol>_arg1` | `LmEnvLookupResult`, `LmEnvLookupResult_Found`, `LmEnvLookupResult__Get_Found`, `LmEnvLookupResult__Tag_Found`; parameters are `Lm<Symbol>Arg0` | `LmEnvLookupResult` (a type and a constructor object), `LmEnvLookupResult__is`, `LmEnvLookupResult__tags`; parameters are `Lm<Symbol>Arg0` |
+
+The `<fp>` identifiers are the union's content hash: do not copy them. Use the signature aliases
+(they are derived from the symbol you wrote in `platform.json`, with a leading `host_` or `app_`
+removed for C, and `Lm` plus the symbol for Go and TypeScript), or read the exact spellings from
+`generated/bindings.h`, `laminar_generated/bindings/bindings.go` or `laminar_generated/bindings.ts`,
+which also name every case in a comment. A case name that is not a plain ASCII letter or digit string is
+encoded in identifiers (every other character, `_` included, becomes `_` plus six lowercase hex digits of
+its code point); the original spelling stays in the comments and, in TypeScript, as the property name.
+Hosted operations get these helpers in `lm_host` signatures: a union parameter is `const lm_<op>_arg0 *`
+in C and a plain value in Go and TypeScript; a union result is `out->as.ok.value` in C, `Value` in Go
+and the return value in TypeScript.
+
+```c
+/* C: build a result and inspect an argument. */
+out->as.ok.value = lm_env_lookup_result_Found(view);          /* or lm_env_lookup_result_Missing() */
+lm_view text;
+if (lm_env_describe_arg0__get_Found(value, &text)) { /* Found: text is borrowed */ }
+else if (lm_env_describe_arg0__is_Missing(value)) { /* Missing */ }
 ```
 
-Nothing an adapter author writes can implement it, because the type has no wire layout. Making it
-transferable means choosing a layout and then teaching every backend to produce and consume it:
-`src/boundary/transfer.ts` (the accepted subset and its diagnostics), the generated C and Go
-bindings under `src/boundary/emit/`, and the TypeScript lowering in `src/backends/ts/lower.ts`,
-plus conformance tests on each profile. Those are compiler edits, so the walkthrough stops there
-and the test records the diagnostic.
+```go
+// Go
+return bindings.LmEnvLookupOutcome{Status: bindings.StatusOk, Value: bindings.LmEnvLookupResult_Found(text)}
+if text, ok := bindings.LmEnvDescribeArg0__Get_Found(value); ok { /* Found */ }
+```
+
+```ts
+// TypeScript
+return LmEnvLookupResult.Found(text); // { tag: 'Found', items: [text] }
+switch (value.tag) { case 'Found': return value.items[0]; case 'Missing': return 'none'; }
+```
+
+- **Ownership.** The rules are the existing ones, applied to payloads. Anything a host passes to the
+  program (a `String` or bytes inside a union) is borrowed for the call and deep-copied; whatever a host
+  produces stays host-owned until the generated code has copied it and releases the outcome's `owner`
+  (C), so a result string inside `Found` follows the same lifetime as a plain string result. A
+  union a host receives is inspected in place: its payloads are borrowed for the lifetime of the
+  inspected value and, for an exported wrapper's result, of its outcome owner (release the owner last).
+  Go and TypeScript copy at every transfer (a Go `[]byte` or a `Uint8Array` in a union never aliases
+  the other side). Bytes inside a union are found by the same layout discovery as top-level bytes.
+- **Invalid values.** The boundary validates every union it receives, before the program or host uses it,
+  and a bad one is the existing fatal `invalid-value` (a `LaminarTrap` with code `invalid-value` in
+  TypeScript, before the program or the host runs for a bad wrapper argument). Invalid means: a zero or
+  out-of-range C/Go tag, a TypeScript case name that is not one of the union's, a missing, extra or
+  mistyped payload (an `items` array of the wrong length, `items` on a nullary case, a payload that is
+  not valid UTF-8, a `NULL` view with a non-zero length), at any depth, including inside a record or a
+  checked-error payload. Storage for an inactive case is never inspected on input and is zero on output.
+  Host-output owners are released exactly once on both success and failure; a validation failure poisons
+  the instance like any fatal outcome. A host exception, a Go panic and a reported host fault keep their
+  own classification and are not `invalid-value`.
+- **Limits.** A TypeScript exported wrapper that can throw a checked error is still rejected (`ts-export`,
+  "a host cannot catch yet"); a hosted operation may raise one (including a union in the payload, as
+  `Rejected(Found("x"))`), and the program catches it. Unions add no new effect and no new instruction
+  semantics, and the ABI stays version 1 and 2: this is an additive, data-only transfer feature (the
+  generator version changed, so cached builds of unions-free programs are rebuilt once).
+
+Conformance is `test/boundary/union-conformance.test.ts`: one Laminar module and one transcript, run by
+a real host on each of the six profiles (`c-native`, `go-native`, `ts-node`, `emscripten-node`, plus
+`ts-browser` and `wasm-browser`, whose built modules are imported in-process), covering
+`Found("héllo ✓")` and `Missing()`, union parameters and results in both directions, a nested union, a
+multi-payload case, byte payloads copied across the call, and a union carried in a checked-error payload
+beside a real declared error. A profile whose toolchain is missing is skipped with a warning and an
+`UNAVAILABLE` test title and is never counted as parity; `LAMINAR_REQUIRE_UNION_CONFORMANCE=1` makes a
+missing toolchain a failure. The per-profile suites (`unions`, `c-unions`, `go-unions`, `ts-unions`)
+exercise malformed values and lifecycle.
+
+What still needs compiler work:
 
 | An operation that mentions | Diagnostic | Needs compiler work for |
 | --- | --- | --- |
-| a payload union value (parameter or result) | `boundary/unsupported-type` | a union wire layout and converters |
-| `Option(t)`, `List(t)` | `boundary/unsupported-nominal` | nominal collection and sum shapes |
+| a closed, nonempty payload union (parameter, result, in a record or an error payload) | accepted | none: supported |
+| an open union, a union with no cases | `boundary/open-union`, `boundary/empty-union` | not planned: list every case |
+| a recursive type, including a union that contains itself | `boundary/recursive-type` | a boxed or reference representation |
+| `Option(t)`, `List(t)` and other nominal sums | `boundary/unsupported-nominal` | nominal collection and sum shapes (a nominal sum could reuse the union wire layout) |
 | `Vector(t)` for any `t` but `U8` | `boundary/unsupported-collection` | typed vectors |
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
@@ -172,12 +286,13 @@ Two kinds of change always sit on the compiler side:
 When a natural shape is outside the subset, prefer the domain's own handle API over widening the
 wire format:
 
-- A value that may be absent becomes a closed record with a presence flag, for example
-  `{found: Bool, value: String}`, or two operations (`has` and `get`). The test shows the record
-  form is accepted on all three adapters.
+- A value that may be absent is a closed union (`[Found(String), Missing]`, the walkthrough's `Env.lookup`),
+  which every profile now supports. `Option(t)` is still a nominal sum the boundary rejects; use a closed
+  union, a closed record with a presence flag (`{found: Bool, value: String}`) or two operations (`has` and `get`).
 - A list becomes a count plus an indexed accessor, or a resource handle with typed accessors
   (`sqlite` binds and reads columns through a statement handle instead of returning rows).
-- A sum type becomes a tag plus the typed accessors for each case.
+- A nominal sum type (as opposed to a closed structural union) becomes a union of its cases, or a tag plus the
+  typed accessors for each case.
 
 Widening the wire format remains possible, as a separately justified compiler change.
 
@@ -224,11 +339,15 @@ taught about writing one:
 - **One resource per module, a third module for code that mentions two.** A module may publish only
   the resource named like itself, so `Db` and `Stmt` are separate modules and an operation taking both
   (`Stmt.prepare(~db, sql)`) is declared in the later one.
-- **Scope the dependent resource with a callback.** An owned resource cannot be live across a call
-  that can throw unless a `catch` consumes it, and a lens-style producer would borrow the parent for
-  the child's whole life. A helper such as `Stmt.withStatement(~db, sql, fn (~d, ~s) { ... })` prepares,
-  runs the body with both borrows and finalizes on every checked exit. A callback cannot borrow an
-  outer lens, so a body that needs two live statements gets a second helper (`withStatements`).
+- **Scope resources with ownership-taking lens producers.** Prepare first, then pass the owned
+  resource to a producer: `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`. The producer uses
+  `lens s <- stmt` and calls `finalize(s)` in its cleanup body, so scope exit and checked errors
+  finalize the statement automatically. Because the producer takes `mut Stmt`, not `~Db`, it retains
+  no database borrow: the database stays usable and multiple statement lenses compose directly.
+  There is no need for callback helpers for one, two or more statements. This does not enforce the
+  parent lifetime statically; keep statements inside the connection's lifetime, and the host detects
+  misuse if the parent is closed first. A cleanup cannot throw; operations such as `Db.close` that
+  report checked errors still need an explicit error policy.
 - **A consuming operation that can fail still consumes.** `Db.close` always releases the handle and
   then reports a problem (`Misuse("statements outstanding: n")`), because the program has no handle
   to retry with.
@@ -555,12 +674,16 @@ The claim "a platform author adds a host operation with `src/` unchanged" is enf
    steps is what an author edited. The test asserts steps 1 and 2 edit only declarations, the
    manifest and the three host files, and that every adapter changed.
 2. **Parity.** Each step builds and agrees on C, Go and ts-node, including the new operation, a
-   checked error, a Unicode string and exit statuses. Step 3 is rejected identically everywhere.
+   checked error, a Unicode string and exit statuses. Step 3 (a payload union) is accepted and runs
+   on all three adapters: each host builds `Found("héllo ✓")` and `Missing()` with the generated constructors and
+   inspects the same two values.
 3. **The pristine compiler.** Steps 1 and 2 are built and run with the compiler as it was in the
    commit that opened phase 6, `22c11aab063f937eadcc5cf871c7bc056f988435`, taken from `git archive`
    into a temporary directory. This is deliberately stronger than a diff of `src/` against that
    commit: later stages may change `src/` for their own reasons (stage 4 does) and the walkthrough
-   claim must stay true regardless. The check needs git history, so it skips when the commit is
+   claim must stay true regardless. The same compiler also checks step 3 and rejects it with
+   `boundary/unsupported-type`, which keeps the before/after of platform unions on record: that
+   assertion is historical and does not constrain the current compiler. The check needs git history, so it skips when the commit is
    absent (a shallow clone) unless `LAMINAR_REQUIRE_EXTENSIBILITY=1`, which the CI job sets together
    with a full `fetch-depth: 0` checkout.
 

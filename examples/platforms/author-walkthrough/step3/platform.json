@@ -17,7 +17,8 @@
                 "Console.line": "host_line",
                 "Random.nextU32": "host_next_u32",
                 "Env.get": "host_env_get",
-                "Env.lookup": "host_env_lookup"
+                "Env.lookup": "host_env_lookup",
+                "Env.describe": "host_env_describe"
             },
             "exports": {
                 "platformRun": "app_run"
@@ -35,7 +36,8 @@
                 "Console.line": "Line",
                 "Random.nextU32": "NextU32",
                 "Env.get": "EnvGet",
-                "Env.lookup": "EnvLookup"
+                "Env.lookup": "EnvLookup",
+                "Env.describe": "EnvDescribe"
             },
             "exports": {
                 "platformRun": "Run"
@@ -53,7 +55,8 @@
                 "Console.line": "line",
                 "Random.nextU32": "nextU32",
                 "Env.get": "envGet",
-                "Env.lookup": "envLookup"
+                "Env.lookup": "envLookup",
+                "Env.describe": "envDescribe"
             },
             "exports": {
                 "platformRun": "platformRun"

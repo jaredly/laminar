@@ -1,4 +1,4 @@
-// Stage 1 of docs/plans/ts-shared-reads-plan.md: a shared read of a plain value is an alias.
+// Stage 1 of docs/done/ts-shared-reads-plan.md: a shared read of a plain value is an alias.
 // Only an owned read (an explicit `dup`, or `!`) emits `rt.copy`; the cons-list copy that used
 // to recurse once per element is gone.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';

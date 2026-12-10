@@ -1,4 +1,4 @@
-// Stage 2 of docs/plans/derive-schema-plan.md: compiler derivation and module boundaries.
+// Stage 2 of docs/done/derive-schema-plan.md: compiler derivation and module boundaries.
 //
 // The generated `T.schema()` member is ordinary checked source. These tests run it on the
 // reference evaluator in dual mode, and inspect the published capability summaries directly.

@@ -404,7 +404,9 @@ export function validateBoundary(
         // its supported exports. Native profiles keep the synchronous version-1 contract.
         if (
             behavior.unknown ||
-            (spec.profile !== 'ts-node' && spec.profile !== 'ts-browser' && (behavior.suspends || behavior.scheduler))
+            (spec.profile !== 'ts-node' &&
+                spec.profile !== 'ts-browser' &&
+                (behavior.suspends || behavior.scheduler))
         )
             diagnostics.push(
                 diag(
