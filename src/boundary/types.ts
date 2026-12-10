@@ -260,6 +260,13 @@ export type BoundarySpec = {
      * appear as top-level hosted-operation values, and only when the ABI is version 2 or later.
      */
     authorizedResources?: readonly string[];
+    /**
+     * Internal gate (platform unions, stage 1): accept closed structural unions in hosted
+     * signatures. Validation, the wire graph and fingerprints support them, but the C/Go/TypeScript
+     * emitters and converters do not yet, so this stays off by default and `emitBoundary`
+     * refuses a boundary that contains a union. Remove it when the emitters land.
+     */
+    allowStructuralUnions?: boolean;
 };
 
 /** Fixed outcome status values from the plan. */
@@ -378,22 +385,35 @@ export type WireShape =
           nominalId?: string;
           /** Ordered exactly as the checked record's fields are. */
           fields: readonly { name: string; type: WireTypeId }[];
-      };
+      }
+    /**
+     * A closed, nonempty structural union with positional payloads. Cases are in canonical
+     * (code point) case-name order and numbered from `ERROR_CASE_DISCRIMINATOR_BASE`, the same
+     * rule checked-error rows use. This is a value shape, never the checked-error channel.
+     */
+    | { tag: 'union'; cases: readonly WireCase[] };
 
 export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 
 export type WireTypeGraph = {
     readonly nodes: ReadonlyMap<WireTypeId, WireTypeNode>;
-    /** Record dependencies first; deterministic. */
+    /** Dependencies first (a record or union follows every type it contains); deterministic. */
     readonly order: readonly WireTypeId[];
 };
 
-export type ErrorCase = {
+/**
+ * One case of a tagged row: a name, its one-based discriminator in canonical case-name order,
+ * and positional payload types. Shared by value unions and checked-error rows, whose meanings
+ * stay distinct even though the numbering rule is the same.
+ */
+export type WireCase = {
     name: string;
     /** One-based in canonical case-name order. */
     discriminator: number;
     payload: readonly WireTypeId[];
 };
+
+export type ErrorCase = WireCase;
 
 export type ErrorRow = { cases: readonly ErrorCase[] };
 

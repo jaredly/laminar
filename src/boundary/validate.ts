@@ -205,6 +205,7 @@ export function validateBoundary(
         authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
         authorizedResources: new Set(spec.authorizedResources ?? []),
         resourceOwnerId: spec.ownerId ?? '',
+        allowUnions: spec.allowStructuralUnions === true,
         abiVersion: spec.abiVersion,
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
@@ -404,7 +405,9 @@ export function validateBoundary(
         // its supported exports. Native profiles keep the synchronous version-1 contract.
         if (
             behavior.unknown ||
-            (spec.profile !== 'ts-node' && spec.profile !== 'ts-browser' && (behavior.suspends || behavior.scheduler))
+            (spec.profile !== 'ts-node' &&
+                spec.profile !== 'ts-browser' &&
+                (behavior.suspends || behavior.scheduler))
         )
             diagnostics.push(
                 diag(

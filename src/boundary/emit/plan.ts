@@ -36,8 +36,6 @@ const concreteOrder = (names: readonly string[]): string[] =>
 const utf8Hex = (text: string): string =>
     [...new TextEncoder().encode(text)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-const scalarWire = (shape: WireShape): string => (shape.tag === 'record' ? 'record' : shape.tag);
-
 const wireFingerprint = (shape: WireShape): string => {
     if (shape.tag === 'resource')
         return stableHash(
@@ -47,7 +45,14 @@ const wireFingerprint = (shape: WireShape): string => {
                 identity: shape.identity,
             }),
         );
-    if (shape.tag !== 'record') return stableHash(canonicalJson({ kind: scalarWire(shape) }));
+    if (shape.tag === 'union')
+        return stableHash(
+            canonicalJson({
+                kind: 'union',
+                cases: shape.cases.map((entry) => [entry.name, entry.discriminator, entry.payload]),
+            }),
+        );
+    if (shape.tag !== 'record') return stableHash(canonicalJson({ kind: shape.tag }));
     return stableHash(
         canonicalJson({
             kind: 'record',
@@ -56,6 +61,11 @@ const wireFingerprint = (shape: WireShape): string => {
         }),
     );
 };
+
+export const unionsNotImplemented = (): Error =>
+    new Error(
+        'Structural union wire values are validated but not yet implemented by the boundary emitters',
+    );
 
 class WirePlans {
     private readonly cache = new Map<WireTypeId, WireValuePlan>();
@@ -66,6 +76,9 @@ class WirePlans {
         if (cached) return cached;
         const node = this.graph.nodes.get(id);
         if (!node) throw Error(`Missing wire type ${id}`);
+        // Platform unions stage 1 gate: the wire graph and fingerprints know unions, but the
+        // marshalling plan does not yet. Remove when stage 2 adds the union plan branch.
+        if (node.shape.tag === 'union') throw unionsNotImplemented();
         const fingerprint = wireFingerprint(node.shape);
         if (node.shape.tag !== 'record') {
             const value: WireValuePlan = { kind: node.shape.tag, fingerprint };
