@@ -1,8 +1,9 @@
 # Plan: shared reads alias in the TypeScript backend
 
-Status: Stage 1 implemented, plus the Stage 2 closure bookkeeping that Stage 1 exposed,
-2026-12-09. Stages 3–4 are not started; the Stage 4 docs were updated because the old
-limit no longer exists. Details in [Implementation](#implementation-2026-12-09) below.
+Status: implemented, 2026-12-09. Stage 1 (data reads), Stage 2 (closure bookkeeping),
+Stage 3 (`#x` reads; the spawned-task context copy is deliberately deferred) and Stage 4
+(tests, docs, measurements) are done. Details in
+[Implementation](#implementation-2026-12-09) below.
 Related: [TypeScript code generation plan](ts-codegen-plan.md),
 [TypeScript backend](../ts-backend.md), [mut and linear ownership](../done/mut-and-linear.md),
 [owned lenses](../done/owned-lenses.md), [shared storage tests](../../test/shared-storage.test.ts),
@@ -261,6 +262,33 @@ Docs:
   `test/ts/phase6`, `test/snapshot-writer-lists`, `test/shared-storage`,
   `test/stateful-closures` pass; `oxfmt` applied. `bunx tsc --noEmit` reports only the
   pre-existing missing generated module and Buffer typing errors in platform tests.
+
+- Stage 3: `rt.need(name, shared)` aliases when the lowering sees a plain, shared-mode output
+  (`src/backends/ts/lower.ts`, `case 'need'`; `runtime.ts`, `need`), and copies otherwise.
+  `spawnTask` still copies every context entry: sharing an owned dependency between tasks is
+  unsound, and no test shows the cost.
+- Stage 4 tests, in `test/ts/shared-reads.test.ts`: emitted code for a plain `#x` has the
+  shared flag and `dup(#x)` still copies; a reference-evaluator gate (debug and release, Bun
+  and Node, both Int modes) over a nested plain value read twice, shared strings/vectors,
+  `dup` then in-place update, `Vector.array` element independence, closures read and called
+  twice, and shared versus `dup`ed `#x`. Shared-closure and `send` coverage already existed in
+  `test/backend/shared-closure-samples.ts`, `test/backend/task-samples.ts` and
+  `test/stateful-closures.test.ts`, all of which pass unchanged against the TS backend. The
+  checker's `shared-closure`/`function-copy` rules are untouched.
+- Targeted checks after Stage 3: `test/ts/shared-reads`, `test/ts/phase4`, `test/ts/phase6`,
+  `test/ts/readability`, `test/ts/library-tasks`, `test/stateful-closures`,
+  `test/snapshot-writer-lists`, `test/shared-storage` pass (111 pass, 0 fail).
+- Measured, tail-recursive build-then-sum of an N-element `List(Int)` through compiled
+  TypeScript (end-to-end including the `tsc` batch step, so absolute times are inflated):
+
+  | N | before | after |
+  | --- | --- | --- |
+  | 2,000 | 4 `rt.copy` in output, ~2.0 s | 0 `rt.copy`, ~0.2 s |
+  | 5,000 | Bun ok, Node stack overflow, ~8 s | ~0.2 s on both |
+  | 20,000 | stack overflow on both | correct on both, ~0.2 s |
+  | 40,000 | stack overflow on both | correct on both, ~0.2 s |
+
+  The before time grows quadratically and the after time is flat at the fixed build cost.
 
 ## Risks and open questions
 

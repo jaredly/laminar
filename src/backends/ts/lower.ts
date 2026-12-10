@@ -1423,7 +1423,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         e = global(i.instance);
                         break;
                     case 'need':
-                        e = `rt.need${typeArgs([flow(i.out.type)])}(${q(i.name)})`;
+                        e = `rt.need${typeArgs([flow(i.out.type)])}(${q(i.name)}${
+                            i.out.type.tag === 'plain' && i.out.type.mode === 'shared'
+                                ? ', true'
+                                : ''
+                        })`;
                         break;
                     case 'supply':
                         e = `rt.supply(${name(i.value)})`;
