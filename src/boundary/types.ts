@@ -263,11 +263,9 @@ export type BoundarySpec = {
     /**
      * Gate (platform unions 04, stages 1 and 2): accept declared nominal sums (`type Msg :=
      * [Add(String), Done]`) as unions on the wire, and recursive nominal types (a cycle through a
-     * union or a list). Defaults to on for every profile whose conversions exist: the TypeScript
-     * profiles (stage 4) and the profiles that convert through C (`c-native`, `emscripten-node`,
-     * `wasm-browser`, stage 7). The Go profile (stage 8) defaults to off, and `emitBoundary` refuses
-     * a Go boundary that contains either. An explicit `false` forces the old rejection on any
-     * profile (tests of the gate); remove the flag when the Go emitter passes its tests.
+     * union or a list). On by default: every profile converts them (TypeScript, stage 4; C and the
+     * profiles that convert through C, stage 7; Go, stage 8). An explicit `false` forces the old
+     * rejection on any profile (tests of the gate).
      */
     allowNominalSums?: boolean;
 };

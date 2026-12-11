@@ -1,8 +1,8 @@
 // Platform unions 04, stage 2: recursive nominal types in the wire graph, validation and ABI
 // fingerprints. Every cycle passes through a nominal record or sum; a cyclic nominal keeps the id
 // `["nominal", typeKey]` and every other node's id is unchanged. Acceptance stays behind the
-// internal `BoundarySpec.allowNominalSums` flag (always on for the TypeScript profiles since stage
-// 4), and `emitBoundary` refuses a recursive boundary on the C and Go profiles until stages 7 and 8. Fixtures never alias `List(...)`.
+// internal `BoundarySpec.allowNominalSums` flag, which defaults on for every profile (TypeScript
+// since stage 4, C since stage 7, Go since stage 8). Fixtures never alias `List(...)`.
 import { describe, expect, it } from 'bun:test';
 import { emitBoundary, type ValidatedBoundary, type WireShape } from '../../src/boundary/index.ts';
 import { compareCodePoints, wireLabeler } from '../../src/boundary/fingerprint.ts';
@@ -121,17 +121,13 @@ describe('recursive types: gate', () => {
         expect(record[0]!.message).toContain('needs a boxed representation');
     });
 
-    it('accepts recursion with the flag, and emission refuses it on the Go profile only', () => {
+    it('accepts recursion, and emission succeeds on every profile', () => {
         const boundary = validated(TREE);
         expect(boundary.wireTypes.cyclic.size).toBeGreaterThan(0);
-        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).toThrow(
-            /Recursive wire types/,
-        );
-        // The TypeScript profiles (stage 4) and the C profiles (stage 7) accept it; see
-        // ts-recursive.test.ts and c-recursive.test.ts for the emitted code.
-        for (const profile of ['ts-node', 'ts-browser', 'emscripten-node', 'wasm-browser'] as const)
-            expect(() => emitBoundary({ ...boundary, profile })).not.toThrow(/Recursive wire types/);
-        expect(() => emitBoundary(boundary)).not.toThrow();
+        // The TypeScript profiles (stage 4), the C profiles (stage 7) and the Go profile (stage 8)
+        // convert it; see ts-recursive, c-recursive and go-recursive.test.ts for the emitted code.
+        for (const profile of ['c-native', 'emscripten-node', 'wasm-browser', 'go-native'] as const)
+            expect(() => emitBoundary({ ...boundary, profile })).not.toThrow();
     });
 
     it('does not refuse an acyclic boundary, and a nominal used twice is not a cycle', () => {

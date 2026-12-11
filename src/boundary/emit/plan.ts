@@ -119,15 +119,6 @@ const positional = (plan: WireValuePlan): boolean => {
     }
 };
 
-export const nominalSumsNotImplemented = (): Error =>
-    new Error('Nominal sum wire values are validated but not yet enabled in the boundary emitters');
-
-export const recursiveTypesNotImplemented = (): Error =>
-    new Error(
-        'Recursive wire types are validated, fingerprinted and planned, but their conversions are ' +
-            'not yet enabled in the boundary emitters',
-    );
-
 /** A recursive nominal a signature walk named, to expand where the resolver first walked it. */
 type PendingDefinition = {
     readonly id: WireTypeId;

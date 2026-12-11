@@ -23,12 +23,7 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import {
-    compileBoundary,
-    nominalSumsNotImplemented,
-    planTsBoundary,
-    recursiveTypesNotImplemented,
-} from './plan.ts';
+import { compileBoundary, planTsBoundary } from './plan.ts';
 import { generateTsBindings } from './ts.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -88,17 +83,6 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
-    // Platform unions 04 stages 1 and 2 gates: recursive types and nominal sums validate and
-    // fingerprint on every profile. The TypeScript profiles (stage 4) and the C profiles (stage 7:
-    // `c-native` and the two Emscripten profiles, which convert through C) have conversions; the
-    // Go emitter (stage 8) refuses them until it does. Lift it there when Go's conversions and
-    // tests exist.
-    if (boundary.profile === 'go-native') {
-        if (boundary.wireTypes.cyclic.size) throw recursiveTypesNotImplemented();
-        for (const node of boundary.wireTypes.nodes.values())
-            if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
-                throw nominalSumsNotImplemented();
-    }
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,

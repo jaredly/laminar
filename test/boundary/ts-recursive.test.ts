@@ -941,7 +941,7 @@ fn echoMsg(m) { Lookup.msg(m) }
     });
 });
 
-describe('recursive types: the C profiles accept them, Go stays gated', () => {
+describe('recursive types: the C and Go profiles accept them', () => {
     const fixture = () =>
         buildFixture({
             modules: {
@@ -957,7 +957,7 @@ impl Lookup {
             operations: [{ module: '/app/Lookup.lm', name: 'Lookup.tree', ownerId: 'cli' }],
         });
 
-    it('c-native accepts nominal sums and recursion since stage 7; an explicit false restores the rejection', () => {
+    it('every profile accepts nominal sums and recursion; an explicit false restores the rejection', () => {
         const accepted = validateFixture(fixture());
         expect(accepted.ok).toBe(true);
         const forcedOff = fixture();
@@ -970,16 +970,11 @@ impl Lookup {
             );
     });
 
-    it('emission refuses a recursive boundary on the Go profile only', () => {
+    it('emission accepts a recursive boundary on the C and Go profiles', () => {
         const accepted = validateFixture(fixture());
         if (!accepted.ok) throw Error(JSON.stringify(accepted.diagnostics));
-        expect(() => emitBoundary({ ...accepted.value, profile: 'go-native' })).toThrow(
-            /Recursive wire types/,
-        );
-        for (const profile of ['c-native', 'emscripten-node', 'wasm-browser'] as const)
-            expect(() => emitBoundary({ ...accepted.value, profile })).not.toThrow(
-                /Recursive wire types/,
-            );
+        for (const profile of ['c-native', 'emscripten-node', 'wasm-browser', 'go-native'] as const)
+            expect(() => emitBoundary({ ...accepted.value, profile })).not.toThrow();
     });
 });
 

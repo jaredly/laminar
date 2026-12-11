@@ -1,9 +1,9 @@
 // Platform unions 04, stage 1: declared nominal sums (`type Msg := [Add(String), Done]`) in the
 // wire graph, validation and ABI fingerprints. A nominal sum is a `union` wire node that carries
 // its `nominalId`; recursion is covered by recursive-types.test.ts (stage 2). Acceptance is gated
-// behind the internal `BoundarySpec.allowNominalSums` flag (always on for the TypeScript profiles
-// since stage 4, covered by ts-recursive.test.ts) and `emitBoundary` refuses a boundary that
-// contains one on the C and Go profiles until their emitters are checked against them.
+// behind the internal `BoundarySpec.allowNominalSums` flag, which is on by default for every profile
+// (TypeScript since stage 4, C since stage 7, Go since stage 8); an explicit `false` restores the
+// old rejection.
 import { describe, expect, it } from 'bun:test';
 import {
     emitBoundary,
@@ -79,18 +79,16 @@ describe('nominal sums: gate', () => {
         expect(diagnostics[0]!.message).toEndWith('is not a transparent record');
     });
 
-    it('accepts a nominal sum, emits it on the C profile, and the Go emitter still refuses it', () => {
+    it('accepts a nominal sum and emits it on the C and Go profiles', () => {
         const boundary = validated(sourceFixture(body));
         expect(nominalSums(boundary)).toHaveLength(1);
-        // Stage 7: the C profile converts nominal sums (c-recursive.test.ts executes them).
+        // The C profile (stage 7, c-recursive.test.ts) and the Go profile (stage 8,
+        // go-recursive.test.ts) convert nominal sums and execute them.
         expect(() => emitBoundary(boundary)).not.toThrow();
-        // Stage 8 lifts the last gate.
-        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).toThrow(
-            /Nominal sum wire values/,
-        );
+        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).not.toThrow();
     });
 
-    it('defaults the flag on for every profile but Go', () => {
+    it('defaults the flag on for every profile', () => {
         const fixture = (profile: 'c-native' | 'go-native') => {
             const f = sourceFixture(body, ['at'], true);
             delete f.spec.allowNominalSums;
@@ -98,8 +96,11 @@ describe('nominal sums: gate', () => {
             return f;
         };
         expect(validateFixture(fixture('c-native')).ok).toBe(true);
+        // This fixture carries C symbols and target, so Go validation fails for those reasons only;
+        // the nominal sum itself is no longer among them.
         const go = validateFixture(fixture('go-native'));
-        expect(go.ok).toBe(false);
+        if (!go.ok)
+            expect(go.diagnostics.map((d) => d.code)).not.toContain('boundary/unsupported-nominal');
     });
 
     it('does not refuse boundaries that carry only structural unions or records', () => {

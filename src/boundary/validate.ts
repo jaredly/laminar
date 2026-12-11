@@ -206,10 +206,10 @@ export function validateBoundary(
         authorizedResources: new Set(spec.authorizedResources ?? []),
         resourceOwnerId: spec.ownerId ?? '',
         abiVersion: spec.abiVersion,
-        // The TypeScript profiles (stage 4) and the profiles that convert through C (stage 7:
-        // `c-native`, `emscripten-node`, `wasm-browser`) accept nominal sums and recursive types;
-        // Go stays behind the internal flag until stage 8.
-        allowNominalSums: spec.allowNominalSums ?? spec.profile !== 'go-native',
+        // Every profile converts nominal sums and recursive types (TypeScript: stage 4, C and the
+        // profiles that convert through C: stage 7, Go: stage 8). An explicit `false` restores the
+        // old rejection (tests of the gate).
+        allowNominalSums: spec.allowNominalSums ?? true,
         // `Option` is an ordinary tagged value in the TypeScript program (`{tag: 'Some', items: [x]}`),
         // so it crosses as a nominal sum there (tea-ui's `Model` holds options); the other profiles
         // wait for task 07.

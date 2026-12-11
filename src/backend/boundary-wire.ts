@@ -209,16 +209,6 @@ export function wireDeep(plan: WireValuePlan): boolean {
 }
 
 /**
- * Backend conversions of a `ref` plan arrive with the recursive C, Go and TypeScript stages
- * (platform unions 04, stages 4, 7 and 8). Until then a lowerer that meets one refuses it by name.
- */
-export const recursiveConversionNotImplemented = (backend: string): Error =>
-    new Error(
-        `Recursive wire values are planned and declared, but ${backend} conversions are not yet ` +
-            'implemented',
-    );
-
-/**
  * TS type text for a wire plan, as the public API sees it. A value whose wire type contains a
  * union uses this public form throughout; in particular bytes are a `Uint8Array` there, copied
  * to and from the program's internal `Vector` of numbers at the boundary. Values without a union

@@ -791,3 +791,120 @@ browser Wasm host too), `c-lists`, `c-unions`, `conformance`, `lists`, `unions`,
 below. Not run: the full suite.
 
 - Platform and assembly suites: `phase6-extensibility`, `phase6-stage0`, `phase5-requirements`, `phase6-tea-ui`, `boundary/assemble`, `boundary/cache` (176 pass, 0 fail). `tsc --noEmit -p .`: the two old errors only (`phase6-concurrency`, `phase6-go-http`).
+
+# Stage 8: Go conversions
+
+Implemented. `go-native` now accepts, emits and converts nominal sums and recursive types, and the last gate is removed:
+`BoundarySpec.allowNominalSums` defaults to on for every profile (an explicit `false` still forces the old rejection, which
+the gate tests use), the `go-native` refusal in `emitBoundary` is gone, and so are its two placeholder errors
+(`nominalSumsNotImplemented`, `recursiveTypesNotImplemented`) and `recursiveConversionNotImplemented`. No preexisting
+fingerprint, snapshot or generated text moved: a boundary without recursion produces byte-identical `program.go` and
+`bindings.go` (every addition is conditional on a recursive aggregate or a deep plan; a test asserts there is no
+`lmWireMaxDepth` or `depth int` in a non-recursive program). New: `test/boundary/go-recursive.test.ts` (5 tests).
+
+## What was built (`src/backends/go/lower.ts`)
+
+- **`ref` helpers.** A `ref` that is a record field, union payload item or tuple item is a `*T` slot. `wireHelper` returns a
+  separate helper for it (`lmBoundaryWireRefIn_<fp>`, `lmBoundaryWireRefOut_<fp>`, memoized under a `ref:` key so it cannot
+  collide with the target's own helper):
+  - in: `nil` is a failed conversion, otherwise it calls the target's helper on `*value` with `depth+1`;
+  - out: converts the target into a fresh local with `depth+1` and returns its address, so the host gets a pointer to
+    storage nothing else holds (the Go equivalent of the C arena allocation; there is no arena and nothing to release).
+  A `ref` that is a **list element** is not a slot (`[]T` holds the elements), so the list helper looks the target up in
+  `boundary.aggregates` (`refTarget`) and converts the element with the target's own helper, passing `depth+1` itself. This is the
+  C stage's rule exactly.
+- **Depth.** `wireDeep(plan)` (shared with C and TypeScript) is true for a recursive node, a `ref`, or anything containing
+  one. Only those helpers take a trailing `depth int`; every other helper keeps its signature. Every helper generated for a
+  plan with `recursive: true` begins with `if depth >= lmWireMaxDepth { return zero, false }`, a `ref` hop passes `depth+1`,
+  every other edge passes `depth`, and a call from a signature position (argument, result, error payload, hosted argument,
+  hosted result) passes `0`. This is the stage 4 and stage 7 definition: the outermost recursive value is level 1, the
+  structural union or record inside a nominal does not count (same `depth`), two unrelated components add, list length and
+  breadth do not count, and **1000 levels are accepted and 1001 are not**. `const lmWireMaxDepth = 1000` (from
+  `LM_WIRE_MAX_DEPTH`) is declared (and pruned when unreferenced) in `program.go` only for a recursive boundary. Both
+  directions are capped, so a value the program itself grew past the cap fails on the way out (`grow`), and a host's cyclic
+  pointer graph (a link that points at itself, a slice that contains its own header, a directory that lists itself, a mutual
+  pair that points back) is rejected after 1000 hops.
+- **Failure classification and lifecycle are unchanged.** A conversion that fails returns `false`; the existing call sites
+  turn that into the same fatals as before: `invalid entry argument`, `invalid entry result`, `invalid host result`,
+  `invalid operation argument`, `invalid declared error` (all code `invalid-value`). Host faults (`host-fault` with the host's
+  message) and host panics (a classification of their own, never `invalid-value`) are untouched, and an instance that failed
+  rejects the next call with `StatusLifecycleError` and still destroys. The test asserts each of these with deep values in
+  flight.
+- **Aliasing.** Input: `string` is immutable, slices are copied into program storage, pointers are followed and their pointees
+  copied. Output: every slice is a fresh `make`, every `ref` is a fresh pointee, so no memory of the program's is handed to the
+  host and none of the host's is kept. A DAG (a shared subtree) is accepted and expands to a fully independent copy (as on
+  TypeScript; the cost of a heavily shared DAG is exponential in its depth, so the host contract is "a finite tree").
+- **Empty lists.** Input accepts nil or empty. Output of an empty list is `nil` (as for non-recursive lists in 03), inside a
+  tree as everywhere else.
+- **Go stack.** Goroutine stacks grow, so the cap is a correctness rule here rather than a stack-safety one, but the test host
+  calls `debug.SetMaxStack(16 << 20)` first: a 1000-level conversion fits in it (the whole corpus passes), and a converter that did
+  not stop at the cap (a million-link chain, a cyclic graph) would die of a stack overflow instead of returning a fatal. The
+  test builders are iterative, so the host never needs depth either. A recursive level is a few Go frames (ref helper, union
+  helper, list helper, element; not measured).
+
+## Tests (`test/boundary/go-recursive.test.ts`)
+
+One Laminar module with the same shapes as the C stage: `Tree` (a union through a list), `Chain` (direct), `Named` (a string
+before the recursive item), `Dir` (a recursive record with a list of itself), mutual `A`/`B`, a plain nominal sum `Msg`,
+`Node(Msg)`, and a hosted operation failing with an error that carries a `Tree`; exports that echo and exports that call a hosted
+operation. A real Go program (`go vet` clean, built with the Go toolchain, optimization off and on) checks:
+
+- round trips in both directions for every shape (a host that rebuilds the tree, a complete binary tree of 4096 leaves, a 20000-wide
+  tree, chains of 0 to 12 links, all mutual shapes, a mixed `Node(Msg)`, `Named`, plain `Msg`);
+- the cap: chains of 998 and 999 links accepted (999 and 1000 levels) and 1000, 1001 and 5000 refused; trees of 998 and 999 nested
+  branches accepted and 1000, 1001, 5000 refused; the same for a recursive record and for a mutual pair (an A or a B on top);
+  `grow` (the program makes a 999-link chain 1001 levels, which fails on the way out with `invalid entry result`; 998 succeeds);
+  hosted results at 999 and 1000 levels accepted and at 1001 refused with `invalid host result`; a hosted call whose argument
+  and result sit at the cap; 300000 and 1000000 deep chains and trees (no stack overflow under the 16 MiB limit, the hosted
+  operation never runs);
+- host-built cyclic pointer graphs in all four shapes, a three-link loop, and a cyclic hosted result: all refused;
+- a DAG accepted and returned as independent copies;
+- aliasing: the program's argument does not alias the caller's slices or pointers (including nested ones), the result does not
+  alias the host's value, mutating or cutting every host-owned value after the call leaves the result unchanged, two results of
+  separate calls share nothing and mutating the first leaves the second and a later call alone, and a result is readable after
+  `Destroy`;
+- nil versus empty lists inside a tree, a `Dir` and a hosted result: nil and empty in give the same empty list out;
+- invalid values at depth (bad and zero tags, nil `*T` at depth 40 and at once, a bad string after good siblings, in a nested
+  record, in a button, a mutual pair invalid at its far end): `invalid-value`, the hosted operation is never entered, the next
+  call is a lifecycle error; and invalid values returned by the host at depth 0, 1 and 2;
+- host fault and host panic with a 500-deep tree in flight keep their classification;
+- a recursive value in a checked-error payload (valid beside the other declared error and the ordinary result, at the cap, over
+  it, malformed, and cyclic).
+
+Negative controls run by hand on the lowerer, each caught by a named assertion: `depth > lmWireMaxDepth` instead of `>=` (chain of
+1000 links accepted), no nil check in the ref input helper (a nil link at depth 40), and a `ref` hop that does not count (the
+hosted result check).
+
+A missing toolchain is **UNAVAILABLE**: the conformance cases print `[go-recursive] UNAVAILABLE ...` and return (visible, not
+parity), and `LAMINAR_REQUIRE_GO_RECURSIVE=1` makes it a failure at load. Here Go 1.26.3 ran, so nothing was unavailable.
+The declaration tests (pointer for direct recursion, slice for list recursion, the constant and the guard in `program.go`,
+same API with optimization on and off, no machinery without recursion) need no toolchain.
+
+## Existing tests that changed
+
+Only expectations about what is rejected on Go: `nominal-sums.test.ts` (emission succeeds on C and Go; the flag defaults on for
+every profile, and the Go fixture there carries C symbols so it only asserts the nominal diagnostic is gone),
+`recursive-types.test.ts`, `recursive-plan.test.ts` and `ts-recursive.test.ts` (the Go refusal moved to acceptance and a describe
+name no longer says "gated"). No snapshot or pinned fingerprint changed.
+
+## Findings and notes for stage 9
+
+- **The generator version was still not advanced** (stage 4's reason stands: it would move every fingerprint). Advance it in stage 9
+  with the pinned fingerprints in one commit.
+- **One call per instance.** A Go `Instance` runs one export call; the tests make a fresh instance per scenario. This is old
+  behavior but matters for a conformance harness, which cannot reuse an instance across inputs.
+- **No leak or ownership work was needed on Go**: there is no arena and the garbage collector owns everything, so "output lifetime
+  after the producer releases" reduces to "the result is readable after `Destroy`", which is tested.
+- **The explicit flag is still there.** `BoundarySpec.allowNominalSums: false` is kept as a test-only switch (it is the only way to
+  check the old diagnostics); nothing defaults it off any more.
+- **Not done here.** The six-profile corpus (`recursive-conformance.test.ts`), the guide and the task documents are stage 9's.
+  Linux and `go test -race` were not run.
+
+## Tests run (targeted)
+
+`test/boundary/go-recursive.test.ts` (5), `contracts`, `fingerprint`, `emit`, `nominal-sums`, `recursive-types`, `recursive-plan`,
+`ts-recursive`, `unions`, `lists`, `go-lists`, `go-unions`, `stage1-gate`, `bindings` (202 pass, 0 fail), then `union-conformance`,
+`list-conformance`, `conformance`, `c-recursive`, `native`, `resources`, `payloadless-errors`, `fixture`, `union-plan`, `list-plan`,
+`assemble`, `cache` (128 pass, 0 fail). Platform suites: `phase6-stage0`, `phase6-extensibility`, `phase5-requirements` (92 pass),
+`phase6-go-http` (53 pass), `phase6-tea-ui` (58 pass). `tsc --noEmit -p .`: the two old errors only (`phase6-concurrency`,
+`phase6-go-http`). Not run: the full suite, `phase6-restricted`, `phase5-conformance`.

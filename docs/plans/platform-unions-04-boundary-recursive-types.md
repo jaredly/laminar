@@ -358,6 +358,14 @@ test also compiles the generated program against counting allocator wrappers.
 
 ## Stage 8: Go conversions
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): the Go converters handle nominal sums and
+recursive types, so `go-native` accepts and emits them and the last gate is gone (`BoundarySpec.allowNominalSums` now defaults
+to on for every profile, and the `emitBoundary` refusal and its two placeholder errors are deleted; an explicit `false` still
+restores the old rejection). The depth counter matches the TypeScript and C definition exactly (1000 levels, the outermost
+recursive value is level 1, a `ref` hop adds one, both directions: 1000 pass and 1001 fail). `test/boundary/go-recursive.test.ts`
+runs a real Go host with the stack limit lowered to 16 MiB, optimization on and off. A missing toolchain is UNAVAILABLE
+(`LAMINAR_REQUIRE_GO_RECURSIVE` makes it a failure).
+
 - Pointer field for direct recursion, slice element for list recursion; nil pointer where a value is required
   is a validation failure; the depth cap as in C. Output copies into fresh storage so no producer memory aliases
   the host's. Preserve panic/host-fault classification and lifecycle rules.
