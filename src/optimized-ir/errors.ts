@@ -360,6 +360,12 @@ export function forwardingErrorRoutes(
                     const v = walk(i.body);
                     if (v) values.set(i.out.id, v);
                 } else if (i.op === 'throw') {
+                    // An uncaught throw leaves for the boundary. It is not the caught error
+                    // forwarded to an enclosing handler, even if it rebuilds the same case.
+                    if (i.uncaught) {
+                        failed = true;
+                        break;
+                    }
                     if (JSON.stringify(values.get(i.value)) !== JSON.stringify(original)) {
                         failed = true;
                         break;

@@ -17,13 +17,17 @@ import { join } from 'node:path';
 import type { Diagnostic } from '../../src/diagnostics.ts';
 import { CompileError } from '../../src/frontend.ts';
 import { prepareProject, runProject } from '../../src/platform-project.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+import { tsTarget, type TargetConfig } from '../../src/backend/target.ts';
+import { backendAvailable } from '../backend/backends.ts';
+import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 
 const roots: string[] = [];
 afterAll(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 const examples = join(import.meta.dir, '../../examples/platforms');
+const hasC = backendAvailable('native');
+const hasGo = backendAvailable('go');
 
 /** `main` throws `Boom` beyond the contract's `Console.OutputError` row. */
 const APP = `app { pf: platform "../pf" }
@@ -119,4 +123,106 @@ describe('async-cli extra main errors run in defer', () => {
         expect(result.stderr).toMatch(/Boom/);
         expect(result.status).toBe(70);
     });
+});
+
+/**
+ * Phase 6: the same coerced adapter lowered for the compiled profiles. The wrapper is ordinary
+ * IR, so its shared-case arms rethrow through `Driver.run`'s typed catch while the `others` arm
+ * reaches the Phase 3 fatal path.
+ *
+ * Exit convention per profile: the TypeScript host driver catches the uncaught value and exits
+ * 70 (its host fatal convention); compiled adapters have no host catch, so C `exit(1)` and Go
+ * `os.Exit(1)` abort directly at the escape point. Both name the case.
+ */
+describe('portable-cli main that throws beyond the contract (native, Go, TS)', () => {
+    /** `main` throws `Boom` beyond `Console.OutputError` after one successful line. */
+    const EXTRA = `app { pf: platform "../pf" }
+import pf.Console
+fn main() {
+    Console.line("before")
+    throw Boom
+}
+`;
+    const NORMAL = `app { pf: platform "../pf" }
+import pf.Console
+fn main() {
+    Console.line("before")
+}
+`;
+    const cases = [
+        ...(hasC ? [['native', 'c-native', () => cNativeTarget] as const] : []),
+        ...(hasGo ? [['go', 'go-native', () => goNativeTarget] as const] : []),
+        ['ts', 'ts-node', () => tsTarget('test')] as const,
+    ];
+
+    function workspace(app: string) {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-toplevel-')));
+        roots.push(root);
+        cpSync(join(examples, 'portable-cli'), join(root, 'pf'), { recursive: true });
+        mkdirSync(join(root, 'app'), { recursive: true });
+        const file = join(root, 'app', 'main.lm');
+        writeFileSync(file, app);
+        return {
+            request: (
+                target: string,
+                resolveTarget: () => TargetConfig,
+                extra: object = {},
+            ) => ({
+                file,
+                text: readFileSync(file, 'utf8'),
+                sourceId: file,
+                target,
+                typeErrors: 'defer' as const,
+                resolveTarget,
+                ...extra,
+            }),
+        };
+    }
+
+    for (const [target, profile, resolveTarget] of cases) {
+        it(`${target}: defer prepares the coerced adapter with no diagnostics`, () => {
+            const reported: CompileError[] = [];
+            const project = prepareProject(
+                workspace(EXTRA).request(target, resolveTarget, {
+                    onTypeErrors: (error: CompileError) => reported.push(error),
+                }),
+            );
+            expect(reported.flatMap((error) => error.diagnostics).map((d) => d.code)).toEqual([]);
+            expect(project.profile).toBe(profile);
+        });
+
+        it(`${target}: a normal return is unchanged`, () => {
+            const project = prepareProject(workspace(NORMAL).request(target, resolveTarget));
+            const result = runProject(project, { cache: { mode: 'disabled' } });
+            expect(result.stdout).toBe('before\n');
+            expect(result.stderr).toBe('');
+            expect(result.status).toBe(0);
+        });
+
+        it(`${target}: the contract error is still handled (74) with Boom in the row`, () => {
+            const project = prepareProject(workspace(EXTRA).request(target, resolveTarget));
+            const result = runProject(project, {
+                cache: { mode: 'disabled' },
+                args: ['--fail-output'],
+            });
+            expect(result.stdout).toBe('');
+            expect(result.status).toBe(74);
+        });
+
+        it(`${target}: an extra error aborts and names the case`, () => {
+            const project = prepareProject(workspace(EXTRA).request(target, resolveTarget));
+            const result = runProject(project, { cache: { mode: 'disabled' } });
+            expect(result.stdout).toContain('before\n');
+            if (target === 'ts') {
+                // The host driver catches LaminarUncaught and keeps Phase 5's 70/stderr report.
+                expect(result.status).toBe(70);
+                expect(result.stderr).toMatch(/Boom/);
+            } else {
+                // Compiled adapters abort directly at the escape point (exit(1)/os.Exit(1)).
+                expect(result.status).toBe(1);
+                expect(result.stdout).toContain('laminar uncaught error:');
+                expect(result.stdout).toContain('Boom');
+            }
+        });
+    }
 });
