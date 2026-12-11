@@ -197,23 +197,5 @@ exports[`the complete effectful builtin inventory and backend contracts are char
     "result": "owned",
     "semantics": "Closes a listener or connection handle; closing twice is harmless",
   },
-  {
-    "arguments": [
-      "owned",
-    ],
-    "backends": [
-      "reference",
-      "c",
-      "go",
-      "ts",
-      "wasm",
-    ],
-    "checkedErrors": [
-      "InvalidRandomBound",
-    ],
-    "name": "random",
-    "result": "owned",
-    "semantics": "A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else throws InvalidRandomBound. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend",
-  },
 ]
 `;

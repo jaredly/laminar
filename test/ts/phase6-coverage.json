@@ -1090,8 +1090,6 @@
             "import: print as a value",
             "import: write has no newline",
             "import: string escape e is ESC",
-            "import: random is repeatable under a seed",
-            "import: random of one",
             "vector: literal",
             "vector: empty literal",
             "vector: string elements",
@@ -1634,9 +1632,7 @@
             "print text with newlines",
             "print as a value",
             "write has no newline",
-            "string escape e is ESC",
-            "random is repeatable under a seed",
-            "random of one"
+            "string escape e is ESC"
         ],
         "deferred": {}
     },

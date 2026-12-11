@@ -1,6 +1,3 @@
-// A fixed seed makes `random` repeatable, and every backend runs the same xorshift32.
-process.env.LAMINAR_SEED = '7';
-
 /** Phase 7 runtime imports: registry-driven natives and host I/O adapters. */
 export const runtimeImportSamples = [
     {
@@ -52,10 +49,4 @@ export const runtimeImportSamples = [
         expected: 1,
         output: '\x1b[2J',
     },
-    {
-        name: 'random is repeatable under a seed',
-        source: '(random(10), random(10), random(10))',
-        expected: [3, 5, 7],
-    },
-    { name: 'random of one', source: '(random(1), random(1))', expected: [0, 0] },
 ];

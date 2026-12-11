@@ -78,7 +78,6 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         'recv',
         'send',
         'closeHandle',
-        'random',
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
 ];
 

@@ -38,6 +38,21 @@ for (const [old, replacement] of movedBuiltinNames) {
     });
 }
 
+it('reports the removed random global as the demo-io Random operation', () => {
+    try {
+        checkSource('random(3)');
+        throw Error('accepted');
+    } catch (error) {
+        expect(error).toBeInstanceOf(CompileError);
+        const found = error as CompileError;
+        expect(found.code).toBe('unbound-name');
+        expect(found.render()).toContain('Random.below');
+        expect(found.render()).toContain('demo-io');
+        expect(found.render()).not.toContain('native/');
+    }
+    expect(executeTypedProgram(checkSource('fn random(x) { x + 1 }\nrandom(7)'))).toBe(8);
+});
+
 for (const [old, { operation, platform }] of movedHostServiceNames) {
     it(`reports ${old} as a platform operation, not an ambient global`, () => {
         try {

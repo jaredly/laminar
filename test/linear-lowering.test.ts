@@ -1094,7 +1094,6 @@ describe('what is not supported yet', () => {
     const cases: [construct: string, source: string][] = [
         ['the native `heapsize`', 'heapsize()'],
         ['dependencies', 'fn answer() { 42 }\n{\n    inject value = answer\n    #value()\n}'],
-        ['the native `random`', 'try {\n    random(3)\n} catch {\n    _ -> 0\n}'],
         ['dual mode', '// laminar: dual\n1'],
     ];
     for (const [construct, source] of cases)

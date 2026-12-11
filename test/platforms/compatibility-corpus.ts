@@ -67,6 +67,5 @@ export const effectMigrationInventory = {
     Spawn: ['spawn'],
     Channel: ['chanNew', 'chanSend', 'chanRecv'],
     Sleep: ['sleep'],
-    Random: ['random'],
     Heap: ['heapsize'],
 } as const;

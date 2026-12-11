@@ -509,15 +509,6 @@ const importDefinitions: readonly RuntimeImport[] = [
         backends: ['go'],
         semantics: 'Closes a listener or connection handle; closing twice is harmless',
     },
-    {
-        name: 'random',
-        signature: () => fn([reads(int)], plain(int)),
-        arguments: ['owned'],
-        result: 'owned',
-        backends: all,
-        semantics:
-            'A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else throws InvalidRandomBound. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend',
-    },
 ];
 
 /** Each contract becomes part of the registry signature before inference/generalization. */
@@ -542,7 +533,6 @@ const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
     floor: ['IntConversion'],
     ceil: ['IntConversion'],
     trunc: ['IntConversion'],
-    random: ['InvalidRandomBound'],
     panic: ['Panic'],
     assert: ['AssertionFailed'],
     assertEqual: ['AssertionFailed'],
@@ -559,7 +549,6 @@ const tsImports = new Set([
     'swapElements',
     'slice',
     'write',
-    'random',
     '+',
     '-',
     '*',
@@ -638,7 +627,6 @@ const wasmImports = new Set([
     'assert',
     'assertEqual',
     'panic',
-    'random',
     'heapsize',
     'fst',
     'dup',

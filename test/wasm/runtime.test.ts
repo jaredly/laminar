@@ -69,7 +69,6 @@ const cases: [string, string, unknown][] = [
         'try {assert(false)\n "ok"} catch {AssertionFailed(message) -> message}',
         'The condition is false',
     ],
-    ['random error payload', 'try {random(0)} catch {InvalidRandomBound(n) -> n}', 0],
 ];
 for (const [name, source, expected] of cases)
     it(name, () => expect(run(source)).toEqual(returned(expected)));

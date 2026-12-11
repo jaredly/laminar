@@ -1,9 +1,9 @@
 /**
- * A minimal in-repo test platform for the file and input/output operations that used to be
- * ambient globals. Core tests bind `Console.getInput`, `Console.waitKey` and the `File`
- * operations here instead of depending on an example platform. The operations are foreign
- * (adapter-bound), so the reference evaluator runs them through the generic
- * `ReferenceOptions.foreign` hook this module supplies.
+ * A minimal in-repo test platform for the file, input/output and random operations that used
+ * to be ambient globals. Core tests bind `Console.getInput`, `Console.waitKey`, the `File`
+ * operations and `Random.below` here instead of depending on an example platform. The
+ * operations are foreign (adapter-bound), so the reference evaluator runs them through the
+ * generic `ReferenceOptions.foreign` hook this module supplies.
  */
 import { decodeDeclarationIdentity } from '../../src/frontend/identity.ts';
 import { MemoryModuleHost } from '../../src/modules.ts';
@@ -15,10 +15,12 @@ import {
     type Argument,
     type Data,
     type ForeignOperation,
+    type Raised,
     type ReferenceOptions,
 } from '../../src/eval-typed.ts';
 import type { HostReply, HostRequest } from '../../src/eval-tasks.ts';
 import type { WordValue } from '../../src/typed-ir/typed-ir.ts';
+import { construct } from '../../src/runtime-values.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 
@@ -48,13 +50,23 @@ impl File {
     hosted writeBytes :: (String, Vector(U8)) ={Console.Error, !Write}> ()
 }`;
 
-const platformModule = 'platform "test:host"\nrequires {}\nexposes [Console, File]';
+const randomModule = `type Random := {}
+impl Random {
+    effect Draw
+
+    type Error = [InvalidRandomBound(Int)]
+
+    hosted below :: (Int) ={Error, !Draw}> Int
+}`;
+
+const platformModule =
+    'platform "test:host"\nrequires {}\nexposes [Console, File, Random]';
 
 const platformConfig = {
     schemaVersion: 1,
     id: 'test:host',
     root: '.',
-    modules: ['Console', 'File'],
+    modules: ['Console', 'File', 'Random'],
     entries: ['__entry'],
     adapters: [
         {
@@ -68,6 +80,7 @@ const platformConfig = {
                 'File.readBytes': 'ReadBytes',
                 'File.writeFile': 'WriteFile',
                 'File.writeBytes': 'WriteBytes',
+                'Random.below': 'Below',
             },
             exports: { __entry: 'Main' },
         },
@@ -103,65 +116,83 @@ const items = (value: Data): Data[] => {
 };
 
 /** One hook per foreign operation, keyed by qualified name. Arguments are runtime values. */
-const hooks = (files: TestFiles): Record<string, ForeignOperation> => ({
-    'Console.print': function* (args, host) {
-        try {
-            host.stdout(`${String(args[0])}\n`);
+const hooks = (files: TestFiles, seed: number | undefined): Record<string, ForeignOperation> => {
+    // `Random.below` shares one xorshift32 state across every draw in a run, exactly as the
+    // backend runtimes and the reference evaluator's random native do.
+    let state = 0;
+    return {
+        'Console.print': function* (args, host) {
+            try {
+                host.stdout(`${String(args[0])}\n`);
+                return null;
+            } catch (error) {
+                return ioError(message(error), 'print', 'stdout');
+            }
+        },
+        'Console.getInput': function* (args, host) {
+            try {
+                host.stdout(String(args[0]));
+            } catch (error) {
+                return ioError(message(error), 'getInput', 'stdout');
+            }
+            const reply: HostReply = yield { op: 'input' };
+            return typeof reply === 'string' ? reply : ioError(reply.message, 'getInput', 'stdin');
+        },
+        'Console.waitKey': function* (args) {
+            const request: HostRequest = { op: 'key', milliseconds: Number(args[0] as bigint) };
+            const reply: HostReply = yield request;
+            return typeof reply === 'string' ? reply : ioError(reply.message, 'waitKey', 'stdin');
+        },
+        'File.readBytes': function* (args) {
+            const path = String(args[0]);
+            if (!Object.hasOwn(files, path))
+                return ioError(`No such file: ${path}`, 'readBytes', path);
+            return {
+                kind: 'vector',
+                items: Array.from(
+                    files[path]!,
+                    (byte): WordValue => ({ kind: 'word', type: 'U8', value: BigInt(byte) }),
+                ),
+            };
+        },
+        'File.writeFile': function* (args) {
+            const path = String(args[0]);
+            const values = items(data(args[1]!));
+            const bad = values.findIndex(
+                (value) => typeof value !== 'bigint' || value < 0n || value >= 256n,
+            );
+            if (bad >= 0)
+                return foreignError('InvalidByte', {
+                    index: BigInt(bad),
+                    value: values[bad]!,
+                });
+            files[path] = Uint8Array.from(values.map((value) => Number(value)));
             return null;
-        } catch (error) {
-            return ioError(message(error), 'print', 'stdout');
-        }
-    },
-    'Console.getInput': function* (args, host) {
-        try {
-            host.stdout(String(args[0]));
-        } catch (error) {
-            return ioError(message(error), 'getInput', 'stdout');
-        }
-        const reply: HostReply = yield { op: 'input' };
-        return typeof reply === 'string' ? reply : ioError(reply.message, 'getInput', 'stdin');
-    },
-    'Console.waitKey': function* (args) {
-        const request: HostRequest = { op: 'key', milliseconds: Number(args[0] as bigint) };
-        const reply: HostReply = yield request;
-        return typeof reply === 'string' ? reply : ioError(reply.message, 'waitKey', 'stdin');
-    },
-    'File.readBytes': function* (args) {
-        const path = String(args[0]);
-        if (!Object.hasOwn(files, path))
-            return ioError(`No such file: ${path}`, 'readBytes', path);
-        return {
-            kind: 'vector',
-            items: Array.from(
-                files[path]!,
-                (byte): WordValue => ({ kind: 'word', type: 'U8', value: BigInt(byte) }),
-            ),
-        };
-    },
-    'File.writeFile': function* (args) {
-        const path = String(args[0]);
-        const values = items(data(args[1]!));
-        const bad = values.findIndex(
-            (value) => typeof value !== 'bigint' || value < 0n || value >= 256n,
-        );
-        if (bad >= 0)
-            return foreignError('InvalidByte', {
-                index: BigInt(bad),
-                value: values[bad]!,
-            });
-        files[path] = Uint8Array.from(values.map((value) => Number(value)));
-        return null;
-    },
-    'File.writeBytes': function* (args) {
-        const path = String(args[0]);
-        files[path] = Uint8Array.from(
-            items(data(args[1]!)).map((value) => Number((value as WordValue).value)),
-        );
-        return null;
-    },
-});
+        },
+        'File.writeBytes': function* (args) {
+            const path = String(args[0]);
+            files[path] = Uint8Array.from(
+                items(data(args[1]!)).map((value) => Number((value as WordValue).value)),
+            );
+            return null;
+        },
+        'Random.below': function* (args) {
+            const bound = args[0] as bigint;
+            if (typeof bound !== 'bigint' || bound < 1n || bound >= 2n ** 32n)
+                return {
+                    kind: 'raised',
+                    error: construct('InvalidRandomBound', [bound]),
+                } satisfies Raised;
+            if (state === 0) state = (seed ?? Date.now()) >>> 0 || 2463534242;
+            state = (state ^ (state << 13)) >>> 0;
+            state = (state ^ (state >>> 17)) >>> 0;
+            state = (state ^ (state << 5)) >>> 0;
+            return BigInt(state % Number(bound));
+        },
+    };
+};
 
-export type TestHostOptions = { mode?: 'pure' | 'dual' };
+export type TestHostOptions = { mode?: 'pure' | 'dual'; seed?: number };
 
 const source = (path: string, text: string) => ({ id: path, path, text });
 
@@ -176,6 +207,7 @@ export function testHostProject(body: string, options: TestHostOptions = {}) {
                 'app { pf: platform "../pf" }',
                 'import pf.Console',
                 'import pf.File',
+                'import pf.Random',
                 'fn __entry() { () }',
                 // Mirror the corpus entry boundary: uncaught checked errors become data, so a
                 // fixture can perform a throwing operation without owning every error arm.
@@ -187,6 +219,7 @@ export function testHostProject(body: string, options: TestHostOptions = {}) {
         host: new MemoryModuleHost({
             '/pf/Console.lm': consoleModule,
             '/pf/File.lm': fileModule,
+            '/pf/Random.lm': randomModule,
             '/pf/platform.lm': platformModule,
             '/pf/platform.json': JSON.stringify(platformConfig),
         }),
@@ -211,10 +244,11 @@ export function testHostDefinitions(project: ReturnType<typeof testHostProject>)
 export function testHostForeign(
     project: ReturnType<typeof testHostProject>,
     files: TestFiles = testFiles(),
+    seed?: number,
 ): ReadonlyMap<string, ForeignOperation> {
     const definitions = testHostDefinitions(project);
     return new Map(
-        Object.entries(hooks(files)).map(([name, hook]) => [definitions.get(name)!, hook]),
+        Object.entries(hooks(files, seed)).map(([name, hook]) => [definitions.get(name)!, hook]),
     );
 }
 
@@ -236,7 +270,7 @@ export function runTestHost(
         byte = 0,
         output = '';
     const result = executeTypedProgram(project.program, {
-        foreign: testHostForeign(project, files),
+        foreign: testHostForeign(project, files, options.seed),
         stdout: (text) => {
             output += text;
         },
@@ -257,7 +291,7 @@ export function startTestHost(
 ) {
     const project = testHostProject(body, options);
     return startTypedProgram(project.program, {
-        foreign: testHostForeign(project),
+        foreign: testHostForeign(project, testFiles(), options.seed),
         ...(options.stdout && { stdout: options.stdout }),
         ...options.host,
     });

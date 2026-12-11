@@ -18,7 +18,6 @@ export const hostServiceEffectSlots: Readonly<Record<string, number>> = {
     chanSend: 1,
     chanRecv: 1,
     sleep: 1,
-    random: 1,
     heapsize: 1,
 };
 

@@ -38,7 +38,6 @@ const expected: Record<string, string[]> = {
     closeHandle: [],
     listen: [],
     print: [],
-    random: [],
     recv: [],
     send: [],
     sleep: [],

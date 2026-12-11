@@ -27,8 +27,6 @@ const failures: [string, string][] = [
             (x) => [`Float.${op}(${x})`, 'IntConversion(_)'] as [string, string],
         ),
     ),
-    ['random(0)', 'InvalidRandomBound(_)'],
-    ['random(4294967296)', 'InvalidRandomBound(_)'],
     ['panic("boom")', 'Panic(_)'],
     ['assert(false)', 'AssertionFailed(_)'],
     ['assertEqual([:"a", "b":], [:"a":])', 'AssertionFailed(_)'],
@@ -70,9 +68,6 @@ it('preserves the exact scalar failure payload', () => {
             ),
         ),
     ).toBe(249);
-    expect(
-        executeTypedProgram(checkSource('try { random(0) } catch { InvalidRandomBound(n) -> n }')),
-    ).toBe(0);
 });
 
 it('preserves IEEE Float success and integer wrapping', () => {

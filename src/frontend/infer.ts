@@ -14,6 +14,7 @@ export const movedHostServiceNames = new Map<string, { operation: string; platfo
     ['readBytes', { operation: 'File.readBytes', platform: 'demo-io' }],
     ['writeFile', { operation: 'File.writeFile', platform: 'demo-io' }],
     ['writeBytes', { operation: 'File.writeBytes', platform: 'demo-io' }],
+    ['random', { operation: 'Random.below', platform: 'demo-io' }],
 ]);
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';

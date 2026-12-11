@@ -5,12 +5,9 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
   "reasons": {
     "dual mode": 6,
     "the native \`heapsize\`": 1,
-    "the native \`random\`": 2,
   },
   "rejected": [
     "import: heapsize: the native \`heapsize\`",
-    "import: random is repeatable under a seed: the native \`random\`",
-    "import: random of one: the native \`random\`",
     "shared closure: a copied closure called twice: dual mode",
     "shared closure: a string capture shared by two calls: dual mode",
     "shared closure: a vector capture shared by three calls: dual mode",
@@ -19,7 +16,7 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
     "shared closure: a closure that captures a closure, called twice: dual mode",
   ],
   "running": 810,
-  "samples": 819,
+  "samples": 817,
 }
 `;
 

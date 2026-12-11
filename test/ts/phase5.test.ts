@@ -38,7 +38,6 @@ const extra = [
         source: '{let v = [:1,2,3,4:]\n {let s = ~Vector.slice(0,4,~v)\n let t = ~Vector.slice(1,3,~s)\n Vector.swapElements(0,1,~t)}\n v}',
     },
     { name: 'array resource limit', source: 'Vector.array(2147483647,0)' },
-    { name: 'invalid random bound', source: 'random(0)' },
     { name: 'invalid slice', source: '{let v = [:1:]\n Vector.size(~Vector.slice(1,0,~v))}' },
     { name: 'invalid swap index', source: '{let v = [:1:]\n Vector.swapElements(0,2,~v)}' },
     ...vectorFailures.map(([name, source]) => ({ name, source })),

@@ -92,7 +92,6 @@ const probes: Record<string, string> = {
     recv: 'recv(0)',
     send: 'send(0, "x")',
     closeHandle: 'closeHandle(0)',
-    random: 'random(2)',
 };
 
 it('derives source signatures from the registry, in registry order', () => {
@@ -185,4 +184,14 @@ it('captures reference host output and input through the test platform', () => {
         result: returned('b'),
         output: 'a\n? ',
     });
+});
+
+it('runs the test platform Random.below with a deterministic xorshift32 seed', () => {
+    expect(
+        runTestHost('(Random.below(10), Random.below(10), Random.below(10))', { seed: 7 }).result,
+    ).toEqual(returned([3, 5, 7]));
+    expect(
+        runTestHost('try { Random.below(0) } catch { InvalidRandomBound(n) -> n }', { seed: 7 })
+            .result,
+    ).toEqual(returned(0));
 });

@@ -10,8 +10,6 @@ export const compatibilityDeclarationSources: Readonly<Record<string, string>> =
         'type Channel := {}\nimpl Channel {\n    effect Channel\n    hosted chanNew :: () ={!Channel}> Chan(a)\n    hosted chanSend :: (Chan(a), a) ={!Channel}> ()\n    hosted chanRecv :: (Chan(a)) ={!Channel}> a\n}\n',
     '/laminar/compatibility/v1/Clock.lm':
         'type Clock := {}\nimpl Clock {\n    effect Sleep\n    hosted sleep :: (Int) ={!Sleep}> ()\n}\n',
-    '/laminar/compatibility/v1/Random.lm':
-        'type Random := {}\nimpl Random {\n    effect Random\n    hosted random :: (Int) ={[InvalidRandomBound(Int)], !Random}> Int\n}\n',
     '/laminar/compatibility/v1/Runtime.lm':
         'type Runtime := {}\nimpl Runtime {\n    effect Heap\n    hosted heapsize :: () ={!Heap}> Int\n}\n',
 });
@@ -26,8 +24,6 @@ export const compatibilityDualDeclarationSources: Readonly<Record<string, string
         'type Channel := {}\nimpl Channel {\n    effect Channel\n    hosted chanNew :: () ={!Channel}> mut Chan(a)\n    hosted chanSend :: (Chan(a), mut a) ={!Channel}> mut ()\n    hosted chanRecv :: (Chan(a)) ={!Channel}> mut a\n}\n',
     '/laminar/compatibility/v1/Clock.lm':
         'type Clock := {}\nimpl Clock {\n    effect Sleep\n    hosted sleep :: (Int) ={!Sleep}> mut ()\n}\n',
-    '/laminar/compatibility/v1/Random.lm':
-        'type Random := {}\nimpl Random {\n    effect Random\n    hosted random :: (Int) ={[InvalidRandomBound(Int)], !Random}> mut Int\n}\n',
     '/laminar/compatibility/v1/Runtime.lm':
         'type Runtime := {}\nimpl Runtime {\n    effect Heap\n    hosted heapsize :: () ={!Heap}> mut Int\n}\n',
 });

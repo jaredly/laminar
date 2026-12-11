@@ -384,13 +384,6 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
-    random: {
-        category: 'other',
-        directCall: false,
-        mayThrow: true,
-        suspends: false,
-        hostIo: false,
-    },
 });
 
 /** The semantics of a native definition id, or undefined for anything else. */

@@ -53,8 +53,6 @@ export const phase5Coverage = {
             'print as a value',
             'write has no newline',
             'string escape e is ESC',
-            'random is repeatable under a seed',
-            'random of one',
         ],
         deferred: {},
     },

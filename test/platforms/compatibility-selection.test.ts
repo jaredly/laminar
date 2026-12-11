@@ -133,7 +133,7 @@ test('cached or forged imports cannot gain an unselected service or display bind
     );
     expect(() => verifyTypedProgram(denied)).toThrow('absent from selected platform');
     const malformed = structuredClone(allowed);
-    malformed.runtimeAuthority!.entry!.output = compatibilityOperation('random');
+    malformed.runtimeAuthority!.entry!.output = compatibilityOperation('write');
     expect(() => verifyTypedProgram(malformed)).toThrow('display authority');
     const callback = structuredClone(checkSource('spawn(fn () ())'));
     callback.runtimeAuthority!.bindings.find(

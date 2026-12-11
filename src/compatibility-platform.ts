@@ -9,7 +9,6 @@ export const compatibilityEffectOwners = {
     Spawn: 'Task',
     Channel: 'Channel',
     Sleep: 'Clock',
-    Random: 'Random',
     Heap: 'Runtime',
 } as const;
 export type CompatibilityEffectName = keyof typeof compatibilityEffectOwners;
@@ -34,7 +33,6 @@ export const compatibilityOperationEffects: Readonly<
     chanSend: ['Channel'],
     chanRecv: ['Channel'],
     sleep: ['Sleep'],
-    random: ['Random'],
     heapsize: ['Heap'],
 };
 for (const [name, slots] of Object.entries(hostServiceEffectSlots))
