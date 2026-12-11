@@ -229,12 +229,12 @@ test('host failures become the same checked IoError unions in both integer modes
         let stdout = '';
         const expected = canonical(
             executeTypedProgram(p, {
-                stdout: (t) => {
-                    stdout += t;
-                },
-                [service]: () => {
-                    throw new Error('offline');
-                },
+                ...({ stdout: (t: string) => (stdout += t) } as object),
+                ...({
+                    [service]: () => {
+                        throw new Error('offline');
+                    },
+                } as object),
             }),
         );
         for (const ints of ['default', 'exact'] as const)

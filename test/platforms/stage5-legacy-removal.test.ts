@@ -18,7 +18,10 @@ import {
     taskServiceSlots,
     type TaskServiceSlot,
 } from '../../src/runtime-services.ts';
-import { builtinSourceInventory, builtinSourceBindings } from '../../src/frontend/builtin-modules.ts';
+import {
+    builtinSourceInventory,
+    builtinSourceBindings,
+} from '../../src/frontend/builtin-modules.ts';
 import { checkSource, CompileError } from '../../src/frontend.ts';
 import { importScheme } from '../../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';

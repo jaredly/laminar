@@ -414,9 +414,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         },
         {
             id: 'platform-compiler',
-            fingerprint: stableHash(
-                canonicalJson({ effectInterface: EFFECT_INTERFACE_VERSION }),
-            ),
+            fingerprint: stableHash(canonicalJson({ effectInterface: EFFECT_INTERFACE_VERSION })),
         },
         ...schemaFingerprints(prepared.resolvedSchemas),
     ];

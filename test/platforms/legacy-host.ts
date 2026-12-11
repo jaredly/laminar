@@ -96,7 +96,11 @@ export function legacySelection(linearTypes = false): ResolvedPlatformSelection 
     if (cached) return cached;
     const bindings = new Map<
         string,
-        { scheme: import('../../src/frontend/types.ts').Scheme; definition: string; validated: true }
+        {
+            scheme: import('../../src/frontend/types.ts').Scheme;
+            definition: string;
+            validated: true;
+        }
     >();
     const authorityBindings: RuntimeServiceBinding[] = [];
     const inventory: { id: string; implementation: 'service' }[] = [];
@@ -108,9 +112,7 @@ export function legacySelection(linearTypes = false): ResolvedPlatformSelection 
             declarationIdentity(module, [operation.owner, operation.name]),
         );
         const effects = operation.effects.map((effect) => legacyEffectAliases.get(effect)!);
-        const service = operation.slot
-            ? serviceForSlot(operation.slot)
-            : operation.service;
+        const service = operation.slot ? serviceForSlot(operation.slot) : operation.service;
         if (operation.slot && !taskServiceSlots.includes(operation.slot))
             throw Error(`Unknown task service slot ${operation.slot}`);
         const scheme = serviceScheme(service, effects, linearTypes);

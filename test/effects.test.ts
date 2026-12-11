@@ -6,7 +6,11 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { parseSource } from '../src/parse.ts';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
-import { legacySelection, legacyTaskSelection, needsLegacyBindings } from './platforms/test-host.ts';
+import {
+    legacySelection,
+    legacyTaskSelection,
+    needsLegacyBindings,
+} from './platforms/test-host.ts';
 
 /** The printed scheme of every function, checked group by group. */
 const schemes = (source: string, mode: Mode = 'pure') => {

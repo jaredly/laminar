@@ -279,9 +279,7 @@ export function freezePlatformSelection(
     });
     return freezeTree({
         ...selection,
-        ...(selection.effectAliases
-            ? { effectAliases: new Map(selection.effectAliases) }
-            : {}),
+        ...(selection.effectAliases ? { effectAliases: new Map(selection.effectAliases) } : {}),
         authority: structuredClone(selection.authority),
         bindings,
     });

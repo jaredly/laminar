@@ -11,9 +11,7 @@ const runTests: typeof baseRunTests = (source, options = {}) =>
         ...options,
         ...(needsLegacyBindings(source) && !options.platformSelection
             ? {
-                  platformSelection: legacySelection(
-                      /^\s*\/\/\s*laminar: dual/m.test(source),
-                  ),
+                  platformSelection: legacySelection(/^\s*\/\/\s*laminar: dual/m.test(source)),
               }
             : {}),
     });

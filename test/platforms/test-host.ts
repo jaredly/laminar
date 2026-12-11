@@ -486,7 +486,6 @@ export function startTestHost(
     });
 }
 
-
 // Legacy bare-name fixture selection lives in its own test-only module.
 export {
     legacySelection,

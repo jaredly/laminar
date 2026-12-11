@@ -178,9 +178,7 @@ fn main() {
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         const operation = result.value.operations[0]!;
-        expect(operation.effects?.names).toEqual([
-            boundaryEffectAliases.get('Stdout')!,
-        ]);
+        expect(operation.effects?.names).toEqual([boundaryEffectAliases.get('Stdout')!]);
         expect(operation.ownership).toEqual({ parameters: ['owned'], result: 'owned' });
         expect(operation.errors.cases.map((entry) => entry.name)).toEqual([
             'Bad',
@@ -690,9 +688,7 @@ fn main() { Console.wait() }
             },
             operations: [{ module: '/app/Console.lm', name: 'Console.wait', ownerId: 'cli' }],
         });
-        fixture.spec.suspendingEffects = [
-            boundaryEffectAliases.get('Sleep')!,
-        ];
+        fixture.spec.suspendingEffects = [boundaryEffectAliases.get('Sleep')!];
         const result = validateFixture(fixture);
         expect(result.ok).toBe(false);
         if (!result.ok) {

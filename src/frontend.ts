@@ -1498,11 +1498,7 @@ function analyze(
     // Items are not checked in the order they are written.
     const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
     const diagnostics = problems.sort((a, b) => at(a) - at(b));
-    if (
-        diagnostics.some(
-            (d) => d.code.startsWith('platform/') || d.code === 'unknown-effect',
-        )
-    )
+    if (diagnostics.some((d) => d.code.startsWith('platform/') || d.code === 'unknown-effect'))
         blocking = true;
     if (diagnostics.length && (!defer || blocking)) throw CompileError.of(source, diagnostics);
     // A test that was left out before checking was trapped first, out of order.

@@ -41,7 +41,8 @@ fn main() {
 /** The source text a diagnostic marks, for a check that links the application into one file. */
 function markedText(error: CompileError, diagnostic: Diagnostic): string | undefined {
     const primary = diagnostic.primary;
-    const source = primary && error.sources?.get(primary.sourceId);
+    const source =
+        primary?.sourceId === undefined ? undefined : error.sources?.get(primary.sourceId);
     return primary && source ? source.text.slice(primary.span.start, primary.span.end) : undefined;
 }
 

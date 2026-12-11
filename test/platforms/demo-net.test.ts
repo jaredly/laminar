@@ -267,7 +267,7 @@ function raw(port: number, request: string): Promise<{ status: number; body: str
     return new Promise((resolve, reject) => {
         const socket = connect(port, '127.0.0.1');
         const chunks: Buffer[] = [];
-        socket.on('data', (chunk) => chunks.push(chunk));
+        socket.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
         socket.on('error', reject);
         socket.on('end', () => {
             const all = Buffer.concat(chunks);

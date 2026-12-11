@@ -14,9 +14,7 @@ const { detectTarget } = await import(
 const { preparePlatformProject } = await import(
     pathToFileURL(join(compilerRoot, 'src/platform.ts')).href
 );
-const { MemoryModuleHost } = await import(
-    pathToFileURL(join(compilerRoot, 'src/modules.ts')).href
-);
+const { MemoryModuleHost } = await import(pathToFileURL(join(compilerRoot, 'src/modules.ts')).href);
 const [implementation, workload, output, profile = 'timing', sourceOverride] = process.argv.slice(
     2,
 ) as [string, string, string, string?, string?];

@@ -418,10 +418,7 @@ const testFixturePackages = ['package/test%3Alegacy-host/', 'package/test-bounda
 export function displayEffect(id: string, qualified = false): string {
     const declaration = decodeDeclarationIdentity(id);
     if (!declaration) return id;
-    if (
-        !qualified &&
-        testFixturePackages.some((prefix) => declaration.sourceId.startsWith(prefix))
-    )
+    if (!qualified && testFixturePackages.some((prefix) => declaration.sourceId.startsWith(prefix)))
         return declaration.path.at(-1)!;
     return declaration
         ? `${qualified ? declaration.sourceId + ':' : ''}${declaration.path.join('.')}`
