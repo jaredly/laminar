@@ -117,10 +117,16 @@ Allocation checks overflow, the page limit, and `memory.grow` failure before acc
 new region. Exhaustion is a fatal trap, separate from checked collection resource errors.
 A trapped execution should be abandoned. The runner creates a fresh instance for each run.
 
-Recursion uses the engine's call stack. There is no tail-call proposal or tail-recursion
-elimination yet. Long-running allocation-heavy programs can exhaust the arena even when
-an individually freeing backend would fit in memory. Flattening, reusable allocation,
-proper public exports, and a Wasm GC profile remain future work.
+A function that ends by calling itself is lowered to a loop, as it is on C and Go: the body
+runs inside a loop, and each self call in tail position reassigns the parameters and jumps
+back, so the frame is reused rather than grown. The call must be the last thing the function
+does, with nothing dropped or ended after it, and it must not be a closure that captured
+something or a call through a function value; those stay calls, using stack on each step.
+Other recursion still uses the engine's call stack. A looped pass reuses the frame but does
+not reclaim the storage an earlier pass allocated, so a very deep loop can still exhaust the
+arena; raising `maxMemoryPages` lifts that ceiling. Long-running allocation-heavy programs can
+exhaust the arena even when an individually freeing backend would fit in memory. Flattening,
+reusable allocation, proper public exports, and a Wasm GC profile remain future work.
 
 ## Key limitations and future work
 
@@ -153,9 +159,9 @@ fixtures check rejection rather than execution.
   and indirection overhead. A long computation can reach the default 16 MiB arena limit
   with little live source data. Increasing `maxMemoryPages` raises the budget, not the
   reclamation rate. A fatal trap does not provide checked-error recovery or unwinding.
-- **Recursion is stack-bounded.** Source recursion, including tail recursion, uses engine
-  calls. Deep recursion can overflow the engine stack. Some generated copy, equality, and
-  disposal helpers also recurse through data.
+- **Recursion is partly stack-bounded.** A self tail call becomes a loop, but other source
+  recursion uses engine calls and can overflow the engine stack. Some generated copy,
+  equality, and disposal helpers also recurse through data.
 - **The ABI is internal.** There are no parameterized public entries, library exports,
   foreign callbacks, or direct platform adapters. A function-valued result is printed as
   `"<function>"`, not returned as a callable host handle. The boxed layout is not compatible
@@ -182,8 +188,10 @@ fixtures check rejection rather than execution.
    only the state restoration continuations actually need. Add reusable allocation with
    leak/double-free checks, or design a separate Wasm GC profile. Preserve ownership and
    restoration ordering independently of the physical reclamation strategy.
-3. **Make deep recursion practical.** Lower self tail calls to loops or introduce an
-   explicitly gated tail-call target feature, including engine compatibility tests.
+3. **Make deep recursion practical.** Self tail calls are already lowered to loops; what
+   remains is reclaiming the storage a looped pass allocates during execution (item 2), so a
+   very deep loop does not exhaust the arena, and engine compatibility tests for the loop
+   shape.
 4. **Define a public host boundary.** Add parameter/result marshalling, owned handles,
    callbacks, lifetime and re-entry rules, and direct platform adapters. Version the host
    import contract; a WASI profile would be a separate target/runtime choice.
