@@ -73,6 +73,9 @@ At a hosted signature the boundary accepts:
 - closed, nonempty **structural unions** whose cases carry positional payloads of the above (several
   values, records, other unions), as a parameter or a result, in a record or in a checked-error payload
   (see [the second boundary](#the-second-boundary-unions-and-where-compiler-work-begins));
+- **declared nominal sums** (`type Msg := [Add(String), Done]`, `type Node(m) := [Text(String), Column(List(Node(m)))]`)
+  and **recursive types**, a type that contains itself through a union case or a list
+  (see [Recursive types and nominal sums](#recursive-types-and-nominal-sums-at-the-boundary));
 - checked-error rows: closed unions whose cases carry any of the above (including several fields);
 - resources, only at the top level of a hosted signature (phase 5; the `sqlite` platform builds on
   this in stage 3).
@@ -164,11 +167,11 @@ run the same union corpus in `test/boundary/union-conformance.test.ts` (see belo
 A closed structural union (`[Found(String), Missing]`) is accepted when it is nonempty and every
 payload is itself transferable. Payloads are **positional** (`Pair(String, Int)` carries two values),
 a union may sit in a record, in a payload of another union and in a checked-error payload, and an
-all-nullary union (`[Red, Green, Blue]`) is a union too. Open rows, empty unions, recursion, resources
+all-nullary union (`[Red, Green, Blue]`) is a union too. Open rows, empty unions, resources
 in a payload and everything outside the wire subset keep their diagnostics
-(`boundary/open-union`, `boundary/empty-union`, `boundary/recursive-type`, ...). Nominal sums such as
-`Option` and recursive types are separate work (see the table below), and
-callbacks and open unions stay out.
+(`boundary/open-union`, `boundary/empty-union`, ...). Declared nominal sums and recursive types reuse
+this wire shape and are described [below](#recursive-types-and-nominal-sums-at-the-boundary); `Option`
+is separate work (see the table), and callbacks and open unions stay out.
 
 - **Ordering.** Case names are sorted by Unicode code point and numbered from **one**, whatever the source
   order, using the same rule as checked-error rows. Zero is never a valid case. Case names, arities and
@@ -298,15 +301,78 @@ a missing toolchain is reported as `UNAVAILABLE` and never counted as parity, an
 `LAMINAR_REQUIRE_LIST_CONFORMANCE=1` makes it a failure. The per-profile suites (`lists`, `list-plan`,
 `c-lists`, `go-lists`, `ts-lists`) exercise malformed values, aliasing and cleanup.
 
+### Recursive types and nominal sums at the boundary
+
+A declared nominal sum (`type Msg := [Add(String), Done, Remove(Int)]`) crosses exactly as the structural
+union with the same cases: the same tags, the same constructors and `__is_`/`__get_` helpers, the same
+`{tag, items}` form in TypeScript, with cases ordered by name. A nominal sum and a structural union with the
+same cases are different types (different fingerprints), as nominal and structural records already are. A
+sum whose cases are all nullary is still a union on the wire. A nominal *record* keeps its transparent
+single-record form.
+
+A type that reaches itself crosses too, **if the cycle can end**: it must pass through a union case that
+does not recurse or through a list (whose empty value ends it). `Tree := [Leaf(Int), Branch(List(Tree))]`,
+`Chain := [End, Link(Int, Chain)]`, a mutually recursive pair, a recursive record with a list of itself
+(`Dir := {name: String, kids: List(Dir)}`) and a generic such as `Node(Msg)` (the tea-ui view) are all
+accepted, as parameter, result, record field, union payload, list element or checked-error payload. A cycle
+with no way out (`type T := {next: T}`) has no finite value and stays `boundary/recursive-type`
+("no case without recursion"). Pathological *distinct* nesting of declarations is `boundary/type-too-deep`.
+
+| | C | Go | TypeScript |
+| --- | --- | --- | --- |
+| Direct recursion (`Chain`'s `next`) | a `const lm_u_<fp> *` field; never `NULL` in a present value | a `*LmU_<fp>` field; `nil` is a validation failure | an ordinary nested object |
+| Recursion through a list (`Tree`'s `Branch`) | the list's `data` array of the element struct, no extra pointer | a slice of the element | a nested array |
+| Forward declaration | `typedef struct lm_u_<fp> lm_u_<fp>;` before any definition, for every type on a cycle | none needed | the public type is a named recursive alias (`type Tree = {tag: 'Leaf', ...} \| {tag: 'Branch', items: [readonly Tree[]]}`) |
+| Constructors and helpers | the same as any union; a recursive argument is passed by pointer | the same; a recursive argument is passed by pointer | object literals, narrowing on `tag` |
+
+- **A host value is a finite tree.** The boundary deep-copies what it reads and never keeps a reference to a
+  host value. A shared substructure (a DAG) is accepted and expanded into independent copies, so a value with
+  heavy sharing costs time exponential in its depth; a cyclic host value (a C or Go pointer loop, a JavaScript
+  object that contains itself) cannot be detected cheaply and is stopped only by the depth cap below, then
+  refused like any other invalid value.
+- **Depth cap.** Every adapter converts nesting by recursion, so one shared constant bounds it:
+  `LM_WIRE_MAX_DEPTH = 1000` *levels of nesting*, counted identically on all profiles and in both directions. The
+  outermost recursive value is level 1 and every step into a recursive reference adds one, so a `Chain` of `n`
+  links is `n + 1` levels, and 1000 levels are accepted and 1001 are not (list length and breadth do not count;
+  lists are converted iteratively). Exceeding it is an ordinary validation failure at a path: the fatal
+  `invalid-value` in C and Go, an error with that `code` in TypeScript. It applies to what a host passes in, to
+  what a hosted operation returns, to a checked-error payload and to a result the program itself grew past
+  the cap. An Emscripten (Wasm) build of a recursive boundary links with a larger stack so 1000 levels fit.
+- **Copy cost.** The policy is still `deep-copy-at-boundary`: inputs are borrowed and copied, outputs are copied
+  into producer-owned storage (the outcome arena in C, fresh slices and pointees in Go, new objects in
+  TypeScript), so each crossing is O(size of the value). For tea-ui that is O(model + view) per step; the
+  measurement is in the [plan log](plans/platform-unions-04-boundary-recursive-types.log.md), and avoiding the
+  copy is the work of tasks 05 and 06.
+- **Ownership in C.** The host owns the storage of an input for the call only. An output tree is allocated from the
+  outcome's arena, so the outcome's `owner.release` frees the whole tree and the host frees
+  nothing else; a hosted operation's result is read, copied into the program and then released.
+- **Generator version.** Native and generated-code layouts for these types are generator version 4; version 4 moves
+  every ABI fingerprint and cache key, so cached builds are rebuilt once. Nothing about a boundary without these
+  types changes except that fingerprint.
+
+Conformance is `test/boundary/recursive-conformance.test.ts`: one module and one transcript run by a real host
+on each of the six profiles (the optimizer off and on, C under the sanitizers), covering `Tree` through a
+list with the host's storage freed and the producer released before the result is read, a leaf, the empty
+branch and 20000 children, `Chain`, mutual recursion, a nominal sum with and without payloads, the generic
+`Node(Msg)` as parameter and result, the depth cap (999 links accepted, 1000 and 100000 refused; a program that
+grows a value past the cap; nested trees at, over and far over it), a cyclic host value, and a recursive
+value in a checked-error payload next to a real declared error (valid, at the cap and over it). As for unions
+and lists, a missing toolchain is reported as `UNAVAILABLE` and never counted as parity, and
+`LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE=1` makes it a failure. The per-profile suites (`nominal-sums`,
+`recursive-types`, `recursive-plan`, `ts-recursive`, `c-recursive`, `go-recursive`) exercise malformed values,
+aliasing, cleanup and the stack limits.
+
 What still needs compiler work:
 
 | An operation that mentions | Diagnostic | Needs compiler work for |
 | --- | --- | --- |
 | a closed, nonempty payload union (parameter, result, in a record or an error payload) | accepted | none: supported |
 | an open union, a union with no cases | `boundary/open-union`, `boundary/empty-union` | not planned: list every case |
-| a recursive type, including a union that contains itself | `boundary/recursive-type` | a boxed or reference representation |
+| a recursive type whose cycle can end (through a union case or a list), and a declared nominal sum | accepted | none: supported (depth cap 1000 levels; see above) |
+| a recursive type whose cycle cannot end (`type T := {next: T}`) | `boundary/recursive-type` | not planned: it has no finite value; add a union case or a list |
+| a type nested more than 64 declarations deep without repeating | `boundary/type-too-deep` | not planned |
 | `List(t)` or `Vector(t)` of anything transferable | accepted | none: supported |
-| `Option(t)` and other nominal sums | `boundary/unsupported-nominal` | nominal sum shapes (a nominal sum could reuse the union wire layout); `Option` is tracked separately from lists |
+| `Option(t)` | `boundary/unsupported-nominal` on C and Go; accepted on the TypeScript profiles as a nominal sum (`TransferPolicy.allowOption`, a stop-gap so tea-ui's `Model` can hold options) | `Option`'s own public form and its special-casing: [task 07](tasks/07-boundary-option.md) |
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
@@ -326,14 +392,17 @@ When a natural shape is outside the subset, prefer the domain's own handle API o
 wire format:
 
 - A value that may be absent is a closed union (`[Found(String), Missing]`, the walkthrough's `Env.lookup`),
-  which every profile now supports. `Option(t)` is still a nominal sum the boundary rejects; use a closed
-  union, a closed record with a presence flag (`{found: Bool, value: String}`) or two operations (`has` and `get`).
+  which every profile now supports. `Option(t)` is still rejected on the C and Go profiles (the TypeScript profiles
+  accept it as an ordinary nominal sum, a stop-gap); use a closed union, a closed record with a presence flag
+  (`{found: Bool, value: String}`) or two operations (`has` and `get`).
 - A list is a `List(t)` or `Vector(t)` and crosses as an ordinary sequence (see
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). Keep a resource handle with typed accessors
   where *retention* is the point and copying the whole sequence on every call would be wasteful
   (`sqlite` binds and reads columns through a statement handle instead of returning every row).
-- A nominal sum type (as opposed to a closed structural union) becomes a union of its cases, or a tag plus the
-  typed accessors for each case.
+- A nominal sum type (as opposed to a closed structural union) is a union of its cases, literally: it crosses with
+  the same tags and helpers (see
+  [Recursive types and nominal sums](#recursive-types-and-nominal-sums-at-the-boundary)). A tree is a recursive
+  sum with a list child, not a string or a handle API.
 
 Widening the wire format remains possible, as a separately justified compiler change.
 

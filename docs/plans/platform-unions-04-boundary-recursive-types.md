@@ -375,6 +375,11 @@ runs a real Go host with the stack limit lowered to 16 MiB, optimization on and 
 
 ## Stage 9: conformance, diagnostics and documentation
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `test/boundary/recursive-conformance.test.ts` runs
+one transcript on all six profiles (`LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE=1` makes a missing toolchain a failure), the generator
+version is now 4 (pinned fingerprints and two snapshots refreshed, nothing else), the guide and task documents are updated, positive
+probes were added beside the surviving `Option`/tuple/callback rejections, and the completion criteria are checked in the log.
+
 One corpus on all six profiles (`c-native`, `go-native`, `ts-node`, `emscripten-node`, `ts-browser`,
 `wasm-browser`) mirroring `union-conformance` and `list-conformance`: native and Node profiles execute it,
 browser profiles use the existing harness, a missing toolchain is `UNAVAILABLE` (never parity) and

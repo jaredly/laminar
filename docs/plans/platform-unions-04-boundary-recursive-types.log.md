@@ -908,3 +908,108 @@ name no longer says "gated"). No snapshot or pinned fingerprint changed.
 `assemble`, `cache` (128 pass, 0 fail). Platform suites: `phase6-stage0`, `phase6-extensibility`, `phase5-requirements` (92 pass),
 `phase6-go-http` (53 pass), `phase6-tea-ui` (58 pass). `tsc --noEmit -p .`: the two old errors only (`phase6-concurrency`,
 `phase6-go-http`). Not run: the full suite, `phase6-restricted`, `phase5-conformance`.
+
+# Stage 9: conformance, diagnostics, documentation and the generator version
+
+## What was built
+
+- **`test/boundary/recursive-conformance.test.ts`** (13 tests: six profiles, the optimizer off and on, plus the "records which
+  profiles ran" check). One Laminar module and one expected transcript, printed by a real host on each profile: a C host (shared
+  by `c-native`, `emscripten-node` and, through `wasm.c` and a small JavaScript wrapper, `wasm-browser`; `c-native` runs under
+  ASan and UBSan), a Go host, and a TypeScript driver (`ts-node`, and `ts-browser` imported from the built ES module). The host
+  sources live next to the test (`recursive-conformance-c-host.ts`, `-go-host.ts`, `-ts-host.ts`), as `rich-c-host.ts` does. A
+  missing toolchain is reported as UNAVAILABLE in the test title and a console warning and is never counted as parity;
+  `LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE=1` makes it a failure at load. Here every toolchain was present (clang, Go, Emscripten),
+  so all six profiles ran and printed the identical transcript.
+- **Corpus.** `Tree` through a list as a hosted parameter and result (the host rebuilds it with every leaf plus one; the host's own
+  storage is freed, and the producer's storage poisoned and released, before the result is read), a leaf, the empty branch, 20000
+  children; direct `Chain`; mutual `A`/`B` (four shapes plus the `B` side alone); the nominal sum `Msg` with and without payloads;
+  the generic `Node(Msg)` (the tea-ui view shape) as parameter and result through a hosted operation; the depth cap (chains of 999
+  links accepted and 1000 and 100000 refused, `grow` of 998 accepted and 999 refused on the way out, nested trees of 999 accepted
+  and 1000 and 100000 refused); a host-built cyclic tree and chain refused; and a recursive value in a checked-error payload next to
+  a real declared error (valid, at the cap, over the cap), through an exported wrapper that catches both.
+- **Not in the conformance corpus** (covered by the per-profile suites): invalid tags deep in a value, aliasing details,
+  partial-input cleanup and leak counting, stack-limit probes, hosted results at 1001 levels. The conformance transcript is
+  deliberately small and portable; those need profile-specific hosts. The C host's release check is loose
+  (`owners >= releases`) because a refused hosted result (the over-cap error payload) is not released by the program; the exact
+  accounting is `c-recursive.test.ts`'s counting allocator.
+
+## The generator version
+
+`DEFAULT_GENERATOR_VERSION` is now **4** (`src/boundary/types.ts`, with its comment). Holding it back in stages 4, 6, 7 and 8 was
+right (each would have moved every fingerprint mid-series); stage 9 is the one place to do it, and it is not too disruptive: the
+version is already an input of the ABI fingerprint (`validate.ts`), the assembly fingerprint (`assemble/fingerprint.ts`, so cache
+keys) and the recipe, and `validateBoundary` only accepts the current version, so nothing needed adding to make cache keys include it
+(`cache.test.ts` already varies `generatorVersion` and asserts the key changes). Cached builds of every platform are rebuilt once.
+
+Pinned values that moved, all caused by the bump alone (checked by diffing the snapshots: only `sha256`, `abiFingerprint` and
+`loweringFingerprint` values and the `generatorVersion` field differ):
+
+- `test/boundary/__snapshots__/contracts.test.ts.snap`: the c-native and go-native `abiFingerprint`, `loweringFingerprint`, recipe
+  `sha256` entries and `"generatorVersion": 3` to `4`.
+- `test/boundary/__snapshots__/recursive-types.test.ts.snap`: the two `abiFingerprint` values (Tree through a list; mutual recursion
+  with a generic).
+- `test/boundary/unions.test.ts`: `EXISTING_SHAPES_FINGERPRINT` (`def7528e...` to `789a94d4...`; its comment records the history
+  152d4681, 71b8cbef, def7528e, 789a94d4). The wire node identities asserted in that file are unchanged.
+- `test/boundary/fingerprint.test.ts`: expects 4 and rejects versions 1, 2 and 3; `ts-unions.test.ts` and `ts-lists.test.ts`: the
+  emitted `generatorVersion` is 4.
+- Nothing else pinned a fingerprint: `test/platforms/*` have no literal fingerprints (the only literals there are the vendored
+  SQLite sources' hashes, unaffected); `phase5-cache`, `phase5-conformance` and `phase6-restricted` compute theirs.
+
+## Rejection expectations
+
+Earlier stages had already moved the old rejections: the `Option` probes in `phase6-stage0.test.ts` and
+`phase6-extensibility.test.ts` already expect acceptance on the TypeScript target only (the stage 6 stop-gap
+`TransferPolicy.allowOption`) and `boundary/unsupported-nominal` on C and Go; tuples and callbacks stay rejected;
+`phase5-requirements.test.ts` keeps `type Settings := {next: Settings}` as `schema-cycle` (an unproductive cycle, still correct).
+What was missing were positive probes: stage 9 adds accepted rows for a recursive union through a list, direct recursion, a nominal
+sum and a generic recursive sum (`Node(Int)`) to the extensibility probe table (every target), and a recursive union and a nominal
+sum to the stage 0 probe table.
+
+## Documentation
+
+- `docs/platform-author-guide.md`: nominal sums and recursive types in the wire subset list and a new section "Recursive types and
+  nominal sums at the boundary" (the productive-cycle rule, the C/Go/TypeScript layout table, the finite-tree contract, the depth cap
+  with its exact definition, copy cost, C ownership, the generator version, the conformance suite); the old table row became three
+  (accepted, unproductive cycle `boundary/recursive-type`, `boundary/type-too-deep`) and the `Option` row says what the TypeScript
+  stop-gap does; the union paragraph no longer lists recursion as rejected; the "a nominal sum becomes a union of its cases" advice
+  now says it is literally so. The tea-ui paragraph ("A tree is a tree") had already been rewritten in stage 6 and was left alone.
+- `docs/tasks/README.md` (status), `docs/tasks/04-*.md` (status line; it already linked the plan), `docs/tasks/07-boundary-option.md`
+  (narrowed to `Option`'s public form and special-casing; records the TypeScript stop-gap and that C and Go still reject it).
+
+## Completion criteria against reality
+
+1. *A recursive union with a list child transfers and executes on every profile that advertises it (C, Go and the TypeScript
+   profiles).* **Holds**: `recursive-conformance.test.ts` runs `Tree` on all six profiles. Caveat: the `wasm-browser` host is the
+   repository's Node-run harness (the module instantiated in Node) and the `ts-browser` driver is imported in Node, as for unions and
+   lists; no DOM was driven.
+2. *`derive schema` accepts recursive types with identical bytes from the Laminar writer and the TypeScript codec.* **Holds**
+   (stage 5; `schema-stage2.test.ts`, `schema-stage2-lists.test.ts` and `snapshot-writer-lists.test.ts` pass, 62 tests).
+3. *tea-ui's tests pass with a native `Node(Msg)` and without `Render.lm`.* **Holds** (`phase6-tea-ui.test.ts`; `Render.lm` is gone from
+   `examples/platforms/tea-ui/platform`). Stage 6 caveats stand: `platformLoad` returns a `Step`, the status codes shrank, and `Option`
+   in `Model` relies on the TypeScript-only stop-gap.
+4. *The guide describes the implemented contract.* **Holds** after this stage.
+5. *No preexisting fingerprint or generated snapshot changed except by the intended additions.* **Holds, with the intended
+   exceptions, all listed**: every ABI fingerprint, lowering fingerprint and cache key moved once because of the generator version
+   bump (this stage); every schema fingerprint moved because `schemaTransportVersion` and `schemaEncodingVersion` were bumped (stage 5,
+   as the plan says); generated TypeScript text changed for a program with a declared nominal record (stage 6, a defect fix: it had
+   been converted unboxed). Stages 1 to 3, 7 and 8 changed no pinned value.
+6. *Does not fully hold (not a stated criterion, but a plan promise):* a step is still O(model + view) because of
+   `deep-copy-at-boundary` (measured at 0.27 ms for 400 tasks); avoiding the copy is tasks 05 and 06. `Option` crossing on C and Go is
+   explicitly left to task 07. The depth cap is a constant, not a stack probe: the converters' native stack use per level was
+   measured only indirectly (ASan `-O0` at 1000 levels on the default stack, Go with a 16 MiB limit, Emscripten with a raised stack).
+
+## Tests run (targeted)
+
+All pass.
+
+- Boundary: `recursive-conformance` (13), `union-conformance`, `list-conformance`, `conformance`, `c-recursive`, `go-recursive`,
+  `contracts`, `recursive-types`, `unions`, `fingerprint` (121 pass in the final run); earlier in the stage `emit`, `nominal-sums`,
+  `recursive-plan`, `ts-recursive`, `lists`, `stage1-gate`, `bindings`, `union-plan`, `list-plan`, `resources`, `payloadless-errors`,
+  `fixture`, `ts-unions`, `ts-lists`, `native`, `assemble`, `cache`, `c-unions`, `c-lists`, `go-unions`, `go-lists`.
+- Platform: `phase6-stage0`, `phase6-extensibility`, `phase5-requirements` (98 pass with the new probe rows), `phase6-tea-ui` (58),
+  `phase5-transport` (8), `phase5-browser` (20), `phase6-distribution` (45), `phase6-go-http` (53), `phase5-cache` (8, run alone, 898 s).
+- Schema: `schema-stage2`, `schema-stage2-lists`, `snapshot-writer-lists` (62 pass).
+- `tsc --noEmit -p .`: the two old errors only (`phase6-concurrency`, `phase6-go-http`).
+- Not run: the full suite, `phase5-conformance` and `phase6-restricted` (very slow; neither pins a fingerprint, they compute theirs, so the
+  bump cannot change their expectations).

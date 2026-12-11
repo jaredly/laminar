@@ -299,9 +299,11 @@ export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
 /**
  * Generated binding format version. Version 2 publishes structural union types, constructors and
  * inspection helpers (C, Go and TypeScript); version 3 adds list and vector values (a C array
- * view, a Go slice, a JavaScript array). It is part of every ABI fingerprint and cache key.
+ * view, a Go slice, a JavaScript array); version 4 adds declared nominal sums and recursive types
+ * (a recursive reference is a pointer in C and Go, a named recursive alias in TypeScript, and every
+ * adapter carries the shared nesting cap). It is part of every ABI fingerprint and cache key.
  */
-export const DEFAULT_GENERATOR_VERSION = 3;
+export const DEFAULT_GENERATOR_VERSION = 4;
 /** ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows. */
 export const SUPPORTED_ABI_VERSIONS = [1, 2] as const;
 export const RESOURCE_ABI_VERSION = 2;

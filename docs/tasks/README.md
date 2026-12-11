@@ -23,8 +23,13 @@ It splits into six tasks:
 - 03 (lists and vectors) has landed on all six profiles: [plan](../plans/platform-unions-03-boundary-lists.md),
   conformance in `test/boundary/list-conformance.test.ts`. `Option(t)` was deliberately left out and is
   tracked as 07.
-- 04 has an implementation plan (not started): [plan](../plans/platform-unions-04-boundary-recursive-types.md).
-  It adds nominal-sum support as a prerequisite, which narrows 07 to `Option` alone.
+- 04 (recursive types, nominal sums, `derive schema` recursion and the native tea-ui view) has landed on all six
+  profiles: [plan](../plans/platform-unions-04-boundary-recursive-types.md) and its
+  [log](../plans/platform-unions-04-boundary-recursive-types.log.md), conformance in
+  `test/boundary/recursive-conformance.test.ts`. Nominal-sum support was a prerequisite and landed with it, which
+  narrows 07 to `Option` alone. Generator version is 4.
+- 07 (`Option(t)`) is still open. Until it lands, `Option` crosses on the TypeScript profiles only, as an
+  ordinary nominal sum (`TransferPolicy.allowOption`, a stop-gap for tea-ui's `Model`), and C and Go reject it.
 
 ## Suggested order
 
