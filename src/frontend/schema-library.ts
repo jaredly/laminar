@@ -18,9 +18,12 @@ export const schemaModuleId = 'laminar:schema';
  * Version of the canonical binary `Input` transport (docs/done/platforms-plan-phase5.md,
  * stage 2). It is not carried in the byte stream; it participates in `schemaFingerprint`, so a
  * format change invalidates every generated parser, form and bundle artifact. Version 2 adds
- * the list and case tags (9 and 10); every version-1 byte string is still valid version 2.
+ * the list and case tags (9 and 10); every version-1 byte string is still valid version 2. Version
+ * 3 adds the nesting limit to the writers (`Snapshot.encodeInput` and the generated `encodeInput`
+ * refuse a value nested deeper than the reader accepts, which recursive types can reach); the bytes
+ * are unchanged, so every version-2 byte string is still valid version 3.
  */
-export const schemaTransportVersion = 2;
+export const schemaTransportVersion = 3;
 
 /**
  * The library source for a program's integer representation. With default integers a
@@ -117,6 +120,9 @@ impl Schema {
         NominalKind(String, Option(String), Descriptor),
         ListKind(Descriptor),
         UnionKind(List(UnionCase)),
+        // A back-reference to the nearest enclosing NominalKind of that name, so a recursive
+        // type's descriptor is finite. It is never the root of a descriptor.
+        RefKind(String),
     ]
     // A field carries its declaration's documentation comment, if it has one, and the
     // declared default value as portable Input, if it has one; the generated decoder is the
@@ -166,6 +172,7 @@ impl Schema {
     }
     fn listKind(inner: Descriptor): Descriptor { Descriptor.ListKind(inner) }
     fn unionKind(cases: List(UnionCase)): Descriptor { Descriptor.UnionKind(cases) }
+    fn refKind(name: String): Descriptor { Descriptor.RefKind(name) }
     fn field(
         key: String,
         description: Option(String),

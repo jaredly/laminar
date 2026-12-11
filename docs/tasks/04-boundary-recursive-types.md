@@ -2,6 +2,9 @@
 
 Part of the platform-unions set; see [`README.md`](README.md).
 
+**Status: landed** (all six profiles; plan, log and conformance in
+[the plan](../plans/platform-unions-04-boundary-recursive-types.md)).
+
 ## Goal
 
 1. A recursive type is allowed across the platform boundary.

@@ -1,145 +1,82 @@
 import Node
-import Render
 import Snapshot
 import Ui
 
 type Driver := []
 
-// The model/update/view loop as three pure steps over serialized snapshots. The host holds the
-// model between calls as bytes (the canonical `Schema.Input` encoding of the application's
-// `Model`); nothing about a model lives in the program between entries, so any number of
-// snapshots can be in flight and a snapshot can be saved, moved to another host and restored.
+// The model/update/view loop as pure steps over native values. The host holds the model between
+// calls as an ordinary `Model` value and passes it back with each message; nothing about a model
+// lives in the program between entries, so any number of models can be in flight. A model is saved
+// and restored through the persistence entries below, off the hot path.
 //
-// Every step returns one `Step` record, plain data on the wire, so the exported wrapper never
-// throws (the same shape as the other phase-6 request platforms):
+// `start` and `step` return one `Step` record, plain data on the wire, so the exported wrapper never
+// throws for a program-level outcome (the same shape as the other phase-6 request platforms):
 //
-//   status  0 ok               `model` is the new snapshot and `view` the rendered tree
-//           1 bad snapshot     the bytes are not a valid `Model` (`message` lists the schema errors)
-//           2 bad message      the bytes are not a valid `Msg`
+//   status  0 ok               `model` is the new model and `view` its tree
 //           3 rejected         `update` threw `Ui.Rejected` (`message` is its reason); `model` is the
-//                              snapshot given, unchanged, and `view` renders it again
-//           4 cannot save      the new model cannot be encoded (`message` says why)
-//           5 internal         a checked failure inside the platform's own code (not expected)
+//                              model given, unchanged, and `view` renders it again
+//
+// A model or message that is not a valid `Model` or `Msg` is not a status: the boundary refuses it
+// before the program runs (the host sees a validation error). `Saved` and `load` use their own
+// statuses:
+//
+//   save    0 ok               `bytes` are the canonical snapshot
+//           4 cannot save      the model cannot be encoded (`message` says why, for example a
+//                              `Float` that is infinite or not a number)
+//   load    0 ok               `model` and `view` are the restored model
+//           1 bad snapshot     the bytes are not a valid `Model`; `model` is `init()` and must not be
+//                              used (`message` lists the schema errors)
 //
 // `Driver` is exposed because the linking wrapper calls it, so everything public here is callable
 // by an application; nothing privileged lives on it.
 impl Driver {
-    type Step = {status: Int, model: Vector(U8), view: String, message: String}
+    type Step(m, n) = {status: Int, model: m, view: Node(n), message: String}
+    type Saved = {status: Int, bytes: Vector(U8), message: String}
 
-    // The platform's own helpers do integer division, a checked failure in the language even for a
-    // constant divisor. None can actually fail; the entry points still catch it so the exported
-    // wrappers carry no error row (a host cannot catch one on every adapter).
-    fn internal(): Step { problem(5, "internal error") }
-
-    fn problem(status: Int, message: String): Step {
-        {status: status, model: [::], view: "", message: message}
+    // The first model: `init`, and its view.
+    fn start(init: () ={![]}> model, view: (model) ={![]}> Node(msg)): Step(model, msg) {
+        let model = init()
+        {status: 0, model: model, view: view(model), message: ""}
     }
 
-    // The first model: `init`, saved and rendered.
-    fn start(
-        modelSchema: Schema(model),
-        msgSchema: Schema(msg),
-        init: () ={![]}> model,
-        view: (model) ={![]}> Node(msg),
-    ): Step {
-        try {
-            finish(0, "", modelSchema, msgSchema, view, init())
-        } catch {
-            _ -> internal()
-        }
-    }
-
-    // Restore a saved snapshot and render it. The returned snapshot is the canonical re-encoding of
-    // what was restored, so a snapshot saved by an older `Model` that still decodes comes back in
-    // the current shape.
-    fn restore(
-        modelSchema: Schema(model),
-        msgSchema: Schema(msg),
-        view: (model) ={![]}> Node(msg),
-        ~snapshot: ~Vector(U8),
-    ): Step {
-        try {
-            match Snapshot.restore(modelSchema, ~snapshot) {
-                Schema.Result.Err(errors) -> problem(1, Schema.errorsText(errors))
-                Schema.Result.Ok(model) -> finish(0, "", modelSchema, msgSchema, view, model)
-            }
-        } catch {
-            _ -> internal()
-        }
-    }
-
-    // One message: restore the snapshot and the message, run `update`, save and render the result.
+    // One message: run `update`. A rejection returns the model it was given and renders it again,
+    // so the host's picture stays what the model says.
     fn step(
-        modelSchema: Schema(model),
-        msgSchema: Schema(msg),
         update: (model, msg) ={Ui.Error, ![]}> model,
-        view: (model) ={![]}> Node(msg),
-        ~snapshot: ~Vector(U8),
-        ~message: ~Vector(U8),
-    ): Step {
-        try {
-            attempt(modelSchema, msgSchema, update, view, ~snapshot, ~message)
-        } catch {
-            _ -> internal()
-        }
-    }
-
-    fn attempt(
-        modelSchema: Schema(model),
-        msgSchema: Schema(msg),
-        update: (model, msg) ={Ui.Error, ![]}> model,
-        view: (model) ={![]}> Node(msg),
-        ~snapshot: ~Vector(U8),
-        ~message: ~Vector(U8),
-    ): Step {
-        match Snapshot.restore(modelSchema, ~snapshot) {
-            Schema.Result.Err(errors) -> problem(1, Schema.errorsText(errors))
-            Schema.Result.Ok(model) -> match Snapshot.restore(msgSchema, ~message) {
-                Schema.Result.Err(errors) -> problem(2, Schema.errorsText(errors))
-                Schema.Result.Ok(msg) -> {
-                    try {
-                        finish(0, "", modelSchema, msgSchema, view, update(model, msg))
-                    } catch {
-                        Rejected(why) -> rejected(why, modelSchema, msgSchema, view, ~snapshot)
-                    }
-                }
-            }
-        }
-    }
-
-    // A rejection renders the snapshot it was given again, so the host's picture stays what the
-    // model says.
-    fn rejected(
-        why: String,
-        modelSchema: Schema(model),
-        msgSchema: Schema(msg),
-        view: (model) ={![]}> Node(msg),
-        ~snapshot: ~Vector(U8),
-    ): Step {
-        match Snapshot.restore(modelSchema, ~snapshot) {
-            Schema.Result.Err(errors) -> problem(1, Schema.errorsText(errors))
-            Schema.Result.Ok(model) -> finish(3, why, modelSchema, msgSchema, view, model)
-        }
-    }
-
-    fn finish(
-        status: Int,
-        message: String,
-        modelSchema: Schema(model),
-        msgSchema: Schema(msg),
         view: (model) ={![]}> Node(msg),
         model: model,
-    ): Step {
-        match Schema.encode(modelSchema, model) {
-            Schema.Result.Err(errors) -> problem(4, Schema.errorsText(errors))
-            Schema.Result.Ok(input) -> match Snapshot.encodeInput(input) {
-                Schema.Result.Err(why) -> problem(4, why)
-                Schema.Result.Ok(bytes) -> {
-                    status: status,
-                    model: bytes,
-                    view: Render.view(msgSchema, view(model)),
-                    message: message,
-                }
+        message: msg,
+    ): Step(model, msg) {
+        try {
+            let next = update(model, message)
+            {status: 0, model: next, view: view(next), message: ""}
+        } catch {
+            Rejected(why) -> {status: 3, model: model, view: view(model), message: why}
+        }
+    }
+
+    // A model as the canonical `Schema.Input` snapshot bytes.
+    fn save(modelSchema: Schema(model), model: model): Saved {
+        match Snapshot.save(modelSchema, model) {
+            Schema.Result.Ok(bytes) -> {status: 0, bytes: bytes, message: ""}
+            Schema.Result.Err(why) -> {status: 4, bytes: [::], message: why}
+        }
+    }
+
+    // Restore snapshot bytes and render the model. A snapshot saved by an older `Model` that still
+    // decodes comes back in the current shape. Bad bytes give status 1 with `init()` as a
+    // placeholder model, because a `Step` always carries one.
+    fn load(
+        modelSchema: Schema(model),
+        init: () ={![]}> model,
+        view: (model) ={![]}> Node(msg),
+        ~bytes: ~Vector(U8),
+    ): Step(model, msg) {
+        match Snapshot.restore(modelSchema, ~bytes) {
+            Schema.Result.Ok(model) -> {status: 0, model: model, view: view(model), message: ""}
+            Schema.Result.Err(errors) -> {
+                let model = init()
+                {status: 1, model: model, view: view(model), message: Schema.errorsText(errors)}
             }
         }
     }

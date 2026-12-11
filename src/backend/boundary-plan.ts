@@ -53,6 +53,12 @@ export type WireRecordPlan = {
     readonly fingerprint: string;
     /** True when the record lies on a type cycle: forward-declared, and a possible `ref` target. */
     readonly recursive?: true;
+    /**
+     * The checked nominal name when the record is a declared nominal record (`type Model := {...}`).
+     * A backend that boxes a nominal record under a case named like the type (the TypeScript program
+     * holds `{tag: <name>, items: [record]}`) converts through that box.
+     */
+    readonly nominal?: string;
     /** Ordered exactly as the generated wire struct declares them. */
     readonly fields: readonly WireFieldPlan[];
 };

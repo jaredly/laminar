@@ -8,6 +8,7 @@ import { lowerGo } from '../../backends/go/lower.ts';
 import { printGo } from '../../backends/go/syntax.ts';
 import { lowerTs } from '../../backends/ts/lower.ts';
 import { runtimeSource } from '../../backends/ts/build.ts';
+import { LM_WASM_RECURSIVE_STACK_BYTES } from '../../backend/boundary-wire.ts';
 import { canonicalCheckedProgram, canonicalJson, compareCodePoints } from '../fingerprint.ts';
 import type {
     AssemblyCNativeSection,
@@ -22,12 +23,7 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import {
-    compileBoundary,
-    nominalSumsNotImplemented,
-    planTsBoundary,
-    recursiveTypesNotImplemented,
-} from './plan.ts';
+import { compileBoundary, planTsBoundary } from './plan.ts';
 import { generateTsBindings } from './ts.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -87,16 +83,6 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
-    // Platform unions 04 stage 2 gate: recursive types validate and fingerprint, but no emitter
-    // handles a back-reference yet.
-    if (boundary.wireTypes.cyclic.size) throw recursiveTypesNotImplemented();
-    // Platform unions 04 stage 1 gate: validation and the wire graph accept declared nominal sums
-    // behind `BoundarySpec.allowNominalSums`, but the emitters are not yet checked against them
-    // (the TypeScript profile never consults the marshalling plan, so check here for all). Remove
-    // when the emitters pass their tests.
-    for (const node of boundary.wireTypes.nodes.values())
-        if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
-            throw nominalSumsNotImplemented();
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,
@@ -178,6 +164,9 @@ export function emitBoundary(
             sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
             includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
             assets,
+            ...(boundary.wireTypes.cyclic.size && boundary.profile !== 'c-native'
+                ? { stackBytes: LM_WASM_RECURSIVE_STACK_BYTES }
+                : {}),
             ...(c ? { inputs: wasm ? { ...cInputs(c), module: wasm.module } : cInputs(c) } : {}),
             generated: generatedInputs(files),
             additionalFingerprints: options.additionalFingerprints ?? [],

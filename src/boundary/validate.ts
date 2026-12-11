@@ -206,7 +206,14 @@ export function validateBoundary(
         authorizedResources: new Set(spec.authorizedResources ?? []),
         resourceOwnerId: spec.ownerId ?? '',
         abiVersion: spec.abiVersion,
-        allowNominalSums: spec.allowNominalSums === true,
+        // Every profile converts nominal sums and recursive types (TypeScript: stage 4, C and the
+        // profiles that convert through C: stage 7, Go: stage 8). An explicit `false` restores the
+        // old rejection (tests of the gate).
+        allowNominalSums: spec.allowNominalSums ?? true,
+        // `Option` is an ordinary tagged value in the TypeScript program (`{tag: 'Some', items: [x]}`),
+        // so it crosses as a nominal sum there (tea-ui's `Model` holds options); the other profiles
+        // wait for task 07.
+        allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set([

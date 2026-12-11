@@ -56,7 +56,8 @@ describe('list and union schema shapes (platform unions 01, stage 3)', () => {
     });
 
     it('bumps the encoding version for the new kinds', () => {
-        expect(schemaEncodingVersion).toBe(3);
+        // 3 added lists and unions; 4 added recursive types (platform unions 04, stage 5).
+        expect(schemaEncodingVersion).toBe(4);
     });
 
     it('is stable and does not change when union cases are reordered in source', () => {
@@ -116,5 +117,125 @@ describe('list and union schema shapes (platform unions 01, stage 3)', () => {
         const record = generateSchemaArtifactFromShapes(shapes(withRecord), identity);
         expect(record.declaration).toContain('"names": readonly string[]');
         expect(record.declaration).toContain('"rows": readonly {');
+    });
+});
+
+// ---- Recursive types (platform unions 04, stage 5) ----
+
+describe('recursive schema shapes and fingerprints', () => {
+    const tree = `type Tree := [
+    Leaf(Int),
+    Branch(List(Tree)),
+]
+impl Tree { derive schema }
+`;
+    const fingerprintOf = (text: string, name = 'Tree') =>
+        schemaFingerprint(
+            declarationIdentity(`/app/${name}.lm`, [name]),
+            collectSchemaShapes(
+                analyzeProgram(
+                    { id: '/app/main.lm', path: '/app/main.lm', text: `import ${name}\n1` },
+                    { host: new MemoryModuleHost({ [`/app/${name}.lm`]: text }), mode: 'dual' },
+                ).interfaces.values(),
+            ),
+        );
+
+    it('publishes a recursive type as a shape that refers to itself', () => {
+        const published = collectSchemaShapes(
+            analyzeProgram(
+                { id: '/app/main.lm', path: '/app/main.lm', text: 'import Tree\n1' },
+                { host: new MemoryModuleHost({ '/app/Tree.lm': tree }), mode: 'dual' },
+            ).interfaces.values(),
+        ).get(declarationIdentity('/app/Tree.lm', ['Tree']));
+        expect(published?.shape).toEqual({
+            kind: 'union',
+            cases: [
+                {
+                    name: 'Branch',
+                    payload: [
+                        {
+                            kind: 'list',
+                            item: {
+                                kind: 'nominal',
+                                identity: declarationIdentity('/app/Tree.lm', ['Tree']),
+                                name: 'Tree',
+                            },
+                        },
+                    ],
+                },
+                { name: 'Leaf', payload: [{ kind: 'scalar', name: 'Int' }] },
+            ],
+        });
+    });
+
+    it('is stable and does not depend on the declaration order of cases', () => {
+        const reordered = tree.replace(
+            '    Leaf(Int),\n    Branch(List(Tree)),\n',
+            '    Branch(List(Tree)),\n    Leaf(Int),\n',
+        );
+        expect(reordered).not.toBe(tree);
+        expect(fingerprintOf(tree)).toBe(fingerprintOf(tree));
+        expect(fingerprintOf(reordered)).toBe(fingerprintOf(tree));
+    });
+
+    it('depends on structure: a payload, a case name or the type name', () => {
+        const original = fingerprintOf(tree);
+        expect(fingerprintOf(tree.replace('Leaf(Int)', 'Leaf(String)'))).not.toBe(original);
+        expect(fingerprintOf(tree.replace('Branch(List(Tree))', 'Branch(List(Tree), Int)'))).not.toBe(
+            original,
+        );
+        expect(fingerprintOf(tree.replace('Branch(List', 'Fork(List'))).not.toBe(original);
+        // A direct self reference is not the same type as one through a list.
+        expect(fingerprintOf(tree.replace('Branch(List(Tree))', 'Branch(Tree)'))).not.toBe(original);
+        // The same structure under another name is another type.
+        const renamed = tree.replaceAll('Tree', 'Forest');
+        expect(fingerprintOf(renamed, 'Forest')).not.toBe(original);
+    });
+
+    it('does not depend on where a mutual cycle is entered, but tells its members apart', () => {
+        const pair = (order: 'A first' | 'B first') => {
+            const a = 'type opaque A := [AEnd, AMore(B)]\nimpl A { derive schema }\n';
+            const b = 'type opaque B := {items: List(A), n: Int}\nimpl B { derive schema }\n';
+            return order === 'A first' ? a + b : b + a;
+        };
+        const shapesOf = (order: 'A first' | 'B first') =>
+            collectSchemaShapes(
+                analyzeProgram(
+                    { id: '/app/main.lm', path: '/app/main.lm', text: 'import A\n1' },
+                    { host: new MemoryModuleHost({ '/app/A.lm': pair(order) }), mode: 'dual' },
+                ).interfaces.values(),
+            );
+        const a = declarationIdentity('/app/A.lm', ['A']);
+        const b = declarationIdentity('/app/A.lm', ['B']);
+        const first = shapesOf('A first');
+        const second = shapesOf('B first');
+        expect(schemaFingerprint(a, first)).toBe(schemaFingerprint(a, second));
+        expect(schemaFingerprint(b, first)).toBe(schemaFingerprint(b, second));
+        expect(schemaFingerprint(a, first)).not.toBe(schemaFingerprint(b, first));
+    });
+
+    it('generates an artifact for a recursive type and refuses a dangling reference', () => {
+        const published = collectSchemaShapes(
+            analyzeProgram(
+                { id: '/app/main.lm', path: '/app/main.lm', text: 'import Tree\n1' },
+                { host: new MemoryModuleHost({ '/app/Tree.lm': tree }), mode: 'dual' },
+            ).interfaces.values(),
+        );
+        const identityOfTree = declarationIdentity('/app/Tree.lm', ['Tree']);
+        const artifact = generateSchemaArtifactFromShapes(published, identityOfTree);
+        expect(artifact.declaration).toContain('export type TreeInput = ');
+        expect(artifact.declaration).toContain('readonly TreeInput[]');
+        // A published set that lacks the type the shape refers to is an error, not a hang.
+        const partial = new Map(published);
+        partial.set(identityOfTree, {
+            name: 'Tree',
+            shape: {
+                kind: 'list',
+                item: { kind: 'nominal', identity: '@elsewhere@Other', name: 'Other' },
+            },
+        });
+        expect(() => generateSchemaArtifactFromShapes(partial, identityOfTree)).toThrow(
+            /No checked schema is published/,
+        );
     });
 });

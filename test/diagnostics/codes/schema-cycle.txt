@@ -1,10 +1,10 @@
-type error [schema-cycle]: Cannot derive schema: the shape of `A` refers to itself: A -> B -> A
+type error [schema-cycle]: Cannot derive schema: the shape of `A` refers to itself with no union case, list or option that ends the recursion: A -> B -> A
   --> codes/schema-cycle.lm:5:5
     |
   5 |     derive schema
     |     ^^^^^^^^^^^^^
 
-type error [schema-cycle]: Cannot derive schema: the shape of `B` refers to itself: B -> A -> B
+type error [schema-cycle]: Cannot derive schema: the shape of `B` refers to itself with no union case, list or option that ends the recursion: B -> A -> B
   --> codes/schema-cycle.lm:9:5
     |
   9 |     derive schema

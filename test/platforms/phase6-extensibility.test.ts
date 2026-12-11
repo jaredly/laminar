@@ -463,6 +463,23 @@ describe('step 3: a payload union', () => {
             'hosted probe :: (List({id: Int, name: String})) ={!Read}> List({id: Int, name: String})',
         ],
         ['a record parameter', 'hosted probe :: ({a: Int, b: String}) ={!Read}> ()'],
+        // Nominal sums and recursive types were rejected here until platform unions 04 made them transferable.
+        [
+            'a recursive union through a list',
+            'type Tree := [Leaf(Int), Branch(List(Tree))]\n    hosted probe :: (Tree) ={!Read}> Tree',
+        ],
+        [
+            'direct recursion',
+            'type Chain := [End, Link(Int, Chain)]\n    hosted probe :: (Chain) ={!Read}> Chain',
+        ],
+        [
+            'a nominal sum',
+            'type Msg := [Add(String), Done, Remove(Int)]\n    hosted probe :: (Msg) ={!Read}> Msg',
+        ],
+        [
+            'a generic recursive sum',
+            'type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]\n    hosted probe :: (Node(Int)) ={!Read}> Node(Int)',
+        ],
         [
             'a checked error union with payloads (errors are transported, values are not)',
             'hosted probe :: (String) ={[Missing, Found(String)]}> ()',
@@ -471,7 +488,11 @@ describe('step 3: a payload union', () => {
     for (const [name, signature, code] of rejected)
         it(`rejects ${name} on every adapter with ${code}`, () => {
             const w = probe(signature);
-            for (const target of targets) expect(emitCode(w, target)).toBe(code);
+            // `Option` crosses on the TypeScript adapters only (a stop-gap of platform unions 04, stage 6,
+            // because tea-ui's `Model` holds options; task 07 owns the real design). The others still refuse it.
+            const tsOption = (name === 'Option(Int)' || name === 'an Option result');
+            for (const target of targets)
+                expect(emitCode(w, target)).toBe(tsOption && target === 'ts' ? 'ok' : code);
         });
     for (const [name, signature] of accepted)
         it(`accepts ${name}`, () => {

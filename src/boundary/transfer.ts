@@ -34,6 +34,12 @@ export type TransferPolicy = {
     abiVersion: number;
     /** Internal gate: accept declared nominal sums (see `BoundarySpec.allowNominalSums`). */
     allowNominalSums?: boolean;
+    /**
+     * Let the prelude `Option` cross as the nominal sum `[None, Some(t)]` (public form `{tag: 'None'}`
+     * and `{tag: 'Some', items: [value]}`). Only the TypeScript profiles, which share the program's
+     * tagged representation; the other profiles keep refusing it (task 07).
+     */
+    allowOption?: boolean;
 };
 
 export type SignatureRole = {
@@ -416,7 +422,7 @@ function resolveValue(
                 )
                     return builder.scalar('bytes');
             }
-            if (name === 'Option')
+            if (name === 'Option' && !policy.allowOption)
                 return fail(
                     'boundary/unsupported-nominal',
                     'Option is not transferable yet; it is handled separately from lists',

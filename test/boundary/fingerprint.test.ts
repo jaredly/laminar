@@ -146,10 +146,11 @@ describe('ABI fingerprint', () => {
         if (go.ok) expect(go.value.abiFingerprint).not.toBe(base.value.abiFingerprint);
 
         // Only the current generator version is accepted: it is part of the fingerprint, so
-        // advancing it (version 2 publishes unions on every profile, version 3 lists) changes
-        // every ABI fingerprint and cache key rather than being selectable per boundary.
-        expect(DEFAULT_GENERATOR_VERSION).toBe(3);
-        for (const generatorVersion of [1, 2]) {
+        // advancing it (version 2 publishes unions on every profile, version 3 lists, version 4
+        // nominal sums and recursive types) changes every ABI fingerprint and cache key rather
+        // than being selectable per boundary.
+        expect(DEFAULT_GENERATOR_VERSION).toBe(4);
+        for (const generatorVersion of [1, 2, 3]) {
             const generator = validateBoundary(fixture.program, {
                 ...fixture.spec,
                 generatorVersion,

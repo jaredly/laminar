@@ -39,11 +39,13 @@ export type CheckedSchema = {
 };
 
 /**
- * Bump when the external encoding or generated artifact shape changes. The fingerprint below
+ * Bump when the external encoding or generated artifact shape changes. Version 4 adds recursive
+ * types: a back-edge in a fingerprint is `{kind: 'rec', distance}` and a generated artifact names
+ * the target of a back-edge. The fingerprint below
  * deliberately leaves out source paths and backend layouts: it keys portable artifacts, not
  * a particular build directory.
  */
-export const schemaEncodingVersion = 3;
+export const schemaEncodingVersion = 4;
 
 /** A default as stable JSON, keeping signed zero distinct from zero. */
 const portableDefault = (value: SchemaDefault | undefined): unknown => {
@@ -80,7 +82,8 @@ export function collectSchemaShapes(
 }
 
 /**
- * A stable fingerprint of one published schema. It follows nominal references and covers
+ * A stable fingerprint of one published schema. It follows nominal references (a reference back
+ * to a type being walked is written as `rec` and its distance up the path) and covers
  * ordered structure, keys, enum cases and descriptions, so a description-only change still
  * invalidates generated help and forms. Source paths are not part of it: the same public
  * shape has the same fingerprint wherever it is checked. A build that also caches codec or
@@ -120,8 +123,10 @@ export function schemaFingerprint(
                     })),
                 };
             case 'nominal': {
-                if (seen.includes(shape.identity))
-                    throw Error(`The schema of ${shape.identity} refers to itself`);
+                // A back-edge to a type being walked is its distance up the path of nominals, so
+                // the text depends only on structure, never on identities or traversal order.
+                const at = seen.lastIndexOf(shape.identity);
+                if (at >= 0) return { kind: 'rec', distance: seen.length - 1 - at };
                 const target = shapes.get(shape.identity);
                 if (!target) throw Error(`No checked schema is published for ${shape.identity}`);
                 return {

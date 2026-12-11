@@ -6,7 +6,7 @@ import pf.Node
 import pf.Ui
 
 // The smallest model/update/view program. `Model` and `Msg` are the application's own types; the
-// platform serializes them with their derived schemas, so nothing here knows about snapshots,
+// platform passes them as plain values (and saves a model with its derived schema), so nothing here knows about
 // hosts or bytes. `Decrement` at zero and `Refuse` throw `Ui.Rejected`: the model stays as it was.
 
 init :: () ={![]}> Model

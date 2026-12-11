@@ -1,20 +1,24 @@
-# `tea-ui`: model, update, view with serialized snapshots
+# `tea-ui`: model, update, view with native values
 
-Platforms phase 6, stage 6 ([plan](../../../docs/plans/platforms-plan-phase6.md)). The platform `local:tea-ui`
-runs the model/update/view loop. The application supplies its own `Model` and `Msg` types (with derived
-schemas) and the three functions; the host holds the current model between calls as a **serialized snapshot**,
-not as a handle (stage 0 decided this: a model is Laminar data, and an owned resource cannot outlive an entry).
+Platforms phase 6, stage 6 ([plan](../../../docs/plans/platforms-plan-phase6.md)), moved to native values by stage 6 of
+the [platform unions 04 plan](../../../docs/plans/platform-unions-04-boundary-recursive-types.md). The platform
+`local:tea-ui` runs the model/update/view loop. The application supplies its own `Model` and `Msg` types (with derived
+schemas) and the three functions; the host holds the current model between calls as the program's own **`Model`
+value** (a plain object, handed back with each message), and the view crosses as a real **`Node(Msg)` tree**.
+There is no JSON view string, no hex and no snapshot on the hot path; snapshots survive as the persistence entries
+`platformSave` and `platformLoad`.
 
-There is no hosted operation and no stage-6 `src/` change: the platform is Laminar modules, a manifest and two small
-host loops, and it needs no compiler work of its own. Two details do use stage 4's additions: the ts-node adapter
-declares `entryPolicy: repeatable` and both hosts import the `LifecycleError` class the stage-4 re-entry guard emits
-(to let a re-entry error through rather than report it as a fatal). Checked once by hand, not in CI: with those two
-lines removed from a copy, the compiler from the commit that opened phase 6 (`22c11aa`) builds the form application for
-both profiles and the terminal host prints a byte-identical 228-command trace.
+There is no hosted operation: the platform is Laminar modules, a manifest and two small host loops. The ts-node adapter
+declares `entryPolicy: repeatable` and both hosts import the `LifecycleError` class the re-entry guard emits (to let a
+re-entry error through rather than report it as a fatal). The native transport needed a nominal record to be converted
+through its box on the TypeScript profiles and the prelude `Option` (a `Model` holds options) to cross as a tagged
+sum there; both are in `src/` (see the plan log). The 228-command form trace of the snapshot transport and of this one
+agree on every frame (status, message, snapshot bytes, model) except the two messages the boundary now refuses itself;
+that was compared by hand when the transport moved.
 
 | Directory | Contents |
 | --- | --- |
-| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer), `Render` (view to JSON), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts-node` |
+| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts-node` |
 | `apps/` | `counter` (smallest program), `form` (every scalar shape, and a sixteen-case payload-union `Msg`), `todo` (a `List` of records in the model, a payload-union `Msg`), `fatal` (a deliberate unexpected failure) |
 
 Tests: `test/platforms/phase6-tea-ui.test.ts` with the shared corpus `test/platforms/tea-ui-corpus.ts` (CI job
@@ -38,7 +42,7 @@ exposes [Node, Ui, Driver]
 `Ui.Error` is `[Rejected(String)]`: an `update` that throws it leaves the model as it was. `update` and `view` are
 pure and their rows are closed, so an application that divides (a checked `DivisionByZero`) or panics must handle it
 itself. `Node(m)` is `Text(String)`, `Column(List(Node(m)))`, `Row(List(Node(m)))`, `Button(String, m)` and
-`Checkbox(String, Bool, m)`; the `m` in a leaf is a message the host delivers on a click. An application must
+`Checkbox(String, Bool, m)`; the `m` in a leaf is the message value the host delivers on a click. An application must
 annotate `init`, `update` and `view` with the contract's signatures (an inferred structural signature does not match
 the nominal `Model`); the applications show the template.
 
@@ -53,53 +57,69 @@ the [platform author guide](../../../docs/platform-author-guide.md#what-derive-s
   TypeScript form (`items` absent for a case without values), and its cases are sorted by name;
 - a `Model` can hold a list (`todo`: `items: List(Item)`), which is a plain array in the generated form;
 - a list or a union field cannot have a default (`schema-default-unsupported`);
-- **no recursion**: a `Msg` that contains itself, directly or through a list, fails the contract with `schema-cycle`
-  (tested). Tree-shaped state needs task 04.
+- **recursion** is allowed when something ends it (a union case without it, a list or an option): a `Msg` that
+  contains itself, directly or through a list, derives a schema; a cycle with no way out is `schema-cycle` (tested).
+  A snapshot nests at most 64 levels of `Schema.Input` (`transport-depth`).
 
-In the generated TypeScript forms `Int` and `U64` are decimal text and `U8`/`U32` are numbers.
+Two forms exist and differ for integers. What crosses the boundary (`Model` and `Msg` values, the view) is the program's
+public form: `Int` is a JS number (a safe integer), `U64` a bigint, `U8`/`U32` numbers, an option `{tag: 'None'}` or
+`{tag: 'Some', items: [value]}`, a union case `{tag, items}` (`items` absent without values) and a record a plain object.
+The generated schema codecs (the dev trace's `model`, `restoreModel`) use the derived-schema text form: `Int` and `U64`
+are decimal text and an option is `{tag: 'Some', value}`.
 
 ## The entries and the frame
 
-The host calls three entries, each returning a closed record `{status, model, view, message}` (plain data on the wire;
-the wrapper never throws, which the TypeScript profiles require):
+The host calls four entries (no wrapper throws for a program-level outcome):
 
-| Entry | Takes | Does |
+| Entry | Takes | Returns | Does |
+| --- | --- | --- | --- |
+| `platformStart()` | nothing | `Step` | `init`, and its view |
+| `platformStep(model, msg)` | a `Model` and a `Msg` value | `Step` | `update`, then the new view; a rejection returns the model it was given |
+| `platformSave(model)` | a `Model` | `{status, bytes, message}` | the model as snapshot bytes (persistence, the dev trace) |
+| `platformLoad(bytes)` | snapshot bytes | `Step` | decodes with the derived `Model` schema and renders it; for a bad snapshot `status` is 1 and `model` is `init()` and not to be used |
+
+`Step` is `{status, model: Model, view: Node(Msg), message}`, declared once as the alias `Driver.Step(m, n)`.
+
+| `status` | Where | Meaning |
 | --- | --- | --- |
-| `platformStart()` | nothing | `init`, saved and rendered |
-| `platformRestore(snapshot)` | snapshot bytes | decodes with the derived `Model` schema, renders; returns the canonical re-encoding |
-| `platformStep(snapshot, message)` | snapshot bytes and `Msg` bytes | decodes both, `update`, saves, renders |
+| 0 | start, step, load | ok: `model` is the new model, `view` its tree |
+| 1 | load | the bytes are not a valid `Model` (`message` lists the schema errors) |
+| 3 | step | `update` threw `Ui.Rejected`; `model` is the model given and `view` renders it again; `message` is the reason |
+| 4 | save | the model cannot be saved (an infinite or NaN `Float`; `message` starts `non-finite:`) |
 
-| `status` | Meaning |
-| --- | --- |
-| 0 | ok: `model` is the new snapshot, `view` the rendered tree |
-| 1 | the snapshot is not a valid `Model` (`message` lists the schema errors) |
-| 2 | the message is not a valid `Msg` |
-| 3 | `update` threw `Ui.Rejected`; `model` is the snapshot given and `view` renders it again; `message` is the reason |
-| 4 | the new model cannot be saved (an infinite or NaN `Float`; `message` starts `non-finite:`) |
-| 5 | a checked failure in the platform's own code (not expected) |
+A message that is not a valid `Msg` has no status: the boundary refuses it before the program runs and the host sees an
+`invalid-value` error with a path (`platformStep parameter 1.Louder.items[0]: expected a safe integer`), which the hosts
+report as a frame with status 2. The old statuses 2 (bad message) and 5 (internal) are gone, and so is the catch-all
+`try` in the entries (the wrappers still build without an error row). An unexpected failure (a trap, a host exception) is
+not a status either: the host sees an exception, keeps the model it had and carries on (`fatal` app; the TypeScript
+module is reusable after one, unlike a native instance).
 
-An unexpected failure (a trap, a host exception) is not a status: the host sees an exception, keeps the snapshot it
-had and carries on (`fatal` app; the TypeScript module is reusable after one, unlike a native instance).
+**Cost.** Each crossing copies the value (`deep-copy-at-boundary`), so a step is O(model + view). What it no longer pays is
+the snapshot decode and encode, the view JSON and its hex messages; the before and after times are in the plan log.
 
-**Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 2; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
+**Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 3, the version-2 bytes; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
 `Snapshot.lm` and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
 snapshot and saving it again returns the same bytes. The generated TypeScript `encodeInput` writes identical bytes
 (the test compares them on every frame of every trace). Limit 1 MiB.
 
-**View** = a JSON string from `Render.lm` (`{"t":"text","s":..}`, `column`/`row` with `c`, `button` with `s` and `m`,
-`checkbox` with `s`, `v` and `m`); `m` is the hex of the canonical bytes of the node's message. Deterministic.
+**Nesting.** A recursive value (a `Msg`, a view) is converted at most 1000 levels deep (`LM_WIRE_MAX_DEPTH`); a view nested
+deeper fails the entry as an unexpected failure.
 
 ## The two hosts
 
 | Host | Adapter | What it is |
 | --- | --- | --- |
-| Browser | `local:tea-ui/ts-browser` (embedded, repeatable by its profile) | `index.ts`: `App` (holds the snapshot), `createApp()`, and a DOM-free renderer (`vdom.ts`: `toVirtual`, `toHtml`, `findAction`); `mount(element, app)` in `dom.ts` |
+| Browser | `local:tea-ui/ts-browser` (embedded, repeatable by its profile) | `index.ts`: `App` (holds the model), `createApp()`, and a DOM-free renderer (`vdom.ts`: `toVirtual`, `toHtml`, `findAction`); `mount(element, app)` in `dom.ts` |
 | Terminal | `local:tea-ui/ts-node` (embedded, `entryPolicy: repeatable`) | `driver.ts`: reads JSON commands from standard input |
 
-Both take the same commands (`start`, `send {msg}`, `click {index}`, `show`, `restore {snapshot}`, `restoreModel
-{model}`, `sendBytes {message}`, `corrupt`) and return the same frame `{op, status, message, snapshot, model, view}`
-(`model` is the snapshot decoded to the generated `ModelInput` form). `click n` takes the n-th button or checkbox of
-the current view in document order, the same numbering the DOM-free tree uses in `data-action`.
+Both run the one model-holding loop in `view.ts` (`Loop`) and take the same commands (`start`, `send {msg}` with the `Msg`
+as a plain object, `click {index}`, `show`, `restore {snapshot}` (hex, to `platformLoad`), `restoreModel {model}`) and
+return the same frame `{op, status, message, snapshot, model, view}`. In the trace form a frame is filled by calling
+`platformSave` and decoding the bytes (`model` is the snapshot in the generated `ModelInput` form, `snapshot` its hex)
+and `view` is the native tree as deterministic JSON text; a model that cannot be saved ends the entry with status 4
+and leaves the host where it was. `createApp({trace: false})` skips all of that (an entry costs the program call).
+`click n` takes the n-th button or checkbox of the current view in document order, the same numbering the DOM-free
+tree uses in `data-action`, and sends the `Msg` value the view holds (`data-message` is its JSON text, for inspection).
 
 ```sh
 # from ts/
@@ -112,7 +132,7 @@ node /tmp/tea/dist/host/ts-node/driver.js trace --state /tmp/tea/model.hex < com
 bun cli/laminar.ts build examples/platforms/tea-ui/apps/counter/main.lm --target ts-browser -o /tmp/tea-web   # dist/host/ts-browser/index.js
 ```
 
-(`laminar run` refuses these embedded products.) The shared helper `view.ts` is byte for byte the same in both host
+(`laminar run` refuses these embedded products.) The shared `view.ts` is byte for byte the same in both host
 directories (assembly does not follow symlinks); a test pins the copies identical.
 
 ## What the tests establish
@@ -121,11 +141,16 @@ directories (assembly does not follow symlinks); a test pins the copies identica
   the browser host (in process): the frames are equal, in ordinary+strict and optimized+deferred builds. The `form`
   trace (228 commands) also runs against an independent TypeScript oracle of its update: models are equal step by
   step, including `Float` bits (a descent through the subnormal range to zero), 64-bit wrap-around, Unicode and
-  control characters in strings, options and nested records, and a model that cannot be saved (status 4).
+  control characters in strings, options and nested records, and a model that cannot be saved (status 4, from `platformSave`).
 - **Lists and unions.** The `todo` trace (46 commands) runs on both hosts and covers clicks on list items, payload
-  messages, rejections, and the host-side validation codes `union-tag`, `case-arity`, `type` and `shape`. Its frames are
+  messages, rejections, and the boundary's refusals of a malformed message (unknown case, arity, payload type, a
+  non-integer number, a non-object). Its frames are
   checked byte for byte: the program's `Snapshot.lm` writer against the generated TypeScript `encodeInput` on every
   frame, with `test/snapshot-writer-lists.test.ts` pinning tags 9 and 10 and a 2000-element model.
+- **Native values.** The model is the program's value (`Int` a number, `U64` a bigint past 2^53, an option tagged), the view is a
+  nested object tree, a click sends the `Msg` value the node holds, a rejected message returns the unchanged model and
+  view, a refused message keeps the model, and a view nested at the 1000-level cap renders while one level more is an
+  unexpected failure that leaves the host usable.
 - **Save and restore.** Every snapshot of the trace restores to the same snapshot, model and view; the program reads
   what the generated encoder writes and the generated encoder writes what the program writes; a state file carries a
   model between two terminal processes; invalid snapshots (empty, unknown tag, truncated, trailing bytes, wrong shape,

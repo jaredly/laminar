@@ -12,9 +12,9 @@
 // declaration order, so equal values give equal bytes, and restoring a snapshot and saving it again
 // returns the same bytes.
 //
-// The writer makes two passes over the value and never builds a list of the output bytes: `sizeOf` adds up the
-// encoded size, then one vector of exactly that size is allocated and `write` fills it, returning
-// the next free position. Every loop over a string, a record's entries or a list's items is a self
+// The writer checks the depth and finiteness of the value, then makes two passes over it and never
+// builds a list of the output bytes: `sizeOf` adds up the encoded size, then one vector of exactly
+// that size is allocated and `write` fills it, returning the next free position. Every loop over a string, a record's entries or a list's items is a self
 // tail call, which the backends turn into a loop, so the stack depth is the nesting depth of the
 // value and not its length. A read of a plain value aliases it rather than copying it
 // (docs/done/ts-shared-reads-plan.md), so passing a long list or a long string to a function does
@@ -48,8 +48,44 @@ impl Snapshot {
     // The canonical bytes of one portable value, as a vector. The format has no non-finite float
     // (`Schema.decodeBytes` rejects one), and `Schema.encode` does not, so it is refused here.
     fn encodeInput(input: Schema.Input): Schema.Result(Vector(U8), String) {
-        if finite(input) then { pack(input, sizeOf(input, 0)) } else {
-            Schema.Result.Err("non-finite: a float is infinite or not a number")
+        if withinDepth(input, 0) then {
+            if finite(input) then { pack(input, sizeOf(input, 0)) } else {
+                Schema.Result.Err("non-finite: a float is infinite or not a number")
+            }
+        } else {
+            Schema.Result.Err("transport-depth: nested at most 64 deep")
+        }
+    }
+
+    // The nesting limit of `Schema.decodeBytes` (a root is at depth 0, and every record entry, option
+    // payload, list item and case payload is one deeper), enforced here so a value this writer
+    // saves is always one the reader restores. A recursive type reaches it by its data alone.
+    // It is checked first: it stops at the limit, so the passes below never see a deeper value.
+    fn withinDepth(input: Schema.Input, depth: Int): Bool {
+        if depth > Schema.transportDepthLimit() then false else {
+            match input {
+                Schema.Input.ISome(inner) -> withinDepth(inner, depth + 1)
+                Schema.Input.IRecord(entries) -> withinDepthEntries(entries, depth + 1)
+                Schema.Input.IList(items) -> withinDepthItems(items, depth + 1)
+                Schema.Input.ICase(_, items) -> withinDepthItems(items, depth + 1)
+                _ -> true
+            }
+        }
+    }
+
+    fn withinDepthEntries(entries: List((String, Schema.Input)), depth: Int): Bool {
+        match entries {
+            [] -> true
+            [(_, value), ...rest] -> {
+                if withinDepth(value, depth) then withinDepthEntries(rest, depth) else false
+            }
+        }
+    }
+
+    fn withinDepthItems(items: List(Schema.Input), depth: Int): Bool {
+        match items {
+            [] -> true
+            [item, ...rest] -> if withinDepth(item, depth) then withinDepthItems(rest, depth) else false
         }
     }
 

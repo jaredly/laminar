@@ -71,8 +71,9 @@ import type {
 import {
     goUnionNames,
     goUnionTypeName,
+    LM_WIRE_MAX_DEPTH,
     mapConcreteCase,
-    recursiveConversionNotImplemented,
+    wireDeep,
 } from '../../backend/boundary-wire.ts';
 import {
     lowerWritebacks,
@@ -741,9 +742,71 @@ ${joinCode(
                 'type lmBoundaryFailure struct { code string; message string }',
             ),
         );
+    // Platform unions 04: the deepest nesting of recursive values a conversion accepts (see
+    // `LM_WIRE_MAX_DEPTH` in the generator). Only a recursive boundary has the constant.
+    if (
+        boundary?.aggregates.some(
+            (entry) => (entry.kind === 'record' || entry.kind === 'union') && entry.recursive,
+        )
+    )
+        declarations.push(
+            new Declaration('lmWireMaxDepth', `const lmWireMaxDepth = ${LM_WIRE_MAX_DEPTH}`),
+        );
+    /** The depth argument of a helper call (nothing when the plan does not involve recursion). */
+    const da = (plan: WireValuePlan, depth = 'depth'): string =>
+        wireDeep(plan) ? `, ${depth}` : '';
+    /** The aggregate a `ref` names; its body is declared in the aggregate table. */
+    const refTarget = (plan: Extract<WireValuePlan, { kind: 'ref' }>) =>
+        boundary?.aggregates.find(
+            (entry) => entry.kind === plan.target && entry.fingerprint === plan.fingerprint,
+        ) ?? unsupported(`A reference to ${plan.fingerprint} has no declaration`);
+    /**
+     * A recursive reference held in a record field, union payload item or constructor slot is a
+     * `*T`: never nil for a present value. Input rejects nil and converts the pointee one level
+     * deeper; output converts the target one level deeper into fresh storage and returns its
+     * address, so no pointer of the host's is kept and none of the program's is handed out.
+     */
+    const refHelper = (
+        plan: Extract<WireValuePlan, { kind: 'ref' }>,
+        layoutId: string,
+        direction: 'in' | 'out',
+    ): string => {
+        const key = `ref:${direction}:${plan.fingerprint}:${layoutId}`;
+        const cached = boundaryHelperNames.get(key);
+        if (cached) return cached;
+        const concrete = type(layoutId);
+        const wire = goWireType(plan);
+        let name = `lmBoundaryWireRef${direction === 'in' ? 'In' : 'Out'}_${plan.fingerprint}`;
+        while (boundaryHelperTaken.has(name)) name += 'X';
+        boundaryHelperTaken.add(name);
+        boundaryHelperNames.set(key, name);
+        const signature =
+            direction === 'in'
+                ? `func ${name}(value *${wire}, depth int) (${concrete}, bool)`
+                : `func ${name}(value ${concrete}, depth int) (*${wire}, bool)`;
+        const child = wireHelper(refTarget(plan), layoutId, direction);
+        boundaryHelpers.push({
+            signature,
+            body:
+                direction === 'in'
+                    ? [
+                          {
+                              head: 'if value == nil',
+                              body: [`return ${zero(layoutId)}, false`],
+                          },
+                          `return ${child}(*value, depth+1)`,
+                      ]
+                    : [
+                          'node, ok := ' + `${child}(value, depth+1)`,
+                          { head: 'if !ok', body: ['return nil, false'] },
+                          'return &node, true',
+                      ],
+        });
+        return name;
+    };
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
-        // Platform unions 04 stages 7 and 8: a recursive reference calls the helper of its target.
-        if (plan.kind === 'ref') throw recursiveConversionNotImplemented('Go');
+        // Platform unions 04, stage 8: a recursive reference is a pointer slot onto its target.
+        if (plan.kind === 'ref') return refHelper(plan, layoutId, direction);
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
@@ -753,11 +816,22 @@ ${joinCode(
         while (boundaryHelperTaken.has(name)) name += 'X';
         boundaryHelperTaken.add(name);
         boundaryHelperNames.set(key, name);
+        // A plan that involves recursion also takes the depth reached so far (a `ref` hop is one
+        // level deeper); every other helper keeps its signature.
+        const deepPlan = wireDeep(plan);
+        const dp = deepPlan ? ', depth int' : '';
         const signature =
             direction === 'in'
-                ? `func ${name}(value ${wire}) (${concrete}, bool)`
-                : `func ${name}(value ${concrete}) (${wire}, bool)`;
+                ? `func ${name}(value ${wire}${dp}) (${concrete}, bool)`
+                : `func ${name}(value ${concrete}${dp}) (${wire}, bool)`;
         const body: Statement[] = [];
+        // Every node of a type cycle is a level check: a value nested deeper than the cap (or a
+        // host's cyclic pointer graph) is invalid instead of overflowing the stack.
+        if ((plan.kind === 'record' || plan.kind === 'union') && plan.recursive)
+            body.push({
+                head: 'if depth >= lmWireMaxDepth',
+                body: [`return ${direction === 'in' ? zero(layoutId) : goZeroWire(plan)}, false`],
+            });
         const concreteLayout = layout(layoutId);
         // A resource is a one-case wrapper around its handle scalar; a borrowed `~Resource`
         // is the ordinary lens struct. Both project to the wire handle before the host call.
@@ -794,9 +868,14 @@ ${joinCode(
             const ok = boundaryVar('ok');
             const index = boundaryVar('index');
             const item = boundaryVar('item');
+            // A `ref` element is stored in place in the slice, not behind a pointer slot, so the
+            // list converts it with the target's own helper itself, one level deeper.
+            const elementPlan =
+                plan.element.kind === 'ref' ? refTarget(plan.element) : plan.element;
+            const elementDepth = plan.element.kind === 'ref' ? 'depth+1' : 'depth';
             if (concreteLayout.kind === 'vector') {
                 const elementLayout = element(layoutId);
-                const helper = wireHelper(plan.element, elementLayout, direction);
+                const helper = wireHelper(elementPlan, elementLayout, direction);
                 if (direction === 'in') {
                     body.push(
                         {
@@ -808,7 +887,7 @@ ${joinCode(
                         {
                             head: `for ${index}, ${item} := range value`,
                             body: [
-                                `${out}[${index}], ${ok} = ${helper}(${item})`,
+                                `${out}[${index}], ${ok} = ${helper}(${item}${da(elementPlan, elementDepth)})`,
                                 { head: `if !${ok}`, body: [`return ${failure}, false`] },
                             ],
                         },
@@ -822,7 +901,7 @@ ${joinCode(
                         {
                             head: `for ${index}, ${item} := range value`,
                             body: [
-                                `${out}[${index}], ${ok} = ${helper}(${item})`,
+                                `${out}[${index}], ${ok} = ${helper}(${item}${da(elementPlan, elementDepth)})`,
                                 { head: `if !${ok}`, body: [`return ${failure}, false`] },
                             ],
                         },
@@ -851,7 +930,7 @@ ${joinCode(
                 const consTag = tagValue(layoutId, cons.index);
                 const nilTag = tagValue(layoutId, nil.index);
                 const consMember = `v${cons.index}`;
-                const helper = wireHelper(plan.element, headLayout, direction);
+                const helper = wireHelper(elementPlan, headLayout, direction);
                 if (direction === 'in') {
                     const cell = boundaryVar('cell');
                     const head = boundaryVar('head');
@@ -862,7 +941,7 @@ ${joinCode(
                         {
                             head: `for ${index} := len(value) - 1; ${index} >= 0; ${index}--`,
                             body: [
-                                `${head}, ${ok} = ${helper}(value[${index}])`,
+                                `${head}, ${ok} = ${helper}(value[${index}]${da(elementPlan, elementDepth)})`,
                                 { head: `if !${ok}`, body: [`return ${failure}, false`] },
                                 `${cell} := new(${type(cons.payloadLayout)})`,
                                 `*${cell} = ${type(
@@ -903,7 +982,7 @@ ${joinCode(
                             head: `for ${index} := 0; ${index} < ${count}; ${index}++`,
                             body: [
                                 `${cell} := ${cursor}.${consMember}`,
-                                `${out}[${index}], ${ok} = ${helper}(${cell}.item0)`,
+                                `${out}[${index}], ${ok} = ${helper}(${cell}.item0${da(elementPlan, elementDepth)})`,
                                 { head: `if !${ok}`, body: [`return ${failure}, false`] },
                                 `${cursor} = ${cell}.item1`,
                             ],
@@ -949,7 +1028,7 @@ ${joinCode(
                             const ok = boundaryVar('ok');
                             const helper = wireHelper(payload, itemLayout(item), 'in');
                             arm.push(
-                                `${value}, ${ok} := ${helper}(value.${wireCase.fields[item]})`,
+                                `${value}, ${ok} := ${helper}(value.${wireCase.fields[item]}${da(payload)})`,
                                 {
                                     head: `if !${ok}`,
                                     body: [fail],
@@ -1002,7 +1081,7 @@ ${joinCode(
                                       ? `value.${member}.item${item}`
                                       : `value.${member}.item${item}`;
                             arm.push(
-                                `${out}.${wireCase.fields[item]}, ${ok} = ${helper}(${source})`,
+                                `${out}.${wireCase.fields[item]}, ${ok} = ${helper}(${source}${da(payload)})`,
                                 { head: `if !${ok}`, body: [fail] },
                             );
                         });
@@ -1030,7 +1109,7 @@ ${joinCode(
             if (direction === 'in') {
                 const value0 = boundaryVar('payload');
                 const ok = boundaryVar('ok');
-                body.push(`${value0}, ${ok} := ${child}(value)`);
+                body.push(`${value0}, ${ok} := ${child}(value${da(plan)})`);
                 body.push(`if !${ok} { return ${zero(layoutId)}, false }`);
                 if (boxed) {
                     body.push(
@@ -1052,7 +1131,7 @@ ${joinCode(
                 } else {
                     body.push(`${value0} := value.v0`);
                 }
-                body.push(`return ${child}(${value0})`);
+                body.push(`return ${child}(${value0}${da(plan)})`);
             }
         } else if (plan.kind === 'record') {
             const record = layout(layoutId);
@@ -1076,7 +1155,7 @@ ${joinCode(
                             return unsupported('Wire record field has no concrete value storage');
                         const helper = wireHelper(field.plan, child.layout, 'in');
                         body.push(
-                            `${out}.item${field.concreteIndex}, ${ok} = ${helper}(value.${goWireField(field)})`,
+                            `${out}.item${field.concreteIndex}, ${ok} = ${helper}(value.${goWireField(field)}${da(field.plan)})`,
                             { head: `if !${ok}`, body: [`return ${out}, false`] },
                         );
                     }
@@ -1091,7 +1170,7 @@ ${joinCode(
                             return unsupported('Wire record field has no concrete value storage');
                         const helper = wireHelper(field.plan, child.layout, 'out');
                         body.push(
-                            `${out}.${goWireField(field)}, ${ok} = ${helper}(value.item${field.concreteIndex})`,
+                            `${out}.${goWireField(field)}, ${ok} = ${helper}(value.item${field.concreteIndex}${da(field.plan)})`,
                             { head: `if !${ok}`, body: [`return ${out}, false`] },
                         );
                     }
@@ -1166,7 +1245,7 @@ ${joinCode(
             const helper = wireHelper(parameter, abi.arguments[index]!, 'out');
             const value = boundaryVar('wire');
             const ok = boundaryVar('ok');
-            body.push(`${value}, ${ok} := ${helper}(arg${index})`, {
+            body.push(`${value}, ${ok} := ${helper}(arg${index}${da(parameter, '0')})`, {
                 head: `if !${ok}`,
                 body: [
                     'panic(lmBoundaryFailure{code: "invalid-value", message: "invalid operation argument"})',
@@ -1184,7 +1263,7 @@ ${joinCode(
                 const value = boundaryVar('value');
                 const ok = boundaryVar('ok');
                 return [
-                    `\t${value}, ${ok} := ${helper}(${outcome}.Value)`,
+                    `\t${value}, ${ok} := ${helper}(${outcome}.Value${da(plan.signature.result, '0')})`,
                     `\tif !${ok} { panic(lmBoundaryFailure{code: "invalid-value", message: "invalid host result"}) }`,
                     abi.error
                         ? `\treturn ${value}, ${zero(abi.error)}, false`
@@ -1227,7 +1306,7 @@ ${joinCode(
                           ? `${err}.v${concrete.index}`
                           : `${err}.v${concrete.index}.item${item}`;
                     lines.push(
-                        `\t${target}, ${ok} = ${helper}(${outcome}.Error.${wireErrorField(entry.discriminator, item)})`,
+                        `\t${target}, ${ok} = ${helper}(${outcome}.Error.${wireErrorField(entry.discriminator, item)}${da(payload, '0')})`,
                         `\tif !${ok} { panic(lmBoundaryFailure{code: "invalid-value", message: "invalid declared error"}) }`,
                     );
                 });
@@ -1270,7 +1349,7 @@ ${joinCode(
             const ok = boundaryVar('ok');
             const source = entry.argsType ? `args.A${index}` : undefined;
             if (!source) unsupported('Parameter without an argument struct');
-            body.push(`${value}, ${ok} := ${helper}(${source})`, {
+            body.push(`${value}, ${ok} := ${helper}(${source}${da(parameter, '0')})`, {
                 head: `if !${ok}`,
                 body: [
                     `return ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid entry argument"}}`,
@@ -1324,7 +1403,7 @@ ${joinCode(
                           ? `${err}.v${concrete.index}`
                           : `${err}.v${concrete.index}.item${item}`;
                     body.push(
-                        `\t\t${field}, ${ok} = ${helper}(${source})`,
+                        `\t\t${field}, ${ok} = ${helper}(${source}${da(payload, '0')})`,
                         `\t\tif !${ok} { return ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid declared error"}} }`,
                     );
                 });
@@ -1339,7 +1418,7 @@ ${joinCode(
             const value = boundaryVar('value');
             const ok2 = boundaryVar('ok');
             body.push(
-                `${value}, ${ok2} := ${resultHelper}(${result})`,
+                `${value}, ${ok2} := ${resultHelper}(${result}${da(entry.signature.result, '0')})`,
                 {
                     head: `if !${ok2}`,
                     body: [
@@ -1354,7 +1433,7 @@ ${joinCode(
             const value = boundaryVar('value');
             const ok = boundaryVar('ok');
             body.push(
-                `${value}, ${ok} := ${resultHelper}(${result})`,
+                `${value}, ${ok} := ${resultHelper}(${result}${da(entry.signature.result, '0')})`,
                 {
                     head: `if !${ok}`,
                     body: [

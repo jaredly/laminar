@@ -6,7 +6,7 @@
 // concrete union layouts number their cases independently, so a backend must locate a case in a
 // concrete layout BY NAME (`mapConcreteCase`), never by comparing positions or numbers.
 import type { ConcreteField, ConcreteLayout } from '../concrete-ir/concrete-ir.ts';
-import type { WireCasePlan, WireUnionPlan } from './boundary-plan.ts';
+import type { WireCasePlan, WireUnionPlan, WireValuePlan } from './boundary-plan.ts';
 
 /**
  * Encode a case name as an identifier fragment. ASCII letters and digits are kept; every other
@@ -163,14 +163,50 @@ export const tsUnionTypeName = (fingerprint: string): string => `LmU_${fingerpri
 export const tsRecordTypeName = (fingerprint: string): string => `LmT_${fingerprint}`;
 
 /**
- * Backend conversions of a `ref` plan arrive with the recursive C, Go and TypeScript stages
- * (platform unions 04, stages 4, 7 and 8). Until then a lowerer that meets one refuses it by name.
+ * The deepest nesting of recursive values a host adapter converts, on every profile (platform
+ * unions 04). A value's depth is the number of recursive nominal values on its longest path
+ * (the outermost counts as 1): a `Chain` of `n` links ending in `End` has depth `n + 1`. List
+ * length and breadth do not count. A value deeper than this fails validation at its path.
  */
-export const recursiveConversionNotImplemented = (backend: string): Error =>
-    new Error(
-        `Recursive wire values are planned and declared, but ${backend} conversions are not yet ` +
-            'implemented',
-    );
+export const LM_WIRE_MAX_DEPTH = 1000;
+
+/**
+ * The stack an Emscripten program is linked with when its boundary has recursive types. The C
+ * converters recurse one to four frames per level up to `LM_WIRE_MAX_DEPTH` levels and the program
+ * releases a value of that depth recursively too; 1000 levels fit in well under 400 KiB at `-O0`
+ * (measured), and a wasm stack overflow corrupts memory silently instead of trapping.
+ */
+export const LM_WASM_RECURSIVE_STACK_BYTES = 1 << 20;
+
+const deepCache = new WeakMap<object, boolean>();
+/**
+ * Does converting this plan involve recursion, so the depth must be threaded through its
+ * conversion? True for a node on a type cycle, a `ref`, and anything that contains one. Plans
+ * that are not deep convert exactly as they did before recursive types existed.
+ */
+export function wireDeep(plan: WireValuePlan): boolean {
+    switch (plan.kind) {
+        case 'ref':
+            return true;
+        case 'record':
+        case 'union':
+        case 'list': {
+            const known = deepCache.get(plan);
+            if (known !== undefined) return known;
+            const found =
+                plan.kind === 'list'
+                    ? wireDeep(plan.element)
+                    : plan.kind === 'record'
+                      ? plan.recursive === true || plan.fields.some((field) => wireDeep(field.plan))
+                      : plan.recursive === true ||
+                        plan.cases.some((entry) => entry.payload.some(wireDeep));
+            deepCache.set(plan, found);
+            return found;
+        }
+        default:
+            return false;
+    }
+}
 
 /**
  * TS type text for a wire plan, as the public API sees it. A value whose wire type contains a

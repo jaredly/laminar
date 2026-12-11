@@ -2349,7 +2349,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             ].filter(needsAdapter),
         );
     const adapters =
-        library && !js && adapted.length ? `${WIRE_HELPERS}${unionAdapters(adapted)}\n` : '';
+        library && !js && adapted.length
+            ? `${WIRE_HELPERS}${unionAdapters(adapted, options.boundary?.aggregates ?? [])}\n`
+            : '';
     // Library hosts configure input/output once, before invoking an exported wrapper. The host
     // stays module-local so exported signatures contain only application values.
     const libraryEntry = library

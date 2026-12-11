@@ -787,8 +787,8 @@ describe('ts-node lists: generated program and staging', () => {
         });
         expect(other.abiFingerprint).not.toBe(emitted.abiFingerprint);
         expect(other.loweringFingerprint).not.toBe(emitted.loweringFingerprint);
-        expect(emitted.generatorVersion).toBe(3);
-        expect(emitted.recipe.generatorVersion).toBe(3);
+        expect(emitted.generatorVersion).toBe(4);
+        expect(emitted.recipe.generatorVersion).toBe(4);
     });
 
     it('generates no bindings module for a boundary with lists but no union', () => {

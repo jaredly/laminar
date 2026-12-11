@@ -158,6 +158,9 @@ impl Cli {
             Schema.Descriptor.UnionKind(_) -> Schema.Result.Err([
                 Schema.error(path, "unsupported", "a CLI flag type"),
             ])
+            Schema.Descriptor.RefKind(_) -> Schema.Result.Err([
+                Schema.error(path, "unsupported", "a CLI flag type"),
+            ])
         }
     }
 
@@ -213,6 +216,7 @@ impl Cli {
             Schema.Descriptor.RecordKind(fields) -> Schema.Input.IRecord(placeholderFields(fields))
             Schema.Descriptor.ListKind(_) -> Schema.Input.IList([])
             Schema.Descriptor.UnionKind(_) -> Schema.Input.ICase("", [])
+            Schema.Descriptor.RefKind(_) -> Schema.Input.ICase("", [])
         }
     }
 

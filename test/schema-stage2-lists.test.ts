@@ -501,18 +501,25 @@ impl Scene {
 });
 
 describe('derive schema lists and unions: rejected shapes', () => {
-    it('a recursive List(Self) still gives schema-cycle', () => {
-        expect(codes('type T := {children: List(T)}\nimpl T { derive schema }\n1')).toContain(
-            'schema-cycle',
-        );
-        expect(codes('type T := [Leaf, Node(T, T)]\nimpl T { derive schema }\n1')).toContain(
-            'schema-cycle',
-        );
-        expect(
-            codes(
-                'type A := [Leaf, Many(List(B))]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
-            ),
-        ).toContain('schema-cycle');
+    it('a cycle with no way out is still a schema-cycle (recursion is accepted only when productive)', () => {
+        // A record that holds itself, a union whose only case holds itself, and the pair form.
+        for (const source of [
+            'type T := {next: T}\nimpl T { derive schema }\n1',
+            'type T := [Node(T)]\nimpl T { derive schema }\n1',
+            'type T := [Node(T, T)]\nimpl T { derive schema }\n1',
+            'type A := [Wrap(B)]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+        ])
+            expect(codes(source)).toContain('schema-cycle');
+        const found = diagnostics('type T := {next: T}\nimpl T { derive schema }\n1');
+        expect(found.map((one) => one.message).join('\n')).toContain('ends the recursion');
+        // A cycle that has a union case, a list or an option on it is accepted.
+        for (const source of [
+            'type T := {children: List(T)}\nimpl T { derive schema }\n1',
+            'type T := [Leaf, Node(T, T)]\nimpl T { derive schema }\n1',
+            'type T := {next: Option(T)}\nimpl T { derive schema }\n1',
+            'type A := [Leaf, Many(List(B))]\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+        ])
+            expect(codes(source)).toEqual([]);
     });
 
     it('a structural union in a field is schema-unsupported with its hint', () => {
@@ -563,5 +570,170 @@ describe('derive schema lists and unions: rejected shapes', () => {
                 'type U := [A, B(Int)]\nimpl U { derive schema }\ntype S := {u: U = U.A}\nimpl S { derive schema }\n1',
             ),
         ).toContain('schema-default-unsupported');
+    });
+});
+
+// ---- Recursive types (platform unions 04, stage 5) ----
+
+const recursiveModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+impl Tree { derive schema }
+type Chain := [End, Link(Int, Chain)]
+impl Chain { derive schema }
+/// The first of a mutually recursive pair.
+type A := [AEnd, AMore(B)]
+type B := {items: List(A), n: Int}
+impl A { derive schema }
+impl B { derive schema }
+type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+impl Doc { derive schema }
+type Forest := List(Tree)
+impl Forest { derive schema }
+`;
+
+const leaf = (n: number) => `Schema.Input.ICase("Leaf", [Schema.Input.IInteger("${n}")])`;
+const branch = (...kids: string[]) =>
+    `Schema.Input.ICase("Branch", [Schema.Input.IList([${kids.join(', ')}])])`;
+
+// A descriptor as text, to see where the back-edges are.
+const descriptorText = `
+fn dtext(d: Schema.Descriptor): String {
+    match d {
+        Schema.Descriptor.NominalKind(name, _, inner) -> "nominal:\${name}(\${dtext(inner)})"
+        Schema.Descriptor.RefKind(name) -> "ref:\${name}"
+        Schema.Descriptor.UnionKind(cases) -> "union[\${ucases(cases)}]"
+        Schema.Descriptor.RecordKind(fields) -> "record[\${fcases(fields)}]"
+        Schema.Descriptor.ListKind(inner) -> "list(\${dtext(inner)})"
+        Schema.Descriptor.OptionKind(inner) -> "option(\${dtext(inner)})"
+        _ -> "leaf"
+    }
+}
+fn ucases(cases: List(Schema.UnionCase)): String {
+    match cases {
+        [] -> ""
+        [c, ...rest] -> "\${c.key}(\${dlist(c.payload)}),\${ucases(rest)}"
+    }
+}
+fn dlist(items: List(Schema.Descriptor)): String {
+    match items {
+        [] -> ""
+        [c, ...rest] -> "\${dtext(c)};\${dlist(rest)}"
+    }
+}
+fn fcases(fields: List(Schema.Field)): String {
+    match fields {
+        [] -> ""
+        [f, ...rest] -> "\${f.key}:\${dtext(f.schema)},\${fcases(rest)}"
+    }
+}
+`;
+
+describe('derive schema recursion: the Laminar codec', () => {
+    const roundTrip = (rootType: string, input: string) =>
+        execute(
+            `${recursiveModule}
+${prelude}
+{
+    let input = ${input}
+    match Schema.decode(${rootType}.schema(), input) {
+        Schema.Result.Ok(value) -> match Schema.encode(${rootType}.schema(), value) {
+            Schema.Result.Ok(back) -> "\${showInput(back)}|\${showInput(input)}"
+            Schema.Result.Err(errors) -> "encode:\${Schema.errorsText(errors)}"
+        }
+        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+    }
+}`,
+        ) as string;
+    const same = (text: string) => {
+        const [back, input] = text.split('|');
+        expect(text.includes('|')).toBe(true);
+        expect(back).toBe(input!);
+    };
+
+    it('round trips a Tree through a list, a Chain (direct recursion) and a mutual pair', () => {
+        same(roundTrip('Tree', branch(leaf(1), branch(), branch(leaf(2), branch(leaf(3))))));
+        same(roundTrip('Tree', leaf(9)));
+        same(
+            roundTrip(
+                'Chain',
+                `Schema.Input.ICase("Link", [Schema.Input.IInteger("1"), Schema.Input.ICase("Link", [Schema.Input.IInteger("2"), Schema.Input.ICase("End", [])])])`,
+            ),
+        );
+        same(
+            roundTrip(
+                'A',
+                `Schema.Input.ICase("AMore", [Schema.Input.IRecord([("items", Schema.Input.IList([Schema.Input.ICase("AEnd", []), Schema.Input.ICase("AMore", [Schema.Input.IRecord([("items", Schema.Input.IList([])), ("n", Schema.Input.IInteger("2"))])])])), ("n", Schema.Input.IInteger("1"))])])`,
+            ),
+        );
+    });
+
+    it('round trips a recursive record field, an option of itself and a list of itself', () => {
+        const doc = (title: string, body: string, kids: string[], tree = leaf(0)) =>
+            `Schema.Input.IRecord([("title", Schema.Input.IString("${title}")), ("body", ${body}), ("kids", Schema.Input.IList([${kids.join(', ')}])), ("tree", ${tree})])`;
+        const inner = doc('inner', 'Schema.Input.INone', []);
+        same(
+            roundTrip(
+                'Doc',
+                doc('outer', `Schema.Input.ISome(${inner})`, [inner, doc('b', 'Schema.Input.INone', [], branch(leaf(5)))]),
+            ),
+        );
+        // A nominal that wraps a list of a recursive type.
+        same(roundTrip('Forest', `Schema.Input.IList([${leaf(1)}, ${branch(leaf(2))}])`));
+    });
+
+    it('reports an error deep in a tree at its path', () => {
+        expect(
+            roundTrip(
+                'Tree',
+                branch(leaf(1), branch(`Schema.Input.ICase("Leaf", [Schema.Input.IBool(true)])`)),
+            ),
+        ).toBe('type:0.1.0.0.0');
+        expect(roundTrip('Tree', `Schema.Input.ICase("Nope", [])`)).toBe('union-tag:');
+    });
+
+    it('describes a recursive type finitely, with a RefKind at each back-edge', () => {
+        const result = execute(
+            `${recursiveModule}
+${prelude}
+${descriptorText}
+[
+    dtext(Schema.describe(Tree.schema())),
+    dtext(Schema.describe(Chain.schema())),
+    dtext(Schema.describe(A.schema())),
+    dtext(Schema.describe(B.schema())),
+    dtext(Schema.describe(Doc.schema())),
+]`,
+        ) as string[];
+        expect(result).toEqual([
+            'nominal:Tree(union[Branch(list(ref:Tree);),Leaf(leaf;),])',
+            'nominal:Chain(union[End(),Link(leaf;ref:Chain;),])',
+            'nominal:A(union[AEnd(),AMore(nominal:B(record[items:list(ref:A),n:leaf,]);),])',
+            'nominal:B(record[items:list(nominal:A(union[AEnd(),AMore(ref:B;),])),n:leaf,])',
+            'nominal:Doc(record[title:leaf,body:option(ref:Doc),kids:list(ref:Doc),tree:' +
+                'nominal:Tree(union[Branch(list(ref:Tree);),Leaf(leaf;),])' +
+                ',])',
+        ]);
+    });
+
+    it('decodes and encodes a tree nested 150 levels deep', () => {
+        const result = execute(
+            `${recursiveModule}
+${prelude}
+fn deepTree(n: Int): Schema.Input {
+    if n == 0 then { ${leaf(0)} } else { Schema.Input.ICase("Branch", [Schema.Input.IList([deepTree(n - 1)])]) }
+}
+{
+    let input = deepTree(150)
+    match Schema.decode(Tree.schema(), input) {
+        Schema.Result.Ok(value) -> match Schema.encode(Tree.schema(), value) {
+            Schema.Result.Ok(back) -> showInput(back) == showInput(input)
+            Schema.Result.Err(_) -> false
+        }
+        Schema.Result.Err(_) -> false
+    }
+}`,
+            {},
+            { maxSteps: 400_000_000 },
+        );
+        expect(result).toBe(true);
     });
 });

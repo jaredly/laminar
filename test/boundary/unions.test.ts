@@ -293,11 +293,13 @@ impl Host {
         const recursive = validateFixture(
             sourceFixture(`type Host := {}
 impl Host {
-    type Loop := { next: [Next(Loop), Stop] }
+    type Loop := { next: Loop }
     at :: (U32) => [Got(Loop), Nothing]
     fn at(n) { Nothing }
 }`),
         );
+        // A cycle with no case that ends it has no finite value (a cycle through a union case or
+        // a list is accepted since platform unions 04).
         expect(recursive.ok).toBe(false);
         if (!recursive.ok)
             expect(recursive.diagnostics.map((d) => d.code)).toContain('boundary/recursive-type');
@@ -417,8 +419,8 @@ fn main() { () }
 }
 
 // The ABI fingerprint covers the generator version, so advancing it (to 2 for union APIs, to 3 for
-// lists) moves this value deliberately: it was 152d4681... at generator version 1 and 71b8cbef...
-// at version 2. The wire node identities asserted above are unchanged since before platform
-// unions, and this constant must not move again unless the generator version or those shapes do.
+// lists, to 4 for nominal sums and recursive types) moves this value deliberately: it was 152d4681...
+// at generator version 1, 71b8cbef... at version 2 and def7528e... at version 3. The wire node
+// identities asserted above are unchanged since before platform unions, and this constant must not move again unless the generator version or those shapes do.
 const EXISTING_SHAPES_FINGERPRINT =
-    'sha256:def7528ec3ccca112fd429666c8220bb82d0e6695a249323be5a6db31db82399';
+    'sha256:789a94d47f27bf31d7c07d8dd10c267750337224eb6aeee599d431e18ec0b9bf';

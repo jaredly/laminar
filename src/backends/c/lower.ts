@@ -64,8 +64,9 @@ import type {
 import {
     cUnionNames,
     cUnionTypeName,
+    LM_WIRE_MAX_DEPTH,
     mapConcreteCase,
-    recursiveConversionNotImplemented,
+    wireDeep,
 } from '../../backend/boundary-wire.ts';
 
 type Completion = (body: Statement[]) => void;
@@ -478,9 +479,13 @@ export function lowerC(
             ? [
                   ...options.boundary.headers.map((header) => `#include "${header}"`),
                   '#include <string.h>',
-                  // List arrays hold structs and doubles, so `bytes` must be aligned for any
-                  // wire element. Boundaries without lists keep the byte-aligned declaration.
-                  ...(options.boundary.aggregates.some((entry) => entry.kind === 'list')
+                  // List arrays and recursive nodes hold structs and doubles, so `bytes` must be
+                  // aligned for any wire element. Other boundaries keep the byte-aligned declaration.
+                  ...(options.boundary.aggregates.some(
+                      (entry) =>
+                          entry.kind === 'list' ||
+                          ((entry.kind === 'record' || entry.kind === 'union') && entry.recursive),
+                  )
                       ? [
                             '#include <stddef.h>',
                             'typedef struct lm_arena_block { struct lm_arena_block *previous; _Alignas(max_align_t) unsigned char bytes[]; } lm_arena_block;',
@@ -490,6 +495,14 @@ export function lowerC(
                         ]),
                   'typedef struct { lm_arena_block *last; size_t length; } lm_arena;',
                   'enum { LM_CONV_OK = 0, LM_CONV_INVALID = 1, LM_CONV_ALLOC = 2 };',
+                  // Platform unions 04: the deepest nesting of recursive values a conversion
+                  // accepts (see `LM_WIRE_MAX_DEPTH` in the generator).
+                  ...(options.boundary.aggregates.some(
+                      (entry) =>
+                          (entry.kind === 'record' || entry.kind === 'union') && entry.recursive,
+                  )
+                      ? [`#define LM_WIRE_MAX_DEPTH ${LM_WIRE_MAX_DEPTH}u`]
+                      : []),
               ]
             : []),
         '#include <stdio.h>',
@@ -1627,10 +1640,71 @@ export function lowerC(
         bytesHelpers = { input, output };
         return bytesHelpers;
     };
+    /** The depth argument of a helper call (nothing when the plan does not involve recursion). */
+    const da = (plan: WireValuePlan, depth = 'depth'): string =>
+        wireDeep(plan) ? `, ${depth}` : '';
+    /** The aggregate a `ref` names; its body is declared in the aggregate table. */
+    const refTarget = (plan: Extract<WireValuePlan, { kind: 'ref' }>) =>
+        boundary?.aggregates.find(
+            (entry) => entry.kind === plan.target && entry.fingerprint === plan.fingerprint,
+        ) ?? unsupported(`A reference to ${plan.fingerprint} has no declaration`);
+    /**
+     * A recursive reference held in a record field, union payload item or constructor slot is a
+     * `const T *`: never NULL for a present value, and read only for the call. The helper checks
+     * it, then converts the pointee with the target's own helper one level deeper. Output
+     * allocates the pointee from the arena (aligned for any wire struct, zeroed), so releasing
+     * the arena frees the whole tree.
+     */
+    const refHelper = (
+        plan: Extract<WireValuePlan, { kind: 'ref' }>,
+        layoutId: string,
+        direction: 'in' | 'out',
+    ): string => {
+        const key = `ref:${direction}:${plan.fingerprint}:${layoutId}`;
+        const cached = boundaryHelperNames.get(key);
+        if (cached) return cached;
+        const ctype = type(layoutId);
+        const wtype = cWireType(plan);
+        let name = `lm_${direction === 'in' ? 'from' : 'to'}_wire_ref_${plan.fingerprint}`;
+        while (boundaryHelperTaken.has(name)) name += '_x';
+        boundaryHelperTaken.add(name);
+        boundaryHelperNames.set(key, name);
+        const signature =
+            direction === 'in'
+                ? `int ${name}(const ${wtype} *value, ${ctype} *out, uint32_t depth)`
+                : `int ${name}(${ctype} value, const ${wtype} **out, lm_arena *arena, uint32_t depth)`;
+        declarations.push(signature + ';');
+        const body: Statement[] = [];
+        refs.within(name, () => {
+            const child = wireHelper(refTarget(plan), layoutId, direction);
+            if (direction === 'in') {
+                body.push(
+                    {
+                        head: 'if (!value)',
+                        body: [cc`*out = (${ctype}){0};`, 'return LM_CONV_INVALID;'],
+                    },
+                    cc`return ${use(child)}(*value, out, depth + 1);`,
+                );
+            } else {
+                body.push(
+                    '*out = NULL;',
+                    cc`${wtype} *node = ${use('lm_arena_alloc')}(arena, sizeof *node);`,
+                    { head: 'if (!node)', body: ['return LM_CONV_ALLOC;'] },
+                    'memset(node, 0, sizeof *node);',
+                    cc`int status = ${use(child)}(value, node, arena, depth + 1);`,
+                    { head: 'if (status)', body: ['return status;'] },
+                    '*out = node;',
+                    'return LM_CONV_OK;',
+                );
+            }
+        });
+        boundaryHelpers.push({ signature, body });
+        return name;
+    };
     /** Generate (once) the wire<->concrete conversion for one plan at one concrete layout. */
     const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
-        // Platform unions 04 stages 7 and 8: a recursive reference calls the helper of its target.
-        if (plan.kind === 'ref') throw recursiveConversionNotImplemented('C');
+        // Platform unions 04, stage 7: a recursive reference is a pointer slot onto its target.
+        if (plan.kind === 'ref') return refHelper(plan, layoutId, direction);
         const key = `${direction}:${plan.fingerprint}:${layoutId}`;
         const cached = boundaryHelperNames.get(key);
         if (cached) return cached;
@@ -1640,14 +1714,29 @@ export function lowerC(
         while (boundaryHelperTaken.has(name)) name += '_x';
         boundaryHelperTaken.add(name);
         boundaryHelperNames.set(key, name);
+        // A plan that involves recursion also takes the depth reached so far (a `ref` hop is one
+        // level deeper); every other helper keeps its signature.
+        const deepPlan = wireDeep(plan);
+        const dp = deepPlan ? ', uint32_t depth' : '';
         const signature =
             direction === 'in'
-                ? `int ${name}(${wtype} value, ${ctype} *out)`
-                : `int ${name}(${ctype} value, ${wtype} *out, lm_arena *arena)`;
+                ? `int ${name}(${wtype} value, ${ctype} *out${dp})`
+                : `int ${name}(${ctype} value, ${wtype} *out, lm_arena *arena${dp})`;
         declarations.push(signature + ';');
         // Keep -Wall -Werror happy for scalar cases that use neither parameter.
         const body: Statement[] =
             direction === 'in' ? ['(void)value;'] : ['(void)value;', '(void)arena;'];
+        if (deepPlan) body.push('(void)depth;');
+        // Every node of a type cycle is a level check: a value nested deeper than the cap (or a
+        // host's cyclic pointer graph) is invalid instead of overflowing the stack.
+        if ((plan.kind === 'record' || plan.kind === 'union') && plan.recursive)
+            body.push({
+                head: 'if (depth >= LM_WIRE_MAX_DEPTH)',
+                body: [
+                    direction === 'in' ? cc`*out = (${ctype}){0};` : cc`*out = (${wtype}){0};`,
+                    'return LM_CONV_INVALID;',
+                ],
+            });
         refs.within(name, () => {
             const concreteLayout = layout(layoutId);
             // A resource is a one-case wrapper around its handle scalar, and a borrowed
@@ -1713,10 +1802,14 @@ export function lowerC(
             if (plan.kind === 'list') {
                 const wireElement = cWireType(plan.element);
                 const invalid: Statement = 'return LM_CONV_INVALID;';
+                // A `ref` element is stored in place in the array, not behind a pointer slot, so
+                // the list converts it with the target's helper itself, one level deeper.
+                const elementPlan = plan.element.kind === 'ref' ? refTarget(plan.element) : plan.element;
+                const elementDepth = plan.element.kind === 'ref' ? 'depth + 1' : 'depth';
                 if (concreteLayout.kind === 'vector') {
                     const elementLayout = element(layoutId);
                     const elementType = type(elementLayout);
-                    const helper = wireHelper(plan.element, elementLayout, direction);
+                    const helper = wireHelper(elementPlan, elementLayout, direction);
                     const s = wireVar('status');
                     if (direction === 'in') {
                         const elements = wireVar('elements');
@@ -1735,7 +1828,7 @@ export function lowerC(
                             {
                                 head: 'for (size_t i = 0; i < (size_t)value.length; i++)',
                                 body: [
-                                    cc`int ${s} = ${use(helper)}(value.data[i], &${elements}[i]);`,
+                                    cc`int ${s} = ${use(helper)}(value.data[i], &${elements}[i]${da(elementPlan, elementDepth)});`,
                                     {
                                         head: `if (${s})`,
                                         body: [
@@ -1773,7 +1866,7 @@ export function lowerC(
                             {
                                 head: 'for (size_t i = 0; i < value.length; i++)',
                                 body: [
-                                    cc`int ${s} = ${use(helper)}(value.elements[i], &data[i], arena);`,
+                                    cc`int ${s} = ${use(helper)}(value.elements[i], &data[i], arena${da(elementPlan, elementDepth)});`,
                                     { head: `if (${s})`, body: [cc`return ${s};`] },
                                 ],
                             },
@@ -1805,7 +1898,7 @@ export function lowerC(
                 const consTag = tagValue(layoutId, cons.index);
                 const nilTag = tagValue(layoutId, nil.index);
                 const consMember = `v${cons.index}`;
-                const helper = wireHelper(plan.element, headLayout, direction);
+                const helper = wireHelper(elementPlan, headLayout, direction);
                 const s = wireVar('status');
                 const cell = wireVar('cell');
                 if (direction === 'in') {
@@ -1825,7 +1918,7 @@ export function lowerC(
                             head: 'for (uint64_t i = value.length; i > 0; i--)',
                             body: [
                                 cc`${headType} ${item} = (${headType}){0};`,
-                                cc`int ${s} = ${use(helper)}(value.data[i - 1], &${item});`,
+                                cc`int ${s} = ${use(helper)}(value.data[i - 1], &${item}${da(elementPlan, elementDepth)});`,
                                 {
                                     head: `if (${s})`,
                                     body: [
@@ -1882,7 +1975,7 @@ export function lowerC(
                             head: `for (size_t i = 0; i < ${count}; i++)`,
                             body: [
                                 cc`${cellType} *${cell} = ${cursor}.as.${consMember};`,
-                                cc`int ${s} = ${use(helper)}(${cell}->item0, &${data}[i], arena);`,
+                                cc`int ${s} = ${use(helper)}(${cell}->item0, &${data}[i], arena${da(elementPlan, elementDepth)});`,
                                 { head: `if (${s})`, body: [cc`return ${s};`] },
                                 cc`${cursor} = ${cell}->item1;`,
                             ],
@@ -1929,7 +2022,7 @@ export function lowerC(
                             const helper = wireHelper(entry.payload[0]!, itemLayout(0), 'in');
                             arm.push(
                                 cc`${itemType} ${item} = (${itemType}){0};`,
-                                cc`int ${s} = ${use(helper)}(value.as.${wireItem(0)}, &${item});`,
+                                cc`int ${s} = ${use(helper)}(value.as.${wireItem(0)}, &${item}${da(entry.payload[0]!)});`,
                                 { head: `if (${s})`, body: [cc`return ${s};`] },
                             );
                             if (mapped.storage === 'boxed') {
@@ -1966,7 +2059,7 @@ export function lowerC(
                                         cleanup,
                                     );
                                 arm.push(
-                                    cc`int ${s} = ${use(helper)}(value.as.${wireItem(item)}, &${tuple}.item${item});`,
+                                    cc`int ${s} = ${use(helper)}(value.as.${wireItem(item)}, &${tuple}.item${item}${da(payload)});`,
                                     { head: `if (${s})`, body: [...cleanup, cc`return ${s};`] },
                                 );
                             });
@@ -2003,7 +2096,7 @@ export function lowerC(
                                           ? `value.as.${concreteMember}->item${item}`
                                           : `value.as.${concreteMember}.item${item}`;
                                 arm.push(
-                                    cc`int ${s} = ${use(helper)}(${source}, &out->as.${wireItem(item)}, arena);`,
+                                    cc`int ${s} = ${use(helper)}(${source}, &out->as.${wireItem(item)}, arena${da(payload)});`,
                                     { head: `if (${s})`, body: [fail, cc`return ${s};`] },
                                 );
                             });
@@ -2036,7 +2129,7 @@ export function lowerC(
                     const value0 = wireVar('payload');
                     const s = wireVar('status');
                     body.push(cc`${payloadType} ${value0} = (${payloadType}){0};`);
-                    body.push(cc`int ${s} = ${use(child)}(value, &${value0});`);
+                    body.push(cc`int ${s} = ${use(child)}(value, &${value0}${da(plan)});`);
                     // The child releases its own partial value on failure.
                     body.push({ head: `if (${s})`, body: [cc`return ${s};`] });
                     if (boxed) {
@@ -2062,7 +2155,7 @@ export function lowerC(
                             cc`${payloadType} ${value0} = *value.as.v0;`,
                         );
                     else body.push(cc`${payloadType} ${value0} = value.as.v0;`);
-                    body.push(cc`return ${use(child)}(${value0}, out, arena);`);
+                    body.push(cc`return ${use(child)}(${value0}, out, arena${da(plan)});`);
                 }
                 return;
             }
@@ -2105,7 +2198,7 @@ export function lowerC(
                             );
                         failWith.push(cc`*out = (${ctype}){0};`);
                         body.push(
-                            cc`int ${s} = ${use(helper)}(value.${cWireField(field)}, &out->item${field.concreteIndex});`,
+                            cc`int ${s} = ${use(helper)}(value.${cWireField(field)}, &out->item${field.concreteIndex}${da(field.plan)});`,
                             { head: `if (${s})`, body: [...failWith, cc`return ${s};`] },
                         );
                         completed.push({ index: field.concreteIndex, layout: child.layout });
@@ -2120,7 +2213,7 @@ export function lowerC(
                         const helper = wireHelper(field.plan, child.layout, 'out');
                         const s = wireVar('status');
                         body.push(
-                            cc`int ${s} = ${use(helper)}(value.item${field.concreteIndex}, &out->${cWireField(field)}, arena);`,
+                            cc`int ${s} = ${use(helper)}(value.item${field.concreteIndex}, &out->${cWireField(field)}, arena${da(field.plan)});`,
                             { head: `if (${s})`, body: [cc`return ${s};`] },
                         );
                     }
@@ -2208,7 +2301,7 @@ export function lowerC(
                 const helper = wireHelper(parameter, abi.arguments[index]!, 'out');
                 const s = wireVar('status');
                 body.push(cc`${wire} ${value} = (${wire}){0};`);
-                body.push(cc`int ${s} = ${use(helper)}(arg${index}, &${value}, &inputs);`, {
+                body.push(cc`int ${s} = ${use(helper)}(arg${index}, &${value}, &inputs${da(parameter, '0')});`, {
                     head: `if (${s})`,
                     body: [
                         'lm_arena_reset(&inputs);',
@@ -2283,7 +2376,7 @@ export function lowerC(
                               ? cc`${err}.as.v${concrete.index}`
                               : cc`${err}.as.v${concrete.index}.item${item}`;
                         arm.push(
-                            cc`int ${s} = ${use(helper)}(${outcome}.as.declared.error.as.c${entry.discriminator}.v${item}, &${target});`,
+                            cc`int ${s} = ${use(helper)}(${outcome}.as.declared.error.as.c${entry.discriminator}.v${item}, &${target}${da(payload, '0')});`,
                             {
                                 head: `if (${s})`,
                                 body: [
@@ -2312,7 +2405,7 @@ export function lowerC(
                                 const helper = wireHelper(plan.signature.result, abi.result, 'in');
                                 const s = wireVar('status');
                                 return [
-                                    cc`int ${s} = ${use(helper)}(${outcome}.as.ok.value, &${result});`,
+                                    cc`int ${s} = ${use(helper)}(${outcome}.as.ok.value, &${result}${da(plan.signature.result, '0')});`,
                                     {
                                         head: `if (${s})`,
                                         body: [
@@ -2351,7 +2444,7 @@ export function lowerC(
                         const helper = wireHelper(plan.signature.result, abi.result, 'in');
                         const s = wireVar('status');
                         return [
-                            cc`int ${s} = ${use(helper)}(${outcome}.as.ok.value, &${result});`,
+                            cc`int ${s} = ${use(helper)}(${outcome}.as.ok.value, &${result}${da(plan.signature.result, '0')});`,
                             {
                                 head: `if (${s})`,
                                 body: [
@@ -2433,7 +2526,7 @@ export function lowerC(
                 const s = wireVar('status');
                 body.push(cc`${type(layoutId)} ${value} = (${type(layoutId)}){0};`);
                 if (entry.argsType) {
-                    body.push(cc`int ${s} = ${use(helper)}(args->a${index}, &${value});`, {
+                    body.push(cc`int ${s} = ${use(helper)}(args->a${index}, &${value}${da(parameter, '0')});`, {
                         head: `if (${s})`,
                         body: [
                             cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry argument");`,
@@ -2502,7 +2595,7 @@ export function lowerC(
                               ? cc`${raised}.as.error.as.v${concrete.index}`
                               : cc`${raised}.as.error.as.v${concrete.index}.item${item}`;
                         arm.push(
-                            cc`int ${s} = ${use(helper)}(${source}, &out->as.declared.error.as.c${casePlan.discriminator}.v${item}, ${arena});`,
+                            cc`int ${s} = ${use(helper)}(${source}, &out->as.declared.error.as.c${casePlan.discriminator}.v${item}, ${arena}${da(payload, '0')});`,
                             {
                                 head: `if (${s})`,
                                 body: [
@@ -2537,7 +2630,7 @@ export function lowerC(
                 const helper = wireHelper(entry.signature.result, abi.result, 'out');
                 const s = wireVar('status');
                 body.push(
-                    cc`int ${s} = ${use(helper)}(${err}, &out->as.ok.value, ${arena});`,
+                    cc`int ${s} = ${use(helper)}(${err}, &out->as.ok.value, ${arena}${da(entry.signature.result, '0')});`,
                     {
                         head: `if (${s})`,
                         body: [
@@ -2559,7 +2652,7 @@ export function lowerC(
                 const helper = wireHelper(entry.signature.result, abi.result, 'out');
                 const s = wireVar('status');
                 body.push(
-                    cc`int ${s} = ${use(helper)}(${raised}, &out->as.ok.value, ${arena});`,
+                    cc`int ${s} = ${use(helper)}(${raised}, &out->as.ok.value, ${arena}${da(entry.signature.result, '0')});`,
                     {
                         head: `if (${s})`,
                         body: [

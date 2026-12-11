@@ -7,13 +7,14 @@
 //
 //   text      <span>text</span>
 //   column    <div class="tea-column">...</div>        row   <div class="tea-row">...</div>
-//   button    <button data-action="n" data-message="hex">label</button>
-//   checkbox  <label><input type="checkbox" data-action="n" data-message="hex" [checked]>label</label>
+//   button    <button data-action="n" data-message="json">label</button>
+//   checkbox  <label><input type="checkbox" data-action="n" data-message="json" [checked]>label</label>
 //   error     <pre class="tea-error">reason</pre>
 //
-// `data-action` is the 1-based document-order index the terminal host's `click` command uses, and
-// `data-message` is the hex of the canonical message bytes the program put in the view.
-import type { ViewNode } from './view.js';
+// `data-action` is the 1-based document-order index the terminal host's `click` command uses (a click
+// resolves the message through the app, which holds the `Msg` value the program put in the view), and
+// `data-message` is that message as JSON text, for inspection.
+import { jsonText, type ViewNode } from './view.js';
 
 export type VNode = {
     readonly tag: string;
@@ -30,26 +31,24 @@ const el = (tag: string, attrs: Record<string, string>, children: (VNode | strin
 export function toVirtual(view: ViewNode): VNode {
     let index = 0;
     const walk = (node: ViewNode): VNode => {
-        switch (node.t) {
-            case 'text':
-                return el('span', {}, [node.s]);
-            case 'column':
-                return el('div', { class: 'tea-column' }, node.c.map(walk));
-            case 'row':
-                return el('div', { class: 'tea-row' }, node.c.map(walk));
-            case 'button':
-                return el('button', { 'data-action': String(++index), 'data-message': node.m }, [node.s]);
-            case 'checkbox': {
+        switch (node.tag) {
+            case 'Text':
+                return el('span', {}, [node.items[0]]);
+            case 'Column':
+                return el('div', { class: 'tea-column' }, node.items[0].map(walk));
+            case 'Row':
+                return el('div', { class: 'tea-row' }, node.items[0].map(walk));
+            case 'Button':
+                return el('button', { 'data-action': String(++index), 'data-message': jsonText(node.items[1]) }, [node.items[0]]);
+            case 'Checkbox': {
                 const attrs: Record<string, string> = {
                     type: 'checkbox',
                     'data-action': String(++index),
-                    'data-message': node.m,
+                    'data-message': jsonText(node.items[2]),
                 };
-                if (node.v) attrs.checked = '';
-                return el('label', {}, [el('input', attrs), node.s]);
+                if (node.items[1]) attrs.checked = '';
+                return el('label', {}, [el('input', attrs), node.items[0]]);
             }
-            case 'error':
-                return el('pre', { class: 'tea-error' }, [node.s]);
         }
     };
     return walk(view);
@@ -71,7 +70,7 @@ export function toHtml(node: VNode | string): string {
     return `<${node.tag}${attrs}>${node.children.map(toHtml).join('')}</${node.tag}>`;
 }
 
-/** The element a click on action `index` (1-based) would hit, and the message it carries. */
+/** The element a click on action `index` (1-based) would hit, and the message it carries (as JSON text). */
 export function findAction(root: VNode, index: number): { element: VNode; message: string } | undefined {
     const search = (node: VNode | string): VNode | undefined => {
         if (typeof node === 'string') return undefined;

@@ -2,7 +2,7 @@
 
 exports[`recursive types: contract picture Tree through a list 1`] = `
 {
-  "abiFingerprint": "sha256:74aab94938aea21dfb30b56b0be356eedc9f5263249a86535eb4d4f528a3e47d",
+  "abiFingerprint": "sha256:9407b3edb73156e19896ae48b5ac26fc8e5d9066cd8715956da8e5002eb38b65",
   "components": [
     [
       "int#0",
@@ -54,7 +54,7 @@ exports[`recursive types: contract picture Tree through a list 1`] = `
 
 exports[`recursive types: contract picture mutual recursion and a generic recursive type 1`] = `
 {
-  "abiFingerprint": "sha256:b92afa50f2a8055f371cd31eb4ecdbc20afeb10f95365d06142b096ab2d48e0b",
+  "abiFingerprint": "sha256:6ba5df26d005fb77fef25c3e846b5932e64fdd5729f183a6273d90620637f2aa",
   "components": [
     [
       "A",

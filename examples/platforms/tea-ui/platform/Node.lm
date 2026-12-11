@@ -2,9 +2,10 @@
 // leaves carry a message of the application's own `Msg` type: a click does not call back into
 // the program, it hands the host a message value to feed into the next `update`.
 //
-// The tree itself never crosses the host boundary (a recursive union is not in the wire subset).
-// The driver serializes it to a JSON string, with every message replaced by its canonical
-// schema bytes in hex, and the host renders that string.
+// The tree crosses the host boundary as it is: a recursive generic union is an ordinary boundary
+// value, so the host receives a nested object tree (`{tag: 'Column', items: [[...]]}`) and a
+// `Button` or `Checkbox` carries the application's `Msg` as a plain object, which the host passes
+// straight back to the next `platformStep`. No serialization sits in between.
 type Node(m) := [
     Text(String),
     Column(List(Node(m))),

@@ -213,6 +213,13 @@ because no conversion exists yet (the TypeScript, C and Go lowerers refuse a `re
 
 ## Stage 4: TypeScript glue and publication (first, because tea-ui needs only TS)
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `ts-node` and `ts-browser` accept and
+emit nominal sums and recursive types (the C and Go profiles, `emscripten-node` and `wasm-browser` keep both gates).
+Conversions are named adapter functions per recursive union or record, called by name at a `ref` with a depth
+counter checked against the new shared `LM_WIRE_MAX_DEPTH = 1000` (`src/backend/boundary-wire.ts`). Depth is the
+number of recursive nominal values on a path, so `n` chain links are `n + 1` levels. `test/boundary/ts-recursive.test.ts`
+covers the plan's list. The generator version was not advanced (see the log); do it with the last stage.
+
 - `toPublic`/`fromPublic` become named, mutually recursive adapter functions per cyclic union, called by name
   where the plan has a `ref` (inline expansion cannot be unbounded). Thread a depth counter through
   `fromPublic`; exceeding `LM_WIRE_MAX_DEPTH` fails at the path. Internal-to-public conversion is trusted but
@@ -230,6 +237,15 @@ cap, a cyclic host object, a mutated input after the call (aliasing), `Chain` of
 substructure (a DAG, not a cycle) accepted, a recursive value in a checked-error payload.
 
 ## Stage 5: `derive schema` recursion
+
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `derive schema` accepts a type that
+reaches itself (through a union case, a list or an option) and refuses a cycle with no finite value as `schema-cycle`
+with a new message. The Laminar codec calls `T.schema()` at each recursive hop; the descriptor stays finite by
+unfolding the other members of a cycle inline and ending every back-edge in the new `Schema.Descriptor.RefKind(name)`.
+The generated JavaScript artifact labels the expansion a back-edge names with `rec` and reads a `nominal` node as a
+reference to it. `schemaTransportVersion` is 3 and `schemaEncodingVersion` is 4; the bytes are unchanged, and both
+writers (Laminar `Snapshot.encodeInput`, generated `encodeInput`) now refuse nesting past 64 with `transport-depth`,
+exactly where `Schema.decodeBytes` does.
 
 Independent of stages 1 to 4 (shares only the cycle-fingerprint idea); can run in parallel.
 
@@ -262,6 +278,11 @@ over-the-limit nesting; a recursive type inside a record field and inside an opt
 
 ## Gate before stage 6
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): task 05's measurements did not exist, so
+`bench/tea-ui-step.ts` measured the step before and after stage 6 on the `todo` app (toggle at 10, 100, 400 tasks: 2.7, 23.0
+and 83.2 ms before; 0.03, 0.12 and 0.27 ms after; 0.82 ms at 1000). Most of the old cost was the snapshot round trip and the
+JSON and hex view, so stage 6 was the big win and 06 buys little at these sizes.
+
 Look at task 05's measurements (stage 0, item 4). The native `Node(Msg)` removes JSON and hex but the step is
 still O(model) (decode into Laminar storage, re-expose publicly) because of deep copy at the boundary. If most
 of the cost was the snapshot round trip, stage 6 helps a lot; if it was view building, it helps less, and 06
@@ -269,6 +290,14 @@ is the real fix. Stage 6 is still worth doing (it deletes `Render.lm` and the he
 but record the measurement before and after.
 
 ## Stage 6: tea-ui with native values
+
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `Render.lm` and the hex path are gone, `Model`,
+`Msg` and the view cross as real values, `platform.json` lists `platformStart`, `platformStep`, `platformSave` and
+`platformLoad`, and `test/platforms/phase6-tea-ui.test.ts` passes. Deviations: `platformLoad` returns a `Step` (so a restore
+has a view; bad bytes give status 1 and `init()` as a placeholder model); the real application exposed two TypeScript
+boundary defects, fixed here (a declared nominal record was converted unboxed; `Option` is accepted on the TypeScript profiles
+only, as a nominal sum, because `Model` holds options, a stop-gap for task 07); and the trace's frames are identical to the
+old transport's except for the two host-side validation messages (226 of 228 form frames).
 
 - **Wrappers** (`entry.lm`): `platformStart() -> Step`, `platformStep(model: Model, msg: Msg) -> Step`, where
   `Step := {status: Int, model: Model, view: Node(Msg), message: String}`. A parameterized `Step(model, msg)`
@@ -304,6 +333,16 @@ time on the workload from 05.
 
 ## Stage 7: C conversions and ownership
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): the C converters handle nominal sums and
+recursive types, so `c-native`, `emscripten-node` and `wasm-browser` accept and emit them (Go keeps both gates; the
+internal flag `BoundarySpec.allowNominalSums` now defaults to on for every profile but `go-native`, and an explicit
+`false` restores the old rejection). The depth counter matches the TypeScript definition exactly (1000 levels, the
+outermost recursive value is level 1, a `ref` hop adds one). `test/boundary/c-recursive.test.ts` runs a real C host
+under ASan and UBSan with optimization off and on, plus an assembled `emscripten-node` build. Findings: a wasm stack
+of 64 KiB (Emscripten's default) cannot hold 1000 levels, so a recursive Emscripten boundary now links with
+`-sSTACK_SIZE` (new optional recipe field `stackBytes`); AddressSanitizer's leak check does not exist on macOS, so the
+test also compiles the generated program against counting allocator wrappers.
+
 - Forward typedefs and definitions per stage 3. Direct recursion is a pointer field; the host owns input
   storage for the call, and outputs live in the outcome arena like every other aggregate.
 - **Input.** Convert a recursive value with a depth counter threaded through the element conversions;
@@ -319,6 +358,14 @@ time on the workload from 05.
 
 ## Stage 8: Go conversions
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): the Go converters handle nominal sums and
+recursive types, so `go-native` accepts and emits them and the last gate is gone (`BoundarySpec.allowNominalSums` now defaults
+to on for every profile, and the `emitBoundary` refusal and its two placeholder errors are deleted; an explicit `false` still
+restores the old rejection). The depth counter matches the TypeScript and C definition exactly (1000 levels, the outermost
+recursive value is level 1, a `ref` hop adds one, both directions: 1000 pass and 1001 fail). `test/boundary/go-recursive.test.ts`
+runs a real Go host with the stack limit lowered to 16 MiB, optimization on and off. A missing toolchain is UNAVAILABLE
+(`LAMINAR_REQUIRE_GO_RECURSIVE` makes it a failure).
+
 - Pointer field for direct recursion, slice element for list recursion; nil pointer where a value is required
   is a validation failure; the depth cap as in C. Output copies into fresh storage so no producer memory aliases
   the host's. Preserve panic/host-fault classification and lifecycle rules.
@@ -327,6 +374,11 @@ time on the workload from 05.
   lists inside a tree, a recursive value in an error payload.
 
 ## Stage 9: conformance, diagnostics and documentation
+
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `test/boundary/recursive-conformance.test.ts` runs
+one transcript on all six profiles (`LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE=1` makes a missing toolchain a failure), the generator
+version is now 4 (pinned fingerprints and two snapshots refreshed, nothing else), the guide and task documents are updated, positive
+probes were added beside the surviving `Option`/tuple/callback rejections, and the completion criteria are checked in the log.
 
 One corpus on all six profiles (`c-native`, `go-native`, `ts-node`, `emscripten-node`, `ts-browser`,
 `wasm-browser`) mirroring `union-conformance` and `list-conformance`: native and Node profiles execute it,
