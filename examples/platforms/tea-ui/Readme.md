@@ -53,8 +53,9 @@ the [platform author guide](../../../docs/platform-author-guide.md#what-derive-s
   TypeScript form (`items` absent for a case without values), and its cases are sorted by name;
 - a `Model` can hold a list (`todo`: `items: List(Item)`), which is a plain array in the generated form;
 - a list or a union field cannot have a default (`schema-default-unsupported`);
-- **no recursion**: a `Msg` that contains itself, directly or through a list, fails the contract with `schema-cycle`
-  (tested). Tree-shaped state needs task 04.
+- **recursion** is allowed when something ends it (a union case without it, a list or an option): a `Msg` that
+  contains itself, directly or through a list, derives a schema; a cycle with no way out is `schema-cycle` (tested).
+  A snapshot nests at most 64 levels of `Schema.Input` (`transport-depth`).
 
 In the generated TypeScript forms `Int` and `U64` are decimal text and `U8`/`U32` are numbers.
 
@@ -81,7 +82,7 @@ the wrapper never throws, which the TypeScript profiles require):
 An unexpected failure (a trap, a host exception) is not a status: the host sees an exception, keeps the snapshot it
 had and carries on (`fatal` app; the TypeScript module is reusable after one, unlike a native instance).
 
-**Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 2; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
+**Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 3, the version-2 bytes; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
 `Snapshot.lm` and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
 snapshot and saving it again returns the same bytes. The generated TypeScript `encodeInput` writes identical bytes
 (the test compares them on every frame of every trace). Limit 1 MiB.

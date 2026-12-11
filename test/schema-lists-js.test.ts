@@ -7,6 +7,11 @@
 // stage 5). Values the Laminar `Input` cannot express (holes, accessors, extra keys on a union,
 // cycles) are checked on the validator alone.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { generateSchemaArtifact } from '../src/schema-js.ts';
@@ -823,5 +828,302 @@ describe('list and union external artifact: malformed JavaScript values', () => 
         const over = model.encodeInput(withCounts(new Array(300_000).fill('1')));
         expect(over.ok).toBe(false);
         expect(over.errors![0]!.code).toBe('transport-too-large');
+    });
+});
+
+// ---- Recursive types (platform unions 04, stage 5) ----
+//
+// A recursive type's artifact is a finite tree with back-edges: the first expansion of each type on a
+// path is inlined, a type met again below it is a `nominal` reference node, and the expansion it
+// points at carries `rec`. The validator and the byte encoder follow a reference to its expansion.
+
+const treeModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+impl Tree {
+    derive schema
+    fn leaves(value: Tree): Int {
+        match value {
+            Tree.Leaf(n) -> 1
+            Tree.Branch(kids) -> leavesOf(kids)
+        }
+    }
+    fn leavesOf(kids: List(Tree)): Int {
+        match kids {
+            [] -> 0
+            [kid, ...rest] -> leaves(kid) + leavesOf(rest)
+        }
+    }
+}
+`;
+const chainModule = `type Chain := [End, Link(Int, Chain)]
+impl Chain {
+    derive schema
+}
+`;
+const pairModule = `type opaque A := [AEnd, AMore(B)]
+type opaque B := {items: List(A), n: Int}
+impl A {
+    derive schema
+}
+impl B {
+    derive schema
+}
+`;
+const docModule = `import Tree
+type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+impl Doc {
+    derive schema
+}
+`;
+const recursiveFiles = {
+    '/app/Tree.lm': treeModule,
+    '/app/Chain.lm': chainModule,
+    '/app/A.lm': pairModule,
+    '/app/Doc.lm': docModule,
+};
+const recursiveImports = 'import Tree\nimport Chain\nimport A\nimport Doc\n';
+const recursiveInterfaces = analyzeProgram(root(`${recursiveImports}1`), {
+    host: new MemoryModuleHost(recursiveFiles),
+    mode: 'dual',
+}).interfaces;
+const recursiveArtifact = (file: string, name: string) => {
+    const artifact = generateSchemaArtifact(
+        recursiveInterfaces.values(),
+        declarationIdentity(`/app/${file}.lm`, [name]),
+        { typeName: `${name}Input` },
+    );
+    return { artifact, ...runtimeOf(artifact) };
+};
+const treeArtifact = recursiveArtifact('Tree', 'Tree');
+const chainArtifact = recursiveArtifact('Chain', 'Chain');
+const pairArtifact = recursiveArtifact('A', 'A');
+const docArtifact = recursiveArtifact('Doc', 'Doc');
+
+const executeRecursive = (text: string, maxSteps = 200_000_000) =>
+    executeTypedProgram(
+        checkProgram(root(text), { host: new MemoryModuleHost(recursiveFiles), mode: 'dual' }),
+        { maxSteps },
+    );
+
+const leafValue = (n: number) => ({ tag: 'Leaf', items: [String(n)] });
+const branchValue = (...kids: unknown[]) => ({ tag: 'Branch', items: [kids] });
+const chainValue = (links: number): unknown => {
+    let value: unknown = { tag: 'End' };
+    for (let index = 0; index < links; index++) value = { tag: 'Link', items: ['1', value] };
+    return value;
+};
+
+describe('recursive schemas: the generated JavaScript artifact', () => {
+    it('describes a recursive type as a finite tree with a labelled root and a reference', () => {
+        const descriptor = treeArtifact.artifact.descriptor as any;
+        expect(descriptor.rec).toEqual([declarationIdentity('/app/Tree.lm', ['Tree'])]);
+        const branch = descriptor.cases.find((one: any) => one.name === 'Branch');
+        expect(branch.payload[0]).toEqual({
+            kind: 'list',
+            item: {
+                kind: 'nominal',
+                identity: declarationIdentity('/app/Tree.lm', ['Tree']),
+                name: 'Tree',
+            },
+        });
+        // A type that is not recursive is unchanged: no label, no reference.
+        expect(JSON.stringify(model.artifact.descriptor)).not.toContain('"rec"');
+        expect(JSON.stringify(shape.artifact.descriptor)).not.toContain('"nominal"');
+        // The recursive type inside a record is labelled where it is expanded, not at the record.
+        const doc = docArtifact.artifact.descriptor as any;
+        expect(doc.rec).toEqual([declarationIdentity('/app/Doc.lm', ['Doc'])]);
+        const tree = doc.fields.find((field: any) => field.key === 'tree').shape;
+        expect(tree.rec).toEqual([declarationIdentity('/app/Tree.lm', ['Tree'])]);
+    });
+
+    it('names each recursive node in the declaration', () => {
+        expect(treeArtifact.artifact.declaration).toBe(
+            'export type TreeInput = { readonly tag: "Branch"; readonly items: readonly [readonly TreeInput[]] } | { readonly tag: "Leaf"; readonly items: readonly [string] };',
+        );
+        expect(chainArtifact.artifact.declaration).toBe(
+            'export type ChainInput = { readonly tag: "End" } | { readonly tag: "Link"; readonly items: readonly [string, ChainInput] };',
+        );
+        expect(pairArtifact.artifact.declaration).toContain(
+            '"items": readonly AInput[]; "n": string',
+        );
+        // Doc holds a Tree, which has its own recursion: one alias for each.
+        expect(docArtifact.artifact.declaration).toContain('export type DocInput = {');
+        expect(docArtifact.artifact.declaration).toContain('"tree": DocInput_Tree');
+        expect(docArtifact.artifact.declaration).toContain('export type DocInput_Tree = ');
+    });
+
+    it('type checks the declarations under tsc --strict and narrows on the tag', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'laminar-recursive-schema-'));
+        try {
+            const source = (name: string, text: string) =>
+                writeFileSync(join(dir, name), text);
+            source(
+                'declarations.ts',
+                [
+                    treeArtifact.artifact.declaration,
+                    chainArtifact.artifact.declaration,
+                    pairArtifact.artifact.declaration,
+                    docArtifact.artifact.declaration,
+                    `export const leaves = (tree: TreeInput): number =>
+    tree.tag === 'Leaf' ? 1 : tree.items[0].reduce((sum, kid) => sum + leaves(kid), 0);
+export const links = (chain: ChainInput): number =>
+    chain.tag === 'End' ? 0 : 1 + links(chain.items[1]);
+export const depth = (a: AInput): number =>
+    a.tag === 'AEnd' ? 0 : 1 + Math.max(0, ...a.items[0].items.map(depth));
+export const titles = (doc: DocInput): string[] =>
+    [doc.title, ...doc.kids.flatMap(titles), ...(doc.body.tag === 'Some' ? titles(doc.body.value) : [])];
+export const tree: DocInput['tree'] = { tag: 'Branch', items: [[{ tag: 'Leaf', items: ['1'] }]] };
+export const asTree: TreeInput = tree;
+`,
+                ].join('\n'),
+            );
+            source(
+                'bad.ts',
+                `import type { TreeInput, ChainInput } from './declarations.ts';
+export const a: TreeInput = { tag: 'Leaf', items: [1] };
+export const b: TreeInput = { tag: 'Branch', items: [[{ tag: 'Nope' }]] };
+export const c: ChainInput = { tag: 'Link', items: ['1'] };
+`,
+            );
+            const tsc = join(
+                dirname(createRequire(import.meta.url).resolve('typescript/package.json')),
+                'bin',
+                'tsc',
+            );
+            const flags = [
+                '--noEmit',
+                '--strict',
+                '--module',
+                'ES2022',
+                '--moduleResolution',
+                'Bundler',
+                '--target',
+                'ES2022',
+                '--allowImportingTsExtensions',
+                '--skipLibCheck',
+                '--types',
+                '',
+            ];
+            const good = spawnSync(process.execPath, [tsc, ...flags, 'declarations.ts'], {
+                cwd: dir,
+                encoding: 'utf8',
+            });
+            expect(good.stdout).toBe('');
+            expect(good.status).toBe(0);
+            const bad = spawnSync(process.execPath, [tsc, ...flags, 'bad.ts'], {
+                cwd: dir,
+                encoding: 'utf8',
+            });
+            expect(bad.status).not.toBe(0);
+            expect(bad.stdout.match(/bad\.ts\(\d+,/g)?.length).toBe(3);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 120000);
+
+    it('validates a recursive value and returns a copy', () => {
+        const value = branchValue(leafValue(1), branchValue(), branchValue(leafValue(2)));
+        const decoded = treeArtifact.decode(value);
+        expect(decoded.ok).toBe(true);
+        expect(decoded.value).toEqual(value);
+        expect(decoded.value).not.toBe(value);
+        expect(chainArtifact.decode(chainValue(5)).ok).toBe(true);
+        expect(
+            docArtifact.decode({
+                title: 'a',
+                body: { tag: 'Some', value: { title: 'b', body: { tag: 'None' }, kids: [], tree: leafValue(0) } },
+                kids: [],
+                tree: branchValue(leafValue(1)),
+            }).ok,
+        ).toBe(true);
+    });
+
+    it('reports a deep failure at its path, with the codes the Laminar decoder gives', () => {
+        const invalid: { name: string; subject: typeof treeArtifact; value: unknown; input: string }[] = [
+            {
+                name: 'a wrongly typed leaf below two branches',
+                subject: treeArtifact,
+                value: branchValue(leafValue(1), branchValue({ tag: 'Leaf', items: [1] })),
+                input: `Schema.Input.ICase("Branch", [Schema.Input.IList([Schema.Input.ICase("Leaf", [Schema.Input.IInteger("1")]), Schema.Input.ICase("Branch", [Schema.Input.IList([Schema.Input.ICase("Leaf", [Schema.Input.IBool(true)])])])])])`,
+            },
+            {
+                name: 'an unknown tag below a branch',
+                subject: treeArtifact,
+                value: branchValue(branchValue({ tag: 'Nope' })),
+                input: `Schema.Input.ICase("Branch", [Schema.Input.IList([Schema.Input.ICase("Branch", [Schema.Input.IList([Schema.Input.ICase("Nope", [])])])])])`,
+            },
+            {
+                name: 'the wrong arity of a link deep in a chain',
+                subject: chainArtifact,
+                value: { tag: 'Link', items: ['1', { tag: 'Link', items: ['2'] }] },
+                input: `Schema.Input.ICase("Link", [Schema.Input.IInteger("1"), Schema.Input.ICase("Link", [Schema.Input.IInteger("2")])])`,
+            },
+        ];
+        const lines = invalid.map((one) => jsLines(one.subject.decode(one.value).errors));
+        const names = invalid.map((one) => (one.subject === treeArtifact ? 'Tree' : 'Chain'));
+        const got = executeRecursive(`${recursiveImports}${prelude}
+{
+    [${invalid
+        .map(
+            (one, index) =>
+                `match Schema.decode(${names[index]}.schema(), ${one.input}) {
+        Schema.Result.Ok(_) -> "ok"
+        Schema.Result.Err(errors) -> detail(errors)
+    }`,
+        )
+        .join(',\n    ')}]
+}`) as string[];
+        const heads = (text: string) =>
+            text
+                .split('~')
+                .map((one) => one.split('=')[0])
+                .join('~');
+        expect(lines.map(heads)).toEqual(got.map(heads));
+        expect(lines[0]).toContain('type:0.1.0.0.0');
+    });
+
+    it('rejects a cyclic host value instead of looping, and accepts shared substructure', () => {
+        const tree: any = { tag: 'Branch', items: [[]] };
+        tree.items[0].push(tree);
+        const cyclic = treeArtifact.decode(tree);
+        expect(cyclic.ok).toBe(false);
+        expect(cyclic.errors?.[0]?.code).toBe('shape');
+        const link: any = { tag: 'Link', items: ['1', null] };
+        link.items[1] = link;
+        expect(chainArtifact.decode(link).ok).toBe(false);
+        // The same leaf object under two branches is a DAG, not a cycle.
+        const shared = leafValue(7);
+        expect(treeArtifact.decode(branchValue(shared, branchValue(shared))).ok).toBe(true);
+    });
+
+    it('writes the canonical bytes the Laminar reader decodes, at and over the nesting limit', () => {
+        const encoded = treeArtifact.encodeInput(
+            branchValue(leafValue(1), branchValue(), branchValue(leafValue(2), branchValue(leafValue(3)))),
+        );
+        expect(encoded.ok).toBe(true);
+        const chain64 = chainArtifact.encodeInput(chainValue(64));
+        expect(chain64.ok).toBe(true);
+        const got = executeRecursive(`${recursiveImports}${prelude}
+fn back(schema: Schema(t), ~bytes: ~Vector(U8)): String {
+    match Schema.decodeBytes(schema, ~bytes) {
+        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
+            Schema.Result.Ok(again) -> showInput(again)
+            Schema.Result.Err(errors) -> detail(errors)
+        }
+        Schema.Result.Err(errors) -> detail(errors)
+    }
+}
+fn chainText(n: Int): String { if n == 0 then { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }
+{
+    let mut tree = ${literal(encoded.bytes!)}
+    let mut chain = ${literal(chain64.bytes!)}
+    (back(Tree.schema(), ~tree), back(Chain.schema(), ~chain), chainText(64))
+}`) as string[];
+        expect(got[0]).toBe('Branch([Leaf(1,),Branch([],),Branch([Leaf(2,),Branch([Leaf(3,),],),],),],)');
+        expect(got[1]).toBe(got[2]);
+        const over = chainArtifact.encodeInput(chainValue(65));
+        expect(over.ok).toBe(false);
+        expect(over.errors).toEqual([
+            { path: [], code: 'transport-depth', expected: 'nested at most 64 deep' },
+        ]);
     });
 });

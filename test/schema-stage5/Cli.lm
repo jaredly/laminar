@@ -149,6 +149,7 @@ impl Cli {
                 [first, ..._] -> Schema.Input.ICase(first.key, [])
                 [] -> Schema.Input.ICase("", [])
             }
+            Schema.Descriptor.RefKind(_) -> Schema.Input.ICase("", [])
         }
     }
 

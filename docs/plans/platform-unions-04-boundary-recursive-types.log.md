@@ -431,3 +431,86 @@ independence); the Node artifact and the browser staged build; declarations unde
 - **Not done here**: `wasm-browser` uses the C conversions, so it stays gated with C. `phase6-*` tests and the guide
   were not edited (stage 9). Task text for tea-ui (stage 6) now has what it needs: `platformStep(model, msg)` with
   `Node(Msg)` crosses as `{tag: 'Column', items: [[...]]}`, `Button` as `{tag: 'Button', items: [label, msg]}`.
+
+# Stage 5: `derive schema` recursion
+
+Implemented: the Laminar codec first, then the JavaScript artifact, then byte agreement. Nothing in the boundary,
+emit or backend code changed; every boundary snapshot and fingerprint is byte-identical. What moved is every
+*schema* fingerprint (both version constants were bumped, as the plan says) and one diagnostic message (below).
+New tests: a recursion section in `test/schema-stage2-lists.test.ts` (Laminar round trips, descriptors, rejections),
+`test/snapshot-writer-lists.test.ts` (writer against the generated encoder, the nesting limit, the compiled TypeScript
+backend), `test/schema-lists-js.test.ts` (artifact, declarations under `tsc --strict`, validator) and
+`test/schema-shapes-lists.test.ts` (fingerprints).
+
+## Design
+
+- **Shapes.** Unchanged in kind: a recursive occurrence was always the `{kind: 'nominal', ref, name}` node a nested
+  type uses, so a recursive type is simply a published shape that refers to itself (`CheckedSchemaShape` has the same
+  nominal reference). `Shaper.named` never refused a type being derived; the only refusal was `schemaCycle`, which is
+  replaced.
+- **Which cycles are refused.** `schemaGroup(owner)` is the strongly connected group of same-file types with a usable
+  schema that the owner belongs to. `schemaCycleMessage` accepts a recursive group when a least fixed point finds the
+  owner has a finite value (scalars, enums, options and lists always do; a record needs every field to; a union needs
+  one case whose payloads all do), the same rule as the wire's `uninhabitedNodes`. Otherwise the new message, "refers to
+  itself with no union case, list or option that ends the recursion: A -> B -> A". A group that uses a `wire`
+  conversion is still `schema-cycle` (the old behavior, with its own wording). Both call sites (`deriveSchema` and
+  `impls.ts`) call the one function. A type that only *reaches* a bad cycle (without being on it) is no longer reported
+  as cyclic itself: it fails like any dependent of a refused schema, with `schema-missing-permission`.
+- **Descriptor.** `Schema.Descriptor` gained `RefKind(String)` and `Schema.refKind(name)`: a reference to the nearest
+  enclosing `NominalKind` of that name. A type on a cycle builds its descriptor by unfolding the other members of the
+  cycle from their declarations (`SchemaDeriveContext.peer`, which supplies each member's own derive context, so names
+  resolve in the member's scope; imported placeholders go into the owner's map) and writing `refKind` for a member that
+  is already on the path. Descriptors of different entries to one cycle therefore differ (each starts at itself), which
+  is the iso-recursive reading. Two members of one cycle with the same base name are `schema-unsupported` (a `RefKind`
+  could not tell them apart). Nothing generated for a type that is not on a cycle changed.
+- **Decode and encode.** Not restructured. The existing closures already reach a nominal field through
+  `Schema.decode(Other.schema(), x)` and `Schema.encode(...)`, and `T.schema()` is an ordinary function that calls
+  itself (or its peer) from inside its closures, which the type checker, the evaluator and the compiled TypeScript
+  backend accept. The only thing that recursed forever was the eager descriptor, now finite. The cost is that every
+  recursive hop builds the type's descriptor and closures again (O(size of the type) per node); a per-type named
+  decode/encode function would avoid it and was not needed for the plan's tests.
+- **Fingerprint.** `schemaFingerprint` writes a back-edge as `{kind: 'rec', distance}`, the number of nominals between
+  the reference and the node it names (0 is the nearest enclosing nominal). Acyclic text is unchanged. Tests: stable,
+  independent of case order, a payload or case or type name changes it, entering a mutual pair from either side gives
+  each member the same fingerprint, the two members differ.
+- **Artifact.** `inline` stops at a back-edge and leaves the nominal node (`identity`, `name`); the expansion the
+  reference names is labelled `rec: [identity, ...]` (a list because one node can be the expansion of two nominals
+  that wrap one another). A type with no cycle has neither, so its artifact, declaration and descriptor are unchanged.
+  The runtime builds `__refs` (identity to labelled node) once and follows a nominal node in `__decode` and
+  `__encodeValue`. The declaration names every labelled node: the root is `<TypeName>`, another one is
+  `<TypeName>_<Nominal>` (for example `DocInput` and `DocInput_Tree`), and a copy of a type that is already named is
+  spelled by that name. Declarations compile under `tsc --strict` and narrow on `tag`.
+- **Nesting limit.** The reader (`Schema.decodeBytes`) fails with `transport-depth` ("nested at most 64 deep") at
+  `Input` depth greater than 64 (a root is depth 0; a record entry, an option payload, a list item and a case payload
+  are one deeper), path `[]`. The generated `encodeInput` already refused at the same depth with the same code, path
+  and text. The Laminar writer did not: it wrote any depth, so a recursive value deeper than the reader accepts could
+  be saved and not restored. `Snapshot.encodeInput` now checks the depth first (`withinDepth`, which stops at the limit,
+  so its own stack is bounded) and returns `Err("transport-depth: nested at most 64 deep")`. Note the unit is `Input`
+  levels, not recursive nominal values: a `Chain` link is one level, a `Tree` branch (case, then list) is two, so a
+  chain of 64 links and a tree of 31 nested branches are the deepest each type can save. The decode and encode of an
+  in-memory `Schema.Input` (`Schema.decode`, `Schema.encode`) and the generated validator (`decode`) have no depth
+  limit of their own; only the byte format does (the validator only fails on a host value that is cyclic, or deeper
+  than the JavaScript stack).
+- **Versions.** `schemaTransportVersion` 2 to 3 (documented as: the bytes are unchanged; both writers now refuse
+  nesting past the limit) and `schemaEncodingVersion` 3 to 4 (recursive types in fingerprints and artifacts). This moves
+  every schema fingerprint and the platform cache keys, once. `test/schema-shapes-lists.test.ts` asserted the encoding
+  version was 3 and now says 4; the docs that said "transport 2" say 3.
+
+## Findings and deviations
+
+- **Existing tests that asserted rejection changed.** `test/schema-stage2-lists.test.ts` ("a recursive List(Self) still
+  gives schema-cycle") now asserts which cycles are accepted and which are refused. `test/platforms/phase6-tea-ui.test.ts`
+  ("still rejects a recursive Msg") now accepts `Again(Msg)` and `Many(List(Msg))`; the tea-ui platform (still bytes
+  at the wire) takes them. `test/platforms/phase5-requirements.test.ts` used `{next: Option(Settings)}` as its
+  recursive example, which is now valid, so it uses `{next: Settings}`. `test/diagnostics/codes/schema-cycle.txt`
+  changed to the new message (the plan asks for a more precise one); no other snapshot changed.
+- **Exhaustive consumers of `Descriptor` need an arm.** `examples/platforms/image-draw/Cli.lm` and
+  `test/schema-stage5/Cli.lm` matched every descriptor kind without a wildcard and got a `RefKind` arm. The guide says
+  so.
+- **The plan said "`inline` stops at a back-edge" and "`Descriptor` gets a reference kind"; the cut for the Laminar
+  side is not at `inline` but in `deriveSchema`,** because the generated source is built from the declaration, not
+  from the published shape. The shape stays a graph; both sides cut it at the same places (the first expansion of a
+  type on a path is kept).
+- **Not done here (as the plan says, later or elsewhere).** tea-ui still sends bytes, and the boundary's recursive
+  types are separate stages. Per-hop descriptor rebuilding (above) is the one known inefficiency. The `phase5-cache`
+  suite (slow, keyed on the two versions through symbols) was not run.

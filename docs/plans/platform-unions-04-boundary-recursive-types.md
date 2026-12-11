@@ -238,6 +238,15 @@ substructure (a DAG, not a cycle) accepted, a recursive value in a checked-error
 
 ## Stage 5: `derive schema` recursion
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `derive schema` accepts a type that
+reaches itself (through a union case, a list or an option) and refuses a cycle with no finite value as `schema-cycle`
+with a new message. The Laminar codec calls `T.schema()` at each recursive hop; the descriptor stays finite by
+unfolding the other members of a cycle inline and ending every back-edge in the new `Schema.Descriptor.RefKind(name)`.
+The generated JavaScript artifact labels the expansion a back-edge names with `rec` and reads a `nominal` node as a
+reference to it. `schemaTransportVersion` is 3 and `schemaEncodingVersion` is 4; the bytes are unchanged, and both
+writers (Laminar `Snapshot.encodeInput`, generated `encodeInput`) now refuse nesting past 64 with `transport-depth`,
+exactly where `Schema.decodeBytes` does.
+
 Independent of stages 1 to 4 (shares only the cycle-fingerprint idea); can run in parallel.
 
 - **Shape model.** `Shaper.named` currently refuses a nominal that is being derived. Allow it: a recursive

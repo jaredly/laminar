@@ -193,7 +193,7 @@ export function resolveApplicationSchema(
             reason: 'schema-invalid',
             message: `The schema of \`${written}\` could not be generated`,
             detail: {
-                code: /refers to itself/.test(detail) ? 'schema-cycle' : 'schema-unsupported',
+                code: 'schema-unsupported',
                 message: detail,
             },
         };
@@ -255,7 +255,12 @@ export function generateSchemaArtifactFromShapes(
     const root = shapes.get(identity);
     if (!root) throw Error(`No checked schema is published for ${identity}`);
 
-    const inline = (shape: CheckedSchemaShape, seen: readonly string[]): CheckedSchemaShape => {
+    // A recursive type is a finite tree with back-edges: the first expansion of a nominal on the
+    // path is inlined, a nominal met again below it stays a reference (`kind: 'nominal'`), and the
+    // expansion that a reference points at is labelled with `rec`, the identities it stands for.
+    // A type with no cycle has no reference and no label, so its artifact is unchanged.
+    const backEdges = new Map<string, number>();
+    const inline = (shape: CheckedSchemaShape, seen: readonly string[]): JsShape => {
         switch (shape.kind) {
             case 'scalar':
             case 'enum':
@@ -286,20 +291,36 @@ export function generateSchemaArtifactFromShapes(
                     })),
                 };
             case 'nominal': {
-                if (seen.includes(shape.identity))
-                    throw Error(`The schema of ${shape.identity} refers to itself`);
+                if (seen.includes(shape.identity)) {
+                    backEdges.set(shape.identity, (backEdges.get(shape.identity) ?? 0) + 1);
+                    return { kind: 'nominal', identity: shape.identity, name: shape.name };
+                }
                 const target = shapes.get(shape.identity);
                 if (!target) throw Error(`No checked schema is published for ${shape.identity}`);
-                return inline(target.shape, [...seen, shape.identity]);
+                const before = backEdges.get(shape.identity) ?? 0;
+                const expanded = inline(target.shape, [...seen, shape.identity]);
+                if ((backEdges.get(shape.identity) ?? 0) === before) return expanded;
+                // This expansion is the target of a back-edge. Another nominal that wraps it may
+                // share the node, so a label is a list.
+                const labels = 'rec' in expanded && expanded.rec ? expanded.rec : [];
+                return { ...expanded, rec: [...labels, shape.identity] } as JsShape;
             }
         }
     };
-    const shape = inline(root.shape, [identity]);
+    const expanded = inline(root.shape, [identity]);
+    // The root is an expansion like any other: a back-edge to it labels it.
+    const shape: JsShape =
+        (backEdges.get(identity) ?? 0) > 0
+            ? ({
+                  ...expanded,
+                  rec: [...('rec' in expanded && expanded.rec ? expanded.rec : []), identity],
+              } as JsShape)
+            : expanded;
     const typeName = options.typeName ?? `${identifier(root.name)}Input`;
     const decode = `decode${typeName}`;
     const encode = `encode${typeName}`;
     const encodeInput = 'encodeInput';
-    const declaration = `export type ${typeName} = ${typeText(shape)};`;
+    const declaration = declarationText(typeName, shape, shapes);
     const runtime = runtimeSource(
         typeName,
         decode,
@@ -331,8 +352,84 @@ export function generateSchemaArtifactFromShapes(
     };
 }
 
+/**
+ * An inlined shape: a checked shape whose nominal nodes are either gone (expanded in place) or
+ * a back-edge to a labelled ancestor. `rec` lists the identities a back-edge may name.
+ */
+type JsShape =
+    | { kind: 'scalar'; name: string }
+    | { kind: 'enum'; cases: { name: string; description?: string }[] }
+    | { kind: 'option'; inner: JsShape; rec?: string[] }
+    | { kind: 'list'; item: JsShape; rec?: string[] }
+    | {
+          kind: 'union';
+          cases: { name: string; description?: string; payload: JsShape[] }[];
+          rec?: string[];
+      }
+    | {
+          kind: 'record';
+          fields: { key: string; description?: string; default?: unknown; shape: JsShape }[];
+          rec?: string[];
+      }
+    | { kind: 'nominal'; identity: string; name: string };
+
+/**
+ * The exported declaration of the artifact. A type with a cycle needs a named alias for each
+ * node a back-edge names (the root's is `typeName`), so the text can say it again.
+ */
+function declarationText(
+    typeName: string,
+    root: JsShape,
+    shapes: ReadonlyMap<string, CheckedSchema>,
+): string {
+    const aliases = new Map<string, string>();
+    const definitions: { name: string; node: JsShape }[] = [];
+    const used = new Set<string>([typeName]);
+    const collect = (shape: JsShape): void => {
+        if ('rec' in shape && shape.rec?.length) {
+            const known = shape.rec.find((one) => aliases.has(one));
+            if (known !== undefined) {
+                // Another copy of a type already named: it is spelled by that name.
+                for (const one of shape.rec) if (!aliases.has(one)) aliases.set(one, aliases.get(known)!);
+            } else {
+                const base = identifier(shapes.get(shape.rec[0]!)?.name ?? 'Node');
+                let name = shape === root ? typeName : `${typeName}_${base}`;
+                for (let n = 2; shape !== root && used.has(name); n++)
+                    name = `${typeName}_${base}${n}`;
+                used.add(name);
+                for (const one of shape.rec) aliases.set(one, name);
+                definitions.push({ name, node: shape });
+            }
+        }
+        switch (shape.kind) {
+            case 'option':
+                return collect(shape.inner);
+            case 'list':
+                return collect(shape.item);
+            case 'union':
+                return shape.cases.forEach((one) => one.payload.forEach(collect));
+            case 'record':
+                return shape.fields.forEach((field) => collect(field.shape));
+        }
+    };
+    collect(root);
+    const lines: string[] = [];
+    if (!definitions.some((one) => one.node === root))
+        lines.push(`export type ${typeName} = ${typeText(root, aliases)};`);
+    for (const { name, node } of definitions)
+        lines.push(`export type ${name} = ${typeText(node, aliases, true)};`);
+    return lines.join('\n');
+}
+
 /** The public external shape of one checked schema node, as TypeScript. */
-function typeText(shape: CheckedSchemaShape): string {
+function typeText(
+    shape: JsShape,
+    aliases: ReadonlyMap<string, string>,
+    definition = false,
+): string {
+    // A node that a back-edge names is spelled by its alias everywhere but its own definition.
+    if (!definition && 'rec' in shape && shape.rec?.length) return aliases.get(shape.rec[0]!)!;
+    const text = (one: JsShape) => typeText(one, aliases);
     switch (shape.kind) {
         case 'scalar':
             return shape.name === 'Bool'
@@ -346,13 +443,13 @@ function typeText(shape: CheckedSchemaShape): string {
         case 'enum':
             return shape.cases.map((one) => JSON.stringify(one.name)).join(' | ') || 'never';
         case 'option':
-            return `{ readonly tag: "None" } | { readonly tag: "Some"; readonly value: ${typeText(
+            return `{ readonly tag: "None" } | { readonly tag: "Some"; readonly value: ${text(
                 shape.inner,
             )} }`;
         case 'record':
             return shape.fields.length
                 ? `{ ${shape.fields
-                      .map((field) => `${JSON.stringify(field.key)}: ${typeText(field.shape)}`)
+                      .map((field) => `${JSON.stringify(field.key)}: ${text(field.shape)}`)
                       .join('; ')} }`
                 : '{}';
         case 'list': {
@@ -362,7 +459,7 @@ function typeText(shape: CheckedSchemaShape): string {
                 shape.item.kind === 'union' ||
                 shape.item.kind === 'list' ||
                 (shape.item.kind === 'enum' && shape.item.cases.length > 1);
-            const item = typeText(shape.item);
+            const item = text(shape.item);
             return `readonly ${wrap ? `(${item})` : item}[]`;
         }
         case 'union':
@@ -372,14 +469,17 @@ function typeText(shape: CheckedSchemaShape): string {
                     .map((one) =>
                         one.payload.length
                             ? `{ readonly tag: ${JSON.stringify(one.name)}; readonly items: readonly [${one.payload
-                                  .map(typeText)
+                                  .map(text)
                                   .join(', ')}] }`
                             : `{ readonly tag: ${JSON.stringify(one.name)} }`,
                     )
                     .join(' | ') || 'never'
             );
-        case 'nominal':
-            throw Error('nominal shapes are inlined before generation');
+        case 'nominal': {
+            const alias = aliases.get(shape.identity);
+            if (alias === undefined) throw Error(`The schema of ${shape.name} is not defined here`);
+            return alias;
+        }
     }
 }
 
@@ -433,6 +533,21 @@ const __put = (object, key, value) => {
         writable: true,
     });
 };
+
+// A node of kind "nominal" is a back-edge in a recursive type; it names (by identity) the
+// labelled expansion it stands for, so decoding and encoding follow it without unfolding forever.
+const __refs = new Map();
+const __collectRefs = (shape) => {
+    if (Array.isArray(shape.rec))
+        for (const identity of shape.rec) if (!__refs.has(identity)) __refs.set(identity, shape);
+    switch (shape.kind) {
+        case "option": return __collectRefs(shape.inner);
+        case "list": return __collectRefs(shape.item);
+        case "union": return shape.cases.forEach((one) => one.payload.forEach(__collectRefs));
+        case "record": return shape.fields.forEach((field) => __collectRefs(field.shape));
+    }
+};
+__collectRefs(__shape);
 
 const __canonicalInteger = (text, unsigned) => {
     if (typeof text !== "string") return "type";
@@ -557,7 +672,7 @@ const __decode = (value, shape, path, stack) => {
         case "union":
             return __decodeUnion(value, shape, path, stack);
         case "nominal":
-            break;
+            return __decode(value, __refs.get(shape.identity), path, stack);
     }
     return { ok: false, errors: [__error(path, "shape", __expected(shape))] };
 };
@@ -881,7 +996,8 @@ const __encodeValue = (out, value, shape, depth) => {
             return;
         }
         case "nominal":
-            throw { transport: "transport-malformed", expected: "an inlined shape" };
+            __encodeValue(out, value, __refs.get(shape.identity), depth);
+            return;
     }
 };
 

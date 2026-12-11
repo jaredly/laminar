@@ -536,8 +536,9 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 - **What `derive schema` carries decides what a `Msg` and a `Model` look like.** Lists and payload unions are
   carried (`apps/todo`: a `List(Item)` model and a `Msg` with `Add(String)`, `Rename(Int, String)`, ...; and
   `apps/form`: a sixteen-case `Msg`, the cases that carry nothing next to the ones that carry a `String` or an
-  `Int`). Recursion is not (task 04): a `Msg` that contains itself, directly or through a list, still fails the
-  contract with `schema-cycle`. See the next section for the exact rules.
+  `Int`). Recursion is carried too: a `Msg` that contains itself, directly or through a list, derives a schema
+  (a cycle needs a union case, a list or an option that ends it, or it is `schema-cycle`). See the next section for the
+  exact rules.
 - **Integer division is a checked failure even by a constant**, and exported wrappers on the TypeScript profiles
   must not throw. The platform's own helpers use `/` and `%`, so each entry point wraps its body in a `try` that
   catches everything (status 5). An application cannot hide behind that: `update`'s row is closed
@@ -575,8 +576,20 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   `items` or list that is not an array is `shape`. Every error in a list or a case is collected, not only the first.
 - **Defaults.** A `List` or union field cannot have a default (`schema-default-unsupported`); a record that
   holds one must be given the field. Option, scalar, enum and record defaults are as before.
-- **Recursion** (a type that reaches itself, through a field, a payload or a list) is rejected with
-  `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
+- **Recursion.** A type that reaches itself, through a field, a payload, a list or an option, is accepted when
+  something on the cycle ends it: a union case that does not recurse, a list (its empty value) or an option (`None`).
+  `type Tree := [Leaf(Int), Branch(List(Tree))]`, `type Chain := [End, Link(Int, Chain)]` and a mutually recursive
+  pair all derive; `type T := {next: T}` and `type T := [Node(T)]` have no finite value and are `schema-cycle`
+  ("refers to itself with no union case, list or option that ends the recursion", with the cycle). The generated
+  `Descriptor` is finite: the first occurrence of each type on a path is expanded and a type met again below it is
+  `Schema.Descriptor.RefKind(name)`, a reference to the nearest enclosing `NominalKind` of that name, so a
+  descriptor-directed consumer (a form, a command line) must handle it (an exhaustive `match` on `Descriptor` needs
+  a `RefKind` arm). In the generated TypeScript artifact the expansion a back-edge names carries `rec`, the back-edge
+  is a `{kind: "nominal", identity, name}` node, and the declaration names it (`export type TreeInput = ... readonly
+  TreeInput[] ...`). The nesting limit of the byte format applies (below): a recursive value deeper than 64 levels
+  of `Schema.Input` cannot be saved or restored (`transport-depth`), in the Laminar writer (`Snapshot.encodeInput`
+  returns `Err("transport-depth: nested at most 64 deep")`), the generated `encodeInput` and `Schema.decodeBytes`
+  alike. A recursive type that uses a `wire` conversion is `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
   reference stay `schema-unsupported`; so do `Vector(t)`, tuples and maps.
 - **Size.** The generated code is linear in the data, and a read of a plain value aliases it instead of copying.
   A list's length therefore does not consume stack or make a loop quadratic; the writer walks a list with self
@@ -586,7 +599,7 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 
 ### The snapshot and transport byte format
 
-The canonical `Schema.Input` encoding (`schemaTransportVersion` 2) is the one format that `Schema.decodeBytes`,
+The canonical `Schema.Input` encoding (`schemaTransportVersion` 3; the bytes are those of version 2) is the one format that `Schema.decodeBytes`,
 the generated `encodeInput` and `Snapshot.lm` share. Every integer is little-endian; a "text" is a u32 byte
 length and then UTF-8.
 

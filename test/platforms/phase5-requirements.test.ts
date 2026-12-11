@@ -220,7 +220,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
 
     it('reports recursive and linear requested schemas as platform/schema-invalid', () => {
         for (const text of [
-            `type Settings := {next: Option(Settings)}\nimpl Settings { derive schema }\n`,
+            `type Settings := {next: Settings}\nimpl Settings { derive schema }\n`,
             `type linear Handle := Int\ntype Settings := {handle: Handle}\nimpl Settings { derive schema }\n`,
         ]) {
             const error = failure(() =>
@@ -232,7 +232,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
             prepare({
                 app: app(),
                 files: files(
-                    `type Settings := {next: Option(Settings)}\nimpl Settings { derive schema }\n`,
+                    `type Settings := {next: Settings}\nimpl Settings { derive schema }\n`,
                 ),
                 typeErrors: 'defer',
             }),

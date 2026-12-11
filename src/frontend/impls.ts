@@ -33,7 +33,8 @@ import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
 import {
     deriveSchema,
-    schemaCycle,
+    schemaCycleMessage,
+    type SchemaDeriveContext,
     type SchemaDerivation,
     type SchemaSummary,
 } from './schema-derive.ts';
@@ -730,29 +731,43 @@ export function expandImpls(
     const declaredSchemaTypes = new Set(derivesSchema.keys());
     const usableSchemaTypes = new Set(declaredSchemaTypes);
     const failedSchemaTypes = new Set<string>();
-    const contextOf = (pending: (typeof schemaRequests)[number]) => ({
+    const requestOf = new Map(schemaRequests.map((pending) => [pending.type, pending]));
+    const wireTypes = new Set(
+        schemaRequests.flatMap((pending) => (pending.request.wire ? [pending.type] : [])),
+    );
+    // A type may be recursive (through a union case, a list or an option); a cycle with no way
+    // out has no finite value and is refused below.
+    const contextOf = (pending: (typeof schemaRequests)[number]): SchemaDeriveContext => ({
         resolve: (name: string) => resolveName(name, pending.block.scope.types),
         localTypes: schemaDecls,
         localSchemaTypes: usableSchemaTypes,
         declaredSchemaTypes,
         imported: importedSchema,
         docs,
+        wireTypes,
+        peer: (typeName: string) => {
+            const other = requestOf.get(typeName);
+            if (!other) return undefined;
+            const description = docs ? descriptionAt(docs, other.declared.loc) : undefined;
+            return {
+                context: contextOf(other),
+                backing: other.declared.backing,
+                ...(description !== undefined ? { description } : {}),
+            };
+        },
     });
     for (const pending of schemaRequests) {
         if (!usableSchemaTypes.has(pending.type)) continue;
-        const cycle = schemaCycle(pending.type, {
+        const cycle = schemaCycleMessage(pending.type, {
             resolve: (name: string) => resolveName(name, pending.block.scope.types),
             localTypes: schemaDecls,
             localSchemaTypes: declaredSchemaTypes,
             imported: importedSchema,
+            wireTypes,
         });
         if (!cycle) continue;
         refuse(
-            new TypeDiagnostic(
-                'schema-cycle',
-                pending.request.loc,
-                `Cannot derive schema: the shape of \`${pending.type}\` refers to itself: ${cycle.join(' -> ')}`,
-            ),
+            new TypeDiagnostic('schema-cycle', pending.request.loc, cycle),
             pending.source,
             { values: [`${pending.type}.schema`] },
         );

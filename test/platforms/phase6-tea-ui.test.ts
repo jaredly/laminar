@@ -343,17 +343,17 @@ describe('the tea-ui platform: layout and contract', () => {
             expect(codeOf(file)).toBe('ok');
         });
 
-        it('still rejects a recursive Msg (recursion is a later extension)', () => {
+        it('accepts a recursive Msg, directly and through a list (derive schema recursion)', () => {
             const direct = workspace({
                 'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Again(Msg)\n'),
                 'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Again(_) -> model\n        Msg.Refuse -> throw'),
             });
-            expect(codeOf(direct)).toBe('schema-cycle');
+            expect(codeOf(direct)).toBe('ok');
             const throughList = workspace({
                 'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Many(List(Msg))\n'),
                 'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Many(_) -> model\n        Msg.Refuse -> throw'),
             });
-            expect(codeOf(throughList)).toBe('schema-cycle');
+            expect(codeOf(throughList)).toBe('ok');
         });
 
         it('rejects an update that throws more than Ui.Error', () => {

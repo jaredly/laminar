@@ -25,6 +25,15 @@ export type SchemaDeriveContext = {
     imported: ReadonlyMap<string, string>;
     /** The file's documentation index, for reading record-field descriptions. */
     docs?: DocIndex;
+    /** Same-file types whose schema is a `wire` conversion, which never describes the backing. */
+    wireTypes?: ReadonlySet<string>;
+    /**
+     * Another same-file type's backing, description and own derive context, so a recursive
+     * type's descriptor can unfold the other members of its cycle.
+     */
+    peer?: (typeName: string) =>
+        | { context: SchemaDeriveContext; backing: Type; description?: string }
+        | undefined;
 };
 
 export type SchemaDeriveRequest = {
@@ -113,6 +122,14 @@ type Out = {
     text: string;
     placeholders: Map<string, string>;
     fresh: (prefix: string) => string;
+    /** Set when the type is on a cycle: the members a descriptor unfolds instead of calling. */
+    recursion?: {
+        owner: string;
+        members: ReadonlySet<string>;
+        peers: ReadonlyMap<string, { shape: Shape; description?: string }>;
+        /** The members being unfolded right now, outermost first. */
+        stack: string[];
+    };
 };
 
 const q = (text: string): string => JSON.stringify(text);
@@ -701,23 +718,121 @@ function localNominalRefs(type: Type, context: SchemaDeriveContext, out: string[
     }
 }
 
-/** A chain from `owner` back to itself through the local nominal declarations, if one exists. */
-export function schemaCycle(owner: string, context: SchemaDeriveContext): string[] | undefined {
-    const visit = (name: string, path: string[]): string[] | undefined => {
-        const declaration = context.localTypes.get(name);
-        if (!declaration || declaration.type !== 'nominal') return undefined;
-        const refs: string[] = [];
-        localNominalRefs(declaration.backing, context, refs);
-        for (const ref of refs) {
-            if (ref === owner) return [...path, name, owner];
-            if (path.includes(ref)) return [...path, name, ref];
-            if (!context.localSchemaTypes.has(ref)) continue;
-            const found = visit(ref, [...path, name]);
-            if (found) return found;
+/** The same-file nominal types with a usable schema that `name`'s backing mentions. */
+function schemaEdges(name: string, context: SchemaDeriveContext): string[] {
+    const declaration = context.localTypes.get(name);
+    if (!declaration || declaration.type !== 'nominal') return [];
+    const refs: string[] = [];
+    localNominalRefs(declaration.backing, context, refs);
+    return [...new Set(refs)].filter((ref) => {
+        const target = context.localTypes.get(ref);
+        return target?.type === 'nominal' && context.localSchemaTypes.has(ref);
+    });
+}
+
+/**
+ * The strongly connected group of same-file types that `owner` belongs to: the types it reaches
+ * that reach it back. `recursive` is false for a type that no cycle passes through.
+ */
+export function schemaGroup(
+    owner: string,
+    context: SchemaDeriveContext,
+): { members: string[]; recursive: boolean } {
+    const reach = (from: string): Set<string> => {
+        const found = new Set<string>();
+        const pending = [...schemaEdges(from, context)];
+        while (pending.length) {
+            const next = pending.pop()!;
+            if (found.has(next)) continue;
+            found.add(next);
+            pending.push(...schemaEdges(next, context));
         }
-        return undefined;
+        return found;
     };
-    return visit(owner, []);
+    const forward = reach(owner);
+    if (!forward.has(owner)) return { members: [owner], recursive: false };
+    const members = [
+        owner,
+        ...[...forward].filter((one) => one !== owner && reach(one).has(owner)),
+    ];
+    return { members, recursive: true };
+}
+
+/**
+ * Whether a type has a finite value, given the group members already known to have one. Scalars,
+ * enums, options and lists always do (`None`, `[]`); a record needs every field to; a union needs
+ * one case whose payloads all do. Types outside the group are the business of their own derive.
+ */
+function inhabited(
+    type: Type,
+    context: SchemaDeriveContext,
+    members: ReadonlySet<string>,
+    known: ReadonlySet<string>,
+): boolean {
+    const named = (written: string): boolean => {
+        const target = nominalTarget(written, context);
+        return target === undefined || !members.has(target) || known.has(target);
+    };
+    switch (type.type) {
+        case 'id':
+            return named(type.text);
+        case 'constr':
+            return (type.args ?? []).length ? true : named(type.name.text);
+        case 'record':
+            return type.fields.every((field) => inhabited(field.type, context, members, known));
+        case 'union':
+            return type.cases.some((one) =>
+                one.args.every((arg) => inhabited(arg, context, members, known)),
+            );
+        default:
+            return true;
+    }
+}
+
+/**
+ * Why `owner`'s schema would not be finite, as a `schema-cycle` message, or `undefined` when it
+ * is fine. A recursive type is accepted when some case ends the recursion (a union case without
+ * it, a list or an option); a cycle through a `wire` conversion is not supported.
+ */
+export function schemaCycleMessage(
+    owner: string,
+    context: SchemaDeriveContext,
+): string | undefined {
+    const { members, recursive } = schemaGroup(owner, context);
+    if (!recursive) return undefined;
+    const group = new Set(members);
+    // A chain from the owner back to itself inside the group, for the message.
+    const chain = (): string => {
+        const visit = (name: string, path: string[]): string[] | undefined => {
+            for (const next of schemaEdges(name, context)) {
+                if (!group.has(next)) continue;
+                if (next === owner) return [...path, name, owner];
+                if (path.includes(next) || next === name) continue;
+                const found = visit(next, [...path, name]);
+                if (found) return found;
+            }
+            return undefined;
+        };
+        return (visit(owner, []) ?? [owner, owner]).join(' -> ');
+    };
+    if (members.some((one) => context.wireTypes?.has(one)))
+        return `Cannot derive schema: the shape of \`${owner}\` refers to itself, and a recursive type cannot use a \`wire\` conversion: ${chain()}`;
+    const known = new Set<string>();
+    for (let changed = true; changed; ) {
+        changed = false;
+        for (const name of members) {
+            if (known.has(name)) continue;
+            const declaration = context.localTypes.get(name);
+            if (declaration?.type !== 'nominal') continue;
+            if (inhabited(declaration.backing, context, group, known)) {
+                known.add(name);
+                changed = true;
+            }
+        }
+    }
+    return known.has(owner)
+        ? undefined
+        : `Cannot derive schema: the shape of \`${owner}\` refers to itself with no union case, list or option that ends the recursion: ${chain()}`;
 }
 
 export function deriveSchema(
@@ -732,15 +847,8 @@ export function deriveSchema(
         fresh: (prefix) => `${prefix}${counter++}`,
     };
     const shaper = new Shaper(context, placeholders, request.loc);
-    const cycle = schemaCycle(request.typeName, context);
-    if (cycle)
-        return {
-            error: new TypeDiagnostic(
-                'schema-cycle',
-                request.loc,
-                `Cannot derive schema: the shape of \`${request.typeName}\` refers to itself: ${cycle.join(' -> ')}`,
-            ),
-        };
+    const cycle = schemaCycleMessage(request.typeName, context);
+    if (cycle) return { error: new TypeDiagnostic('schema-cycle', request.loc, cycle) };
 
     // A wire conversion describes the owner-selected public type, never the backing.
     if (request.wire) {
@@ -787,6 +895,48 @@ export function deriveSchema(
         };
     const shape = shaper.shape(request.backing, [], true);
     if (!isShape(shape)) return { error: shape };
+
+    // A type on a cycle describes the other members of its cycle by unfolding them here, and
+    // each back-edge as a `RefKind`, so the descriptor is finite and never calls itself.
+    const group = schemaGroup(request.typeName, context);
+    if (group.recursive) {
+        const peers = new Map<string, { shape: Shape; description?: string }>();
+        const names = new Set<string>();
+        for (const member of group.members) {
+            const memberName = baseName(member);
+            if (names.has(memberName))
+                return {
+                    error: new TypeDiagnostic(
+                        'schema-unsupported',
+                        request.loc,
+                        `Cannot derive schema: two of the types on the cycle through \`${request.typeName}\` are both named \`${memberName}\``,
+                    ),
+                };
+            names.add(memberName);
+            if (member === request.typeName) continue;
+            const peer = context.peer?.(member);
+            const peerShape = peer && new Shaper(peer.context, placeholders, request.loc);
+            const shaped = peerShape && peer && peerShape.shape(peer.backing, [], true);
+            if (!peer || !shaped || !isShape(shaped))
+                return {
+                    error: new TypeDiagnostic(
+                        'schema-missing-permission',
+                        request.loc,
+                        `Cannot derive schema: \`${request.typeName}\` is recursive through \`${member}\`, whose own schema could not be derived`,
+                    ),
+                };
+            peers.set(member, {
+                shape: shaped,
+                ...(peer.description !== undefined ? { description: peer.description } : {}),
+            });
+        }
+        out.recursion = {
+            owner: request.typeName,
+            members: new Set(group.members),
+            peers,
+            stack: [request.typeName],
+        };
+    }
 
     const name = q(request.name);
     const description = optionOf(request.description);
@@ -864,8 +1014,22 @@ function descriptorOf(out: Out, shape: Shape): string {
                             .join(', ')}])`,
                 )
                 .join(', ')}])`;
-        case 'nominal':
+        case 'nominal': {
+            const recursion = out.recursion;
+            if (recursion && shape.ref.kind === 'local' && recursion.members.has(shape.ref.name)) {
+                const target = shape.ref.name;
+                // An enclosing member of the cycle is a back-reference, never expanded again.
+                if (recursion.stack.includes(target)) return `Schema.refKind(${q(baseName(target))})`;
+                const peer = recursion.peers.get(target)!;
+                recursion.stack.push(target);
+                try {
+                    return `Schema.nominalKind(${q(baseName(target))}, ${optionOf(peer.description)}, ${descriptorOf(out, peer.shape)})`;
+                } finally {
+                    recursion.stack.pop();
+                }
+            }
             return `Schema.describe(${schemaRef(shape.ref)}())`;
+        }
     }
 }
 
