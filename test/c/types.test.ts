@@ -19,7 +19,9 @@ it('retains recursive union payloads and types used only by callable signatures'
     expect(list).toContain('struct Tuple_Int_List_Int { int64_t item0; List_Int item1; };');
     expect(list).toContain('Unit v0; Tuple_Int_List_Int *v1;');
     const callable = compile('fn maker(n) {fn (x) {n + x}}\nmaker(2)(3)');
-    expect(callable).toMatch(/typedef int64_t \(\*Func_int64_t_to_int64_t_\w+\)\(void \*, int64_t\);/);
+    expect(callable).toMatch(
+        /typedef int64_t \(\*Func_int64_t_to_int64_t_\w+\)\(void \*, int64_t\);/,
+    );
     expect(callable).not.toContain('struct Environment_Empty');
 });
 

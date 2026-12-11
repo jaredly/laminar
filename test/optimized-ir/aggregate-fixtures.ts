@@ -24,7 +24,8 @@ export const examplePath = (name: string) =>
     name === 'errors'
         ? join(import.meta.dir, 'fixtures/errors.lm')
         : join(import.meta.dir, '../../examples', name + '.lm');
-export const exampleSource = (name: string) => platformless(readFileSync(examplePath(name), 'utf8'));
+export const exampleSource = (name: string) =>
+    platformless(readFileSync(examplePath(name), 'utf8'));
 export const errorsOutput =
     "42\n0\nnot a number: x\nclosing the log, read 7\ndone\nclosing the log, reading 'seven'\nstopped at 's'\n18\n3\n3 is odd\n";
 

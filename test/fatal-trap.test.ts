@@ -162,7 +162,9 @@ const inTry = () => {
 };
 const printingTrap = (): TypedProgram => {
     // `print` is the bundled platform's checked operation, taken from a checked program.
-    const checked = checkSource('try print("") catch { IoError(_) -> () }', { platformSelection: bundledPlatformSelection() });
+    const checked = checkSource('try print("") catch { IoError(_) -> () }', {
+        platformSelection: bundledPlatformSelection(),
+    });
     const operation = compatibilityOperation('print');
     const imported = checked.imports.find((entry) => entry.definition === operation)!;
     const printType = imported.type as any;

@@ -70,14 +70,8 @@ static lm_status host_create(void *context, int64_t width, int64_t height, lm_cr
     return LM_STATUS_OK;
 }
 
-static lm_status host_put_pixel(
-    void *context,
-    uint64_t handle,
-    int64_t x,
-    int64_t y,
-    const lm_rgb *rgb,
-    lm_put_pixel_outcome *out
-) {
+static lm_status host_put_pixel(void *context, uint64_t handle, int64_t x, int64_t y,
+                                const lm_rgb *rgb, lm_put_pixel_outcome *out) {
     (void)context;
     *out = (lm_put_pixel_outcome){0};
     lm_canvas *canvas = (lm_canvas *)(uintptr_t)handle;
@@ -149,7 +143,8 @@ static lm_status host_report(void *context, lm_view text, lm_report_outcome *out
     }
     host->diagnostics = grown;
     if (host->diagnostics_length) host->diagnostics[host->diagnostics_length++] = '\n';
-    if (text.length) memcpy(host->diagnostics + host->diagnostics_length, text.data, (size_t)text.length);
+    if (text.length)
+        memcpy(host->diagnostics + host->diagnostics_length, text.data, (size_t)text.length);
     host->diagnostics_length += (size_t)text.length;
     host->diagnostics[host->diagnostics_length] = '\0';
     out->status = LM_STATUS_OK;
@@ -195,6 +190,8 @@ EMSCRIPTEN_KEEPALIVE int image_draw(const uint8_t *bytes, int length) {
 EMSCRIPTEN_KEEPALIVE const uint8_t *image_frame(void) { return state.frame; }
 EMSCRIPTEN_KEEPALIVE int image_width(void) { return state.frame_width; }
 EMSCRIPTEN_KEEPALIVE int image_height(void) { return state.frame_height; }
-EMSCRIPTEN_KEEPALIVE const char *image_diagnostics(void) { return state.diagnostics ? state.diagnostics : ""; }
+EMSCRIPTEN_KEEPALIVE const char *image_diagnostics(void) {
+    return state.diagnostics ? state.diagnostics : "";
+}
 EMSCRIPTEN_KEEPALIVE int image_balance(void) { return state.allocated - state.released; }
 EMSCRIPTEN_KEEPALIVE int image_alive(void) { return instance != NULL; }

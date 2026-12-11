@@ -91,9 +91,7 @@ if (!hasEmcc) {
 const required = !!process.env.LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE;
 for (const [profile, reason] of Object.entries(unavailable)) {
     if (required)
-        throw Error(
-            `LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE: ${profile} is unavailable (${reason})`,
-        );
+        throw Error(`LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE: ${profile} is unavailable (${reason})`);
     console.warn(
         `[recursive-conformance] SKIPPED ${profile}: ${reason}. A skipped profile is not parity.`,
     );
@@ -217,9 +215,14 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         target,
         assembly: { root: '/assembly', profile, declaration: assembly },
     });
-    const isC = profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
+    const isC =
+        profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
     const hosted = (name: string) =>
-        isC ? `host_h_${name}` : profile === 'go-native' ? `Op${pascal(name)}` : `host${pascal(name)}`;
+        isC
+            ? `host_h_${name}`
+            : profile === 'go-native'
+              ? `Op${pascal(name)}`
+              : `host${pascal(name)}`;
     const exported = (name: string) =>
         isC ? `app_${name}` : profile === 'go-native' ? `Run${pascal(name)}` : `app${pascal(name)}`;
     fixture.spec.bindings = {

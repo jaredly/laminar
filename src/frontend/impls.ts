@@ -548,15 +548,15 @@ export function expandImpls(
                               ? 'Cannot derive schema for a resource type'
                               : declared.linear
                                 ? 'Cannot derive schema for a linear type'
-                              : declared.args?.length
-                                ? 'Cannot derive schema for a parameterized type yet'
-                                : item.clauses.length > 1 || (item.clauses.length && !wire)
-                                  ? `Unknown schema clause; the supported clause is \`wire\``
-                                  : wire && !declared.opaque
-                                    ? 'A `wire` conversion belongs on an opaque type'
-                                    : first
-                                      ? 'A schema is already requested for this type'
-                                      : undefined;
+                                : declared.args?.length
+                                  ? 'Cannot derive schema for a parameterized type yet'
+                                  : item.clauses.length > 1 || (item.clauses.length && !wire)
+                                    ? `Unknown schema clause; the supported clause is \`wire\``
+                                    : wire && !declared.opaque
+                                      ? 'A `wire` conversion belongs on an opaque type'
+                                      : first
+                                        ? 'A schema is already requested for this type'
+                                        : undefined;
                     if (why) refuse(invalidDerive(item.loc, why, first?.loc), source);
                     else
                         derivesSchema.set(type, {
@@ -766,11 +766,9 @@ export function expandImpls(
             wireTypes,
         });
         if (!cycle) continue;
-        refuse(
-            new TypeDiagnostic('schema-cycle', pending.request.loc, cycle),
-            pending.source,
-            { values: [`${pending.type}.schema`] },
-        );
+        refuse(new TypeDiagnostic('schema-cycle', pending.request.loc, cycle), pending.source, {
+            values: [`${pending.type}.schema`],
+        });
         failedSchemaTypes.add(pending.type);
         usableSchemaTypes.delete(pending.type);
         derivesSchema.delete(pending.type);

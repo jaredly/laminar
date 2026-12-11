@@ -45,16 +45,22 @@ export function loadSqlite(): SqliteModule {
     if (sqlite) return sqlite;
     const major = Number(process.versions.node.split('.')[0]);
     if (!(major >= 24))
-        throw Error(`the sqlite ts-node adapter needs Node 24 or newer (this is ${process.versions.node})`);
+        throw Error(
+            `the sqlite ts-node adapter needs Node 24 or newer (this is ${process.versions.node})`,
+        );
     const original = process.emitWarning;
     process.emitWarning = (warning: unknown, ...rest: unknown[]) => {
-        const text = typeof warning === 'string' ? warning : String((warning as { message?: string })?.message);
+        const text =
+            typeof warning === 'string'
+                ? warning
+                : String((warning as { message?: string })?.message);
         if (text.includes('SQLite')) return;
         original.call(process, warning, ...rest);
     };
     try {
         const loaded = process.getBuiltinModule('node:sqlite') as SqliteModule | undefined;
-        if (!loaded) throw Error('the sqlite ts-node adapter needs node:sqlite, which this Node lacks');
+        if (!loaded)
+            throw Error('the sqlite ts-node adapter needs node:sqlite, which this Node lacks');
         sqlite = loaded;
     } finally {
         process.emitWarning = original;
@@ -134,7 +140,17 @@ const fatal = (message: string): never => {
 };
 
 /** The SQLite primary result codes the mapping distinguishes. */
-const SQLITE = { ERROR: 1, INTERNAL: 2, BUSY: 5, LOCKED: 6, NOMEM: 7, CORRUPT: 11, CONSTRAINT: 19, MISUSE: 21, RANGE: 25 };
+const SQLITE = {
+    ERROR: 1,
+    INTERNAL: 2,
+    BUSY: 5,
+    LOCKED: 6,
+    NOMEM: 7,
+    CORRUPT: 11,
+    CONSTRAINT: 19,
+    MISUSE: 21,
+    RANGE: 25,
+};
 
 /** Maps an error from `node:sqlite` as the C adapter maps a result code. */
 function failure(error: unknown): never {
@@ -187,7 +203,7 @@ export function scanParameters(sql: string): (string | null)[] {
         while (names.length < index) names.push(null);
         if (name !== null) names[index - 1] = name;
     };
-    for (let i = 0; i < sql.length; ) {
+    for (let i = 0; i < sql.length;) {
         const c = sql[i]!;
         const next = sql[i + 1];
         if (c === '-' && next === '-') {
@@ -365,7 +381,8 @@ export function prepare(handle: bigint, sql: string): bigint {
     try {
         st.columns();
     } catch (error) {
-        if ((error as { code?: string }).code === 'ERR_INVALID_STATE') return raise('Syntax', 'no SQL statement');
+        if ((error as { code?: string }).code === 'ERR_INVALID_STATE')
+            return raise('Syntax', 'no SQL statement');
         throw error;
     }
     st.setReadBigInts(true);
@@ -421,7 +438,8 @@ export function parameterCount(handle: bigint): number {
 export function step(handle: bigint): boolean {
     const s = findStmt(handle);
     if (!s) return misuse('stale statement handle') as never;
-    if (s.state === DONE || s.state === FAILED) return misuse('statement is finished; reset it first') as never;
+    if (s.state === DONE || s.state === FAILED)
+        return misuse('statement is finished; reset it first') as never;
     try {
         s.iterator ??= s.st.iterate(...bindingArguments(s));
         const next = s.iterator.next();
@@ -472,7 +490,8 @@ function storageClass(value: unknown): number {
     return 5;
 }
 
-export const columnType = (handle: bigint, index: number): number => storageClass(cell(handle, index));
+export const columnType = (handle: bigint, index: number): number =>
+    storageClass(cell(handle, index));
 
 export function columnInt(handle: bigint, index: number): number {
     const value = cell(handle, index);

@@ -1,1 +1,1 @@
-export {checkedEntry, caughtEntry, returned, successfulValue} from '../../src/entry-boundary.ts';
+export { checkedEntry, caughtEntry, returned, successfulValue } from '../../src/entry-boundary.ts';

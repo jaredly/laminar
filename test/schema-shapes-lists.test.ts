@@ -76,9 +76,7 @@ describe('list and union schema shapes (platform unions 01, stage 3)', () => {
         expect(fingerprint(base.replace('Move(Int, Int)', 'Move(Int, Int, Int)'))).not.toBe(
             original,
         );
-        expect(fingerprint(base.replace('Move(Int, Int)', 'Move(Int, String)'))).not.toBe(
-            original,
-        );
+        expect(fingerprint(base.replace('Move(Int, Int)', 'Move(Int, String)'))).not.toBe(original);
     });
 
     it('changes when a case name changes', () => {
@@ -181,12 +179,14 @@ impl Tree { derive schema }
     it('depends on structure: a payload, a case name or the type name', () => {
         const original = fingerprintOf(tree);
         expect(fingerprintOf(tree.replace('Leaf(Int)', 'Leaf(String)'))).not.toBe(original);
-        expect(fingerprintOf(tree.replace('Branch(List(Tree))', 'Branch(List(Tree), Int)'))).not.toBe(
-            original,
-        );
+        expect(
+            fingerprintOf(tree.replace('Branch(List(Tree))', 'Branch(List(Tree), Int)')),
+        ).not.toBe(original);
         expect(fingerprintOf(tree.replace('Branch(List', 'Fork(List'))).not.toBe(original);
         // A direct self reference is not the same type as one through a list.
-        expect(fingerprintOf(tree.replace('Branch(List(Tree))', 'Branch(Tree)'))).not.toBe(original);
+        expect(fingerprintOf(tree.replace('Branch(List(Tree))', 'Branch(Tree)'))).not.toBe(
+            original,
+        );
         // The same structure under another name is another type.
         const renamed = tree.replaceAll('Tree', 'Forest');
         expect(fingerprintOf(renamed, 'Forest')).not.toBe(original);

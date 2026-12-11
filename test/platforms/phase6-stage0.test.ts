@@ -311,7 +311,7 @@ describe('the wire subset at hosted signatures', () => {
             const w = probe(signature);
             // `Option` crosses on the TypeScript adapters only (a stop-gap of platform unions 04, stage 6,
             // because tea-ui's `Model` holds options; task 07 owns the real design). The others still refuse it.
-            const tsOption = (name === 'Option(Int)' || name === 'an Option result');
+            const tsOption = name === 'Option(Int)' || name === 'an Option result';
             for (const target of targets)
                 expect(codeOf(w, target)).toBe(tsOption && target === 'ts' ? 'ok' : code);
         });

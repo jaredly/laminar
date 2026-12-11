@@ -3,7 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { buildCompiled, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
+import {
+    backendAvailable,
+    expectRun,
+    selectedBackends,
+    executionEnabled,
+} from './backend/backends.ts';
 import { conversionSamples } from './backend/conversion-samples.ts';
 
 describe('converted functions run', () => {
@@ -47,7 +52,10 @@ describe('reusable functions sent between tasks', () => {
         'do not race, by the Go race detector',
         () => {
             const config = detectTarget('go');
-            const built = buildCompiled(compileSource(sharedAcrossTasks, { target: config }), config);
+            const built = buildCompiled(
+                compileSource(sharedAcrossTasks, { target: config }),
+                config,
+            );
             const run = spawnSync('go', ['run', '-race', 'main.go'], {
                 cwd: built.directory,
                 encoding: 'utf8',

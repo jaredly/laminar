@@ -854,10 +854,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 // Declarations owned by this module, including private ones: a hosted
                 // signature may name a private resource even though application source cannot.
                 resourceTypes: new Set(
-                    [
-                        ...checked.interface.types,
-                        ...(checked.interface.implementation?.types ?? []),
-                    ]
+                    [...checked.interface.types, ...(checked.interface.implementation?.types ?? [])]
                         .filter(
                             ([, definition]) =>
                                 definition.kind === 'nominal' && definition.resource,

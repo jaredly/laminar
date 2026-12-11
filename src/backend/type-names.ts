@@ -4,8 +4,7 @@ import type { ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
 import type { NameAllocator } from './names.ts';
 import { presentationName } from '../concrete-ir/layout-definitions.ts';
 
-export const fingerprint = (key: string) =>
-    stableHash(key).slice(0, 10);
+export const fingerprint = (key: string) => stableHash(key).slice(0, 10);
 const semantic = (key: string): string => {
     const t = JSON.parse(key);
     if (t[0] === 'con') {

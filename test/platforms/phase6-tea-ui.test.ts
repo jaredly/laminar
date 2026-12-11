@@ -188,7 +188,13 @@ function build(
         built = {
             destination,
             artifact: buildArtifact(
-                prepareProject(request(file, target, { optimize: mode.optimize, typeErrors: mode.typeErrors, ...extra })),
+                prepareProject(
+                    request(file, target, {
+                        optimize: mode.optimize,
+                        typeErrors: mode.typeErrors,
+                        ...extra,
+                    }),
+                ),
                 { destination, optimize: mode.optimize, cache: { mode: 'disabled' } },
             ),
         };
@@ -201,7 +207,9 @@ const modules = new Map<string, Promise<Browser>>();
 const browserModule = (built: Built): Promise<Browser> => {
     let one = modules.get(built.destination);
     if (!one) {
-        one = import(pathToFileURL(join(built.destination, 'dist/host/ts-browser/index.js')).href) as Promise<Browser>;
+        one = import(
+            pathToFileURL(join(built.destination, 'dist/host/ts-browser/index.js')).href
+        ) as Promise<Browser>;
         modules.set(built.destination, one);
     }
     return one;
@@ -242,7 +250,12 @@ describe('the tea-ui platform: layout and contract', () => {
         ]);
         // ts-browser is repeatable by its profile; ts-node declares it.
         expect(manifest.adapters[1].entryPolicy).toBe('repeatable');
-        expect(manifest.entries).toEqual(['platformStart', 'platformStep', 'platformSave', 'platformLoad']);
+        expect(manifest.entries).toEqual([
+            'platformStart',
+            'platformStep',
+            'platformSave',
+            'platformLoad',
+        ]);
         for (const adapter of manifest.adapters) {
             expect(adapter.operations).toEqual({});
             expect(adapter.exports).toEqual({
@@ -254,17 +267,23 @@ describe('the tea-ui platform: layout and contract', () => {
         }
         // No `hosted` declaration anywhere: the whole platform is Laminar code plus two host loops.
         for (const name of ['Node', 'Ui', 'Snapshot', 'Driver', 'entry', 'platform'])
-            expect(readFileSync(join(platformDir, `${name}.lm`), 'utf8')).not.toMatch(/^\s*hosted /m);
+            expect(readFileSync(join(platformDir, `${name}.lm`), 'utf8')).not.toMatch(
+                /^\s*hosted /m,
+            );
     });
 
     it('has no Render module and no hex or JSON view path: the view crosses as a native Node(Msg)', () => {
         expect(existsSync(join(platformDir, 'Render.lm'))).toBe(false);
         expect(manifest.modules).not.toContain('Render');
         for (const name of ['Node', 'Ui', 'Snapshot', 'Driver', 'entry', 'platform'])
-            expect(readFileSync(join(platformDir, `${name}.lm`), 'utf8')).not.toMatch(/hexOf|Render\./);
+            expect(readFileSync(join(platformDir, `${name}.lm`), 'utf8')).not.toMatch(
+                /hexOf|Render\./,
+            );
         for (const file of ['driver.ts', 'view.ts', 'index.ts', 'vdom.ts', 'dom.ts']) {
             const dir = file === 'driver.ts' ? 'ts-node' : 'ts-browser';
-            expect(readFileSync(join(platformDir, 'host', dir, file), 'utf8')).not.toMatch(/parseView|JSON\.parse\(result|platformRestore/);
+            expect(readFileSync(join(platformDir, 'host', dir, file), 'utf8')).not.toMatch(
+                /parseView|JSON\.parse\(result|platformRestore/,
+            );
         }
         // The entry wrappers take and return values: a Model and a Msg in, a Step with a Node out.
         const entry = readFileSync(join(platformDir, 'entry.lm'), 'utf8');
@@ -300,7 +319,11 @@ describe('the tea-ui platform: layout and contract', () => {
     it('checks every application, on both profiles', () => {
         for (const name of ['counter', 'form', 'fatal', 'todo'])
             for (const target of ['ts', 'ts-browser'] as const)
-                expect(codeOf(app(name), target, { typeErrors: name === 'fatal' ? 'defer' : 'strict' })).toBe('ok');
+                expect(
+                    codeOf(app(name), target, {
+                        typeErrors: name === 'fatal' ? 'defer' : 'strict',
+                    }),
+                ).toBe('ok');
         // `fatal` contains a deliberate type error, so it only builds deferred.
         expect(codeOf(app('fatal'), 'ts', { typeErrors: 'strict' })).not.toBe('ok');
     });
@@ -347,7 +370,10 @@ describe('the tea-ui platform: layout and contract', () => {
             const file = workspace({
                 'Model.lm': modelText.replace('count: Int,', 'count: Int,\n    items: List(Int),'),
                 'main.lm': mainText
-                    .replace('Model.{count: 0, handled: 0}', 'Model.{count: 0, handled: 0, items: []}')
+                    .replace(
+                        'Model.{count: 0, handled: 0}',
+                        'Model.{count: 0, handled: 0, items: []}',
+                    )
                     .replace(
                         'Model.{count: count, handled: model.handled + 1}',
                         'Model.{count: count, handled: model.handled + 1, items: [count, ...model.items]}',
@@ -359,7 +385,10 @@ describe('the tea-ui platform: layout and contract', () => {
         it('accepts a Msg that is a union with payloads', () => {
             const file = workspace({
                 'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Add(Int)\n'),
-                'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Add(n) -> accepted(model, model.count + n)\n        Msg.Refuse -> throw'),
+                'main.lm': mainText.replace(
+                    'Msg.Refuse -> throw',
+                    'Msg.Add(n) -> accepted(model, model.count + n)\n        Msg.Refuse -> throw',
+                ),
             });
             expect(codeOf(file)).toBe('ok');
         });
@@ -367,12 +396,18 @@ describe('the tea-ui platform: layout and contract', () => {
         it('accepts a recursive Msg, directly and through a list (derive schema recursion)', () => {
             const direct = workspace({
                 'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Again(Msg)\n'),
-                'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Again(_) -> model\n        Msg.Refuse -> throw'),
+                'main.lm': mainText.replace(
+                    'Msg.Refuse -> throw',
+                    'Msg.Again(_) -> model\n        Msg.Refuse -> throw',
+                ),
             });
             expect(codeOf(direct)).toBe('ok');
             const throughList = workspace({
                 'Msg.lm': msgText.replace('    Refuse\n', '    Refuse\n    Many(List(Msg))\n'),
-                'main.lm': mainText.replace('Msg.Refuse -> throw', 'Msg.Many(_) -> model\n        Msg.Refuse -> throw'),
+                'main.lm': mainText.replace(
+                    'Msg.Refuse -> throw',
+                    'Msg.Many(_) -> model\n        Msg.Refuse -> throw',
+                ),
             });
             expect(codeOf(throughList)).toBe('ok');
         });
@@ -397,11 +432,15 @@ describe('the tea-ui platform: layout and contract', () => {
 describe('the DOM-free renderer, the terminal renderer and the DOM mounting', () => {
     it('stages the generated codecs and the host files for each profile', () => {
         const files = (target: Target) =>
-            build(app('counter'), target).artifact.description.files.map((f: { path: string }) => f.path);
+            build(app('counter'), target).artifact.description.files.map(
+                (f: { path: string }) => f.path,
+            );
         for (const target of ['ts', 'ts-browser'] as const) {
             expect(files(target)).toContain('laminar_generated/schema/model.ts');
             expect(files(target)).toContain('laminar_generated/schema/msg.ts');
-            expect(files(target)).toContain(`host/${target === 'ts' ? 'ts-node' : 'ts-browser'}/view.ts`);
+            expect(files(target)).toContain(
+                `host/${target === 'ts' ? 'ts-node' : 'ts-browser'}/view.ts`,
+            );
         }
         expect(files('ts-browser')).toContain('host/ts-browser/vdom.ts');
         expect(files('ts-browser')).toContain('host/ts-browser/dom.ts');
@@ -447,7 +486,10 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
                 '<label><input type="checkbox" data-action="1" data-message="{&quot;tag&quot;:&quot;Toggle&quot;,&quot;items&quot;:[1]}" checked>on</label>' +
                 '<label><input type="checkbox" data-action="2" data-message="{&quot;tag&quot;:&quot;Toggle&quot;,&quot;items&quot;:[2]}">off</label></div>',
         );
-        expect(JSON.parse(browser.findAction(tree, 2)!.message)).toEqual({ tag: 'Toggle', items: [2] });
+        expect(JSON.parse(browser.findAction(tree, 2)!.message)).toEqual({
+            tag: 'Toggle',
+            items: [2],
+        });
         expect(browser.findAction(tree, 3)).toBeUndefined();
         // The trace form of the same view: fixed key order, the message value itself.
         expect(browser.viewText(view)).toBe(
@@ -456,10 +498,17 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
     });
 
     it('renders the same views on the terminal, with the numbering click uses', () => {
-        const run = terminal(build(app('counter'), 'ts'), counterScript.steps.map((s) => s.cmd), ['screen']);
+        const run = terminal(
+            build(app('counter'), 'ts'),
+            counterScript.steps.map((s) => s.cmd),
+            ['screen'],
+        );
         expect(run.status).toBe(0);
         // Each command prints its screen and a blank line.
-        const screens = run.stdout.join('\n').split('\n\n').map((block) => block.split('\n'));
+        const screens = run.stdout
+            .join('\n')
+            .split('\n\n')
+            .map((block) => block.split('\n'));
         let seen = 0;
         counterScript.steps.forEach((step, index) => {
             if (step.expect.screen === undefined) return;
@@ -470,9 +519,16 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
     });
 
     it('renders the task list on the terminal: a checkbox and a button per task, numbered in order', () => {
-        const run = terminal(build(app('todo'), 'ts'), todoScript.steps.map((s) => s.cmd), ['screen']);
+        const run = terminal(
+            build(app('todo'), 'ts'),
+            todoScript.steps.map((s) => s.cmd),
+            ['screen'],
+        );
         expect(run.status).toBe(0);
-        const screens = run.stdout.join('\n').split('\n\n').map((block) => block.split('\n'));
+        const screens = run.stdout
+            .join('\n')
+            .split('\n\n')
+            .map((block) => block.split('\n'));
         let seen = 0;
         todoScript.steps.forEach((step, index) => {
             if (step.expect.screen === undefined) return;
@@ -486,7 +542,9 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
         const built = build(app('counter'), 'ts-browser');
         // dom.ts is part of the compiled product (the build ran tsc over it with the DOM library).
         expect(existsSync(join(built.destination, 'dist/host/ts-browser/dom.js'))).toBe(true);
-        expect(readFileSync(join(built.destination, 'dist/host/ts-browser/dom.js'), 'utf8')).toContain('createElement');
+        expect(
+            readFileSync(join(built.destination, 'dist/host/ts-browser/dom.js'), 'utf8'),
+        ).toContain('createElement');
         // And it is genuinely checked: the same copy builds, then fails once dom.ts has a type error.
         const root = tmp('laminar-phase6-tea-ui-dom-');
         cpSync(teaRoot, root, { recursive: true });
@@ -497,7 +555,10 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
                 cache: { mode: 'disabled' },
             });
         expect(attempt('out-ok').description.kind).toBe('browser-module');
-        appendFileSync(join(root, 'platform/host/ts-browser/dom.ts'), '\nexport const broken: number = "not a number";\n');
+        appendFileSync(
+            join(root, 'platform/host/ts-browser/dom.ts'),
+            '\nexport const broken: number = "not a number";\n',
+        );
         expect(() => attempt('out-broken')).toThrow();
     });
 });
@@ -507,7 +568,12 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
 // ---------------------------------------------------------------------------------------------
 
 /** The application, program and cross-host facts every frame must satisfy. */
-async function checkFrames(script: Script, browser: Browser, terminalFrames: Frame[], browserFrames: Frame[]) {
+async function checkFrames(
+    script: Script,
+    browser: Browser,
+    terminalFrames: Frame[],
+    browserFrames: Frame[],
+) {
     expect(terminalFrames.length).toBe(script.steps.length);
     // The headline gate: the same commands give the same model snapshots and messages on both hosts.
     expect(terminalFrames).toEqual(browserFrames);
@@ -518,21 +584,33 @@ async function checkFrames(script: Script, browser: Browser, terminalFrames: Fra
         const where = `${script.name} #${index} ${JSON.stringify(step.cmd)}`;
         expect([where, frame.status]).toEqual([where, step.expect.status]);
         if (step.expect.message !== undefined) {
-            if (step.expect.message.endsWith(':')) expect(frame.message.startsWith(step.expect.message)).toBe(true);
+            if (step.expect.message.endsWith(':'))
+                expect(frame.message.startsWith(step.expect.message)).toBe(true);
             else expect([where, frame.message]).toEqual([where, step.expect.message]);
         }
-        if (step.expect.model !== undefined) expect([where, frame.model]).toEqual([where, step.expect.model]);
+        if (step.expect.model !== undefined)
+            expect([where, frame.model]).toEqual([where, step.expect.model]);
 
         if (script.oracle) {
             if (step.cmd.op === 'start') current = formBase;
-            const msg = step.cmd.op === 'send' ? (step.cmd.msg as any) : step.cmd.op === 'click' ? pressed(Number(step.cmd.index)) : undefined;
+            const msg =
+                step.cmd.op === 'send'
+                    ? (step.cmd.msg as any)
+                    : step.cmd.op === 'click'
+                      ? pressed(Number(step.cmd.index))
+                      : undefined;
             if (msg !== undefined && frame.status !== 2) {
                 const outcome = formUpdate(current!, msg);
                 if (outcome.kind === 'ok') {
                     expect([where, frame.status, frame.model]).toEqual([where, 0, outcome.model]);
                     current = outcome.model;
                 } else if (outcome.kind === 'rejected') {
-                    expect([where, frame.status, frame.message, frame.model]).toEqual([where, 3, outcome.why, current]);
+                    expect([where, frame.status, frame.message, frame.model]).toEqual([
+                        where,
+                        3,
+                        outcome.why,
+                        current,
+                    ]);
                 } else {
                     expect([where, frame.status, frame.snapshot]).toEqual([where, 4, '']);
                 }
@@ -565,7 +643,10 @@ describe('identical model and message traces on both hosts', () => {
                 const browser = await browserModule(browserBuild);
                 const instance = browser.createApp();
                 const browserFrames = script.steps.map((step) => instance.command(step.cmd));
-                const run = terminal(nodeBuild, script.steps.map((step) => step.cmd));
+                const run = terminal(
+                    nodeBuild,
+                    script.steps.map((step) => step.cmd),
+                );
                 expect(run.status).toBe(0);
                 // An unexpected failure is reported on standard error, by the terminal host only.
                 if (script.app === 'fatal') expect(run.stderr).toContain('fatal:');
@@ -576,14 +657,18 @@ describe('identical model and message traces on both hosts', () => {
     }
 
     it('keeps the host usable after every unexpected failure and keeps its snapshot', async () => {
-        const browser = await browserModule(build(app('fatal'), 'ts-browser', { optimize: false, typeErrors: 'defer' }));
+        const browser = await browserModule(
+            build(app('fatal'), 'ts-browser', { optimize: false, typeErrors: 'defer' }),
+        );
         const instance = browser.createApp();
         instance.start();
         const before = browser.toHex(instance.snapshot()!);
         const frame = instance.command({ op: 'send', msg: { tag: 'Boom' } });
         expect([frame.status, frame.message]).toEqual([-1, 'fatal']);
         expect(browser.toHex(instance.snapshot()!)).toBe(before);
-        expect(instance.command({ op: 'send', msg: { tag: 'Increment' } }).model).toEqual({ count: '1' });
+        expect(instance.command({ op: 'send', msg: { tag: 'Increment' } }).model).toEqual({
+            count: '1',
+        });
     });
 
     it('builds the fatal application only with deferred type errors', () => {
@@ -603,7 +688,7 @@ describe('identical model and message traces on both hosts', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('what crosses: real values, not bytes', () => {
-    it('holds the model as the program\'s own plain value: Int is a number, U64 a bigint, an option is tagged', async () => {
+    it("holds the model as the program's own plain value: Int is a number, U64 a bigint, an option is tagged", async () => {
         const browser = await browserModule(build(app('form'), 'ts-browser'));
         const instance = browser.createApp();
         instance.start();
@@ -661,7 +746,11 @@ describe('what crosses: real values, not bytes', () => {
         const instance = browser.createApp();
         instance.start();
         instance.send({ tag: 'Increment' });
-        const before = { model: instance.model(), view: instance.view(), snapshot: browser.toHex(instance.snapshot()!) };
+        const before = {
+            model: instance.model(),
+            view: instance.view(),
+            snapshot: browser.toHex(instance.snapshot()!),
+        };
         const frame = instance.send({ tag: 'Refuse' });
         expect([frame.status, frame.message]).toEqual([3, 'refused']);
         expect(instance.model()).toEqual(before.model);
@@ -727,21 +816,28 @@ fn view(model) { nest(${levels}, Node.Button("+", Msg.Increment)) }
             );
             return file;
         };
-        const depthOf = (view: any): number => (view.tag === 'Column' ? 1 + depthOf(view.items[0][0]) : 1);
+        const depthOf = (view: any): number =>
+            view.tag === 'Column' ? 1 + depthOf(view.items[0][0]) : 1;
 
         it('renders at the depth cap (1000 levels of Node) and the click inside it still works', async () => {
-            const browser = await browserModule(build(deepApp(999), 'ts-browser', MODES[0]!, {}, false));
+            const browser = await browserModule(
+                build(deepApp(999), 'ts-browser', MODES[0]!, {}, false),
+            );
             const instance = browser.createApp({ trace: false });
             expect(instance.start().status).toBe(0);
             expect(depthOf(instance.view())).toBe(1000);
-            expect(instance.html().startsWith('<div class="tea-column"><div class="tea-column">')).toBe(true);
+            expect(
+                instance.html().startsWith('<div class="tea-column"><div class="tea-column">'),
+            ).toBe(true);
             expect(instance.actions().length).toBe(1);
             expect(instance.click(1).status).toBe(0);
             expect(instance.model()).toEqual({ count: 1, handled: 1 });
         });
 
         it('fails one entry, not the host, one level past the cap', async () => {
-            const browser = await browserModule(build(deepApp(1000), 'ts-browser', MODES[0]!, {}, false));
+            const browser = await browserModule(
+                build(deepApp(1000), 'ts-browser', MODES[0]!, {}, false),
+            );
             const instance = browser.createApp({ trace: false });
             const frame = instance.start();
             expect([frame.status, frame.message]).toEqual([-1, 'fatal']);
@@ -782,7 +878,9 @@ describe('schema-derived save and restore', () => {
         expect(viaJson.status).toBe(0);
         expect(viaJson.snapshot).toBe(frame.snapshot);
         // The same model with a field the schema forbids is refused before the program runs.
-        const bad = browser.createApp().command({ op: 'restoreModel', model: { ...frame.model, extra: 1 } });
+        const bad = browser
+            .createApp()
+            .command({ op: 'restoreModel', model: { ...frame.model, extra: 1 } });
         expect([bad.status, bad.message]).toEqual([1, 'unknown:extra']);
     });
 
@@ -838,18 +936,31 @@ describe('schema-derived save and restore', () => {
         const built = build(app('counter'), 'ts');
         const state = join(tmp('laminar-phase6-tea-ui-state-'), 'model.hex');
         const first = frames(
-            terminal(built, [{ op: 'send', msg: { tag: 'Increment' } }, { op: 'send', msg: { tag: 'Double' } }, { op: 'send', msg: { tag: 'Increment' } }], [
-                'trace',
-                '--state',
-                state,
-            ]),
+            terminal(
+                built,
+                [
+                    { op: 'send', msg: { tag: 'Increment' } },
+                    { op: 'send', msg: { tag: 'Double' } },
+                    { op: 'send', msg: { tag: 'Increment' } },
+                ],
+                ['trace', '--state', state],
+            ),
         );
         // The first frame is the implicit start (no file yet), then the three messages.
         expect(first.map((f) => f.op)).toEqual(['start', 'send', 'send', 'send']);
         expect(first[3]!.model).toEqual({ count: '3', handled: '3' });
         expect(readFileSync(state, 'utf8')).toBe(first[3]!.snapshot);
 
-        const second = frames(terminal(built, [{ op: 'send', msg: { tag: 'Increment' } }, { op: 'send', msg: { tag: 'Reset' } }], ['trace', '--state', state]));
+        const second = frames(
+            terminal(
+                built,
+                [
+                    { op: 'send', msg: { tag: 'Increment' } },
+                    { op: 'send', msg: { tag: 'Reset' } },
+                ],
+                ['trace', '--state', state],
+            ),
+        );
         // A new process resumes from the file: same snapshot, same view, then it continues.
         expect(second[0]!.op).toBe('resume');
         expect(second[0]!.snapshot).toBe(first[3]!.snapshot);
@@ -919,38 +1030,68 @@ const variantMain = (init: string, accepted: string) =>
 const variants: Variant[] = [
     {
         name: 'a field with a default added',
-        model: COUNTER_MODEL.replace('handled: Int = 0,', 'handled: Int = 0,\n    /// A label.\n    label: String = "n",'),
-        main: variantMain('Model.{count: 0, handled: 0, label: "n"}', 'Model.{count: count, handled: model.handled + 1, label: model.label}'),
+        model: COUNTER_MODEL.replace(
+            'handled: Int = 0,',
+            'handled: Int = 0,\n    /// A label.\n    label: String = "n",',
+        ),
+        main: variantMain(
+            'Model.{count: 0, handled: 0, label: "n"}',
+            'Model.{count: count, handled: model.handled + 1, label: model.label}',
+        ),
     },
     {
         name: 'a field without a default added',
-        model: COUNTER_MODEL.replace('handled: Int = 0,', 'handled: Int = 0,\n    /// Required.\n    extra: Int,'),
-        main: variantMain('Model.{count: 0, handled: 0, extra: 1}', 'Model.{count: count, handled: model.handled + 1, extra: model.extra}'),
+        model: COUNTER_MODEL.replace(
+            'handled: Int = 0,',
+            'handled: Int = 0,\n    /// Required.\n    extra: Int,',
+        ),
+        main: variantMain(
+            'Model.{count: 0, handled: 0, extra: 1}',
+            'Model.{count: count, handled: model.handled + 1, extra: model.extra}',
+        ),
     },
     {
         name: 'a field renamed',
         model: COUNTER_MODEL.replace('handled: Int = 0,', 'accepted: Int = 0,'),
-        main: variantMain('Model.{count: 0, accepted: 0}', 'Model.{count: count, accepted: model.accepted + 1}').replace(
-            '${model.handled} handled',
-            '${model.accepted} handled',
-        ),
+        main: variantMain(
+            'Model.{count: 0, accepted: 0}',
+            'Model.{count: count, accepted: model.accepted + 1}',
+        ).replace('${model.handled} handled', '${model.accepted} handled'),
     },
     {
         name: 'a field removed',
-        model: COUNTER_MODEL.replace(/    \/\/\/ How many messages[^\n]*\n    handled: Int = 0,\n/, ''),
-        main: variantMain('Model.{count: 0}', 'Model.{count: count}').replace(' (${model.handled} handled)', ''),
+        model: COUNTER_MODEL.replace(
+            /    \/\/\/ How many messages[^\n]*\n    handled: Int = 0,\n/,
+            '',
+        ),
+        main: variantMain('Model.{count: 0}', 'Model.{count: count}').replace(
+            ' (${model.handled} handled)',
+            '',
+        ),
     },
     {
         name: 'a field type changed',
         model: COUNTER_MODEL.replace('count: Int,', 'count: Bool,'),
-        main: variantMain('Model.{count: false, handled: 0}', 'Model.{count: model.count, handled: model.handled + 1}')
-            .replace('Msg.Increment -> accepted(model, model.count + 1)', 'Msg.Increment -> accepted(model, true)')
+        main: variantMain(
+            'Model.{count: false, handled: 0}',
+            'Model.{count: model.count, handled: model.handled + 1}',
+        )
+            .replace(
+                'Msg.Increment -> accepted(model, model.count + 1)',
+                'Msg.Increment -> accepted(model, true)',
+            )
             .replace('if model.count == 0 then', 'if false then')
             .replace('accepted(model, model.count - 1)', 'accepted(model, false)')
-            .replace('Msg.Double -> accepted(model, model.count * 2)', 'Msg.Double -> accepted(model, true)')
+            .replace(
+                'Msg.Double -> accepted(model, model.count * 2)',
+                'Msg.Double -> accepted(model, true)',
+            )
             .replace('Msg.Reset -> accepted(model, 0)', 'Msg.Reset -> accepted(model, false)')
             .replace('count: ${model.count} (', 'count: (')
-            .replace('fn accepted(model: Model, count: Int)', 'fn accepted(model: Model, count: Bool)'),
+            .replace(
+                'fn accepted(model: Model, count: Int)',
+                'fn accepted(model: Model, count: Bool)',
+            ),
     },
     {
         name: 'a default changed',
@@ -971,7 +1112,10 @@ const msgChange: Variant = {
     name: 'a Msg case added',
     model: COUNTER_MODEL,
     msg: COUNTER_MSG.replace('    Refuse\n', '    Refuse\n    /// New.\n    Triple\n'),
-    main: COUNTER_MAIN.replace('Msg.Refuse -> throw Rejected("refused")', 'Msg.Triple -> accepted(model, model.count * 3)\n        Msg.Refuse -> throw Rejected("refused")'),
+    main: COUNTER_MAIN.replace(
+        'Msg.Refuse -> throw Rejected("refused")',
+        'Msg.Triple -> accepted(model, model.count * 3)\n        Msg.Refuse -> throw Rejected("refused")',
+    ),
 };
 
 const ws = tmp('laminar-phase6-tea-ui-cache-');
@@ -990,7 +1134,10 @@ type Emitted = {
 // the sources are rewritten in place, emitted, and restored.
 function emit(target: Target): Emitted {
     const project = prepareProject(request(wsFile, target));
-    const artifact = emitArtifact(project, { destination: join(ws, `emit-${emission++}`), cache: { mode: 'disabled' } });
+    const artifact = emitArtifact(project, {
+        destination: join(ws, `emit-${emission++}`),
+        cache: { mode: 'disabled' },
+    });
     return {
         key: artifact.assemblyFingerprint,
         files: new Map(artifact.description.files.map((f) => [f.path, f.sha256])),
@@ -1019,7 +1166,8 @@ const PROGRAM_FILE = 'laminar_generated/program.ts';
 
 describe('changing Model invalidates the generated codecs', () => {
     const base = emit('ts-browser');
-    const changed = (after: Emitted, path: string) => after.files.get(path) !== base.files.get(path);
+    const changed = (after: Emitted, path: string) =>
+        after.files.get(path) !== base.files.get(path);
 
     it('resolves a schema for each of Model and Msg, one fingerprint for both', () => {
         expect(Object.keys(base.shapes).sort()).toEqual(['Model', 'Msg']);
@@ -1093,7 +1241,8 @@ describe('what an old snapshot does under a changed Model', () => {
         const browser = await browserModule(build(app('counter'), 'ts-browser'));
         const instance = browser.createApp();
         instance.start();
-        for (const tag of ['Increment', 'Increment', 'Double', 'Increment']) instance.command({ op: 'send', msg: { tag } });
+        for (const tag of ['Increment', 'Increment', 'Double', 'Increment'])
+            instance.command({ op: 'send', msg: { tag } });
         // count 5, handled 4
         return { browser, snapshot: instance.snapshot()!, model: { count: '5', handled: '4' } };
     };
@@ -1131,7 +1280,8 @@ describe('what an old snapshot does under a changed Model', () => {
             const app = next.createApp();
             const frame = app.restore(snapshot);
             expect([name, frame.status]).toEqual([name, 1]);
-            for (const part of parts) expect([name, frame.message]).toEqual([name, expect.stringContaining(part)]);
+            for (const part of parts)
+                expect([name, frame.message]).toEqual([name, expect.stringContaining(part)]);
             expect(app.snapshot()).toBeUndefined();
         }
     });
@@ -1142,7 +1292,8 @@ describe('what an old snapshot does under a changed Model', () => {
         // The saved snapshot has the field, so its own value wins over the new default.
         expect(next.createApp().restore(snapshot).model).toEqual({ count: '5', handled: '4' });
         // A model given without the field takes the new default.
-        expect(next.createApp().command({ op: 'restoreModel', model: { count: '1' } }).model).toEqual({ count: '1', handled: '5' });
+        expect(
+            next.createApp().command({ op: 'restoreModel', model: { count: '1' } }).model,
+        ).toEqual({ count: '1', handled: '5' });
     });
 });
-

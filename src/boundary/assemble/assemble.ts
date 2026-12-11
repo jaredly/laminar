@@ -1149,13 +1149,13 @@ function assembleInternal(
                               : []),
                       ]
                     : emitted.profile === 'go-native'
-                    ? [
-                          'build',
-                          '-trimpath',
-                          '-buildvcs=false',
-                          materialized.vendored ? '-mod=vendor' : '-mod=readonly',
-                      ]
-                    : ['tsc', '--project', 'tsconfig.json'],
+                      ? [
+                            'build',
+                            '-trimpath',
+                            '-buildvcs=false',
+                            materialized.vendored ? '-mod=vendor' : '-mod=readonly',
+                        ]
+                      : ['tsc', '--project', 'tsconfig.json'],
         cacheSalt: options.cache?.salt ?? '',
         runtime: [...runtime],
         ownerId: emitted.ownerId,
@@ -1302,7 +1302,11 @@ function assembleInternal(
                     stage,
                 );
         }
-        if (mode === 'build' && !browserProduct && !files.some((file) => file.role === 'executable'))
+        if (
+            mode === 'build' &&
+            !browserProduct &&
+            !files.some((file) => file.role === 'executable')
+        )
             return failure(
                 [
                     diag(

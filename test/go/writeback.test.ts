@@ -19,9 +19,11 @@ it('writes terminal joins in the arms without scalar phi locals', () => {
     expect(code).toContain('= int64(5), int64(6)');
 });
 it('retains ordinary joins when a later effect intervenes', () => {
-    const code = emit(checkedEntry(
-        'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n print("after")}\n{let x = 1\n update(true, ~x)\n x}',
-    ));
+    const code = emit(
+        checkedEntry(
+            'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n print("after")}\n{let x = 1\n update(true, ~x)\n x}',
+        ),
+    );
     expect(code).toMatch(/var v\d+ int64/);
 });
 it('retains ordinary joins when their value is read after the branch', () => {
@@ -145,7 +147,9 @@ for (const [name, source, expected, output] of [
     execute(
         `write-back Go: ${name}`,
         async () => {
-            expect(await buildAndRunGo(emit(checkedEntry(source)), { output })).toEqual([returned(expected)]);
+            expect(await buildAndRunGo(emit(checkedEntry(source)), { output })).toEqual([
+                returned(expected),
+            ]);
         },
         60000,
     );

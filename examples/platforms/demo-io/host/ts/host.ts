@@ -10,7 +10,13 @@ declare const process: {
     getBuiltinModule(name: 'node:fs'): {
         readFileSync(path: string): Uint8Array;
         writeFileSync(path: string, bytes: Uint8Array): void;
-        readSync(fd: number, buffer: Uint8Array, offset: number, length: number, position: null): number;
+        readSync(
+            fd: number,
+            buffer: Uint8Array,
+            offset: number,
+            length: number,
+            position: null,
+        ): number;
         writeSync(fd: number, buffer: Uint8Array, offset: number, length: number): number;
     };
 };
@@ -21,14 +27,20 @@ const decoder = new TextDecoder();
 const ioError = (error: unknown, operation: string, resource: string): never => {
     throw new LaminarThrow({
         tag: 'IoError',
-        items: [{ message: error instanceof Error ? error.message : String(error), operation, resource }],
+        items: [
+            {
+                message: error instanceof Error ? error.message : String(error),
+                operation,
+                resource,
+            },
+        ],
     });
 };
 
 function writeOut(text: string): void {
     const bytes = encoder.encode(text);
     try {
-        for (let offset = 0; offset < bytes.length; ) {
+        for (let offset = 0; offset < bytes.length;) {
             const written = fs.writeSync(1, bytes, offset, bytes.length - offset);
             if (written === 0) throw Error('stdout write made no progress');
             offset += written;

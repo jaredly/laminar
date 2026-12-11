@@ -150,9 +150,7 @@ class WirePlans {
 
     private isNominal(id: WireTypeId): boolean {
         const shape = this.graph.nodes.get(id)?.shape;
-        return (
-            (shape?.tag === 'record' || shape?.tag === 'union') && shape.nominalId !== undefined
-        );
+        return (shape?.tag === 'record' || shape?.tag === 'union') && shape.nominalId !== undefined;
     }
 
     /** Is `child` reached from `parent` through a back-reference (see `WireRefPlan`)? */

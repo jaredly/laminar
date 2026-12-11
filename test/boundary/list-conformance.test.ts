@@ -187,9 +187,14 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         target,
         assembly: { root: '/assembly', profile, declaration: assembly },
     });
-    const isC = profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
+    const isC =
+        profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
     const hosted = (name: string) =>
-        isC ? `host_h_${name}` : profile === 'go-native' ? `Op${pascal(name)}` : `host${pascal(name)}`;
+        isC
+            ? `host_h_${name}`
+            : profile === 'go-native'
+              ? `Op${pascal(name)}`
+              : `host${pascal(name)}`;
     const exported = (name: string) =>
         isC ? `app_${name}` : profile === 'go-native' ? `Run${pascal(name)}` : `app${pascal(name)}`;
     fixture.spec.bindings = {
@@ -232,14 +237,17 @@ function cTypes(header: string) {
         if (!match) throw Error(`No list ${list}`);
         return match[1]!;
     };
-    const record = /field map: f_6964=id, f_6e616d65=name \*\/\ntypedef struct (lm_t_[0-9a-f]+) \{/.exec(
-        header,
-    );
+    const record =
+        /field map: f_6964=id, f_6e616d65=name \*\/\ntypedef struct (lm_t_[0-9a-f]+) \{/.exec(
+            header,
+        );
     const names = /struct \{ (lm_l_[0-9a-f]+) v0; \} c2;\/\* Listed \*\//.exec(header);
     if (!record || !names) throw Error('no row record or error list in the C header');
     const foundList = parameter('found', 0);
     const grid = parameter('grid', 0);
-    const mixed = /typedef struct lm_h_mixed_outcome \{[\s\S]*?struct \{ (\S+) value; \} ok;/.exec(header);
+    const mixed = /typedef struct lm_h_mixed_outcome \{[\s\S]*?struct \{ (\S+) value; \} ok;/.exec(
+        header,
+    );
     if (!mixed) throw Error('no mixed outcome in the C header');
     return {
         byteLists: mixed[1]!,
@@ -258,7 +266,8 @@ const goTypes = (source: string) => {
     const row = /type (Lm_[0-9a-f]+) struct \{\n\s+F_6964 /.exec(source)?.[1];
     const found = /OpFound\(a0 \[\](\w+)\)/.exec(source)?.[1];
     const error = /type LmOpSearchOutcome = Outcome\[[^,]+, (\w+)\]/.exec(source)?.[1];
-    if (!row || !found || !error) throw Error('no row, found union or search error in the Go bindings');
+    if (!row || !found || !error)
+        throw Error('no row, found union or search error in the Go bindings');
     return { row, found, error };
 };
 

@@ -26,4 +26,8 @@ const leakedStatements = state.liveStatements();
 if (leakedDatabases > 0 || leakedStatements > 0)
     process.stderr.write(`leaks: db=${leakedDatabases} stmt=${leakedStatements}\n`);
 state.reclaim();
-process.exitCode = fatal ? 70 : (leakedDatabases > 0 || leakedStatements > 0) && code === 0 ? 71 : code;
+process.exitCode = fatal
+    ? 70
+    : (leakedDatabases > 0 || leakedStatements > 0) && code === 0
+      ? 71
+      : code;

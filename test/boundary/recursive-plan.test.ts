@@ -343,8 +343,8 @@ describe('recursive marshalling plan', () => {
                     entry.kind === 'record'
                         ? entry.fields.map((field) => field.plan)
                         : entry.kind === 'union'
-                        ? entry.cases.flatMap((c) => [...c.payload])
-                        : [];
+                          ? entry.cases.flatMap((c) => [...c.payload])
+                          : [];
                 for (const child of children) {
                     if (child.kind === 'ref') continue;
                     if (child.kind !== 'record' && child.kind !== 'union' && child.kind !== 'list')

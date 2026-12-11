@@ -163,11 +163,7 @@ fn main() {
         const file = join(root, 'app', 'main.lm');
         writeFileSync(file, app);
         return {
-            request: (
-                target: string,
-                resolveTarget: () => TargetConfig,
-                extra: object = {},
-            ) => ({
+            request: (target: string, resolveTarget: () => TargetConfig, extra: object = {}) => ({
                 file,
                 text: readFileSync(file, 'utf8'),
                 sourceId: file,

@@ -91,7 +91,10 @@ const nodeHasSqlite =
         ],
         { encoding: 'utf8' },
     ).status === 0;
-const available: Record<Target, boolean> = { native: backendAvailable('native'), ts: nodeHasSqlite };
+const available: Record<Target, boolean> = {
+    native: backendAvailable('native'),
+    ts: nodeHasSqlite,
+};
 if (process.env.LAMINAR_REQUIRE_SQLITE)
     for (const target of targets)
         if (!available[target]) throw Error(`LAMINAR_REQUIRE_SQLITE needs the ${target} toolchain`);
@@ -119,9 +122,15 @@ function request(
 }
 
 /** The first diagnostic code of a failed toolchain-free emission, or `ok`. */
-function codeOf(file: string, target: Target = 'native', extra: Partial<PlatformProjectRequest> = {}) {
+function codeOf(
+    file: string,
+    target: Target = 'native',
+    extra: Partial<PlatformProjectRequest> = {},
+) {
     try {
-        emitProject(prepareProject(request(file, target, { resolveTarget: fixedTarget[target], ...extra })));
+        emitProject(
+            prepareProject(request(file, target, { resolveTarget: fixedTarget[target], ...extra })),
+        );
         return 'ok';
     } catch (error) {
         if (error instanceof CompileError) {
@@ -136,7 +145,11 @@ function codeOf(file: string, target: Target = 'native', extra: Partial<Platform
 type Run = { status: number | null; stdout: string; stderr: string };
 type Built = ReturnType<typeof buildArtifact>;
 
-function runBuilt(artifact: Built, args: string[] = [], environment: Record<string, string> = {}): Run {
+function runBuilt(
+    artifact: Built,
+    args: string[] = [],
+    environment: Record<string, string> = {},
+): Run {
     const result = runArtifact(artifact, { args, environment: { ...process.env, ...environment } });
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
@@ -180,7 +193,8 @@ function workspace(options: { vendor?: boolean } = {}): Workspace {
     const platform = join(root, 'platform');
     cpSync(platformDir, platform, {
         recursive: true,
-        filter: (source) => options.vendor !== false || !source.endsWith(join('host', 'c', 'vendor')),
+        filter: (source) =>
+            options.vendor !== false || !source.endsWith(join('host', 'c', 'vendor')),
     });
     mkdirSync(join(root, 'apps'));
     return {
@@ -199,7 +213,8 @@ function edit(w: Workspace, path: string, from: string, to: string): void {
     const file = join(w.platform, path);
     const text = readFileSync(file, 'utf8');
     const parts = text.split(from);
-    if (parts.length !== 2) throw Error(`${path}: expected exactly one occurrence of ${JSON.stringify(from)}`);
+    if (parts.length !== 2)
+        throw Error(`${path}: expected exactly one occurrence of ${JSON.stringify(from)}`);
     writeFileSync(file, parts.join(to));
 }
 
@@ -242,7 +257,8 @@ const HEADER = `${IMPORTS}${DESCRIBE}${SIGNATURE}`;
 // ---------------------------------------------------------------------------------------------
 
 const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
-const adapterManifest = (profile: string) => manifest.adapters.find((a: any) => a.profile === profile);
+const adapterManifest = (profile: string) =>
+    manifest.adapters.find((a: any) => a.profile === profile);
 
 describe('contract and layout', () => {
     it('advertises exactly the C and ts-node adapters', () => {
@@ -287,7 +303,9 @@ describe('contract and layout', () => {
             expect(c).toContain(`static lm_status ${symbol}(`);
             expect(c).toContain(`.${symbol} = ${symbol}`);
             expect(ts).toMatch(
-                new RegExp(`export (function|const) ${adapterManifest('ts-node').operations[operation]}\\b`),
+                new RegExp(
+                    `export (function|const) ${adapterManifest('ts-node').operations[operation]}\\b`,
+                ),
             );
         }
     });
@@ -337,8 +355,13 @@ describe('contract and layout', () => {
         expect(sha(h)).toBe('97fff2067aae5e439455b6037cb4f6542086f5b7a6c1716d4e202c4f651744e1');
         expect(h.toString('utf8')).toContain('#define SQLITE_VERSION        "3.53.3"');
         const artifact = emitArtifact(
-            prepareProject(request(join(appsDir, 'hello.lm'), 'native', { resolveTarget: fixedTarget.native })),
-            { destination: join(tmp('laminar-phase6-sqlite-emit-'), 'out'), cache: { mode: 'disabled' } },
+            prepareProject(
+                request(join(appsDir, 'hello.lm'), 'native', { resolveTarget: fixedTarget.native }),
+            ),
+            {
+                destination: join(tmp('laminar-phase6-sqlite-emit-'), 'out'),
+                cache: { mode: 'disabled' },
+            },
         );
         const hashes = new Map(artifact.description.files.map((f) => [f.path, f.sha256]));
         expect(hashes.get('host/host/c/vendor/sqlite3.c')).toBe(sha(c));
@@ -346,8 +369,13 @@ describe('contract and layout', () => {
         expect(hashes.has('host/host/c/sqlite_amalgamation.c')).toBe(true);
         // The ts-node adapter has no vendored sources to inventory.
         const tsArtifact = emitArtifact(
-            prepareProject(request(join(appsDir, 'hello.lm'), 'ts', { resolveTarget: fixedTarget.ts })),
-            { destination: join(tmp('laminar-phase6-sqlite-emit-'), 'out'), cache: { mode: 'disabled' } },
+            prepareProject(
+                request(join(appsDir, 'hello.lm'), 'ts', { resolveTarget: fixedTarget.ts }),
+            ),
+            {
+                destination: join(tmp('laminar-phase6-sqlite-emit-'), 'out'),
+                cache: { mode: 'disabled' },
+            },
         );
         expect(tsArtifact.description.files.some((f) => f.path.includes('vendor'))).toBe(false);
     });
@@ -355,20 +383,26 @@ describe('contract and layout', () => {
     // The vendored files are the pinned upstream amalgamation with only the mechanical include
     // rewrites in tools/vendor-sqlite.mjs (the platform assembler's include scanner refuses the
     // stock file). Re-deriving them needs the original, which is not in the repository.
-    it.skipIf(!process.env.LAMINAR_SQLITE_ORIGINAL)('re-derives the vendored files from the original', () => {
-        const from = process.env.LAMINAR_SQLITE_ORIGINAL!;
-        for (const name of ['sqlite3.c', 'sqlite3.h']) {
-            const original = readFileSync(join(from, name), 'utf8');
-            expect(sha(original)).toBe(ORIGINAL[name]);
-            expect(rewrite(original)).toBe(readFileSync(join(platformDir, 'host/c/vendor', name), 'utf8'));
-        }
-    });
+    it.skipIf(!process.env.LAMINAR_SQLITE_ORIGINAL)(
+        're-derives the vendored files from the original',
+        () => {
+            const from = process.env.LAMINAR_SQLITE_ORIGINAL!;
+            for (const name of ['sqlite3.c', 'sqlite3.h']) {
+                const original = readFileSync(join(from, name), 'utf8');
+                expect(sha(original)).toBe(ORIGINAL[name]);
+                expect(rewrite(original)).toBe(
+                    readFileSync(join(platformDir, 'host/c/vendor', name), 'utf8'),
+                );
+            }
+        },
+    );
 
     it('rewrites include lines and nothing else', () => {
         expect(rewrite('#include <math.h>   /* amalgamator: keep */')).toBe('#include <math.h>');
         expect(rewrite('# include "mingw.h"')).toBe('# include <mingw.h>');
         expect(rewrite('# include INC_STRINGIFY(SQLITE_CUSTOM_INCLUDE)')).toContain('# error');
-        const untouched = '#include "other.h"\nint x = 1; /* #include "mingw.h" */\n#include <stdio.h>';
+        const untouched =
+            '#include "other.h"\nint x = 1; /* #include "mingw.h" */\n#include <stdio.h>';
         expect(rewrite(untouched)).toBe(untouched);
     });
 });
@@ -423,14 +457,17 @@ for (const target of targets) {
                 it(`${entry.name} (${modeName(mode)})`, () => {
                     const artifact = build(join(appsDir, `${entry.app}.lm`), target, mode);
                     const dir = tmp('laminar-phase6-sqlite-run-');
-                    const args = (entry.args ?? []).map((arg) => (arg === '$DB' ? join(dir, 'x.db') : arg));
+                    const args = (entry.args ?? []).map((arg) =>
+                        arg === '$DB' ? join(dir, 'x.db') : arg,
+                    );
                     const run = runBuilt(artifact, args);
                     expect([entry.name, run.status, run.stdout]).toEqual([
                         entry.name,
                         entry.status ?? 0,
                         lines(expectedFor(entry.stdout, adapterOf[target])),
                     ]);
-                    if (entry.stderr) for (const part of entry.stderr) expect(run.stderr).toContain(part);
+                    if (entry.stderr)
+                        for (const part of entry.stderr) expect(run.stderr).toContain(part);
                     else expect(run.stderr).toBe('');
                 });
         }
@@ -594,11 +631,21 @@ function forgetStatementRelease(w: Workspace): void {
         '    sqlite3_finalize(t->stmt);\n    t->stmt = NULL;\n    t->live = 0;\n    return OK(out);\n}\n\n/* ---- startup',
         '    (void)t;\n    return OK(out);\n}\n\n/* ---- startup',
     );
-    edit(w, 'host/ts/host.ts', "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);", "    if (!s) return fatal('finalize: stale statement handle');");
+    edit(
+        w,
+        'host/ts/host.ts',
+        "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);",
+        "    if (!s) return fatal('finalize: stale statement handle');",
+    );
 }
 
 function forgetDatabaseClose(w: Workspace): void {
-    edit(w, 'host/c/main.c', '    sqlite3_close_v2(d->db);\n    d->db = NULL;\n    d->live = 0;\n    if (outstanding)', '    if (outstanding)');
+    edit(
+        w,
+        'host/c/main.c',
+        '    sqlite3_close_v2(d->db);\n    d->db = NULL;\n    d->live = 0;\n    if (outstanding)',
+        '    if (outstanding)',
+    );
     edit(w, 'host/ts/host.ts', '    slot.live = false;\n    guarded(() => slot.db.close());\n', '');
 }
 
@@ -794,7 +841,11 @@ for (const target of targets)
                 const run = runBuilt(artifact);
                 // The stderr is part of the comparison only when it explains a mismatch.
                 const matches = run.status === entry.status && run.stdout === lines(entry.stdout);
-                expect([run.status, run.stdout, matches ? '' : run.stderr]).toEqual([entry.status, lines(entry.stdout), '']);
+                expect([run.status, run.stdout, matches ? '' : run.stderr]).toEqual([
+                    entry.status,
+                    lines(entry.stdout),
+                    '',
+                ]);
                 for (const part of entry.stderr) expect(run.stderr).toContain(part);
                 if (entry.noLeakReport) expect(run.stderr).not.toContain('leaks:');
             });
@@ -808,7 +859,10 @@ describe('what invalidates a build', () => {
     const emitKey = (file: string, target: Target) => {
         const artifact = emitArtifact(
             prepareProject(request(file, target, { resolveTarget: fixedTarget[target] })),
-            { destination: join(tmp('laminar-phase6-sqlite-key-'), 'out'), cache: { mode: 'disabled' } },
+            {
+                destination: join(tmp('laminar-phase6-sqlite-key-'), 'out'),
+                cache: { mode: 'disabled' },
+            },
         );
         return {
             key: artifact.assemblyFingerprint,
@@ -817,14 +871,18 @@ describe('what invalidates a build', () => {
     };
     const bank = readFileSync(join(appsDir, 'bank.lm'), 'utf8');
     const append = (w: Workspace, path: string, text: string) =>
-        writeFileSync(join(w.platform, path), `${readFileSync(join(w.platform, path), 'utf8')}${text}`);
+        writeFileSync(
+            join(w.platform, path),
+            `${readFileSync(join(w.platform, path), 'utf8')}${text}`,
+        );
 
     // Generated code embeds source locations, so keys are comparable only inside one workspace
     // root (stage-0 finding V12): every case emits, edits in place and emits again.
     it('is stable for unchanged sources', () => {
         const w = workspace();
         const file = w.app('bank', bank);
-        for (const target of targets) expect(emitKey(file, target).key).toBe(emitKey(file, target).key);
+        for (const target of targets)
+            expect(emitKey(file, target).key).toBe(emitKey(file, target).key);
     });
 
     const hostCases: [string, Target, (w: Workspace) => void, string][] = [
@@ -837,7 +895,13 @@ describe('what invalidates a build', () => {
         [
             'the amalgamation wrapper (its compile-time options)',
             'native',
-            (w) => edit(w, 'host/c/sqlite_amalgamation.c', '#define SQLITE_DQS 0', '#define SQLITE_DQS 1'),
+            (w) =>
+                edit(
+                    w,
+                    'host/c/sqlite_amalgamation.c',
+                    '#define SQLITE_DQS 0',
+                    '#define SQLITE_DQS 1',
+                ),
             'host/host/c/sqlite_amalgamation.c',
         ],
         [
@@ -861,7 +925,13 @@ describe('what invalidates a build', () => {
         [
             'the ts-node host code',
             'ts',
-            (w) => edit(w, 'host/ts/host.ts', 'const TAG = 1n << 63n;', '// edited\nconst TAG = 1n << 63n;'),
+            (w) =>
+                edit(
+                    w,
+                    'host/ts/host.ts',
+                    'const TAG = 1n << 63n;',
+                    '// edited\nconst TAG = 1n << 63n;',
+                ),
             'host/ts/host.ts',
         ],
         [
@@ -903,8 +973,10 @@ describe('what invalidates a build', () => {
                 expect(after.key).not.toBe(before.key);
                 // The generated program moved (the wrapper's text is not part of it); the foreign
                 // host sources did not.
-                const program = target === 'native' ? 'generated/program.c' : 'laminar_generated/program.ts';
-                if (path !== 'entry.lm') expect(after.files.get(program)).not.toBe(before.files.get(program));
+                const program =
+                    target === 'native' ? 'generated/program.c' : 'laminar_generated/program.ts';
+                if (path !== 'entry.lm')
+                    expect(after.files.get(program)).not.toBe(before.files.get(program));
                 for (const [other, hash] of before.files)
                     if (/^host\/(host|ts)\//.test(other))
                         expect([other, after.files.get(other)]).toEqual([other, hash]);
@@ -915,10 +987,13 @@ describe('what invalidates a build', () => {
         const w = workspace();
         const file = w.app('bank', bank);
         const emitWith = () =>
-            emitArtifact(prepareProject(request(file, 'native', { resolveTarget: fixedTarget.native })), {
-                destination: join(tmp('laminar-phase6-sqlite-cached-'), 'out'),
-                cache: { mode: 'enabled', directory: cache },
-            });
+            emitArtifact(
+                prepareProject(request(file, 'native', { resolveTarget: fixedTarget.native })),
+                {
+                    destination: join(tmp('laminar-phase6-sqlite-cached-'), 'out'),
+                    cache: { mode: 'enabled', directory: cache },
+                },
+            );
         expect(emitWith().cacheStatus).toBe('miss');
         expect(emitWith().cacheStatus).toBe('hit');
         edit(w, 'host/c/main.c', '#define TAG_BASE', '/* edited */\n#define TAG_BASE');
@@ -1055,10 +1130,17 @@ describe('adding Db.busyTimeout needs declarations and adapter edits only', () =
         expect(files(after.platform)).toEqual(names);
         const changed = names.filter(
             (path) =>
-                !readFileSync(join(before.platform, path)).equals(readFileSync(join(after.platform, path))),
+                !readFileSync(join(before.platform, path)).equals(
+                    readFileSync(join(after.platform, path)),
+                ),
         );
         // The contract, the driver, the entry wrapper and every other module are untouched.
-        expect(changed.sort()).toEqual(['Db.lm', 'host/c/main.c', 'host/ts/host.ts', 'platform.json']);
+        expect(changed.sort()).toEqual([
+            'Db.lm',
+            'host/c/main.c',
+            'host/ts/host.ts',
+            'platform.json',
+        ]);
         const [old, now] = [
             JSON.parse(readFileSync(join(before.platform, 'platform.json'), 'utf8')),
             JSON.parse(readFileSync(join(after.platform, 'platform.json'), 'utf8')),
@@ -1066,7 +1148,9 @@ describe('adding Db.busyTimeout needs declarations and adapter edits only', () =
         expect(now.modules).toEqual(old.modules);
         for (const [index, adapter] of now.adapters.entries()) {
             const previous = old.adapters[index];
-            const added = Object.keys(adapter.operations).filter((key) => !(key in previous.operations));
+            const added = Object.keys(adapter.operations).filter(
+                (key) => !(key in previous.operations),
+            );
             expect(added).toEqual(['Db.busyTimeout']);
             expect({ ...adapter, operations: 0 }).toEqual({ ...previous, operations: 0 });
         }
@@ -1103,8 +1187,14 @@ describe('adding Db.busyTimeout needs declarations and adapter edits only', () =
                 };
                 const impatient = timed(0);
                 const patient = timed(400);
-                expect([impatient.run.status, impatient.run.stdout]).toEqual([0, lines(busyOutput(0))]);
-                expect([patient.run.status, patient.run.stdout]).toEqual([0, lines(busyOutput(400))]);
+                expect([impatient.run.status, impatient.run.stdout]).toEqual([
+                    0,
+                    lines(busyOutput(0)),
+                ]);
+                expect([patient.run.status, patient.run.stdout]).toEqual([
+                    0,
+                    lines(busyOutput(400)),
+                ]);
                 expect(patient.run.stderr).toBe('');
                 expect(patient.elapsed - impatient.elapsed).toBeGreaterThan(300);
             },
@@ -1138,7 +1228,10 @@ function pristine(): string {
     const root = tmp('laminar-phase6-sqlite-base-');
     const archive = git(['archive', '--format=tar', PHASE6_BASE]);
     if (archive.status !== 0) throw Error(`git archive failed: ${archive.stderr}`);
-    const extract = spawnSync('tar', ['-x', '-C', root], { input: archive.stdout, maxBuffer: 1 << 30 });
+    const extract = spawnSync('tar', ['-x', '-C', root], {
+        input: archive.stdout,
+        maxBuffer: 1 << 30,
+    });
     if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
     symlinkSync(dependencies(), join(root, 'node_modules'));
     return (pristineRoot = root);
@@ -1147,8 +1240,21 @@ function pristine(): string {
 describe.skipIf(!baseAvailable)(
     `the phase-6 compiler (${PHASE6_BASE.slice(0, 7)}) builds the extended platform`,
     () => {
-        const laminar = (command: 'run' | 'check', file: string, target: Target, args: string[] = []) => {
-            const argv = [join(pristine(), 'cli/laminar.ts'), command, file, '--mode', 'dual', '--target', target];
+        const laminar = (
+            command: 'run' | 'check',
+            file: string,
+            target: Target,
+            args: string[] = [],
+        ) => {
+            const argv = [
+                join(pristine(), 'cli/laminar.ts'),
+                command,
+                file,
+                '--mode',
+                'dual',
+                '--target',
+                target,
+            ];
             if (args.length) argv.push('--', ...args);
             const result = spawnSync(process.execPath, argv, {
                 cwd: pristine(),
@@ -1162,7 +1268,9 @@ describe.skipIf(!baseAvailable)(
             expect(existsSync(join(pristine(), 'src/platform-project.ts'))).toBe(true);
             // Nothing of this stage exists in that tree: the platform comes from the workspace.
             expect(existsSync(join(pristine(), 'examples/platforms/sqlite'))).toBe(false);
-            expect(existsSync(join(pristine(), 'test/platforms/phase6-sqlite.test.ts'))).toBe(false);
+            expect(existsSync(join(pristine(), 'test/platforms/phase6-sqlite.test.ts'))).toBe(
+                false,
+            );
         });
 
         it('checks the platform and an unextended application', () => {

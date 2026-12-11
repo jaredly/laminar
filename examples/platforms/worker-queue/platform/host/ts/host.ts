@@ -57,7 +57,15 @@ export function beginShutdown(why: string): void {
 
 export function enqueueMessage(topic: string, body: string, announce: string): void {
     const num = ++state.msgSeq;
-    state.ready.push({ kind: 'message', id: `m${num}`, num, name: topic, body, attempt: 1, due: 0 });
+    state.ready.push({
+        kind: 'message',
+        id: `m${num}`,
+        num,
+        name: topic,
+        body,
+        attempt: 1,
+        due: 0,
+    });
     say(`${announce} m${num} ${esc(topic)}`);
 }
 

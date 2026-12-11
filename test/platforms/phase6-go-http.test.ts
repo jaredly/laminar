@@ -165,7 +165,9 @@ describe('the go-http platform: layout and contract', () => {
         const host = readFileSync(join(platformDir, 'host/go/main.go'), 'utf8');
         expect(host).toContain('func (host) Line(');
         const contract = readFileSync(join(platformDir, 'platform.lm'), 'utf8');
-        expect(contract).toContain('handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response');
+        expect(contract).toContain(
+            'handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response',
+        );
         expect(contract).toContain('exposes [Http, Log, Driver]');
     });
 
@@ -282,7 +284,8 @@ fn handle(mut request) {
 
         it('keeps the authority rules: no hosted declarations, no private modules', () => {
             expect(
-                code('hosted', 'type Evil := []\nimpl Evil { hosted run :: (String) => () }\n' + ok).code,
+                code('hosted', 'type Evil := []\nimpl Evil { hosted run :: (String) => () }\n' + ok)
+                    .code,
             ).toBe('platform/unauthorized-hosted');
         });
     });
@@ -390,7 +393,10 @@ function raw(port: number, head: string | Buffer, body: Buffer | string = ''): P
         socket.on('end', () => {
             const all = Buffer.concat(chunks);
             const split = all.indexOf('\r\n\r\n');
-            if (split < 0) return reject(Error(`no response head in ${JSON.stringify(all.toString('latin1'))}`));
+            if (split < 0)
+                return reject(
+                    Error(`no response head in ${JSON.stringify(all.toString('latin1'))}`),
+                );
             const lines = all.subarray(0, split).toString('utf8').split('\r\n');
             const status = /^HTTP\/1\.1 (\d+) (.*)$/.exec(lines[0]!);
             if (!status) return reject(Error(`bad status line ${lines[0]}`));
@@ -425,7 +431,9 @@ function send(
     const head = Buffer.concat([
         Buffer.from(`${method} ${target} HTTP/1.1${CRLF}Host: test${CRLF}Connection: close${CRLF}`),
         Buffer.from(options.headers ?? ''),
-        Buffer.from(method === 'POST' || body.length ? `Content-Length: ${body.length}${CRLF}` : ''),
+        Buffer.from(
+            method === 'POST' || body.length ? `Content-Length: ${body.length}${CRLF}` : '',
+        ),
         Buffer.from(CRLF),
     ]);
     return raw(port, head, body);
@@ -485,13 +493,24 @@ execution('go-http execution: the corpus', () => {
                     'X-B: 2\r\nX-A: 1\r\nx-b: 3\r\nAccept: */*\r\n',
                 );
                 expect(reply.text()).toBe(
-                    ['accept: */*', 'connection: close', 'host: test', 'x-a: 1', 'x-b: 2', 'x-b: 3'].join('\n'),
+                    [
+                        'accept: */*',
+                        'connection: close',
+                        'host: test',
+                        'x-a: 1',
+                        'x-b: 2',
+                        'x-b: 3',
+                    ].join('\n'),
                 );
             });
 
             it('answers 400 for a header value that is not UTF-8, without running the program', async () => {
                 const before = server.stderr();
-                const reply = await get(server.port, '/log', Buffer.from('X-Bin: caf\xe9\r\n', 'latin1'));
+                const reply = await get(
+                    server.port,
+                    '/log',
+                    Buffer.from('X-Bin: caf\xe9\r\n', 'latin1'),
+                );
                 expect(reply.status).toBe(400);
                 expect(reply.text()).toContain('not valid UTF-8');
                 expect(server.stderr()).toBe(before);
@@ -543,7 +562,9 @@ execution('go-http execution: the corpus', () => {
                     ['a truncated sequence', [0xe2, 0x82]],
                 ];
                 for (const [name, bytes] of bad) {
-                    const reply = await send(server.port, 'POST', '/text', { body: Buffer.from(bytes) });
+                    const reply = await send(server.port, 'POST', '/text', {
+                        body: Buffer.from(bytes),
+                    });
                     expect([name, reply.status, reply.text()]).toEqual([
                         name,
                         400,
@@ -598,10 +619,17 @@ execution('go-http execution: the corpus', () => {
             });
 
             it('refuses a body over the limit with 413 before the program runs', async () => {
-                const limited = await start(build(join(appsDir, 'server.lm'), mode), ['-max-body', '1024']);
-                const under = await send(limited.port, 'POST', '/echo', { body: Buffer.alloc(1024, 7) });
+                const limited = await start(build(join(appsDir, 'server.lm'), mode), [
+                    '-max-body',
+                    '1024',
+                ]);
+                const under = await send(limited.port, 'POST', '/echo', {
+                    body: Buffer.alloc(1024, 7),
+                });
                 expect(under.status).toBe(200);
-                const over = await send(limited.port, 'POST', '/echo', { body: Buffer.alloc(1025, 7) });
+                const over = await send(limited.port, 'POST', '/echo', {
+                    body: Buffer.alloc(1025, 7),
+                });
                 expect(over.status).toBe(413);
                 expect((await get(limited.port, '/')).status).toBe(200);
                 expect((await limited.stop()).code).toBe(0);
@@ -630,10 +658,14 @@ execution('go-http execution: the corpus', () => {
             it('serves concurrent clients (one entry at a time by default), all correctly', async () => {
                 const targets = ['/', '/greet/a', '/missing', '/query?x=1', '/status/418', '/log'];
                 const replies = await Promise.all(
-                    Array.from({ length: 48 }, (_, i) => get(server.port, targets[i % targets.length]!)),
+                    Array.from({ length: 48 }, (_, i) =>
+                        get(server.port, targets[i % targets.length]!),
+                    ),
                 );
                 const expected = [200, 200, 404, 200, 418, 200];
-                replies.forEach((reply, i) => expect(reply.status).toBe(expected[i % expected.length]!));
+                replies.forEach((reply, i) =>
+                    expect(reply.status).toBe(expected[i % expected.length]!),
+                );
                 expect(replies[1]!.text()).toBe('héllo, a');
             });
         });
@@ -672,7 +704,9 @@ execution('go-http execution: an unexpected failure', () => {
     it('survives the same failures arriving concurrently', async () => {
         const targets = Array.from({ length: 40 }, (_, i) => (i % 3 === 0 ? '/trap' : '/'));
         const replies = await Promise.all(targets.map((target) => get(server.port, target)));
-        replies.forEach((reply, i) => expect(reply.status).toBe(targets[i] === '/trap' ? 500 : 200));
+        replies.forEach((reply, i) =>
+            expect(reply.status).toBe(targets[i] === '/trap' ? 500 : 200),
+        );
         expect((await get(server.port, '/')).text()).toBe('ok');
     });
 });
@@ -746,7 +780,9 @@ function copyApp(w: Workspace, name: string): string {
 
 execution('go-http execution: cost and exit codes', () => {
     it('a request costs well under a millisecond of instance setup (a fresh instance each)', async () => {
-        const server = await start(build(join(appsDir, 'server.lm'), { optimize: true, typeErrors: 'defer' }));
+        const server = await start(
+            build(join(appsDir, 'server.lm'), { optimize: true, typeErrors: 'defer' }),
+        );
         const count = 300;
         const started = performance.now();
         for (let i = 0; i < count; i++) expect((await get(server.port, '/')).status).toBe(200);

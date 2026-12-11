@@ -50,9 +50,15 @@ const bytesOf = (v: any) => Uint8Array.from(v.items as number[]);
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 const ms = (n: number) => n.toFixed(2).padStart(8);
 
-console.log(`transport: ${native ? 'native values' : 'snapshot bytes + view JSON'}; ${steps} steps per size (median ms)`);
+console.log(
+    `transport: ${native ? 'native values' : 'snapshot bytes + view JSON'}; ${steps} steps per size (median ms)`,
+);
 for (const size of sizes) {
-    const items = Array.from({ length: size }, (_, i) => ({ id: String(i + 1), title: `task ${i + 1}`, done: i % 2 === 0 }));
+    const items = Array.from({ length: size }, (_, i) => ({
+        id: String(i + 1),
+        title: `task ${i + 1}`,
+        done: i % 2 === 0,
+    }));
     const encoded = modelCodec.encodeInput({ items, nextId: String(size + 1) });
     if (!encoded.ok) throw Error(JSON.stringify(encoded.errors));
     const id = (n: number) => (native ? n : String(n));
@@ -98,6 +104,8 @@ for (const size of sizes) {
         if (r.status !== 3) throw Error(`expected a rejection, got ${r.status}`);
         rejected.push(t);
     }
-    console.log(`${String(size).padStart(5)} tasks: toggle ${ms(median(toggles))}   rejected ${ms(median(rejected))}`);
+    console.log(
+        `${String(size).padStart(5)} tasks: toggle ${ms(median(toggles))}   rejected ${ms(median(rejected))}`,
+    );
 }
 rmSync(destination, { recursive: true, force: true });

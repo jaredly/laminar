@@ -89,7 +89,7 @@ export function stronglyConnected(
 export function uninhabitedNodes(nodes: ReadonlyMap<WireTypeId, WireTypeNode>): Set<WireTypeId> {
     const inhabited = new Set<WireTypeId>();
     const has = (id: WireTypeId) => inhabited.has(id) || !nodes.has(id);
-    for (let changed = true; changed; ) {
+    for (let changed = true; changed;) {
         changed = false;
         for (const node of nodes.values()) {
             if (inhabited.has(node.id)) continue;
@@ -98,8 +98,8 @@ export function uninhabitedNodes(nodes: ReadonlyMap<WireTypeId, WireTypeNode>): 
                 shape.tag === 'record'
                     ? shape.fields.every((field) => has(field.type))
                     : shape.tag === 'union'
-                    ? shape.cases.some((entry) => entry.payload.every(has))
-                    : true;
+                      ? shape.cases.some((entry) => entry.payload.every(has))
+                      : true;
             if (ok) {
                 inhabited.add(node.id);
                 changed = true;

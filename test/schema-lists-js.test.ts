@@ -97,7 +97,8 @@ const root = (text: string) => ({
     path: '/app/main.lm',
     text,
 });
-const host = () => new MemoryModuleHost({ '/app/Model.lm': modelModule, '/app/Shape.lm': shapeModule });
+const host = () =>
+    new MemoryModuleHost({ '/app/Model.lm': modelModule, '/app/Shape.lm': shapeModule });
 const interfaces = analyzeProgram(root('import Model\nimport Shape\n1'), {
     host: host(),
     mode: 'dual',
@@ -146,12 +147,17 @@ const comparable = (line: string): string => {
     const [head, ...rest] = line.split('=');
     const expected = rest.join('=');
     const code = head!.split(':')[0]!;
-    return code === 'union-tag' || code === 'case-arity' || expected === 'list' || expected === 'union'
+    return code === 'union-tag' ||
+        code === 'case-arity' ||
+        expected === 'list' ||
+        expected === 'union'
         ? line
         : head!;
 };
 const jsLines = (errors: JsResult['errors']): string =>
-    (errors ?? []).map((one) => comparable(`${one.code}:${one.path.join('.')}=${one.expected}`)).join('~');
+    (errors ?? [])
+        .map((one) => comparable(`${one.code}:${one.path.join('.')}=${one.expected}`))
+        .join('~');
 const laminarLines = (text: string): string =>
     text.startsWith('ok:') ? text : text.split('~').map(comparable).join('~');
 
@@ -954,8 +960,7 @@ describe('recursive schemas: the generated JavaScript artifact', () => {
     it('type checks the declarations under tsc --strict and narrows on the tag', () => {
         const dir = mkdtempSync(join(tmpdir(), 'laminar-recursive-schema-'));
         try {
-            const source = (name: string, text: string) =>
-                writeFileSync(join(dir, name), text);
+            const source = (name: string, text: string) => writeFileSync(join(dir, name), text);
             source(
                 'declarations.ts',
                 [
@@ -1030,7 +1035,10 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
         expect(
             docArtifact.decode({
                 title: 'a',
-                body: { tag: 'Some', value: { title: 'b', body: { tag: 'None' }, kids: [], tree: leafValue(0) } },
+                body: {
+                    tag: 'Some',
+                    value: { title: 'b', body: { tag: 'None' }, kids: [], tree: leafValue(0) },
+                },
                 kids: [],
                 tree: branchValue(leafValue(1)),
             }).ok,
@@ -1038,7 +1046,12 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
     });
 
     it('reports a deep failure at its path, with the codes the Laminar decoder gives', () => {
-        const invalid: { name: string; subject: typeof treeArtifact; value: unknown; input: string }[] = [
+        const invalid: {
+            name: string;
+            subject: typeof treeArtifact;
+            value: unknown;
+            input: string;
+        }[] = [
             {
                 name: 'a wrongly typed leaf below two branches',
                 subject: treeArtifact,
@@ -1097,7 +1110,11 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
 
     it('writes the canonical bytes the Laminar reader decodes, at and over the nesting limit', () => {
         const encoded = treeArtifact.encodeInput(
-            branchValue(leafValue(1), branchValue(), branchValue(leafValue(2), branchValue(leafValue(3)))),
+            branchValue(
+                leafValue(1),
+                branchValue(),
+                branchValue(leafValue(2), branchValue(leafValue(3))),
+            ),
         );
         expect(encoded.ok).toBe(true);
         const chain64 = chainArtifact.encodeInput(chainValue(64));
@@ -1118,7 +1135,9 @@ fn chainText(n: Int): String { if n == 0 then { "End()" } else { "Link(1,\${chai
     let mut chain = ${literal(chain64.bytes!)}
     (back(Tree.schema(), ~tree), back(Chain.schema(), ~chain), chainText(64))
 }`) as string[];
-        expect(got[0]).toBe('Branch([Leaf(1,),Branch([],),Branch([Leaf(2,),Branch([Leaf(3,),],),],),],)');
+        expect(got[0]).toBe(
+            'Branch([Leaf(1,),Branch([],),Branch([Leaf(2,),Branch([Leaf(3,),],),],),],)',
+        );
         expect(got[1]).toBe(got[2]);
         const over = chainArtifact.encodeInput(chainValue(65));
         expect(over.ok).toBe(false);

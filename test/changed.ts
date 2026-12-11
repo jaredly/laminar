@@ -65,6 +65,12 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
     let staticImports = false,
         algorithms = false;
     for (const { path, status } of changes) {
+        // These guides are not runtime inputs, even when removed or renamed.
+        if (
+            /^docs\/.+\.md$/.test(path) ||
+            /^(?:Readme|README|AGENTS|CLAUDE|CONTRIBUTING)\.md$/.test(path)
+        )
+            continue;
         // The old import graph is unavailable after removals/renames. Never infer ownership.
         if (!['M', 'A', '?'].includes(status)) {
             reasons.push(`${path}: removed or unsupported Git status ${status}`);
@@ -110,9 +116,6 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
                 paths.add('./test/diagnostics-coverage.test.ts');
             if (status !== 'M' && !path.endsWith('.test.ts'))
                 reasons.push(`${path}: new code without established import ownership`);
-        } else if (/^docs\/.+\.md$/.test(path) || /^(README|AGENTS)\.md$/.test(path)) {
-            // Prose is not a runtime input. Other file types, including toolchain/config files,
-            // deliberately fall through to full validation.
         } else {
             reasons.push(
                 `${path}: no reliable dependency rule (configuration, toolchain, or unknown input)`,

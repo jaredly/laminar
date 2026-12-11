@@ -1953,8 +1953,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                             },
                                             args: i.args.map(reference),
                                         };
-                            if (!effectiveUnwind(i).length && !i.uncaught)
-                                structured = invocation;
+                            if (!effectiveUnwind(i).length && !i.uncaught) structured = invocation;
                             else if (
                                 i.out.type.tag === 'plain' &&
                                 !reportingDescriptor(i.out.type.value, descriptors)

@@ -148,9 +148,7 @@ describe('phase 5 stage 3: resources and bounded borrowing', () => {
         const prepared = prepare({ app: app() });
         expect([...prepared.authorizedResources]).toHaveLength(1);
         expect(
-            [...prepared.checked.interfaces.values()].flatMap((entry) => [
-                ...entry.resourceTypes,
-            ]),
+            [...prepared.checked.interfaces.values()].flatMap((entry) => [...entry.resourceTypes]),
         ).toEqual([...prepared.authorizedResources]);
         const boundary = prepared.validate();
         expect(boundary.ok).toBe(true);

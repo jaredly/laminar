@@ -27,7 +27,17 @@ import {
 } from './view.js';
 
 export { mount } from './dom.js';
-export { descriptor, actions, decodeSnapshot, findAction, fromHex, toHex, toHtml, toVirtual, viewText };
+export {
+    descriptor,
+    actions,
+    decodeSnapshot,
+    findAction,
+    fromHex,
+    toHex,
+    toHtml,
+    toVirtual,
+    viewText,
+};
 export type { Action, Frame, Msg, ViewNode, VNode };
 
 export type Command =
@@ -39,7 +49,9 @@ export type Command =
     | { op: 'click'; index: number };
 
 /** The same for a `ModelInput` object (the generated JSON form), for restoring a model that was saved as JSON. */
-export const encodeModelInput = (model: unknown): { ok: boolean; bytes?: Uint8Array; errors?: unknown[] } =>
+export const encodeModelInput = (
+    model: unknown,
+): { ok: boolean; bytes?: Uint8Array; errors?: unknown[] } =>
     encodeModel(model) as { ok: boolean; bytes?: Uint8Array; errors?: unknown[] };
 
 /** The model-holding loop of `view.ts`, with the browser's renderers on top. */
@@ -47,7 +59,11 @@ export class App {
     readonly #loop: Loop;
 
     constructor(options: { trace?: boolean } = {}) {
-        this.#loop = new Loop(program as unknown as Program, { descriptor, encodeModel, trace: options.trace ?? true });
+        this.#loop = new Loop(program as unknown as Program, {
+            descriptor,
+            encodeModel,
+            trace: options.trace ?? true,
+        });
     }
 
     /** The saved bytes of the current model (trace form only). */

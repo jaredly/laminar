@@ -19,7 +19,12 @@ const FG = { r: 200, g: 180, b: 160, a: 255 };
 export const BACKGROUND = ['--background', '16,32,48,255'];
 export const FOREGROUND = ['--foreground', '200,180,160,255'];
 export const BLOCKS = [...BACKGROUND, ...FOREGROUND, '--mode', 'Blocks'];
-export const baseConfig = { background: BG, foreground: FG, accent: { tag: 'None' }, mode: 'Blocks' };
+export const baseConfig = {
+    background: BG,
+    foreground: FG,
+    accent: { tag: 'None' },
+    mode: 'Blocks',
+};
 
 export type Pojo = Record<string, unknown>;
 
@@ -150,7 +155,11 @@ export const invalidCases: InvalidCase[] = [
         args: ['--background', '1,2,3', ...FOREGROUND, '--mode', 'Blocks'],
         cli: 'record-arity:background',
     },
-    { name: 'canonical integer', args: [...BLOCKS, '--width', '01'], cli: 'canonical-integer:width' },
+    {
+        name: 'canonical integer',
+        args: [...BLOCKS, '--width', '01'],
+        cli: 'canonical-integer:width',
+    },
     { name: 'missing flag value', args: [...BLOCKS, '--width'], cli: 'missing-value:width' },
     // POJO only.
     { name: 'bool type', config: { ...baseConfig, border: 'yes' }, pojo: 'type:border' },

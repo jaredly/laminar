@@ -18,7 +18,12 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { dualMode } from '../src/frontend/mode.ts';
 import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
+import {
+    backendAvailable,
+    expectRun,
+    selectedBackends,
+    executionEnabled,
+} from './backend/backends.ts';
 import {
     linearWrapperSamples,
     nominalRestSamples,
@@ -316,8 +321,12 @@ f(UserId(7))`);
         expect(code(`${id}f :: () => UserId\nfn f() { 7 }`)).toBe('type-mismatch');
     });
     it('takes a bare record where it is expected, or another arm is qualified', () => {
-        expect(typeOf(`${point}f :: () => Point\nfn f() { {x: 1.0, y: 2.0} }`)).toBe('() ={![]}> Point');
-        expect(typeOf(`${point}fn f() { {x: 1.0, y: 2.0} }`)).toBe('() ={![]}> {x: Float, y: Float}');
+        expect(typeOf(`${point}f :: () => Point\nfn f() { {x: 1.0, y: 2.0} }`)).toBe(
+            '() ={![]}> Point',
+        );
+        expect(typeOf(`${point}fn f() { {x: 1.0, y: 2.0} }`)).toBe(
+            '() ={![]}> {x: Float, y: Float}',
+        );
         expect(code(`${point}f :: () => Point\nfn f() { {x: 1.0} }`)).toBe('type-mismatch');
         expect(
             typeOf(`${point}fn f(p) {
@@ -612,7 +621,9 @@ describe('`List` and `Option`', () => {
     });
     it('keep what is thrown structural', () => {
         expect(typeOf('fn f() { throw None }')).toBe('() ={[None], ![]}> a');
-        expect(typeOf('fn f() { try { throw None } catch {\n    None -> 1\n} }')).toBe('() ={![]}> Int');
+        expect(typeOf('fn f() { try { throw None } catch {\n    None -> 1\n} }')).toBe(
+            '() ={![]}> Int',
+        );
     });
     it('print as themselves in signatures', () => {
         expect(typeOf('f :: (List(Int)) => Option(Int)\nfn f(x) { None }')).toBe(

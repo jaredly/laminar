@@ -214,7 +214,7 @@ export const intRuntime: readonly RuntimeFunction[] = [
         body: [
             "putchar('\"');",
             {
-                head: 'if (c == \'"\' || c == \'\\\\\')',
+                head: "if (c == '\"' || c == '\\\\')",
                 body: ["putchar('\\\\');", 'putchar((int)c);'],
             },
             { head: 'else if (c < 32)', body: ['printf("\\\\u%04x", (unsigned)c);'] },

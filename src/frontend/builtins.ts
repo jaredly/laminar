@@ -11,11 +11,7 @@ import {
     type Ty,
 } from './types.ts';
 import { constructorKey, type NominalDefinition } from './infer.ts';
-import {
-    checkConventions,
-    checkReads,
-    runtimeImports,
-} from '../runtime-imports.ts';
+import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
 
 /**
  * The contract of one runtime import. Retained builtins add no effect of their own; a

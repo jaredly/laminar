@@ -76,7 +76,10 @@ const control = (key: string, label: string, shape: Shape, fallback?: any): Form
                 kind: 'select',
                 key,
                 label,
-                options: shape.cases!.map((c) => ({ value: c.name, label: c.description ?? c.name })),
+                options: shape.cases!.map((c) => ({
+                    value: c.name,
+                    label: c.description ?? c.name,
+                })),
             };
         default: {
             const name = shape.name!;
@@ -144,7 +147,11 @@ export function draw(target: CanvasTarget, config: unknown): DrawResult {
             : { ok: false, kind: 'rejected', status, message: takeDiagnostics().join('\n') };
     } catch (error) {
         reclaim();
-        return { ok: false, kind: 'fatal', message: error instanceof Error ? error.message : String(error) };
+        return {
+            ok: false,
+            kind: 'fatal',
+            message: error instanceof Error ? error.message : String(error),
+        };
     } finally {
         setTarget(undefined);
     }

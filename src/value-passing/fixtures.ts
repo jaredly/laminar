@@ -1,6 +1,13 @@
 import { isTypeDecl } from '../frontend/ast.ts';
 import { readFileSync, openSync, writeFileSync, readSync, closeSync, existsSync } from 'fs';
-import { compact, defaultConfig, locLines, readFile, readLines, stringify } from '../../parser-generator/lexer.ts';
+import {
+    compact,
+    defaultConfig,
+    locLines,
+    readFile,
+    readLines,
+    stringify,
+} from '../../parser-generator/lexer.ts';
 import { grammar } from '../frontend/laminar-parser.ts';
 import { grammar as ir } from './ir-parser.ts';
 import { Decl, File, FlatItem, Linear } from '../frontend/ast.ts';

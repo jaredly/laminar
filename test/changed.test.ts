@@ -109,6 +109,12 @@ test('shared infrastructure, toolchains, unknown inputs, new modules and removal
     expect(selection('docs/architecture.md').commands).toEqual([]);
 });
 
+test('top-level contributor and agent guides are not test inputs', () => {
+    for (const path of ['Readme.md', 'README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md'])
+        for (const status of ['?', 'M', 'D'])
+            expect(selection(path, status)).toMatchObject({ mode: 'selected', commands: [] });
+});
+
 test('Git comparison includes staged, unstaged, branch, untracked and renamed paths with spaces', () =>
     fixture((root, write, git) => {
         write('src/leaf.ts', 'export const n = 1;');

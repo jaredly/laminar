@@ -248,7 +248,10 @@ export type Mem = { stack: Frame[]; heap: Ctx['heap'] };
 export const evalExpr = (ctx: Ctx, expr: Expr): any => {
     switch (expr.type) {
         case 'string':
-            return expr.head + expr.interp.map((i) => displayValue(evalExpr(ctx, i.value)) + i.tail).join('');
+            return (
+                expr.head +
+                expr.interp.map((i) => displayValue(evalExpr(ctx, i.value)) + i.tail).join('')
+            );
         case 'deref': {
             if (expr.inner.type === 'idd') {
                 // walk back through scopes

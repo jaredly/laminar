@@ -29,14 +29,20 @@ export function checkedEntry(source: string): string {
     return source; // A definition-only input has no expression to adapt.
 }
 
-export const returned = <T>(value: T): {kind: 'variant'; name: 'CorpusReturned'; items: [T]} => ({kind: 'variant', name: 'CorpusReturned', items: [value]});
+export const returned = <T>(value: T): { kind: 'variant'; name: 'CorpusReturned'; items: [T] } => ({
+    kind: 'variant',
+    name: 'CorpusReturned',
+    items: [value],
+});
 
 /** Unwrap only a successful test entry; checked failures fail the host test. */
 export function successfulValue(result: unknown): unknown {
-    const value = result as {kind?: string; name?: string; items?: unknown[]};
+    const value = result as { kind?: string; name?: string; items?: unknown[] };
     if (value?.kind === 'variant' && value.name === 'CorpusReturned' && value.items?.length === 1)
         return value.items[0];
-    throw Error(`Unexpected checked corpus outcome: ${JSON.stringify(result, (_, v) => typeof v === 'bigint' ? String(v) : v)}`);
+    throw Error(
+        `Unexpected checked corpus outcome: ${JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? String(v) : v))}`,
+    );
 }
 
 /** A negative execution fixture succeeds only when its declared pattern catches. */

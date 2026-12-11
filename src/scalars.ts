@@ -33,10 +33,12 @@ export const scalarStorage = (name: string): ScalarStorage | undefined =>
 export const handleStorage = scalarTypes.Int.storage;
 
 /** Whether a type satisfies `Numeric`, which arithmetic needs. */
-export const isNumericType = (name: string): boolean => isScalarType(name) && scalarTypes[name].numeric;
+export const isNumericType = (name: string): boolean =>
+    isScalarType(name) && scalarTypes[name].numeric;
 
 /** Whether a type satisfies `Ordered`, which `<` and its kin need. */
-export const isOrderedType = (name: string): boolean => isScalarType(name) && scalarTypes[name].ordered;
+export const isOrderedType = (name: string): boolean =>
+    isScalarType(name) && scalarTypes[name].ordered;
 
 /** The unsigned word types: they wrap, and only they have bit operations. */
 export type WordType = 'U8' | 'U32' | 'U64';

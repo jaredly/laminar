@@ -13,11 +13,9 @@ export * from '../../src/compiler.ts';
 
 const dual = (source: string) => /^\s*\/\/\s*laminar: dual/m.test(source);
 
-function optionsFor<T extends { platformSelection?: unknown; serviceBindings?: unknown; mode?: unknown }>(
-    source: string,
-    options: T | undefined,
-    linear = false,
-): T {
+function optionsFor<
+    T extends { platformSelection?: unknown; serviceBindings?: unknown; mode?: unknown },
+>(source: string, options: T | undefined, linear = false): T {
     const explicitPlatform = options?.platformSelection
         ? (options.platformSelection as { kind?: string }).kind !== 'compatibility'
         : false;

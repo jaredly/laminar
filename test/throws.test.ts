@@ -50,10 +50,7 @@ const both = '[NotFound(Int), Unauthorized(String)]';
 
 describe('throws: signatures', () => {
     it.each([
-        [
-            `${errors}f :: (Int) ={HttpError}> Int\nfn f(x) { x }`,
-            `(Int) ={${both}, ![]}> Int`,
-        ],
+        [`${errors}f :: (Int) ={HttpError}> Int\nfn f(x) { x }`, `(Int) ={${both}, ![]}> Int`],
         ['f :: (Int) ={}> Int\nfn f(x) { x }', '(Int) ={![]}> Int'],
         ['f :: (Int) ={[]}> Int\nfn f(x) { x }', '(Int) ={![]}> Int'],
         // A row only the signature's own arrow mentions brings nothing.
@@ -82,19 +79,14 @@ describe('throws: calls', () => {
         );
     });
     it('lets a caller throw more than what it calls', () => {
-        const source =
-            'f :: (() ={[A]}> Int, () ={[B]}> Int) => Int\nfn f(g, h) { g() + h() }';
+        const source = 'f :: (() ={[A]}> Int, () ={[B]}> Int) => Int\nfn f(g, h) { g() + h() }';
         expect(scheme(source)).toBe(
             '(() ={[A], !e}> Int, () ={[B], !f}> Int) ={[A, B], ![...e, ...f]}> Int',
         );
     });
     it('holds a body to the errors its signature lists', () => {
-        expect(code('f :: (() ={[A]}> Int) ={}> Int\nfn f(g) { g() }')).toBe(
-            'undeclared-throw',
-        );
-        expect(code('f :: (() ={[A]}> Int) ={[A, B]}> Int\nfn f(g) { g() }')).toBe(
-            'accepted',
-        );
+        expect(code('f :: (() ={[A]}> Int) ={}> Int\nfn f(g) { g() }')).toBe('undeclared-throw');
+        expect(code('f :: (() ={[A]}> Int) ={[A, B]}> Int\nfn f(g) { g() }')).toBe('accepted');
     });
     it('catches nothing at the top of the program', () => {
         expect(code('f :: () ={[A]}> Int\nfn f() { 1 }\nf()')).toBe('uncaught-error');
@@ -102,16 +94,19 @@ describe('throws: calls', () => {
     it('passes a definition that throws less where more may be thrown', () => {
         const apply = 'apply :: (() ={[A, B]}> Int) => Int\nfn apply(g) { 1 }\n';
         expect(code(`${apply}fn one() { 1 }\nfn go() { apply(one) }`)).toBe('accepted');
-        expect(
-            code(`${apply}two :: () ={[A]}> Int\nfn two() { 1 }\nfn go() { apply(two) }`),
-        ).toBe('accepted');
+        expect(code(`${apply}two :: () ={[A]}> Int\nfn two() { 1 }\nfn go() { apply(two) }`)).toBe(
+            'accepted',
+        );
     });
 });
 
 describe('throws: printed types', () => {
     it.each([
         // A lone variable links what is needed and what is thrown.
-        ['f :: (() ={e}> a) ={e}> a\nfn f(g) { g() }', '(() ={a, !e}> b) ={a, !e}> b where Copyable(b)'],
+        [
+            'f :: (() ={e}> a) ={e}> a\nfn f(g) { g() }',
+            '(() ={a, !e}> b) ={a, !e}> b where Copyable(b)',
+        ],
         // The callback may need anything, and throws nothing.
         [
             'f :: (() ={e, []}> a) ={e}> a\nfn f(g) { g() }',
@@ -230,9 +225,9 @@ describe('throws: try and catch', () => {
         expect(scheme(source, 'pure')).toBe('(Int) ={[B], ![]}> Int');
     });
     it('catches everything with a catch-all', () => {
-        expect(
-            scheme(`${two}fn f(n) {\n try { two(n) } catch {\n _ -> 0\n }\n }`, 'pure'),
-        ).toBe('(Int) ={![]}> Int');
+        expect(scheme(`${two}fn f(n) {\n try { two(n) } catch {\n _ -> 0\n }\n }`, 'pure')).toBe(
+            '(Int) ={![]}> Int',
+        );
     });
     it('sends a throw in an arm outward', () => {
         const source = `fn f() {
@@ -254,9 +249,9 @@ describe('throws: try and catch', () => {
 }
 `;
         expect(scheme(source, 'pure')).toBe('(() ={a, [A, ...b], !e}> Int) ={a, [...b], !e}> Int');
-        expect(
-            scheme(`${source}fn go() { safe(fn () { throw B }) }`, 'pure'),
-        ).toBe('() ={[B], ![]}> Int');
+        expect(scheme(`${source}fn go() { safe(fn () { throw B }) }`, 'pure')).toBe(
+            '() ={[B], ![]}> Int',
+        );
         expect(scheme(`${source}safe(fn () { 1 })`, 'pure')).toBe('Int');
     });
     it('joins the types of the body and the arms', () => {
@@ -289,13 +284,15 @@ describe('throws: lenses that end are ended', () => {
         expect(rule('fn update(~x) { x := parse(x) }')).toBe('unrestored-lens-on-throw');
     });
     it('accepts it once the lens is full whenever a throw can happen', () => {
-        expect(
-            rule('fn update(~x) {\n let mut next = parse(dup(~x))\n x := next\n ()\n }'),
-        ).toBe('accepted');
+        expect(rule('fn update(~x) {\n let mut next = parse(dup(~x))\n x := next\n ()\n }')).toBe(
+            'accepted',
+        );
     });
     it('requires a callback that would find a hole to throw nothing', () => {
         const source = 'fn mapInPlace(~x, mut f) { x := f(x)\n () }';
-        expect(scheme(`${conn}fn mapInPlace(~x, f) { x := f(x) }`)).toMatch(/\(mut a\) =\{c, \[\], !e\}> mut b\) =\{c, !e\}>/);
+        expect(scheme(`${conn}fn mapInPlace(~x, f) { x := f(x) }`)).toMatch(
+            /\(mut a\) =\{c, \[\], !e\}> mut b\) =\{c, !e\}>/,
+        );
         expect(
             rule(`${source}\nfn go() {\n let mut n = 1\n mapInPlace(~n, fn (v) { parse(v) })\n }`),
         ).toBe('throws-mismatch');
@@ -406,9 +403,7 @@ describe('throws: nothing linear is lost', () => {
     });
     it('leaves a value already given away to the callee', () => {
         expect(
-            rule(
-                'fn g(mut c, n) {\n finish(c)\n mightThrow(n)\n }\nfn f(n) { g(Conn.(1), n) }',
-            ),
+            rule('fn g(mut c, n) {\n finish(c)\n mightThrow(n)\n }\nfn f(n) { g(Conn.(1), n) }'),
         ).toBe('accepted');
     });
     it('lets the arms finish what the body did not', () => {
@@ -452,13 +447,14 @@ describe('throws: generic functions', () => {
         );
         const strict = `after :: (mut a, () ={e, []}> ()) ={e}> mut a\n${after}`;
         expect(rule(`${strict}fn go() { finish(after(Conn.(1), fn () { () })) }`)).toBe('accepted');
-        expect(
-            rule(`${strict}fn go() { finish(after(Conn.(1), fn () { throw Bad })) }`),
-        ).toBe('throws-mismatch');
+        expect(rule(`${strict}fn go() { finish(after(Conn.(1), fn () { throw Bad })) }`)).toBe(
+            'throws-mismatch',
+        );
     });
     it('does not think a function that throws nothing might, because it recurses', () => {
-        expect(scheme('fn count(value, n) {\n if n < 1 then value else count(value, n - 1)\n }'))
-            .not.toContain('Droppable');
+        expect(
+            scheme('fn count(value, n) {\n if n < 1 then value else count(value, n - 1)\n }'),
+        ).not.toContain('Droppable');
         expect(
             rule(
                 'fn spin(n) {\n let mut c = Conn.(1)\n if n < 1 then finish(c) else {\n spin(n - 1)\n finish(c)\n }\n }',
@@ -484,9 +480,9 @@ fn go() {
 describe('throws: tasks', () => {
     it('cannot throw out of a spawned task', () => {
         expect(code('fn go() { spawn(fn () { throw A }) }')).toBe('throw-in-task');
-        expect(
-            code('fn go() { spawn(fn () { try { throw A } catch {\n A -> ()\n } }) }'),
-        ).toBe('accepted');
+        expect(code('fn go() { spawn(fn () { try { throw A } catch {\n A -> ()\n } }) }')).toBe(
+            'accepted',
+        );
     });
 });
 
@@ -527,9 +523,7 @@ describe('throws: a catch around a recursive call', () => {
 }
 f(1)`;
         expect(message(thrown)).not.toContain('may be listed');
-        expect(message(`f :: (Int) ={[A]}> Int\n${looped}f(1)`)).not.toContain(
-            'may be listed',
-        );
+        expect(message(`f :: (Int) ={[A]}> Int\n${looped}f(1)`)).not.toContain('may be listed');
         expect(message('fn h(n) { if n > 0 then throw A else 1 }\nh(1)')).not.toContain(
             'may be listed',
         );

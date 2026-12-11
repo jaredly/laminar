@@ -172,8 +172,12 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                 return fail('needs-lowering', 'Unexpected `dup` signature', origin);
             const parameters = new Map<string, SemanticType>([[argument.read.id, type]]);
             if (argument.replaceability?.tag === 'variable')
-                parameters.set(argument.replaceability.id, {tag: 'con', name: '$replaceable', args: []});
-            const signature = mapSemantic(scheme.type, v => parameters.get(v));
+                parameters.set(argument.replaceability.id, {
+                    tag: 'con',
+                    name: '$replaceable',
+                    args: [],
+                });
+            const signature = mapSemantic(scheme.type, (v) => parameters.get(v));
             const focus = emit(
                 into,
                 origin,
@@ -187,9 +191,11 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                     op: 'global',
                     instance: {
                         definition: scheme.definition,
-                        arguments: scheme.quantified.map(parameter => ({
+                        arguments: scheme.quantified.map((parameter) => ({
                             parameter,
-                            type: parameters.get(parameter) ?? fail('needs-lowering', 'Unexpected `dup` parameter', origin),
+                            type:
+                                parameters.get(parameter) ??
+                                fail('needs-lowering', 'Unexpected `dup` parameter', origin),
                         })),
                         type: signature,
                     },
@@ -436,8 +442,7 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                               : target.needs,
                     );
                     // One that may now be said to throw more needs code that says so too.
-                    const wider =
-                        i.op === 'widen' && throwsKey(held) !== throwsKey(target);
+                    const wider = i.op === 'widen' && throwsKey(held) !== throwsKey(target);
                     if (!wanted.length && !wider) renamed.set(i.out.id, i.value);
                     else if (i.op === 'widen') adapter(out, i.origin, i.out, i.value);
                     else {

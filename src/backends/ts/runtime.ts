@@ -100,8 +100,7 @@ function describeUncaught(value: unknown): string {
             Object.keys(value)
                 .sort()
                 .map(
-                    (key) =>
-                        key + ': ' + describeUncaught((value as Record<string, unknown>)[key]),
+                    (key) => key + ': ' + describeUncaught((value as Record<string, unknown>)[key]),
                 )
                 .join(', ') +
             '}'

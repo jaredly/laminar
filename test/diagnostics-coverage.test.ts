@@ -38,7 +38,7 @@ const unreachable: Record<string, string> = {
     'record-erasure': 'a pass for the legacy decomposition',
     'resource-parameterized':
         'guards an invariant of `type resource`, whose grammar takes no type parameters',
-    'row-kind':'no program found: other row rules refuse one first',
+    'row-kind': 'no program found: other row rules refuse one first',
     'typed-lowering': 'lowering, which only a fault in the checker fails',
     'union-erasure': 'a pass for the legacy decomposition',
     'unnamed-definition': 'only `Checker.define` reports it, which no source reaches',

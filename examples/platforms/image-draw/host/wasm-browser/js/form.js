@@ -21,14 +21,27 @@ const control = (key, label, shape, fallback) => {
                 kind: 'select',
                 key,
                 label,
-                options: shape.cases.map((c) => ({ value: c.name, label: c.description ?? c.name })),
+                options: shape.cases.map((c) => ({
+                    value: c.name,
+                    label: c.description ?? c.name,
+                })),
             };
         default: {
             const name = shape.name;
             if (name === 'Bool')
-                return { kind: 'checkbox', key, label, ...(fallback ? { default: fallback.value } : {}) };
+                return {
+                    kind: 'checkbox',
+                    key,
+                    label,
+                    ...(fallback ? { default: fallback.value } : {}),
+                };
             if (name === 'String')
-                return { kind: 'text', key, label, ...(fallback ? { default: fallback.value } : {}) };
+                return {
+                    kind: 'text',
+                    key,
+                    label,
+                    ...(fallback ? { default: fallback.value } : {}),
+                };
             const range = INTEGER_RANGES[name];
             return {
                 kind: 'number',

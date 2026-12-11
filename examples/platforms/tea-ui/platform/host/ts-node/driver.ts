@@ -61,7 +61,14 @@ export function renderText(view: ViewNode): string[] {
     return lines(view);
 }
 
-const STATUS = ['ok', 'invalid snapshot', 'invalid message', 'rejected', 'cannot save', 'internal error'];
+const STATUS = [
+    'ok',
+    'invalid snapshot',
+    'invalid message',
+    'rejected',
+    'cannot save',
+    'internal error',
+];
 
 const out = (text: string): void => process.stdout.write(`${text}\n`);
 
@@ -75,17 +82,23 @@ function main(): void {
         encodeModel,
         trace: true,
         // An unexpected failure ends the entry; the module stays usable and the host keeps its model.
-        onFatal: (error) => process.stderr.write(`fatal: ${error instanceof Error ? error.message : String(error)}\n`),
+        onFatal: (error) =>
+            process.stderr.write(
+                `fatal: ${error instanceof Error ? error.message : String(error)}\n`,
+            ),
     });
     const show = (frame: Frame): void => {
         if (mode === 'trace') out(JSON.stringify(frame));
         else {
             const view = session.view();
-            if ((frame.status === 0 || frame.status === 3) && view !== undefined) for (const l of renderText(view)) out(l);
-            if (frame.status !== 0) out(`${frame.status < 0 ? 'error' : STATUS[frame.status]}: ${frame.message}`);
+            if ((frame.status === 0 || frame.status === 3) && view !== undefined)
+                for (const l of renderText(view)) out(l);
+            if (frame.status !== 0)
+                out(`${frame.status < 0 ? 'error' : STATUS[frame.status]}: ${frame.message}`);
             out('');
         }
-        if (statePath !== undefined && frame.status === 0 && frame.snapshot !== '') fs.writeFileSync(statePath, frame.snapshot);
+        if (statePath !== undefined && frame.status === 0 && frame.snapshot !== '')
+            fs.writeFileSync(statePath, frame.snapshot);
     };
     if (statePath !== undefined) {
         // Resume from the saved snapshot, or start fresh.
@@ -96,7 +109,8 @@ function main(): void {
         );
     }
     const input = fs.readFileSync(0, 'utf8');
-    for (const line of input.split('\n')) if (line.trim() !== '') show(session.command(JSON.parse(line)));
+    for (const line of input.split('\n'))
+        if (line.trim() !== '') show(session.command(JSON.parse(line)));
 }
 
 try {

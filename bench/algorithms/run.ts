@@ -1,4 +1,4 @@
-import {successfulValue} from '../../src/entry-boundary.ts';
+import { successfulValue } from '../../src/entry-boundary.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -234,8 +234,7 @@ for (const f of cases) {
                     else
                         try {
                             if (
-                                JSON.stringify(benchmarkResult(r.stdout, b.implementation)) !==
-                                want
+                                JSON.stringify(benchmarkResult(r.stdout, b.implementation)) !== want
                             )
                                 status = 'wrong-result';
                         } catch {

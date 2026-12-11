@@ -116,9 +116,7 @@ it('runs Network recv through the test platform', () => {
 });
 
 it('closes an unknown network handle harmlessly', () => {
-    const { result } = runTestHost(
-        '{ Network.closeHandle(999)\n Network.closeHandle(999)\n 1 }',
-    );
+    const { result } = runTestHost('{ Network.closeHandle(999)\n Network.closeHandle(999)\n 1 }');
     expect(successfulValue(result)).toBe(1);
 });
 

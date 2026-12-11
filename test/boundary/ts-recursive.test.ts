@@ -484,15 +484,31 @@ for (const optimize of [true, false])
             // The program reads the fields of the records it was given (`s.at.x`), so the conversion has to
             // unbox on the way in and box on the way out.
             const shape = { at: { x: 1, y: 2 }, label: { tag: 'Some', items: ['a'] } };
-            expect(ctx.program.appShape!(shape)).toEqual({ at: { x: 2, y: 2 }, label: { tag: 'Some', items: ['a'] } });
+            expect(ctx.program.appShape!(shape)).toEqual({
+                at: { x: 2, y: 2 },
+                label: { tag: 'Some', items: ['a'] },
+            });
             expect(ctx.program.appShape!({ at: { x: 5, y: 0 }, label: { tag: 'None' } })).toEqual({
                 at: { x: 6, y: 0 },
                 label: { tag: 'None' },
             });
-            expect(ctx.program.appOption!({ tag: 'Some', items: [41] })).toEqual({ tag: 'Some', items: [42] });
+            expect(ctx.program.appOption!({ tag: 'Some', items: [41] })).toEqual({
+                tag: 'Some',
+                items: [42],
+            });
             expect(ctx.program.appOption!({ tag: 'None' })).toEqual({ tag: 'None' });
-            invalid(() => ctx.program.appShape!({ at: { x: 1 }, label: { tag: 'None' } }), /missing property y/);
-            invalid(() => ctx.program.appShape!({ at: { x: 1, y: 1 }, label: { tag: 'Some', items: [3] } }), /expected a string/);
+            invalid(
+                () => ctx.program.appShape!({ at: { x: 1 }, label: { tag: 'None' } }),
+                /missing property y/,
+            );
+            invalid(
+                () =>
+                    ctx.program.appShape!({
+                        at: { x: 1, y: 1 },
+                        label: { tag: 'Some', items: [3] },
+                    }),
+                /expected a string/,
+            );
             invalid(() => ctx.program.appOption!({ tag: 'Maybe' }), /unknown case "Maybe"/);
         });
 

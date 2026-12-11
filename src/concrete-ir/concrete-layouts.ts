@@ -5,8 +5,7 @@ import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import type { ConcreteLayout, ConcreteField, ConcreteABI } from './concrete-ir.ts';
 
-export const concreteName = (prefix: string, key: string): string =>
-    `${prefix}_${stableHash(key)}`;
+export const concreteName = (prefix: string, key: string): string => `${prefix}_${stableHash(key)}`;
 export type { NominalLayoutDefinition } from './layout-definitions.ts';
 import {
     layoutDefinitionsKey,
@@ -33,13 +32,11 @@ export function sumLensFields(
     return [
         { name: 'tag', kind: 'tag', layout: layout(readType) },
         ...variants.flatMap((variant, k) =>
-            variant.fields.map(
-                (type, i): ConcreteField => ({
-                    name: scatterFieldName(k, variant.tuple, i),
-                    kind: 'pointer',
-                    layout: layout(type),
-                }),
-            ),
+            variant.fields.map((type, i): ConcreteField => ({
+                name: scatterFieldName(k, variant.tuple, i),
+                kind: 'pointer',
+                layout: layout(type),
+            })),
         ),
     ];
 }
@@ -187,11 +184,7 @@ export class ConcreteLayoutTable {
                 kind: 'value',
                 layout: this.dataType(t),
             }));
-        } else if (
-            type.tag === 'con' &&
-            !type.args.length &&
-            isScalarType(type.name)
-        )
+        } else if (type.tag === 'con' && !type.args.length && isScalarType(type.name))
             kind = scalarTypes[type.name].storage;
         else if (type.tag === 'con' && type.name === 'Chan') kind = handleStorage;
         else if (type.tag === 'con') {

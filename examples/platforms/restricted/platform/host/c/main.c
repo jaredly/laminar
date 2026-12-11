@@ -25,13 +25,18 @@ static lm_status line(void *context, lm_view text, lm_line_outcome *out) {
 static int valid_utf8(const unsigned char *s, size_t n) {
     for (size_t i = 0; i < n;) {
         unsigned char c = s[i];
-        size_t extra = c < 0x80 ? 0 : (c >= 0xc2 && c <= 0xdf) ? 1 : (c >= 0xe0 && c <= 0xef) ? 2
-                       : (c >= 0xf0 && c <= 0xf4) ? 3 : (size_t)-1;
+        size_t extra = c < 0x80                   ? 0
+                       : (c >= 0xc2 && c <= 0xdf) ? 1
+                       : (c >= 0xe0 && c <= 0xef) ? 2
+                       : (c >= 0xf0 && c <= 0xf4) ? 3
+                                                  : (size_t)-1;
         if (extra == (size_t)-1 || (extra && i + extra >= n)) return 0;
         for (size_t k = 1; k <= extra; k++)
             if ((s[i + k] & 0xc0) != 0x80) return 0;
-        if (extra == 2 && ((c == 0xe0 && s[i + 1] < 0xa0) || (c == 0xed && s[i + 1] >= 0xa0))) return 0;
-        if (extra == 3 && ((c == 0xf0 && s[i + 1] < 0x90) || (c == 0xf4 && s[i + 1] >= 0x90))) return 0;
+        if (extra == 2 && ((c == 0xe0 && s[i + 1] < 0xa0) || (c == 0xed && s[i + 1] >= 0xa0)))
+            return 0;
+        if (extra == 3 && ((c == 0xf0 && s[i + 1] < 0x90) || (c == 0xf4 && s[i + 1] >= 0x90)))
+            return 0;
         i += extra + 1;
     }
     return 1;
@@ -107,8 +112,7 @@ static lm_status read_file(void *context, lm_view path, lm_read_file_outcome *ou
 }
 
 /* Privileged.writeFile :: (String, String) ={Error, !Write}> (): bound, never exposed. */
-static lm_status write_file(void *context, lm_view path, lm_view text,
-                            lm_write_file_outcome *out) {
+static lm_status write_file(void *context, lm_view path, lm_view text, lm_write_file_outcome *out) {
     (void)context;
     *out = (lm_write_file_outcome){0};
     char *name = c_path(path);

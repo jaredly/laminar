@@ -130,7 +130,10 @@ it('rejects an overlapping move and refill even when the final owner type is unc
             );
             if (!source || source.op !== 'acquire' || source.out.type.tag !== 'flow')
                 throw Error('Missing computed owner');
-            const unit: import('../src/frontend/elaborated.ts').SemanticType = { tag: 'tuple', items: [] };
+            const unit: import('../src/frontend/elaborated.ts').SemanticType = {
+                tag: 'tuple',
+                items: [],
+            };
             const owned = source.out.type.read;
             const origin = call.origin;
             b.instructions.splice(

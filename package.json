@@ -8,6 +8,11 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
+    "format": "oxfmt --write '**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,css,html}'",
+    "format:check": "oxfmt --check '**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,css,html}'",
+    "format:native": "bun scripts/format-native.ts",
+    "format:native:check": "bun scripts/format-native.ts --check",
+    "typecheck": "tsc --noEmit",
     "test": "bun test --parallel=4",
     "test:serial": "bun test",
     "test:changed": "bun test/changed.ts",

@@ -16,7 +16,10 @@ import {
     compatibilityOperationEffects,
     compatibilityEffectAliases,
 } from '../../src/compatibility-platform.ts';
-import { builtinSourceInventory, builtinSourceBindings } from '../../src/frontend/builtin-modules.ts';
+import {
+    builtinSourceInventory,
+    builtinSourceBindings,
+} from '../../src/frontend/builtin-modules.ts';
 import { checkSource } from '../../src/frontend.ts';
 import { importScheme } from '../../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
@@ -41,7 +44,11 @@ test('service descriptors, bundled declarations and runtime imports agree exactl
     // The bundled platform owns a subset of the descriptors: the surviving display and heap
     // operations. The task/channel descriptors remain compiler runtime-service templates for
     // explicit platforms, with no bundled declaration.
-    expect(Object.keys(compatibilityOperationEffects).sort()).toEqual(['heapsize', 'print', 'write']);
+    expect(Object.keys(compatibilityOperationEffects).sort()).toEqual([
+        'heapsize',
+        'print',
+        'write',
+    ]);
     for (const [name, slots] of Object.entries(hostServiceEffectSlots)) {
         expect(names.has(name)).toBe(true);
         if (compatibilityOperationEffects[name])

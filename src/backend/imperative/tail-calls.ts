@@ -37,7 +37,7 @@ export type TailDialect = {
         value: string,
     ) => { rest: Statement[]; call: string } | undefined;
     /** A discarded unit result can still have a checked-error pass-through edge. */
-    passedOnUnit?: (before: Statement[]) => {rest: Statement[]; call: string} | undefined;
+    passedOnUnit?: (before: Statement[]) => { rest: Statement[]; call: string } | undefined;
     /**
      * The statements that give the parameters the arguments of the next call, evaluating every
      * argument before replacing any parameter; or undefined if this call has to stay a call.
@@ -169,7 +169,10 @@ export function loopTailCalls(statements: Statement[], dialect: TailDialect): Bl
         }
         if ('head' in end) return all;
         if (end.kind === 'if')
-            return [...before, { ...end, arms: end.arms.map((a) => ({ ...a, body: tail(a.body) })) }];
+            return [
+                ...before,
+                { ...end, arms: end.arms.map((a) => ({ ...a, body: tail(a.body) })) },
+            ];
         return [...before, { ...end, cases: end.cases.map((c) => ({ ...c, body: tail(c.body) })) }];
     };
 

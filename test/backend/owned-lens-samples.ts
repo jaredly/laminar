@@ -125,7 +125,20 @@ const cases: [string, string, string][] = [
     [
         'branches end the lenses they keep, newest first',
         'fn go(x, y) {let a = ~connection(1)\n let b = ~connection(2)\n if x then {if y then handle("a", ~a) else handle("b", ~b)} else recordOutput("none")\n recordOutput("joined")}\n{go(true, true)\n go(true, false)\n go(false, false)}',
-        lines(...used('a', 1), 'close 1', 'close 2', 'joined', ...used('b', 2), 'close 2', 'close 1', 'joined', 'none', 'close 2', 'close 1', 'joined'),
+        lines(
+            ...used('a', 1),
+            'close 1',
+            'close 2',
+            'joined',
+            ...used('b', 2),
+            'close 2',
+            'close 1',
+            'joined',
+            'none',
+            'close 2',
+            'close 1',
+            'joined',
+        ),
     ],
     [
         'each pass of a recursion has its own lens',

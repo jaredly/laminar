@@ -6,7 +6,16 @@
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,7 +29,11 @@ import {
     type PlatformProjectRequest,
 } from '../../src/platform-project.ts';
 import { runArtifact } from '../../src/boundary/index.ts';
-import { detectTarget, detectTsBrowserTarget, detectWasmBrowserTarget } from '../../src/backend/host.ts';
+import {
+    detectTarget,
+    detectTsBrowserTarget,
+    detectWasmBrowserTarget,
+} from '../../src/backend/host.ts';
 import { tsTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import {
@@ -90,9 +103,14 @@ const typescriptDriver = () =>
     (tsDriver ??= (async () => {
         tsDestination = join(root, 'build-ts-browser');
         const project = prepareProject(request('ts-browser'));
-        const artifact = buildArtifact(project, { destination: tsDestination, cache: { mode: 'disabled' } });
+        const artifact = buildArtifact(project, {
+            destination: tsDestination,
+            cache: { mode: 'disabled' },
+        });
         expect(artifact.description.kind).toBe('browser-module');
-        return (await import(pathToFileURL(join(tsDestination, 'dist/host/ts-browser/index.js')).href)) as Driver;
+        return (await import(
+            pathToFileURL(join(tsDestination, 'dist/host/ts-browser/index.js')).href
+        )) as Driver;
     })());
 
 let wasmDriver: Promise<Driver> | undefined;
@@ -101,7 +119,10 @@ const webAssemblyDriver = () =>
     (wasmDriver ??= (async () => {
         wasmDestination = join(root, 'build-wasm-browser');
         const project = prepareProject(request('wasm-browser'));
-        const artifact = buildArtifact(project, { destination: wasmDestination, cache: { mode: 'disabled' } });
+        const artifact = buildArtifact(project, {
+            destination: wasmDestination,
+            cache: { mode: 'disabled' },
+        });
         expect(artifact.description.kind).toBe('browser-module');
         const module = await import(pathToFileURL(join(wasmDestination, 'dist/index.js')).href);
         return (await module.createImageDraw()) as Driver;
@@ -112,13 +133,19 @@ const webAssemblyDriver = () =>
 
 let nativeBuild: ReturnType<typeof buildArtifact> | undefined;
 function nativePixels(args: string[], label: string): Uint8Array {
-    nativeBuild ??= buildArtifact(prepareProject(request('native', { resolveTarget: () => detectTarget('native') })), {
-        destination: join(root, 'build-native'),
-        cache: { mode: 'disabled' },
-    });
+    nativeBuild ??= buildArtifact(
+        prepareProject(request('native', { resolveTarget: () => detectTarget('native') })),
+        {
+            destination: join(root, 'build-native'),
+            cache: { mode: 'disabled' },
+        },
+    );
     const output = join(root, `${label}.png`);
     rmSync(output, { force: true });
-    const run = runArtifact(nativeBuild, { args, environment: { ...process.env, LAMINAR_IMAGE_OUTPUT: output } });
+    const run = runArtifact(nativeBuild, {
+        args,
+        environment: { ...process.env, LAMINAR_IMAGE_OUTPUT: output },
+    });
     if (!run.ok) throw Error(JSON.stringify(run.diagnostics));
     expect(run.status).toBe(0);
     return decodePng(readFileSync(output));
@@ -161,13 +188,17 @@ describe('browser profiles without a toolchain', () => {
         // The target is checked when the boundary is validated, before anything is emitted.
         expect(() =>
             emitProject(
-                prepareProject(request('ts-browser', { resolveTarget: () => tsTarget('phase5-stage5') })),
+                prepareProject(
+                    request('ts-browser', { resolveTarget: () => tsTarget('phase5-stage5') }),
+                ),
             ),
         ).toThrow(/ts-browser needs/);
         expect(() =>
             emitProject(
                 prepareProject(
-                    request('wasm-browser', { resolveTarget: () => wasm32Emscripten('phase5-stage5') }),
+                    request('wasm-browser', {
+                        resolveTarget: () => wasm32Emscripten('phase5-stage5'),
+                    }),
                 ),
             ),
         ).toThrow(/wasm-browser needs/);
@@ -175,7 +206,9 @@ describe('browser profiles without a toolchain', () => {
 
     it('declares the repeatable entry policy only for browser products', () => {
         const generate = (target: string, resolve: () => any) => {
-            const emitted = emitProject(prepareProject(request(target, { resolveTarget: resolve })));
+            const emitted = emitProject(
+                prepareProject(request(target, { resolveTarget: resolve })),
+            );
             return emitted.files.find((f) => f.path === 'generated/bindings.c')?.text ?? '';
         };
         const wasm = generate('wasm-browser', () => wasm32Emscripten('x', 'emscripten-browser'));
@@ -189,8 +222,9 @@ describe('browser profiles without a toolchain', () => {
             ['ts-browser', () => tsTarget('x', { features: ['browser'] })],
             ['wasm-browser', () => wasm32Emscripten('x', 'emscripten-browser')],
         ].map(([target, resolve]) =>
-            prepareProject(request(target as string, { resolveTarget: resolve as () => any }))
-                .resolvedSchemas.map((s) => s.fingerprint),
+            prepareProject(
+                request(target as string, { resolveTarget: resolve as () => any }),
+            ).resolvedSchemas.map((s) => s.fingerprint),
         );
         expect(fingerprints[0]).toEqual(fingerprints[1]);
     });
@@ -215,7 +249,8 @@ for (const [label, load, available] of products) {
             // Explicit defaults equal omitted ones; every other case differs.
             expect(hashes.get('explicit defaults')).toBe(hashes.get('defaults'));
             expect(new Set(hashes.values()).size).toBe(validCases.length - 1);
-            for (const entry of validCases) expect([entry.name, hashes.get(entry.name)]).toEqual([entry.name, entry.pixelHash]);
+            for (const entry of validCases)
+                expect([entry.name, hashes.get(entry.name)]).toEqual([entry.name, entry.pixelHash]);
         });
 
         it('reports the same validation codes and paths as the native CLI', async () => {
@@ -223,7 +258,11 @@ for (const [label, load, available] of products) {
             for (const entry of pojoInvalid()) {
                 const { pixels, target } = surface();
                 const result = driver.draw(target, entry.config);
-                expect([entry.name, result.ok, result.kind]).toEqual([entry.name, false, 'invalid']);
+                expect([entry.name, result.ok, result.kind]).toEqual([
+                    entry.name,
+                    false,
+                    'invalid',
+                ]);
                 expect([entry.name, summary(result)]).toEqual([entry.name, entry.pojo!]);
                 // Nothing is drawn for an invalid configuration.
                 expect(pixels.every((byte) => byte === 0)).toBe(true);
@@ -244,7 +283,9 @@ for (const [label, load, available] of products) {
             const first = surface();
             expect(driver.draw(first.target, base).ok).toBe(true);
             const second = surface();
-            expect(driver.draw(second.target, { ...base, mode: 'Stripes', width: 20, height: 10 }).ok).toBe(true);
+            expect(
+                driver.draw(second.target, { ...base, mode: 'Stripes', width: 20, height: 10 }).ok,
+            ).toBe(true);
             // A rejected configuration is a declared failure, not a poisoned instance.
             const rejected = surface();
             expect(driver.draw(rejected.target, { ...base, width: 999 }).ok).toBe(false);
@@ -275,7 +316,11 @@ for (const [label, load, available] of products) {
             ]);
             expect(byKey.background.label).toBe('Canvas background.');
             expect(byKey.background.controls.map((c: any) => c.key)).toEqual(['r', 'g', 'b', 'a']);
-            expect(byKey.background.controls[0]).toMatchObject({ kind: 'number', min: 0, max: 255 });
+            expect(byKey.background.controls[0]).toMatchObject({
+                kind: 'number',
+                min: 0,
+                max: 255,
+            });
             expect(byKey.accent.kind).toBe('optional');
             expect(byKey.mode).toEqual({
                 kind: 'select',
@@ -286,7 +331,11 @@ for (const [label, load, available] of products) {
                     { value: 'Stripes', label: 'Diagonal stripes.' },
                 ],
             });
-            expect(byKey.width).toMatchObject({ kind: 'number', default: 16, label: 'Panel width in pixels.' });
+            expect(byKey.width).toMatchObject({
+                kind: 'number',
+                default: 16,
+                label: 'Panel width in pixels.',
+            });
             expect(byKey.border).toMatchObject({ kind: 'checkbox', default: true });
             expect(byKey.title).toMatchObject({ kind: 'text', default: 'image' });
         });
@@ -296,7 +345,10 @@ for (const [label, load, available] of products) {
             for (const entry of validCases) {
                 const { pixels, target } = surface();
                 expect(driver.draw(target, entry.config).ok).toBe(true);
-                const native = nativePixels(entry.args, `${label}-${entry.name.replace(/\s/g, '-')}`);
+                const native = nativePixels(
+                    entry.args,
+                    `${label}-${entry.name.replace(/\s/g, '-')}`,
+                );
                 // The native host presents the fixed 32x24 canvas, exactly like the browser frame.
                 expect([entry.name, sha(native)]).toEqual([entry.name, sha(pixels)]);
             }
@@ -307,11 +359,20 @@ for (const [label, load, available] of products) {
 describe.skipIf(!hasWasm)('wasm-browser bundle', () => {
     it('is a self-contained ES module tree with no executable', async () => {
         await webAssemblyDriver();
-        const description = JSON.parse(readFileSync(join(wasmDestination, 'artifact.json'), 'utf8'));
+        const description = JSON.parse(
+            readFileSync(join(wasmDestination, 'artifact.json'), 'utf8'),
+        );
         const paths: string[] = description.files.map((f: { path: string }) => f.path);
-        for (const wanted of ['dist/index.js', 'dist/program.js', 'dist/program.wasm', 'dist/schema/config.js'])
+        for (const wanted of [
+            'dist/index.js',
+            'dist/program.js',
+            'dist/program.wasm',
+            'dist/schema/config.js',
+        ])
             expect(paths).toContain(wanted);
-        expect(description.files.some((f: { role: string }) => f.role === 'executable')).toBe(false);
+        expect(description.files.some((f: { role: string }) => f.role === 'executable')).toBe(
+            false,
+        );
         expect(description.execution).toBeUndefined();
         expect(runArtifact(wasmDestination as never, {}).ok).toBe(false);
     });
@@ -322,11 +383,13 @@ describe('ts-browser bundle', () => {
         await typescriptDriver();
         const description = JSON.parse(readFileSync(join(tsDestination, 'artifact.json'), 'utf8'));
         expect(description.kind).toBe('browser-module');
-        expect(description.files.some((f: { role: string }) => f.role === 'executable')).toBe(false);
-        expect(existsSync(join(tsDestination, 'dist/host/ts-browser/index.js'))).toBe(true);
-        expect(readFileSync(join(tsDestination, 'dist/host/ts-browser/index.js'), 'utf8')).toContain(
-            'canvasTargetFor',
+        expect(description.files.some((f: { role: string }) => f.role === 'executable')).toBe(
+            false,
         );
+        expect(existsSync(join(tsDestination, 'dist/host/ts-browser/index.js'))).toBe(true);
+        expect(
+            readFileSync(join(tsDestination, 'dist/host/ts-browser/index.js'), 'utf8'),
+        ).toContain('canvasTargetFor');
     });
 
     it('emits without building', () => {

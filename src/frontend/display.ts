@@ -13,9 +13,7 @@ export const sourceEscapes: readonly (readonly [string, string])[] = [
 /** A `Char` as source would write it. */
 export function displayChar(value: string): string {
     const escaped =
-        value === "'"
-            ? "\\'"
-            : (sourceEscapes.find(([key]) => key === value)?.[1] ?? value);
+        value === "'" ? "\\'" : (sourceEscapes.find(([key]) => key === value)?.[1] ?? value);
     return `'${escaped}'`;
 }
 

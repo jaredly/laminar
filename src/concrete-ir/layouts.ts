@@ -1,7 +1,12 @@
 import { handleStorage, isScalarType, scalarTypes, type ScalarStorage } from '../scalars.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { typeKey, mapSemantic } from '../typed-ir/typed-ir.ts';
-import { BackendDiagnostic, targetConfig, targetKey, type TargetConfig } from '../backend/target.ts';
+import {
+    BackendDiagnostic,
+    targetConfig,
+    targetKey,
+    type TargetConfig,
+} from '../backend/target.ts';
 import {
     layoutDefinitionsKey,
     layoutSchemaKey,

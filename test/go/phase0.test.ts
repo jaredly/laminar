@@ -85,108 +85,88 @@ describe('Phase 0: Go Syntax Printing', () => {
         expect(version).toContain('go version');
     });
 
-    it(
-        'compiles, formats, runs, and captures JSON output',
-        async () => {
-            const source = printGo({
-                packageName: 'main',
-                imports: ['fmt'],
-                declarations: [],
-                functions: [
-                    {
-                        signature: 'func main()',
-                        body: [
-                            'fmt.Println("42")',
-                            'fmt.Println("true")',
-                            'fmt.Println("[1, 2, 3]")',
-                        ],
-                    },
-                ],
-            });
+    it('compiles, formats, runs, and captures JSON output', async () => {
+        const source = printGo({
+            packageName: 'main',
+            imports: ['fmt'],
+            declarations: [],
+            functions: [
+                {
+                    signature: 'func main()',
+                    body: ['fmt.Println("42")', 'fmt.Println("true")', 'fmt.Println("[1, 2, 3]")'],
+                },
+            ],
+        });
 
-            const results = await buildAndRunGo(source, {
-                expected: [42, true, [1, 2, 3]],
-            });
+        const results = await buildAndRunGo(source, {
+            expected: [42, true, [1, 2, 3]],
+        });
 
-            expect(results).toEqual([42, true, [1, 2, 3]]);
-        },
-        30000,
-    );
+        expect(results).toEqual([42, true, [1, 2, 3]]);
+    }, 30000);
 
-    it(
-        'catches and reports syntax errors as go-fmt',
-        async () => {
-            const syntaxErrorSource = `package main
+    it('catches and reports syntax errors as go-fmt', async () => {
+        const syntaxErrorSource = `package main
 func main() {
     this_is_a_syntax_error +++
 }
 `;
-            try {
-                await buildAndRunGo(syntaxErrorSource);
-                expect().fail('Expected fmt to fail');
-            } catch (error) {
-                expect(error).toBeInstanceOf(BackendDiagnostic);
-                const diag = error as BackendDiagnostic;
-                expect(diag.code).toBe('go-fmt');
-                const directory = String(error).match(/Artifacts: (.+)/)![1]!;
-                await rm(directory, { recursive: true, force: true });
-            }
-        },
-        30000,
-    );
+        try {
+            await buildAndRunGo(syntaxErrorSource);
+            expect().fail('Expected fmt to fail');
+        } catch (error) {
+            expect(error).toBeInstanceOf(BackendDiagnostic);
+            const diag = error as BackendDiagnostic;
+            expect(diag.code).toBe('go-fmt');
+            const directory = String(error).match(/Artifacts: (.+)/)![1]!;
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 30000);
 
-    it(
-        'catches and reports type errors as go-build',
-        async () => {
-            const typeErrorSource = printGo({
-                packageName: 'main',
-                declarations: [],
-                functions: [
-                    {
-                        signature: 'func main()',
-                        body: ['var x int = "not an int"', '_ = x'],
-                    },
-                ],
-            });
-            try {
-                await buildAndRunGo(typeErrorSource);
-                expect().fail('Expected build to fail');
-            } catch (error) {
-                expect(error).toBeInstanceOf(BackendDiagnostic);
-                const diag = error as BackendDiagnostic;
-                expect(diag.code).toBe('go-build');
-                const directory = String(error).match(/Artifacts: (.+)/)![1]!;
-                await rm(directory, { recursive: true, force: true });
-            }
-        },
-        30000,
-    );
+    it('catches and reports type errors as go-build', async () => {
+        const typeErrorSource = printGo({
+            packageName: 'main',
+            declarations: [],
+            functions: [
+                {
+                    signature: 'func main()',
+                    body: ['var x int = "not an int"', '_ = x'],
+                },
+            ],
+        });
+        try {
+            await buildAndRunGo(typeErrorSource);
+            expect().fail('Expected build to fail');
+        } catch (error) {
+            expect(error).toBeInstanceOf(BackendDiagnostic);
+            const diag = error as BackendDiagnostic;
+            expect(diag.code).toBe('go-build');
+            const directory = String(error).match(/Artifacts: (.+)/)![1]!;
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 30000);
 
-    it(
-        'catches and reports runtime panics as go-runtime',
-        async () => {
-            const panicSource = printGo({
-                packageName: 'main',
-                declarations: [],
-                functions: [
-                    {
-                        signature: 'func main()',
-                        body: ['panic("unmatched case")'],
-                    },
-                ],
-            });
+    it('catches and reports runtime panics as go-runtime', async () => {
+        const panicSource = printGo({
+            packageName: 'main',
+            declarations: [],
+            functions: [
+                {
+                    signature: 'func main()',
+                    body: ['panic("unmatched case")'],
+                },
+            ],
+        });
 
-            try {
-                await buildAndRunGo(panicSource);
-                expect().fail('Expected runtime trap');
-            } catch (error) {
-                expect(error).toBeInstanceOf(BackendDiagnostic);
-                const diag = error as BackendDiagnostic;
-                expect(diag.code).toBe('go-runtime');
-                const directory = String(error).match(/Artifacts: (.+)/)![1]!;
-                await rm(directory, { recursive: true, force: true });
-            }
-        },
-        30000,
-    );
+        try {
+            await buildAndRunGo(panicSource);
+            expect().fail('Expected runtime trap');
+        } catch (error) {
+            expect(error).toBeInstanceOf(BackendDiagnostic);
+            const diag = error as BackendDiagnostic;
+            expect(diag.code).toBe('go-runtime');
+            const directory = String(error).match(/Artifacts: (.+)/)![1]!;
+            await rm(directory, { recursive: true, force: true });
+        }
+    }, 30000);
 });
