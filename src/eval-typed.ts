@@ -1,4 +1,4 @@
-import { runtimeDefinition, compatibilityDisplayBinding } from './runtime-services.ts';
+import { runtimeDefinition } from './runtime-services.ts';
 import { verifyIR } from './verification.ts';
 import {
     markReported,
@@ -287,7 +287,6 @@ export function* startTypedProgram(
     program: TypedProgram,
     options: Omit<ReferenceOptions, 'stdin' | 'key'> = {},
 ): Execution {
-    compatibilityDisplayBinding(program);
     try {
         return yield* runTypedProgram(program, options);
     } catch (error) {

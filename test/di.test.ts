@@ -30,7 +30,6 @@ const scheme = (source: string, mode: Mode = 'pure') => {
         undefined,
         undefined,
         policyFor(mode),
-        undefined,
         internalOutputBindings(mode === 'dual'),
     );
     let declaration: Decl | undefined,

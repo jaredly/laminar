@@ -411,10 +411,17 @@ export function writeEffects(terms: readonly string[]): string {
     return `!${terms[0]!.replace(/^\.\.\./, '')}`;
 }
 
+/** Package prefixes of the in-repo test platforms; their fixtures print short effect names. */
+const testFixturePackages = ['package/test%3Alegacy-host/', 'package/test-boundary/'];
+
 /** IDs remain semantic; names are derived only at presentation boundaries. */
 export function displayEffect(id: string, qualified = false): string {
     const declaration = decodeDeclarationIdentity(id);
-    if (!qualified && declaration?.sourceId.startsWith('package/laminar%3Acompatibility%3Av1/'))
+    if (!declaration) return id;
+    if (
+        !qualified &&
+        testFixturePackages.some((prefix) => declaration.sourceId.startsWith(prefix))
+    )
         return declaration.path.at(-1)!;
     return declaration
         ? `${qualified ? declaration.sourceId + ':' : ''}${declaration.path.join('.')}`

@@ -1,4 +1,3 @@
-import { compatibilitySuspendingEffects } from '../compatibility-platform.ts';
 import { executionBehavior } from '../execution-behavior.ts';
 // The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
 // no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
@@ -216,10 +215,7 @@ export function validateBoundary(
         allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
-        suspendingEffects: new Set([
-            ...(program.runtimeAuthority ? [] : compatibilitySuspendingEffects()),
-            ...(spec.suspendingEffects ?? []),
-        ]),
+        suspendingEffects: new Set(spec.suspendingEffects ?? []),
     };
 
     // The checked declaration table is independent of adapter bindings, so omitting an

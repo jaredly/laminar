@@ -10,7 +10,7 @@ import {
     type EmittedBoundary,
 } from '../../src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
-import { cNativeTarget, goNativeTarget } from './helpers.ts';
+import { boundaryEffectAliases, cNativeTarget, goNativeTarget } from './helpers.ts';
 const roots: string[] = [];
 afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -32,7 +32,7 @@ function run(command: string, args: string[], cwd: string, env: NodeJS.ProcessEn
     return out.stdout;
 }
 function emit(input: BuildBoundaryFixtureInput, optimize: boolean) {
-    const fixture = buildBoundaryFixture(input);
+    const fixture = buildBoundaryFixture({ effectAliases: boundaryEffectAliases, ...input });
     fixture.spec.bindings = {
         kind: 'parsed',
         file: {

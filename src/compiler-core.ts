@@ -1,8 +1,7 @@
 import { emitWasm } from './backends/wasm/emit.ts';
 import { wasmTarget } from './backend/target.ts';
 import type { WasmOptions } from './backends/wasm/lower.ts';
-export { bundledPlatformSelection } from './compatibility-platform.ts';
-export type { ResolvedPlatformSelection } from './compatibility-platform.ts';
+export type { ResolvedPlatformSelection } from './runtime-services.ts';
 import { verifyIR } from './verification.ts';
 import { prepareProgram } from './optimized-ir/optimize.ts';
 import { expandNativeProgram } from './optimized-ir/expand.ts';
@@ -441,9 +440,10 @@ function checkedInput(source: string, options: SourceOptions) {
             policy: resolvePolicy(source, options.mode),
             unitId: 'unit',
             typeErrors: options.typeErrors,
-            legacyEffects: options.legacyEffects,
             serviceBindings: options.serviceBindings,
             platformSelection: options.platformSelection,
+            effectAliases: options.effectAliases,
+            platformSelected: options.platformSelected,
         });
     } catch (error) {
         if (error instanceof CompileError && error.sources)

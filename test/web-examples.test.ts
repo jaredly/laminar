@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createExampleCatalog } from '../web/example-catalog.ts';
 import { inspectSource } from '../web/inspect.ts';
 import { platformOnlyMessage } from '../web/platform.ts';
-import { checkSource } from '../src/frontend.ts';
+import { checkBenchmarkSource } from '../bench/algorithms/platform-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 const sources = (root: string) =>
@@ -69,16 +69,22 @@ it('includes each benchmark with shared I/O and a checked entry, excluding the h
 
 for (const sample of benchmarkSamples)
     for (const backend of ['c', 'go'] as const)
-        it(`inspects benchmark ${sample.filename} with ${backend}`, () => {
-            expect(inspectSource(sample.source, backend).error).toBeUndefined();
+        it(`classifies benchmark ${sample.filename} as platform-only with ${backend}`, () => {
+            // The corpus reads input through its platform, so the playground cannot run it. It
+            // still parses and is catalogued verbatim; inspection says which host is missing.
+            expect(inspectSource(sample.source, backend).error).toContain('needs a platform');
+            expect(platformOnlyMessage(sample.source)).toContain('needs a platform');
         }, 60_000);
 
 it('runs the mergesort benchmark with line-based console input', () => {
     const lines = ['3', '1', '3', '1', '2'];
-    const result = executeTypedProgram(checkSource(catalog['benchmarks/mergesort.lm'].source), {
-        stdin: () => lines.shift()!,
-        stdout: () => {},
-    });
+    const result = executeTypedProgram(
+        checkBenchmarkSource(catalog['benchmarks/mergesort.lm'].source),
+        {
+            stdin: () => lines.shift()!,
+            stdout: () => {},
+        },
+    );
     expect(result).toMatchObject({ kind: 'variant', name: 'CorpusReturned' });
     expect((result as { items: unknown[] }).items[0]).toEqual([
         [

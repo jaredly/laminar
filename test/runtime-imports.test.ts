@@ -2,7 +2,6 @@ import { emitWasm } from '../src/backends/wasm/emit.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { wasmTarget } from '../src/backend/target.ts';
 import { isHostService } from '../src/host-services.ts';
-import { isInternalCompatibilityOperation } from '../src/frontend/builtin-modules.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
@@ -78,6 +77,7 @@ const probes: Record<string, string> = {
     '[::]': '[::]',
     '[:push:]': '[:1:]',
     charList: 'String.charList("ab")',
+    getInput: 'getInput("")',
     print: 'print("x")',
     write: 'write("x")',
     // only dual mode rewrites spawn into a detached call
@@ -128,9 +128,8 @@ it('rejects a reads parameter whose generic type a native could keep', () => {
 });
 
 for (const entry of runtimeImports) {
-    // print and write survive only as internal display/runtime plumbing; source cannot name
-    // them. Their platform-backed behavior is covered by the demo-io conformance test.
-    if (isInternalCompatibilityOperation(entry.name)) continue;
+    // Host services are only reachable through a selected platform that declares them; the
+    // test-only legacy selection supplies the former bare names for these probes.
     for (const style of isHostService(entry.name) ? ['direct', 'first-class'] : ['direct'])
         it(`implements ${entry.name} ${style} on every claimed backend`, () => {
             const probe = probes[entry.name]!;

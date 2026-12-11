@@ -26,11 +26,8 @@ import {
     type TypeEnvironment,
 } from './infer.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
-import {
-    bundledPlatformSelection,
-    type ResolvedPlatformSelection,
-} from '../compatibility-platform.ts';
-import { builtinSourceBindings, isInternalCompatibilityOperation } from './builtin-modules.ts';
+import type { ResolvedPlatformSelection } from '../runtime-services.ts';
+import { builtinSourceBindings } from './builtin-modules.ts';
 import { resolveMethod, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
@@ -145,28 +142,27 @@ export class Checker {
     >();
     private preludeDefinitions = new Set<string>();
     readonly platformSelection?: ResolvedPlatformSelection;
+    /** Short effect spellings a test platform supplies; never set by production checking. */
+    readonly effectAliases?: ReadonlyMap<string, string>;
     constructor(
         environment: TypeEnvironment | undefined = undefined,
         private unitId = 'unit',
         /** Where the pure and dual languages differ; the checker consults it in later phases. */
         readonly policy: Policy = pureMode,
-        readonly legacyEffects = true,
         readonly serviceBindings: import('../runtime-services.ts').CompilerServiceBindings = new Map(),
         selection?: ResolvedPlatformSelection,
         /** Defer mode: a top-level expression may throw beyond the entry's empty row. */
         readonly allowEntryThrows = false,
+        effectAliases?: ReadonlyMap<string, string>,
+        private readonly selectedByPlatform = false,
     ) {
-        this.platformSelection =
-            selection ??
-            (environment === undefined && legacyEffects
-                ? bundledPlatformSelection(policy.linearTypes)
-                : undefined);
-        if (selection) this.legacyEffects = selection.kind === 'compatibility';
+        this.platformSelection = selection;
+        this.effectAliases = effectAliases ?? selection?.effectAliases;
         // An explicit environment retains the legacy custom-native API: each supplied name
         // is its native name. Only the default prelude installs public aliases with targets.
         const bindings: Map<string, { scheme: Scheme; definition: string }> =
             environment === undefined
-                ? builtinSourceBindings(policy.linearTypes, false)
+                ? builtinSourceBindings(policy.linearTypes)
                 : new Map(
                       // Effectful services are never custom natives; they exist only as
                       // checked platform operations.
@@ -177,20 +173,22 @@ export class Checker {
                                   [name, { scheme, definition: `native/${name}` }] as const,
                           ),
                   );
-        // The bundled selection still carries display-only operations as runtime plumbing;
-        // they must never become source names. Explicit platforms own their own scope.
         for (const [name, binding] of this.platformSelection?.bindings ?? [])
-            if (
-                this.platformSelection?.kind !== 'compatibility' ||
-                !isInternalCompatibilityOperation(name)
-            )
-                bindings.set(name, binding);
+            bindings.set(name, binding);
         for (const [name, binding] of serviceBindings) bindings.set(name, binding);
         this.preludeDefinitions = new Set([...bindings.values()].map((b) => b.definition));
         this.environment = structuredClone(
             new Map([...bindings].map(([name, { scheme }]) => [name, scheme])),
         );
         for (const [name, { definition }] of bindings) this.definitionIds.set(name, definition);
+    }
+    /** Whether checking happens under a platform's authority rather than a bare program. */
+    private get platformSelected(): boolean {
+        return (
+            this.selectedByPlatform ||
+            this.platformSelection !== undefined ||
+            this.serviceBindings.size > 0
+        );
     }
     private get spawnOperations(): ReadonlySet<string> {
         return new Set([
@@ -573,7 +571,8 @@ export class Checker {
             this.types,
             {
                 linearTypes: this.policy.linearTypes,
-                legacyEffects: this.legacyEffects,
+                effectAliases: this.effectAliases,
+                platformSelected: this.platformSelected,
                 spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
                 declarations: this.declaredAt,
@@ -674,10 +673,11 @@ export class Checker {
             this.environment,
             unitId,
             this.policy,
-            this.legacyEffects,
             this.serviceBindings,
             this.platformSelection,
             overrides?.allowEntryThrows ?? this.allowEntryThrows,
+            this.effectAliases,
+            this.selectedByPlatform,
         );
         copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
@@ -848,7 +848,8 @@ export class Checker {
                 this.types,
                 {
                     linearTypes: this.policy.linearTypes,
-                    legacyEffects: this.legacyEffects,
+                    effectAliases: this.effectAliases,
+                    platformSelected: this.platformSelected,
                     spawnOperations: this.spawnOperations,
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
@@ -1074,7 +1075,8 @@ export class Checker {
             this.types,
             {
                 linearTypes: this.policy.linearTypes,
-                legacyEffects: this.legacyEffects,
+                effectAliases: this.effectAliases,
+                platformSelected: this.platformSelected,
                 spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
                 allowEntryThrows: this.allowEntryThrows,

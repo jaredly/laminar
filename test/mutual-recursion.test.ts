@@ -501,7 +501,6 @@ const schedule = (source: string, policy: Policy = pureMode, checker?: Checker) 
             undefined,
             policy,
             undefined,
-            undefined,
             needsLegacyTaskBindings(source) ? legacyTaskSelection(policy.linearTypes) : undefined,
         );
     const prepared = prepare(source);

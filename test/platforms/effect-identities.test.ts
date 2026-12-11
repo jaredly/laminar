@@ -4,11 +4,6 @@ import { platformModuleOptions, type LocalPlatform } from '../../src/platform.ts
 import { declarationIdentity } from '../../src/frontend/identity.ts';
 import { EFFECT_INTERFACE_VERSION, effectPrinter, writeEffects } from '../../src/effects.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
-import {
-    compatibilityPlatform,
-    compatibilityDeclarationSources,
-    compatibilityEffectAliases,
-} from '../../src/compatibility-platform.ts';
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const declaration = `type Hidden := {}
 impl Hidden { effect Secret }
@@ -128,24 +123,6 @@ test('equal display paths are qualified by package at presentation boundaries', 
     const terms = effectPrinter([{ id: 1, names: ids, includes: [], limits: [] }], new Set())(1);
     expect(new Set(terms).size).toBe(2);
     expect(writeEffects(terms)).toContain('package/');
-});
-
-test('bundled declarations and legacy aliases use the ordinary package identity model', () => {
-    const options = platformModuleOptions(
-        compatibilityPlatform,
-        'pf',
-        '/app',
-        new MemoryModuleHost(compatibilityDeclarationSources),
-    );
-    const c = analyzeProgram(
-        root('import pf.Console\nf :: () ={!Console.Stdout}> ()\nfn f() ()'),
-        options,
-    );
-    const iface = [...c.interfaces.values()][0]!;
-    const effect = [...iface.checked.types.values()].find((d) => d.kind === 'alias' && d.effectId);
-    expect(effect?.kind === 'alias' && effect.effectId).toBe(
-        compatibilityEffectAliases.get('Stdout'),
-    );
 });
 
 test('checked effect interfaces round trip with identities and reject old formats', () => {

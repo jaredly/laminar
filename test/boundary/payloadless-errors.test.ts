@@ -12,12 +12,13 @@ import {
 } from '../../src/boundary/index.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
-import { bindingFile } from './helpers.ts';
+import { bindingFile, boundaryEffectAliases } from './helpers.ts';
 
 it.skipIf(!backendAvailable('go'))(
     'Go converts payloadless checked errors in both boundary directions',
     () => {
         const fixture = buildBoundaryFixture({
+            effectAliases: boundaryEffectAliases,
             root: '/app/main.lm',
             modules: {
                 '/app/Console.lm': `type Console := {}

@@ -344,7 +344,7 @@ fine()`,
         absent: ['a', 'use'],
     },
     'a definition named as a builtin': {
-        source: `fn heapsize(x) { x }\n1`,
+        source: `fn fst(x) { x }\n1`,
         diagnostics: ['duplicate-definition'],
     },
     'failing entry expression': {
@@ -1237,7 +1237,7 @@ other()`;
     it('recovers a declaration named as a built-in', () => {
         const source = 'type Int := Bool\n1';
         expect(
-            String(executeTypedProgram(check('fn heapsize(x) { x }\n2', ['duplicate-definition']))),
+            String(executeTypedProgram(check('fn fst(x) { x }\n2', ['duplicate-definition']))),
         ).toBe('2');
         expect(checkSourceWithItems(source, options()).diagnostics.map((d) => d.code)).toContain(
             'duplicate-type',

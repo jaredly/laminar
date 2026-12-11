@@ -55,12 +55,8 @@ export type ModuleInterface = {
 
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
-    if (options.platformSelection)
-        options = { ...options, legacyEffects: options.platformSelection.kind === 'compatibility' };
     const graph = loadModuleGraph(root, options);
-    const builtinNames = new Set(
-        builtinSourceBindings(graph.policy.linearTypes, options.legacyEffects !== false).keys(),
-    );
+    const builtinNames = new Set(builtinSourceBindings(graph.policy.linearTypes).keys());
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
     const diagnostics: Diagnostic[] = [];
@@ -437,9 +433,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
                 policy: graph.policy,
-                legacyEffects: options.legacyEffects,
                 serviceBindings: options.serviceBindings,
                 platformSelection: options.platformSelection,
+                effectAliases: options.effectAliases,
+                platformSelected: options.platformSelected,
                 items: unit.items,
                 interfaces: [
                     metadata,
@@ -888,20 +885,13 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         ...d,
         related: [...d.related, ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? [])],
     }));
-    if (
-        options.legacyEffects === false &&
-        reported.some((d) => d.code === 'unknown-effect' || d.code.startsWith('platform/'))
-    )
+    if (reported.some((d) => d.code === 'unknown-effect' || d.code.startsWith('platform/')))
         blocking = true;
     if (reported.length && (!defer || blocking))
         throw CompileError.inSources(graph.sources, reported);
     if (reported.length) options.onTypeErrors?.(CompileError.inSources(graph.sources, reported));
     return {
-        runtimeAuthority:
-            options.platformSelection?.authority ??
-            (options.legacyEffects !== false
-                ? [...analyses.values()][0]?.runtimeAuthority
-                : undefined),
+        runtimeAuthority: options.platformSelection?.authority,
         diagnostics: reported,
         graph,
         interfaces,

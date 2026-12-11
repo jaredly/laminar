@@ -16,6 +16,7 @@ import { runtimeImports } from './runtime-imports.ts';
 import { hostServiceEffectSlots, isHostService } from './host-services.ts';
 import type { Scheme } from './frontend/types.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import { freezeTree } from './frontend/elaborated.ts';
 
 export const RUNTIME_SERVICE_VERSION = 1;
 export const taskServiceSlots = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'] as const;
@@ -42,21 +43,22 @@ export type RuntimeServiceBinding = {
 export type RuntimeAuthority = {
     schemaVersion: 1;
     ownerId: string;
-    compatibility?: true;
-    /** Rooted compiler/driver wrapper; its formatting is pure and output is authorized. */
-    entry?: {
-        version: 1;
-        root: string;
-        wrapper: string;
-        expressionOrigin: string;
-        output: string;
-        effects: readonly string[];
-        lifecycle: 'single-run';
-    };
     bindings: readonly RuntimeServiceBinding[];
     /** Complete selected inventory, independent of executable reachability. */
     operations: readonly { id: string; implementation: 'service' | 'foreign' }[];
     slots: Partial<Record<TaskServiceSlot, string>>;
+};
+/**
+ * An immutable compiler input: a selected platform's authority and source-visible bindings.
+ * A program that selects no platform has no selection and therefore no effectful names.
+ * `effectAliases` is only used by the in-repo test platform, so low-level fixtures can keep
+ * their short effect spellings; production selections never set it.
+ */
+export type ResolvedPlatformSelection = {
+    readonly ownerId: string;
+    readonly authority: RuntimeAuthority;
+    readonly bindings: CompilerServiceBindings;
+    readonly effectAliases?: ReadonlyMap<string, string>;
 };
 const taskNames: Record<TaskServiceSlot, string> = {
     spawn: 'task.spawn',
@@ -197,21 +199,6 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
     if (authority.schemaVersion !== 1) throw Error('Unsupported runtime authority version');
     if (new Set(authority.operations.map((o) => o.id)).size !== authority.operations.length)
         throw Error('Duplicate selected operation inventory');
-    if (authority.compatibility && authority.ownerId !== 'laminar:compatibility:v1')
-        throw Error('Invalid bundled platform authority');
-    if (authority.entry) {
-        const entry = authority.entry;
-        const output = authority.bindings.find((b) => b.operation === entry.output);
-        if (
-            !authority.compatibility ||
-            entry.version !== 1 ||
-            entry.lifecycle !== 'single-run' ||
-            output?.service !== 'runtime.print' ||
-            entry.effects.length !== 1 ||
-            entry.effects[0] !== output.effects[0]
-        )
-            throw Error('Invalid compatibility display authority');
-    }
     const seen = new Set<string>();
     for (const binding of authority.bindings) {
         if (binding.ownerId !== authority.ownerId || seen.has(binding.operation))
@@ -259,16 +246,45 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
             throw Error(`Invalid runtime service slot ${slot}`);
     }
 }
-/** Existing drivers implement this checked root with their own pure formatter and shutdown.
- * Keeping the edge explicit also makes display participate in reachable execution analysis. */
-export function compatibilityDisplayBinding(
-    program: TypedProgram,
-): RuntimeServiceBinding | undefined {
-    if (!program.runtimeAuthority?.entry) return undefined;
-    verifyRuntimeAuthority(program);
-    return program.runtimeAuthority.bindings.find(
-        (b) => b.operation === program.runtimeAuthority!.entry!.output,
-    )!;
+/** A read-only facade also prevents accidental mutation by JavaScript embedding callers. */
+export function freezePlatformSelection(
+    selection: ResolvedPlatformSelection,
+): ResolvedPlatformSelection {
+    if (selection.ownerId !== selection.authority.ownerId)
+        throw Error('Resolved selection belongs to another platform');
+    const entries = new Map(
+        [...selection.bindings].map(([name, binding]) => [
+            name,
+            freezeTree(structuredClone(binding)),
+        ]),
+    );
+    const bindings: CompilerServiceBindings = Object.freeze({
+        get size() {
+            return entries.size;
+        },
+        get: (name: string) => entries.get(name),
+        has: (name: string) => entries.has(name),
+        entries: () => entries.entries(),
+        keys: () => entries.keys(),
+        values: () => entries.values(),
+        [Symbol.iterator]: () => entries[Symbol.iterator](),
+        forEach: (
+            callback: (
+                value: { scheme: Scheme; definition: string; validated?: true },
+                key: string,
+                map: CompilerServiceBindings,
+            ) => void,
+            thisArg?: unknown,
+        ) => entries.forEach((value, key) => callback.call(thisArg, value, key, bindings)),
+    });
+    return freezeTree({
+        ...selection,
+        ...(selection.effectAliases
+            ? { effectAliases: new Map(selection.effectAliases) }
+            : {}),
+        authority: structuredClone(selection.authority),
+        bindings,
+    });
 }
 
 /** Resolve only a binding retained in this program's checked, instance-local authority. */

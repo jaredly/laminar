@@ -76,6 +76,8 @@ export type BuildBoundaryFixtureInput = {
     languagePolicy?: BoundaryLanguagePolicy;
     authorizedOpaqueTypes?: readonly string[];
     suspendingEffects?: readonly string[];
+    /** Short effect spellings a test fixture writes, resolved as if by a selected platform. */
+    effectAliases?: ReadonlyMap<string, string>;
     adapterId?: string;
     ownerId?: string;
     mode?: 'pure' | 'dual';
@@ -118,6 +120,7 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
         host: new MemoryModuleHost(input.modules),
         ...(input.mode ? { mode: input.mode } : {}),
         ...(input.typeErrors ? { typeErrors: input.typeErrors } : {}),
+        ...(input.effectAliases ? { effectAliases: input.effectAliases } : {}),
     };
     const checked = analyzeProgram(root, options);
     const units = [...checked.graph.units.values()];

@@ -16,7 +16,6 @@ const code = (source: string, mode: Mode = 'dual') => {
         undefined,
         policyFor(mode),
         undefined,
-        undefined,
         needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
     );
     let declaration: Decl | undefined;
@@ -53,7 +52,6 @@ const schemes = (source: string, mode: Mode) => {
         undefined,
         undefined,
         policyFor(mode),
-        undefined,
         undefined,
         needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
     );

@@ -792,9 +792,10 @@ export function analyzeUnit(
     options: {
         sources: SourceRegistry;
         policy: Policy;
-        legacyEffects?: boolean;
         serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
-        platformSelection?: import('./compatibility-platform.ts').ResolvedPlatformSelection;
+        platformSelection?: import('./runtime-services.ts').ResolvedPlatformSelection;
+        effectAliases?: ReadonlyMap<string, string>;
+        platformSelected?: boolean;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -815,9 +816,10 @@ export function analyzeUnit(
     try {
         const result = analyze(source.text, {
             policy: options.policy,
-            legacyEffects: options.legacyEffects,
             serviceBindings: options.serviceBindings,
             platformSelection: options.platformSelection,
+            effectAliases: options.effectAliases,
+            platformSelected: options.platformSelected,
             unitId: options.unitId ?? unitIdentity(source.id),
             interfaces: options.interfaces,
             outer: options.outer,
@@ -906,9 +908,10 @@ function analyze(
     options: {
         mode?: Mode;
         policy?: Policy;
-        legacyEffects?: boolean;
         serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
-        platformSelection?: import('./compatibility-platform.ts').ResolvedPlatformSelection;
+        platformSelection?: import('./runtime-services.ts').ResolvedPlatformSelection;
+        effectAliases?: ReadonlyMap<string, string>;
+        platformSelected?: boolean;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -987,10 +990,11 @@ function analyze(
         undefined,
         options.unitId,
         policy,
-        options.legacyEffects,
         options.serviceBindings,
         options.platformSelection,
         defer,
+        options.effectAliases,
+        options.platformSelected,
     );
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(
@@ -1016,8 +1020,7 @@ function analyze(
         if (
             !(error instanceof TypeDiagnostic) ||
             (error instanceof TypeDiagnostic &&
-                (error.code.startsWith('platform/') ||
-                    (error.code === 'unknown-effect' && !checker.legacyEffects)))
+                (error.code.startsWith('platform/') || error.code === 'unknown-effect'))
         )
             blocking = true;
         const diagnostic =
@@ -1497,9 +1500,7 @@ function analyze(
     const diagnostics = problems.sort((a, b) => at(a) - at(b));
     if (
         diagnostics.some(
-            (d) =>
-                d.code.startsWith('platform/') ||
-                (d.code === 'unknown-effect' && !checker.legacyEffects),
+            (d) => d.code.startsWith('platform/') || d.code === 'unknown-effect',
         )
     )
         blocking = true;

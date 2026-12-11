@@ -1,4 +1,3 @@
-import { compatibilityEffectAliases, compatibilityEffectNames } from '../compatibility-platform.ts';
 import { isHostService } from '../host-services.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-modules.ts';
@@ -300,7 +299,13 @@ type LensArgument = {
     end: Pending<Root>;
 };
 export type InferOptions = {
-    legacyEffects?: boolean;
+    /**
+     * Short effect spellings an in-repo test platform supplies. Production selections leave
+     * this undefined, so an undeclared effect name is always an error.
+     */
+    effectAliases?: ReadonlyMap<string, string>;
+    /** A platform is selected, so an ungranted host service is a platform gap, not a typo. */
+    platformSelected?: boolean;
     /** Coordinator-certified task operations, independent of effect names. */
     spawnOperations?: ReadonlySet<string>;
     /** Linear types exist, so a closure may take an owned lens or become linear. */
@@ -1331,7 +1336,7 @@ export class Inferencer {
         return env.get(name) ?? this.unbound(env, name, loc, near);
     }
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
-        if (this.options.legacyEffects === false && isHostService(name))
+        if (this.options.platformSelected && isHostService(name))
             this.error(
                 ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
                     ? 'platform/unauthorized-task'
@@ -3600,8 +3605,8 @@ export class Inferencer {
         const definition =
             this.typeDefinitions.get(name.text) ?? this.options.aliasDefinitions?.get(name.text);
         if (definition?.kind === 'alias' && definition.effectId) return [definition.effectId];
-        if (this.options.legacyEffects !== false && compatibilityEffectAliases.has(name.text))
-            return [compatibilityEffectAliases.get(name.text)!];
+        const aliased = this.options.effectAliases?.get(name.text);
+        if (aliased) return [aliased];
         if (definition?.kind === 'alias' && !definition.params.length && !seen.has(name.text)) {
             seen.add(name.text);
             const body = definition.body;
@@ -3618,11 +3623,7 @@ export class Inferencer {
                     ...(body.rest ? this.namedEffects(body.rest, loc, seen) : []),
                 ];
         }
-        return this.error(
-            'unknown-effect',
-            loc,
-            `Unknown effect ${name.text}${this.options.legacyEffects === false ? '' : this.meant(name.text, compatibilityEffectNames)}`,
-        );
+        return this.error('unknown-effect', loc, `Unknown effect ${name.text}`);
     }
     /** A declared type has no body to infer a lens's effects from either. */
     private requireLensEffects(lens: FlowTy, loc: number): void {

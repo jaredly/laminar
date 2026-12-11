@@ -1,4 +1,3 @@
-import { compatibilityEffectAliases } from '../../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
 import {
     BOUNDARY_CONVENTIONS,
@@ -14,6 +13,7 @@ import {
 import type { SemanticFlow, SemanticType } from '../../src/frontend/elaborated.ts';
 import {
     bindingFile,
+    boundaryEffectAliases,
     buildFixture,
     cNativeTarget,
     goNativeTarget,
@@ -178,7 +178,9 @@ fn main() {
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         const operation = result.value.operations[0]!;
-        expect(operation.effects?.names).toEqual([compatibilityEffectAliases.get('Stdout')!]);
+        expect(operation.effects?.names).toEqual([
+            boundaryEffectAliases.get('Stdout')!,
+        ]);
         expect(operation.ownership).toEqual({ parameters: ['owned'], result: 'owned' });
         expect(operation.errors.cases.map((entry) => entry.name)).toEqual([
             'Bad',
@@ -189,7 +191,7 @@ fn main() {
         expect(operation.errors.cases[0]!.payload.length).toBe(1);
         expect(operation.errors.cases[1]!.payload).toEqual([]);
         expect(result.value.effects.get(operation.id)?.names).toEqual([
-            compatibilityEffectAliases.get('Stdout')!,
+            boundaryEffectAliases.get('Stdout')!,
         ]);
         expect(result.value.errors.get(operation.id)?.cases.length).toBe(3);
     });
@@ -664,7 +666,7 @@ fn main() { Console.line("hi") }
 
         const byEffect = validateBoundary(fixture.program, {
             ...fixture.spec,
-            suspendingEffects: [compatibilityEffectAliases.get('Stdout')!],
+            suspendingEffects: [boundaryEffectAliases.get('Stdout')!],
             bindings: bindingFile(fixture),
         });
         expect(byEffect.ok).toBe(false);
@@ -674,7 +676,7 @@ fn main() { Console.line("hi") }
             );
     });
 
-    it('rejects a reachable operation with a tracked suspending effect by default', () => {
+    it('rejects a reachable operation carrying a caller-declared suspending effect', () => {
         const fixture = buildFixture({
             modules: {
                 '/app/Console.lm': `type Console := {}
@@ -688,6 +690,9 @@ fn main() { Console.wait() }
             },
             operations: [{ module: '/app/Console.lm', name: 'Console.wait', ownerId: 'cli' }],
         });
+        fixture.spec.suspendingEffects = [
+            boundaryEffectAliases.get('Sleep')!,
+        ];
         const result = validateFixture(fixture);
         expect(result.ok).toBe(false);
         if (!result.ok) {

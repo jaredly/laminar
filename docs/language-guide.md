@@ -827,8 +827,9 @@ and cannot be caught. `![]` explicitly permits no effects; omitting an effect an
 ordinary definition lets inference determine them.
 
 ```laminar
-pause :: () ={!Sleep}> ()
-fn pause() { sleep(1) }
+// With a selected platform that declares `Clock.pause` and the `Clock.Sleep` effect.
+pause :: () ={!Clock.Sleep}> ()
+fn pause() { Clock.pause(1) }
 
 quiet :: (a) ={![]}> a
 fn quiet(x) { x }
@@ -886,10 +887,13 @@ reachable dependency tests.
 
 ## Platforms and host operations
 
-Single-file programs can use the bundled compatibility host's operations, such as `print`,
-`getInput`, `sleep`, and `random`. These retain global spellings, unlike the collection and
-conversion members. They have checked contracts and backend limits; do not assume arbitrary
-host-language libraries or implicit foreign imports are available.
+A program with no `app` header is a pure library or script: it may declare and evaluate
+values, but it cannot perform effects or name the short effect spellings (`!Stdout`,
+`!Sleep`, and so on). `laminar run` prints the final expression's result as a JSON line
+through the reference host; a file of definitions alone prints nothing. Everything effectful
+— console input and output, files, randomness, tasks, channels and network — is supplied only
+by a selected platform. Its operations have checked contracts and backend limits; do not
+assume arbitrary host-language libraries or implicit foreign imports are available.
 
 An explicit platform application begins with a header of the form
 `app { pf: platform "../platform-path" }`, imports public modules as `import pf.Console`,
@@ -898,9 +902,9 @@ effects, checked errors, and adapter support. Its modules declare `hosted name :
 operations; `type resource Name` declares a platform-owned linear opaque resource. These are
 platform authoring facilities, not a way for an ordinary application to invent host functions.
 
-Concurrency services include `spawn`, channels (`chanNew`, `chanSend`, `chanRecv`), and `sleep`
-where the selected host supports them. A task cannot capture a borrowed alias or let checked
-errors escape. Transfer owned resources/lenses to an owning callback when required. See the
+Concurrency services such as `Task.spawn`, channels (`Channel.new`, `send`, `recv`) and
+`Clock.sleep` exist only where the selected platform declares them and the host supports them.
+A task cannot capture a borrowed alias or let checked errors escape. Transfer owned resources/lenses to an owning callback when required. See the
 [runnable platforms](../examples/platforms), [platform author guide](platform-author-guide.md),
 and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation
 is another specialized facility; see the schema examples and tests before using `derive` forms

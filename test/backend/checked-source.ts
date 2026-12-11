@@ -1,13 +1,12 @@
 /**
  * Compiler entry points for tests that inspect optimized or generated IR from fixtures which
- * predate the removal of the ambient output and scheduler globals. The bundled display
- * operations are bound as internal service bindings so those fixtures keep their output
- * oracle, and the test platform supplies the former bare `spawn`/`sleep`/`chan*` spellings.
- * Production source resolves neither; explicit platform selections are left alone.
+ * predate the removal of the ambient output and scheduler globals. The test-only explicit
+ * platform selection in `test/platforms/legacy-host.ts` supplies the former bare names and
+ * short effect spellings; production checking resolves neither. Callers that pass their own
+ * `platformSelection` are left alone.
  */
 import * as compiler from '../../src/compiler.ts';
-import { internalOutputBindings, needsInternalOutput } from './internal-output.ts';
-import { legacyTaskSelection, needsLegacyTaskBindings } from '../platforms/test-host.ts';
+import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
 
 export * from '../../src/compiler.ts';
 
@@ -16,19 +15,10 @@ const dual = (source: string) => /^\s*\/\/\s*laminar: dual/m.test(source);
 function optionsFor<
     T extends { platformSelection?: unknown; serviceBindings?: unknown; mode?: unknown },
 >(source: string, options: T | undefined, linear = false): T {
-    const explicitPlatform = options?.platformSelection
-        ? (options.platformSelection as { kind?: string }).kind !== 'compatibility'
-        : false;
-    if (explicitPlatform) return options ?? ({} as T);
+    if (options?.platformSelection) return options;
     const linearTypes = !linear && (options?.mode === 'dual' || dual(source));
-    const merged = { ...(options ?? {}) } as T & {
-        serviceBindings?: unknown;
-        platformSelection?: unknown;
-    };
-    if (!merged.serviceBindings && needsInternalOutput(source))
-        merged.serviceBindings = internalOutputBindings(linearTypes);
-    if (needsLegacyTaskBindings(source))
-        merged.platformSelection = legacyTaskSelection(linearTypes);
+    const merged = { ...(options ?? {}) } as T & { platformSelection?: unknown };
+    if (needsLegacyBindings(source)) merged.platformSelection = legacySelection(linearTypes);
     return merged as T;
 }
 

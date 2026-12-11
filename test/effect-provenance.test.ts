@@ -1,8 +1,7 @@
-import { compatibilityEffectAliases } from '../src/compatibility-platform.ts';
+import { legacyEffectAliases as compatibilityEffectAliases } from './platforms/test-host.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSourceWithItems, throwProvenancePaths } from './backend/checked-source.ts';
 import { siteLabel } from '../web/throw-labels.ts';
-import { inspectSource } from '../web/inspect.ts';
 
 /** Each route of `effect` in `name`, as what the panel would say along it. */
 function routes(source: string, name: string, effect: string, mode?: 'dual'): string[] {
@@ -165,8 +164,7 @@ fn quiet(mut ~c) ()`;
 });
 
 it('follows a recursion group, and puts effects in the inspection', () => {
-    // `heapsize` is the remaining ambient effectful operation, so the public inspector (which
-    // has no test wrapper) can check this without a platform.
+    // `heapsize` is supplied by the test-only legacy platform, like the other removed names.
     const source = `fn a(n) { if !n == 0 then heapsize() else b(n - 1) }
 fn b(n) { a(n) }
 b(1)`;
@@ -174,7 +172,7 @@ b(1)`;
         '2: `b` calls `a` | 1: `a` calls `b` | [cycle]',
         '2: `b` calls `a` | 1: `a` calls imported `heapsize` | [imported]',
     ]);
-    const inspected = inspectSource(source, 'ts');
+    const inspected = checkSourceWithItems(source);
     expect(inspected.items.find((i) => i.name === 'a')!.effects).toEqual(['Heap']);
     expect(structuredClone(inspected.effectProvenance).definitions.length).toBe(2);
 });

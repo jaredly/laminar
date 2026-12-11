@@ -1,0 +1,6 @@
+// The algorithm benchmark corpus reads its input with a checked platform operation. The
+// harness compiles the workload as a platform application; `main` is the last expression the
+// harness wraps, so the contract requires nothing of the application itself.
+platform "local:bench-algorithms"
+requires { }
+exposes [Console]

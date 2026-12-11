@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { compileWasmSource } from '../src/compiler-core.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
-import { compatibilityDisplayBinding } from '../src/runtime-services.ts';
 import { dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 /**
@@ -541,12 +540,13 @@ async function main(argv: string[]): Promise<number> {
         }
         if (args.command === 'run' && args.target === 'reference') {
             const program = checkSource(source, programOptions);
-            const display = compatibilityDisplayBinding(program);
             const result = executeTypedProgram(program, {
                 ...nodeHost(),
                 stdin: readLine,
             });
-            if (display) printResult(result);
+            // A platformless program is a script: its final expression is the result, printed
+            // by the reference host as a JSON line. A definition-only file prints nothing.
+            if (program.units.some((unit) => !unit.definition)) printResult(result);
             return 0;
         }
         if (args.target === 'wasm') {

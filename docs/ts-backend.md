@@ -215,9 +215,9 @@ lenses leaked by a function. Traps bypass language cleanup and are never caught 
 ## Limits
 
 - **Network operations are platform operations.** No TypeScript platform adapter implements
-  sockets (only `demo-net`'s Go adapter does), so the compatibility `listen` and friends still
-  fail early with `unsupported-import` in every mode. Channel and task services are supported
-  in suspending mode; forcing direct style (`{ suspending: false }`) rejects them.
+  sockets (only `demo-net`'s Go adapter does), so `Network.listen` and friends fail early with
+  `unsupported-import` in every mode. Channel and task services are supported in suspending
+  mode; forcing direct style (`{ suspending: false }`) rejects them.
 - **Direct style requires synchronous hosted operations.** A platform's hosted operations are
   ordinary imports from its host module, and `demo-io`'s ts-node adapter blocks on stdin for
   `Console.getInput` and `Console.waitKey`. Use suspending mode for a host that cannot block:

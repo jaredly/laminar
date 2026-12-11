@@ -1,4 +1,11 @@
+/**
+ * Stage 5 invariants: the compatibility platform and every ambient effectful source name are
+ * gone. A platformless program resolves none of them, and no compatibility package identity
+ * survives anywhere in the compiler sources.
+ */
 import { expect, test } from 'bun:test';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import * as effects from '../../src/effects.ts';
 import * as runtimeImportsModule from '../../src/runtime-imports.ts';
 import * as boundaryTypes from '../../src/boundary/types.ts';
@@ -11,18 +18,31 @@ import {
     taskServiceSlots,
     type TaskServiceSlot,
 } from '../../src/runtime-services.ts';
-import {
-    bundledPlatformSelection,
-    compatibilityOperationEffects,
-    compatibilityEffectAliases,
-} from '../../src/compatibility-platform.ts';
-import {
-    builtinSourceInventory,
-    builtinSourceBindings,
-} from '../../src/frontend/builtin-modules.ts';
-import { checkSource } from '../../src/frontend.ts';
+import { builtinSourceInventory, builtinSourceBindings } from '../../src/frontend/builtin-modules.ts';
+import { checkSource, CompileError } from '../../src/frontend.ts';
 import { importScheme } from '../../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
+import { legacySelection } from './legacy-host.ts';
+
+const srcRoot = new URL('../../src/', import.meta.url).pathname;
+
+function sourceFiles(directory: string): string[] {
+    return readdirSync(directory).flatMap((name) => {
+        const path = join(directory, name);
+        return statSync(path).isDirectory() ? sourceFiles(path) : [path];
+    });
+}
+
+test('no compatibility platform identity or module survives in src', () => {
+    const files = sourceFiles(srcRoot);
+    expect(files.some((file) => /compatibility-(platform|sources|entry)\.ts$/.test(file))).toBe(
+        false,
+    );
+    for (const file of files) {
+        const text = readFileSync(file, 'utf8');
+        expect([file, /laminar:compatibility:v1/.test(text)]).toEqual([file, false]);
+    }
+});
 
 test('no fixed global effect-name authority or builtin effect table remains', () => {
     expect('effectNames' in effects).toBe(false);
@@ -39,34 +59,19 @@ test('every retained and ambient native signature introduces zero effects', () =
         }
 });
 
-test('service descriptors, bundled declarations and runtime imports agree exactly', () => {
-    const names = new Set(runtimeImports.map((entry) => entry.name));
-    // The bundled platform owns a subset of the descriptors: the surviving display and heap
-    // operations. The task/channel descriptors remain compiler runtime-service templates for
-    // explicit platforms, with no bundled declaration.
-    expect(Object.keys(compatibilityOperationEffects).sort()).toEqual([
-        'heapsize',
-        'print',
-        'write',
-    ]);
-    for (const [name, slots] of Object.entries(hostServiceEffectSlots)) {
-        expect(names.has(name)).toBe(true);
-        if (compatibilityOperationEffects[name])
-            expect(compatibilityOperationEffects[name]).toHaveLength(slots);
-    }
-    // Source globals never include an effectful operation as an ambient native.
+test('no effectful host service is an ambient source binding', () => {
+    for (const entry of builtinSourceInventory)
+        if (isHostService(entry.native)) expect(entry.visibility).toBe('service');
     for (const dual of [false, true]) {
-        for (const entry of builtinSourceInventory)
-            if (isHostService(entry.native))
-                // `internal` is display-only plumbing and `service` is a compiler runtime
-                // template; neither is a default source binding.
-                expect(['global', 'internal', 'service']).toContain(entry.visibility);
-        for (const [name, binding] of builtinSourceBindings(dual, false))
-            expect([name, isHostService(binding.definition.replace(/^native\//, ''))]).toEqual([
-                name,
-                false,
-            ]);
+        const bindings = builtinSourceBindings(dual);
+        for (const name of Object.keys(hostServiceEffectSlots))
+            expect([name, bindings.has(name)]).toEqual([name, false]);
     }
+});
+
+test('service descriptors and runtime imports agree exactly', () => {
+    const names = new Set(runtimeImports.map((entry) => entry.name));
+    for (const name of Object.keys(hostServiceEffectSlots)) expect(names.has(name)).toBe(true);
 });
 
 test('service templates take their effects only from the declared slots', () => {
@@ -83,7 +88,7 @@ test('service templates take their effects only from the declared slots', () => 
 });
 
 test('IR verification rejects forged native imports of every effectful service', () => {
-    const program = checkSource('42', { platformSelection: bundledPlatformSelection() });
+    const program = checkSource('42', { platformSelection: legacySelection() });
     expect(() => verifyTypedProgram(program)).not.toThrow();
     for (const name of Object.keys(hostServiceEffectSlots)) {
         const forged = structuredClone(program);
@@ -92,12 +97,48 @@ test('IR verification rejects forged native imports of every effectful service',
     }
 });
 
-test('the retained legacy effect spellings are exactly the removed operations', () => {
-    const used = new Set(Object.values(compatibilityOperationEffects).flat());
-    for (const effect of used) expect(compatibilityEffectAliases.has(effect)).toBe(true);
-    expect(
-        [...compatibilityEffectAliases.keys()]
-            .filter((effect) => !used.has(effect as never))
-            .sort(),
-    ).toEqual(['Channel', 'Network', 'Sleep', 'Spawn']);
+const removedNames = [
+    'getInput',
+    'waitKey',
+    'readBytes',
+    'writeFile',
+    'writeBytes',
+    'random',
+    'print',
+    'write',
+    'heapsize',
+    'spawn',
+    'sleep',
+    'chanNew',
+    'chanSend',
+    'chanRecv',
+    'listen',
+    'accept',
+    'recv',
+    'send',
+    'closeHandle',
+] as const;
+
+test('production source cannot resolve any removed ambient name', () => {
+    for (const name of removedNames) {
+        try {
+            checkSource(name);
+            throw Error(`${name} was accepted`);
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            expect([name, (error as CompileError).code]).toEqual([name, 'unbound-name']);
+        }
+    }
+});
+
+test('production source cannot name any legacy effect spelling', () => {
+    for (const name of ['Stdout', 'Stdin', 'Heap', 'Spawn', 'Sleep', 'Channel', 'Network']) {
+        try {
+            checkSource(`f :: () ={!${name}}> ()\nfn f() ()`);
+            throw Error(`${name} was accepted`);
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            expect([name, (error as CompileError).code]).toEqual([name, 'unknown-effect']);
+        }
+    }
 });

@@ -1,4 +1,11 @@
 import { targetConfig, goTarget, type TargetConfig } from '../../src/backend/target.ts';
+import { declarationIdentity } from '../../src/frontend/identity.ts';
+
+/** Short effect spellings these low-level fixtures write, with fixed test identities. */
+export const boundaryEffectAliases: ReadonlyMap<string, string> = new Map([
+    ['Stdout', declarationIdentity('package/test-boundary/Console.lm', ['Console', 'Stdout'])],
+    ['Sleep', declarationIdentity('package/test-boundary/Clock.lm', ['Clock', 'Sleep'])],
+]);
 import {
     buildBoundaryFixture,
     type BoundaryFixture,
@@ -45,6 +52,7 @@ export function buildFixture(
         exports: [{ name: 'main' }],
         profile: 'c-native',
         target: cNativeTarget,
+        effectAliases: boundaryEffectAliases,
         ...overrides,
     });
 }

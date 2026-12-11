@@ -1,6 +1,10 @@
 # Plan: platform effects and runtime migration
 
-Status: stages 1–5 complete (2026-12-06; closeout verification 2026-12-07). Extracted from [platforms](../plans/platforms-plan.md) for phase 3,
+Status: stages 1–5 complete (2026-12-06; closeout verification 2026-12-07). The bundled
+compatibility platform and its dual code path were deleted by the follow-up
+[no builtin effects](../plans/no-builtin-effects.md) Stage 5: platformless programs are pure
+libraries/scripts, and effectful names come only from an explicitly selected platform.
+Extracted from [platforms](../plans/platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
 implementation sequence. Associated effect declarations and canonical identities are implemented;
 selected-platform runtime-service routing, compatibility runtime/entry migration and normal

@@ -6,7 +6,7 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { parseSource } from '../src/parse.ts';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
-import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
+import { legacySelection, legacyTaskSelection, needsLegacyBindings } from './platforms/test-host.ts';
 
 /** The printed scheme of every function, checked group by group. */
 const schemes = (source: string, mode: Mode = 'pure') => {
@@ -15,8 +15,7 @@ const schemes = (source: string, mode: Mode = 'pure') => {
         undefined,
         policyFor(mode),
         undefined,
-        undefined,
-        needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+        needsLegacyBindings(source) ? legacySelection(mode === 'dual') : undefined,
     );
     const prepared = prepareFile(
         parseSource(source).items.map((item) => {
@@ -135,8 +134,7 @@ describe('constants', () => {
             undefined,
             policyFor(mode),
             undefined,
-            undefined,
-            needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+            needsLegacyBindings(source) ? legacySelection(mode === 'dual') : undefined,
         );
         const items = parseSource(source).items.map((item) => {
             if (item.kind !== 'valid') throw new Error(`Parse failed: ${source}`);

@@ -4,7 +4,8 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSource } from './backend/checked-source.ts';
+import { checkSource } from '../src/frontend.ts';
+import { checkBenchmarkSource } from '../bench/algorithms/platform-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { fixtures, expected, input } from '../bench/algorithms/fixtures.ts';
 import { manifest } from '../bench/algorithms/manifest.ts';
@@ -24,7 +25,7 @@ describe('algorithm fixtures on typed-IR reference', () => {
                     readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
                     '\n' +
                     readFileSync(join(root, `laminar/${workload}.lm`), 'utf8');
-                const checked = checkSource(checkedEntry(source));
+                const checked = checkBenchmarkSource(checkedEntry(source));
                 for (const f of [
                     ...fixtures([0, 1, 16], 1729),
                     ...(['crc32', 'fnv1a32'].includes(workload)
@@ -74,7 +75,7 @@ describe('algorithm fixtures on typed-IR reference', () => {
             readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
             '\n' +
             readFileSync(join(root, 'laminar/zlib-stored.lm'), 'utf8').split('// BENCH_ENTRY')[0];
-        const decoder = checkSource(
+        const decoder = checkBenchmarkSource(
             checkedEntry(
                 source +
                     `\n{ let n = readInt()
@@ -215,7 +216,7 @@ test('packed zlib decoder accepts binary oracle streams and rejects corrupt leng
         readFileSync(join(root, 'laminar/zlib-stored-packed.lm'), 'utf8').split(
             '// BENCH_ENTRY',
         )[0];
-    const checked = checkSource(
+    const checked = checkBenchmarkSource(
         checkedEntry(
             source +
                 `

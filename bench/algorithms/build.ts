@@ -5,11 +5,17 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 const compilerRoot = process.env.LAMINAR_BENCH_COMPILER_ROOT ?? resolve(import.meta.dir, '../..');
-const { checkSource, compileProgram, buildCompiled } = await import(
+const { compileProgram, buildCompiled } = await import(
     pathToFileURL(join(compilerRoot, 'src/compiler.ts')).href
 );
 const { detectTarget } = await import(
     pathToFileURL(join(compilerRoot, 'src/backend/host.ts')).href
+);
+const { preparePlatformProject } = await import(
+    pathToFileURL(join(compilerRoot, 'src/platform.ts')).href
+);
+const { MemoryModuleHost } = await import(
+    pathToFileURL(join(compilerRoot, 'src/modules.ts')).href
 );
 const [implementation, workload, output, profile = 'timing', sourceOverride] = process.argv.slice(
     2,
@@ -30,8 +36,29 @@ if (implementation.startsWith('laminar')) {
           readFileSync(join(root, `laminar/${workload}.lm`), 'utf8');
     const source = checkedEntry(rawSource);
     writeFileSync(join(directory, 'source.lm'), source);
+    // The corpus is an application of the benchmark platform, whose Console.getInput is a
+    // compiler runtime service. Target and adapter profile stay aligned.
+    const platformRoot = join(root, 'platform');
+    const platformText = (name: string) => readFileSync(join(platformRoot, name), 'utf8');
+    const contractPath = join(platformRoot, 'platform.lm');
+    const configPath = join(platformRoot, 'platform.json');
+    const applicationPath = join(root, 'laminar', `${workload}.lm`);
+    const host = new MemoryModuleHost({
+        [contractPath]: platformText('platform.lm'),
+        [configPath]: platformText('platform.json'),
+        [join(platformRoot, 'Console.lm')]: platformText('Console.lm'),
+    });
     let at = now();
-    const program = checkSource(source);
+    const project = preparePlatformProject({
+        root: { id: applicationPath, path: applicationPath, text: source },
+        contract: { id: contractPath, path: contractPath, text: platformText('platform.lm') },
+        config: { id: configPath, path: configPath, text: platformText('platform.json') },
+        host,
+        profile: implementation === 'laminar-c' ? 'c-native' : 'go-native',
+        target,
+        typeErrors: 'strict',
+    });
+    const program = project.program;
     phases.frontendMs = now() - at;
     at = now();
     const compiled = compileProgram(program, source, { target });

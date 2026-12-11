@@ -1,4 +1,9 @@
 // laminar: dual
+// Shared input for the algorithm benchmark corpus. The harness compiles this with the
+// benchmark platform, whose `Console.getInput` is a compiler runtime service.
+app { pf: platform "../platform" }
+import pf.Console
+
 fn digits(xs, acc) {
     match xs {
         [] -> acc
@@ -6,7 +11,7 @@ fn digits(xs, acc) {
     }
 }
 fn readInt() {
-    match String.charList(getInput("")) {
+    match String.charList(Console.getInput("")) {
         ['-', ...tail] -> -digits(tail, 0)
         xs -> digits(xs, 0)
     }

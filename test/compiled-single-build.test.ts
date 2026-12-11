@@ -10,7 +10,7 @@ import { runCompiledTests, type CompiledTestOptions } from '../src/compiled-test
 import { checkTests, type CheckedTest } from '../src/frontend.ts';
 import { runTests, type TestReport } from '../src/test-runner.ts';
 import { mergeTestPrograms } from '../src/typed-ir/merge-programs.ts';
-import { internalOutputBindings } from './backend/internal-output.ts';
+import { legacySelection } from './platforms/legacy-host.ts';
 import { legacyTaskSelection } from './platforms/test-host.ts';
 
 const dependencies = () => ({
@@ -95,14 +95,14 @@ test "writes" {
     assert(false)
 }
 test "also quiet" { () }`;
-            const bindings = internalOutputBindings();
+            const selection = legacySelection();
             const { reports, builds } = counted(source, {
                 ...options(),
-                serviceBindings: bindings,
+                platformSelection: selection,
             });
             expect(builds).toBe(1);
             expect(summary(reports)).toEqual(
-                summary(runTests(source, { serviceBindings: bindings })),
+                summary(runTests(source, { platformSelection: selection })),
             );
         }, 120_000);
 

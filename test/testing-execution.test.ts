@@ -7,14 +7,15 @@ import { backendAvailable, expectRun, selectedBackends } from './backend/backend
 import { detectTarget } from '../src/backend/host.ts';
 import { runCompiledTests as baseRunCompiledTests } from '../src/compiled-test-runner.ts';
 import { runTests as baseRunTests, type TestReport } from '../src/test-runner.ts';
-import { internalOutputBindings, needsInternalOutput } from './backend/internal-output.ts';
+import { needsInternalOutput } from './backend/internal-output.ts';
+import { legacySelection } from './platforms/legacy-host.ts';
 
-/** Test fixtures still print; keep their output oracle through the internal bindings. */
-const withOutput = <T extends { serviceBindings?: unknown }>(source: string, options: T): T =>
-    needsInternalOutput(source) && !options.serviceBindings
+/** Test fixtures still print; keep their output oracle through the test platform selection. */
+const withOutput = <T extends { platformSelection?: unknown }>(source: string, options: T): T =>
+    needsInternalOutput(source) && !options.platformSelection
         ? {
               ...options,
-              serviceBindings: internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source)),
+              platformSelection: legacySelection(/^\s*\/\/\s*laminar: dual/m.test(source)),
           }
         : options;
 const runTests: typeof baseRunTests = (source, options = {}) =>
