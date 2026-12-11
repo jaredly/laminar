@@ -390,7 +390,8 @@ function declarationText(
             const known = shape.rec.find((one) => aliases.has(one));
             if (known !== undefined) {
                 // Another copy of a type already named: it is spelled by that name.
-                for (const one of shape.rec) if (!aliases.has(one)) aliases.set(one, aliases.get(known)!);
+                for (const one of shape.rec)
+                    if (!aliases.has(one)) aliases.set(one, aliases.get(known)!);
             } else {
                 const base = identifier(shapes.get(shape.rec[0]!)?.name ?? 'Node');
                 let name = shape === root ? typeName : `${typeName}_${base}`;

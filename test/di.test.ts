@@ -100,7 +100,10 @@ describe('dependencies: inferred needs', () => {
             'fn stamp(m) { "${#now()} ${m}" }\nfn go() {\n inject log = stamp\n #log("x")\n }',
             '() ={now: () ={!e}> a, ...b, !e}> String where Display(a), Display(String)',
         ],
-        ['fn loop(n) { if !n > 0 then loop(n - #step) else 0 }', '(Int) ={step: Int, ...a, ![]}> Int'],
+        [
+            'fn loop(n) { if !n > 0 then loop(n - #step) else 0 }',
+            '(Int) ={step: Int, ...a, ![]}> Int',
+        ],
     ])('%s', (source, expected) => {
         const found = scheme(source);
         // `Display` bounds are incidental to the needs under test.
@@ -164,10 +167,14 @@ describe('dependencies: signatures', () => {
         expect(code('f :: () ={Int}> Int\nfn f() { 1 }')).toBe('invalid-needs');
     });
     it('infers needs a signature leaves out', () => {
-        expect(scheme('f :: (Int) => Int\nfn f(n) { n + #a }')).toBe('(Int) ={a: Int, ...a, ![]}> Int');
+        expect(scheme('f :: (Int) => Int\nfn f(n) { n + #a }')).toBe(
+            '(Int) ={a: Int, ...a, ![]}> Int',
+        );
     });
     it('takes a row variable as the row itself', () => {
-        expect(scheme('f :: (() ={e}> a) ={e}> a\nfn f(g) { g() }')).toBe('(() ={a, !e}> b) ={a, !e}> b');
+        expect(scheme('f :: (() ={e}> a) ={e}> a\nfn f(g) { g() }')).toBe(
+            '(() ={a, !e}> b) ={a, !e}> b',
+        );
     });
     it('holds a closed list against callbacks the body calls', () => {
         // Calling a callback is something the body does, so it may need no more than the list.
@@ -277,7 +284,9 @@ describe('dependencies: execution', () => {
 describe('dependencies: native execution', () => {
     const buildable = programs.filter(([, s]) => !s.includes('Job.Job(needy)'));
     for (const target of ['native', 'wasm32', 'go'] as const)
-        (executionEnabled(target) ? it : it.skip).each(buildable.filter(([, s]) => target === 'go' || !s.includes('chanNew')))(
+        (executionEnabled(target) ? it : it.skip).each(
+            buildable.filter(([, s]) => target === 'go' || !s.includes('chanNew')),
+        )(
             `${target}: %s`,
             (_, source, result) => {
                 const config = detectTarget(target);

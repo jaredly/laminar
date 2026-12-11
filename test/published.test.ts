@@ -124,11 +124,16 @@ describe('published libraries', () => {
     });
 
     it('says when an offered type has no name here', () => {
-        const [found] = check('import Mid\ntype Lib := Int\nimpl Lib {\nfn g() Mid.m()\n}', 'pure', {
-            '/app/Mid.lm':
-                'import Dep\ntype Mid := Int\nimpl Mid {\nm :: () ={![]}> Dep\nfn m() Dep.d()\n}',
-            '/app/Dep.lm': 'type Dep := Int\nimpl Dep {\nd :: () ={![]}> Dep\nfn d() Dep.(1)\n}',
-        });
+        const [found] = check(
+            'import Mid\ntype Lib := Int\nimpl Lib {\nfn g() Mid.m()\n}',
+            'pure',
+            {
+                '/app/Mid.lm':
+                    'import Dep\ntype Mid := Int\nimpl Mid {\nm :: () ={![]}> Dep\nfn m() Dep.d()\n}',
+                '/app/Dep.lm':
+                    'type Dep := Int\nimpl Dep {\nd :: () ={![]}> Dep\nfn d() Dep.(1)\n}',
+            },
+        );
         expect(found?.help[1]).toContain('`Dep` has no name in this file');
     });
 

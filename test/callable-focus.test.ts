@@ -85,8 +85,9 @@ it('keeps computed callable aliases exclusive over frontend owners', () => {
 });
 it('rejects forged computed callable owner protection', () => {
     const c = concrete(
-        callableFocusSamples.find((s) => s.name === 'computed callable alias temporary replacement')!
-            .source,
+        callableFocusSamples.find(
+            (s) => s.name === 'computed callable alias temporary replacement',
+        )!.source,
     );
     const loan = c.semantic.program.units.flatMap((u: any) => u.loans).find((l: any) => l.owners);
     loan.owners = [];

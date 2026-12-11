@@ -26,7 +26,7 @@ const compile = (specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });
 const bodies = (compiled: ReturnType<typeof compile>, name: string) =>
     compiled.concrete.code.filter((c) => c.function?.startsWith(`unit/definition/${name}/`));
-const execute = (backend: 'native' | 'go') => executionEnabled(backend) ? it : it.skip;
+const execute = (backend: 'native' | 'go') => (executionEnabled(backend) ? it : it.skip);
 
 it('uses one body per semantic instance by default, while retaining local lens shapes', () => {
     const c = compile();
@@ -124,10 +124,13 @@ for (const policy of [[], ['first'], ['*']])
             `reconstruction constraints override topology tuning ${policy.join(',') || 'default'} on ${backend}`,
             async () => {
                 const { code } = compileSource(reconstruction, {
-                    target: detectTarget(backend), specializeLenses: policy,
+                    target: detectTarget(backend),
+                    specializeLenses: policy,
                 });
-                const result = backend === 'go' ? await buildAndRunGo(code)
-                    : await buildAndRun(code, { compiler: 'clang', sanitize: true });
+                const result =
+                    backend === 'go'
+                        ? await buildAndRunGo(code)
+                        : await buildAndRun(code, { compiler: 'clang', sanitize: true });
                 expect(result).toEqual([[true, 2]]);
             },
             60_000,

@@ -79,18 +79,16 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
     // Display-only plumbing for platformless final expressions. Deleted with the
     // compatibility display in Stage 5; never a source binding in the meantime.
-    ...[...internalCompatibilityOperations].map(
-        (native): BuiltinSourceEntry => ({ native, visibility: 'internal' }),
-    ),
+    ...[...internalCompatibilityOperations].map((native): BuiltinSourceEntry => ({
+        native,
+        visibility: 'internal',
+    })),
     // Compiler runtime-service templates. Only an explicit platform's runtimeServices slots
     // bind these names; they are never part of the default source prelude.
-    ...[
-        'spawn',
-        'sleep',
-        'chanNew',
-        'chanSend',
-        'chanRecv',
-    ].map((native): BuiltinSourceEntry => ({ native, visibility: 'service' })),
+    ...['spawn', 'sleep', 'chanNew', 'chanSend', 'chanRecv'].map((native): BuiltinSourceEntry => ({
+        native,
+        visibility: 'service',
+    })),
 ];
 
 /** Reject incomplete inventories and aliases that would silently overwrite one another. */

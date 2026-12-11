@@ -8,7 +8,12 @@ import { checkSource, compileSource } from '../backend/checked-source.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { aggregateNames, aggregateSamples, examplePath, exampleSource } from './aggregate-fixtures.ts';
+import {
+    aggregateNames,
+    aggregateSamples,
+    examplePath,
+    exampleSource,
+} from './aggregate-fixtures.ts';
 import { aggregateIrMetrics, decomposedMetrics } from './aggregate-metrics.ts';
 import { observe } from './observations.ts';
 

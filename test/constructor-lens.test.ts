@@ -171,16 +171,27 @@ ${inner}
         expect(code(using('    let r = ~find(2, ~x)'))).toBe('use-while-borrowed');
     });
     it('can be read and forwarded through permission-polymorphic functions', () => {
-        expect(typeOf('fn pick(~a) ~{Some(a)}\n{\n let x = 1\n dup(~pick(~x))\n}')).toBe('Option(Int)');
-        expect(typeOf('fn pick(~a) ~{Some(a)}\nfn id2(~b) ~b\n{\n let x = 1\n {let r = ~id2(~pick(~x))\n ()}\n x\n}')).toBe('Int');
-        expect(code('fn pick(~a) ~{Some(a)}\nfn replace(~b) {b := None}\n{let x = 1\n replace(~pick(~x))}')).toBe('replaceable-mismatch');
+        expect(typeOf('fn pick(~a) ~{Some(a)}\n{\n let x = 1\n dup(~pick(~x))\n}')).toBe(
+            'Option(Int)',
+        );
+        expect(
+            typeOf(
+                'fn pick(~a) ~{Some(a)}\nfn id2(~b) ~b\n{\n let x = 1\n {let r = ~id2(~pick(~x))\n ()}\n x\n}',
+            ),
+        ).toBe('Int');
+        expect(
+            code(
+                'fn pick(~a) ~{Some(a)}\nfn replace(~b) {b := None}\n{let x = 1\n replace(~pick(~x))}',
+            ),
+        ).toBe('replaceable-mismatch');
     });
     it('cannot be a tuple item or a constructor field', () => {
         expect(code('fn f(~a) ~{Some(Some(a))}')).toBe('not-replaceable');
         expect(code('fn f(~a) ~(Some(a), None)')).toBe('not-replaceable');
     });
     it('joins a stored lens and a constructor lens with a fixed result', () => {
-        expect(() => typeOf(`fn mix(c, ~o) ~{
+        expect(() =>
+            typeOf(`fn mix(c, ~o) ~{
     match c {
         true -> {
             None
@@ -189,7 +200,8 @@ ${inner}
             o
         }
     }
-}`)).not.toThrow();
+}`),
+        ).not.toThrow();
     });
     it('joins two constructor lenses', () => {
         expect(
@@ -209,9 +221,7 @@ ${inner}
 
 describe('non-replaceable lens annotations', () => {
     it('rejects a result annotated as non-replaceable when the body is a stored lens', () => {
-        expect(code('r :: (~Int) => =Int\nfn r(~x) ~x')).toBe(
-            'replaceable-mismatch',
-        );
+        expect(code('r :: (~Int) => =Int\nfn r(~x) ~x')).toBe('replaceable-mismatch');
     });
     it('rejects a result annotated as replaceable when the body is a constructor lens', () => {
         expect(code('r :: (a/b) => c/d\nfn r(~x) ~{Some(x)}')).toBe('type-mismatch');

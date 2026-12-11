@@ -19,11 +19,7 @@ import { BINDING_SCHEMA_VERSION, invalid, isCProfile, valid } from './types.ts';
 export type BindingBackend = 'c' | 'go' | 'ts';
 
 export const backendForProfile = (profile: BoundaryProfile): BindingBackend =>
-    isCProfile(profile)
-        ? 'c'
-        : profile === 'go-native'
-          ? 'go'
-          : 'ts';
+    isCProfile(profile) ? 'c' : profile === 'go-native' ? 'go' : 'ts';
 
 export const backendLabel = (backend: BindingBackend): string =>
     backend === 'c' ? 'C' : backend === 'go' ? 'Go' : 'TypeScript';

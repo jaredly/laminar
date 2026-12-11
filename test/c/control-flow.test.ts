@@ -101,7 +101,9 @@ for (const [name, source] of [
         () =>
             expectRun('native', source, {
                 // What the reference prints is checked below, on the compiled program.
-                expected: successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), { stdout: () => {} })),
+                expected: successfulValue(
+                    executeTypedProgram(checkSource(checkedEntry(source)), { stdout: () => {} }),
+                ),
                 // The host's print appends a newline; the entry's result follows a separator.
                 ...(source === discarded ? { output: 'hi\n' } : {}),
             }),

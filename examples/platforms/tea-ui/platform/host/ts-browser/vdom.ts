@@ -22,7 +22,11 @@ export type VNode = {
     readonly children: readonly (VNode | string)[];
 };
 
-const el = (tag: string, attrs: Record<string, string>, children: (VNode | string)[] = []): VNode => ({
+const el = (
+    tag: string,
+    attrs: Record<string, string>,
+    children: (VNode | string)[] = [],
+): VNode => ({
     tag,
     attrs,
     children,
@@ -39,7 +43,11 @@ export function toVirtual(view: ViewNode): VNode {
             case 'Row':
                 return el('div', { class: 'tea-row' }, node.items[0].map(walk));
             case 'Button':
-                return el('button', { 'data-action': String(++index), 'data-message': jsonText(node.items[1]) }, [node.items[0]]);
+                return el(
+                    'button',
+                    { 'data-action': String(++index), 'data-message': jsonText(node.items[1]) },
+                    [node.items[0]],
+                );
             case 'Checkbox': {
                 const attrs: Record<string, string> = {
                     type: 'checkbox',
@@ -64,14 +72,21 @@ const VOID = new Set(['input']);
 export function toHtml(node: VNode | string): string {
     if (typeof node === 'string') return escapeText(node);
     const attrs = Object.entries(node.attrs)
-        .map(([name, value]) => (value === '' && name === 'checked' ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`))
+        .map(([name, value]) =>
+            value === '' && name === 'checked'
+                ? ` ${name}`
+                : ` ${name}="${escapeAttribute(value)}"`,
+        )
         .join('');
     if (VOID.has(node.tag)) return `<${node.tag}${attrs}>`;
     return `<${node.tag}${attrs}>${node.children.map(toHtml).join('')}</${node.tag}>`;
 }
 
 /** The element a click on action `index` (1-based) would hit, and the message it carries (as JSON text). */
-export function findAction(root: VNode, index: number): { element: VNode; message: string } | undefined {
+export function findAction(
+    root: VNode,
+    index: number,
+): { element: VNode; message: string } | undefined {
     const search = (node: VNode | string): VNode | undefined => {
         if (typeof node === 'string') return undefined;
         if (node.attrs['data-action'] === String(index)) return node;

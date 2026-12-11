@@ -7,7 +7,11 @@ import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { wasm32Emscripten, BackendDiagnostic } from '../src/backend/target.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { ConcreteLayoutTable } from '../src/concrete-ir/concrete-layouts.ts';
-import type { ConcreteProgram, ConcreteBlock, ConcreteInstruction } from '../src/concrete-ir/concrete-ir.ts';
+import type {
+    ConcreteProgram,
+    ConcreteBlock,
+    ConcreteInstruction,
+} from '../src/concrete-ir/concrete-ir.ts';
 const target = wasm32Emscripten('test');
 function compile(text: string, specializeLenses?: readonly string[]) {
     const p = typedProgram(text);
@@ -220,7 +224,14 @@ it('diagnoses unbounded generic layout expansion', () => {
 it('compiles explicit generic function entries with concrete incoming lens topology', () => {
     const generic = typedProgram('fn inc(~(x, y)) {x := x + 1}');
     const semantic = specializeProgram(generic, target, [
-        { unit: generic.units[0]!.id, arguments: generic.units[0]!.signature.quantified.map((_, i) => ({ tag: 'con' as const, name: i === 0 ? 'Float' : '$replaceable', args: [] })) },
+        {
+            unit: generic.units[0]!.id,
+            arguments: generic.units[0]!.signature.quantified.map((_, i) => ({
+                tag: 'con' as const,
+                name: i === 0 ? 'Float' : '$replaceable',
+                args: [],
+            })),
+        },
     ]);
     const shapes = [
         { kind: 'thin' as const },
@@ -412,7 +423,11 @@ it('compiles two explicit shape variants of the same generic function entry', ()
     const generic = typedProgram('fn inc(~(x, y)) {x := x + 1}');
     const base = {
         unit: generic.units[0]!.id,
-        arguments: generic.units[0]!.signature.quantified.map((_, i) => ({ tag: 'con' as const, name: i === 0 ? 'Float' : '$replaceable', args: [] })),
+        arguments: generic.units[0]!.signature.quantified.map((_, i) => ({
+            tag: 'con' as const,
+            name: i === 0 ? 'Float' : '$replaceable',
+            args: [],
+        })),
     };
     const p = compileConcreteProgram(generic, target, [
         { ...base, parameters: [{ kind: 'lens', topology: { kind: 'thin' } }] },

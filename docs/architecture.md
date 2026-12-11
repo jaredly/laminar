@@ -1,17 +1,17 @@
 # Compiler architecture
 
-The public command-line entry point is `cli/laminar.ts`; `src/compiler.ts` exposes checking and compilation and re-exports toolchain building from `src/build.ts`. `src/frontend.ts` provides a browser-safe checking entry point, and `src/node-host.ts` supplies Node-specific services for the reference evaluator.
+The public command-line entry point is `cli/laminar.ts`. `src/compiler-core.ts` exposes browser-safe checking and compilation; `src/compiler.ts` also exposes Node-side helpers, including `buildCompiled` from `src/build.ts`. `src/node-host.ts` supplies Node-specific services for the reference evaluator.
 
 The main path through the compiler is:
 
 1. `src/frontend/`: syntax tree, generated Laminar parser, checking, inference and elaboration. The parser uses the grammar runtime in `parser-generator/grammar-lexer.ts`.
 2. `src/typed-ir/`: lowering to typed IR and verification of its invariants. `src/eval-typed.ts` is the reference evaluator.
-3. `src/specialize/`: specialization of the program and its lens and callable behavior.
-4. `src/representations/`: representation inference and its verifier.
-5. `src/concrete-ir/`: concrete layouts, lowering, verification and printing.
-6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/c/` and `go/` contain target-specific code.
+3. `src/optimized-ir/`: target-neutral preparation before backend lowering.
+4. `src/specialize/` and `src/representations/`: specialize lens and callable behavior and infer representations for concrete lowering.
+5. `src/concrete-ir/`: concrete layouts, lowering, verification and printing for C, Go and direct Wasm. The generic TypeScript backend instead lowers optimized IR without requiring concrete layouts.
+6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/` contains the target emitters.
 
-`docs/typed-ir.md`, `docs/representations.md`, `docs/concrete-ir.md`, and `docs/backend-contract.md` describe the phase contracts. Some older experiments and evaluators remain at the root of `src/`; they are useful for comparison but are not the compiler pipeline above.
+[Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. Some older experiments and evaluators remain at the root of `src/`; they are useful for comparison but are not the compiler pipeline above.
 
 ## Parser generation
 
@@ -20,6 +20,8 @@ The shared lexer, grammar runtime, generator, and its tests live in `parser-gene
 The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in parser with `bun run laminar-parser`. `bun run self` regenerates the generator's self parser, and `bun run irp` regenerates the legacy IR parser. Run all three after changes to generator behavior and commit any resulting parser changes.
 
 ## Tests
+
+For local iteration, start with [an explicit test file or filter](../CONTRIBUTING.md#pick-a-test-slice). The broader tiers below are for targeted lanes (with a path or name filter) or deliberately scheduled integration runs.
 
 | Command | Coverage |
 | --- | --- |
@@ -74,13 +76,13 @@ For changes since the branch point, resolve that revision first, for example
 your integration branch). An explicit base includes committed branch changes as
 well as staged and unstaged changes; `HEAD` covers local edits only.
 
-Prefer `bun run test:changed` for repository work: it supplements static imports
+Use `bun run test:changed --dry-run` to preview change-aware selection. It supplements static imports
 with the file-read dependencies below. Use
-`bun run test:changed --base <base-revision>` for branch changes, and append
-`--dry-run` to inspect JSON containing changed paths, commands, and fallback
-reasons without executing anything. The wrapper includes nonignored untracked
-files. Git inspection failures, including missing base revisions in shallow
-clones, select full validation.
+`bun run test:changed --base <base-revision> --dry-run` for branch changes. The dry run prints JSON
+containing changed paths, commands, and fallback reasons without executing anything. Check the plan
+before removing `--dry-run`: both full-validation fallbacks and broad static-import selections may
+be too large for local iteration. The wrapper includes nonignored untracked files. Git inspection
+failures, including missing base revisions in shallow clones, select full validation.
 
 | Changed input | Additional coverage or fallback |
 | --- | --- |
@@ -102,15 +104,15 @@ are also selected directly. No passing test results are cached.
 
 Changes to shared test helpers, build/test runners, package dependencies,
 configuration, toolchain files, removed/renamed paths, new non-test modules, or
-any input without a reliable rule run `bun run test:full`. Documentation-only
-Markdown changes need no tests. The wrapper accepts only `--base` and `--dry-run`,
-so filters cannot narrow a full-validation fallback. Changes to installed
-toolchains or environment variables have no Git diff: run `bun run test:full`
-explicitly for those. Shared compiler changes can select most regression files.
+any input without a reliable rule select `bun run test:full`. The contributor guides
+and Markdown under `docs/` are not test inputs. The wrapper accepts only `--base`
+and `--dry-run`, so filters cannot narrow a full-validation fallback. Use explicit
+test files or a filtered backend lane instead. Changes to installed toolchains or
+environment variables have no Git diff and are not detected by this wrapper.
 
-This is local feedback, with no claim of complete change selection. Keep
-`bun run test:full` before integration and retain the full CI gate. Maintain the
-rules in `test/changed.ts` whenever a test begins reading a new runtime input.
+This is local feedback, with no claim of complete change selection. Leave broad
+integration coverage to the CI gate or an explicitly requested full run. Maintain
+the rules in `test/changed.ts` whenever a test begins reading a new runtime input.
 
 ### Reusing backend builds
 

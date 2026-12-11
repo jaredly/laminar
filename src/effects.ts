@@ -424,7 +424,5 @@ export function displayEffect(id: string, qualified = false): string {
 /** Stage 1 accepts declared IDs; operation binding verification is added in Stage 2. */
 export const isResolvedEffect = (name: string): boolean => {
     const declaration = decodeDeclarationIdentity(name);
-    return (
-        !!(declaration?.sourceId.startsWith('package/') && declaration.path.length > 1)
-    );
+    return !!(declaration?.sourceId.startsWith('package/') && declaration.path.length > 1);
 };

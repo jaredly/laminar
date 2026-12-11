@@ -4,7 +4,7 @@ A linear/flow language, based on the paper [Flow Typing: A New Lens on Linearity
 
 ## Compiler
 
-The compiler checks Laminar source, lowers it through typed and concrete IR, and emits C or Go. See [compiler usage and supported features](docs/compiler.md) and the [architecture guide](docs/architecture.md).
+The compiler checks Laminar source and emits C, Go, TypeScript, or WebAssembly. See [compiler usage](docs/done/compiler.md#running-the-compiler) and the [architecture guide](docs/architecture.md). Run `bun cli/laminar.ts --help` for the current targets and options.
 
 `run`, `build`, `emit` and `test` report type errors but defer them to runtime traps, so code that does not reach an error still runs; `check` and `--type-errors strict` reject them. See [type errors](docs/done/compiler.md#type-errors).
 
@@ -50,6 +50,6 @@ fn alias(~x) {
 
 ## Development
 
-Install dependencies with `bun install` and run `bun run test` and `bunx tsc --noEmit`. Use `bun run test:full` for regression, compiled execution, and algorithm validation. See the [architecture guide](docs/architecture.md#tests) for the test tiers and their toolchain requirements.
+Install dependencies with `bun install`. For local changes, run the relevant Bun test file or name filter, not the full suite. See [CONTRIBUTING.md](CONTRIBUTING.md) for examples, toolchain requirements, and formatting commands.
 
 Assertion-only IR verification is disabled during normal compilation. Run with `LAMINAR_VERIFY_IR=1` to enable compiler assertions while debugging. Bun tests enable verification automatically, including compiler subprocesses.

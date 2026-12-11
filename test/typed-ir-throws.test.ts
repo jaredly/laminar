@@ -70,8 +70,7 @@ describe('a `try` while a borrowed match has its owner', () => {
     }
 }`;
 
-    it('catches nothing', () =>
-        runs(matched('try { check(1) } catch { Big(_) -> () }'), '1 2\n'));
+    it('catches nothing', () => runs(matched('try { check(1) } catch { Big(_) -> () }'), '1 2\n'));
     it('catches a throw between writes through the view', () =>
         runs(
             matched(`try {

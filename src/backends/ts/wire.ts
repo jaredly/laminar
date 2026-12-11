@@ -47,7 +47,9 @@ export function needsAdapter(plan: WireValuePlan): boolean {
             return true;
         case 'record':
             // A declared nominal record is boxed in the program (`{tag: <name>, items: [record]}`).
-            return plan.nominal !== undefined || plan.fields.some((field) => needsAdapter(field.plan));
+            return (
+                plan.nominal !== undefined || plan.fields.some((field) => needsAdapter(field.plan))
+            );
         default:
             return false;
     }
@@ -124,9 +126,9 @@ function deep(plan: WireValuePlan): boolean {
                 plan.kind === 'list'
                     ? deep(plan.element)
                     : plan.kind === 'record'
-                    ? plan.recursive === true || plan.fields.some((field) => deep(field.plan))
-                    : plan.recursive === true ||
-                      plan.cases.some((entry) => entry.payload.some(deep));
+                      ? plan.recursive === true || plan.fields.some((field) => deep(field.plan))
+                      : plan.recursive === true ||
+                        plan.cases.some((entry) => entry.payload.some(deep));
             deepCache.set(plan, found);
             return found;
         }

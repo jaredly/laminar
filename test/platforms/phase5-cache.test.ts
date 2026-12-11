@@ -67,7 +67,8 @@ function emit(adapter: Adapter): Emitted {
     return {
         key: artifact.assemblyFingerprint,
         files: new Map(artifact.description.files.map((f) => [f.path, f.sha256])),
-        schemaFingerprint: project.fingerprints.find((f) => f.id === 'platform-schema')!.fingerprint,
+        schemaFingerprint: project.fingerprints.find((f) => f.id === 'platform-schema')!
+            .fingerprint,
         shapeFingerprint: project.resolvedSchemas[0]!.fingerprint,
     };
 }
@@ -135,7 +136,9 @@ const variants: {
     },
     {
         name: 'a description-only change',
-        options: { settings: SETTINGS.replace('Panel width in pixels.', 'Panel width, in pixels.') },
+        options: {
+            settings: SETTINGS.replace('Panel width in pixels.', 'Panel width, in pixels.'),
+        },
         adapters: ['ts-browser'],
     },
     {
@@ -165,7 +168,10 @@ describe('Config changes invalidate generated artifacts', () => {
         const [variant] = variants;
         for (const adapter of adapters) {
             const after = emitWith(adapter, variant!.options);
-            expect([adapter, changed(base(adapter), after, PROGRAM_FILE[adapter])]).toEqual([adapter, true]);
+            expect([adapter, changed(base(adapter), after, PROGRAM_FILE[adapter])]).toEqual([
+                adapter,
+                true,
+            ]);
         }
     });
 
@@ -215,12 +221,17 @@ describe('host and version inputs', () => {
         ];
         for (const [adapter, path] of hosts) {
             const before = base(adapter);
-            appendFileSync(join(ws.root, path), adapter === 'native' ? '\n/* host edit */\n' : '\n// host edit\n');
+            appendFileSync(
+                join(ws.root, path),
+                adapter === 'native' ? '\n/* host edit */\n' : '\n// host edit\n',
+            );
             const after = emit(adapter);
             expect([adapter, after.key === before.key]).toEqual([adapter, false]);
             // Generated Laminar output and the schema artifact are untouched.
             expect(after.schemaFingerprint).toBe(before.schemaFingerprint);
-            expect(after.files.get(PROGRAM_FILE[adapter])).toBe(before.files.get(PROGRAM_FILE[adapter]));
+            expect(after.files.get(PROGRAM_FILE[adapter])).toBe(
+                before.files.get(PROGRAM_FILE[adapter]),
+            );
         }
     });
 

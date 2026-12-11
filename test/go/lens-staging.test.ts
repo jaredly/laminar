@@ -134,7 +134,9 @@ for (const [name, source, expected, output] of [
     execute(
         `lens staging Go: ${name}`,
         async () => {
-            expect(await buildAndRunGo(emit(checkedEntry(source)), { output })).toEqual([returned(expected)]);
+            expect(await buildAndRunGo(emit(checkedEntry(source)), { output })).toEqual([
+                returned(expected),
+            ]);
         },
         60000,
     );

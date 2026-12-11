@@ -5,7 +5,10 @@ import { wasm32Emscripten } from '../src/backend/target.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
-import { deriveNominalLayoutDefinitions, layoutSchemaKey } from '../src/concrete-ir/layout-definitions.ts';
+import {
+    deriveNominalLayoutDefinitions,
+    layoutSchemaKey,
+} from '../src/concrete-ir/layout-definitions.ts';
 import { irCon } from '../src/typed-ir/typed-ir.ts';
 
 const target = wasm32Emscripten('test');

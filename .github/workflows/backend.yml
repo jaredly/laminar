@@ -14,8 +14,10 @@ jobs:
         with:
           go-version: '1.26.x'
       - run: bun install
+      - name: Source formatting (TypeScript, JavaScript, HTML, CSS)
+        run: bun run format:check
       - name: TypeScript
-        run: bunx tsc --noEmit
+        run: bun run typecheck
       - name: Restore regression timings
         id: regression-timings
         uses: actions/cache/restore@v4

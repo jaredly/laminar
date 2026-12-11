@@ -25,16 +25,16 @@ const scalar = (v: number | bigint | boolean): string =>
         : typeof v === 'bigint'
           ? `int64(${v})`
           : Number.isNaN(v)
-          ? 'math.NaN()'
-          : v === Infinity
-            ? 'math.Inf(1)'
-            : v === -Infinity
-              ? 'math.Inf(-1)'
-              : Object.is(v, -0)
-                ? 'math.Copysign(0, -1)'
-                : /[.e]/i.test(String(v))
-                  ? String(v)
-                  : `${v}.0`;
+            ? 'math.NaN()'
+            : v === Infinity
+              ? 'math.Inf(1)'
+              : v === -Infinity
+                ? 'math.Inf(-1)'
+                : Object.is(v, -0)
+                  ? 'math.Copysign(0, -1)'
+                  : /[.e]/i.test(String(v))
+                    ? String(v)
+                    : `${v}.0`;
 export const goSyntax: Syntax = {
     scalar,
     binary: (op, left, right) => `${left} ${op} ${right}`,

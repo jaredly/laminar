@@ -133,7 +133,9 @@ it('defaults unconstrained local types to unit without erasing unused local call
 it('defaults unconstrained types consistently across dependent instances', () => {
     const r = run('fn keep(g, x) x\nfn outer(x) keep(fn (y) y, x)\nouter(1)');
     expect(executeTypedProgram(r.program)).toEqual(1);
-    expect(JSON.stringify({ ...r.program, runtimeAuthority: undefined })).not.toContain('"tag":"variable"');
+    expect(JSON.stringify({ ...r.program, runtimeAuthority: undefined })).not.toContain(
+        '"tag":"variable"',
+    );
     const keep = r.instances.filter((s) => s.source.endsWith('/keep'));
     expect(keep).toHaveLength(1);
 });

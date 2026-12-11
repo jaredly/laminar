@@ -431,7 +431,9 @@ const wasmBrowserSection = (
         where,
         diagnostics,
     );
-    const entry = entryText ? normalizePathField(entryText, `${where}.entry`, diagnostics) : undefined;
+    const entry = entryText
+        ? normalizePathField(entryText, `${where}.entry`, diagnostics)
+        : undefined;
     void rawModule;
     void rawEntry;
     return { ...c, kind: 'wasm-browser', module: module ?? '', entry: entry ?? '' };

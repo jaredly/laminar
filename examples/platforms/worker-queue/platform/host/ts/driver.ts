@@ -118,7 +118,9 @@ function report(): void {
 }
 
 function usage(message: string): void {
-    process.stderr.write(`${message}\nusage: worker-queue [-workers 1] [-clock virtual|real] [-auto] [-grace duration]\n`);
+    process.stderr.write(
+        `${message}\nusage: worker-queue [-workers 1] [-clock virtual|real] [-auto] [-grace duration]\n`,
+    );
     process.exitCode = 64;
 }
 
@@ -178,7 +180,9 @@ function main(): void {
             platformMessage({ topic: 'nested', body: '', id: 0, attempt: 1 });
             say('nested entry=ok destroy=none');
         } catch (error) {
-            say(`nested entry=${error instanceof LifecycleError ? 'lifecycle' : 'error'} destroy=none`);
+            say(
+                `nested entry=${error instanceof LifecycleError ? 'lifecycle' : 'error'} destroy=none`,
+            );
         }
     };
 

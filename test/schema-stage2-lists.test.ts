@@ -673,7 +673,10 @@ ${prelude}
         same(
             roundTrip(
                 'Doc',
-                doc('outer', `Schema.Input.ISome(${inner})`, [inner, doc('b', 'Schema.Input.INone', [], branch(leaf(5)))]),
+                doc('outer', `Schema.Input.ISome(${inner})`, [
+                    inner,
+                    doc('b', 'Schema.Input.INone', [], branch(leaf(5))),
+                ]),
             ),
         );
         // A nominal that wraps a list of a recursive type.

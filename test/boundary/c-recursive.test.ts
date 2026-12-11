@@ -25,7 +25,10 @@ import {
     runArtifact,
     type EmittedBoundary,
 } from '../../src/boundary/index.ts';
-import { LM_WASM_RECURSIVE_STACK_BYTES, LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import {
+    LM_WASM_RECURSIVE_STACK_BYTES,
+    LM_WIRE_MAX_DEPTH,
+} from '../../src/backend/boundary-wire.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
@@ -227,9 +230,9 @@ function declaredTypes(header: string) {
         return match[1]!;
     };
     const unionByCases = (cases: string): string => {
-        const match = new RegExp(`/\\* wire union ([0-9a-f]+) \\*/\\n/\\* cases: ${cases} \\*/`).exec(
-            header,
-        );
+        const match = new RegExp(
+            `/\\* wire union ([0-9a-f]+) \\*/\\n/\\* cases: ${cases} \\*/`,
+        ).exec(header);
         if (!match) throw Error(`No union with cases ${cases}`);
         return `lm_u_${match[1]}`;
     };
@@ -238,9 +241,8 @@ function declaredTypes(header: string) {
     const a = alias('lm_echoMutual_arg0');
     const named = alias('lm_echoNamed_arg0');
     const node = alias('lm_echoView_arg0');
-    const dirMatch = /field map: f_6b696473=kids, f_6e616d65=name \*\/\nstruct (lm_t_[0-9a-f]+) \{/.exec(
-        header,
-    );
+    const dirMatch =
+        /field map: f_6b696473=kids, f_6e616d65=name \*\/\nstruct (lm_t_[0-9a-f]+) \{/.exec(header);
     if (!dirMatch) throw Error('No Dir record');
     const dir = dirMatch[1]!;
     const bMatch = new RegExp(
@@ -1219,8 +1221,12 @@ describe('C recursive types: profiles generated from C', () => {
             e.files.find((f) => f.path === path)!.text;
         for (const profile of ['emscripten-node', 'wasm-browser'] as const) {
             const emitted = emitCorpus(true, profile);
-            expect(text(emitted, 'generated/bindings.h')).toBe(text(native, 'generated/bindings.h'));
-            expect(text(emitted, 'generated/program.c')).toContain('if (depth >= LM_WIRE_MAX_DEPTH)');
+            expect(text(emitted, 'generated/bindings.h')).toBe(
+                text(native, 'generated/bindings.h'),
+            );
+            expect(text(emitted, 'generated/program.c')).toContain(
+                'if (depth >= LM_WIRE_MAX_DEPTH)',
+            );
         }
     });
 });
@@ -1265,7 +1271,9 @@ describe('C recursive types: conformance under sanitizers', () => {
 const hasEmcc = spawnSync('emcc', ['--version']).status === 0;
 if (!hasEmcc) {
     if (process.env.LAMINAR_REQUIRE_C_RECURSIVE)
-        throw Error('LAMINAR_REQUIRE_C_RECURSIVE: emscripten-node is unavailable (no emcc on PATH)');
+        throw Error(
+            'LAMINAR_REQUIRE_C_RECURSIVE: emscripten-node is unavailable (no emcc on PATH)',
+        );
     console.warn('[c-recursive] UNAVAILABLE emscripten-node: no emcc on PATH. Not run.');
 }
 
@@ -1283,7 +1291,10 @@ describe('C recursive types: Emscripten (the same converters, 32-bit, an assembl
             if (!hasEmcc) return;
             const emitted = emitCorpus(optimize, 'emscripten-node', true);
             const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
-            const destination = join(mkdtempSync(join(tmpdir(), 'boundary-c-recursive-em-')), 'artifact');
+            const destination = join(
+                mkdtempSync(join(tmpdir(), 'boundary-c-recursive-em-')),
+                'artifact',
+            );
             roots.push(dirname(destination));
             const result = assembleArtifact(emitted, {
                 destination,

@@ -427,10 +427,9 @@ const encodeA = recursiveEncoder('A', 'A');
 const encodeDoc = recursiveEncoder('Doc', 'Doc');
 
 const executeRecursive = (program: string, maxSteps = 2_000_000_000) =>
-    executeTypedProgram(
-        checkProgram(root(program), { host: recursiveHost(), mode: 'dual' }),
-        { maxSteps },
-    );
+    executeTypedProgram(checkProgram(root(program), { host: recursiveHost(), mode: 'dual' }), {
+        maxSteps,
+    });
 
 const recursiveHelpers = `${recursiveImports}${helpers.replace(/^import .*\n/gmu, '')}
 fn chainInput(n: Int): Schema.Input {
@@ -538,7 +537,13 @@ describe('Snapshot.lm writer: recursive types', () => {
             input: kase(
                 'AMore',
                 record(
-                    ['items', list(kase('AEnd'), kase('AMore', record(['items', list()], ['n', int('2')])))],
+                    [
+                        'items',
+                        list(
+                            kase('AEnd'),
+                            kase('AMore', record(['items', list()], ['n', int('2')])),
+                        ),
+                    ],
                     ['n', int('1')],
                 ),
             ),
@@ -706,4 +711,3 @@ fn bytesLength(schema: Schema(t), input: Schema.Input): Int {
         }
     });
 });
-

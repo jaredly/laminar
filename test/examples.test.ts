@@ -84,7 +84,7 @@ it('tic-tac-toe: X wins down the left column', () => {
     expect(play('tic-tac-toe.lm', '1\n2\n4\n5\n7\n').output).toContain('X wins!');
 });
 
-it('guess-my-number: finds the number from the player\'s answers', () => {
+it("guess-my-number: finds the number from the player's answers", () => {
     const { output } = play('guess-my-number.lm', 'higher\nhigher\nlower\nlower\nmatch\n');
     expect(output).toContain('My guess is 50');
     expect(output).toContain('found it after 4 steps\n');

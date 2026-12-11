@@ -84,7 +84,8 @@ static stmt_slot *find_stmt(host_state *s, uint64_t h) {
 
 static int alloc_db(host_state *s, sqlite3 *db, uint64_t *handle) {
     size_t i = 0;
-    while (i < s->db_count && s->dbs[i].live) i++;
+    while (i < s->db_count && s->dbs[i].live)
+        i++;
     if (i == s->db_count) {
         db_slot *grown = realloc(s->dbs, (s->db_count + 8) * sizeof *grown);
         if (!grown) return 0;
@@ -101,7 +102,8 @@ static int alloc_db(host_state *s, sqlite3 *db, uint64_t *handle) {
 
 static int alloc_stmt(host_state *s, sqlite3_stmt *stmt, size_t db, uint64_t *handle) {
     size_t i = 0;
-    while (i < s->stmt_count && s->stmts[i].live) i++;
+    while (i < s->stmt_count && s->stmts[i].live)
+        i++;
     if (i == s->stmt_count) {
         stmt_slot *grown = realloc(s->stmts, (s->stmt_count + 32) * sizeof *grown);
         if (!grown) return 0;
@@ -143,11 +145,21 @@ static lm_status declare(db_error *e, lm_owner *owner, unsigned tag, const char 
     }
     lm_view v = own_bytes(text, strlen(text), owner);
     switch (tag) {
-        case E_CONSTRAINT: e->as.c2.v0 = v; break;
-        case E_IO: e->as.c3.v0 = v; break;
-        case E_MISUSE: e->as.c4.v0 = v; break;
-        case E_RANGE: e->as.c5.v0 = v; break;
-        default: e->as.c6.v0 = v; break;
+    case E_CONSTRAINT:
+        e->as.c2.v0 = v;
+        break;
+    case E_IO:
+        e->as.c3.v0 = v;
+        break;
+    case E_MISUSE:
+        e->as.c4.v0 = v;
+        break;
+    case E_RANGE:
+        e->as.c5.v0 = v;
+        break;
+    default:
+        e->as.c6.v0 = v;
+        break;
     }
     return LM_STATUS_DECLARED_ERROR;
 }
@@ -173,33 +185,41 @@ static lm_status fatal(lm_failure *f, const char *code, const char *message) {
 }
 
 /* Maps an SQLite result code to a checked error, or to an unexpected failure. */
-static lm_status sql_failure(sqlite3 *db, int rc, db_error *e, lm_owner *owner, lm_failure *failure) {
+static lm_status sql_failure(sqlite3 *db, int rc, db_error *e, lm_owner *owner,
+                             lm_failure *failure) {
     const char *message = db ? sqlite3_errmsg(db) : sqlite3_errstr(rc);
     switch (rc & 0xff) {
-        case SQLITE_BUSY:
-        case SQLITE_LOCKED: return declare(e, owner, E_BUSY, "");
-        case SQLITE_CONSTRAINT: return declare(e, owner, E_CONSTRAINT, message);
-        case SQLITE_MISUSE:
-        case SQLITE_RANGE: return declare(e, owner, E_MISUSE, message);
-        case SQLITE_ERROR: return declare(e, owner, E_SYNTAX, message);
-        case SQLITE_NOMEM:
-        case SQLITE_CORRUPT:
-        case SQLITE_INTERNAL: return fatal(failure, "sqlite", sqlite3_errstr(rc));
-        default: return declare(e, owner, E_IO, message);
+    case SQLITE_BUSY:
+    case SQLITE_LOCKED:
+        return declare(e, owner, E_BUSY, "");
+    case SQLITE_CONSTRAINT:
+        return declare(e, owner, E_CONSTRAINT, message);
+    case SQLITE_MISUSE:
+    case SQLITE_RANGE:
+        return declare(e, owner, E_MISUSE, message);
+    case SQLITE_ERROR:
+        return declare(e, owner, E_SYNTAX, message);
+    case SQLITE_NOMEM:
+    case SQLITE_CORRUPT:
+    case SQLITE_INTERNAL:
+        return fatal(failure, "sqlite", sqlite3_errstr(rc));
+    default:
+        return declare(e, owner, E_IO, message);
     }
 }
 
 #define BEGIN(out) memset((out), 0, sizeof *(out))
 #define OK(out) ((out)->status = LM_STATUS_OK)
-#define MISUSE(out, text) \
+#define MISUSE(out, text)                                                                          \
     ((out)->status = declare(&(out)->as.declared.error, &(out)->owner, E_MISUSE, (text)))
-#define MISUSE_F(out, ...) \
+#define MISUSE_F(out, ...)                                                                         \
     ((out)->status = declare_f(&(out)->as.declared.error, &(out)->owner, E_MISUSE, __VA_ARGS__))
-#define DECLARE(out, tag, text) \
+#define DECLARE(out, tag, text)                                                                    \
     ((out)->status = declare(&(out)->as.declared.error, &(out)->owner, (tag), (text)))
 #define FATAL(out, code, text) ((out)->status = fatal(&(out)->as.failure, (code), (text)))
-#define SQL_FAIL(out, db, rc) \
-    ((out)->status = sql_failure((db), (rc), &(out)->as.declared.error, &(out)->owner, &(out)->as.failure))
+#define SQL_FAIL(out, db, rc)                                                                      \
+    ((out)->status =                                                                               \
+         sql_failure((db), (rc), &(out)->as.declared.error, &(out)->owner, &(out)->as.failure))
 
 static char *dup_view(lm_view v) {
     char *s = malloc(v.length + 1);
@@ -214,11 +234,24 @@ static int valid_utf8(const uint8_t *s, size_t n) {
         uint8_t c = s[i];
         size_t extra;
         uint32_t min, cp;
-        if (c < 0x80) { i++; continue; }
-        if (c >= 0xc2 && c <= 0xdf) { extra = 1; min = 0x80; cp = c & 0x1f; }
-        else if (c >= 0xe0 && c <= 0xef) { extra = 2; min = 0x800; cp = c & 0x0f; }
-        else if (c >= 0xf0 && c <= 0xf4) { extra = 3; min = 0x10000; cp = c & 0x07; }
-        else return 0;
+        if (c < 0x80) {
+            i++;
+            continue;
+        }
+        if (c >= 0xc2 && c <= 0xdf) {
+            extra = 1;
+            min = 0x80;
+            cp = c & 0x1f;
+        } else if (c >= 0xe0 && c <= 0xef) {
+            extra = 2;
+            min = 0x800;
+            cp = c & 0x0f;
+        } else if (c >= 0xf0 && c <= 0xf4) {
+            extra = 3;
+            min = 0x10000;
+            cp = c & 0x07;
+        } else
+            return 0;
         if (i + extra >= n) return 0;
         for (size_t k = 1; k <= extra; k++) {
             if ((s[i + k] & 0xc0) != 0x80) return 0;
@@ -332,7 +365,8 @@ static lm_status host_db_in_transaction(void *ctx, uint64_t h, lm_db_in_transact
     return OK(out);
 }
 
-static lm_status host_db_live_statements(void *ctx, uint64_t h, lm_db_live_statements_outcome *out) {
+static lm_status host_db_live_statements(void *ctx, uint64_t h,
+                                         lm_db_live_statements_outcome *out) {
     size_t index = 0;
     BEGIN(out);
     db_slot *d = find_db(ctx, h, &index);
@@ -343,7 +377,8 @@ static lm_status host_db_live_statements(void *ctx, uint64_t h, lm_db_live_state
 
 /* ---- Stmt --------------------------------------------------------------------------------- */
 
-static lm_status host_stmt_prepare(void *ctx, uint64_t h, lm_view sql, lm_stmt_prepare_outcome *out) {
+static lm_status host_stmt_prepare(void *ctx, uint64_t h, lm_view sql,
+                                   lm_stmt_prepare_outcome *out) {
     host_state *s = ctx;
     size_t index = 0;
     BEGIN(out);
@@ -369,43 +404,48 @@ static lm_status host_stmt_prepare(void *ctx, uint64_t h, lm_view sql, lm_stmt_p
  * NULL. */
 static const char *bind_problem(stmt_slot *t, int64_t index) {
     if (t->state != S_FRESH) return "statement must be reset before binding";
-    if (index < 1 || index > sqlite3_bind_parameter_count(t->stmt)) return "bind index out of range";
+    if (index < 1 || index > sqlite3_bind_parameter_count(t->stmt))
+        return "bind index out of range";
     return NULL;
 }
 
-#define BIND_PROLOGUE(out, ctx, h, index)                       \
-    BEGIN(out);                                                 \
-    stmt_slot *t = find_stmt((ctx), (h));                       \
-    if (!t) return MISUSE((out), "stale statement handle");     \
-    {                                                           \
-        const char *problem = bind_problem(t, (index));         \
-        if (problem) return MISUSE((out), problem);             \
-    }                                                           \
-    sqlite3 *db = sqlite3_db_handle(t->stmt);                   \
+#define BIND_PROLOGUE(out, ctx, h, index)                                                          \
+    BEGIN(out);                                                                                    \
+    stmt_slot *t = find_stmt((ctx), (h));                                                          \
+    if (!t) return MISUSE((out), "stale statement handle");                                        \
+    {                                                                                              \
+        const char *problem = bind_problem(t, (index));                                            \
+        if (problem) return MISUSE((out), problem);                                                \
+    }                                                                                              \
+    sqlite3 *db = sqlite3_db_handle(t->stmt);                                                      \
     (void)db
 
-static lm_status host_stmt_bind_null(void *ctx, uint64_t h, int64_t i, lm_stmt_bind_null_outcome *out) {
+static lm_status host_stmt_bind_null(void *ctx, uint64_t h, int64_t i,
+                                     lm_stmt_bind_null_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     int rc = sqlite3_bind_null(t->stmt, (int)i);
     if (rc != SQLITE_OK) return SQL_FAIL(out, db, rc);
     return OK(out);
 }
 
-static lm_status host_stmt_bind_int(void *ctx, uint64_t h, int64_t i, int64_t v, lm_stmt_bind_int_outcome *out) {
+static lm_status host_stmt_bind_int(void *ctx, uint64_t h, int64_t i, int64_t v,
+                                    lm_stmt_bind_int_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     int rc = sqlite3_bind_int64(t->stmt, (int)i, v);
     if (rc != SQLITE_OK) return SQL_FAIL(out, db, rc);
     return OK(out);
 }
 
-static lm_status host_stmt_bind_float(void *ctx, uint64_t h, int64_t i, double v, lm_stmt_bind_float_outcome *out) {
+static lm_status host_stmt_bind_float(void *ctx, uint64_t h, int64_t i, double v,
+                                      lm_stmt_bind_float_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     int rc = sqlite3_bind_double(t->stmt, (int)i, v);
     if (rc != SQLITE_OK) return SQL_FAIL(out, db, rc);
     return OK(out);
 }
 
-static lm_status host_stmt_bind_text(void *ctx, uint64_t h, int64_t i, lm_view v, lm_stmt_bind_text_outcome *out) {
+static lm_status host_stmt_bind_text(void *ctx, uint64_t h, int64_t i, lm_view v,
+                                     lm_stmt_bind_text_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     /* A NULL pointer binds NULL, and an empty view may carry one: bind a real empty string. */
     const char *text = v.length ? (const char *)v.data : "";
@@ -414,15 +454,18 @@ static lm_status host_stmt_bind_text(void *ctx, uint64_t h, int64_t i, lm_view v
     return OK(out);
 }
 
-static lm_status host_stmt_bind_blob(void *ctx, uint64_t h, int64_t i, lm_view v, lm_stmt_bind_blob_outcome *out) {
+static lm_status host_stmt_bind_blob(void *ctx, uint64_t h, int64_t i, lm_view v,
+                                     lm_stmt_bind_blob_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
-    int rc = v.length == 0 ? sqlite3_bind_zeroblob(t->stmt, (int)i, 0)
-                           : sqlite3_bind_blob64(t->stmt, (int)i, v.data, v.length, SQLITE_TRANSIENT);
+    int rc = v.length == 0
+                 ? sqlite3_bind_zeroblob(t->stmt, (int)i, 0)
+                 : sqlite3_bind_blob64(t->stmt, (int)i, v.data, v.length, SQLITE_TRANSIENT);
     if (rc != SQLITE_OK) return SQL_FAIL(out, db, rc);
     return OK(out);
 }
 
-static lm_status host_stmt_parameter_count(void *ctx, uint64_t h, lm_stmt_parameter_count_outcome *out) {
+static lm_status host_stmt_parameter_count(void *ctx, uint64_t h,
+                                           lm_stmt_parameter_count_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return FATAL(out, "stale-handle", "parameterCount: stale statement handle");
@@ -434,7 +477,8 @@ static lm_status host_stmt_step(void *ctx, uint64_t h, lm_stmt_step_outcome *out
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return MISUSE(out, "stale statement handle");
-    if (t->state == S_DONE || t->state == S_FAILED) return MISUSE(out, "statement is finished; reset it first");
+    if (t->state == S_DONE || t->state == S_FAILED)
+        return MISUSE(out, "statement is finished; reset it first");
     int rc = sqlite3_step(t->stmt);
     if (rc == SQLITE_ROW) {
         t->state = S_ROW;
@@ -458,11 +502,13 @@ static lm_status host_stmt_column_count(void *ctx, uint64_t h, lm_stmt_column_co
     return OK(out);
 }
 
-static lm_status host_stmt_column_name(void *ctx, uint64_t h, int64_t i, lm_stmt_column_name_outcome *out) {
+static lm_status host_stmt_column_name(void *ctx, uint64_t h, int64_t i,
+                                       lm_stmt_column_name_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return MISUSE(out, "stale statement handle");
-    if (i < 0 || i >= sqlite3_column_count(t->stmt)) return MISUSE(out, "column index out of range");
+    if (i < 0 || i >= sqlite3_column_count(t->stmt))
+        return MISUSE(out, "column index out of range");
     const char *name = sqlite3_column_name(t->stmt, (int)i);
     if (!name) return FATAL(out, "allocation", "column name allocation failed");
     out->as.ok.value = own_bytes(name, strlen(name), &out->owner);
@@ -470,20 +516,23 @@ static lm_status host_stmt_column_name(void *ctx, uint64_t h, int64_t i, lm_stmt
 }
 
 /* The common checks of every column read: a live statement, a current row and an index. */
-#define COLUMN_PROLOGUE(out, ctx, h, i)                                                       \
-    BEGIN(out);                                                                               \
-    stmt_slot *t = find_stmt((ctx), (h));                                                     \
-    if (!t) return MISUSE((out), "stale statement handle");                                   \
-    if (t->state != S_ROW) return MISUSE((out), "no current row");                           \
-    if ((i) < 0 || (i) >= sqlite3_column_count(t->stmt)) return MISUSE((out), "column index out of range")
+#define COLUMN_PROLOGUE(out, ctx, h, i)                                                            \
+    BEGIN(out);                                                                                    \
+    stmt_slot *t = find_stmt((ctx), (h));                                                          \
+    if (!t) return MISUSE((out), "stale statement handle");                                        \
+    if (t->state != S_ROW) return MISUSE((out), "no current row");                                 \
+    if ((i) < 0 || (i) >= sqlite3_column_count(t->stmt))                                           \
+    return MISUSE((out), "column index out of range")
 
-static lm_status host_stmt_column_type(void *ctx, uint64_t h, int64_t i, lm_stmt_column_type_outcome *out) {
+static lm_status host_stmt_column_type(void *ctx, uint64_t h, int64_t i,
+                                       lm_stmt_column_type_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     out->as.ok.value = sqlite3_column_type(t->stmt, (int)i);
     return OK(out);
 }
 
-static lm_status host_stmt_column_int(void *ctx, uint64_t h, int64_t i, lm_stmt_column_int_outcome *out) {
+static lm_status host_stmt_column_int(void *ctx, uint64_t h, int64_t i,
+                                      lm_stmt_column_int_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     if (sqlite3_column_type(t->stmt, (int)i) != SQLITE_INTEGER)
         return MISUSE_F(out, "column %lld is not an integer", (long long)i);
@@ -491,7 +540,8 @@ static lm_status host_stmt_column_int(void *ctx, uint64_t h, int64_t i, lm_stmt_
     return OK(out);
 }
 
-static lm_status host_stmt_column_float(void *ctx, uint64_t h, int64_t i, lm_stmt_column_float_outcome *out) {
+static lm_status host_stmt_column_float(void *ctx, uint64_t h, int64_t i,
+                                        lm_stmt_column_float_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     int type = sqlite3_column_type(t->stmt, (int)i);
     if (type != SQLITE_FLOAT && type != SQLITE_INTEGER)
@@ -500,7 +550,8 @@ static lm_status host_stmt_column_float(void *ctx, uint64_t h, int64_t i, lm_stm
     return OK(out);
 }
 
-static lm_status host_stmt_column_text(void *ctx, uint64_t h, int64_t i, lm_stmt_column_text_outcome *out) {
+static lm_status host_stmt_column_text(void *ctx, uint64_t h, int64_t i,
+                                       lm_stmt_column_text_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     int type = sqlite3_column_type(t->stmt, (int)i);
     if (type == SQLITE_INTEGER) {
@@ -519,7 +570,8 @@ static lm_status host_stmt_column_text(void *ctx, uint64_t h, int64_t i, lm_stmt
     return OK(out);
 }
 
-static lm_status host_stmt_column_blob(void *ctx, uint64_t h, int64_t i, lm_stmt_column_blob_outcome *out) {
+static lm_status host_stmt_column_blob(void *ctx, uint64_t h, int64_t i,
+                                       lm_stmt_column_blob_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     if (sqlite3_column_type(t->stmt, (int)i) != SQLITE_BLOB)
         return MISUSE_F(out, "column %lld is not a blob", (long long)i);
@@ -586,7 +638,8 @@ int main(int argc, char **argv) {
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) {
-        fprintf(stderr, "fatal: %s: %s\n", failure.code ? failure.code : "?", failure.message ? failure.message : "?");
+        fprintf(stderr, "fatal: %s: %s\n", failure.code ? failure.code : "?",
+                failure.message ? failure.message : "?");
         return 70;
     }
     const char *target = argc > 1 ? argv[1] : ":memory:";
@@ -597,10 +650,13 @@ int main(int argc, char **argv) {
     int destroyed = lm_destroy(instance) == LM_STATUS_OK;
 
     size_t leaked_db = 0, leaked_stmt = 0;
-    for (size_t i = 0; i < st.db_count; i++) leaked_db += st.dbs[i].live ? 1u : 0u;
-    for (size_t i = 0; i < st.stmt_count; i++) leaked_stmt += st.stmts[i].live ? 1u : 0u;
+    for (size_t i = 0; i < st.db_count; i++)
+        leaked_db += st.dbs[i].live ? 1u : 0u;
+    for (size_t i = 0; i < st.stmt_count; i++)
+        leaked_stmt += st.stmts[i].live ? 1u : 0u;
     if (status != LM_STATUS_OK) {
-        if (last_fatal[0]) fprintf(stderr, "fatal: %s\n", last_fatal);
+        if (last_fatal[0])
+            fprintf(stderr, "fatal: %s\n", last_fatal);
         else
             fprintf(stderr, "fatal: %s: %s\n", out.as.failure.code ? out.as.failure.code : "?",
                     out.as.failure.message ? out.as.failure.message : "?");

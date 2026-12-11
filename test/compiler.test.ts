@@ -5,7 +5,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CompileError, buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
+import {
+    CompileError,
+    buildCompiled,
+    checkSource,
+    compileSource,
+} from './backend/checked-source.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { detectTarget, type TargetName } from '../src/backend/host.ts';
 

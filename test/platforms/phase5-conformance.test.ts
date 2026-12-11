@@ -98,8 +98,16 @@ describe('contract acceptance is adapter independent', () => {
     });
 
     for (const typeErrors of ['strict', 'defer'] as const) {
-        const scenarios: [string, Parameters<typeof createWorkspace>[0], (codes: string) => void][] = [
-            ['a missing schema', { settings: SETTINGS.replace('    derive schema\n', '') }, (c) => expect(c).not.toBe('ok')],
+        const scenarios: [
+            string,
+            Parameters<typeof createWorkspace>[0],
+            (codes: string) => void,
+        ][] = [
+            [
+                'a missing schema',
+                { settings: SETTINGS.replace('    derive schema\n', '') },
+                (c) => expect(c).not.toBe('ok'),
+            ],
             [
                 'an unsupported field',
                 {
@@ -116,7 +124,9 @@ describe('contract acceptance is adapter independent', () => {
             it(`rejects ${name} identically under ${typeErrors} checking`, () => {
                 const workspace = createWorkspace(options);
                 workspaces.push(workspace.root);
-                const codes = adapters.map((adapter) => diagnosticCodes(workspace, adapter, typeErrors));
+                const codes = adapters.map((adapter) =>
+                    diagnosticCodes(workspace, adapter, typeErrors),
+                );
                 for (const one of codes) {
                     check(one);
                     expect(one).toBe(codes[0]!);
@@ -134,7 +144,10 @@ describe('contract acceptance is adapter independent', () => {
         });
         workspaces.push(workspace.root);
         for (const adapter of adapters) {
-            expect([adapter, diagnosticCodes(workspace, adapter, 'defer')]).toEqual([adapter, 'ok']);
+            expect([adapter, diagnosticCodes(workspace, adapter, 'defer')]).toEqual([
+                adapter,
+                'ok',
+            ]);
             expect(diagnosticCodes(workspace, adapter, 'strict')).toContain('type-mismatch');
         }
     });
@@ -191,7 +204,11 @@ for (const [label, target] of [
             it(`draws the corpus with agreed pixels (${mode})`, () => {
                 const artifact = nativeBuild(target, optimize);
                 for (const entry of validCases) {
-                    const run = runNative(artifact, `${label}-${mode}-${entry.name.replace(/\s/g, '-')}`, entry.args);
+                    const run = runNative(
+                        artifact,
+                        `${label}-${mode}-${entry.name.replace(/\s/g, '-')}`,
+                        entry.args,
+                    );
                     expect([entry.name, run.status, run.stderr]).toEqual([entry.name, 0, '']);
                     expect([entry.name, sha(run.png!)]).toEqual([entry.name, entry.pngHash]);
                     const pixels = sha(decodePng(run.png!));
@@ -206,8 +223,16 @@ for (const [label, target] of [
             it(`reports the corpus validation codes and draws nothing (${mode})`, () => {
                 const artifact = nativeBuild(target, optimize);
                 for (const entry of cliInvalid()) {
-                    const run = runNative(artifact, `${label}-${mode}-${entry.name.replace(/\s/g, '-')}`, entry.args!);
-                    expect([entry.name, run.status, run.stderr]).toEqual([entry.name, 2, `${entry.cli}\n`]);
+                    const run = runNative(
+                        artifact,
+                        `${label}-${mode}-${entry.name.replace(/\s/g, '-')}`,
+                        entry.args!,
+                    );
+                    expect([entry.name, run.status, run.stderr]).toEqual([
+                        entry.name,
+                        2,
+                        `${entry.cli}\n`,
+                    ]);
                     expect(run.png).toBeUndefined();
                 }
             });
@@ -236,12 +261,18 @@ const summary = (result: DrawResult) =>
 const loaders: Record<'ts-browser' | 'wasm-browser', () => Promise<Driver>> = {
     'ts-browser': async () => {
         const destination = join(main.root, 'build-ts-browser');
-        buildArtifact(prepareProject(request('ts-browser')), { destination, cache: { mode: 'disabled' } });
+        buildArtifact(prepareProject(request('ts-browser')), {
+            destination,
+            cache: { mode: 'disabled' },
+        });
         return await import(pathToFileURL(join(destination, 'dist/host/ts-browser/index.js')).href);
     },
     'wasm-browser': async () => {
         const destination = join(main.root, 'build-wasm-browser');
-        buildArtifact(prepareProject(request('wasm-browser')), { destination, cache: { mode: 'disabled' } });
+        buildArtifact(prepareProject(request('wasm-browser')), {
+            destination,
+            cache: { mode: 'disabled' },
+        });
         const module = await import(pathToFileURL(join(destination, 'dist/index.js')).href);
         return await module.createImageDraw();
     },
@@ -259,7 +290,10 @@ for (const label of ['ts-browser', 'wasm-browser'] as const) {
             const driver = await driverFor(label);
             for (const entry of validCases) {
                 const { pixels, target } = surface();
-                expect([entry.name, driver.draw(target, entry.config).ok]).toEqual([entry.name, true]);
+                expect([entry.name, driver.draw(target, entry.config).ok]).toEqual([
+                    entry.name,
+                    true,
+                ]);
                 expect([entry.name, sha(pixels)]).toEqual([entry.name, entry.pixelHash]);
             }
         });
@@ -269,7 +303,11 @@ for (const label of ['ts-browser', 'wasm-browser'] as const) {
             for (const entry of pojoInvalid()) {
                 const { pixels, target } = surface();
                 const result = driver.draw(target, entry.config);
-                expect([entry.name, result.ok, result.kind]).toEqual([entry.name, false, 'invalid']);
+                expect([entry.name, result.ok, result.kind]).toEqual([
+                    entry.name,
+                    false,
+                    'invalid',
+                ]);
                 expect([entry.name, summary(result)]).toEqual([entry.name, entry.pojo!]);
                 expect(pixels.every((byte) => byte === 0)).toBe(true);
             }

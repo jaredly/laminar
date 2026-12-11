@@ -89,9 +89,9 @@ describe('records: types', () => {
         const src =
             'type P = {x: Int, y: Bool}\nf :: (P) => Int\nfn f({x, y: _}) { x }\nf({y: false, x: 3})';
         expect(typeOf(src)).toBe('Int');
-        expect(
-            code('type P = {x: Int}\nf :: (P) => Int\nfn f({x}) { x }\nf({x: true})'),
-        ).toBe('type-mismatch');
+        expect(code('type P = {x: Int}\nf :: (P) => Int\nfn f({x}) { x }\nf({x: true})')).toBe(
+            'type-mismatch',
+        );
     });
     it('rejects mismatches', () => {
         expect(code('{\n let {x, z} = {x: 1, y: 2}\n x\n}')).toBe('type-mismatch');

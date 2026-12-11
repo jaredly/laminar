@@ -44,13 +44,18 @@ static lm_status next_u32(void *context, lm_next_u32_outcome *out) {
 static int valid_utf8(const unsigned char *s, size_t n) {
     for (size_t i = 0; i < n;) {
         unsigned char c = s[i];
-        size_t extra = c < 0x80 ? 0 : (c >= 0xc2 && c <= 0xdf) ? 1 : (c >= 0xe0 && c <= 0xef) ? 2
-                       : (c >= 0xf0 && c <= 0xf4) ? 3 : (size_t)-1;
+        size_t extra = c < 0x80                   ? 0
+                       : (c >= 0xc2 && c <= 0xdf) ? 1
+                       : (c >= 0xe0 && c <= 0xef) ? 2
+                       : (c >= 0xf0 && c <= 0xf4) ? 3
+                                                  : (size_t)-1;
         if (extra == (size_t)-1 || (extra && i + extra >= n)) return 0;
         for (size_t k = 1; k <= extra; k++)
             if ((s[i + k] & 0xc0) != 0x80) return 0;
-        if (extra == 2 && ((c == 0xe0 && s[i + 1] < 0xa0) || (c == 0xed && s[i + 1] >= 0xa0))) return 0;
-        if (extra == 3 && ((c == 0xf0 && s[i + 1] < 0x90) || (c == 0xf4 && s[i + 1] >= 0x90))) return 0;
+        if (extra == 2 && ((c == 0xe0 && s[i + 1] < 0xa0) || (c == 0xed && s[i + 1] >= 0xa0)))
+            return 0;
+        if (extra == 3 && ((c == 0xf0 && s[i + 1] < 0x90) || (c == 0xf4 && s[i + 1] >= 0x90)))
+            return 0;
         i += extra + 1;
     }
     return 1;
@@ -90,7 +95,8 @@ static lm_status env_get(void *context, lm_view name, lm_env_get_outcome *out) {
         return out->status;
     }
     size_t length = strlen(value);
-    if (!valid_utf8((const unsigned char *)value, length)) return invalid(out, "value is not valid UTF-8");
+    if (!valid_utf8((const unsigned char *)value, length))
+        return invalid(out, "value is not valid UTF-8");
     uint8_t *copy = malloc(length ? length : 1);
     if (!copy) return LM_STATUS_FATAL;
     memcpy(copy, value, length);
@@ -111,7 +117,8 @@ static lm_status env_lookup(void *context, lm_view name, lm_env_lookup_outcome *
     *out = (lm_env_lookup_outcome){0};
     out->status = LM_STATUS_OK;
     out->as.ok.value = lm_env_lookup_result_Missing();
-    if (name.length == 0 || memchr(name.data, '=', name.length) || memchr(name.data, 0, name.length))
+    if (name.length == 0 || memchr(name.data, '=', name.length) ||
+        memchr(name.data, 0, name.length))
         return out->status;
     char *key = malloc(name.length + 1);
     if (!key) return LM_STATUS_FATAL;
@@ -135,7 +142,8 @@ static lm_status env_lookup(void *context, lm_view name, lm_env_lookup_outcome *
  * whether the case is active and, only then, writes the payload; `__is_<Case>` only tests. The
  * case tags are numbered (1 Found, 2 Missing) but a host should use the helpers or the
  * `LM_ENV_DESCRIBE_ARG0_TAG_<Case>` constants rather than the numbers. */
-static lm_status env_describe(void *context, const lm_env_describe_arg0 *value, lm_env_describe_outcome *out) {
+static lm_status env_describe(void *context, const lm_env_describe_arg0 *value,
+                              lm_env_describe_outcome *out) {
     (void)context;
     *out = (lm_env_describe_outcome){0};
     lm_view found;

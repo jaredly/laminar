@@ -163,8 +163,7 @@ fn second() { B.(2) }`,
 });
 it('maps backend failures in imported implementations to dependency origins', () => {
     const host = new MemoryModuleHost({
-        '/app/Reader.lm':
-            'type Reader := []\nimpl Reader { fn read() { let _ = chanNew()\n () } }',
+        '/app/Reader.lm': 'type Reader := []\nimpl Reader { fn read() { let _ = chanNew()\n () } }',
     });
     try {
         compileSource('import Reader\ntry { Reader.read() } catch { _ -> () }', {

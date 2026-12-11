@@ -31,9 +31,9 @@ export type SchemaDeriveContext = {
      * Another same-file type's backing, description and own derive context, so a recursive
      * type's descriptor can unfold the other members of its cycle.
      */
-    peer?: (typeName: string) =>
-        | { context: SchemaDeriveContext; backing: Type; description?: string }
-        | undefined;
+    peer?: (
+        typeName: string,
+    ) => { context: SchemaDeriveContext; backing: Type; description?: string } | undefined;
 };
 
 export type SchemaDeriveRequest = {
@@ -818,7 +818,7 @@ export function schemaCycleMessage(
     if (members.some((one) => context.wireTypes?.has(one)))
         return `Cannot derive schema: the shape of \`${owner}\` refers to itself, and a recursive type cannot use a \`wire\` conversion: ${chain()}`;
     const known = new Set<string>();
-    for (let changed = true; changed; ) {
+    for (let changed = true; changed;) {
         changed = false;
         for (const name of members) {
             if (known.has(name)) continue;
@@ -1019,7 +1019,8 @@ function descriptorOf(out: Out, shape: Shape): string {
             if (recursion && shape.ref.kind === 'local' && recursion.members.has(shape.ref.name)) {
                 const target = shape.ref.name;
                 // An enclosing member of the cycle is a back-reference, never expanded again.
-                if (recursion.stack.includes(target)) return `Schema.refKind(${q(baseName(target))})`;
+                if (recursion.stack.includes(target))
+                    return `Schema.refKind(${q(baseName(target))})`;
                 const peer = recursion.peers.get(target)!;
                 recursion.stack.push(target);
                 try {

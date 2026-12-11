@@ -52,7 +52,11 @@ describe('throws rows: inclusion', () => {
     it('matches payloads by name', () => {
         const { solver, throws } = setup(),
             sink = throws.sink();
-        throws.include(sink, solver.row([{ name: 'A', type: tuple(int) }], undefined, 0, 'union'), 0);
+        throws.include(
+            sink,
+            solver.row([{ name: 'A', type: tuple(int) }], undefined, 0, 'union'),
+            0,
+        );
         expect(
             code(() =>
                 throws.include(
@@ -120,13 +124,7 @@ describe('throws rows: function types', () => {
     it('generalizes and instantiates a throws row with what it lacks', () => {
         const { solver, row } = setup(),
             rest = solver.fresh();
-        const type = fn(
-            [plain(thunk(rest))],
-            plain(int),
-            undefined,
-            undefined,
-            row(['A'], rest),
-        );
+        const type = fn([plain(thunk(rest))], plain(int), undefined, undefined, row(['A'], rest));
         const scheme = solver.generalize(type, []);
         expect(scheme.rows).toEqual([{ parameter: 0, lacks: ['A'], kind: 'union' }]);
         const copy = solver.instantiate(scheme) as Ty & { tag: 'fn' };

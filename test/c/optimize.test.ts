@@ -30,10 +30,17 @@ for (const [name, source, expected] of samples) {
         }
         for (const code of [baseline, optimized]) {
             if (executionEnabled('native')) {
-                expect(await buildAndRun(code, { compiler: 'clang', sanitize: true })).toEqual([expected]);
-                expect(await buildAndRun(code, { compiler: 'clang', optimize: true })).toEqual([expected]);
+                expect(await buildAndRun(code, { compiler: 'clang', sanitize: true })).toEqual([
+                    expected,
+                ]);
+                expect(await buildAndRun(code, { compiler: 'clang', optimize: true })).toEqual([
+                    expected,
+                ]);
             }
-            if (executionEnabled('wasm32')) expect(await buildAndRun(code, { compiler: 'emcc', wasm: true, optimize: true })).toEqual([expected]);
+            if (executionEnabled('wasm32'))
+                expect(
+                    await buildAndRun(code, { compiler: 'emcc', wasm: true, optimize: true }),
+                ).toEqual([expected]);
         }
     }, 60000);
 }

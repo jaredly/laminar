@@ -296,10 +296,11 @@ const hooks = (
                 return ioError(`No such file: ${path}`, 'readBytes', path);
             return {
                 kind: 'vector',
-                items: Array.from(
-                    files[path]!,
-                    (byte): WordValue => ({ kind: 'word', type: 'U8', value: BigInt(byte) }),
-                ),
+                items: Array.from(files[path]!, (byte): WordValue => ({
+                    kind: 'word',
+                    type: 'U8',
+                    value: BigInt(byte),
+                })),
             };
         },
         'File.writeFile': function* (args) {
@@ -362,15 +363,13 @@ const hooks = (
         'Network.recv': function* (args) {
             const handle = Number(args[0]);
             const connection = network.connections.get(handle);
-            if (!connection || connection.closed)
-                return invalidHandle(BigInt(handle), 'recv');
+            if (!connection || connection.closed) return invalidHandle(BigInt(handle), 'recv');
             return connection.inbox.shift() ?? '';
         },
         'Network.send': function* (args) {
             const handle = Number(args[0]);
             const connection = network.connections.get(handle);
-            if (!connection || connection.closed)
-                return invalidHandle(BigInt(handle), 'send');
+            if (!connection || connection.closed) return invalidHandle(BigInt(handle), 'send');
             connection.sent += String(args[1]);
             return null;
         },

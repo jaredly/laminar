@@ -5,8 +5,7 @@
 /* One checked failure, shared with the Go host. Input views are call-borrowed. */
 static lm_status line(void *context, lm_view text, lm_line_outcome *out) {
     *out = (lm_line_outcome){0};
-    if (*(const int *)context ||
-        fwrite(text.data, 1, (size_t)text.length, stdout) != text.length ||
+    if (*(const int *)context || fwrite(text.data, 1, (size_t)text.length, stdout) != text.length ||
         fputc('\n', stdout) == EOF || fflush(stdout) == EOF) {
         out->status = LM_STATUS_DECLARED_ERROR;
         out->as.declared.error.tag = 1; /* OutputFailed */

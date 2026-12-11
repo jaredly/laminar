@@ -70,7 +70,12 @@ type Workspace = {
 
 /** A private copy of the example package and an application, under one temporary root. */
 function workspace(
-    options: { settings?: string; main?: string; mode?: string; manifest?: (json: any) => void } = {},
+    options: {
+        settings?: string;
+        main?: string;
+        mode?: string;
+        manifest?: (json: any) => void;
+    } = {},
 ): Workspace {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-image-draw-')));
     roots.push(root);
@@ -147,9 +152,7 @@ function invoke(built: Built, label: string, args: readonly string[]): Run {
 describe('image-draw package', () => {
     it('emits both entry wrappers and every hosted operation without a compiler', () => {
         const w = shared();
-        const project = prepareProject(
-            w.request('native', { resolveTarget: () => cNativeTarget }),
-        );
+        const project = prepareProject(w.request('native', { resolveTarget: () => cNativeTarget }));
         expect(project.resolvedSchemas.map((schema) => schema.written)).toEqual(['Config']);
         const emitted = emitProject(project);
         const bindings = emitted.files.find((file) => file.path.endsWith('bindings.h'))!.text;
@@ -184,7 +187,10 @@ describe.skipIf(!hasC || !hasGo)('native conformance', () => {
                 // A built artifact stages the module's generated files, so locate them through
                 // the recipe rather than guessing the staging prefix.
                 const recipe = JSON.parse(
-                    readFileSync(join(artifacts[0]!.built.destination, 'build/recipe.json'), 'utf8'),
+                    readFileSync(
+                        join(artifacts[0]!.built.destination, 'build/recipe.json'),
+                        'utf8',
+                    ),
                 ) as { generated: { path: string; role: string }[] };
                 const goBindingsPath = recipe.generated.find(
                     (file) => file.role === 'binding' && file.path.endsWith('bindings.go'),

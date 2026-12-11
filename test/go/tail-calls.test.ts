@@ -6,8 +6,7 @@ import type { GoFunction } from '../../src/backends/go/syntax.ts';
 import { loopSelfTailCalls } from '../../src/backends/go/tail-calls.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 const dual = (source: string) => `// laminar: dual\n${source}`;
-const emit = (source: string) =>
-    compileSource(dual(source), { target: goTarget('test') }).code;
+const emit = (source: string) => compileSource(dual(source), { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;
 
 it('turns a self call in tail position into a loop', () => {
@@ -25,7 +24,9 @@ it('assigns every parameter at once', () => {
     expect(code).toContain('a, b, n = b, a + b, n - int64(1)');
 });
 it('loops a statement call in a function that returns unit', () => {
-    const code = emit(checkedEntry('fn count(n) {if n >= 3 then () else {print("x")\n count(n + 1)}}\ncount(0)'));
+    const code = emit(
+        checkedEntry('fn count(n) {if n >= 3 then () else {print("x")\n count(n + 1)}}\ncount(0)'),
+    );
     expect(code).toContain('for {');
     expect(code).toContain('n = n + int64(1)');
 });
@@ -67,8 +68,16 @@ it('ignores signatures it cannot read', () => {
 });
 
 for (const [name, source, expected] of [
-    ['accumulator', 'fn sum(n, acc) {if n == 0 then acc else sum(n - 1, acc + n)}\nsum(1000, 0)', 500500],
-    ['swapped arguments', 'fn fib(a, b, n) {if n == 0 then a else fib(b, a + b, n - 1)}\nfib(0, 1, 20)', 6765],
+    [
+        'accumulator',
+        'fn sum(n, acc) {if n == 0 then acc else sum(n - 1, acc + n)}\nsum(1000, 0)',
+        500500,
+    ],
+    [
+        'swapped arguments',
+        'fn fib(a, b, n) {if n == 0 then a else fib(b, a + b, n - 1)}\nfib(0, 1, 20)',
+        6765,
+    ],
     ['non-tail recursion', 'fn sum(n) {if n == 0 then 0 else n + sum(n - 1)}\nsum(100)', 5050],
 ] as const)
     execute(`go runs ${name}`, () => expectRun('go', dual(source), { expected }), 60000);

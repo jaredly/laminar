@@ -87,13 +87,18 @@ function request(
         target: adapter,
         typeErrors: 'strict',
         mode: 'dual',
-        resolveTarget: adapter === 'go' ? () => goNativeTarget : () => tsTarget('phase6-concurrency'),
+        resolveTarget:
+            adapter === 'go' ? () => goNativeTarget : () => tsTarget('phase6-concurrency'),
         ...extra,
     } as PlatformProjectRequest;
 }
 
 /** The first diagnostic of a failed toolchain-free emission, or `ok`. */
-function diagnose(file: string, adapter: Adapter = 'go', extra: Partial<PlatformProjectRequest> = {}) {
+function diagnose(
+    file: string,
+    adapter: Adapter = 'go',
+    extra: Partial<PlatformProjectRequest> = {},
+) {
     try {
         emitProject(prepareProject(request(file, adapter, extra)));
         return { code: 'ok', message: '' };
@@ -138,7 +143,8 @@ function build(file: string, adapter: Adapter, mode: Mode): Built {
                 request(file, adapter, {
                     optimize: mode.optimize,
                     typeErrors: mode.typeErrors,
-                    resolveTarget: adapter === 'ts' ? () => tsTarget('phase6-concurrency') : undefined,
+                    resolveTarget:
+                        adapter === 'ts' ? () => tsTarget('phase6-concurrency') : undefined,
                 }),
             ),
             {
@@ -236,7 +242,9 @@ function launch(built: Built, args: string[] = [], env: Record<string, string> =
                 } else if (done) {
                     watchers.delete(check);
                     clearTimeout(timer);
-                    reject(Error(`exited while waiting for ${what}\n${stdout}\n--- stderr\n${stderr}`));
+                    reject(
+                        Error(`exited while waiting for ${what}\n${stdout}\n--- stderr\n${stderr}`),
+                    );
                 }
             };
             const timer = setTimeout(() => {
@@ -305,8 +313,16 @@ describe('worker-queue: layout and contract', () => {
     it('advertises a Go executable and a ts-node embedded repeatable adapter, and nothing else', () => {
         expect(manifest.id).toBe('local:worker-queue');
         expect(manifest.adapters).toHaveLength(2);
-        expect([go.profile, go.product, go.entryPolicy]).toEqual(['go-native', 'executable', undefined]);
-        expect([ts.profile, ts.product, ts.entryPolicy]).toEqual(['ts-node', 'embedded', 'repeatable']);
+        expect([go.profile, go.product, go.entryPolicy]).toEqual([
+            'go-native',
+            'executable',
+            undefined,
+        ]);
+        expect([ts.profile, ts.product, ts.entryPolicy]).toEqual([
+            'ts-node',
+            'embedded',
+            'repeatable',
+        ]);
         expect(manifest.entries).toEqual(['platformMessage', 'platformTimer', 'platformSignal']);
     });
 
@@ -325,12 +341,23 @@ describe('worker-queue: layout and contract', () => {
     });
 
     it('declares no resource: nothing a host lends, nothing it can retain, no handle table', () => {
-        for (const file of ['Worker', 'Log', 'Queue', 'Timer', 'Stats', 'Driver', 'platform', 'entry'])
+        for (const file of [
+            'Worker',
+            'Log',
+            'Queue',
+            'Timer',
+            'Stats',
+            'Driver',
+            'platform',
+            'entry',
+        ])
             expect(readFileSync(join(queuePlatform, `${file}.lm`), 'utf8')).not.toMatch(
                 /type resource|~[A-Z]|\bmut [A-Z]/,
             );
         const emitted = emitProject(prepareProject(request(join(queueApps, 'jobs.lm'), 'go')));
-        const bindings = emitted.files.find((file) => file.path.endsWith('bindings/bindings.go'))!.text;
+        const bindings = emitted.files.find((file) =>
+            file.path.endsWith('bindings/bindings.go'),
+        )!.text;
         // Three wrappers, each taking one closed record of strings and integers; no handle type.
         expect(bindings.match(/^type Lm(Message|Timer|Signal)Args struct/gm)).toHaveLength(3);
         expect(bindings).not.toContain('uint64');
@@ -356,7 +383,9 @@ describe('worker-queue: layout and contract', () => {
             message = error.diagnostics[0]!.message;
         }
         expect(probed).toBe(false);
-        expect(message).toContain('Platform local:worker-queue has no adapter for profile c-native');
+        expect(message).toContain(
+            'Platform local:worker-queue has no adapter for profile c-native',
+        );
         expect(message).toContain('local:worker-queue/go-native (go-native)');
         expect(message).toContain('local:worker-queue/ts-node (ts-node)');
     });
@@ -383,7 +412,8 @@ import pf.Timer
 import pf.Worker
 
 `;
-        const ROW = '={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}>';
+        const ROW =
+            '={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}>';
         const handlers = {
             onMessage: `onMessage :: (Queue.Message) ${ROW} ()\nfn onMessage(message) { () }\n`,
             onTimer: `onTimer :: (Timer.Tick) ${ROW} ()\nfn onTimer(tick) { () }\n`,
@@ -399,10 +429,16 @@ import pf.Worker
         it('accepts the shipped applications for both adapters (the trap needs deferred errors)', () => {
             for (const adapter of ['go', 'ts'] as const) {
                 expect(diagnose(join(queueApps, 'jobs.lm'), adapter).code).toBe('ok');
-                expect(diagnose(join(queueApps, 'jobs.lm'), adapter, { typeErrors: 'defer' }).code).toBe('ok');
-                expect(diagnose(join(queueApps, 'trap.lm'), adapter, { typeErrors: 'defer' }).code).toBe('ok');
+                expect(
+                    diagnose(join(queueApps, 'jobs.lm'), adapter, { typeErrors: 'defer' }).code,
+                ).toBe('ok');
+                expect(
+                    diagnose(join(queueApps, 'trap.lm'), adapter, { typeErrors: 'defer' }).code,
+                ).toBe('ok');
             }
-            expect(diagnose(join(queueApps, 'trap.lm'), 'go', { typeErrors: 'strict' }).code).toBe('type-mismatch');
+            expect(diagnose(join(queueApps, 'trap.lm'), 'go', { typeErrors: 'strict' }).code).toBe(
+                'type-mismatch',
+            );
         });
 
         it('accepts a minimal application and requires all three handlers', () => {
@@ -412,24 +448,42 @@ import pf.Worker
                     .filter(([name]) => name !== missing)
                     .map(([, text]) => text)
                     .join('\n');
-                expect([missing, diagnose(app(`no-${missing}`, rest)).code === 'ok']).toEqual([missing, false]);
+                expect([missing, diagnose(app(`no-${missing}`, rest)).code === 'ok']).toEqual([
+                    missing,
+                    false,
+                ]);
             }
         });
 
         it('rejects a checked error outside Worker.Error and an effect the contract does not grant', () => {
             const foreign = `onMessage :: (Queue.Message) ${ROW} ()\nfn onMessage(message) { throw Teapot("short and stout") }\n`;
             expect(
-                diagnose(app('foreign-error', foreign + [handlers.onTimer, handlers.onSignal].join('\n'))).code,
+                diagnose(
+                    app(
+                        'foreign-error',
+                        foreign + [handlers.onTimer, handlers.onSignal].join('\n'),
+                    ),
+                ).code,
             ).not.toBe('ok');
             const narrow = `onMessage :: (Queue.Message) ={Worker.Error, ![]}> ()\nfn onMessage(message) { Log.line("not granted") }\n`;
             expect(
-                diagnose(app('foreign-effect', narrow + [handlers.onTimer, handlers.onSignal].join('\n'))).code,
+                diagnose(
+                    app(
+                        'foreign-effect',
+                        narrow + [handlers.onTimer, handlers.onSignal].join('\n'),
+                    ),
+                ).code,
             ).not.toBe('ok');
         });
 
         it('keeps the authority rules: no hosted declarations in an application', () => {
             expect(
-                diagnose(app('hosted', 'type Evil := []\nimpl Evil { hosted run :: (String) => () }\n' + all)).code,
+                diagnose(
+                    app(
+                        'hosted',
+                        'type Evil := []\nimpl Evil { hosted run :: (String) => () }\n' + all,
+                    ),
+                ).code,
             ).toBe('platform/unauthorized-hosted');
         });
     });
@@ -454,7 +508,9 @@ function http(port: number, target: string): Promise<{ status: number; text: str
             if (!status) return reject(Error(`no response in ${JSON.stringify(all)}`));
             resolve({ status: Number(status[1]), text: all.slice(all.indexOf(CRLF + CRLF) + 4) });
         });
-        socket.write(`GET ${target} HTTP/1.1${CRLF}Host: test${CRLF}Connection: close${CRLF}${CRLF}`);
+        socket.write(
+            `GET ${target} HTTP/1.1${CRLF}Host: test${CRLF}Connection: close${CRLF}${CRLF}`,
+        );
     });
 }
 
@@ -478,8 +534,13 @@ async function refused(port: number): Promise<void> {
 
 async function serve(built: Built, args: string[] = [], env: Record<string, string> = {}) {
     const session = launch(built, ['-addr', '127.0.0.1:0', ...args], env);
-    await session.waitFor((lines) => lines.some((line) => /^listening http:\/\/127\.0\.0\.1:\d+$/.test(line)), 'the listening line');
-    const port = Number(/:(\d+)$/.exec(session.out().find((line) => line.startsWith('listening'))!)![1]);
+    await session.waitFor(
+        (lines) => lines.some((line) => /^listening http:\/\/127\.0\.0\.1:\d+$/.test(line)),
+        'the listening line',
+    );
+    const port = Number(
+        /:(\d+)$/.exec(session.out().find((line) => line.startsWith('listening'))!)![1],
+    );
     return { ...session, port };
 }
 
@@ -603,7 +664,10 @@ func probe(h *host, text string) {
 execution('go-http concurrency: the opt-in', () => {
     it('refuses nonsense options with the usage line', async () => {
         const built = build(join(httpApps, 'server.lm'), 'go', ORDINARY);
-        for (const args of [['-concurrency', '0'], ['-grace', '-1s']]) {
+        for (const args of [
+            ['-concurrency', '0'],
+            ['-grace', '-1s'],
+        ]) {
             const session = launch(built, ['-addr', '127.0.0.1:0', ...args]);
             session.end();
             expect((await session.exited).code).toBe(64);
@@ -616,7 +680,9 @@ execution('go-http concurrency: the opt-in', () => {
         const built = probed(PROBE_APP);
         const server = await serve(built, ['-concurrency', '4'], { BARRIER: '4' });
         // The barrier completes only if four entries are inside the program at the same time.
-        const replies = await Promise.all(Array.from({ length: 4 }, () => http(server.port, '/probe/barrier')));
+        const replies = await Promise.all(
+            Array.from({ length: 4 }, () => http(server.port, '/probe/barrier')),
+        );
         expect(replies.map((reply) => reply.status)).toEqual([200, 200, 200, 200]);
         expect(server.err()).not.toContain('BARRIER TIMEOUT');
         server.kill('SIGTERM');
@@ -628,9 +694,13 @@ execution('go-http concurrency: the opt-in', () => {
         it(`never exceeds -concurrency ${cap}, and every request is answered`, async () => {
             const built = probed(PROBE_APP);
             const server = await serve(built, cap === 1 ? [] : ['-concurrency', String(cap)]);
-            const replies = await Promise.all(Array.from({ length: 15 }, () => http(server.port, '/probe/count')));
+            const replies = await Promise.all(
+                Array.from({ length: 15 }, () => http(server.port, '/probe/count')),
+            );
             expect(replies.map((reply) => reply.status)).toEqual(Array(15).fill(200));
-            const seen = [...server.err().matchAll(/inflight=(\d+)/g)].map((match) => Number(match[1]));
+            const seen = [...server.err().matchAll(/inflight=(\d+)/g)].map((match) =>
+                Number(match[1]),
+            );
             expect(seen).toHaveLength(15);
             expect(Math.max(...seen)).toBeLessThanOrEqual(cap);
             server.kill('SIGTERM');
@@ -655,7 +725,9 @@ execution('go-http concurrency: the opt-in', () => {
     it('a trap or a host panic ends one entry; the rest are served and every instance is destroyed', async () => {
         const built = probed(PROBE_APP);
         const server = await serve(built, ['-concurrency', '4']);
-        const targets = Array.from({ length: 40 }, (_, i) => (i % 4 === 0 ? '/probe/panic' : '/probe/ok'));
+        const targets = Array.from({ length: 40 }, (_, i) =>
+            i % 4 === 0 ? '/probe/panic' : '/probe/ok',
+        );
         const replies = await Promise.all(targets.map((target) => http(server.port, target)));
         replies.forEach((reply, i) => {
             expect(reply.status).toBe(i % 4 === 0 ? 500 : 200);
@@ -670,17 +742,33 @@ execution('go-http concurrency: the opt-in', () => {
     for (const mode of MODES) {
         describe(`the shipped host, ${modeName(mode)}`, () => {
             it('serves concurrent requests the way a sequential run does, with intact log lines', async () => {
-                const server = await serve(build(join(httpApps, 'server.lm'), 'go', mode), ['-concurrency', '8']);
+                const server = await serve(build(join(httpApps, 'server.lm'), 'go', mode), [
+                    '-concurrency',
+                    '8',
+                ]);
                 const targets = ['/', '/greet/a', '/missing', '/query?x=1', '/status/418', '/log'];
                 const expected = [200, 200, 404, 200, 418, 200];
                 const replies = await Promise.all(
-                    Array.from({ length: 96 }, (_, i) => http(server.port, targets[i % targets.length]!)),
+                    Array.from({ length: 96 }, (_, i) =>
+                        http(server.port, targets[i % targets.length]!),
+                    ),
                 );
-                replies.forEach((reply, i) => expect(reply.status).toBe(expected[i % expected.length]!));
+                replies.forEach((reply, i) =>
+                    expect(reply.status).toBe(expected[i % expected.length]!),
+                );
                 expect(replies[1]!.text).toBe('héllo, a');
                 // Log.line is the one host resource instances share (synchronized): 16 intact lines.
-                await server.waitForErr((text) => (text.match(/^log: héllo from handle$/gm) ?? []).length === 16, 'sixteen log lines');
-                expect(server.err().split('\n').filter((line) => line.startsWith('log: ')).every((line) => line === 'log: héllo from handle')).toBe(true);
+                await server.waitForErr(
+                    (text) => (text.match(/^log: héllo from handle$/gm) ?? []).length === 16,
+                    'sixteen log lines',
+                );
+                expect(
+                    server
+                        .err()
+                        .split('\n')
+                        .filter((line) => line.startsWith('log: '))
+                        .every((line) => line === 'log: héllo from handle'),
+                ).toBe(true);
                 server.kill('SIGTERM');
                 expect((await server.exited).code).toBe(0);
                 expect(server.err()).toMatch(/shutdown: instances created=96 destroyed=96 live=0/);
@@ -688,9 +776,16 @@ execution('go-http concurrency: the opt-in', () => {
 
             it('survives traps arriving concurrently, one failed entry at a time', async () => {
                 const trapMode: Mode = { optimize: mode.optimize, typeErrors: 'defer' };
-                const server = await serve(build(join(httpApps, 'trap.lm'), 'go', trapMode), ['-concurrency', '8']);
-                const targets = Array.from({ length: 60 }, (_, i) => (i % 3 === 0 ? '/trap' : i % 3 === 1 ? '/' : '/missing'));
-                const replies = await Promise.all(targets.map((target) => http(server.port, target)));
+                const server = await serve(build(join(httpApps, 'trap.lm'), 'go', trapMode), [
+                    '-concurrency',
+                    '8',
+                ]);
+                const targets = Array.from({ length: 60 }, (_, i) =>
+                    i % 3 === 0 ? '/trap' : i % 3 === 1 ? '/' : '/missing',
+                );
+                const replies = await Promise.all(
+                    targets.map((target) => http(server.port, target)),
+                );
                 replies.forEach((reply, i) => expect(reply.status).toBe([500, 200, 404][i % 3]!));
                 expect((await http(server.port, '/')).text).toBe('ok');
                 server.kill('SIGTERM');
@@ -705,7 +800,10 @@ execution('go-http concurrency: the opt-in', () => {
         const built = probed(PROBE_APP);
         const server = await serve(built, ['-concurrency', '4']);
         const flying = Array.from({ length: 4 }, () => http(server.port, '/probe/gate'));
-        await server.waitForErr((text) => (text.match(/^log: gate$/gm) ?? []).length === 4, 'four entries at the gate');
+        await server.waitForErr(
+            (text) => (text.match(/^log: gate$/gm) ?? []).length === 4,
+            'four entries at the gate',
+        );
         server.kill('SIGTERM');
         await refused(server.port); // no new request is accepted while the four are still inside
         server.send('open'); // a byte on stdin opens the gate
@@ -779,7 +877,11 @@ execution('worker-queue: the corpus is the same on both adapters', () => {
                     'push later t',
                 ]);
                 expect(result.code).toBe(0);
-                expect(result.stdout.filter((line) => line.startsWith('shutdown:') || line.startsWith('pending'))).toEqual([
+                expect(
+                    result.stdout.filter(
+                        (line) => line.startsWith('shutdown:') || line.startsWith('pending'),
+                    ),
+                ).toEqual([
                     'shutdown: delivered=0 abandoned=0 dead=0 pending-messages=3 pending-ticks=0 pending-timers=0 pending-signals=1 unfinished=0',
                     'pending message m1 echo',
                     'pending message m2 echo',
@@ -789,7 +891,13 @@ execution('worker-queue: the corpus is the same on both adapters', () => {
             });
 
             it('a bad command is an error line, not a failure', async () => {
-                const result = await script(build(jobs, adapter, ORDINARY), ['frobnicate', 'push', 'advance x', 'signal', 'status']);
+                const result = await script(build(jobs, adapter, ORDINARY), [
+                    'frobnicate',
+                    'push',
+                    'advance x',
+                    'signal',
+                    'status',
+                ]);
                 expect(result.code).toBe(0);
                 expect(result.stdout.slice(1, 6)).toEqual([
                     'error unknown command frobnicate',
@@ -837,8 +945,13 @@ execution('worker-queue: operating system signals and the wall clock', () => {
                 const session = launch(build(jobs, adapter, ORDINARY), ['-clock', 'real', '-auto']);
                 await session.waitFor(has('ready workers=1 clock=real auto=true'), 'ready');
                 session.send('push later wall'); // due 100 ms after the clock reading at delivery
-                await session.waitFor((lines) => lines.some((line) => /^log timer wall due=\d+ now=\d+$/.test(line)), 'the timer');
-                const [, due, now] = /^log timer wall due=(\d+) now=(\d+)$/.exec(session.out().find((line) => line.startsWith('log timer wall'))!)!;
+                await session.waitFor(
+                    (lines) => lines.some((line) => /^log timer wall due=\d+ now=\d+$/.test(line)),
+                    'the timer',
+                );
+                const [, due, now] = /^log timer wall due=(\d+) now=(\d+)$/.exec(
+                    session.out().find((line) => line.startsWith('log timer wall'))!,
+                )!;
                 expect(Number(due)).toBeGreaterThanOrEqual(100);
                 expect(Number(now)).toBeGreaterThanOrEqual(Number(due));
                 session.send('shutdown');
@@ -860,7 +973,9 @@ describe('worker-queue: the ts-node adapter does not opt in to concurrency', () 
             expect([args, bad.code]).toEqual([args, 64]);
         }
         const latch = await script(built, ['!latch g 2', 'status']);
-        expect(latch.stdout[1]).toBe('error !latch needs concurrent entries (this adapter has one thread)');
+        expect(latch.stdout[1]).toBe(
+            'error !latch needs concurrent entries (this adapter has one thread)',
+        );
     });
 });
 
@@ -915,7 +1030,9 @@ execution('worker-queue on Go: concurrent entries', () => {
                 .filter((line) => !line.startsWith('ready ') && !line.startsWith('instances:'))
                 .sort();
         const sequential = await run(1);
-        expect(sequential.filter((line) => line.startsWith('done m')).length).toBe(30 + 6 + 1 + 2 * 3); // echoes, rejects, one unknown topic, two flaky x 3 deliveries
+        expect(sequential.filter((line) => line.startsWith('done m')).length).toBe(
+            30 + 6 + 1 + 2 * 3,
+        ); // echoes, rejects, one unknown topic, two flaky x 3 deliveries
         expect(await run(6)).toEqual(sequential);
     });
 
@@ -927,7 +1044,9 @@ execution('worker-queue on Go: concurrent entries', () => {
         await session.waitFor(count('log wait:h', 3), 'three entries held');
         session.send('!status');
         await session.waitFor(count('status', 1), 'the status');
-        expect(session.out().find((line) => line.startsWith('status'))).toBe('status ready=2 timers=0 inflight=3 now=0 dead=0');
+        expect(session.out().find((line) => line.startsWith('status'))).toBe(
+            'status ready=2 timers=0 inflight=3 now=0 dead=0',
+        );
         session.send('!stop');
         await session.waitFor(has('shutdown requested (stop)'), 'the stop');
         // The three entries in flight are not interrupted and nothing else starts.
@@ -936,7 +1055,9 @@ execution('worker-queue on Go: concurrent entries', () => {
         expect(exit.code).toBe(0);
         const lines = session.out();
         expect(lines.filter((line) => line.startsWith('done m'))).toHaveLength(3);
-        expect(lines).toContain('shutdown: delivered=3 abandoned=0 dead=0 pending-messages=2 pending-ticks=0 pending-timers=0 pending-signals=0 unfinished=0');
+        expect(lines).toContain(
+            'shutdown: delivered=3 abandoned=0 dead=0 pending-messages=2 pending-ticks=0 pending-timers=0 pending-signals=0 unfinished=0',
+        );
         expect(lines).toContain('instances: created=3 live=0');
         expect(lines.filter((line) => line.startsWith('log wait:h'))).toHaveLength(3);
     });
@@ -947,7 +1068,10 @@ execution('worker-queue on Go: concurrent entries', () => {
         session.send('push echo waiting');
         session.send('drain');
         await session.waitFor(has('log spinning'), 'the spinning handler');
-        await session.waitFor(has('done m2 message echo ack'), 'the other handler, on its own instance');
+        await session.waitFor(
+            has('done m2 message echo ack'),
+            'the other handler, on its own instance',
+        );
         session.send('!stop');
         const exit = await session.exited;
         expect(exit.code).toBe(0);
@@ -969,7 +1093,9 @@ execution('worker-queue on Go: concurrent entries', () => {
         const exit = await session.exited;
         expect(exit.code).toBe(71);
         const lines = session.out();
-        expect(lines).toContain('shutdown: delivered=1 abandoned=1 dead=0 pending-messages=0 pending-ticks=0 pending-timers=0 pending-signals=0 unfinished=0');
+        expect(lines).toContain(
+            'shutdown: delivered=1 abandoned=1 dead=0 pending-messages=0 pending-ticks=0 pending-timers=0 pending-signals=0 unfinished=0',
+        );
         expect(lines).toContain('instances: created=2 live=1');
         expect(lines).toContain('abandoned m1 wait');
         expect(session.err()).toContain('leaks: abandoned=1');
@@ -982,7 +1108,10 @@ execution('worker-queue on Go: concurrent entries', () => {
         session.send('push echo meanwhile');
         session.send('drain');
         await session.waitFor(has('log wait:h'), 'the suspended entry');
-        await session.waitFor(has('done m2 message echo ack'), 'an entry on another instance while one is suspended');
+        await session.waitFor(
+            has('done m2 message echo ack'),
+            'an entry on another instance while one is suspended',
+        );
         session.send('!poke');
         await session.waitFor(has('poked 1'), 'the poke');
         expect(session.out()).toContain('poked entry=lifecycle destroy=lifecycle');
@@ -1004,7 +1133,9 @@ execution('worker-queue on Go: concurrent entries', () => {
         const result = await script(trapped, [...events, 'drain'], ['-workers', '6']);
         expect(result.code).toBe(0);
         expect(result.stdout).toContain('drained delivered=70');
-        expect(result.stdout.filter((line) => /^done \S+ \w+ \S+ fatal$/.test(line))).toHaveLength(30);
+        expect(result.stdout.filter((line) => /^done \S+ \w+ \S+ fatal$/.test(line))).toHaveLength(
+            30,
+        );
         expect(result.stdout.filter((line) => / ack$/.test(line))).toHaveLength(40);
         expect(result.stdout).toContain('instances: created=70 live=0');
         expect(result.stderr.match(/^fatal: /gm)).toHaveLength(30);

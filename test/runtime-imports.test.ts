@@ -145,10 +145,7 @@ for (const entry of runtimeImports) {
                 });
             if (entry.backends.includes('reference'))
                 expect(
-                    referenceRun(
-                        typedProgram(checkedEntry(source)),
-                        'line\n',
-                    ).result,
+                    referenceRun(typedProgram(checkedEntry(source)), 'line\n').result,
                 ).toMatchObject({ name: returned(null).name });
             if (
                 isHostService(entry.name) &&

@@ -76,16 +76,25 @@ fn end(mut ~c) {let _ = peek(~c)
     ()}
 `;
 // The fixture closes best effort and gives its fallible entry an explicit result boundary.
-const program = (body: string, prelude = net) => code(`${prelude}try {FixtureReturned({${body}})} catch {error -> FixtureFailed(error)}`);
+const program = (body: string, prelude = net) =>
+    code(`${prelude}try {FixtureReturned({${body}})} catch {error -> FixtureFailed(error)}`);
 
 it('moves a produced lens into a task that ends it', () => {
-    expect(program('let conn = ~connection(1)\n spawn(fn () { handle("hi", ~conn) })\n 0')).toBe('ok');
+    expect(program('let conn = ~connection(1)\n spawn(fn () { handle("hi", ~conn) })\n 0')).toBe(
+        'ok',
+    );
     expect(program('let c = ~connection(1)\n spawn(fn () { end(~c) })\n 0', conn)).toBe('ok');
 });
 
 it('lets the new holder reborrow before moving or ending it', () => {
-    expect(program('let conn = ~connection(1)\n let a = peek(~conn)\n handle(a, ~conn)\n 0')).toBe('ok');
-    expect(program('let conn = ~connection(1)\n spawn(fn () {let a = peek(~conn)\n let b = peek(~conn)\n let _ = (a, b)\n ()})\n 0')).toBe('ok');
+    expect(program('let conn = ~connection(1)\n let a = peek(~conn)\n handle(a, ~conn)\n 0')).toBe(
+        'ok',
+    );
+    expect(
+        program(
+            'let conn = ~connection(1)\n spawn(fn () {let a = peek(~conn)\n let b = peek(~conn)\n let _ = (a, b)\n ()})\n 0',
+        ),
+    ).toBe('ok');
 });
 
 it('ends an owned lens that never moves at the end of its scope', () => {
@@ -107,19 +116,45 @@ it('serves from an accept loop', () => {
 });
 
 it('uses nothing after the move', () => {
-    expect(program('let conn = ~connection(1)\n handle("a", ~conn)\n peek(~conn)')).toBe('use-after-move');
-    expect(program('let conn = ~connection(1)\n handle("a", ~conn)\n handle("b", ~conn)')).toBe('use-after-move');
-    expect(program('let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn) })\n peek(~conn)')).toBe('use-after-move');
-    expect(program('let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn) })\n spawn(fn () { handle("b", ~conn) })\n 0')).toBe('use-after-move');
-    expect(program('let conn = ~connection(1)\n handle("a", ~conn)\n conn := 3\n 0')).toBe('use-after-move');
-    expect(program('let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn)\n peek(~conn)\n () })\n 0')).toBe('use-after-move');
+    expect(program('let conn = ~connection(1)\n handle("a", ~conn)\n peek(~conn)')).toBe(
+        'use-after-move',
+    );
+    expect(program('let conn = ~connection(1)\n handle("a", ~conn)\n handle("b", ~conn)')).toBe(
+        'use-after-move',
+    );
+    expect(
+        program('let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn) })\n peek(~conn)'),
+    ).toBe('use-after-move');
+    expect(
+        program(
+            'let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn) })\n spawn(fn () { handle("b", ~conn) })\n 0',
+        ),
+    ).toBe('use-after-move');
+    expect(program('let conn = ~connection(1)\n handle("a", ~conn)\n conn := 3\n 0')).toBe(
+        'use-after-move',
+    );
+    expect(
+        program(
+            'let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn)\n peek(~conn)\n () })\n 0',
+        ),
+    ).toBe('use-after-move');
 });
 
 it('does not move a lens that something still borrows', () => {
-    expect(program('let conn = ~connection(1)\n let again = ~conn\n handle("a", ~conn)\n peek(~again)')).toBe('use-while-borrowed');
+    expect(
+        program(
+            'let conn = ~connection(1)\n let again = ~conn\n handle("a", ~conn)\n peek(~again)',
+        ),
+    ).toBe('use-while-borrowed');
     // a reborrow is not the lens itself
-    expect(program('let conn = ~connection(1)\n let again = ~conn\n handle("a", ~again)\n 0')).toBe('borrowed-lens-move');
-    expect(program('let conn = ~connection(1)\n let again = ~conn\n spawn(fn () { peek(~again)\n () })\n 0')).toBe('borrowed-capture');
+    expect(program('let conn = ~connection(1)\n let again = ~conn\n handle("a", ~again)\n 0')).toBe(
+        'borrowed-lens-move',
+    );
+    expect(
+        program(
+            'let conn = ~connection(1)\n let again = ~conn\n spawn(fn () { peek(~again)\n () })\n 0',
+        ),
+    ).toBe('borrowed-capture');
 });
 
 it('keeps borrowed lenses where they are', () => {
@@ -129,50 +164,110 @@ it('keeps borrowed lenses where they are', () => {
     // a lens into someone else's storage
     expect(program('let mut n = 1\n handle("a", ~n)\n n')).toBe('borrowed-lens-move');
     expect(program('let mut n = 1\n spawn(fn () { peek(~n)\n () })\n n')).toBe('borrowed-capture');
-    expect(program('let mut pair = (1, 2)\n let first = ~fst(~pair)\n spawn(fn () { peek(~first)\n () })\n 0')).toBe('borrowed-capture');
+    expect(
+        program(
+            'let mut pair = (1, 2)\n let first = ~fst(~pair)\n spawn(fn () { peek(~first)\n () })\n 0',
+        ),
+    ).toBe('borrowed-capture');
     // a producer that borrows a lens returns a borrowed one
-    const through = 'fn through(~listener) ~{lens fd <- accept(dup(~listener))\n closeHandle(fd)}\n';
-    expect(program('let mut l = 1\n let c = ~through(~l)\n handle("a", ~c)\n 0', net + through)).toBe('borrowed-lens-move');
+    const through =
+        'fn through(~listener) ~{lens fd <- accept(dup(~listener))\n closeHandle(fd)}\n';
+    expect(
+        program('let mut l = 1\n let c = ~through(~l)\n handle("a", ~c)\n 0', net + through),
+    ).toBe('borrowed-lens-move');
 });
 
 it('will not move an empty lens', () => {
-    expect(program('let conn = ~connection(1)\n let n = conn\n handle("a", ~conn)\n 0')).toBe('unrestored-lens');
-    expect(program('let conn = ~connection(1)\n let n = conn\n spawn(fn () { peek(~conn)\n () })\n 0')).toBe('unrestored-lens');
+    expect(program('let conn = ~connection(1)\n let n = conn\n handle("a", ~conn)\n 0')).toBe(
+        'unrestored-lens',
+    );
+    expect(
+        program('let conn = ~connection(1)\n let n = conn\n spawn(fn () { peek(~conn)\n () })\n 0'),
+    ).toBe('unrestored-lens');
     // and the holder must leave it full
-    expect(program('let conn = ~connection(1)\n spawn(fn () { let a = peek(~conn)\n let n = conn\n () })\n 0')).toBe('unrestored-lens');
+    expect(
+        program(
+            'let conn = ~connection(1)\n spawn(fn () { let a = peek(~conn)\n let n = conn\n () })\n 0',
+        ),
+    ).toBe('unrestored-lens');
     expect(code(`${net}fn drain(mut ~c) { let n = c\n n }\n0`)).toBe('unrestored-lens');
 });
 
 it('moves on one branch and ends at the edge of the others', () => {
-    expect(program('let conn = ~connection(1)\n if true then handle("a", ~conn) else ()\n 0')).toBe('ok');
-    expect(program('let conn = ~connection(1)\n if true then handle("a", ~conn) else ()\n peek(~conn)')).toBe('use-after-move');
-    expect(program('let conn = ~connection(1)\n if true then handle("a", ~conn) else { let n = conn\n () }\n 0')).toBe('unrestored-lens');
+    expect(program('let conn = ~connection(1)\n if true then handle("a", ~conn) else ()\n 0')).toBe(
+        'ok',
+    );
+    expect(
+        program(
+            'let conn = ~connection(1)\n if true then handle("a", ~conn) else ()\n peek(~conn)',
+        ),
+    ).toBe('use-after-move');
+    expect(
+        program(
+            'let conn = ~connection(1)\n if true then handle("a", ~conn) else { let n = conn\n () }\n 0',
+        ),
+    ).toBe('unrestored-lens');
 });
 
 it('checks what the new holder leaves for the producer', () => {
-    expect(program('let conn = ~connection(1)\n spawn(fn () { conn := "no" })\n 0')).toBe('type-mismatch');
-    expect(code(`${net}spoil :: (mut ~String) => ()\nfn spoil(mut ~c) { c := "no" }\n{let conn = ~connection(1)\n spoil(~conn)\n 0}`)).toBe('type-mismatch');
+    expect(program('let conn = ~connection(1)\n spawn(fn () { conn := "no" })\n 0')).toBe(
+        'type-mismatch',
+    );
+    expect(
+        code(
+            `${net}spoil :: (mut ~String) => ()\nfn spoil(mut ~c) { c := "no" }\n{let conn = ~connection(1)\n spoil(~conn)\n 0}`,
+        ),
+    ).toBe('type-mismatch');
 });
 
 it('makes a closure that holds a linear value or an owned lens linear', () => {
     // dropped uncalled
-    expect(program('let conn = ~connection(1)\n let mut f = fn () { handle("a", ~conn) }\n 0')).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n 0', conn)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n let _ = fn () { finish(c) }\n 0', conn)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n if true then f() else ()', conn)).toBe('linear-unconsumed');
+    expect(
+        program('let conn = ~connection(1)\n let mut f = fn () { handle("a", ~conn) }\n 0'),
+    ).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n 0', conn)).toBe(
+        'linear-unconsumed',
+    );
+    expect(program('let mut c = Conn.(1)\n let _ = fn () { finish(c) }\n 0', conn)).toBe(
+        'linear-unconsumed',
+    );
+    expect(
+        program(
+            'let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n if true then f() else ()',
+            conn,
+        ),
+    ).toBe('linear-unconsumed');
     // called once
-    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n f()', conn)).toBe('ok');
-    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n f()\n f()', conn)).toBe('use-after-move');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n f()', conn)).toBe(
+        'ok',
+    );
+    expect(
+        program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n f()\n f()', conn),
+    ).toBe('use-after-move');
     // not copied
-    expect(program('let mut c = Conn.(1)\n let f = fn () { finish(c) }\n f()', conn)).toBe('linear-plain');
-    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n let mut g = dup(~f)\n f()\n g()', conn)).toBe('dup-linear');
+    expect(program('let mut c = Conn.(1)\n let f = fn () { finish(c) }\n f()', conn)).toBe(
+        'linear-plain',
+    );
+    expect(
+        program(
+            'let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n let mut g = dup(~f)\n f()\n g()',
+            conn,
+        ),
+    ).toBe('dup-linear');
     // a closure that holds it through another closure is linear too
-    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n let mut g = fn () { f() }\n 0', conn)).toBe('linear-unconsumed');
+    expect(
+        program(
+            'let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n let mut g = fn () { f() }\n 0',
+            conn,
+        ),
+    ).toBe('linear-unconsumed');
 });
 
 it('owned closures are still callable once and droppable', () => {
     expect(program('let mut n = (1, 2)\n let mut f = fn () { n }\n 0')).toBe('ok');
-    expect(program('let mut n = (1, 2)\n let mut f = fn () { n }\n f()\n f()')).toBe('use-after-move');
+    expect(program('let mut n = (1, 2)\n let mut f = fn () { n }\n f()\n f()')).toBe(
+        'use-after-move',
+    );
 });
 
 it('passes a linear closure only to a function that consumes it', () => {
@@ -188,9 +283,13 @@ it('passes a linear closure only to a function that consumes it', () => {
     expect(run('fn drop(mut t) { 0 }\nfn run(mut task) { drop(task) }')).toBe('linear-unconsumed');
     // may reuse it
     expect(run('fn run(task) { task() }')).toBe('linear-unconsumed');
-    expect(run('fn run(mut task) { let mut again = dup(~task)\n task()\n again() }')).toBe('linear-unconsumed');
+    expect(run('fn run(mut task) { let mut again = dup(~task)\n task()\n again() }')).toBe(
+        'linear-unconsumed',
+    );
     // hands it to another closure that may be dropped
-    expect(run('fn run(mut task) { let mut later = fn () { task() }\n 0 }')).toBe('linear-unconsumed');
+    expect(run('fn run(mut task) { let mut later = fn () { task() }\n 0 }')).toBe(
+        'linear-unconsumed',
+    );
 });
 
 it('carries exactly-once callback evidence through function values', () => {
@@ -355,11 +454,21 @@ it('keeps a returned closure linear across definitions', () => {
 it('does not let a generic function lose a linear value', () => {
     const body = 'let mut c = Conn.(1)\n lose(fn () { finish(c) })\n 0';
     expect(program(body, `${conn}fn lose(mut x) { 0 }\n`)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n lose(c)\n 0', `${conn}fn lose(mut x) { let mut f = fn () { x }\n 0 }\n`)).toBe('linear-unconsumed');
+    expect(
+        program(
+            'let mut c = Conn.(1)\n lose(c)\n 0',
+            `${conn}fn lose(mut x) { let mut f = fn () { x }\n 0 }\n`,
+        ),
+    ).toBe('linear-unconsumed');
 });
 
 it('does not let a linear closure pose as an ordinary one', () => {
-    expect(program('let mut c = Conn.(1)\n let mut f = match true {\n true -> fn () { finish(c) }\n false -> fn () { () }\n }\n f()', conn)).toBe('linear-closure-mismatch');
+    expect(
+        program(
+            'let mut c = Conn.(1)\n let mut f = match true {\n true -> fn () { finish(c) }\n false -> fn () { () }\n }\n f()',
+            conn,
+        ),
+    ).toBe('linear-closure-mismatch');
 });
 
 it('borrows through a parameter unless a declaration says it takes ownership', () => {
@@ -388,27 +497,40 @@ it('reads a declared result as owned exactly when no lens is borrowed', () => {
     const moved = '{let h = ~made(1)\n handle("a", ~h)\n 0}';
     expect(code(`${net}made :: (mut Int) => mut ~Int\n${made}\n${moved}`)).toBe('ok');
     // The written ownership has to be the one the parameters give.
-    expect(code(`${net}made :: (mut Int) => ~Int\n${made}\n0`)).toBe(
-        'lens-ownership-mismatch',
-    );
-    expect(code(`through :: (~Int) => mut ~Int\n${through}\n0`)).toBe(
-        'lens-ownership-mismatch',
-    );
+    expect(code(`${net}made :: (mut Int) => ~Int\n${made}\n0`)).toBe('lens-ownership-mismatch');
+    expect(code(`through :: (~Int) => mut ~Int\n${through}\n0`)).toBe('lens-ownership-mismatch');
 });
 
 it('moves owned lenses through recursion and nested producers', () => {
-    expect(code(`${net}fn drain(n, mut ~c) { if n == 0 then handle("a", ~c) else drain(n - 1, ~c) }\n0`)).toBe('ok');
+    expect(
+        code(
+            `${net}fn drain(n, mut ~c) { if n == 0 then handle("a", ~c) else drain(n - 1, ~c) }\n0`,
+        ),
+    ).toBe('ok');
     const wrap = 'fn wrap(mut ~c) ~c\n';
-    expect(program('let conn = ~connection(1)\n let w = ~wrap(~conn)\n spawn(fn () { handle("a", ~w) })\n 0', net + wrap)).toBe('ok');
-    expect(program('let conn = ~connection(1)\n let w = ~wrap(~conn)\n peek(~conn)', net + wrap)).toBe('use-after-move');
+    expect(
+        program(
+            'let conn = ~connection(1)\n let w = ~wrap(~conn)\n spawn(fn () { handle("a", ~w) })\n 0',
+            net + wrap,
+        ),
+    ).toBe('ok');
+    expect(
+        program('let conn = ~connection(1)\n let w = ~wrap(~conn)\n peek(~conn)', net + wrap),
+    ).toBe('use-after-move');
 });
 
 it('closes the older leaks that a linear closure would have gone through', () => {
     const base = `${conn}fn ignore(mut x) { 0 }\n`;
     expect(program('let _ = Conn.(1)\n 0', base)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n if true then finish(c) else ()', base)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n pass(c)', `${base}fn pass(mut x) { ignore(x) }\n`)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn.(1)\n lose(c)', `${base}fn lose(mut x) { match x { _ -> 0 } }\n`)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n if true then finish(c) else ()', base)).toBe(
+        'linear-unconsumed',
+    );
+    expect(program('let mut c = Conn.(1)\n pass(c)', `${base}fn pass(mut x) { ignore(x) }\n`)).toBe(
+        'linear-unconsumed',
+    );
+    expect(
+        program('let mut c = Conn.(1)\n lose(c)', `${base}fn lose(mut x) { match x { _ -> 0 } }\n`),
+    ).toBe('linear-unconsumed');
 });
 
 it('runs a move on the reference evaluator', () => {
@@ -418,8 +540,9 @@ it('runs a move on the reference evaluator', () => {
             serviceBindings: internalOutputBindings(true),
         }),
         {
-        stdout: (text) => (output += text),
-    });
+            stdout: (text) => (output += text),
+        },
+    );
     expect(output).toBe('a start\npeek 1\na done\nclose 1\n');
 });
 
@@ -439,7 +562,14 @@ ${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
     };
     expect(forged(() => {})).not.toThrow();
     // the branch that keeps the lens forgets to end it, or ends it twice
-    expect(forged((c) => c.splice(c.findIndex((a) => a.kind === 'end'), 1))).toThrow();
+    expect(
+        forged((c) =>
+            c.splice(
+                c.findIndex((a) => a.kind === 'end'),
+                1,
+            ),
+        ),
+    ).toThrow();
     expect(forged((c) => c.push({ ...c.find((a) => a.kind === 'end')! }))).toThrow();
 });
 

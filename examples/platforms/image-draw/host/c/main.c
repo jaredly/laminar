@@ -70,14 +70,8 @@ static lm_status host_create(void *context, int64_t width, int64_t height, lm_cr
     return LM_STATUS_OK;
 }
 
-static lm_status host_put_pixel(
-    void *context,
-    uint64_t handle,
-    int64_t x,
-    int64_t y,
-    const lm_rgb *rgb,
-    lm_put_pixel_outcome *out
-) {
+static lm_status host_put_pixel(void *context, uint64_t handle, int64_t x, int64_t y,
+                                const lm_rgb *rgb, lm_put_pixel_outcome *out) {
     (void)context;
     *out = (lm_put_pixel_outcome){0};
     lm_canvas *canvas = (lm_canvas *)(uintptr_t)handle;
@@ -219,37 +213,31 @@ int main(int argc, char **argv) {
     return (int)out.as.ok.value;
 }
 
-static void lm_write_u16(uint8_t *p, uint16_t v)
-{
+static void lm_write_u16(uint8_t *p, uint16_t v) {
     p[0] = v;
     p[1] = v >> 8;
 }
 
-static void lm_write_u32(uint8_t *p, uint32_t v)
-{
+static void lm_write_u32(uint8_t *p, uint32_t v) {
     p[0] = v;
     p[1] = v >> 8;
     p[2] = v >> 16;
     p[3] = v >> 24;
 }
 
-static char *lm_base64_encode(const uint8_t *data, size_t len)
-{
-    static const char table[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        "abcdefghijklmnopqrstuvwxyz"
-        "0123456789+/";
+static char *lm_base64_encode(const uint8_t *data, size_t len) {
+    static const char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                "abcdefghijklmnopqrstuvwxyz"
+                                "0123456789+/";
 
     size_t groups = len / 3 + (len % 3 != 0);
 
-    if (groups > (SIZE_MAX - 1) / 4)
-        return NULL;
+    if (groups > (SIZE_MAX - 1) / 4) return NULL;
 
     size_t out_len = groups * 4;
     char *out = malloc(out_len + 1);
 
-    if (!out)
-        return NULL;
+    if (!out) return NULL;
 
     size_t j = 0;
 
@@ -272,8 +260,7 @@ static char *lm_base64_encode(const uint8_t *data, size_t len)
     return out;
 }
 
-uint64_t calc_bmp_size(const lm_canvas *canvas)
-{
+uint64_t calc_bmp_size(const lm_canvas *canvas) {
     uint64_t w = canvas->width;
     uint64_t h = canvas->height;
 
@@ -284,12 +271,8 @@ uint64_t calc_bmp_size(const lm_canvas *canvas)
     return file_size;
 }
 
-
-uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas)
-{
-    if (!canvas || !canvas->pixels ||
-        canvas->width <= 0 || canvas->height <= 0)
-        return NULL;
+uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas) {
+    if (!canvas || !canvas->pixels || canvas->width <= 0 || canvas->height <= 0) return NULL;
 
     uint64_t w = canvas->width;
     uint64_t h = canvas->height;
@@ -299,15 +282,11 @@ uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas)
     uint64_t image_size = stride * h;
     uint64_t file_size = 54 + image_size;
 
-    if (file_size > UINT32_MAX ||
-        file_size > SIZE_MAX ||
-        w * h > SIZE_MAX / 4)
-        return NULL;
+    if (file_size > UINT32_MAX || file_size > SIZE_MAX || w * h > SIZE_MAX / 4) return NULL;
 
     uint8_t *bmp = calloc(1, (size_t)file_size);
 
-    if (!bmp)
-        return NULL;
+    if (!bmp) return NULL;
 
     /* BMP file header (14 bytes). */
     bmp[0] = 'B';
@@ -327,8 +306,7 @@ uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas)
 
     /* Write bottom-up BGR pixels. */
     for (size_t y = 0; y < h; y++) {
-        const uint8_t *src =
-            canvas->pixels + (h - 1 - y) * w * 4;
+        const uint8_t *src = canvas->pixels + (h - 1 - y) * w * 4;
 
         uint8_t *dst = bmp + 54 + y * stride;
 
@@ -349,16 +327,14 @@ uint8_t *lm_canvas_to_bmp(const lm_canvas *canvas)
  * blocks and no compression library. The Go host emits byte-identical files,
  * so conformance compares one hash per configuration. */
 
-static void lm_write_u32be(uint8_t *p, uint32_t v)
-{
+static void lm_write_u32be(uint8_t *p, uint32_t v) {
     p[0] = v >> 24;
     p[1] = v >> 16;
     p[2] = v >> 8;
     p[3] = v;
 }
 
-static uint32_t lm_crc32(const uint8_t *data, size_t length)
-{
+static uint32_t lm_crc32(const uint8_t *data, size_t length) {
     uint32_t crc = 0xFFFFFFFFu;
     for (size_t i = 0; i < length; i++) {
         crc ^= data[i];
@@ -368,8 +344,7 @@ static uint32_t lm_crc32(const uint8_t *data, size_t length)
     return crc ^ 0xFFFFFFFFu;
 }
 
-static uint32_t lm_adler32(const uint8_t *data, size_t length)
-{
+static uint32_t lm_adler32(const uint8_t *data, size_t length) {
     uint32_t a = 1u, b = 0u;
     for (size_t i = 0; i < length; i++) {
         a = (a + data[i]) % 65521u;
@@ -378,8 +353,7 @@ static uint32_t lm_adler32(const uint8_t *data, size_t length)
     return (b << 16) | a;
 }
 
-static void lm_png_chunk(uint8_t **cursor, const char *type, const uint8_t *data, size_t length)
-{
+static void lm_png_chunk(uint8_t **cursor, const char *type, const uint8_t *data, size_t length) {
     uint8_t *out = *cursor;
     lm_write_u32be(out, (uint32_t)length);
     memcpy(out + 4, type, 4);
@@ -388,10 +362,8 @@ static void lm_png_chunk(uint8_t **cursor, const char *type, const uint8_t *data
     *cursor = out + 12 + length;
 }
 
-uint8_t *lm_canvas_to_png(const lm_canvas *canvas, size_t *length)
-{
-    if (!canvas || !canvas->pixels || canvas->width <= 0 || canvas->height <= 0)
-        return NULL;
+uint8_t *lm_canvas_to_png(const lm_canvas *canvas, size_t *length) {
+    if (!canvas || !canvas->pixels || canvas->width <= 0 || canvas->height <= 0) return NULL;
     size_t width = (size_t)canvas->width;
     size_t height = (size_t)canvas->height;
     size_t raw = height * (1 + width * 4);
@@ -459,15 +431,13 @@ uint8_t *lm_canvas_to_png(const lm_canvas *canvas, size_t *length)
     return png;
 }
 
-int lm_canvas_display(const lm_canvas *canvas)
-{
+int lm_canvas_display(const lm_canvas *canvas) {
     uint8_t *bmp = lm_canvas_to_bmp(canvas);
-    
+
     char *encoded = lm_base64_encode(bmp, calc_bmp_size(canvas));
     free(bmp);
 
-    if (!encoded)
-        return 0;
+    if (!encoded) return 0;
 
     // iTerm2 image encoding
     printf("\033]1337;File=inline=1:%s\007\n", encoded);

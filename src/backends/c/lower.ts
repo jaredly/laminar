@@ -1804,7 +1804,8 @@ export function lowerC(
                 const invalid: Statement = 'return LM_CONV_INVALID;';
                 // A `ref` element is stored in place in the array, not behind a pointer slot, so
                 // the list converts it with the target's helper itself, one level deeper.
-                const elementPlan = plan.element.kind === 'ref' ? refTarget(plan.element) : plan.element;
+                const elementPlan =
+                    plan.element.kind === 'ref' ? refTarget(plan.element) : plan.element;
                 const elementDepth = plan.element.kind === 'ref' ? 'depth + 1' : 'depth';
                 if (concreteLayout.kind === 'vector') {
                     const elementLayout = element(layoutId);
@@ -2301,13 +2302,16 @@ export function lowerC(
                 const helper = wireHelper(parameter, abi.arguments[index]!, 'out');
                 const s = wireVar('status');
                 body.push(cc`${wire} ${value} = (${wire}){0};`);
-                body.push(cc`int ${s} = ${use(helper)}(arg${index}, &${value}, &inputs${da(parameter, '0')});`, {
-                    head: `if (${s})`,
-                    body: [
-                        'lm_arena_reset(&inputs);',
-                        cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid operation argument");`,
-                    ],
-                });
+                body.push(
+                    cc`int ${s} = ${use(helper)}(arg${index}, &${value}, &inputs${da(parameter, '0')});`,
+                    {
+                        head: `if (${s})`,
+                        body: [
+                            'lm_arena_reset(&inputs);',
+                            cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid operation argument");`,
+                        ],
+                    },
+                );
                 if (parameter.kind === 'unit') {
                     // A unit parameter carries no payload at all.
                 } else if (parameter.kind === 'record' || parameter.kind === 'union')
@@ -2526,12 +2530,15 @@ export function lowerC(
                 const s = wireVar('status');
                 body.push(cc`${type(layoutId)} ${value} = (${type(layoutId)}){0};`);
                 if (entry.argsType) {
-                    body.push(cc`int ${s} = ${use(helper)}(args->a${index}, &${value}${da(parameter, '0')});`, {
-                        head: `if (${s})`,
-                        body: [
-                            cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry argument");`,
-                        ],
-                    });
+                    body.push(
+                        cc`int ${s} = ${use(helper)}(args->a${index}, &${value}${da(parameter, '0')});`,
+                        {
+                            head: `if (${s})`,
+                            body: [
+                                cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry argument");`,
+                            ],
+                        },
+                    );
                 } else unsupported('Parameter without an argument struct');
                 callArgs.push(value);
                 if (parameter.kind === 'resource') borrowedCells.push(value);

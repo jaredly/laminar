@@ -172,7 +172,10 @@ test('invalid signature gaps and unknown action bugs cannot become successful sy
     grammar.rules.TopItem = [
         {
             pat: original.find(
-                (r) => r.pat.type === 'rule' && r.pat.rule.type === 'id' && r.pat.rule.text === 'FileItem',
+                (r) =>
+                    r.pat.type === 'rule' &&
+                    r.pat.rule.type === 'id' &&
+                    r.pat.rule.text === 'FileItem',
             )!.pat,
             res: () => {
                 throw new Error('compiler bug');

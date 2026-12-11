@@ -1,4 +1,4 @@
-import {checkedEntry} from './backend/checked-entry.ts';
+import { checkedEntry } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from './backend/checked-source.ts';
 

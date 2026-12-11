@@ -82,7 +82,8 @@ export function toHex(bytes: ArrayLike<number>): string {
 }
 
 export function fromHex(text: string): Uint8Array {
-    if (text.length % 2 !== 0 || /[^0-9a-f]/.test(text)) throw new Error(`not lower-case hex: ${text}`);
+    if (text.length % 2 !== 0 || /[^0-9a-f]/.test(text))
+        throw new Error(`not lower-case hex: ${text}`);
     const out = new Uint8Array(text.length / 2);
     for (let i = 0; i < out.length; i++) out[i] = parseInt(text.slice(2 * i, 2 * i + 2), 16);
     return out;
@@ -104,7 +105,12 @@ export function actions(node: ViewNode, out: Action[] = []): Action[] {
             out.push({ kind: 'button', label: node.items[0], message: node.items[1] });
             break;
         case 'Checkbox':
-            out.push({ kind: 'checkbox', label: node.items[0], message: node.items[2], checked: node.items[1] });
+            out.push({
+                kind: 'checkbox',
+                label: node.items[0],
+                message: node.items[2],
+                checked: node.items[1],
+            });
             break;
         case 'Text':
             break;
@@ -114,7 +120,9 @@ export function actions(node: ViewNode, out: Action[] = []): Action[] {
 
 /** A value as JSON text: a bigint (a `U64`) is written as its decimal digits in a string. */
 export function jsonText(value: unknown): string {
-    return JSON.stringify(value, (_key, item) => (typeof item === 'bigint' ? item.toString() : item));
+    return JSON.stringify(value, (_key, item) =>
+        typeof item === 'bigint' ? item.toString() : item,
+    );
 }
 
 /**
@@ -143,9 +151,18 @@ export function viewText(node: ViewNode): string {
 /** UTF-8 (the Node profile has no text-decoder type). */
 function utf8(bytes: Uint8Array): string {
     let out = '';
-    for (let i = 0; i < bytes.length; ) {
+    for (let i = 0; i < bytes.length;) {
         const b = bytes[i++]!;
-        const extra = b < 0x80 ? 0 : b >= 0xc2 && b < 0xe0 ? 1 : b >= 0xe0 && b < 0xf0 ? 2 : b >= 0xf0 && b < 0xf5 ? 3 : -1;
+        const extra =
+            b < 0x80
+                ? 0
+                : b >= 0xc2 && b < 0xe0
+                  ? 1
+                  : b >= 0xe0 && b < 0xf0
+                    ? 2
+                    : b >= 0xf0 && b < 0xf5
+                      ? 3
+                      : -1;
         if (extra < 0 || i + extra > bytes.length) throw new Error('invalid UTF-8 in a snapshot');
         let code = extra === 0 ? b : b & (0x3f >> extra);
         for (let k = 0; k < extra; k++) {
@@ -271,7 +288,11 @@ export type LoopOptions = {
     onFatal?: (error: unknown) => void;
 };
 
-type Encoded = { ok: boolean; bytes?: Uint8Array; errors?: readonly { code: string; path: readonly string[] }[] };
+type Encoded = {
+    ok: boolean;
+    bytes?: Uint8Array;
+    errors?: readonly { code: string; path: readonly string[] }[];
+};
 
 /**
  * The model-holding loop. Entries are sequential; the generated module is reusable after a completed
@@ -313,7 +334,14 @@ export class Loop {
     #frame(op: string, result: Step): Frame {
         if (!this.#options.trace) {
             this.#adopt(result, undefined);
-            return { op, status: result.status, message: result.message, snapshot: '', model: null, view: '' };
+            return {
+                op,
+                status: result.status,
+                message: result.message,
+                snapshot: '',
+                model: null,
+                view: '',
+            };
         }
         // The dev trace shows the saved model. A model the persistence entry cannot save (a `Float` that
         // is infinite or not a number) ends the entry with the save status and the host keeps what it had.
@@ -343,7 +371,8 @@ export class Loop {
             const result = step();
             // 0 is ok and 3 a rejection (the model it was given); anything else (a bad snapshot) leaves
             // the host where it was.
-            if (result.status !== 0 && result.status !== 3) return failure(op, result.status, result.message);
+            if (result.status !== 0 && result.status !== 3)
+                return failure(op, result.status, result.message);
             return this.#frame(op, result);
         } catch (error) {
             if (error instanceof this.#program.LifecycleError) throw error;
@@ -362,7 +391,9 @@ export class Loop {
 
     /** Restore saved snapshot bytes (`platformLoad`). */
     restore(bytes: Uint8Array, op = 'restore'): Frame {
-        return this.#run(op, () => this.#program.platformLoad(new this.#program.Vector(Array.from(bytes))));
+        return this.#run(op, () =>
+            this.#program.platformLoad(new this.#program.Vector(Array.from(bytes))),
+        );
     }
 
     /** Send a message value to the program with the model the host holds. */
@@ -374,13 +405,20 @@ export class Loop {
 
     click(index: number): Frame {
         const action = this.actions()[index - 1];
-        return action === undefined ? failure('click', -3, `no action ${index}`) : this.send(action.message, 'click');
+        return action === undefined
+            ? failure('click', -3, `no action ${index}`)
+            : this.send(action.message, 'click');
     }
 
     /** The current model and view again, without calling the program. */
     show(): Frame {
         if (!this.#held) return failure('show', -2, 'no model: start first');
-        return this.#frame('show', { status: 0, model: this.#model, view: this.#view!, message: '' });
+        return this.#frame('show', {
+            status: 0,
+            model: this.#model,
+            view: this.#view!,
+            message: '',
+        });
     }
 
     /** One command in the JSON form the terminal host reads from standard input. */
@@ -394,9 +432,16 @@ export class Loop {
                 return this.restore(fromHex(command.snapshot));
             case 'restoreModel': {
                 const encoded = this.#options.encodeModel?.(command.model) as Encoded | undefined;
-                if (encoded === undefined) return failure('restoreModel', -4, 'restoreModel needs a generated encoder');
+                if (encoded === undefined)
+                    return failure('restoreModel', -4, 'restoreModel needs a generated encoder');
                 if (!encoded.ok)
-                    return failure('restoreModel', 1, (encoded.errors ?? []).map((e) => `${e.code}:${e.path.join('.')}`).join('|'));
+                    return failure(
+                        'restoreModel',
+                        1,
+                        (encoded.errors ?? [])
+                            .map((e) => `${e.code}:${e.path.join('.')}`)
+                            .join('|'),
+                    );
                 return this.restore(encoded.bytes!, 'restoreModel');
             }
             case 'send':

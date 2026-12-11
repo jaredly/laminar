@@ -6,11 +6,7 @@
  * what it points at. Such a call stays a call.
  */
 import { isExpr } from '../../backend/imperative/code.ts';
-import {
-    flatten,
-    loopTailCalls,
-    type TailDialect,
-} from '../../backend/imperative/tail-calls.ts';
+import { flatten, loopTailCalls, type TailDialect } from '../../backend/imperative/tail-calls.ts';
 import {
     expressions,
     isLocal,
@@ -22,8 +18,7 @@ import {
  * The address of a local, or of part of one, however it is parenthesized, and so also of a
  * compound literal. `&pointer->member` and `&(*pointer).member` point elsewhere.
  */
-const frameAddress =
-    /(?<!&)&(?!&)[\s(]*[A-Za-z_]\w*(?:[\s)]*\.\w+)*(?![\w.])(?![\s)]*->)/;
+const frameAddress = /(?<!&)&(?!&)[\s(]*[A-Za-z_]\w*(?:[\s)]*\.\w+)*(?![\w.])(?![\s)]*->)/;
 /** String and character constants, whose text says nothing about the code. */
 const constants = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
 /** An interpolation works on a builder in the frame, but what it makes is on the heap. */
@@ -57,7 +52,7 @@ function pointingLocals(body: Statement[]): (text: string) => boolean {
         const code = text.replace(constants, '""').replace(builder, 'builder(');
         return frameAddress.test(code) || words(code).some((word) => pointing.has(word));
     };
-    for (let grew = true; grew; ) {
+    for (let grew = true; grew;) {
         grew = false;
         for (const { name, value } of writes)
             if (!pointing.has(name) && !scalars.has(name) && points(value)) {
@@ -85,7 +80,8 @@ export function loopSelfTailCalls(
     visit(flat, (s) => {
         const texts = isLocal(s) ? [String(s.value ?? '')] : isExpr(s) ? [String(s)] : [];
         environment ||= texts.some(
-            (text) => text !== '(void)environment;' && /(?<![.>])\benvironment\b(?!\s*[=.])/.test(text),
+            (text) =>
+                text !== '(void)environment;' && /(?<![.>])\benvironment\b(?!\s*[=.])/.test(text),
         );
     });
     if (environment) return body;
@@ -142,8 +138,7 @@ export function loopSelfTailCalls(
         const made = new RegExp(`^(\\w+) ${raised} = (.+);$`, 's').exec(String(call));
         if (!made) return undefined;
         if (!failure || isExpr(failure) || !('head' in failure)) return undefined;
-        if (String(failure.head) !== `if (__builtin_expect(${raised}.failed, 0))`)
-            return undefined;
+        if (String(failure.head) !== `if (__builtin_expect(${raised}.failed, 0))`) return undefined;
         const exit = flatten(failure.body);
         const same = `return (${made[1]}){.failed = true, .as.error = ${raised}.as.error};`;
         if (exit.length !== 1 || String(exit[0]) !== same) return undefined;

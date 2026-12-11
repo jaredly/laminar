@@ -51,17 +51,17 @@ export const cScalar = (v: number | bigint | boolean): string =>
         : typeof v === 'bigint'
           ? cInt(v)
           : Number.isNaN(v)
-          ? 'NAN'
-          : v === Infinity
-            ? 'INFINITY'
-            : v === -Infinity
-              ? '(-INFINITY)'
-              : Object.is(v, -0)
-                ? '(-0.0)'
-                : // Integral literals beyond the safe range exceed every C integer type.
-                  Number.isSafeInteger(v) || /[.e]/.test(String(v))
-                  ? String(v)
-                  : `${v}.0`;
+            ? 'NAN'
+            : v === Infinity
+              ? 'INFINITY'
+              : v === -Infinity
+                ? '(-INFINITY)'
+                : Object.is(v, -0)
+                  ? '(-0.0)'
+                  : // Integral literals beyond the safe range exceed every C integer type.
+                    Number.isSafeInteger(v) || /[.e]/.test(String(v))
+                    ? String(v)
+                    : `${v}.0`;
 export const cSyntax: Syntax = {
     scalar: cScalar,
     binary: (op, left, right) =>

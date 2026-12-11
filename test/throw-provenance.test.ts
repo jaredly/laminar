@@ -60,7 +60,11 @@ describe('throwProvenancePaths', () => {
     });
 
     it('reports a path per throw site and per call', () => {
-        const twoThrows = throwProvenancePaths(graph(node('f', [throwSite(3), throwSite(9)])), id('f'), 'E');
+        const twoThrows = throwProvenancePaths(
+            graph(node('f', [throwSite(3), throwSite(9)])),
+            id('f'),
+            'E',
+        );
         expect(twoThrows).toHaveLength(2);
 
         const diamond = throwProvenancePaths(
@@ -130,10 +134,7 @@ describe('throwProvenancePaths', () => {
 
     it('terminates recursion at a cycle leaf', () => {
         const paths = throwProvenancePaths(
-            graph(
-                node('f', [callSite(1, ref('g'))]),
-                node('g', [callSite(2, ref('f'))]),
-            ),
+            graph(node('f', [callSite(1, ref('g'))]), node('g', [callSite(2, ref('f'))])),
             id('f'),
             'E',
         );

@@ -1,0 +1,29 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Start here
+
+Laminar is a flow-typed language: `~` borrows a value or location, and `:=` updates a location. This repo contains its Bun/TypeScript compiler, reference evaluator, CLI, and browser playground. See the [language guide](docs/language-guide.md) for syntax and [CONTRIBUTING.md](CONTRIBUTING.md) for backend test lanes and formatting scope.
+
+```sh
+bun install                                 # CI uses Bun 1.4.2
+bun run typecheck                           # tsc --noEmit; separate from Bun tests
+bun run format:check                        # CI formatting check; bun run format fixes it
+bun run web:build                           # build the playground into dist/web
+bun run laminar check examples/1-plain-fns.lm
+bun run laminar run examples/1-plain-fns.lm --target reference
+bun test ./test/changed.test.ts -t 'top-level contributor'  # one Bun test by name
+```
+
+**Run targeted tests, not the full suite.** Start with `bun test ./test/<file>.test.ts`, optionally adding `-t '<name regex>'`. Do not run bare `bun test`, `bun run test`, `test:serial`, or `test:full` unless explicitly asked. For a change spanning several files, preview `bun run test:changed --dry-run` before running anything: it can select `test:full` or most regression files. In that case pick named tests or a filtered backend tier instead. `bun run laminar test <file.lm> --filter '<text>'` runs tests *inside a Laminar program*, not Bun tests.
+
+## Compiler map
+
+- `cli/laminar.ts` is the public CLI. `src/compiler-core.ts` exposes browser-safe compiler APIs; `src/compiler.ts` adds build/standalone TS helpers. The core checks and emits from explicit inputs and hosts; keep filesystem and toolchain work in adapters such as `src/module-filesystem.ts` and `src/build.ts`. The Vite playground (`web/`) uses the same core from a worker.
+- `src/frontend/laminar.cst` defines the syntax; `src/frontend/` checks, infers and elaborates it. `src/modules.ts` and `src/module-check.ts` manage module graphs and lowering of checked modules. After editing `laminar.cst`, run `bun run laminar-parser` and check in both generated TS files. Changes to `parser-generator/` that affect generation may also require `bun run self` and `bun run irp`.
+- `src/typed-ir/` lowers checked code, and `src/eval-typed.ts` executes it as the behavioral reference. `src/optimized-ir/` prepares target-neutral IR. `src/specialize/` and `src/representations/` resolve callables and representations as part of lowering to `src/concrete-ir/` for C, Go, and direct Wasm. The generic TS emitter instead lowers from optimized IR; `linear`/`js` is a separate value-passing path. `src/backend/` is shared target machinery; `src/backends/` holds the emitters. `wasm` is direct binary emission; `wasm32`/`wasm-browser` use Emscripten.
+- An app with a platform selects an explicit host contract. `src/platform-project.ts` coordinates checking and assembly; `src/boundary/` validates bindings and derives marshalling plans for the adapters. Use the [platform author guide](docs/platform-author-guide.md) and `examples/platforms/` before adding compiler cases for hosted operations.
+- `check` and the programmatic APIs are strict by default. CLI `run`, `build`, `emit`, and `test` can report type errors yet succeed if the invalid code is never reached; pass `--type-errors strict` to reject them. Bun tests set `LAMINAR_VERIFY_IR=1`; set it before launching the CLI to debug an IR invariant.
+
+The [architecture guide](docs/architecture.md) links phase contracts and describes corpus ownership. Many root-level `src/` evaluators are historical; start at the compiler entry points above when changing current semantics.

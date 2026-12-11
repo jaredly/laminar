@@ -102,18 +102,26 @@ rep(${reps}, 0)
             const target = detectTarget(targetName);
             const program = checkSource(source);
             const compiled = compileProgram(program, source, { target });
-            const built = buildCompiled(compiled, target, { directory: dir, optimize: true, sanitize: false });
+            const built = buildCompiled(compiled, target, {
+                directory: dir,
+                optimize: true,
+                sanitize: false,
+            });
             const times: number[] = [];
             let output = '';
             let ok = true;
             for (let s = 0; s < samples + 1; s++) {
                 const at = performance.now();
-                const run = spawnSync(built.command, built.args, { encoding: 'utf8', timeout: 600_000 });
+                const run = spawnSync(built.command, built.args, {
+                    encoding: 'utf8',
+                    timeout: 600_000,
+                });
                 const ms = performance.now() - at;
                 output = (run.stdout ?? '').trim();
                 if (run.status !== 0 || output !== expected) {
                     ok = false;
-                    output = `${output} (expected ${expected}, status ${run.status}) ${run.stderr ?? ''}`.trim();
+                    output =
+                        `${output} (expected ${expected}, status ${run.status}) ${run.stderr ?? ''}`.trim();
                     break;
                 }
                 if (s > 0) times.push(ms); // the first run warms caches and is dropped
@@ -138,6 +146,9 @@ rep(${reps}, 0)
     }
 }
 
-writeFileSync(join(out, 'results.json'), JSON.stringify({ samples, cells: CELLS, results }, null, 2));
+writeFileSync(
+    join(out, 'results.json'),
+    JSON.stringify({ samples, cells: CELLS, results }, null, 2),
+);
 console.log(`wrote ${join(out, 'results.json')}`);
 if (failed) process.exit(1);

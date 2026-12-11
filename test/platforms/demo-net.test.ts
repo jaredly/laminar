@@ -13,14 +13,7 @@
 // an adapter must implement every hosted operation (see the platform Readme).
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawn, type ChildProcess } from 'node:child_process';
-import {
-    cpSync,
-    mkdtempSync,
-    readFileSync,
-    realpathSync,
-    rmSync,
-    writeFileSync,
-} from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,7 +116,11 @@ describe('the demo-net platform: layout and contract', () => {
             'Task.spawn': { service: 'task.spawn', version: 1, effects: ['Task.Spawn'] },
             'Channel.new': { service: 'channel.new', version: 1, effects: ['Channel.Channel'] },
             'Channel.send': { service: 'channel.send', version: 1, effects: ['Channel.Channel'] },
-            'Channel.recv': { service: 'channel.receive', version: 1, effects: ['Channel.Channel'] },
+            'Channel.recv': {
+                service: 'channel.receive',
+                version: 1,
+                effects: ['Channel.Channel'],
+            },
             'Clock.sleep': { service: 'clock.sleep', version: 1, effects: ['Clock.Sleep'] },
         });
         expect(adapter.runtimeServices.slots).toEqual({
@@ -295,9 +292,7 @@ execution('demo-net execution: one connection, tasks and a clean shutdown', () =
         );
         expect(reply).toEqual({ status: 200, body: 'hello from demo-net: /hello\n' });
         // The spawned task slept, sent on the channel, and main received it before accepting.
-        expect(server.stdout()).toBe(
-            `channel says task\nlistening on http://localhost:${port}\n`,
-        );
+        expect(server.stdout()).toBe(`channel says task\nlistening on http://localhost:${port}\n`);
         expect(server.stderr()).toBe('');
         expect(await server.exited).toEqual({ code: 0, signal: null });
     });

@@ -237,15 +237,27 @@ const stdout: Record<string, Expected> = {
 };
 
 export const corpus: CorpusCase[] = [
-    { name: 'notes: migration, parameters, Unicode, NULLs, 64-bit text', app: 'notes', stdout: stdout.notes! },
+    {
+        name: 'notes: migration, parameters, Unicode, NULLs, 64-bit text',
+        app: 'notes',
+        stdout: stdout.notes!,
+    },
     { name: 'types: storage classes and strict typed reads', app: 'types', stdout: stdout.types! },
     { name: 'errors: the checked-error taxonomy', app: 'errors', stdout: stdout.errors! },
     { name: 'params: parameter counts and binding shapes', app: 'params', stdout: stdout.params! },
     { name: 'bank: transactions, savepoints, rollback', app: 'bank', stdout: stdout.bank! },
     { name: 'query: Value round trips', app: 'query', stdout: stdout.query! },
-    { name: 'statements: scoped lifetimes and nesting', app: 'statements', stdout: stdout.statements! },
+    {
+        name: 'statements: scoped lifetimes and nesting',
+        app: 'statements',
+        stdout: stdout.statements!,
+    },
     { name: 'report: aggregates and a 100k-row scan', app: 'report', stdout: stdout.report! },
-    { name: 'int-range: Int is exact on C, a safe-range number on ts-node', app: 'int-range', stdout: stdout['int-range']! },
+    {
+        name: 'int-range: Int is exact on C, a safe-range number on ts-node',
+        app: 'int-range',
+        stdout: stdout['int-range']!,
+    },
     {
         name: 'busy: a second connection holds the lock',
         app: 'busy',

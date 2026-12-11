@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { Solver, TypeDiagnostic, con, fn, needs, plain, printType, type Ty } from '../src/frontend/types.ts';
+import {
+    Solver,
+    TypeDiagnostic,
+    con,
+    fn,
+    needs,
+    plain,
+    printType,
+    type Ty,
+} from '../src/frontend/types.ts';
 
 const int = con('Float'),
     bool = con('Bool');

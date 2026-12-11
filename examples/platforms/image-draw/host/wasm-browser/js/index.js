@@ -35,7 +35,11 @@ export async function createImageDraw(options = {}) {
             module.HEAPU8.set(bytes, buffer);
             const status = module._image_draw(buffer, bytes.length);
             if (status === 70)
-                return { ok: false, kind: 'fatal', message: 'the program stopped with a fatal outcome' };
+                return {
+                    ok: false,
+                    kind: 'fatal',
+                    message: 'the program stopped with a fatal outcome',
+                };
             if (status === 71)
                 return { ok: false, kind: 'fatal', message: 'a canvas was not released' };
             if (status !== 0)

@@ -33,7 +33,10 @@ export type Script = {
 // ---------------------------------------------------------------------------------------------
 // counter
 
-const counter = (count: number, handled: number) => ({ count: String(count), handled: String(handled) });
+const counter = (count: number, handled: number) => ({
+    count: String(count),
+    handled: String(handled),
+});
 
 const COUNTER_CONTROLS = '[1] -  [2] +  [3] x2  [4] reset';
 const counterScreen = (count: number, handled: number) => [
@@ -46,9 +49,18 @@ export const counterScript: Script = {
     app: 'counter',
     steps: [
         { cmd: { op: 'show' }, expect: { status: -2, message: 'no model: start first' } },
-        { cmd: { op: 'start' }, expect: { status: 0, model: counter(0, 0), screen: counterScreen(0, 0) } },
-        { cmd: { op: 'send', msg: { tag: 'Increment' } }, expect: { status: 0, model: counter(1, 1), screen: counterScreen(1, 1) } },
-        { cmd: { op: 'click', index: 3 }, expect: { status: 0, model: counter(2, 2), screen: counterScreen(2, 2) } },
+        {
+            cmd: { op: 'start' },
+            expect: { status: 0, model: counter(0, 0), screen: counterScreen(0, 0) },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Increment' } },
+            expect: { status: 0, model: counter(1, 1), screen: counterScreen(1, 1) },
+        },
+        {
+            cmd: { op: 'click', index: 3 },
+            expect: { status: 0, model: counter(2, 2), screen: counterScreen(2, 2) },
+        },
         { cmd: { op: 'click', index: 2 }, expect: { status: 0, model: counter(3, 3) } },
         { cmd: { op: 'click', index: 3 }, expect: { status: 0, model: counter(6, 4) } },
         { cmd: { op: 'click', index: 1 }, expect: { status: 0, model: counter(5, 5) } },
@@ -63,20 +75,45 @@ export const counterScript: Script = {
                 screen: [...counterScreen(0, 6), 'rejected: count is already zero'],
             },
         },
-        { cmd: { op: 'send', msg: { tag: 'Refuse' } }, expect: { status: 3, message: 'refused', model: counter(0, 6) } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Refuse' } },
+            expect: { status: 3, message: 'refused', model: counter(0, 6) },
+        },
         // The boundary refuses a message that is not a valid `Msg` (status 2; the program never runs) ...
-        { cmd: { op: 'send', msg: { tag: 'Bogus' } }, expect: { status: 2, message: 'platformStep parameter 1: unknown case "Bogus"' } },
-        { cmd: { op: 'send', msg: { tag: 'Increment', items: [1] } }, expect: { status: 2, message: 'platformStep parameter 1.Increment: a case without a payload must omit items' } },
-        { cmd: { op: 'send', msg: 'Increment' }, expect: { status: 2, message: 'platformStep parameter 1: expected an object' } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Bogus' } },
+            expect: { status: 2, message: 'platformStep parameter 1: unknown case "Bogus"' },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Increment', items: [1] } },
+            expect: {
+                status: 2,
+                message:
+                    'platformStep parameter 1.Increment: a case without a payload must omit items',
+            },
+        },
+        {
+            cmd: { op: 'send', msg: 'Increment' },
+            expect: { status: 2, message: 'platformStep parameter 1: expected an object' },
+        },
         // ... and `platformLoad` refuses bad snapshot bytes (status 1), with the program's own errors.
-        { cmd: { op: 'restore', snapshot: 'ff' }, expect: { status: 1, message: 'transport-tag:' } },
+        {
+            cmd: { op: 'restore', snapshot: 'ff' },
+            expect: { status: 1, message: 'transport-tag:' },
+        },
         // A snapshot of the wrong shape: a bare `true`.
         { cmd: { op: 'restore', snapshot: '0101' }, expect: { status: 1, message: 'shape:' } },
         { cmd: { op: 'click', index: 9 }, expect: { status: -3, message: 'no action 9' } },
         { cmd: { op: 'unknown' }, expect: { status: -4, message: 'unknown command unknown' } },
         // Failed and rejected entries left the model where it was, and the module is reusable.
-        { cmd: { op: 'show' }, expect: { status: 0, model: counter(0, 6), screen: counterScreen(0, 6) } },
-        { cmd: { op: 'send', msg: { tag: 'Increment' } }, expect: { status: 0, model: counter(1, 7) } },
+        {
+            cmd: { op: 'show' },
+            expect: { status: 0, model: counter(0, 6), screen: counterScreen(0, 6) },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Increment' } },
+            expect: { status: 0, model: counter(1, 7) },
+        },
     ],
 };
 
@@ -117,7 +154,10 @@ export type Outcome =
 
 const power = (n: number): number => (n === 0 ? 1 : 10 * power(n - 1));
 
-export function formUpdate(model: Model, msg: { tag: string; items?: (string | number)[] }): Outcome {
+export function formUpdate(
+    model: Model,
+    msg: { tag: string; items?: (string | number)[] },
+): Outcome {
     // A text payload is a string, an amount an `Int` (a JS number).
     const text = msg.items?.[0] as string | undefined;
     const amount = Number(text ?? 0);
@@ -127,14 +167,18 @@ export function formUpdate(model: Model, msg: { tag: string; items?: (string | n
     };
     switch (msg.tag) {
         case 'Rename':
-            return text === undefined || text === '' ? { kind: 'rejected', why: 'name is empty' } : done({ name: text });
+            return text === undefined || text === ''
+                ? { kind: 'rejected', why: 'name is empty' }
+                : done({ name: text });
         case 'Toggle':
             return done({ agreed: !model.agreed });
         case 'Cycle':
             return done({ mode: { Draft: 'Review', Review: 'Done', Done: 'Draft' }[model.mode]! });
         case 'Louder': {
             const level = model.volume + amount;
-            return level < 0 || level > 255 ? { kind: 'rejected', why: 'volume out of range' } : done({ volume: level });
+            return level < 0 || level > 255
+                ? { kind: 'rejected', why: 'volume out of range' }
+                : done({ volume: level });
         }
         case 'Tick':
             return done({ ticks: model.ticks + 1 });
@@ -153,7 +197,12 @@ export function formUpdate(model: Model, msg: { tag: string; items?: (string | n
         case 'Unnote':
             return done({ note: { tag: 'None' } });
         case 'Move':
-            return done({ spot: { x: String(Number(model.spot.x) + amount), y: String(Number(model.spot.y) - amount) } });
+            return done({
+                spot: {
+                    x: String(Number(model.spot.x) + amount),
+                    y: String(Number(model.spot.y) - amount),
+                },
+            });
         case 'Mark':
             return done({ marker: { tag: 'Some', value: { ...model.spot } } as never });
         case 'Unmark':
@@ -192,14 +241,29 @@ export const formScript: Script = {
             cmd: { op: 'send', msg: { tag: 'Rename', items: [''] } },
             expect: { status: 3, message: 'name is empty', model: form({ name: FUNNY_NAME }) },
         },
-        { cmd: { op: 'click', index: 1 }, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true }) } },
-        { cmd: { op: 'click', index: 2 }, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, mode: 'Review' }) } },
-        { cmd: { op: 'click', index: 2 }, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, mode: 'Done' }) } },
-        { cmd: { op: 'click', index: 2 }, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, mode: 'Draft' }) } },
+        {
+            cmd: { op: 'click', index: 1 },
+            expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true }) },
+        },
+        {
+            cmd: { op: 'click', index: 2 },
+            expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, mode: 'Review' }) },
+        },
+        {
+            cmd: { op: 'click', index: 2 },
+            expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, mode: 'Done' }) },
+        },
+        {
+            cmd: { op: 'click', index: 2 },
+            expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, mode: 'Draft' }) },
+        },
         // volume is a U8: 10 + 40 + 40 + 40 + 40 + 40 + 40 = 250, then 290 leaves the range.
         ...Array.from({ length: 6 }, (_, i) => ({
             cmd: { op: 'click', index: 3 } as Cmd,
-            expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, volume: 10 + 40 * (i + 1) }) },
+            expect: {
+                status: 0,
+                model: form({ name: FUNNY_NAME, agreed: true, volume: 10 + 40 * (i + 1) }),
+            },
         })),
         {
             cmd: { op: 'click', index: 3 },
@@ -212,17 +276,44 @@ export const formScript: Script = {
         // The lower bound, then the way back.
         ...Array.from({ length: 6 }, (_, i) => ({
             cmd: { op: 'click', index: 4 } as Cmd,
-            expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, volume: 250 - 40 * (i + 1) }) },
+            expect: {
+                status: 0,
+                model: form({ name: FUNNY_NAME, agreed: true, volume: 250 - 40 * (i + 1) }),
+            },
         })),
         {
             cmd: { op: 'click', index: 4 },
-            expect: { status: 3, message: 'volume out of range', model: form({ name: FUNNY_NAME, agreed: true, volume: 10 }) },
+            expect: {
+                status: 3,
+                message: 'volume out of range',
+                model: form({ name: FUNNY_NAME, agreed: true, volume: 10 }),
+            },
         },
-        { cmd: { op: 'send', msg: { tag: 'Tick' } }, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, ticks: 1 }) } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Tick' } },
+            expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, ticks: 1 }) },
+        },
         // A U64 that passes 2^53 and then wraps to zero.
         ...Array.from({ length: 62 }, () => ({ cmd: shift as Cmd, expect: { status: 0 } })),
-        { cmd: shift, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, ticks: 1, big: '9223372036854775808' }) } },
-        { cmd: shift, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, ticks: 1, big: '0' }) } },
+        {
+            cmd: shift,
+            expect: {
+                status: 0,
+                model: form({
+                    name: FUNNY_NAME,
+                    agreed: true,
+                    ticks: 1,
+                    big: '9223372036854775808',
+                }),
+            },
+        },
+        {
+            cmd: shift,
+            expect: {
+                status: 0,
+                model: form({ name: FUNNY_NAME, agreed: true, ticks: 1, big: '0' }),
+            },
+        },
         // Options and nested records.
         { cmd: { op: 'send', msg: { tag: 'Annotate', items: ['né'] } }, expect: { status: 0 } },
         { cmd: { op: 'click', index: 6 }, expect: { status: 0 } },
@@ -233,10 +324,26 @@ export const formScript: Script = {
         { cmd: { op: 'send', msg: { tag: 'Unmark' } }, expect: { status: 0 } },
         // Floats: exact fractions, a negative, zero, a large value and a descent through the subnormal
         // range to zero (halving: exact in the normal range, rounded to even below it).
-        { cmd: { op: 'send', msg: { tag: 'Third', items: [1] } }, expect: { status: 0, model: form({ name: FUNNY_NAME, agreed: true, ticks: 1, big: '0', ratio: 1 / 3, spot: { x: '4', y: '-4' } }) } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Third', items: [1] } },
+            expect: {
+                status: 0,
+                model: form({
+                    name: FUNNY_NAME,
+                    agreed: true,
+                    ticks: 1,
+                    big: '0',
+                    ratio: 1 / 3,
+                    spot: { x: '4', y: '-4' },
+                }),
+            },
+        },
         { cmd: { op: 'send', msg: { tag: 'Third', items: [-7] } }, expect: { status: 0 } },
         { cmd: { op: 'send', msg: { tag: 'Third', items: [0] } }, expect: { status: 0 } },
-        { cmd: { op: 'send', msg: { tag: 'Third', items: [9007199254740991] } }, expect: { status: 0 } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Third', items: [9007199254740991] } },
+            expect: { status: 0 },
+        },
         { cmd: { op: 'send', msg: { tag: 'Third', items: [1] } }, expect: { status: 0 } },
         ...Array.from({ length: 3 }, () => ({ cmd: grow as Cmd, expect: { status: 0 } })),
         // The next multiplication overflows to infinity. The program holds that model happily, but the
@@ -248,9 +355,24 @@ export const formScript: Script = {
         ...Array.from({ length: 110 }, () => ({ cmd: halve as Cmd, expect: { status: 0 } })),
         { cmd: { op: 'send', msg: { tag: 'Third', items: [-7] } }, expect: { status: 0 } },
         ...Array.from({ length: 4 }, () => ({ cmd: halve as Cmd, expect: { status: 0 } })),
-        { cmd: { op: 'send', msg: { tag: 'Oops', items: ['because'] } }, expect: { status: 3, message: 'because' } },
-        { cmd: { op: 'send', msg: { tag: 'Louder', items: [12.5] } }, expect: { status: 2, message: 'platformStep parameter 1.Louder.items[0]: expected a safe integer' } },
-        { cmd: { op: 'send', msg: { tag: 'Rename', items: [5] } }, expect: { status: 2, message: 'platformStep parameter 1.Rename.items[0]: expected a string' } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Oops', items: ['because'] } },
+            expect: { status: 3, message: 'because' },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Louder', items: [12.5] } },
+            expect: {
+                status: 2,
+                message: 'platformStep parameter 1.Louder.items[0]: expected a safe integer',
+            },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Rename', items: [5] } },
+            expect: {
+                status: 2,
+                message: 'platformStep parameter 1.Rename.items[0]: expected a string',
+            },
+        },
         { cmd: { op: 'show' }, expect: { status: 0 } },
     ],
 };
@@ -266,9 +388,15 @@ export const fatalScript: Script = {
     defer: true,
     steps: [
         { cmd: { op: 'start' }, expect: { status: 0, model: fatalModel(0) } },
-        { cmd: { op: 'send', msg: { tag: 'Increment' } }, expect: { status: 0, model: fatalModel(1) } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Increment' } },
+            expect: { status: 0, model: fatalModel(1) },
+        },
         { cmd: { op: 'send', msg: { tag: 'Boom' } }, expect: { status: -1, message: 'fatal' } },
-        { cmd: { op: 'send', msg: { tag: 'Increment' } }, expect: { status: 0, model: fatalModel(2) } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Increment' } },
+            expect: { status: 0, model: fatalModel(2) },
+        },
         { cmd: { op: 'click', index: 2 }, expect: { status: -1, message: 'fatal' } },
         { cmd: { op: 'click', index: 1 }, expect: { status: 0, model: fatalModel(3) } },
         { cmd: { op: 'show' }, expect: { status: 0, model: fatalModel(3) } },
@@ -283,7 +411,10 @@ export type Task = { id: string; title: string; done: boolean };
 const task = (id: number, title: string, done = false): Task => ({ id: String(id), title, done });
 export const todo = (items: Task[], nextId: number) => ({ items, nextId: String(nextId) });
 
-export const todoAdd = (title: unknown): Cmd => ({ op: 'send', msg: { tag: 'Add', items: [title] } });
+export const todoAdd = (title: unknown): Cmd => ({
+    op: 'send',
+    msg: { tag: 'Add', items: [title] },
+});
 const toggle = (id: number): Cmd => ({ op: 'send', msg: { tag: 'Toggle', items: [id] } });
 const remove = (id: number): Cmd => ({ op: 'send', msg: { tag: 'Remove', items: [id] } });
 const rename = (id: number, title: string): Cmd => ({
@@ -298,7 +429,9 @@ export const TODO_TITLE = 'Zoë "the" \\ 😀\n\t';
 export const todoScreen = (items: Task[]) => [
     `${items.length} tasks, ${items.filter((t) => t.done).length} done`,
     '[1] add  [2] clear done',
-    ...items.map((t, i) => `[${2 * i + 3}] [${t.done ? 'x' : ' '}] ${t.title}  [${2 * i + 4}] remove`),
+    ...items.map(
+        (t, i) => `[${2 * i + 3}] [${t.done ? 'x' : ' '}] ${t.title}  [${2 * i + 4}] remove`,
+    ),
 ];
 
 const t1 = task(1, 'task 1');
@@ -312,42 +445,103 @@ export const todoScript: Script = {
     steps: [
         { cmd: { op: 'start' }, expect: { status: 0, model: todo([], 1), screen: todoScreen([]) } },
         // The view's first action adds a task titled with the next identity.
-        { cmd: { op: 'click', index: 1 }, expect: { status: 0, model: todo([t1], 2), screen: todoScreen([t1]) } },
+        {
+            cmd: { op: 'click', index: 1 },
+            expect: { status: 0, model: todo([t1], 2), screen: todoScreen([t1]) },
+        },
         { cmd: { op: 'click', index: 1 }, expect: { status: 0, model: todo([t1, t2], 3) } },
         { cmd: todoAdd(TODO_TITLE), expect: { status: 0, model: todo([t1, t2, t3], 4) } },
         // The checkbox of the n-th task is action 2n+1, its remove button 2n+2.
-        { cmd: { op: 'click', index: 3 }, expect: { status: 0, model: todo([{ ...t1, done: true }, t2, t3], 4) } },
+        {
+            cmd: { op: 'click', index: 3 },
+            expect: { status: 0, model: todo([{ ...t1, done: true }, t2, t3], 4) },
+        },
         {
             cmd: { op: 'click', index: 7 },
-            expect: { status: 0, model: todo([{ ...t1, done: true }, t2, { ...t3, done: true }], 4) },
+            expect: {
+                status: 0,
+                model: todo([{ ...t1, done: true }, t2, { ...t3, done: true }], 4),
+            },
         },
         {
             cmd: { op: 'show' },
-            expect: { status: 0, model: todo([{ ...t1, done: true }, t2, { ...t3, done: true }], 4) },
+            expect: {
+                status: 0,
+                model: todo([{ ...t1, done: true }, t2, { ...t3, done: true }], 4),
+            },
         },
-        { cmd: { op: 'click', index: 2 }, expect: { status: 0, model: todo([t2], 4), screen: todoScreen([t2]) } },
+        {
+            cmd: { op: 'click', index: 2 },
+            expect: { status: 0, model: todo([t2], 4), screen: todoScreen([t2]) },
+        },
         // Rejections keep the model, and the host stays usable.
         { cmd: clearDone, expect: { status: 3, message: 'nothing is done', model: todo([t2], 4) } },
-        { cmd: todoAdd(''), expect: { status: 3, message: 'title is empty', model: todo([t2], 4) } },
-        { cmd: rename(2, ''), expect: { status: 3, message: 'title is empty', model: todo([t2], 4) } },
+        {
+            cmd: todoAdd(''),
+            expect: { status: 3, message: 'title is empty', model: todo([t2], 4) },
+        },
+        {
+            cmd: rename(2, ''),
+            expect: { status: 3, message: 'title is empty', model: todo([t2], 4) },
+        },
         { cmd: rename(9, 'x'), expect: { status: 3, message: 'no task 9', model: todo([t2], 4) } },
         { cmd: toggle(1), expect: { status: 3, message: 'no task 1', model: todo([t2], 4) } },
         { cmd: remove(1), expect: { status: 3, message: 'no task 1', model: todo([t2], 4) } },
         { cmd: rename(2, 'né'), expect: { status: 0, model: todo([task(2, 'né')], 4) } },
-        { cmd: todoAdd('five'), expect: { status: 0, model: todo(kept, 5), screen: todoScreen(kept) } },
-        { cmd: { op: 'click', index: 4 }, expect: { status: 0, model: todo([task(4, 'five')], 5) } },
+        {
+            cmd: todoAdd('five'),
+            expect: { status: 0, model: todo(kept, 5), screen: todoScreen(kept) },
+        },
+        {
+            cmd: { op: 'click', index: 4 },
+            expect: { status: 0, model: todo([task(4, 'five')], 5) },
+        },
         { cmd: remove(4), expect: { status: 0, model: todo([], 5) } },
         // The boundary's validation of a message: tag, arity, payload type, number kind, object shape.
-        { cmd: { op: 'send', msg: { tag: 'Bogus' } }, expect: { status: 2, message: 'platformStep parameter 1: unknown case "Bogus"' } },
-        { cmd: { op: 'send', msg: { tag: 'Add', items: [] } }, expect: { status: 2, message: 'platformStep parameter 1.Add: expected 1 payload item(s), got 0' } },
-        { cmd: { op: 'send', msg: { tag: 'ClearDone', items: ['x'] } }, expect: { status: 2, message: 'platformStep parameter 1.ClearDone: a case without a payload must omit items' } },
-        { cmd: { op: 'send', msg: { tag: 'Add', items: [5] } }, expect: { status: 2, message: 'platformStep parameter 1.Add.items[0]: expected a string' } },
-        { cmd: { op: 'send', msg: { tag: 'Toggle', items: [1.5] } }, expect: { status: 2, message: 'platformStep parameter 1.Toggle.items[0]: expected a safe integer' } },
-        { cmd: { op: 'send', msg: 'ClearDone' }, expect: { status: 2, message: 'platformStep parameter 1: expected an object' } },
+        {
+            cmd: { op: 'send', msg: { tag: 'Bogus' } },
+            expect: { status: 2, message: 'platformStep parameter 1: unknown case "Bogus"' },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Add', items: [] } },
+            expect: {
+                status: 2,
+                message: 'platformStep parameter 1.Add: expected 1 payload item(s), got 0',
+            },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'ClearDone', items: ['x'] } },
+            expect: {
+                status: 2,
+                message:
+                    'platformStep parameter 1.ClearDone: a case without a payload must omit items',
+            },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Add', items: [5] } },
+            expect: {
+                status: 2,
+                message: 'platformStep parameter 1.Add.items[0]: expected a string',
+            },
+        },
+        {
+            cmd: { op: 'send', msg: { tag: 'Toggle', items: [1.5] } },
+            expect: {
+                status: 2,
+                message: 'platformStep parameter 1.Toggle.items[0]: expected a safe integer',
+            },
+        },
+        {
+            cmd: { op: 'send', msg: 'ClearDone' },
+            expect: { status: 2, message: 'platformStep parameter 1: expected an object' },
+        },
         { cmd: { op: 'click', index: 5 }, expect: { status: -3, message: 'no action 5' } },
         { cmd: { op: 'show' }, expect: { status: 0, model: todo([], 5), screen: todoScreen([]) } },
         // A longer list: twelve tasks (identities 5 to 16), every other one finished, then cleared.
-        ...Array.from({ length: 12 }, (_, i) => ({ cmd: todoAdd(`job ${i}`), expect: { status: 0 } })),
+        ...Array.from({ length: 12 }, (_, i) => ({
+            cmd: todoAdd(`job ${i}`),
+            expect: { status: 0 },
+        })),
         ...[5, 7, 9, 11, 13, 15].map((id) => ({ cmd: toggle(id), expect: { status: 0 } })),
         {
             cmd: clearDone,

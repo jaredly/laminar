@@ -1,5 +1,5 @@
 import { executionEnabled } from './backend/backends.ts';
-import {checkedEntry} from './backend/checked-entry.ts';
+import { checkedEntry } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

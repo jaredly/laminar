@@ -8,12 +8,7 @@ import { buildAndRun } from '../../src/backends/c/build.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';
 import { referenceRun } from './reference-run.ts';
-import {
-    checkSource,
-    compileLinear,
-    compileSource,
-    CompileError,
-} from './checked-source.ts';
+import { checkSource, compileLinear, compileSource, CompileError } from './checked-source.ts';
 import { runJs } from '../../src/backends/js/emit.ts';
 import { writeFileSync } from 'node:fs';
 import { internalOutputBindings } from './internal-output.ts';
