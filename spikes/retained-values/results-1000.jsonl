@@ -1,0 +1,4 @@
+{"optimize":true,"generatedCopySites":8}
+{"size":1000,"bytes":50821,"snapshotMs":218.601,"retainedMs":94.056,"updateMs":0.275,"renderMs":80.724,"speedup":2.32}
+{"optimize":true,"lifecycleAssertions":"passed","uncheckedFailureLeavesModuleUsable":true}
+{"fatalTrapLeavesModuleUsable":true}

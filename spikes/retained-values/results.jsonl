@@ -1,0 +1,7 @@
+{"optimize":false,"generatedCopySites":1088}
+{"size":0,"bytes":35,"snapshotMs":1.94,"retainedMs":1.075,"updateMs":0.146,"renderMs":0.601,"speedup":1.8}
+{"size":10,"bytes":507,"snapshotMs":11.952,"retainedMs":3.626,"updateMs":0.148,"renderMs":3.3,"speedup":3.3}
+{"size":100,"bytes":4919,"snapshotMs":246.705,"retainedMs":56.553,"updateMs":4.268,"renderMs":51.033,"speedup":4.36}
+{"size":250,"bytes":12569,"snapshotMs":1259.616,"retainedMs":261.012,"updateMs":28.287,"renderMs":243.557,"speedup":4.83}
+{"optimize":false,"lifecycleAssertions":"passed","uncheckedFailureLeavesModuleUsable":true}
+{"fatalTrapLeavesModuleUsable":true}
