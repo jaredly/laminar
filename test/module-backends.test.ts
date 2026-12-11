@@ -3,13 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { moduleSamples, moduleOptions, opaqueSentinel } from './backend/module-fixtures.ts';
 import { checkSource } from '../src/frontend.ts';
-import { compileSource, compileLinear } from '../src/compiler-core.ts';
+import { compileSource, compileLinear } from './backend/checked-source.ts';
 import { buildCompiled } from '../src/build.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { executionEnabled } from './backend/backends.ts';
-import { compileTs } from '../src/compiler.ts';
+import { compileTs } from './backend/checked-source.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 // Check targets before evaluation, including nested blocks and imported implementations.
@@ -116,7 +116,7 @@ for (const name of ['native', 'go'] as const)
         },
         60_000,
     );
-import { compileLibrary } from '../src/compiler-core.ts';
+import { compileLibrary } from './backend/checked-source.ts';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';

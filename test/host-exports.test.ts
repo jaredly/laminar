@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CompileError, compileLibrary } from '../src/compiler.ts';
+import { CompileError, compileLibrary } from './backend/checked-source.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 
 const source = `fn inc(x) {x + 1}

@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { checkSource } from '../../src/compiler.ts';
+import { checkSource } from './checked-source.ts';
 import { batchCount, seedBatch } from './batches.ts';
 import { checkedEntry, successfulValue } from './checked-entry.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backends.ts';

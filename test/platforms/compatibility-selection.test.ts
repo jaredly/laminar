@@ -10,10 +10,12 @@ import {
 import { hostServiceEffectSlots, isHostService } from '../../src/host-services.ts';
 import { compatibilityOperationEffects } from '../../src/compatibility-platform.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
-import { executeTypedProgram, startTypedProgram } from '../../src/eval-typed.ts';
-import { compileLinear, compileSource } from '../../src/compiler.ts';
+import { executeTypedProgram } from '../../src/eval-typed.ts';
+import { compileLinear, compileSource } from '../backend/checked-source.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { MemoryModuleHost } from '../../src/modules.ts';
+import { internalOutputBindings } from '../backend/internal-output.ts';
+import { legacyTaskSelection } from './test-host.ts';
 
 const restricted = (): ResolvedPlatformSelection =>
     Object.freeze({
@@ -33,7 +35,11 @@ test('bundled selections contain the complete checked hosted inventory and canon
     for (const dual of [false, true]) {
         const selected = bundledPlatformSelection(dual);
         expect(Object.isFrozen(selected.authority)).toBe(true);
-        expect(selected.authority.bindings).toHaveLength(Object.keys(hostServiceEffectSlots).length);
+        // The bundled platform carries only its surviving operations; the scheduler service
+        // descriptors remain for explicit platforms and the test platform.
+        expect(selected.authority.bindings).toHaveLength(
+            Object.keys(compatibilityOperationEffects).length,
+        );
         for (const [name, effects] of Object.entries(compatibilityOperationEffects)) {
             const operation = compatibilityOperation(name);
             expect(selected.bindings.get(name)?.definition).toBe(operation);
@@ -46,13 +52,11 @@ test('bundled selections contain the complete checked hosted inventory and canon
         });
         expect(
             program.imports.some(
-                (i) =>
-                    i.definition.startsWith('native/') && isHostService(i.definition.slice(7)),
+                (i) => i.definition.startsWith('native/') && isHostService(i.definition.slice(7)),
             ),
         ).toBe(false);
-        expect(program.units.some((u) => u.definition === compatibilityOperation('spawn'))).toBe(
-            false,
-        );
+        const spawn = legacyTaskSelection(dual).bindings.get('spawn')!.definition;
+        expect(program.units.some((u) => u.definition === spawn)).toBe(false);
         expect(() => verifyTypedProgram(program)).not.toThrow();
     }
 });
@@ -117,34 +121,26 @@ test('test lowering and explicit embedding selections retain their own authority
             testProgram.program.runtimeAuthority?.entry?.output,
     ).toBe(compatibilityOperation('print'));
     const pure = checkSource('41 + 1', { platformSelection: restricted() });
-    const output: string[] = [];
-    const input = startTypedProgram(
-        checkSource('try getInput("prompt> ") catch { IoError(_) -> "failed" }', {
-            platformSelection: bundledPlatformSelection(),
-        }),
-        { stdout: (text) => output.push(text) },
-    );
-    expect(input.next()).toMatchObject({ done: false, value: { op: 'input' } });
     expect(executeTypedProgram(pure)).toBe(42);
     expect(() => checkSource('print', { platformSelection: restricted() })).toThrow(
         'does not grant',
     );
-    expect(input.next('answer')).toMatchObject({ done: true, value: 'answer' });
-    expect(output.join('')).toBe('prompt> ');
     expect(pure.runtimeAuthority?.bindings).toHaveLength(0);
 });
 
 test('cached or forged imports cannot gain an unselected service or display binding', () => {
-    const allowed = checkSource('42');
+    const allowed = checkSource('42', { serviceBindings: internalOutputBindings() });
     const denied = structuredClone(checkSource('42', { platformSelection: restricted() }));
     denied.imports.push(
         allowed.imports.find((i) => i.definition === compatibilityOperation('print'))!,
     );
     expect(() => verifyTypedProgram(denied)).toThrow('absent from selected platform');
     const malformed = structuredClone(allowed);
-    malformed.runtimeAuthority!.entry!.output = compatibilityOperation('random');
+    malformed.runtimeAuthority!.entry!.output = compatibilityOperation('write');
     expect(() => verifyTypedProgram(malformed)).toThrow('display authority');
-    const callback = structuredClone(checkSource('spawn(fn () ())'));
+    const callback = structuredClone(
+        checkSource('spawn(fn () ())', { platformSelection: legacyTaskSelection() }),
+    );
     callback.runtimeAuthority!.bindings.find(
         (b) => b.service === 'task.spawn',
     )!.signature.callsOnce = [];

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
+import { buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import type { ReferenceValue } from '../src/eval-typed.ts';

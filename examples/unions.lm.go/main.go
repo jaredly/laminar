@@ -2,22 +2,17 @@ package main
 
 import "fmt"
 
-const _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf uint32 = 0
+type Unit struct{}
 
-const _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node uint32 = 1
+const _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa_Leaf uint32 = 0
 
-type _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree struct {
+const _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa_Node uint32 = 1
+
+type _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa struct {
 	tag uint32
 	v0 int64
-	v1 *Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_291e9a0f05
+	v1 *Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_8a8aa75542
 }
-
-type Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_291e9a0f05 struct {
-	item0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree
-	item1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree
-}
-
-type Unit struct{}
 
 type Callable_Union_Circle_Square_Int_Int_to_int64_598ac99a85 struct {
 	environment any
@@ -35,6 +30,11 @@ const Union_Square_Int_Square uint32 = 0
 type Union_Square_Int struct {
 	tag uint32
 	v0 int64
+}
+
+type Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_8a8aa75542 struct {
+	item0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa
+	item1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa
 }
 
 const Union_Circle_Rect_Square_Int_Int_Int_Int_Circle uint32 = 0
@@ -93,7 +93,7 @@ type Backing_Union_Square_Int_97cd806d38 struct {
 	read0 Union_Square_Int
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_rectOr(shape Union_Circle_Rect_Square_Int_Int_Int_Int, other Callable_Union_Circle_Square_Int_Int_to_int64_598ac99a85) int64 {
+func rectOr(shape Union_Circle_Rect_Square_Int_Int_Int_Int, other Callable_Union_Circle_Square_Int_Int_to_int64_598ac99a85) int64 {
 	var v1 int64
 	switch shape.tag {
 	case Union_Circle_Rect_Square_Int_Int_Int_Int_Rect:
@@ -119,23 +119,7 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v1
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(n int64) _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree {
-	return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf, v0: n}
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_grow(shape Union_Circle_Rect_Square_Int_Int_Int_Int) Union_Circle_Rect_Square_Int_Int_Int_Int {
-	var v1 Union_Circle_Rect_Square_Int_Int_Int_Int
-	switch shape.tag {
-	case Union_Circle_Rect_Square_Int_Int_Int_Int_Circle:
-		v2 := shape.v0
-		v1 = Union_Circle_Rect_Square_Int_Int_Int_Int{tag: Union_Circle_Rect_Square_Int_Int_Int_Int_Circle, v0: v2 + int64(1)}
-	default:
-		v1 = shape
-	}
-	return v1
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area(shape Union_Circle_Square_Int_Int) int64 {
+func area(shape Union_Circle_Square_Int_Int) int64 {
 	var v1 int64
 	switch shape.tag {
 	case Union_Circle_Square_Int_Int_Circle:
@@ -148,7 +132,27 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v1
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_double(shape Lens_Union_Square_Int) Unit {
+func total(tree _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa) int64 {
+	var v1 int64
+	switch tree.tag {
+	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa_Leaf:
+		v1 = tree.v0
+	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa_Node:
+		v3 := *tree.v1
+		l := v3.item0
+		v6 := total(l)
+		r := v3.item1
+		v9 := total(r)
+		v1 = v6 + v9
+	}
+	return v1
+}
+
+func leaf(n int64) _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa {
+	return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa_Leaf, v0: n}
+}
+
+func double(shape Lens_Union_Square_Int) Unit {
 	v4 := *shape.read
 	switch v4.tag {
 	case Union_Square_Int_Square:
@@ -159,43 +163,39 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return Unit{}
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(tree _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree) int64 {
-	var v1 int64
-	switch tree.tag {
-	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf:
-		v1 = tree.v0
-	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node:
-		v3 := *tree.v1
-		l := v3.item0
-		v6 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(l)
-		r := v3.item1
-		v9 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(r)
-		v1 = v6 + v9
+func grow(shape Union_Circle_Rect_Square_Int_Int_Int_Int) Union_Circle_Rect_Square_Int_Int_Int_Int {
+	var v1 Union_Circle_Rect_Square_Int_Int_Int_Int
+	switch shape.tag {
+	case Union_Circle_Rect_Square_Int_Int_Int_Int_Circle:
+		v2 := shape.v0
+		v1 = Union_Circle_Rect_Square_Int_Int_Int_Int{tag: Union_Circle_Rect_Square_Int_Int_Int_Int_Circle, v0: v2 + int64(1)}
+	default:
+		v1 = shape
 	}
 	return v1
 }
 
 func entry() Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit {
 	v6 := Union_Circle_Rect_Square_Int_Int_Int_Int{tag: Union_Circle_Rect_Square_Int_Int_Int_Int_Rect, v1: Tuple_Int_Int{item0: int64(2), item1: int64(5)}}
-	rect := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_rectOr(v6, Callable_Union_Circle_Square_Int_Int_to_int64_598ac99a85{environment: nil, invoke0: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area_callable})
+	rect := rectOr(v6, Callable_Union_Circle_Square_Int_Int_to_int64_598ac99a85{environment: nil, invoke0: area_callable})
 	v16 := Union_Circle_Rect_Square_Int_Int_Int_Int{tag: Union_Circle_Rect_Square_Int_Int_Int_Int_Circle, v0: int64(1)}
-	v18 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_grow(v16)
-	circle := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_rectOr(v18, Callable_Union_Circle_Square_Int_Int_to_int64_598ac99a85{environment: nil, invoke0: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area_callable})
+	v18 := grow(v16)
+	circle := rectOr(v18, Callable_Union_Circle_Square_Int_Int_to_int64_598ac99a85{environment: nil, invoke0: area_callable})
 	side := Union_Square_Int{tag: Union_Square_Int_Square, v0: int64(3)}
 	var back0 Backing_Union_Square_Int_97cd806d38
 	back0.read0 = side
-	_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_double(Lens_Union_Square_Int{read: &back0.read0})
-	v39 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(int64(1))
-	v44 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(int64(2))
-	v49 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(int64(3))
-	v64 := new(Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_291e9a0f05)
-	*v64 = Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_291e9a0f05{item0: v44, item1: v49}
-	v52 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node, v1: v64}
-	v65 := new(Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_291e9a0f05)
-	*v65 = Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_291e9a0f05{item0: v39, item1: v52}
-	tree := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node, v1: v65}
+	double(Lens_Union_Square_Int{read: &back0.read0})
+	v39 := leaf(int64(1))
+	v44 := leaf(int64(2))
+	v49 := leaf(int64(3))
+	v64 := new(Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_8a8aa75542)
+	*v64 = Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_8a8aa75542{item0: v44, item1: v49}
+	v52 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa_Node, v1: v64}
+	v65 := new(Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_8a8aa75542)
+	*v65 = Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_8a8aa75542{item0: v39, item1: v52}
+	tree := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_34778eb1fa_Node, v1: v65}
 	side_2 := back0.read0
-	v63 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(tree)
+	v63 := total(tree)
 	return Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit{tag: Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit_Completed, v0: Tuple_Int_Int_Union_Square_Int_Int{item0: rect, item1: circle, item2: side_2, item3: v63}}
 }
 
@@ -203,8 +203,8 @@ func printInt(x int64) {
 	fmt.Print(x)
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area_callable(_ any, arg0 Union_Circle_Square_Int_Int) int64 {
-	return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area(arg0)
+func area_callable(_ any, arg0 Union_Circle_Square_Int_Int) int64 {
+	return area(arg0)
 }
 
 func print_Union_Square_Int(value Union_Square_Int) {

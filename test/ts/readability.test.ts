@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { buildTsPackage, runtimeSource, tsCompilerOptions } from '../../src/backends/ts/build.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';

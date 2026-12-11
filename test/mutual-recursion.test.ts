@@ -8,7 +8,8 @@ import {
     selectedBackends,
     executionEnabled,
 } from './backend/backends.ts';
-import { compileSource } from '../src/compiler.ts';
+import { compileSource } from './backend/checked-source.ts';
+import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
@@ -33,7 +34,7 @@ import {
     type TypedProgram,
 } from '../src/typed-ir/typed-ir.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
-import { checkSource, CompileError } from '../src/frontend.ts';
+import { checkSource, CompileError } from './backend/checked-source.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
 const items = (source: string): TopItem[] => {
@@ -492,18 +493,28 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
  * Check a file's types and function groups in dependency order on one checker: each
  * function's published scheme, or the diagnostic that stopped it.
  */
-const schedule = (source: string, policy: Policy = pureMode, checker = fresh(policy)) => {
+const schedule = (source: string, policy: Policy = pureMode, checker?: Checker) => {
+    const active =
+        checker ??
+        new Checker(
+            undefined,
+            undefined,
+            policy,
+            undefined,
+            undefined,
+            needsLegacyTaskBindings(source) ? legacyTaskSelection(policy.linearTypes) : undefined,
+        );
     const prepared = prepare(source);
-    for (const group of prepared.typeGroups) checker.addTypes(group.map((t) => t.item));
+    for (const group of prepared.typeGroups) active.addTypes(group.map((t) => t.item));
     const checked = new Map<string, CheckedExpression>();
     for (const group of prepared.functionGroups) {
-        const members = checker.checkGroup(
+        const members = active.checkGroup(
             group.map((f) => ({ ast: f.item, declaration: f.declaration })),
         );
-        checker.publishGroup(members);
+        active.publishGroup(members);
         members.forEach((m, i) => checked.set(group[i]!.name, m));
     }
-    return { checker, checked, prepared };
+    return { checker: active, checked, prepared };
 };
 const fresh = (policy: Policy) => new Checker(undefined, undefined, policy);
 const schemes = (source: string, policy: Policy = pureMode) =>

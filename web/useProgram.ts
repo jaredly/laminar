@@ -2,6 +2,7 @@ import React from 'react';
 
 import { checkSource, CompileError } from '../src/frontend.ts';
 import { runtimeError } from './runtime-error.ts';
+import { platformOnlyMessage } from './platform.ts';
 import { startTypedProgram, type Execution } from '../src/eval-typed.ts';
 
 /** The page is frozen while the program computes, so this bounds each stretch between pauses. */
@@ -49,7 +50,17 @@ export function useProgram() {
         if (cleared >= 0) run.screen = run.screen.slice(cleared + clearScreen.length);
     };
 
-    /** Run to the next pause or the end, answering the last request. */
+    /**
+     * Run to the next pause or the end, answering the last request.
+     *
+     * The playground is the host for the suspended host operations: it supplies `stdout`, then
+     * answers `input` (one line for `Console.getInput`) and `key` (`Console.waitKey`: one byte, or
+     * `""` at the timeout or end of input) requests from the console UI. These are the same
+     * primitive host semantics as `demo-io`'s ts-node adapter; a browser cannot block, so the
+     * request protocol replaces the adapter's synchronous reads. The browser also has no
+     * synchronous filesystem, so the file host services are not provided; random numbers use the
+     * runtime's clock seed.
+     */
     const advance = (run: Run, answer = '') => {
         run.steps = 0;
         let step;
@@ -104,6 +115,8 @@ export function useProgram() {
                 steps: 0,
                 keys: [],
                 execution: startTypedProgram(checkSource(source, options), {
+                    // The platform host's stdout. Input and keys arrive as the `input`/`key`
+                    // suspension requests that `advance` answers, not as blocking callbacks.
                     stdout: (text) => write(run, text),
                     maxSteps: Infinity,
                     onStep: () => {
@@ -117,6 +130,10 @@ export function useProgram() {
             // Let the cleared output paint before the program takes over the thread.
             run.timer = setTimeout(() => advance(run));
         } catch (error) {
+            if (error instanceof CompileError && error.code === 'import-loader-required') {
+                finish(platformOnlyMessage(source) ?? error.render());
+                return;
+            }
             finish(error instanceof CompileError ? error.render() : (error as Error).message);
         }
     };

@@ -20,11 +20,10 @@ function main_2(): { readonly age: number; readonly name: string } {
             person = v;
         },
     );
-    let tmp_4: string;
     {
-        const tmp_5 = tmp_3;
+        const tmp_4 = tmp_3;
 
-        const tmp_6: Lens<string, string> = rt.project<string, string>(
+        const tmp_5: Lens<string, string> = rt.project<string, string>(
             rt.ref<unknown, unknown>(
                 () => person,
                 (v) => {
@@ -33,17 +32,16 @@ function main_2(): { readonly age: number; readonly name: string } {
             ),
             ['name'],
         );
-        const tmp_7: string = 'Yes';
-        const tmp_8: string = rt.swap(tmp_6, tmp_7) as string;
-        tmp_5.finish();
-        tmp_4 = tmp_8;
+        const tmp_6: string = 'Yes';
+        const tmp_7: string = rt.swap(tmp_5, tmp_6) as string;
+        tmp_4.finish();
     }
-    const tmp_9: { readonly age: number; readonly name: string } = (() => {
+    const tmp_8: { readonly age: number; readonly name: string } = (() => {
         const value = person as { readonly age: number; readonly name: string };
         person = EMPTY;
         return value;
     })();
-    return tmp_9;
+    return tmp_8;
 }
 
 function program(): { readonly age: number; readonly name: string } {

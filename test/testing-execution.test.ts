@@ -5,8 +5,22 @@
 import { describe, expect, it } from 'bun:test';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { runCompiledTests } from '../src/compiled-test-runner.ts';
-import { runTests, type TestReport } from '../src/test-runner.ts';
+import { runCompiledTests as baseRunCompiledTests } from '../src/compiled-test-runner.ts';
+import { runTests as baseRunTests, type TestReport } from '../src/test-runner.ts';
+import { internalOutputBindings, needsInternalOutput } from './backend/internal-output.ts';
+
+/** Test fixtures still print; keep their output oracle through the internal bindings. */
+const withOutput = <T extends { serviceBindings?: unknown }>(source: string, options: T): T =>
+    needsInternalOutput(source) && !options.serviceBindings
+        ? {
+              ...options,
+              serviceBindings: internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source)),
+          }
+        : options;
+const runTests: typeof baseRunTests = (source, options = {}) =>
+    baseRunTests(source, withOutput(source, options));
+const runCompiledTests: typeof baseRunCompiledTests = (source, options) =>
+    baseRunCompiledTests(source, withOutput(source, options));
 
 /** Programs whose assertions all hold. A native build also fails if one leaks an operand. */
 const passing = [

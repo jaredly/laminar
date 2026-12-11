@@ -1,7 +1,7 @@
 import * as runtime from '../../src/backends/ts/runtime.ts';
 import * as numeric from '../../src/backends/ts/numeric.ts';
 import { expect, test } from 'bun:test';
-import { checkSource, compileLinear, compileSource } from '../../src/compiler.ts';
+import { checkSource, compileLinear, compileSource } from '../backend/checked-source.ts';
 import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
 import { useIndex } from '../../src/optimized-ir/native.ts';
 import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';

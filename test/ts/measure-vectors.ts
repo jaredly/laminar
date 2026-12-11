@@ -1,7 +1,7 @@
 /** Reproduce Phase 5 indexed-write scaling; timings are observations, not flaky assertions. */
 import { writeFileSync } from 'node:fs';
 import { expect } from 'bun:test';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { checkedEntry } from '../../src/entry-boundary.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';
 const entries: { name: string; n: number; ints: string; debug: boolean; source: string }[] = [];

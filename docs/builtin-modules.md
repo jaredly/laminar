@@ -42,9 +42,12 @@ a user declaration or exposed source import named `size` works normally. `not fa
 operator syntax alongside `Bool.not(false)`. Arithmetic, comparisons, indexing and vector
 literals remain protected intrinsic operations under lexical shadowing.
 
-The globals `dup`, `fst`, `panic`, `assert`, `assertEqual`, `heapsize`, generic word/bit operations
-and host services (I/O, files, threads, channels, networking, key input and randomness) remain
-global. This change does not add host-service namespaces or backend support.
+The globals `dup`, `fst`, `panic`, `assert`, `assertEqual`, `heapsize` and generic word/bit
+operations remain global. Effectful host services (I/O, files, threads, channels, networking,
+key input and randomness) are platform-provided: an application selects
+`app { pf: platform "../path" }` and imports the platform's modules. They still resolve as
+compatibility globals while [`docs/plans/no-builtin-effects.md`](plans/no-builtin-effects.md)
+removes them in stages. This change does not add host-service namespaces or backend support.
 
 The compiler's exhaustive inventory is in `src/frontend/builtin-modules.ts`. Public schemes are
 derived from `src/runtime-imports.ts` through `builtinTypes`; a member resolves directly to the

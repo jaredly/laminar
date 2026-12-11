@@ -1,9 +1,43 @@
 import { expect, it } from 'bun:test';
 import { checkSource, CompileError } from '../src/frontend.ts';
 import { builtinSourceBindings, movedBuiltinNames } from '../src/frontend/builtin-modules.ts';
+import { movedHostServiceNames } from '../src/frontend/infer.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { executionEnabled } from './backend/backends.ts';
+
+it('keeps the display operations out of every source binding map', () => {
+    for (const linearTypes of [false, true])
+        for (const compatibility of [false, true]) {
+            const bindings = builtinSourceBindings(linearTypes, compatibility);
+            expect(bindings.has('print')).toBe(false);
+            expect(bindings.has('write')).toBe(false);
+        }
+});
+
+const removedHostServices = [
+    ['spawn', 'Task.spawn'],
+    ['sleep', 'Clock.sleep'],
+    ['chanNew', 'Channel.new'],
+    ['chanSend', 'Channel.send'],
+    ['chanRecv', 'Channel.recv'],
+    ['listen', 'Network.listen'],
+    ['accept', 'Network.accept'],
+    ['recv', 'Network.recv'],
+    ['send', 'Network.send'],
+    ['closeHandle', 'Network.closeHandle'],
+] as const;
+
+it('keeps the task, channel and network operations out of every source binding map', () => {
+    for (const [name] of removedHostServices) {
+        expect(movedHostServiceNames.get(name)?.platform).toBe('demo-net');
+        for (const linearTypes of [false, true])
+            for (const compatibility of [false, true])
+                expect(builtinSourceBindings(linearTypes, compatibility).has(name)).toBe(false);
+    }
+    for (const [name, operation] of removedHostServices)
+        expect(movedHostServiceNames.get(name)?.operation).toBe(operation);
+});
 
 it('removes every old member spelling from the source prelude', () => {
     const bindings = builtinSourceBindings();
@@ -34,6 +68,66 @@ for (const [old, replacement] of movedBuiltinNames) {
         expect(
             executeTypedProgram(checkSource(`{ let ${old} = fn (x) { x + 1 }\n${old}(7) }`)),
         ).toBe(8);
+    });
+}
+
+for (const [old, operation] of [
+    ['print', 'Console.print'],
+    ['write', 'Console.write'],
+] as const) {
+    it(`reports the removed ${old} global as the demo-io Console operation`, () => {
+        for (const source of [`${old}("x")`, `{ let p = ${old}\n p("x") }`]) {
+            try {
+                checkSource(source);
+                throw Error('accepted');
+            } catch (error) {
+                expect(error).toBeInstanceOf(CompileError);
+                const found = error as CompileError;
+                expect(found.code).toBe('unbound-name');
+                expect(found.render()).toContain(operation);
+                expect(found.render()).toContain('demo-io');
+                expect(found.render()).not.toContain('native/');
+            }
+        }
+        // A local definition of the same name still resolves.
+        expect(executeTypedProgram(checkSource(`fn ${old}(x) { x }\n${old}("local")`))).toBe(
+            'local',
+        );
+    });
+}
+
+it('reports the removed random global as the demo-io Random operation', () => {
+    try {
+        checkSource('random(3)');
+        throw Error('accepted');
+    } catch (error) {
+        expect(error).toBeInstanceOf(CompileError);
+        const found = error as CompileError;
+        expect(found.code).toBe('unbound-name');
+        expect(found.render()).toContain('Random.below');
+        expect(found.render()).toContain('demo-io');
+        expect(found.render()).not.toContain('native/');
+    }
+    expect(executeTypedProgram(checkSource('fn random(x) { x + 1 }\nrandom(7)'))).toBe(8);
+});
+
+for (const [old, { operation, platform }] of movedHostServiceNames) {
+    it(`reports ${old} as a platform operation, not an ambient global`, () => {
+        try {
+            checkSource(`${old}("x")`);
+            throw Error('accepted');
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            const found = error as CompileError;
+            expect(found.code).toBe('unbound-name');
+            expect(found.render()).toContain(operation);
+            expect(found.render()).toContain(platform);
+            expect(found.render()).not.toContain('native/');
+        }
+        // A local definition of the same name still resolves normally.
+        expect(executeTypedProgram(checkSource(`fn ${old}(x) { x }\n${old}("local")`))).toBe(
+            'local',
+        );
     });
 }
 

@@ -8,7 +8,7 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker, checkFile } from '../src/frontend/check.ts';
-import { buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
+import { buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';

@@ -1,0 +1,27 @@
+import Console
+
+// Blocking TCP sockets: a listener and its connections are integer handles. The host owns every
+// handle; a closed or unknown handle is never reused.
+type Network := {}
+impl Network {
+    effect Network
+
+    // Checked-error cases. I/O failures are `Console.Error`'s `IoError`: one case name cannot
+    // appear twice in a function's error list, so a program that uses both modules sees a single
+    // `IoError`. Each operation lists only the cases it can throw, as the former runtime did.
+    type Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
+
+    // Listens for TCP connections on the port and returns a handle; InvalidPort for a port outside
+    // 0..65535, IoError if the port cannot be bound.
+    hosted listen :: (Int) ={Console.Error, [InvalidPort(Int)], !Network}> Int
+    // Waits for a connection on a listener handle and returns a handle for it.
+    hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> Int
+    // Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of
+    // input; InvalidHandle or IoError on failure when no bytes were read.
+    hosted recv :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> String
+    // Writes all text to the connection; InvalidHandle or IoError on failure (partial writes may
+    // remain).
+    hosted send :: (Int, String) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> ()
+    // Closes a listener or connection handle; closing twice or an unknown handle is harmless.
+    hosted closeHandle :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> ()
+}

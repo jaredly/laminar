@@ -1,11 +1,12 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { CompileError, checkSource, compileSource } from '../../src/compiler.ts';
+import { readFileSync, realpathSync } from 'node:fs';
+import { CompileError, checkSource, compileSource } from '../backend/checked-source.ts';
 import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { emitProject, prepareProject } from '../../src/platform-project.ts';
 
 const execute = executionEnabled('go') ? it : it.skip;
 
@@ -23,8 +24,7 @@ const rejection = (source: string) => {
     }
     return 'ok';
 };
-const conn =
-    'type linear Conn := Int\nfn finish(mut c) {match c {mut Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}\n';
+const conn = 'type linear Conn := Int\nfn finish(mut c) {match c {mut Conn.(fd) -> ()}}\n';
 
 it('runs a spawned task on a goroutine, reading the task on the spawning side', () => {
     const code = emit('{let k = 7\n spawn(fn () {print("task ${k}")})\n sleep(10)}');
@@ -119,15 +119,24 @@ it('keeps a server accept loop a loop', () => {
 });
 
 for (const file of ['server.lm', 'server-pool.lm', 'server-bounded.lm', 'server-workers.lm'])
-    it(`checks the ${file} example`, () => {
-        const source = readFileSync(new URL(`../../examples/${file}`, import.meta.url), 'utf8');
-        expect(() => checkSource(source)).not.toThrow();
-        expect(() => compileSource(source, { target: goTarget('test') })).not.toThrow();
+    it(`checks and emits the ${file} example against demo-net`, () => {
+        // Stage 2b gave the servers an `app` header, so they go through the platform-aware path.
+        const path = realpathSync(new URL(`../../examples/${file}`, import.meta.url).pathname);
+        const project = prepareProject({
+            file: path,
+            text: readFileSync(path, 'utf8'),
+            sourceId: path,
+            target: 'go',
+            typeErrors: 'strict',
+            mode: 'dual',
+            resolveTarget: () => goTarget('test'),
+        });
+        expect(() => emitProject(project)).not.toThrow();
     });
 
 it('cannot copy a connection or hand a borrowed one to a task', () => {
     const lens =
-        'type linear Conn := Int\nfn connection(l) ~{lens conn <- Conn.(accept(l))\n match conn {Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}\n';
+        'type linear Conn := Int\nfn connection(l) ~{lens conn <- Conn.(l)\n match conn {Conn.(fd) -> ()}}\n';
     expect(rejection(`${lens}{let conn = ~connection(1)\n let mut copy = dup(~conn)\n copy}`)).toBe(
         'dup-linear',
     );

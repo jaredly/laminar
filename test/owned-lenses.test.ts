@@ -4,16 +4,25 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem, Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { checkSource } from '../src/compiler.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { dualMode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { net as printing } from './backend/owned-lens-samples.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
+import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** The checker alone, so a rejection is the checker's. */
 const code = (source: string) => {
-    const checker = new Checker(undefined, undefined, dualMode);
+    const checker = new Checker(
+        undefined,
+        undefined,
+        dualMode,
+        undefined,
+        internalOutputBindings(true),
+        needsLegacyTaskBindings(source) ? legacyTaskSelection(true) : undefined,
+    );
     let declaration: Decl | undefined;
     try {
         for (const node of readLines(source).nodes) {
@@ -35,40 +44,36 @@ const code = (source: string) => {
     return 'ok';
 };
 
+// The resources are local stand-ins: these fixtures test lens ownership, not the network.
 /** `connection` borrows no lens, so its lens is owned. `handle` ends it and `peek` borrows it. */
-const net = `fn reportNetworkFailure(error) {
-    try {match error {
-        IoError({operation, resource, message}) -> print("\${operation} \${resource}: \${message}")
-        InvalidHandle({operation, handle}) -> print("\${operation}: invalid handle \${handle}")
-    }} catch {IoError(_) -> ()}
-}
+const net = `fn accept(listener) { listener + 0 }
+fn closeHandle(fd) { let _ = fd\n () }
+fn recv(conn) { let _ = conn\n "" }
+fn send(conn, text) { let _ = conn\n let _ = text\n () }
 fn connection(listener) ~{
     lens fd <- accept(listener)
-    try {closeHandle(fd)} catch {_ -> ()}
+    closeHandle(fd)
 }
 fn peek(~conn) { recv(dup(~conn)) }
 fn handle(text, mut ~conn) {
-    try {
-        let request = peek(~conn)
-        send(dup(~conn), text)
-    } catch {error -> reportNetworkFailure(error)}
+    let request = peek(~conn)
+    let _ = request
+    send(dup(~conn), text)
 }
 `;
 /** The same shape over a linear type. */
-const conn = `fn reportNetworkFailure(error) {
-    try {match error {
-        IoError({operation, resource, message}) -> print("\${operation} \${resource}: \${message}")
-        InvalidHandle({operation, handle}) -> print("\${operation}: invalid handle \${handle}")
-    }} catch {IoError(_) -> ()}
-}
+const conn = `fn accept(listener) { listener }
+fn closeHandle(fd) { let _ = fd\n () }
+fn recv(conn) { let _ = conn\n "" }
 type linear Conn := Int
-fn finish(mut c) {match c {mut Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}
+fn finish(mut c) {match c {mut Conn.(fd) -> closeHandle(fd)}}
 fn connection(listener) ~{
     lens c <- Conn.(accept(listener))
     finish(c)
 }
 fn peek(~c) {match ~c {Conn.(fd) -> recv(dup(~fd))}}
-fn end(mut ~c) {try {let _ = peek(~c)\n ()} catch {error -> reportNetworkFailure(error)}}
+fn end(mut ~c) {let _ = peek(~c)
+    ()}
 `;
 // The fixture closes best effort and gives its fallible entry an explicit result boundary.
 const program = (body: string, prelude = net) => code(`${prelude}try {FixtureReturned({${body}})} catch {error -> FixtureFailed(error)}`);
@@ -80,7 +85,7 @@ it('moves a produced lens into a task that ends it', () => {
 
 it('lets the new holder reborrow before moving or ending it', () => {
     expect(program('let conn = ~connection(1)\n let a = peek(~conn)\n handle(a, ~conn)\n 0')).toBe('ok');
-    expect(program('let conn = ~connection(1)\n spawn(fn () {try {let a = peek(~conn)\n let b = peek(~conn)\n ()} catch {error -> reportNetworkFailure(error)}})\n 0')).toBe('ok');
+    expect(program('let conn = ~connection(1)\n spawn(fn () {let a = peek(~conn)\n let b = peek(~conn)\n let _ = (a, b)\n ()})\n 0')).toBe('ok');
 });
 
 it('ends an owned lens that never moves at the end of its scope', () => {
@@ -126,7 +131,7 @@ it('keeps borrowed lenses where they are', () => {
     expect(program('let mut n = 1\n spawn(fn () { peek(~n)\n () })\n n')).toBe('borrowed-capture');
     expect(program('let mut pair = (1, 2)\n let first = ~fst(~pair)\n spawn(fn () { peek(~first)\n () })\n 0')).toBe('borrowed-capture');
     // a producer that borrows a lens returns a borrowed one
-    const through = 'fn through(~listener) ~{lens fd <- accept(dup(~listener))\n try {closeHandle(fd)} catch {_ -> ()}}\n';
+    const through = 'fn through(~listener) ~{lens fd <- accept(dup(~listener))\n closeHandle(fd)}\n';
     expect(program('let mut l = 1\n let c = ~through(~l)\n handle("a", ~c)\n 0', net + through)).toBe('borrowed-lens-move');
 });
 
@@ -146,7 +151,7 @@ it('moves on one branch and ends at the edge of the others', () => {
 
 it('checks what the new holder leaves for the producer', () => {
     expect(program('let conn = ~connection(1)\n spawn(fn () { conn := "no" })\n 0')).toBe('type-mismatch');
-    expect(code(`${net}fn spoil(mut ~c) { c := "no" }\n{let conn = ~connection(1)\n spoil(~conn)\n 0}`)).toBe('type-mismatch');
+    expect(code(`${net}spoil :: (mut ~String) => ()\nfn spoil(mut ~c) { c := "no" }\n{let conn = ~connection(1)\n spoil(~conn)\n 0}`)).toBe('type-mismatch');
 });
 
 it('makes a closure that holds a linear value or an owned lens linear', () => {
@@ -408,7 +413,11 @@ it('closes the older leaks that a linear closure would have gone through', () =>
 
 it('runs a move on the reference evaluator', () => {
     let output = '';
-    executeTypedProgram(checkSource(`${printing}handle("a", ~connection(1))`), {
+    executeTypedProgram(
+        checkSource(`${printing}handle("a", ~connection(1))`, {
+            serviceBindings: internalOutputBindings(true),
+        }),
+        {
         stdout: (text) => (output += text),
     });
     expect(output).toBe('a start\npeek 1\na done\nclose 1\n');
@@ -419,7 +428,9 @@ it('verifies in typed IR that each owned lens ends exactly once', () => {
 ${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
 { try {choose(true, ~connection(1))} catch {_ -> ()} }`;
     const forged = (edit: (cleanup: { kind: string }[]) => void) => {
-        const program = structuredClone(checkSource(source));
+        const program = structuredClone(
+            checkSource(source, { serviceBindings: internalOutputBindings(true) }),
+        );
         const unit = program.units.find((u) => u.definition?.endsWith('/choose'))!;
         const branch = unit.functions[0].body.instructions.find((i) => i.op === 'case')!;
         if (branch.op !== 'case') throw new Error('expected a branch');

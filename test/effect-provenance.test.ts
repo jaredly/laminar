@@ -1,6 +1,6 @@
 import { compatibilityEffectAliases } from '../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
-import { checkSourceWithItems, throwProvenancePaths } from '../src/compiler-core.ts';
+import { checkSourceWithItems, throwProvenancePaths } from './backend/checked-source.ts';
 import { siteLabel } from '../web/throw-labels.ts';
 import { inspectSource } from '../web/inspect.ts';
 
@@ -165,15 +165,17 @@ fn quiet(mut ~c) ()`;
 });
 
 it('follows a recursion group, and puts effects in the inspection', () => {
-    const source = `fn a(n) { if !n == 0 then sleep(1) else b(n - 1) }
+    // `heapsize` is the remaining ambient effectful operation, so the public inspector (which
+    // has no test wrapper) can check this without a platform.
+    const source = `fn a(n) { if !n == 0 then heapsize() else b(n - 1) }
 fn b(n) { a(n) }
 b(1)`;
-    expect(routes(source, 'b', 'Sleep').sort()).toEqual([
+    expect(routes(source, 'b', 'Heap').sort()).toEqual([
         '2: `b` calls `a` | 1: `a` calls `b` | [cycle]',
-        '2: `b` calls `a` | 1: `a` calls imported `sleep` | [imported]',
+        '2: `b` calls `a` | 1: `a` calls imported `heapsize` | [imported]',
     ]);
     const inspected = inspectSource(source, 'ts');
-    expect(inspected.items.find((i) => i.name === 'a')!.effects).toEqual(['Sleep']);
+    expect(inspected.items.find((i) => i.name === 'a')!.effects).toEqual(['Heap']);
     expect(structuredClone(inspected.effectProvenance).definitions.length).toBe(2);
 });
 

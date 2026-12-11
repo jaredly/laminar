@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { checkSource } from '../src/frontend.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { bundledPlatformSelection, compatibilityOperation } from '../src/compatibility-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
-import { compileTs } from '../src/compiler.ts';
+import { compileTs } from './backend/checked-source.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';

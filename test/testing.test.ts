@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'bun:test';
-import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
+import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { goTarget } from '../src/backend/target.ts';
-import { formatReports, runTests } from '../src/test-runner.ts';
+import { formatReports, runTests as baseRunTests } from '../src/test-runner.ts';
 import type { Mode } from '../src/frontend/mode.ts';
+import { internalOutputBindings, needsInternalOutput } from './backend/internal-output.ts';
+import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
+
+/** Test fixtures still print and spawn; bind the removed globals from the test platform. */
+const runTests: typeof baseRunTests = (source, options = {}) =>
+    baseRunTests(source, {
+        ...options,
+        ...(needsInternalOutput(source) && !options.serviceBindings
+            ? { serviceBindings: internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source)) }
+            : {}),
+        ...(needsLegacyTaskBindings(source) && !options.platformSelection
+            ? {
+                  platformSelection: legacyTaskSelection(
+                      /^\s*\/\/\s*laminar: dual/m.test(source),
+                  ),
+              }
+            : {}),
+    });
 
 /** Each test's name, with the code and message of its failure if it failed. */
 const outcomes = (source: string, mode?: Mode) =>

@@ -1,7 +1,7 @@
 /** Reproduce Phase 1's measurements: bun test/ts/measure.ts */
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { checkedEntry } from '../../src/entry-boundary.ts';
 import { buildTs, runtimeSource } from '../../src/backends/ts/build.ts';
 import { stringSamples } from '../backend/string-samples.ts';

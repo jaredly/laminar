@@ -1,6 +1,6 @@
 import {checkedEntry} from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
-import { CompileError, checkSource } from '../src/compiler.ts';
+import { CompileError, checkSource } from './backend/checked-source.ts';
 
 /** `mut` marks an owned position, `shared` a plain one. */
 const modes = (source: string, name: string, mode: 'pure' | 'dual' = 'dual') => {

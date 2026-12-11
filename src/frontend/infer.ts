@@ -2,6 +2,32 @@ import { compatibilityEffectAliases, compatibilityEffectNames } from '../compati
 import { isHostService } from '../host-services.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-modules.ts';
+
+/**
+ * Former effectful globals whose implementation now lives in a platform. These are diagnostic
+ * hints only: the operation is declared by whichever platform the program selects, and the
+ * example names a shipped package rather than imposing a dependency.
+ */
+export const movedHostServiceNames = new Map<string, { operation: string; platform: string }>([
+    ['getInput', { operation: 'Console.getInput', platform: 'demo-io' }],
+    ['waitKey', { operation: 'Console.waitKey', platform: 'demo-io' }],
+    ['readBytes', { operation: 'File.readBytes', platform: 'demo-io' }],
+    ['writeFile', { operation: 'File.writeFile', platform: 'demo-io' }],
+    ['writeBytes', { operation: 'File.writeBytes', platform: 'demo-io' }],
+    ['random', { operation: 'Random.below', platform: 'demo-io' }],
+    ['print', { operation: 'Console.print', platform: 'demo-io' }],
+    ['write', { operation: 'Console.write', platform: 'demo-io' }],
+    ['spawn', { operation: 'Task.spawn', platform: 'demo-net' }],
+    ['sleep', { operation: 'Clock.sleep', platform: 'demo-net' }],
+    ['chanNew', { operation: 'Channel.new', platform: 'demo-net' }],
+    ['chanSend', { operation: 'Channel.send', platform: 'demo-net' }],
+    ['chanRecv', { operation: 'Channel.recv', platform: 'demo-net' }],
+    ['listen', { operation: 'Network.listen', platform: 'demo-net' }],
+    ['accept', { operation: 'Network.accept', platform: 'demo-net' }],
+    ['recv', { operation: 'Network.recv', platform: 'demo-net' }],
+    ['send', { operation: 'Network.send', platform: 'demo-net' }],
+    ['closeHandle', { operation: 'Network.closeHandle', platform: 'demo-net' }],
+]);
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
@@ -1353,6 +1379,13 @@ export class Inferencer {
                 'unbound-name',
                 loc,
                 `Unbound name ${name}. The builtin is now \`${moved}\`; write \`${moved}\``,
+            );
+        const hosted = movedHostServiceNames.get(name);
+        if (hosted)
+            this.error(
+                'unbound-name',
+                loc,
+                `Unbound name ${name}. It is now a platform operation; import a platform that declares it (for example \`${hosted.operation}\` from \`${hosted.platform}\`).`,
             );
         const found = [...members].filter((v) => v.slice(v.lastIndexOf('.') + 1) === name);
         const owners = found.map((v) => `\`${v.slice(0, v.lastIndexOf('.'))}\``);

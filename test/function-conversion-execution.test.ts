@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { buildCompiled, compileSource } from '../src/compiler.ts';
+import { buildCompiled, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
 import { conversionSamples } from './backend/conversion-samples.ts';

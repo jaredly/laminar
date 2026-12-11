@@ -5,7 +5,7 @@
  * natively (ASan/UBSan at -O0, and -O2) when LAMINAR_EXEC is set.
  */
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 

@@ -1,9 +1,8 @@
-import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { unionTagNames } from '../../src/backend/type-names.ts';
-import { CNames } from '../../src/backends/c/names.ts';
+import { CNames, importReserved } from '../../src/backends/c/names.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string) => compileSource(source, { target: wasm32Emscripten('test') });
@@ -117,10 +116,9 @@ it('allocates constructor constants in the reserved package namespace', () => {
 });
 
 it('reserves the POSIX names an import needs only when the program calls it', () => {
-    const named = 'fn read(x) {x}\nread("a")';
-    expect(compile(named).code).toMatch(/\bread\(void \*environment/);
-    const waiting = 'fn read(x) {x}\nread(waitKey(0))';
-    const { code } = compile(checkedEntry(waiting));
-    expect(code).toMatch(/\bread_2\(void \*environment/);
-    expect(code).toContain('read(0, &byte, 1)');
+    // No source-visible import needs these headers after the ambient globals moved to
+    // platforms. The table still protects names for platform operations that lower to the
+    // same native, such as demo-io's `Random.below` -> `native/random`.
+    expect(new CNames().source('time')).toBe('time');
+    expect(new CNames(importReserved.random).source('time')).toBe('time_2');
 });

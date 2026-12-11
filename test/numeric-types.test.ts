@@ -1,6 +1,6 @@
 import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
-import { checkSource } from '../src/compiler.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';

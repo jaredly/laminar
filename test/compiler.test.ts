@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CompileError, buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
+import { CompileError, buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { detectTarget, type TargetName } from '../src/backend/host.ts';
 
@@ -59,13 +59,6 @@ it('requires an entry expression and maps backend diagnostics', () => {
     expect(failure(() => compileSource('fn f(x) x', { target })).code).toBe('missing-entry');
     const error = failure(() => compileSource('"${[1]}"', { target }));
     expect([error.stage, error.code]).toEqual(['type', 'not-displayable']);
-    expect(
-        failure(() =>
-            compileSource(checkedEntry('getInput("> ")'), {
-                target: wasm32Emscripten('test', 'emscripten-browser'),
-            }),
-        ).code,
-    ).toBe('unavailable-capability');
 });
 
 it('rejects unknown target names', () => {
@@ -85,9 +78,7 @@ const file = (name: string, text: string) => {
 };
 const hello = file(
     'hello.lm',
-    checkedEntry(
-        'fn greet(n) {"hi ${n}"}\n{let n = getInput("name? ")\n print(greet(dup(~n)))\n String.charList(n)}\n',
-    ),
+    checkedEntry('fn greet(n) {"hi ${n}"}\n(greet("bob"), String.charList("bob"))\n'),
 );
 
 it('checks, emits and runs from the command line', () => {
@@ -105,7 +96,7 @@ it('checks, emits and runs from the command line', () => {
     expect(cli(['emit', hello, '--target', 'native', '-o', output]).status).toBe(0);
     expect(readFileSync(output, 'utf8')).toContain('int main(void)');
     expect(cli(['run', hello, '--target', 'reference'], 'bob\n').stdout).toBe(
-        `name? hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
+        `${JSON.stringify(returned(['hi bob', ['b', 'o', 'b']]))}\n`,
     );
     expect(cli(['emit', hello, '--concrete']).stdout).toContain('code ');
     const usage = cli(['frob', hello]);
@@ -126,7 +117,7 @@ for (const name of ['native', 'go'] as const)
             );
             expect([run.status, run.stdout]).toEqual([
                 0,
-                `name? hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
+                `hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
             ]);
             const trap = cli([
                 'run',

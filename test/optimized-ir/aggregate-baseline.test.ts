@@ -3,7 +3,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { checkSource, compileSource } from '../../src/compiler.ts';
+import { checkSource, compileSource } from '../backend/checked-source.ts';
 import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { tsCompilerOptions } from '../../src/backends/ts/build.ts';
@@ -165,7 +165,7 @@ import { executeTypedProgram } from '../../src/eval-typed.ts';
 const execute = (p: ReturnType<typeof checkSource>, stdout: (s: string) => void) =>
     executeTypedProgram(p, { stdout });
 
-test('all six exact external-runtime artifacts assemble and execute on Bun and Node', () => {
+test('all aggregate external-runtime artifacts assemble and execute on Bun and Node', () => {
     const directory = mkdtempSync(join(tmpdir(), 'laminar-aggregate-external-'));
     try {
         mkdirSync(join(directory, 'examples'), { recursive: true });
@@ -222,7 +222,7 @@ test('all six exact external-runtime artifacts assemble and execute on Bun and N
             return result.stdout;
         });
         expect(outputs[0]).toBe(outputs[1]);
-        expect(outputs[0]!.trim().split('\n')).toHaveLength(6);
+        expect(outputs[0]!.trim().split('\n')).toHaveLength(aggregateNames.length);
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }

@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import { runtimeImports, runtimeImportErrors } from '../../src/runtime-imports.ts';
-import { compatibilityOperationEffects, compatibilityEffectOwners } from '../../src/compatibility-platform.ts';
+import {
+    compatibilityOperationEffects,
+    compatibilityEffectOwners,
+} from '../../src/compatibility-platform.ts';
 import { isHostService } from '../../src/host-services.ts';
 import {
     backendAvailable,
@@ -9,7 +12,7 @@ import {
     executionEnabled,
 } from '../backend/backends.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { buildAndRun } from '../../src/backends/c/build.ts';
 import { compatibilitySamples, effectMigrationInventory } from './compatibility-corpus.ts';
@@ -67,11 +70,11 @@ for (const sample of compatibilitySamples.filter((s) => s.wasm)) {
         60_000,
     );
 }
-// Browser input support is deliberately narrower than Node input support.
-test('Emscripten browser preserves output support and rejects synchronous stdin', () => {
+// Browser support is deliberately narrower than Node support. Output is no longer a source
+// operation, so a pure result stands in for the browser compile check.
+test('Emscripten browser compiles the retained result path', () => {
     const target = wasm32Emscripten('test', 'emscripten-browser');
-    expect(() => compileSource(checkedEntry('print("browser")'), { target })).not.toThrow();
-    expect(() => compileSource(checkedEntry('getInput("prompt")'), { target })).toThrow('stdin');
+    expect(() => compileSource(checkedEntry('"browser"'), { target })).not.toThrow();
 });
 
 // Exercise the public driver's final-expression display and exit convention, separately
@@ -87,8 +90,7 @@ for (const backend of selectedBackends()) {
             const directory = mkdtempSync(join(tmpdir(), 'laminar-compatibility-cli-'));
             try {
                 for (const [source, output] of [
-                    ['try print("unit") catch { IoError(_) -> () }', 'unit\nnull\n'],
-                    ['try { write("before:")\n 42 } catch { IoError(_) -> 74 }', 'before:42\n'],
+                    ['42', '42\n'],
                     ['try {throw Boom} catch {Boom -> 74}', '74\n'],
                 ]) {
                     const file = join(directory, 'main.lm');

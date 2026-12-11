@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { checkSource } from '../../src/compiler.ts';
+import { checkSource } from '../backend/checked-source.ts';
 import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
 import { focusShape, joinViews, type ViewOwnership } from '../../src/optimized-ir/focus.ts';
 import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';

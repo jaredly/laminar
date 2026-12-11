@@ -15,17 +15,24 @@ import {
     checkSource,
     compileLibrary,
     compileSource,
-} from '../src/compiler.ts';
+} from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { policyFor, type Mode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
 
 /** The scheme of the last definition or expression. */
 const scheme = (source: string, mode: Mode = 'pure') => {
-    const checker = new Checker(undefined, undefined, policyFor(mode));
+    const checker = new Checker(
+        undefined,
+        undefined,
+        policyFor(mode),
+        undefined,
+        internalOutputBindings(mode === 'dual'),
+    );
     let declaration: Decl | undefined,
         last = '';
     for (const node of readLines(source).nodes) {

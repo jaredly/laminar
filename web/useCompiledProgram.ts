@@ -2,6 +2,7 @@ import React from 'react';
 
 import { checkSource, CompileError } from '../src/frontend.ts';
 import { runtimeError } from './runtime-error.ts';
+import { platformOnlyMessage } from './platform.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { resultProtocol, type HostRequest, type HostReply } from '../src/backends/ts/runtime.ts';
 
@@ -50,6 +51,12 @@ export function useCompiledProgram() {
         if (cleared >= 0) run.screen = run.screen.slice(cleared + clearScreen.length);
     };
 
+    /**
+     * Run to the next pause or the end, answering the last request. As in `useProgram`, the
+     * playground supplies the platform host's stdout and answers `input` (one line for
+     * `Console.getInput`) and `key` (`Console.waitKey`) requests from the console UI, because a
+     * browser cannot block in the synchronous form `demo-io`'s ts-node adapter uses.
+     */
     const advance = (run: Run, answer = '') => {
         run.steps = 0;
         let step;
@@ -105,6 +112,7 @@ export function useCompiledProgram() {
                 steps: 0,
                 keys: [],
                 execution: compiled.program.startProgram({
+                    // The host's stdout; input and key requests are answered by `advance`.
                     stdout: (text: string) => write(run, text),
                 }) as Generator<HostRequest, unknown, HostReply>,
             };
@@ -112,6 +120,10 @@ export function useCompiledProgram() {
             setStatus('running');
             run.timer = setTimeout(() => advance(run));
         } catch (error) {
+            if (error instanceof CompileError && error.code === 'import-loader-required') {
+                finish(platformOnlyMessage(source) ?? error.render());
+                return;
+            }
             finish(error instanceof CompileError ? error.render() : (error as Error).message);
         }
     };

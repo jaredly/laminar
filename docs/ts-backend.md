@@ -214,11 +214,14 @@ lenses leaked by a function. Traps bypass language cleanup and are never caught 
 
 ## Limits
 
-- **Sockets are out of scope.** `listen` and the other network services still fail
-  early with `unsupported-import` in every mode. Channel and task services are supported
+- **Network operations are platform operations.** No TypeScript platform adapter implements
+  sockets (only `demo-net`'s Go adapter does), so the compatibility `listen` and friends still
+  fail early with `unsupported-import` in every mode. Channel and task services are supported
   in suspending mode; forcing direct style (`{ suspending: false }`) rejects them.
-- **Direct style is synchronous.** Without a task, `getInput` and `waitKey` use the
-  synchronous host. Use suspending mode for a host that cannot block.
+- **Direct style requires synchronous hosted operations.** A platform's hosted operations are
+  ordinary imports from its host module, and `demo-io`'s ts-node adapter blocks on stdin for
+  `Console.getInput` and `Console.waitKey`. Use suspending mode for a host that cannot block:
+  generated code yields `input` and `key` requests instead, as the playground does.
 - **JavaScript stack.** Self tail calls become loops, but deep non-self recursion
   still hits the JavaScript stack limit and is reported as `stack-overflow`.
 - **Lenses stay internal.** They are not part of a public export signature.

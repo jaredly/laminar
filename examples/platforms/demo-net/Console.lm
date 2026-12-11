@@ -1,0 +1,11 @@
+// Console output. Tasks print concurrently, so the host serializes whole lines. Blocking and
+// unbuffered: this is a demo platform, not a production one.
+type Console := {}
+impl Console {
+    effect Stdout
+
+    type Error = [IoError({message: String, operation: String, resource: String})]
+
+    // Writes the string and a newline to stdout.
+    hosted print :: (String) ={Error, !Stdout}> ()
+}

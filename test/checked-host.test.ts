@@ -1,150 +1,134 @@
 import { expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { checkSource, compileSource } from '../src/compiler.ts';
-import { executeTypedProgram } from '../src/eval-typed.ts';
+import { compileSource } from './backend/checked-source.ts';
 import { selectedBackends, expectRun } from './backend/backends.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { runTestHost, testNetwork } from './platforms/test-host.ts';
+import { successfulValue } from './backend/checked-entry.ts';
 
-const directory = mkdtempSync(join(tmpdir(), 'laminar-checked-host-'));
-const missing = join(directory, 'missing');
-const file = join(directory, 'bytes');
-const quote = JSON.stringify;
-const sources: [string, string, unknown][] = [
-    [
-        'missing file',
-        `try { let _ = readBytes(${quote(missing)})\n ("success", "") } catch { IoError({operation, resource}) -> (operation, resource) }`,
-        ['readBytes', missing],
-    ],
-    [
-        'unwritable file',
-        `try { writeFile(${quote(directory)}, [:1:])\n ("success", "") } catch { IoError({operation, resource}) -> (operation, resource)\n InvalidByte(_) -> ("bad byte", "") }`,
-        ['writeFile', directory],
-    ],
-    [
-        'invalid byte',
-        `try { writeFile(${quote(file)}, [:1,256:])\n 0 } catch { InvalidByte({index, value}) -> index + value\n IoError(_) -> -1 }`,
-        257,
-    ],
-    [
-        'borrow after failed write',
-        `// laminar: dual\n{ let mut bytes = [:U8.fromInteger(1),U8.fromInteger(2):]\ntry { writeBytes(${quote(directory)}, ~bytes) } catch { IoError(_) -> () }\nbytes }`,
-        [1, 2],
-    ],
-    [
-        'normal stdout',
-        'try { print("hello")\n write("world")\n 42 } catch { IoError(_) -> -1 }',
-        42,
-    ],
-    ['normal EOF', 'try { getInput("") } catch { IoError(_) -> "error" }', ''],
-    ['normal key EOF', 'try { waitKey(0) } catch { IoError(_) -> "error" }', ''],
-    [
-        'file error handled inside cleanup',
-        `// laminar: dual
-fn hold(mut n) ~{ lens x <- n
-    try { writeFile(${quote(directory)}, [:1:]) } catch {
-        IoError(_) -> try { print("cleanup caught") } catch { IoError(_) -> () }
-        InvalidByte(_) -> ()
+// Output is a platform operation now. Compiled-backend output coverage lives with the
+// `demo-io` conformance test; this exercises the reference host through the test platform.
+it('runs Console.print and Console.write through the test platform host', () => {
+    const { result, output } = runTestHost(
+        'try { Console.print("hello")\n Console.write("world")\n 42 } catch { IoError(_) -> -1 }',
+    );
+    expect(successfulValue(result)).toBe(42);
+    expect(output).toBe('hello\nworld');
+});
+
+it('handles a missing file as the checked IoError on the test platform', () => {
+    const { result } = runTestHost(
+        `try { let _ = File.readBytes("missing")\n ("success", "") } catch { IoError({operation, resource}) -> (operation, resource) }`,
+    );
+    expect(successfulValue(result)).toEqual(['readBytes', 'missing']);
+});
+
+it('handles an invalid byte and leaves the file untouched on the test platform', () => {
+    const { result, files } = runTestHost(
+        `try { File.writeFile("bytes", [:1,256:])\n 0 } catch { InvalidByte({index, value}) -> index + value\n IoError(_) -> -1 }`,
+        { files: { bytes: Uint8Array.from([9, 8, 7]) } },
+    );
+    expect(successfulValue(result)).toBe(257);
+    expect([...files.bytes!]).toEqual([9, 8, 7]);
+});
+
+it('restores a borrowed vector after a failed write on the test platform', () => {
+    const { result } = runTestHost(
+        `{ let mut bytes = [:U8.fromInteger(1),U8.fromInteger(2):]
+try { File.writeFile("dir", [:1,256:]) } catch { InvalidByte(_) -> () }
+bytes }`,
+        { mode: 'dual' },
+    );
+    expect(successfulValue(result)).toEqual([1, 2] as never);
+});
+
+it('handles a file error inside cleanup on the test platform', () => {
+    const { result, output } = runTestHost(
+        `fn hold(mut n) ~{ lens x <- n
+    try { let _ = File.readBytes("missing")
+        () } catch {
+        IoError(_) -> try { Console.print("cleanup caught") } catch { IoError(_) -> () }
     }
 }
 { let x = ~hold(1)
  () }`,
-        null,
-    ],
-];
-for (const [name, source, expected] of sources) {
-    it(`checks host contract ${name}`, () => {
-        for (const target of [goTarget('test'), wasm32Emscripten('test')])
-            expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
-    });
-    for (const backend of selectedBackends())
-        it(`${backend} handles ${name}`, async () => {
-            writeFileSync(file, new Uint8Array([9, 8, 7]));
-            if (backend === 'reference') {
-                let output = '';
-                expect<unknown>(
-                    executeTypedProgram(checkSource(source), {
-                        readFileSync: (path) => readFileSync(path),
-                        writeFileSync,
-                        stdout: (text) => (output += text),
-                        stdin: () => '',
-                        key: () => '',
-                    }),
-                ).toEqual(expected);
-                expect(output).toBe(
-                    name === 'normal stdout'
-                        ? 'hello\nworld'
-                        : name === 'file error handled inside cleanup'
-                          ? 'cleanup caught\n'
-                          : '',
-                );
-            } else
-                await expectRun(backend, source, {
-                    expected,
-                    output:
-                        name === 'normal stdout'
-                            ? 'hello\nworld'
-                            : name === 'file error handled inside cleanup'
-                              ? 'cleanup caught\n'
-                              : '',
-                });
-            if (name === 'invalid byte') expect([...readFileSync(file)]).toEqual([9, 8, 7]);
-        }, 60000);
-}
-
-it('normalizes an injected stdout failure without catching implementation faults', () => {
-    const source =
-        'try { print("x")\n "ok" } catch { IoError({message, operation, resource}) -> (message, operation, resource) }';
-    // Keep both branches at the same type.
-    const typed = source.replace('"ok"', '("ok", "", "")');
-    expect(
-        executeTypedProgram(checkSource(typed), {
-            stdout: () => {
-                throw Error('broken pipe');
-            },
-        }),
-    ).toEqual(['broken pipe', 'print', 'stdout']);
+        { mode: 'dual' },
+    );
+    expect(successfulValue(result)).toBeNull();
+    expect(output).toBe('cleanup caught\n');
 });
 
-for (const direct of ['accept(-1)', 'recv(-1)', 'send(-1, "x")', 'closeHandle(-1)'])
-    for (const firstClass of [false, true]) {
-        const name = direct.slice(0, direct.indexOf('('));
-        const op = firstClass
-            ? `{let invoke = ${name}\n invoke${direct.slice(direct.indexOf('('))}}`
-            : direct;
-        const source = `try { let _ = ${op}\n 0 } catch { InvalidHandle({handle}) -> handle\n IoError(_) -> -2 }`;
-        it(`emits checked Go handle validation for ${op}`, () =>
-            expect(compileSource(source, { target: goTarget('test') }).code.length).toBeGreaterThan(
-                0,
-            ));
-        if (selectedBackends().includes('go'))
-            it(
-                `Go preserves checked handle behavior for ${op}`,
-                () => expectRun('go', source, { expected: name === 'closeHandle' ? 0 : -1 }),
-                60000,
-            );
-    }
-const port = 'try { listen(-1) } catch { InvalidPort(n) -> n\n IoError(_) -> -2 }';
-it('emits checked port validation', () =>
-    expect(compileSource(port, { target: goTarget('test') }).code.length).toBeGreaterThan(0));
-if (selectedBackends().includes('go'))
-    it('Go rejects an invalid port', () => expectRun('go', port, { expected: -1 }), 60000);
+it('reference handles end of input for the moved host operations', () => {
+    expect(successfulValue(runTestHost('Console.getInput("")', { stdin: '' }).result)).toBe('');
+    expect(successfulValue(runTestHost('Console.waitKey(0)', { key: '' }).result)).toBe('');
+});
 
-process.on('exit', () => rmSync(directory, { recursive: true, force: true }));
+it('normalizes an injected stdout failure without catching implementation faults', () => {
+    const { result } = runTestHost(
+        'try { Console.print("x")\n ("ok", "", "") } catch { IoError({message, operation, resource}) -> (message, operation, resource) }',
+        {
+            host: {
+                stdout: () => {
+                    throw Error('broken pipe');
+                },
+            },
+        },
+    );
+    expect(successfulValue(result)).toEqual(['broken pipe', 'print', 'stdout']);
+});
 
 const channelSource = `// laminar: dual
 { let ch = chanNew()
- try { closeHandle(1) } catch { InvalidHandle(_) -> ()\n IoError(_) -> () }
  spawn(fn () { chanSend(ch, 7) })
  chanRecv(ch) }`;
-it('emits a network close that cannot invalidate a channel', () =>
+it('emits channel code for the compiler runtime service', () =>
     expect(compileSource(channelSource, { target: goTarget('test') }).code.length).toBeGreaterThan(
         0,
     ));
 if (selectedBackends().includes('go'))
     it(
-        'Go keeps channel handles intact after a forged network close',
+        'Go keeps channel handles intact beside a task',
         () => expectRun('go', channelSource, { expected: 7 }),
         60000,
     );
+
+// Network is a foreign platform operation now. The in-repo test platform supplies
+// deterministic sockets through the reference evaluator's foreign hook.
+it('runs Network listen, accept and send through the test platform', () => {
+    const { result, network } = runTestHost(
+        `{ let listener = Network.listen(0)
+ let conn = Network.accept(listener)
+ Network.send(conn, "pong")
+ 1 }`,
+    );
+    expect(successfulValue(result)).toBe(1);
+    expect(network.listeners.size).toBe(1);
+    expect([...network.connections.values()].map((conn) => conn.sent)).toEqual(['pong']);
+});
+
+it('runs Network recv through the test platform', () => {
+    const { result } = runTestHost(
+        `{ let listener = Network.listen(0)
+ let conn = Network.accept(listener)
+ Network.recv(conn) }`,
+        { network: testNetwork({ acceptInbox: ['ping'] }) },
+    );
+    expect(successfulValue(result)).toBe('ping');
+});
+
+it('closes an unknown network handle harmlessly', () => {
+    const { result } = runTestHost(
+        '{ Network.closeHandle(999)\n Network.closeHandle(999)\n 1 }',
+    );
+    expect(successfulValue(result)).toBe(1);
+});
+
+it('reports InvalidPort and InvalidHandle as checked errors on the test platform', () => {
+    const port = runTestHost(
+        'try { let _ = Network.listen(-1)\n -1 } catch { InvalidPort(n) -> n }',
+    );
+    expect(successfulValue(port.result)).toBe(-1);
+    const handle = runTestHost(
+        'try { let _ = Network.accept(99)\n -1 } catch { InvalidHandle({handle, operation}) -> handle }',
+    );
+    expect(successfulValue(handle.result)).toBe(99);
+});

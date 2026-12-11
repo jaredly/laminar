@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { compileTs } from '../src/compiler.ts';
+import { compileTs } from './backend/checked-source.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import { generateSchemaArtifact } from '../src/schema-js.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';

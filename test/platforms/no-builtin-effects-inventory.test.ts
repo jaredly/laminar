@@ -9,7 +9,9 @@ const examplesDir = new URL('../../examples/', import.meta.url);
 
 // `heapsize` is a compatibility operation but is not part of this removal.
 const ambientEffectful = builtinSourceInventory
-    .filter((entry) => entry.visibility === 'global' && entry.native in compatibilityOperationEffects)
+    .filter(
+        (entry) => entry.visibility === 'global' && entry.native in compatibilityOperationEffects,
+    )
     .map((entry) => entry.native)
     .filter((name) => name !== 'heapsize')
     .sort();
@@ -26,28 +28,10 @@ function usersOf(name: string): string[] {
         .sort();
 }
 
-const servers = ['server-bounded.lm', 'server-pool.lm', 'server-workers.lm', 'server.lm'];
-// Stage 2 moved every example except the servers onto `demo-io`; the servers move in stage 2b.
-const expected: Record<string, string[]> = {
-    accept: servers,
-    chanNew: servers,
-    chanRecv: servers,
-    chanSend: servers,
-    closeHandle: servers,
-    getInput: [],
-    listen: servers,
-    print: servers,
-    random: [],
-    readBytes: [],
-    recv: servers,
-    send: servers,
-    sleep: servers,
-    spawn: servers,
-    waitKey: [],
-    write: [],
-    writeBytes: [],
-    writeFile: [],
-};
+// Stage 2 moved every example except the servers onto `demo-io`; stage 2b moved the servers onto
+// `demo-net`, and Stage 4.5 removed the task, channel and network ambient globals entirely, so
+// no platformless example reaches an effectful global from the compatibility table.
+const expected: Record<string, string[]> = {};
 
 test('the ambient effectful globals are exactly the documented set', () => {
     expect(ambientEffectful).toEqual(Object.keys(expected).sort());

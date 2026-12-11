@@ -9,10 +9,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runJs } from '../src/backends/js/emit.ts';
-import { checkSource, compileLinear, CompileError } from '../src/compiler.ts';
+import { checkSource, compileLinear, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { referenceRun } from './backend/reference-run.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
+
+const outputBindings = internalOutputBindings();
 import { normalize } from './backend/backends.ts';
 import { checkedEntry } from './backend/checked-entry.ts';
 
@@ -1015,11 +1018,13 @@ describe('printed linear IR', () => {
     for (const { name, source, wrap } of groups)
         it(name, () => {
             const checked = wrap ? checkedEntry(source) : source;
-            const program = compileLinear(checked);
+            const program = compileLinear(checked, { serviceBindings: outputBindings });
             expect(`\n${source}\n---\n${printLinearProgram(program)}\n`).toMatchSnapshot();
             let output = '';
             const result = runJs(program, { stdout: (text) => (output += text) });
-            const reference = referenceRun(checkSource(checked));
+            const reference = referenceRun(
+                checkSource(checked, { serviceBindings: outputBindings }),
+            );
             expect(normalize(result)).toEqual(normalize(reference.result));
             expect(output).toBe(reference.output);
         });
@@ -1033,11 +1038,13 @@ describe('natives that can fail', () => {
     let quotient = 7 / 2
     write("b")
     assert(quotient == 3)`);
-        const program = compileLinear(source);
+        const program = compileLinear(source, { serviceBindings: outputBindings });
         expect(printLinearProgram(program)).toMatchSnapshot();
         let written = '';
         runJs(program, { stdout: (text) => (written += text) });
-        expect(written).toBe(referenceRun(checkSource(source)).output);
+        expect(written).toBe(
+            referenceRun(checkSource(source, { serviceBindings: outputBindings })).output,
+        );
     });
 
     /** Each caught by name, and what the handler is given shown, as the reference shows it. */
@@ -1065,8 +1072,10 @@ describe('natives that can fail', () => {
 } catch {
     ${label} -> "caught ${shown}"${other}
 }`;
-            const result = runJs(compileLinear(source));
-            const reference = referenceRun(checkSource(source));
+            const result = runJs(compileLinear(source, { serviceBindings: outputBindings }));
+            const reference = referenceRun(
+                checkSource(source, { serviceBindings: outputBindings }),
+            );
             expect(String(reference.result)).toStartWith('caught');
             expect(normalize(result)).toEqual(normalize(reference.result));
         });
@@ -1081,15 +1090,21 @@ describe('natives that can fail', () => {
         const stdout = () => {
             throw Error('closed');
         };
-        const result = runJs(compileLinear(source), { stdout });
+        const result = runJs(compileLinear(source, { serviceBindings: outputBindings }), {
+            stdout,
+        });
         expect(result).toBe('print stdout: closed');
-        expect(executeTypedProgram(checkSource(source), { stdout })).toBe('print stdout: closed');
+        expect(
+            executeTypedProgram(checkSource(source, { serviceBindings: outputBindings }), {
+                stdout,
+            }),
+        ).toBe('print stdout: closed');
     });
 
     it('ends the run if the host provides no output', () => {
-        expect(() => runJs(compileLinear(caught('    print("a")')))).toThrow(
-            'The host does not provide `stdout`',
-        );
+        expect(() =>
+            runJs(compileLinear(caught('    print("a")'), { serviceBindings: outputBindings })),
+        ).toThrow('The host does not provide `stdout`');
     });
 });
 
@@ -1097,7 +1112,6 @@ describe('what is not supported yet', () => {
     const cases: [construct: string, source: string][] = [
         ['the native `heapsize`', 'heapsize()'],
         ['dependencies', 'fn answer() { 42 }\n{\n    inject value = answer\n    #value()\n}'],
-        ['the native `random`', 'try {\n    random(3)\n} catch {\n    _ -> 0\n}'],
         ['dual mode', '// laminar: dual\n1'],
     ];
     for (const [construct, source] of cases)

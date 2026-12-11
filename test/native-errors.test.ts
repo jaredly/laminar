@@ -4,6 +4,8 @@ import { expect, it } from 'bun:test';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import { runtimeErrorRow } from '../src/runtime-errors.ts';
 import { typedProgram } from './backend/typed-program.ts';
+import { testHostForeign, testHostProject } from './platforms/test-host.ts';
+import { returned } from './backend/checked-entry.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
@@ -73,16 +75,19 @@ for (const [index, source] of sources.entries()) {
 }
 
 it('delivers a suspended host error through the checked invoke edge', () => {
-    // The bundled platform's checked `getInput` throws IoError through its service root.
-    const p = typedProgram('try { getInput("prompt") } catch { IoError({message}) -> message }');
+    // The test platform's checked `Console.getInput` throws IoError through the foreign edge.
+    const project = testHostProject(
+        'try { Console.getInput("prompt") } catch { IoError({message}) -> message }',
+    );
     let output = '';
     expect(
-        executeTypedProgram(p, {
+        executeTypedProgram(project.program, {
+            foreign: testHostForeign(project),
             stdout: (text) => (output += text),
             stdin: () => {
                 throw Error('read failed');
             },
         }),
-    ).toBe('read failed');
+    ).toEqual(returned('read failed'));
     expect(output).toBe('prompt');
 });

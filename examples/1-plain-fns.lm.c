@@ -12,38 +12,38 @@ struct Callable_Value_196fc0868a { void *environment; Func_to_Unit_67b7c9ce73 di
 struct Tuple_Int_Int { int64_t item0; int64_t item1; };
 struct Unit { unsigned char inhabitant; };
 static size_t live_contexts = 0;
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_width(void *environment);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_fib(void *environment, int64_t n);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_add5(void *environment, int64_t x);
+int64_t fib(void *environment, int64_t n);
+int64_t width(void *environment);
+int64_t add5(void *environment, int64_t x);
 Tuple_Int_Int entry(void *environment);
 int64_t int_add(int64_t a, int64_t b);
 int64_t int_sub(int64_t a, int64_t b);
 void print_int(int64_t value);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_width(void *environment) {
-    (void)environment;
-    return 20;
-}
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_fib(void *environment, int64_t n) {
+int64_t fib(void *environment, int64_t n) {
     (void)environment;
     int64_t v2 = 0;
     if (n < 2) {
         v2 = 1;
     }
     else {
-        int64_t v7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_fib(NULL, int_sub(n, 1));
+        int64_t v7 = fib(NULL, int_sub(n, 1));
         v2 = int_add(v7, n);
     }
     return v2;
 }
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_add5(void *environment, int64_t x) {
+int64_t width(void *environment) {
+    (void)environment;
+    return 20;
+}
+int64_t add5(void *environment, int64_t x) {
     (void)environment;
     return int_add(int_add(x, 2), 3);
 }
 Tuple_Int_Int entry(void *environment) {
     (void)environment;
-    int64_t v2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_width(NULL);
-    int64_t v3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_add5(NULL, v2);
-    int64_t v6 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F1_u2d_plain_u2d_fns_u25_2Elm_u40_fib(NULL, 5);
+    int64_t v2 = width(NULL);
+    int64_t v3 = add5(NULL, v2);
+    int64_t v6 = fib(NULL, 5);
     return (Tuple_Int_Int){v3, v6};
 }
 int64_t int_add(int64_t a, int64_t b) {

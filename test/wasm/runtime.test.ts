@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { compileWasmSource } from '../../src/compiler-core.ts';
+import { compileWasmSource } from '../backend/checked-source.ts';
 import { runWasm } from '../../src/backends/wasm/run.ts';
 import { buildAndRunWasm } from '../../src/backends/wasm/build.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
@@ -69,7 +69,6 @@ const cases: [string, string, unknown][] = [
         'try {assert(false)\n "ok"} catch {AssertionFailed(message) -> message}',
         'The condition is false',
     ],
-    ['random error payload', 'try {random(0)} catch {InvalidRandomBound(n) -> n}', 0],
 ];
 for (const [name, source, expected] of cases)
     it(name, () => expect(run(source)).toEqual(returned(expected)));

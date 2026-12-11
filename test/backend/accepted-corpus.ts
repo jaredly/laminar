@@ -2,7 +2,7 @@
  * The accepted corpus that every backend runs: the shared execution samples and the test
  * cases of the `.test.lm` snapshot files.
  */
-import { checkSource } from '../../src/compiler.ts';
+import { checkSource } from './checked-source.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import type { Expectation } from './backends.ts';
 import { samples } from './execution-samples.ts';

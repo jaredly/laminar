@@ -11,7 +11,7 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { BackendDiagnostic, wasm32Emscripten } from '../src/backend/target.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { compileLinear } from '../src/compiler.ts';
+import { compileLinear } from './backend/checked-source.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkSource } from '../../src/compiler.ts';
+import { checkSource } from '../backend/checked-source.ts';
 import { printTypedProgram } from '../../src/typed-ir/print-typed.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
 import { differential } from './observations.ts';

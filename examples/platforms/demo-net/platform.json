@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "local:demo-net",
+  "root": ".",
+  "modules": ["Console", "Network", "Task", "Channel", "Clock", "Driver"],
+  "entries": ["platformRun"],
+  "link": {
+    "imports": ["Driver"],
+    "source": "entry.lm"
+  },
+  "adapters": [
+    {
+      "id": "local:demo-net/go-native",
+      "profile": "go-native",
+      "abiVersion": 1,
+      "operations": {
+        "Console.print": "Print",
+        "Network.listen": "Listen",
+        "Network.accept": "Accept",
+        "Network.recv": "Recv",
+        "Network.send": "Send",
+        "Network.closeHandle": "CloseHandle"
+      },
+      "exports": {
+        "platformRun": "Run"
+      },
+      "product": "executable",
+      "scheduler": true,
+      "runtimeServices": {
+        "schemaVersion": 1,
+        "operations": {
+          "Task.spawn": {
+            "service": "task.spawn",
+            "version": 1,
+            "effects": ["Task.Spawn"]
+          },
+          "Channel.new": {
+            "service": "channel.new",
+            "version": 1,
+            "effects": ["Channel.Channel"]
+          },
+          "Channel.send": {
+            "service": "channel.send",
+            "version": 1,
+            "effects": ["Channel.Channel"]
+          },
+          "Channel.recv": {
+            "service": "channel.receive",
+            "version": 1,
+            "effects": ["Channel.Channel"]
+          },
+          "Clock.sleep": {
+            "service": "clock.sleep",
+            "version": 1,
+            "effects": ["Clock.Sleep"]
+          }
+        },
+        "slots": {
+          "spawn": "Task.spawn",
+          "chanNew": "Channel.new",
+          "chanSend": "Channel.send",
+          "chanRecv": "Channel.recv",
+          "sleep": "Clock.sleep"
+        }
+      },
+      "assembly": {
+        "module": "host/go"
+      }
+    }
+  ]
+}

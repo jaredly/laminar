@@ -1,0 +1,71 @@
+// laminar: dual
+// Exercises every demo-net operation: console output, a task that sleeps and sends on a channel,
+// then one accepted connection that is read, answered and closed. Used by
+// test/platforms/demo-net.test.ts.
+app { pf: platform "../" }
+import pf.Console
+import pf.Network
+import pf.Task
+import pf.Channel
+import pf.Clock
+
+// A literal the test patches with a free port before building.
+fn port() { 18080 }
+
+// the text after the first space of "GET /path HTTP/1.1"
+fn afterMethod(chars) {
+    match chars {
+        [] -> []
+        [' ', ...rest] -> rest
+        [_, ...rest] -> afterMethod(rest)
+    }
+}
+
+fn untilSpace(chars) {
+    match chars {
+        [] -> ""
+        [' ', ..._] -> ""
+        ['\r', ..._] -> ""
+        ['\n', ..._] -> ""
+        [c, ...rest] -> "${c}${untilSpace(rest)}"
+    }
+}
+
+fn pathOf(request) { untilSpace(afterMethod(String.charList(request))) }
+
+// true once the accumulated request text reaches the blank line that ends its headers
+fn hasHeaders(chars) {
+    match chars {
+        [] -> false
+        ['\r', '\n', '\r', '\n', ..._] -> true
+        [_, ...rest] -> hasHeaders(rest)
+    }
+}
+
+fn readRequest(conn, sofar) {
+    if hasHeaders(String.charList(sofar)) then sofar else {
+        let more = Network.recv(conn)
+        if more == "" then sofar else readRequest(conn, "${sofar}${more}")
+    }
+}
+
+fn main() {
+    let listener = Network.listen(port())
+    let messages = Channel.new()
+    // A task sleeps, then hands a value over the channel; main blocks until it arrives.
+    Task.spawn(fn () {
+        Clock.sleep(1)
+        Channel.send(messages, "task")
+    })
+    Console.print("channel says ${Channel.recv(messages)}")
+    Console.print("listening on http://localhost:${port()}")
+
+    let conn = Network.accept(listener)
+    let path = pathOf(readRequest(conn, ""))
+    Network.send(conn, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nhello from demo-net: ${path}\n")
+    Network.closeHandle(conn)
+    // Closing twice and closing an unknown handle are harmless.
+    Network.closeHandle(conn)
+    Network.closeHandle(999999)
+    Network.closeHandle(listener)
+}

@@ -1,7 +1,7 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { printGo, type Statement } from '../../src/backends/go/syntax.ts';

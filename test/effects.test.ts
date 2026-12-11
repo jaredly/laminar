@@ -6,10 +6,18 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { parseSource } from '../src/parse.ts';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** The printed scheme of every function, checked group by group. */
 const schemes = (source: string, mode: Mode = 'pure') => {
-    const checker = new Checker(undefined, undefined, policyFor(mode));
+    const checker = new Checker(
+        undefined,
+        undefined,
+        policyFor(mode),
+        undefined,
+        undefined,
+        needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+    );
     const prepared = prepareFile(
         parseSource(source).items.map((item) => {
             if (item.kind !== 'valid') throw new Error(`Parse failed: ${source}`);
@@ -82,10 +90,10 @@ describe('written effects', () => {
         // Omitted is inferred; `![]` is none.
         ['f :: () => ()\nfn f() sleep(1)', 'accepted'],
         ['f :: () ={![]}> ()\nfn f() sleep(1)', 'undeclared-effect'],
-        ['f :: () ={!Random}> ()\nfn f() sleep(1)', 'undeclared-effect'],
-        ['f :: () ={!Sleep, !Random}> ()\nfn f() sleep(1)', 'accepted'],
+        ['f :: () ={!Heap}> ()\nfn f() sleep(1)', 'undeclared-effect'],
+        ['f :: () ={!Sleep, !Heap}> ()\nfn f() sleep(1)', 'accepted'],
         ['f :: () ={!Nope}> ()\nfn f() 1', 'unknown-effect'],
-        ['type Io = [Sleep, Random]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
+        ['type Io = [Sleep, Heap]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
         // A limit on what a parameter may be given survives generalization.
         [
             'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h() quiet(fn () sleep(1))',
@@ -122,7 +130,14 @@ describe('constants', () => {
     // `constant-literal` refuses these by their syntax before the checker sees them, so mark
     // a parsed function as the one that stands for a constant.
     const constant = (source: string, mode: Mode) => {
-        const checker = new Checker(undefined, undefined, policyFor(mode));
+        const checker = new Checker(
+            undefined,
+            undefined,
+            policyFor(mode),
+            undefined,
+            undefined,
+            needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+        );
         const items = parseSource(source).items.map((item) => {
             if (item.kind !== 'valid') throw new Error(`Parse failed: ${source}`);
             return item.value;
@@ -174,7 +189,10 @@ impl Lib {
     const check = (main: string) => () =>
         checkProgram(
             { id: '/app/main.lm', path: '/app/main.lm', text: main },
-            { host: new MemoryModuleHost({ '/app/Lib.lm': lib }) },
+            {
+                host: new MemoryModuleHost({ '/app/Lib.lm': lib }),
+                platformSelection: legacyTaskSelection(),
+            },
         );
     expect(check('import Lib\nLib.quiet(fn () ())')).not.toThrow();
     expect(check('import Lib\nLib.quiet(fn () sleep(1))')).toThrow('Sleep');
@@ -334,7 +352,11 @@ impl Lib {
     const check = (main: string) => () =>
         checkProgram(
             { id: '/app/main.lm', path: '/app/main.lm', text: main },
-            { host: new MemoryModuleHost({ '/app/Lib.lm': lib }), mode: 'dual' },
+            {
+                host: new MemoryModuleHost({ '/app/Lib.lm': lib }),
+                mode: 'dual',
+                platformSelection: legacyTaskSelection(true),
+            },
         );
     expect(check('import Lib\n{ let c = ~Lib.noisy()\n () }')).not.toThrow();
     expect(check('import Lib\nLib.quiet(~Lib.noisy())')).toThrow('Sleep');

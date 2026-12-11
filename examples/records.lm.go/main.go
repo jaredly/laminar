@@ -7,12 +7,12 @@ type Tuple_Int_String struct {
 	item1 string
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Frecords_u25_2Elm_u40_main() Tuple_Int_String {
+func main_2() Tuple_Int_String {
 	return Tuple_Int_String{item0: int64(5), item1: "Yes"}
 }
 
 func entry() Tuple_Int_String {
-	return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Frecords_u25_2Elm_u40_main()
+	return main_2()
 }
 
 func printInt(x int64) {

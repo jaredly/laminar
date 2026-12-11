@@ -5,13 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource, checkTests, CompileError } from '../src/frontend.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
-import { compileSource, compileLinear, compileLibrary } from '../src/compiler-core.ts';
+import { compileSource, compileLinear, compileLibrary } from './backend/checked-source.ts';
 import { wasm32Emscripten, goTarget } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { runTests, formatReports } from '../src/test-runner.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { stackModule as stack, moduleOptions } from './backend/module-fixtures.ts';
+import { legacyTaskSelection } from './platforms/test-host.ts';
 const options = moduleOptions();
 const source = 'import Stack as S\n{ let S.(xs) = S.push(S.of([1, 2]), 3)\n xs }';
 it('routes source checking and both emitters through the same explicit host', () => {
@@ -162,21 +163,24 @@ fn second() { B.(2) }`,
 });
 it('maps backend failures in imported implementations to dependency origins', () => {
     const host = new MemoryModuleHost({
-        '/app/Reader.lm': 'type Reader := []\nimpl Reader { fn read() { getInput("> ") } }',
+        '/app/Reader.lm':
+            'type Reader := []\nimpl Reader { fn read() { let _ = chanNew()\n () } }',
     });
     try {
-        compileSource('import Reader\ntry { Reader.read() } catch { _ -> "" }', {
+        compileSource('import Reader\ntry { Reader.read() } catch { _ -> () }', {
             ...options,
             host,
             target: wasm32Emscripten('test', 'emscripten-browser'),
+            // The imported module uses the task/channel runtime service.
+            platformSelection: legacyTaskSelection(),
         });
         throw Error('accepted unavailable capability');
     } catch (e) {
         expect(e).toBeInstanceOf(CompileError);
         const error = e as CompileError;
-        expect(error.code).toBe('unavailable-capability');
+        expect(error.code).toBe('unsupported-import');
         expect(error.render()).toContain('/app/Reader.lm:2:');
-        expect(error.render()).toContain('getInput');
+        expect(error.render()).toContain('chanNew');
     }
 });
 it('diamond test selection deduplicates modules and keeps ordinary execution independent of tests', () => {
@@ -231,7 +235,7 @@ rejects "type-mismatch" { fn value() { Stack.empty }
 });
 
 it('preserves legacy compiler diagnostic file formatting', () => {
-    for (const text of ['1 + true', 'try { getInput("x") } catch { _ -> "" }']) {
+    for (const text of ['1 + true', 'try { 1 + true } catch { _ -> () }']) {
         try {
             compileSource(text, { target: wasm32Emscripten('test', 'emscripten-browser') });
             throw Error('accepted invalid compilation');
@@ -243,7 +247,8 @@ it('preserves legacy compiler diagnostic file formatting', () => {
 });
 it('does not execute root production expressions while running dependency tests', () => {
     const reports = runTests(
-        'import Stack\ntry { print("entry") } catch { _ -> () }\ntest "root" { assert(true) }',
+        // Production expressions are checked but never added to a test's executable unit.
+        'import Stack\nheapsize()\ntest "root" { assert(true) }',
         { ...options, dependencies: true },
     );
     expect(reports).toHaveLength(3);

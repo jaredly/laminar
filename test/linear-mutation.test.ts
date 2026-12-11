@@ -6,7 +6,7 @@
  * out of a throw is held to the same, and is damaged on its own too.
  */
 import { describe, expect, it } from 'bun:test';
-import { compileLinear } from '../src/compiler.ts';
+import { compileLinear } from './backend/checked-source.ts';
 import {
     boundVars,
     forEachUse,
@@ -23,6 +23,7 @@ import {
 import { verifyLinearProgram } from '../src/linear-ir/verify-linear.ts';
 import { corpus } from './backend/accepted-corpus.ts';
 import { linearRejection } from './backend/backends.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
 import { checkedEntry } from './backend/checked-entry.ts';
 import {
     nominalUnionSamples,
@@ -332,14 +333,19 @@ const owned = [
         source: linearOwnedLensProgram(seed),
     })),
 ];
+const outputBindings = internalOutputBindings();
+
 const lowered = [
     ...[...corpus, ...nominalUnionSamples, ...wrapperSamples, ...recordFieldSamples]
         .filter((c) => linearRejection(c.source) === undefined)
-        .map((c) => ({ name: c.name, program: compileLinear(checkedEntry(c.source)) })),
+        .map((c) => ({
+            name: c.name,
+            program: compileLinear(checkedEntry(c.source), { serviceBindings: outputBindings }),
+        })),
     ...owned.map((c) => ({ name: c.name, program: lowerOwned(c.source) })),
     ...Object.entries(throwingPrograms).map(([name, body]) => ({
         name,
-        program: compileLinear(throwingHeader + body),
+        program: compileLinear(throwingHeader + body, { serviceBindings: outputBindings }),
     })),
     // The two that use dependencies are not lowered.
     ...throwsSamples
@@ -351,7 +357,7 @@ const lowered = [
     })),
     ...Array.from({ length: 40 }, (_, seed) => ({
         name: `throws through computed lenses, seed ${seed}`,
-        program: compileLinear(linearThrowsProgram(seed)),
+        program: compileLinear(linearThrowsProgram(seed), { serviceBindings: outputBindings }),
     })),
 ];
 

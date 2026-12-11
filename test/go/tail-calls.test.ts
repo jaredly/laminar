@@ -1,6 +1,6 @@
 import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import type { GoFunction } from '../../src/backends/go/syntax.ts';
 import { loopSelfTailCalls } from '../../src/backends/go/tail-calls.ts';

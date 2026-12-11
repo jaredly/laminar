@@ -1,7 +1,4 @@
-import {
-    compatibilityEffectAliases,
-    compatibilityOperation,
-} from '../src/compatibility-platform.ts';
+import { compatibilityEffectAliases } from '../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
@@ -9,11 +6,18 @@ import { specializeProgram } from '../src/specialize/specialize.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 const check = (text: string, mode: 'pure' | 'dual' = 'pure', files: Record<string, string> = {}) =>
     checkProgram(
         { id: '/app/main.lm', path: '/app/main.lm', text },
-        { host: new MemoryModuleHost(files), mode },
+        {
+            host: new MemoryModuleHost(files),
+            mode,
+            ...(needsLegacyTaskBindings(text) || Object.values(files).some(needsLegacyTaskBindings)
+                ? { platformSelection: legacyTaskSelection(mode === 'dual') }
+                : {}),
+        },
     );
 /** The published type of the definition whose source name ends in `name`. */
 const signature = (program: TypedProgram, name: string): SemanticType & { tag: 'fn' } => {
@@ -108,7 +112,8 @@ describe('the effect verifier', () => {
     });
     it('refuses a selected operation import that leaves out its effect', () => {
         const broken = structuredClone(program());
-        const sleep = broken.imports.find((i) => i.definition === compatibilityOperation('sleep'))!;
+        const sleepDefinition = legacyTaskSelection().bindings.get('sleep')!.definition;
+        const sleep = broken.imports.find((i) => i.definition === sleepDefinition)!;
         delete (sleep.type as { effects?: unknown }).effects;
         expect(() => verifyTypedProgram(broken)).toThrow('checked signature');
     });

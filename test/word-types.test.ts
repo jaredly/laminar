@@ -1,7 +1,7 @@
 import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { checkSource } from '../src/compiler.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
 

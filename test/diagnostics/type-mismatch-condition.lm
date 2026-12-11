@@ -1,5 +1,5 @@
 fn f() {
-    if 1 { print("yes") }
+    if 1 { () }
 }
 
 f()

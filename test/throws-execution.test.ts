@@ -1,10 +1,11 @@
-import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSource } from '../src/frontend.ts';
+import { detectTarget } from '../src/backend/host.ts';
+import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { buildTs } from '../src/backends/ts/build.ts';
 import {
     buildCompiled,
     checkSourceWithItems,
@@ -12,13 +13,12 @@ import {
     compileSource,
     compileTs,
 } from '../src/compiler.ts';
-import { buildTs } from '../src/backends/ts/build.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
-import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
+import { checkSource } from '../src/frontend.ts';
 import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
+import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { throwsSamples } from './backend/throws-samples.ts';
 
 export const reference = (source: string) => {

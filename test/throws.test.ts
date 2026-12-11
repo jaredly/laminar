@@ -6,10 +6,18 @@ import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { policyFor, type Mode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
+import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** The scheme of the last definition or expression. */
 const scheme = (source: string, mode: Mode = 'dual') => {
-    const checker = new Checker(undefined, undefined, policyFor(mode));
+    const checker = new Checker(
+        undefined,
+        undefined,
+        policyFor(mode),
+        undefined,
+        undefined,
+        needsLegacyTaskBindings(source) ? legacyTaskSelection(mode === 'dual') : undefined,
+    );
     let declaration: Decl | undefined,
         last = '';
     for (const node of readLines(source).nodes) {

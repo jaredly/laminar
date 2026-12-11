@@ -1,17 +1,26 @@
 import { checkedEntry, returned } from './checked-entry.ts';
 import { spawnSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
-import { compileSource, compileTs } from '../../src/compiler.ts';
+import { compileTs } from '../../src/compiler.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { goTarget, type TargetConfig } from '../../src/backend/target.ts';
 import { buildAndRun } from '../../src/backends/c/build.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';
-import { checkSource } from '../../src/compiler.ts';
 import { referenceRun } from './reference-run.ts';
-import { compileLinear, CompileError } from '../../src/compiler.ts';
+import {
+    checkSource,
+    compileLinear,
+    compileSource,
+    CompileError,
+} from './checked-source.ts';
 import { runJs } from '../../src/backends/js/emit.ts';
 import { writeFileSync } from 'node:fs';
+import { internalOutputBindings } from './internal-output.ts';
+
+/** The output fixtures predate the removal of the ambient `print`; keep their oracle. */
+const outputBindings = (source: string) =>
+    internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source));
 
 /**
  * Execution backends for the shared corpus. Select them explicitly with
@@ -181,8 +190,9 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
     const output = e.output ?? '';
     source = checkedEntry(source);
     const expected = returned(e.expected);
+    const bindings = outputBindings(source);
     if (name === 'reference') {
-        const run = referenceRun(checkSource(source), e.stdin);
+        const run = referenceRun(checkSource(source, { serviceBindings: bindings }), e.stdin);
         const actual = JSON.stringify(normalize(run.result));
         if (actual !== JSON.stringify(expected))
             throw Error(`Reference result ${actual}, expected ${JSON.stringify(expected)}`);
@@ -196,7 +206,7 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         const lines = (e.stdin ?? '').split('\n');
         let next = 0;
         let written = '';
-        const result = runJs(compileLinear(source), {
+        const result = runJs(compileLinear(source, { serviceBindings: bindings }), {
             stdout: (text) => (written += text),
             getInput(prompt) {
                 written += prompt;
@@ -216,7 +226,7 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         return;
     }
     if (name === 'ts') {
-        const compiled = compileTs(checkSource(source));
+        const compiled = compileTs(checkSource(source, { serviceBindings: bindings }));
         const build = buildTs([{ name: 'ts_run', source: compiled.code, stdin: e.stdin }]);
         try {
             for (const run of build.runs) {
@@ -253,7 +263,10 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         }
         return;
     }
-    const { code } = compileSource(source, { target: targetFor(name) });
+    const { code } = compileSource(source, {
+        target: targetFor(name),
+        serviceBindings: bindings,
+    });
     const options = { target: targetFor(name), expected: [expected], stdin: e.stdin, output };
     if (name === 'go') await buildAndRunGo(code, options);
     else

@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { checkSource, compileSource } from '../src/compiler.ts';
+import { checkSource, compileSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 

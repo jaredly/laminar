@@ -22,10 +22,10 @@ void release_context(void *context);
 laminar_string *string_new(const char *bytes, size_t length);
 void string_drop(laminar_string *s);
 void print_string(laminar_string *s);
-Tuple_Int_String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Frecords_u25_2Elm_u40_main(void *environment);
+Tuple_Int_String main_2(void *environment);
 Tuple_Int_String entry(void *environment);
 void print_int(int64_t value);
-Tuple_Int_String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Frecords_u25_2Elm_u40_main(void *environment) {
+Tuple_Int_String main_2(void *environment) {
     (void)environment;
     String v0 = string_new("Lam", 3);
     Tuple_Int_String person = (Tuple_Int_String){5, v0};
@@ -36,7 +36,7 @@ Tuple_Int_String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25
 }
 Tuple_Int_String entry(void *environment) {
     (void)environment;
-    return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Frecords_u25_2Elm_u40_main(NULL);
+    return main_2(NULL);
 }
 laminar_string *string_new(const char *bytes, size_t length) {
     if (!length) {

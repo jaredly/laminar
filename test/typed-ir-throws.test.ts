@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { runJs } from '../src/backends/js/emit.ts';
-import { checkSource, compileLinear } from '../src/compiler.ts';
+import { checkSource, compileLinear } from './backend/checked-source.ts';
 import { normalize } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 

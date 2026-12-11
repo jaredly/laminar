@@ -1,7 +1,7 @@
 import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { goTarget } from '../src/backend/target.ts';
-import { checkSource, compileSource } from '../src/compiler.ts';
+import { checkSource, compileSource } from './backend/checked-source.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 

@@ -76,7 +76,13 @@ type FunctionValue = {
     /** Dependencies supplied where it was injected; otherwise its caller's. */
     supplied?: ReadonlyMap<string, Data>;
 };
-type NativeValue = { kind: 'native'; name: string; throws?: SemanticType };
+type NativeValue = {
+    kind: 'native';
+    name: string;
+    throws?: SemanticType;
+    /** A selected platform operation implemented outside the evaluator. */
+    foreign?: ForeignOperation;
+};
 /**
  * Elements are always initialized: index lenses keep every element full. `view` marks the
  * focus of one `slice`, which must be what is there when that focus ends.
@@ -93,7 +99,7 @@ export type ReferenceValue =
     | Variant
     | FunctionValue
     | NativeValue;
-type Data =
+export type Data =
     | CharValue
     | WordValue
     /** A `Float`, or a channel handle. */
@@ -117,12 +123,38 @@ type Lens = {
     finish(): Run<void>;
     project(path: Step[]): Lens;
 };
-type Argument = Data | Lens;
+export type Argument = Data | Lens;
 /**
  * What code that threw gives instead of a result. By then it has done its unwinding, so each
  * caller only has to do its own and pass this on, up to a `try`.
  */
-type Raised = { kind: 'raised'; error: Data; origin?: string };
+export type Raised = { kind: 'raised'; error: Data; origin?: string };
+/** What a foreign operation may ask of its host beyond the evaluator's host options. */
+export type ForeignOperationHost = { readonly stdout: (text: string) => void };
+/**
+ * A host implementation of one selected platform operation, keyed by its canonical definition
+ * identity in `ReferenceOptions.foreign`. It runs on the evaluator's generator, so it can yield
+ * `input` or `key` requests and receive the driver's reply, exactly as a built-in host operation
+ * does. The evaluator stays platform-neutral: it only supplies the operation's arguments and a
+ * host stdout channel, and interprets whatever value the operation returns.
+ */
+export type ForeignOperation = (
+    args: readonly Argument[],
+    host: ForeignOperationHost,
+) => Generator<HostRequest, Argument | Raised, HostReply>;
+/** Raise a checked error by case name from a foreign operation, with its named payload fields. */
+export function foreignError(name: string, fields: Readonly<Record<string, Data>>): Raised {
+    const names = Object.keys(fields).sort();
+    return {
+        kind: 'raised',
+        error: construct(name, [
+            named(
+                names.map((field) => fields[field]!),
+                names,
+            ),
+        ]),
+    };
+}
 type Frame = {
     places: Map<string, Lens>;
     values: Map<string, Argument>;
@@ -162,6 +194,12 @@ export type ReferenceOptions = {
     writeFileSync?: (name: string, contents: Uint8Array) => void;
     /** Host file input for `readBytes`. */
     readFileSync?: (name: string) => Uint8Array;
+    /**
+     * Host implementations of selected platform operations, by canonical definition identity.
+     * Foreign operations are not runtime imports, so the evaluator can only run them when a
+     * caller (a test host or embedding driver) supplies them here.
+     */
+    foreign?: ReadonlyMap<string, ForeignOperation>;
 };
 
 const nothing = function* (): Run<void> {};
@@ -814,6 +852,14 @@ function* runTypedProgram(
             return error('Calling a non-function');
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
+        if (callee.foreign)
+            return {
+                run: callee.foreign(args, {
+                    get stdout() {
+                        return host('stdout');
+                    },
+                }),
+            };
         if (waits.has(callee.name)) return { run: wait(callee.name, args) };
         const raised = (label: string, payload: Data[] = []): { value: Raised } => ({
             value: { kind: 'raised', error: construct(label, payload) },
@@ -1298,9 +1344,10 @@ function* runTypedProgram(
                         i.items.map((id) => owned(data(take(f, id)))),
                     );
                     break;
-                case 'global':
+                case 'global': {
+                    const runtime = runtimeDefinition(program, i.instance.definition);
                     if (
-                        runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
+                        runtime.startsWith('native/') &&
                         (i.out.type.tag !== 'plain' || i.out.type.value.tag !== 'fn')
                     )
                         throw new BackendDiagnostic(
@@ -1308,21 +1355,30 @@ function* runTypedProgram(
                             'Native constants require an explicit runtime value provider',
                             i.origin,
                         );
-                    result = runtimeDefinition(program, i.instance.definition).startsWith('native/')
-                        ? {
-                              kind: 'native',
-                              name: requireImport(
-                                  runtimeDefinition(program, i.instance.definition),
-                                  'reference',
-                              ).name,
-                              throws:
-                                  i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn'
-                                      ? i.out.type.value.throws
-                                      : undefined,
-                          }
-                        : (definitions.get(i.instance.definition) ??
-                          error('Unavailable definition', i.origin));
+                    const throws =
+                        i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn'
+                            ? i.out.type.value.throws
+                            : undefined;
+                    if (runtime.startsWith('native/'))
+                        result = {
+                            kind: 'native',
+                            name: requireImport(runtime, 'reference').name,
+                            throws,
+                        };
+                    else {
+                        const foreign = options.foreign?.get(i.instance.definition);
+                        result = foreign
+                            ? {
+                                  kind: 'native',
+                                  name: i.instance.definition,
+                                  throws,
+                                  foreign,
+                              }
+                            : (definitions.get(i.instance.definition) ??
+                              error('Unavailable definition', i.origin));
+                    }
                     break;
+                }
                 case 'move':
                     result = move(reference(f, i.slot));
                     break;

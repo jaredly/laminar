@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { CompileError, checkSource } from '../src/compiler.ts';
+import { CompileError, checkSource } from './backend/checked-source.ts';
 
 /**
  * What typed channels accept. A channel's type says what kind of function it carries. Where
@@ -23,8 +23,7 @@ fn connection(n) ~{
 }
 fn handle(mut ~conn) { () }
 type linear Conn := Int
-fn finish(mut c) { match c { mut Conn.(fd) -> try {closeHandle(fd)} catch {IoError(_) -> ()
- InvalidHandle(_) -> ()} } }
+fn finish(mut c) { match c { mut Conn.(fd) -> () } }
 type Box(a) := [Box(a)]
 `;
 /** A body that has queued one connection-owning job on `jobs`. */

@@ -44,7 +44,6 @@ const int = con('Int'),
     float = con('Float'),
     char = con('Char'),
     bool = con('Bool'),
-    byte = con('U8'),
     string = con('String');
 const all = ['reference', 'c', 'go'] as const;
 /** An operator on two values of one numeric or ordered type; the result is that type, or `result`. */
@@ -385,16 +384,6 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Consumes a string and lists its Unicode code points',
     },
     {
-        name: 'getInput',
-        signature: () => fn([reads(string)], plain(string)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'stdin',
-        backends: all,
-        semantics:
-            'Writes the consumed prompt to stdout, then reads one stdin line without its newline (end of input ends the line)',
-    },
-    {
         name: 'print',
         signature: () => fn([reads(string)], plain(tuple())),
         arguments: ['owned'],
@@ -411,39 +400,6 @@ const importDefinitions: readonly RuntimeImport[] = [
         capability: 'stdout',
         backends: all,
         semantics: 'Writes the consumed string to stdout with no newline, then flushes stdout',
-    },
-    {
-        name: 'writeFile',
-        signature: () => fn([reads(string), plain(con('Vector', int))], plain(tuple())),
-        arguments: ['owned', 'owned'],
-        result: 'owned',
-        capability: 'files',
-        backends: all,
-        semantics:
-            'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable; invalid bytes throw InvalidByte and host failures throw IoError',
-    },
-    {
-        name: 'readBytes',
-        signature: () => fn([reads(string)], plain(con('Vector', byte))),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'files',
-        backends: all,
-        semantics:
-            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Throws IoError unless the file can be read',
-    },
-    {
-        name: 'writeBytes',
-        signature: (s) => {
-            const v = con('Vector', byte);
-            return fn([reads(string), flow(v, v, s.fresh())], plain(tuple()));
-        },
-        arguments: ['owned', 'lens'],
-        result: 'owned',
-        capability: 'files',
-        backends: all,
-        semantics:
-            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Throws IoError unless the file is writable',
     },
     {
         name: 'spawn',
@@ -505,89 +461,12 @@ const importDefinitions: readonly RuntimeImport[] = [
         backends: ['reference', 'go', 'ts'],
         semantics: 'Receives a value from a channel, blocking until a task sends one',
     },
-    {
-        name: 'listen',
-        signature: () => fn([reads(int)], plain(int)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics:
-            'Listens for TCP connections on the port and returns a handle; throws InvalidPort for an invalid port or IoError if the port cannot be bound',
-    },
-    {
-        name: 'accept',
-        signature: () => fn([reads(int)], plain(int)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics: 'Waits for a connection on a listener handle and returns a handle for it',
-    },
-    {
-        name: 'recv',
-        signature: () => fn([reads(int)], plain(string)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics:
-            'Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of input; InvalidHandle or IoError on failure when no bytes were read',
-    },
-    {
-        name: 'send',
-        signature: () => fn([reads(int), reads(string)], plain(tuple())),
-        arguments: ['owned', 'owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics:
-            'Writes all text to the connection; throws InvalidHandle or IoError on failure (partial writes may remain)',
-    },
-    {
-        name: 'closeHandle',
-        signature: () => fn([reads(int)], plain(tuple())),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics: 'Closes a listener or connection handle; closing twice is harmless',
-    },
-    {
-        name: 'waitKey',
-        signature: () => fn([reads(int)], plain(string)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'stdin',
-        backends: all,
-        semantics:
-            'Flushes stdout, then waits up to the given milliseconds for one byte of stdin and returns it as a string; returns "" on timeout or end of input. On a terminal, input is unbuffered and unechoed during the wait only. The reference evaluator ignores the timeout',
-    },
-    {
-        name: 'random',
-        signature: () => fn([reads(int)], plain(int)),
-        arguments: ['owned'],
-        result: 'owned',
-        backends: all,
-        semantics:
-            'A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else throws InvalidRandomBound. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend',
-    },
 ];
 
 /** Each contract becomes part of the registry signature before inference/generalization. */
 const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
     print: ['IoError'],
     write: ['IoError'],
-    getInput: ['IoError'],
-    waitKey: ['IoError'],
-    readBytes: ['IoError'],
-    writeBytes: ['IoError'],
-    writeFile: ['IoError', 'InvalidByte'],
-    listen: ['InvalidPort', 'IoError'],
-    accept: ['InvalidHandle', 'IoError'],
-    recv: ['InvalidHandle', 'IoError'],
-    send: ['InvalidHandle', 'IoError'],
-    closeHandle: ['InvalidHandle', 'IoError'],
     array: ['InvalidArrayLength', 'ResourceLimit'],
     '[]': ['IndexOutOfBounds'],
     swapElements: ['IndexOutOfBounds'],
@@ -601,7 +480,6 @@ const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
     floor: ['IntConversion'],
     ceil: ['IntConversion'],
     trunc: ['IntConversion'],
-    random: ['InvalidRandomBound'],
     panic: ['Panic'],
     assert: ['AssertionFailed'],
     assertEqual: ['AssertionFailed'],
@@ -618,12 +496,6 @@ const tsImports = new Set([
     'swapElements',
     'slice',
     'write',
-    'getInput',
-    'waitKey',
-    'random',
-    'readBytes',
-    'writeBytes',
-    'writeFile',
     '+',
     '-',
     '*',
@@ -702,7 +574,6 @@ const wasmImports = new Set([
     'assert',
     'assertEqual',
     'panic',
-    'random',
     'heapsize',
     'fst',
     'dup',

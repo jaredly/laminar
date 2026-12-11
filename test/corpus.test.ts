@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { checkedEntry, caughtEntry } from './backend/checked-entry.ts';
+import { caughtEntry } from './backend/checked-entry.ts';
 import { snapshots } from './backend/corpus-cases.ts';
 import { vectorFailures } from './backend/vector-samples.ts';
 import { corpusBackends, expectRun } from './backend/backends.ts';
-import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
+import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 
@@ -12,8 +12,11 @@ import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 if (corpusBackends().includes('linear')) {
     describe('linear corpus failures', () => {
         for (const [name, source, pattern] of vectorFailures)
-            it(`${name} is catchable`, () =>
-                expectRun('linear', caughtEntry(source, pattern), { expected: true }), 60_000);
+            it(
+                `${name} is catchable`,
+                () => expectRun('linear', caughtEntry(source, pattern), { expected: true }),
+                60_000,
+            );
     });
 }
 
@@ -67,11 +70,4 @@ describe('backend restrictions', () => {
             };
             expect([code(wasm32Emscripten('test')), code(goTarget('test'))]).toEqual([r.c, r.go]);
         });
-    it('rejects missing host capabilities per target', () => {
-        expect(() =>
-            compileSource(checkedEntry('getInput("> ")'), {
-                target: wasm32Emscripten('test', 'emscripten-browser'),
-            }),
-        ).toThrow('needs stdin');
-    });
 });

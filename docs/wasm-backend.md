@@ -133,10 +133,13 @@ is not excluded. The principal remaining language/runtime gap is concurrency:
 
 - **Tasks and channels:** spawn/detached calls, sleep, and channel creation/send/receive
   have no implementation. There is no scheduler or suspension/resumption protocol.
-- **Host services:** only stdout is provided. `getInput`, `waitKey`, file operations, and
-  network/handle operations are unsupported. Random numbers are implemented, with the seed
-  policy described above. Unsupported imports fail during compilation; they do not fall
-  back to another backend or the reference evaluator.
+- **Host services:** only stdout is provided. Effectful host operations (`getInput`,
+  `waitKey`, files, network/handles) are platform operations, and there is no direct Wasm
+  platform adapter: `demo-io` provides C, Go and TypeScript/Node adapters and `demo-net`
+  provides a Go adapter, but neither has a Wasm adapter. Those operations are unsupported
+  here. Random numbers are implemented, with the seed policy described above. Unsupported
+  imports fail during compilation; they do not fall back to another backend or the reference
+  evaluator.
 
 The acceptance corpus exercises these synchronous features; it is not a claim that every
 program accepted by the frontend has been tested on Wasm. In particular, the stdin/file

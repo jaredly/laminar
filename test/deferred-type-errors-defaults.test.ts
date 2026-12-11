@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { executionEnabled } from './backend/backends.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { runCompiledTests } from '../src/compiled-test-runner.ts';
-import { CompileError, checkSource, compileSource } from '../src/compiler.ts';
+import { CompileError, checkSource, compileSource } from './backend/checked-source.ts';
 import { runTests } from '../src/test-runner.ts';
 import { inspectSource } from '../web/inspect.ts';
 import { runtimeError } from '../web/runtime-error.ts';

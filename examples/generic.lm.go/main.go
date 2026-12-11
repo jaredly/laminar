@@ -7,17 +7,17 @@ type Tuple_Int_Bool struct {
 	item1 bool
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fgeneric_u25_2Elm_u40_identity_int(x int64) int64 {
+func identity_bool(x bool) bool {
 	return x
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fgeneric_u25_2Elm_u40_identity_bool(x bool) bool {
+func identity_int(x int64) int64 {
 	return x
 }
 
 func entry() Tuple_Int_Bool {
-	v4 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fgeneric_u25_2Elm_u40_identity_int(int64(42))
-	v9 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fgeneric_u25_2Elm_u40_identity_bool(true)
+	v4 := identity_int(int64(42))
+	v9 := identity_bool(true)
 	return Tuple_Int_Bool{item0: v4, item1: v9}
 }
 

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compileLibrary } from '../src/compiler.ts';
+import { compileLibrary } from './backend/checked-source.ts';
 import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
 import { unionSamples } from './backend/union-samples.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';

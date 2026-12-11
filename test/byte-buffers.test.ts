@@ -1,18 +1,14 @@
 import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { detectTarget } from '../src/backend/host.ts';
 import { goTarget } from '../src/backend/target.ts';
-import { checkSource, compileSource } from '../src/compiler.ts';
+import { checkSource, compileSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
+import { runTestHost } from './platforms/test-host.ts';
 
 const execution = (name: 'native' | 'go') => (executionEnabled(name) ? it : it.skip);
-const directory = mkdtempSync(join(tmpdir(), 'laminar-bytes-'));
-const path = (name: string) => join(directory, name);
 const run = (source: string) =>
     successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), nodeHost()));
 const code = (source: string) => {
@@ -27,7 +23,8 @@ const dual = (source: string) => `// laminar: dual\n${source}`;
 
 // Every byte value, so zero, the high bytes and bytes that are no UTF-8 are all there.
 const everyByte = Array.from({ length: 256 }, (_, i) => i);
-const roundTrip = dual(`fn fill(i, ~b) {
+// The file round trip runs on the in-repo test platform, whose host keeps files in memory.
+const roundTrip = `fn fill(i, ~b) {
     if i == Vector.size(~b) then () else {
         b[i] := U8.fromInteger(i)
         fill(i + 1, ~b)
@@ -36,12 +33,12 @@ const roundTrip = dual(`fn fill(i, ~b) {
 {
     let mut b = Vector.array(256, U8.fromInteger(0))
     fill(0, ~b)
-    writeBytes("${path('all')}", ~b)
-    let mut back = readBytes("${path('all')}")
-    writeBytes("${path('empty')}", ~Vector.slice(256, 256, ~back))
-    let mut none = readBytes("${path('empty')}")
+    File.writeBytes("all", dup(~b))
+    let mut back = dup(File.readBytes("all"))
+    File.writeBytes("empty", dup(~Vector.slice(256, 256, ~back)))
+    let mut none = dup(File.readBytes("empty"))
     (dup(~b) == dup(~back), Vector.size(~none), back)
-}`);
+}`;
 const roundTripOutput = [true, 0, everyByte];
 
 // Views at both ends and of nothing, views of views, writes through a view, and copies.
@@ -146,7 +143,6 @@ fn store32BE(at, value, ~b) {
 const endianOutput = [0, 0x0100ff80, 0x0100ff80, [0, 0, 0, 0, 128, 255, 0, 1]];
 
 const programs = [
-    ['a binary round trip', roundTrip, roundTripOutput],
     ['views', views, viewsOutput],
     ['views that outlive their call', outliving, outlivingOutput],
     ['views of owned elements', aggregates, aggregatesOutput],
@@ -166,13 +162,7 @@ const replaced = (length: number, start: number, end: number) =>
     reset(~Vector.slice(${start}, ${end}, ~b))
     b
 }`);
-const traps = [
-    bounds(3, 2),
-    bounds(-1, 2),
-    bounds(0, 9),
-    bounds(9, 9),
-    `{readBytes("${path('missing')}")}`,
-];
+const traps = [bounds(3, 2), bounds(-1, 2), bounds(0, 9), bounds(9, 9)];
 
 describe('byte buffer execution', () => {
     for (const [label, source, expected] of programs) {
@@ -186,29 +176,36 @@ describe('byte buffer execution', () => {
                 120000,
             );
     }
-    for (const name of ['native', 'go'] as const)
-        execution(name)(
-            `writes only the viewed bytes on ${name}`,
-            () =>
-                expectRun(
-                    name,
-                    dual(`{
-    let mut b = [:U8.fromInteger(9), U8.fromInteger(0), U8.fromInteger(255), U8.fromInteger(9):]
-    writeBytes("${path(name)}", ~Vector.slice(1, 3, ~b))
-}`),
-                    { expected: null, file: { path: path(name), bytes: [0, 255] } },
-                ),
-            120000,
-        );
-    it('reads bytes without decoding them', () => {
-        writeFileSync(path('raw'), Uint8Array.from([0xff, 0xfe, 0, 0xc3]));
-        expect(run(`{readBytes("${path('raw')}")}`)).toEqual([255, 254, 0, 195]);
-        run(roundTrip);
-        expect([...readFileSync(path('all'))]).toEqual(everyByte);
+    it('round-trips every byte through the test platform file host', () => {
+        const { result, files } = runTestHost(roundTrip, { mode: 'dual' });
+        expect(successfulValue(result)).toEqual(roundTripOutput as never);
+        expect([...files.all!]).toEqual(everyByte);
+        expect([...files.empty!]).toEqual([]);
     });
-    it('catches checked bounds and I/O failures in the reference evaluator', () => {
-        for (const [i, source] of traps.entries())
-            expect(run(caughtEntry(source, i < 4 ? 'InvalidSlice(_)' : 'IoError(_)'))).toBe(true);
+    it('writes only the viewed bytes through the test platform file host', () => {
+        const { files } = runTestHost(
+            `{
+    let mut b = [:U8.fromInteger(9), U8.fromInteger(0), U8.fromInteger(255), U8.fromInteger(9):]
+    File.writeBytes("viewed", dup(~Vector.slice(1, 3, ~b)))
+}`,
+            { mode: 'dual' },
+        );
+        expect([...files.viewed!]).toEqual([0, 255]);
+    });
+    it('reads bytes without decoding them through the test platform file host', () => {
+        const { result } = runTestHost(`{File.readBytes("raw")}`, {
+            files: { raw: Uint8Array.from([0xff, 0xfe, 0, 0xc3]) },
+        });
+        expect(successfulValue(result)).toEqual([255, 254, 0, 195] as never);
+    });
+    it('catches checked bounds in the reference evaluator', () => {
+        for (const source of traps) expect(run(caughtEntry(source, 'InvalidSlice(_)'))).toBe(true);
+    });
+    it('catches a missing file through the test platform file host', () => {
+        const { result } = runTestHost(
+            `try { let _ = File.readBytes("missing")\n false } catch { IoError(_) -> true }`,
+        );
+        expect(successfulValue(result)).toBe(true);
     });
     it('rejects view replacement before execution', () => {
         for (const source of [replaced(3, 1, 4), replaced(2, 1, 4), replaced(2, 1, 1)])
@@ -216,14 +213,12 @@ describe('byte buffer execution', () => {
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
-            `catches checked bounds and I/O failures on ${name}`,
+            `catches checked bounds on ${name}`,
             async () => {
-                for (const [i, source] of traps.entries())
-                    await expectRun(
-                        name,
-                        caughtEntry(source, i < 4 ? 'InvalidSlice(_)' : 'IoError(_)'),
-                        { expected: true },
-                    );
+                for (const source of traps)
+                    await expectRun(name, caughtEntry(source, 'InvalidSlice(_)'), {
+                        expected: true,
+                    });
             },
             240000,
         );

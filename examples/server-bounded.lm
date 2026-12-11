@@ -11,7 +11,7 @@
 // server-workers.lm has long-running workers instead, which one loop sends connections to.
 //
 // What the language guarantees here, with no locks:
-// - `spawn(task)` runs a closure on its own task. A closure moves or shares what it
+// - `Task.spawn(task)` runs a closure on its own task. A closure moves or shares what it
 //   captures and can never borrow, so a task cannot reach another task's mutable data.
 // - A connection is a lens that `connection` produces, and `connection` owns its cleanup.
 //   It moves into the task that serves it, and `handle` takes it from there, so it is
@@ -23,6 +23,13 @@
 //
 // The slots are a convention, not something the language checks: a task that did not send
 // its slot back would leave the server with one fewer.
+
+app { pf: platform "./platforms/demo-net" }
+import pf.Console
+import pf.Network
+import pf.Task
+import pf.Channel
+import pf.Clock
 
 // ---- reading the request ----
 
@@ -73,15 +80,15 @@ fn art(y) {
 
 // the request counter lives in one task: it is a parameter, so nothing else can touch it
 fn counter(requests, count) {
-    let reply = chanRecv(requests)
-    chanSend(reply, count + 1)
+    let reply = Channel.recv(requests)
+    Channel.send(reply, count + 1)
     counter(requests, count + 1)
 }
 
 fn nextRequest(requests) {
-    let reply = chanNew()
-    chanSend(requests, reply)
-    chanRecv(reply)
+    let reply = Channel.new()
+    Channel.send(requests, dup(reply))
+    Channel.recv(reply)
 }
 
 fn page(path, requests) {
@@ -90,7 +97,7 @@ fn page(path, requests) {
         "/count" -> ("200 OK", "request number ${nextRequest(requests)}\n")
         "/mandelbrot" -> ("200 OK", art(0))
         "/slow" -> {
-            sleep(1000)
+            Clock.sleep(1000)
             ("200 OK", "that took a second, and nobody waited for it\n")
         }
         _ -> ("404 Not Found", "no page at ${path}\n")
@@ -103,8 +110,8 @@ fn page(path, requests) {
 // replace the original request error or make restoration throw.
 fn report(error) {
     try {match error {
-        IoError({operation, resource, message}) -> print("${operation} ${resource}: ${message}")
-        InvalidHandle({operation, handle}) -> print("${operation}: invalid handle ${handle}")
+        IoError({operation, resource, message}) -> Console.print("${operation} ${resource}: ${message}")
+        InvalidHandle({operation, handle}) -> Console.print("${operation}: invalid handle ${handle}")
     }} catch {IoError(_) -> ()}
 }
 
@@ -114,21 +121,21 @@ type linear Conn := Int
 // these borrow the connection. A lens argument comes last.
 fn recvFrom(~conn) {
     match ~conn {
-        Conn.(fd) -> recv(dup(~fd))
+        Conn.(fd) -> Network.recv(dup(~fd))
     }
 }
 
 fn sendTo(text, ~conn) {
     match ~conn {
-        Conn.(fd) -> send(dup(~fd), text)
+        Conn.(fd) -> Network.send(dup(~fd), text)
     }
 }
 
 // the producer owns the cleanup. It borrows no lens, so the lens it returns is owned
 fn connection(listener) ~{
-    lens conn <- Conn.(accept(listener))
+    lens conn <- Conn.(Network.accept(listener))
     match conn {
-        Conn.(fd) -> try {closeHandle(fd)} catch {error -> report(error)}
+        Conn.(fd) -> try {Network.closeHandle(fd)} catch {error -> report(error)}
     }
 }
 
@@ -140,12 +147,12 @@ fn handle(requests, mut ~conn) {
 
 // at most `limit` connections are open because the loop takes a slot before it accepts
 fn serve(listener, requests, slots) {
-    let slot = chanRecv(slots)
+    let slot = Channel.recv(slots)
     let conn = ~connection(listener)
-    spawn(fn () {
+    Task.spawn(fn () {
         // `handle` takes the connection and closes it, so the slot is free only after that
         try {handle(requests, ~conn)} catch {error -> report(error)}
-        chanSend(slots, slot)
+        Channel.send(slots, dup(slot))
     })
     serve(listener, requests, slots)
 }
@@ -153,19 +160,17 @@ fn serve(listener, requests, slots) {
 // channels hold nothing, so each free slot is a small task waiting to hand itself over
 fn openSlots(limit, slots) {
     if limit == 0 then () else {
-        spawn(fn () { chanSend(slots, dup(limit)) })
+        Task.spawn(fn () { Channel.send(slots, dup(limit)) })
         openSlots(limit - 1, slots)
     }
 }
 
-try {Completed({
-    let listener = listen(8080)
-    let requests = chanNew()
-    let slots = chanNew()
-    print("listening on http://localhost:8080, with at most 8 connections open")
-    spawn(fn () { counter(requests, 0) })
+fn main() {
+    let listener = Network.listen(8080)
+    let requests = Channel.new()
+    let slots = Channel.new()
+    Console.print("listening on http://localhost:8080, with at most 8 connections open")
+    Task.spawn(fn () { counter(requests, 0) })
     openSlots(8, slots)
     serve(listener, requests, slots)
 }
-
-)} catch {error -> Failed(error)}

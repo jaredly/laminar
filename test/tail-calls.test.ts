@@ -10,7 +10,7 @@ import { detectTarget } from '../src/backend/host.ts';
 import type { Statement } from '../src/backend/imperative/statements.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { loopSelfTailCalls } from '../src/backends/c/tail-calls.ts';
-import { checkSource, compileSource } from '../src/compiler.ts';
+import { checkSource, compileSource } from './backend/checked-source.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 

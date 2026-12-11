@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { runJs } from '../src/backends/js/emit.ts';
-import { checkSource, compileLinear } from '../src/compiler.ts';
+import { checkSource, compileLinear } from './backend/checked-source.ts';
 import type { LinearProgram } from '../src/linear-ir/linear-ir.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { normalize } from './backend/backends.ts';
@@ -17,12 +17,16 @@ import { linearThrowsProgram } from './backend/linear-throws-random.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { throwsProgram } from './backend/throws-programs.ts';
 import { throwsSamples } from './backend/throws-samples.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
 
 /** Runs lowered IR, and holds it to the reference's result and output, which it returns. */
 function differential(program: LinearProgram, source: string): string {
     let output = '';
     const result = runJs(program, { stdout: (text) => (output += text) });
-    const reference = referenceRun(checkSource(source));
+    const dual = /^\s*\/\/\s*laminar: dual/m.test(source);
+    const reference = referenceRun(
+        checkSource(source, { serviceBindings: internalOutputBindings(dual) }),
+    );
     expect(output).toBe(reference.output);
     expect(normalize(result)).toEqual(normalize(reference.result));
     return output;
@@ -35,7 +39,7 @@ describe('printed linear IR of programs that throw', () => {
     for (const [name, body] of Object.entries(throwingPrograms))
         it(name, () => {
             const source = throwingHeader + body;
-            const program = compileLinear(source);
+            const program = compileLinear(source, { serviceBindings: internalOutputBindings() });
             const used = {
                 ...program,
                 functions: program.functions.filter((f) => !shared.includes(f.name)),
@@ -47,12 +51,15 @@ describe('printed linear IR of programs that throw', () => {
         });
 
     it('the functions they share', () => {
-        const program = compileLinear(`${throwingHeader}{
+        const program = compileLinear(
+            `${throwingHeader}{
     let m = 0
     try {bump(~m, 1)
     let t = ~logged("t", 1)
     check(2)} catch {_ -> say("caught")}
-}`);
+}`,
+            { serviceBindings: internalOutputBindings() },
+        );
         expect(printLinearProgram({ ...program, units: [] })).toMatchSnapshot();
     });
 });
@@ -119,7 +126,10 @@ describe('random programs that throw through computed lenses', () => {
         for (let seed = 0; seed < 300; seed++) {
             const source = linearThrowsProgram(seed);
             try {
-                const output = differential(compileLinear(source), source);
+                const output = differential(
+                    compileLinear(source, { serviceBindings: internalOutputBindings() }),
+                    source,
+                );
                 caught += output.match(/^caught|caught$/gm)?.length ?? 0;
                 ended += output.match(/^end /gm)?.length ?? 0;
             } catch (error) {

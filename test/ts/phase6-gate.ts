@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { checkedEntry } from '../../src/entry-boundary.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';

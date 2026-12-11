@@ -680,7 +680,7 @@ fn main() { Console.line("hi") }
                 '/app/Console.lm': `type Console := {}
 impl Console {
     wait :: () ={!Sleep}> ()
-    fn wait() { sleep(1) }
+    fn wait() { () }
 }`,
                 '/app/main.lm': `import Console
 fn main() { Console.wait() }

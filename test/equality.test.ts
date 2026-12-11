@@ -1,6 +1,6 @@
 import { executionEnabled, expectRun } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
-import { CompileError, checkSource } from '../src/compiler.ts';
+import { CompileError, checkSource } from './backend/checked-source.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { typedProgram } from './backend/typed-program.ts';
 

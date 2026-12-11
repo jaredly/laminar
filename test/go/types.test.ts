@@ -1,7 +1,7 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { Declaration } from '../../src/backend/reachable.ts';
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { reachableGo } from '../../src/backends/go/reachable.ts';

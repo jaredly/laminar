@@ -30,7 +30,7 @@ import {
     bundledPlatformSelection,
     type ResolvedPlatformSelection,
 } from '../compatibility-platform.ts';
-import { builtinSourceBindings } from './builtin-modules.ts';
+import { builtinSourceBindings, isInternalCompatibilityOperation } from './builtin-modules.ts';
 import { resolveMethod, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
@@ -177,8 +177,14 @@ export class Checker {
                                   [name, { scheme, definition: `native/${name}` }] as const,
                           ),
                   );
+        // The bundled selection still carries display-only operations as runtime plumbing;
+        // they must never become source names. Explicit platforms own their own scope.
         for (const [name, binding] of this.platformSelection?.bindings ?? [])
-            bindings.set(name, binding);
+            if (
+                this.platformSelection?.kind !== 'compatibility' ||
+                !isInternalCompatibilityOperation(name)
+            )
+                bindings.set(name, binding);
         for (const [name, binding] of serviceBindings) bindings.set(name, binding);
         this.preludeDefinitions = new Set([...bindings.values()].map((b) => b.definition));
         this.environment = structuredClone(

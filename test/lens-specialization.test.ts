@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { compileSource } from '../src/compiler.ts';
+import { compileSource } from './backend/checked-source.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { buildAndRunGo } from '../src/backends/go/build.ts';

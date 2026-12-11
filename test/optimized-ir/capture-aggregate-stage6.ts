@@ -2,7 +2,7 @@
 // Preserve historical captures and record target structure and declaration reuse independently.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { aggregateNames } from './aggregate-fixtures.ts';
+import { aggregateNames, examplePath } from './aggregate-fixtures.ts';
 import { captureAggregate, run } from './capture-aggregate.ts';
 
 if (import.meta.main) {
@@ -13,9 +13,11 @@ if (import.meta.main) {
         presentation:
             'Final integration: functional symbolic views retain per-cons restoration; shared copy/error proofs and structural target passes reduce executable scaffolding. Public lens and checked-error ABIs remain intact.',
     };
-    for (const name of aggregateNames)
+    for (const name of aggregateNames) {
+        // `errors` is a platform application now, so its generated siblings are not committed.
+        if (name === 'errors') continue;
         for (const target of ['ts', 'go', 'native']) {
-            if (target !== 'ts' && !['bump', 'deep-update', 'errors'].includes(name)) continue;
+            if (target !== 'ts' && !['bump', 'deep-update'].includes(name)) continue;
             const path =
                 target === 'go'
                     ? `examples/${name}.lm.go/main.go`
@@ -25,13 +27,14 @@ if (import.meta.main) {
                 run([
                     'cli/laminar.ts',
                     'emit',
-                    `examples/${name}.lm`,
+                    examplePath(name),
                     '--target',
                     target,
                     ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),
                 ]),
             );
         }
+    }
     writeFileSync(
         join(import.meta.dir, 'aggregate-stage6.json'),
         run(

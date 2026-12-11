@@ -174,7 +174,10 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   function types MUST state effects, e.g. `type Job := [Run(() ={![]}> ())]`.
 - `effect Name` declares an identity; explicit platforms declare hosted operations/contracts.
   Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow platform's entry.
-  Compatibility globals include `print`, `getInput`, `sleep`, `random`; check host support/contracts.
+  Effectful host services (console I/O, files, randomness, tasks, channels, network) come from
+  the selected platform, not ambient globals: call `Console.getInput(...)`, never `getInput`.
+  The old compatibility globals (`print`, `getInput`, `sleep`, `random`) are still resolving
+  during migration but are being removed in stages (`docs/plans/no-builtin-effects.md`).
 
 ## Minimal pure-mode example
 

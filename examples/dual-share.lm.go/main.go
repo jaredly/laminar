@@ -37,7 +37,7 @@ type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_bump(xs Lens_List_Int) Unit {
+func bump(xs Lens_List_Int) Unit {
 	for {
 		v4 := *xs.read
 		switch v4.tag {
@@ -53,41 +53,41 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	}
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(xs List_Int) int64 {
-	var v5 int64
+func sum(xs List_Int) int64 {
+	var v1 int64
 	switch xs.tag {
 	case List_Int_nil:
-		v5 = int64(0)
+		v1 = int64(0)
 	case List_Int_cons:
-		v9 := *xs.v1
-		head := v9.item0
-		tail := v9.item1
-		v16 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(tail)
-		v5 = head + v16
+		v5 := *xs.v1
+		head := v5.item0
+		tail := v5.item1
+		v8 := sum(tail)
+		v1 = head + v8
 	}
-	return v5
+	return v1
 }
 
 func entry() Tuple_Int_Int_Int {
 	v3 := List_Int{tag: List_Int_nil, v0: Unit{}}
-	v31 := new(Tuple_Int_List_Int)
-	*v31 = Tuple_Int_List_Int{item0: int64(3), item1: v3}
-	v5 := List_Int{tag: List_Int_cons, v1: v31}
-	v32 := new(Tuple_Int_List_Int)
-	*v32 = Tuple_Int_List_Int{item0: int64(2), item1: v5}
-	v7 := List_Int{tag: List_Int_cons, v1: v32}
-	v33 := new(Tuple_Int_List_Int)
-	*v33 = Tuple_Int_List_Int{item0: int64(1), item1: v7}
-	xs := List_Int{tag: List_Int_cons, v1: v33}
-	v24 := vector_dup_List_Int(xs)
+	v27 := new(Tuple_Int_List_Int)
+	*v27 = Tuple_Int_List_Int{item0: int64(3), item1: v3}
+	v5 := List_Int{tag: List_Int_cons, v1: v27}
+	v28 := new(Tuple_Int_List_Int)
+	*v28 = Tuple_Int_List_Int{item0: int64(2), item1: v5}
+	v7 := List_Int{tag: List_Int_cons, v1: v28}
+	v29 := new(Tuple_Int_List_Int)
+	*v29 = Tuple_Int_List_Int{item0: int64(1), item1: v7}
+	xs := List_Int{tag: List_Int_cons, v1: v29}
+	v20 := vector_dup_List_Int(xs)
 	var back1 Backing_List_Int_d98167e7da
-	back1.read0 = v24
-	_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_bump(Lens_List_Int{read: &back1.read0})
-	v52 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(xs)
-	copy_2 := back1.read0
-	v55 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(copy_2)
-	v72 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(xs)
-	return Tuple_Int_Int_Int{item0: v52, item1: v55, item2: v72}
+	back1.read0 = v20
+	bump(Lens_List_Int{read: &back1.read0})
+	v44 := sum(xs)
+	copy_2_2 := back1.read0
+	v47 := sum(copy_2_2)
+	v60 := sum(xs)
+	return Tuple_Int_Int_Int{item0: v44, item1: v47, item2: v60}
 }
 
 func printInt(x int64) {

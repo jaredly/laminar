@@ -1,6 +1,6 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { caughtEntry, checkedEntry, returned } from '../backend/checked-entry.ts';
@@ -61,7 +61,7 @@ for (const [name, source, expected, output] of [
         '1\n2\n',
     ],
     ['unit effects', '{let (a, _) = (1, print("unit"))\n a}', 1, 'unit\n'],
-    ['unused input result', '{let (a, _) = (1, getInput("prompt"))\n a}', 1, 'prompt'],
+    ['unused host result', '{let (a, _) = (1, write("prompt"))\n a}', 1, 'prompt'],
     [
         'unused closure capture',
         'fn capture() {print("capture")\n "owned"}\n{let s = capture()\n let (a, _) = (1, fn () s)\n a}',

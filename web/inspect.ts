@@ -9,6 +9,7 @@ import {
     type ThrowProvenanceGraph,
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
+import { platformOnlyMessage } from './platform.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
@@ -90,6 +91,13 @@ export function inspectSource(source: string, backend: Backend): Inspection {
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;
     } catch (error) {
+        // A platform program needs a host the playground does not run; say so instead of
+        // repeating the compiler's module-host diagnostic.
+        const platform = platformOnlyMessage(source);
+        if (platform) {
+            result.error = platform;
+            return result;
+        }
         const message = error instanceof CompileError ? error.render() : String(error);
         result.error = result.error ? `${result.error}\n\n${message}` : message;
     }
