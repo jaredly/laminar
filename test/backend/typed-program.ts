@@ -7,6 +7,7 @@ import { lowerTypedProgram } from '../../src/typed-ir/lower-typed.ts';
 import type { Elaboration } from '../../src/frontend/elaborated.ts';
 import type { TypeEnvironment } from '../../src/frontend/infer.ts';
 import { declaredMode, policyFor } from '../../src/frontend/mode.ts';
+import { internalOutputBindings, needsInternalOutput } from './internal-output.ts';
 
 /**
  * Check a source on `checker`, in dependency order. The elaborations are in the order of
@@ -40,13 +41,27 @@ export function elaborateSource(source: string, checker: Checker): Elaboration[]
     return checked.filter(() => true);
 }
 
-export function typedProgram(source: string, opts?: { environment?: TypeEnvironment }) {
+export function typedProgram(
+    source: string,
+    opts?: {
+        environment?: TypeEnvironment;
+        serviceBindings?: import('../../src/runtime-services.ts').CompilerServiceBindings;
+    },
+) {
     // A `// laminar: dual` pragma selects the dual language, as it does for the compiler.
     const declared = declaredMode(source);
+    // This low-level test helper retains the bundled display operations as internal service
+    // bindings, so legacy IR fixtures keep their output oracle. Production source never
+    // resolves `print` or `write`; the negative tests use `checkSource` directly.
     const checker = new Checker(
         opts?.environment,
         undefined,
         typeof declared === 'string' ? policyFor(declared) : undefined,
+        undefined,
+        opts?.serviceBindings ??
+            (needsInternalOutput(source)
+                ? internalOutputBindings(declared === 'dual')
+                : undefined),
     );
     const elaborations = elaborateSource(source, checker);
     return lowerTypedProgram(

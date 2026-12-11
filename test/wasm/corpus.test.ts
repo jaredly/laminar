@@ -7,7 +7,7 @@ import { samples } from '../backend/execution-samples.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 import { normalize } from '../backend/backends.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { compileWasmSource } from '../../src/compiler-core.ts';
+import { compileWasmSource } from '../backend/checked-source.ts';
 import { runWasm } from '../../src/backends/wasm/run.ts';
 
 const nodeCases: { name: string; bytes: string; expected: unknown[]; output: string }[] = [];

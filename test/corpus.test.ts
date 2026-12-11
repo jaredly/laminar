@@ -3,7 +3,7 @@ import { caughtEntry } from './backend/checked-entry.ts';
 import { snapshots } from './backend/corpus-cases.ts';
 import { vectorFailures } from './backend/vector-samples.ts';
 import { corpusBackends, expectRun } from './backend/backends.ts';
-import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
+import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 

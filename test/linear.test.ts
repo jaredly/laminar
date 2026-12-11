@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { CompileError, checkSource } from '../src/compiler.ts';
+import { CompileError, checkSource } from './backend/checked-source.ts';
 
 const fd = 'type linear Fd := Float\n';
 const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {

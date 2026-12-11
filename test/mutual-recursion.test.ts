@@ -8,7 +8,7 @@ import {
     selectedBackends,
     executionEnabled,
 } from './backend/backends.ts';
-import { compileSource } from '../src/compiler.ts';
+import { compileSource } from './backend/checked-source.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
@@ -33,7 +33,7 @@ import {
     type TypedProgram,
 } from '../src/typed-ir/typed-ir.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
-import { checkSource, CompileError } from '../src/frontend.ts';
+import { checkSource, CompileError } from './backend/checked-source.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
 const items = (source: string): TopItem[] => {

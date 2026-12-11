@@ -6,10 +6,7 @@ fn greet(name) {
     "Hello, \${name}!"
 }
 
-try {
-    print(greet("world"))
-    42
-} catch {_ -> 0}
+greet("world")
 `,
     },
     generic: {

@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { unionTagNames } from '../../src/backend/type-names.ts';
 import { CNames, importReserved } from '../../src/backends/c/names.ts';

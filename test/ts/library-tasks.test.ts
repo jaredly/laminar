@@ -1,7 +1,7 @@
 // Library exports over tasks and channels: the wrapper drives the scheduler to completion,
 // so a host receives an ordinary value while task semantics still apply.
 import { describe, expect, test } from 'bun:test';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { buildTsPackage } from '../../src/backends/ts/build.ts';
 
 const library = (source: string) =>

@@ -4,7 +4,7 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { checkSource } from '../src/compiler.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { policyFor, type Mode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 

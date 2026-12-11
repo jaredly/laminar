@@ -4,7 +4,7 @@ import { MemoryModuleHost } from '../../src/modules.ts';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkSource, compileSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileSource, compileTs } from '../backend/checked-source.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { tsTypes } from '../../src/backends/ts/types.ts';
 import { buildTsPackage } from '../../src/backends/ts/build.ts';

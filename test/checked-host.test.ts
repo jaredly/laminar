@@ -1,33 +1,19 @@
 import { expect, it } from 'bun:test';
-import { checkSource, compileSource } from '../src/compiler.ts';
-import { executeTypedProgram } from '../src/eval-typed.ts';
+import { compileSource } from './backend/checked-source.ts';
 import { selectedBackends, expectRun } from './backend/backends.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { runTestHost } from './platforms/test-host.ts';
 import { successfulValue } from './backend/checked-entry.ts';
 
-// Ambient output operations still run on every backend; the file operations are now platform
-// operations and run through the in-repo test platform's reference host.
-const sources: [string, string, unknown][] = [
-    [
-        'normal stdout',
-        'try { print("hello")\n write("world")\n 42 } catch { IoError(_) -> -1 }',
-        42,
-    ],
-];
-for (const [name, source, expected] of sources) {
-    it(`checks host contract ${name}`, () => {
-        for (const target of [goTarget('test')])
-            expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
-    });
-    for (const backend of selectedBackends())
-        it(`${backend} handles ${name}`, async () => {
-            await expectRun(backend, source, {
-                expected,
-                output: 'hello\nworld',
-            });
-        }, 60000);
-}
+// Output is a platform operation now. Compiled-backend output coverage lives with the
+// `demo-io` conformance test; this exercises the reference host through the test platform.
+it('runs Console.print and Console.write through the test platform host', () => {
+    const { result, output } = runTestHost(
+        'try { Console.print("hello")\n Console.write("world")\n 42 } catch { IoError(_) -> -1 }',
+    );
+    expect(successfulValue(result)).toBe(42);
+    expect(output).toBe('hello\nworld');
+});
 
 it('handles a missing file as the checked IoError on the test platform', () => {
     const { result } = runTestHost(
@@ -77,17 +63,17 @@ it('reference handles end of input for the moved host operations', () => {
 });
 
 it('normalizes an injected stdout failure without catching implementation faults', () => {
-    const source =
-        'try { print("x")\n "ok" } catch { IoError({message, operation, resource}) -> (message, operation, resource) }';
-    // Keep both branches at the same type.
-    const typed = source.replace('"ok"', '("ok", "", "")');
-    expect(
-        executeTypedProgram(checkSource(typed), {
-            stdout: () => {
-                throw Error('broken pipe');
+    const { result } = runTestHost(
+        'try { Console.print("x")\n ("ok", "", "") } catch { IoError({message, operation, resource}) -> (message, operation, resource) }',
+        {
+            host: {
+                stdout: () => {
+                    throw Error('broken pipe');
+                },
             },
-        }),
-    ).toEqual(['broken pipe', 'print', 'stdout']);
+        },
+    );
+    expect(successfulValue(result)).toEqual(['broken pipe', 'print', 'stdout']);
 });
 
 for (const direct of ['accept(-1)', 'recv(-1)', 'send(-1, "x")', 'closeHandle(-1)'])

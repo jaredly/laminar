@@ -5,7 +5,7 @@
  * (under ASan/UBSan at -O0, and at -O2) against the reference interpreter.
  */
 import { expect, it } from 'bun:test';
-import { checkSource, compileLibrary, compileSource } from '../../src/compiler.ts';
+import { checkSource, compileLibrary, compileSource } from '../backend/checked-source.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { defined, mentioned } from './reachability.ts';

@@ -2,7 +2,7 @@ import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-en
 import { describe, expect, it } from 'bun:test';
 import { detectTarget } from '../src/backend/host.ts';
 import { goTarget } from '../src/backend/target.ts';
-import { checkSource, compileSource } from '../src/compiler.ts';
+import { checkSource, compileSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';

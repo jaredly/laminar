@@ -4,11 +4,11 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { checkSource, compileSource } from '../../src/compiler.ts';
+import { checkSource, compileSource } from '../backend/checked-source.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { aggregateNames, aggregateSamples, exampleSource } from './aggregate-fixtures.ts';
+import { aggregateNames, aggregateSamples, examplePath, exampleSource } from './aggregate-fixtures.ts';
 import { aggregateIrMetrics, decomposedMetrics } from './aggregate-metrics.ts';
 import { observe } from './observations.ts';
 
@@ -38,7 +38,7 @@ export function captureAggregate() {
                     const args = [
                         'cli/laminar.ts',
                         'emit',
-                        `examples/${name}.lm`,
+                        examplePath(name),
                         '--target',
                         target,
                         ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),

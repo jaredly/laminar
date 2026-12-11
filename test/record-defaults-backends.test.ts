@@ -17,7 +17,7 @@ import {
 } from './backend/backends.ts';
 import { recordDefaultSamples } from './backend/record-default-samples.ts';
 import { MemoryModuleHost, analyzeProgram, checkProgram } from '../src/modules.ts';
-import { CompileError, checkSource, compileSource, compileTs } from '../src/compiler.ts';
+import { CompileError, checkSource, compileSource, compileTs } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 import { detectTarget } from '../src/backend/host.ts';

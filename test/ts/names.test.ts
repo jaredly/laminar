@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { checkSource, compileTs, checkProgram, MemoryModuleHost } from '../../src/compiler.ts';
+import { checkSource, compileTs, checkProgram, MemoryModuleHost } from '../backend/checked-source.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { TsNames } from '../../src/backends/ts/names.ts';

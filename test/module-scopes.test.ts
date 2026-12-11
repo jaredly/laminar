@@ -220,7 +220,7 @@ it('allows moved builtin spellings and retains other builtin collision rules', (
             }),
         ),
     ).toBe(4);
-    refusal('fn print(x) { x }', 'duplicate-definition');
+    refusal('fn heapsize(x) { x }', 'duplicate-definition');
     refusal('type Int := Bool', 'duplicate-type');
     expect(executeTypedProgram(check('fn size(x) { x }\nsize(5)'))).toBe(5);
 });

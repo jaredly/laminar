@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { runJs } from '../src/backends/js/emit.ts';
-import { checkSource, compileLinear } from '../src/compiler.ts';
+import { checkSource, compileLinear } from './backend/checked-source.ts';
 import type { LinearProgram } from '../src/linear-ir/linear-ir.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { normalize } from './backend/backends.ts';
@@ -17,12 +17,15 @@ import {
     lowerOwned,
 } from './backend/linear-owned-lens-programs.ts';
 import { referenceRun } from './backend/reference-run.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
 
 /** Runs lowered IR, and holds it to the reference's result and output, which it returns. */
 function differential(program: LinearProgram, source: string): string {
     let output = '';
     const result = runJs(program, { stdout: (text) => (output += text) });
-    const reference = referenceRun(checkSource(source));
+    const reference = referenceRun(
+        checkSource(source, { serviceBindings: internalOutputBindings(true) }),
+    );
     expect(output).toBe(reference.output);
     expect(normalize(result)).toEqual(normalize(reference.result));
     return output;
@@ -147,9 +150,11 @@ describe('printed linear IR of owned lenses', () => {
 });
 
 it('is still rejected from source, as all of dual mode is', () => {
-    expect(() => compileLinear(`${header}end(~connection(1))`)).toThrow(
-        'does not support dual mode',
-    );
+    expect(() =>
+        compileLinear(`${header}end(~connection(1))`, {
+            serviceBindings: internalOutputBindings(true),
+        }),
+    ).toThrow('does not support dual mode');
 });
 
 it('cannot be written in pure mode', () => {

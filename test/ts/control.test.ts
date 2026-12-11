@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { checkSource } from '../../src/compiler.ts';
+import { checkSource } from '../backend/checked-source.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { printExpression, type Expression } from '../../src/backends/ts/syntax.ts';
 import { gate } from './phase6-gate.ts';

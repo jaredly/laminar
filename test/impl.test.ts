@@ -192,7 +192,7 @@ impl Stack {
 }
 test "builtins" {
     let ${mut}v = [:1, 2:]
-    print("outside")
+    heapsize()
     assertEqual((Vector.size(~v), Stack.size(1), Stack.both(1)), (2, 101, 102))
 }`,
             mode,

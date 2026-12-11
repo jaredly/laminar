@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
 import { checkSource, checkSourceWithItems } from '../src/frontend.ts';
-import { compileSource } from '../src/compiler.ts';
+import { compileSource } from './backend/checked-source.ts';
 import { tsTarget } from '../src/backend/target.ts';
 import { descriptionAt, indexDocComments, type DocIndex } from '../src/frontend/doc-comments.ts';
 

@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
-import { checkSource, CompileError } from '../src/frontend.ts';
+import { checkSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { runTests, formatReports } from '../src/test-runner.ts';
-import { compileLinear, compileSource } from '../src/compiler-core.ts';
+import { compileLinear, compileSource } from './backend/checked-source.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import {

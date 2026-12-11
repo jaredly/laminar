@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { throwProvenancePaths } from '../src/compiler-core.ts';
+import { throwProvenancePaths } from './backend/checked-source.ts';
 import { siteLabel } from '../web/throw-labels.ts';
 import { inspectSource } from '../web/inspect.ts';
 

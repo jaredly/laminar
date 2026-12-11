@@ -13,10 +13,13 @@ import type { LinearProgram } from '../../src/linear-ir/linear-ir.ts';
 import { verifyLinearProgram } from '../../src/linear-ir/verify-linear.ts';
 import { ownedLensProgram } from './owned-lens-programs.ts';
 import { ownedLensSamples } from './owned-lens-samples.ts';
+import { internalOutputBindings } from './internal-output.ts';
 
 /** Check and lower a program that has owned lenses and no shared reads, and verify it. */
 export function lowerOwned(source: string): LinearProgram {
-    const program = lowerLinearProgram(checkSource(source));
+    const program = lowerLinearProgram(
+        checkSource(source, { serviceBindings: internalOutputBindings(true) }),
+    );
     verifyLinearProgram(program);
     return program;
 }

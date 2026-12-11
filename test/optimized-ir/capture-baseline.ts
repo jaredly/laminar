@@ -3,7 +3,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { checkSource } from '../../src/compiler.ts';
+import { checkSource } from '../backend/checked-source.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { printTypedProgram } from '../../src/typed-ir/print-typed.ts';
 import { witnesses, programMetrics } from './fixtures.ts';

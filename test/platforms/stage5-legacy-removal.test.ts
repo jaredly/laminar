@@ -48,7 +48,9 @@ test('service descriptors, bundled declarations and runtime imports agree exactl
     // Source globals never include an effectful operation as an ambient native.
     for (const dual of [false, true]) {
         for (const entry of builtinSourceInventory)
-            if (isHostService(entry.native)) expect(entry.visibility).toBe('global');
+            if (isHostService(entry.native))
+                // `internal` is display-only plumbing, never a source binding.
+                expect(['global', 'internal']).toContain(entry.visibility);
         for (const [name, binding] of builtinSourceBindings(dual, false))
             expect([name, isHostService(binding.definition.replace(/^native\//, ''))]).toEqual([
                 name,

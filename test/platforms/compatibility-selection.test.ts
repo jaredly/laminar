@@ -11,9 +11,10 @@ import { hostServiceEffectSlots, isHostService } from '../../src/host-services.t
 import { compatibilityOperationEffects } from '../../src/compatibility-platform.ts';
 import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { compileLinear, compileSource } from '../../src/compiler.ts';
+import { compileLinear, compileSource } from '../backend/checked-source.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { MemoryModuleHost } from '../../src/modules.ts';
+import { internalOutputBindings } from '../backend/internal-output.ts';
 
 const restricted = (): ResolvedPlatformSelection =>
     Object.freeze({
@@ -126,7 +127,7 @@ test('test lowering and explicit embedding selections retain their own authority
 });
 
 test('cached or forged imports cannot gain an unselected service or display binding', () => {
-    const allowed = checkSource('42');
+    const allowed = checkSource('42', { serviceBindings: internalOutputBindings() });
     const denied = structuredClone(checkSource('42', { platformSelection: restricted() }));
     denied.imports.push(
         allowed.imports.find((i) => i.definition === compatibilityOperation('print'))!,

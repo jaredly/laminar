@@ -2,7 +2,7 @@ import { afterAll, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSource } from '../src/compiler.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { runArtifact } from '../src/boundary/index.ts';
 import { buildArtifact, prepareProject } from '../src/platform-project.ts';

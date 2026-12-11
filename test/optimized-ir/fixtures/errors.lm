@@ -1,0 +1,123 @@
+// laminar: dual
+// errors: what a function throws is part of its type, and what a throw leaves behind is
+// cleaned up. run it with `bun cli/laminar.ts run examples/errors.lm`.
+
+// ---- throwing and catching ----
+
+// any structural union can be thrown, and an alias names a set of cases
+type ParseError = [Empty, NotADigit(String)]
+
+fn digit(c) {
+    match c {
+        '0' -> 0
+        '1' -> 1
+        '2' -> 2
+        '3' -> 3
+        '4' -> 4
+        '5' -> 5
+        '6' -> 6
+        '7' -> 7
+        '8' -> 8
+        '9' -> 9
+        _ -> throw NotADigit("${c}")
+    }
+}
+
+fn digits(chars, total) {
+    match chars {
+        [] -> total * 1
+        [c, ...rest] -> digits(rest, total * 10 + digit(c))
+    }
+}
+
+// a signature that lists errors is a limit on the body. without one they are inferred
+number :: (String) ={ParseError}> mut Int
+fn number(text) {
+    if text == "" then throw Empty else digits(String.charList(text), 0)
+}
+
+// ---- catching some of them ----
+
+// no arm takes `NotADigit`, so it goes on to whoever calls this
+fn numberOrZero(text) {
+    try {
+        number(text)
+    } catch {
+        Empty -> 0
+    }
+}
+
+// `...rest` binds the cases the other arms leave
+fn describe(text) {
+    try {
+        "${numberOrZero(text)}"
+    } catch {
+        NotADigit(c) -> "not a number: ${c}"
+    }
+}
+
+// ---- cleaning up on the way out ----
+
+// a lens producer's cleanup runs however the lens ends, so it does the job of `defer`
+fn log(mut lines) ~{
+    lens open <- lines
+    // Cleanup logging is best effort: neither a missing slot nor failed output
+    // may prevent restoration while another error is already unwinding.
+    try {print("closing the log, ${dup(~open[0])}")} catch {
+        IoError(_) -> ()
+        IndexOutOfBounds(_) -> ()
+    }
+}
+
+fn record(text, ~out) {
+    out[0] := "reading '${text}'"
+    // if this throws, the log is closed on the way out, with what was written above
+    let n = number(text)
+    out[0] := "read ${n}"
+    ()
+}
+
+fn session(text) {
+    let out = ~log([:"nothing yet":])
+    record(text, ~out)
+    "done"
+}
+
+fn attempt(text) {
+    try {
+        session(text)
+    } catch {
+        Empty -> "nothing to read"
+        NotADigit(c) -> "stopped at '${c}'"
+    }
+}
+
+// ---- passing errors through ----
+
+// a function throws what its callbacks do, whatever that is
+fn twice(f, x) {
+    let first = f(x)
+    f(first)
+}
+
+fn halve(n) {
+    if n % 2 != 0 then throw Odd(n * 1) else n / 2
+}
+
+// The entry reports failures as data; it cannot propagate checked errors.
+try {Completed({
+    print(describe("42"))
+    print(describe(""))
+    print(describe("4x2"))
+    print(attempt("7"))
+    print(attempt("seven"))
+    print("${twice(fn (n) { n * 3 }, 2)}")
+    try {
+        print("${twice(halve, 12)}")
+        print("${twice(halve, 6)}")
+    } catch {
+        Odd(n) -> print("${n} is odd")
+    }
+}
+
+)} catch {error -> Failed(error)}

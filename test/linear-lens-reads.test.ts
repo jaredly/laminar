@@ -6,13 +6,14 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { runJs } from '../src/backends/js/emit.ts';
-import { checkSource, compileLinear, CompileError } from '../src/compiler.ts';
+import { checkSource, compileLinear, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import type { Instruction, IRBlock, TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { nestedBlocks } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { normalize } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
 
 const first = 'fn first(~(x, y)) ~x\n';
 
@@ -192,9 +193,12 @@ describe('a temporary lens whose cleanup prints', () => {
     };
     for (const [name, source] of Object.entries(programs))
         it(`prints as the reference does: ${name}`, () => {
-            const reference = referenceRun(checkSource(source));
+            const bindings = internalOutputBindings();
+            const reference = referenceRun(checkSource(source, { serviceBindings: bindings }));
             let output = '';
-            const result = runJs(compileLinear(source), { stdout: (text) => (output += text) });
+            const result = runJs(compileLinear(source, { serviceBindings: bindings }), {
+                stdout: (text) => (output += text),
+            });
             expect(reference.output).toContain('done');
             expect(output).toBe(reference.output);
             expect(normalize(result)).toEqual(normalize(reference.result));

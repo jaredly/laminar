@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CompileError, buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
+import { CompileError, buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { detectTarget, type TargetName } from '../src/backend/host.ts';
 
@@ -78,7 +78,7 @@ const file = (name: string, text: string) => {
 };
 const hello = file(
     'hello.lm',
-    checkedEntry('fn greet(n) {"hi ${n}"}\n{print(greet("bob"))\n String.charList("bob")}\n'),
+    checkedEntry('fn greet(n) {"hi ${n}"}\n(greet("bob"), String.charList("bob"))\n'),
 );
 
 it('checks, emits and runs from the command line', () => {
@@ -96,7 +96,7 @@ it('checks, emits and runs from the command line', () => {
     expect(cli(['emit', hello, '--target', 'native', '-o', output]).status).toBe(0);
     expect(readFileSync(output, 'utf8')).toContain('int main(void)');
     expect(cli(['run', hello, '--target', 'reference'], 'bob\n').stdout).toBe(
-        `hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
+        `${JSON.stringify(returned(['hi bob', ['b', 'o', 'b']]))}\n`,
     );
     expect(cli(['emit', hello, '--concrete']).stdout).toContain('code ');
     const usage = cli(['frob', hello]);

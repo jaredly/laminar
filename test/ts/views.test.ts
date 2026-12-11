@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { focusBacking } from '../../src/backends/ts/views.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';

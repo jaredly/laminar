@@ -10,7 +10,7 @@ import {
     compileProgram,
     compileLibrary,
     compileLinear,
-} from '../../src/compiler.ts';
+} from '../backend/checked-source.ts';
 import { lowerTs, lowerOptimizedTs } from '../../src/backends/ts/lower.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import {

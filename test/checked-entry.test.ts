@@ -1,6 +1,6 @@
 import {expect, it} from 'bun:test';
 import {checkedEntry, returned} from './backend/checked-entry.ts';
-import {checkSource} from '../src/compiler.ts';
+import {checkSource} from './backend/checked-source.ts';
 import {executeTypedProgram} from '../src/eval-typed.ts';
 
 it('reports checked failures distinctly from every successful corpus value', () => {

@@ -6,6 +6,15 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { executionEnabled } from './backend/backends.ts';
 
+it('keeps the display operations out of every source binding map', () => {
+    for (const linearTypes of [false, true])
+        for (const compatibility of [false, true]) {
+            const bindings = builtinSourceBindings(linearTypes, compatibility);
+            expect(bindings.has('print')).toBe(false);
+            expect(bindings.has('write')).toBe(false);
+        }
+});
+
 it('removes every old member spelling from the source prelude', () => {
     const bindings = builtinSourceBindings();
     for (const [old, replacement] of movedBuiltinNames) {
@@ -35,6 +44,31 @@ for (const [old, replacement] of movedBuiltinNames) {
         expect(
             executeTypedProgram(checkSource(`{ let ${old} = fn (x) { x + 1 }\n${old}(7) }`)),
         ).toBe(8);
+    });
+}
+
+for (const [old, operation] of [
+    ['print', 'Console.print'],
+    ['write', 'Console.write'],
+] as const) {
+    it(`reports the removed ${old} global as the demo-io Console operation`, () => {
+        for (const source of [`${old}("x")`, `{ let p = ${old}\n p("x") }`]) {
+            try {
+                checkSource(source);
+                throw Error('accepted');
+            } catch (error) {
+                expect(error).toBeInstanceOf(CompileError);
+                const found = error as CompileError;
+                expect(found.code).toBe('unbound-name');
+                expect(found.render()).toContain(operation);
+                expect(found.render()).toContain('demo-io');
+                expect(found.render()).not.toContain('native/');
+            }
+        }
+        // A local definition of the same name still resolves.
+        expect(executeTypedProgram(checkSource(`fn ${old}(x) { x }\n${old}("local")`))).toBe(
+            'local',
+        );
     });
 }
 

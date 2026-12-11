@@ -9,7 +9,7 @@ import { checkedEntry, returned, successfulValue } from './backend/checked-entry
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { CompileError, buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
+import { CompileError, buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 

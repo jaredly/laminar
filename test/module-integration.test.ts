@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource, checkTests, CompileError } from '../src/frontend.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
-import { compileSource, compileLinear, compileLibrary } from '../src/compiler-core.ts';
+import { compileSource, compileLinear, compileLibrary } from './backend/checked-source.ts';
 import { wasm32Emscripten, goTarget } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { runTests, formatReports } from '../src/test-runner.ts';
@@ -244,7 +244,8 @@ it('preserves legacy compiler diagnostic file formatting', () => {
 });
 it('does not execute root production expressions while running dependency tests', () => {
     const reports = runTests(
-        'import Stack\ntry { print("entry") } catch { _ -> () }\ntest "root" { assert(true) }',
+        // Production expressions are checked but never added to a test's executable unit.
+        'import Stack\nheapsize()\ntest "root" { assert(true) }',
         { ...options, dependencies: true },
     );
     expect(reports).toHaveLength(3);

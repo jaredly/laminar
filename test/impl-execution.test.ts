@@ -13,7 +13,7 @@ import {
     selectedBackends,
 } from './backend/backends.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import { compileSource } from '../src/compiler.ts';
+import { compileSource } from './backend/checked-source.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 

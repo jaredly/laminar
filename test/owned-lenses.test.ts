@@ -4,16 +4,23 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem, Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { checkSource } from '../src/compiler.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { dualMode } from '../src/frontend/mode.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { net as printing } from './backend/owned-lens-samples.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
 
 /** The checker alone, so a rejection is the checker's. */
 const code = (source: string) => {
-    const checker = new Checker(undefined, undefined, dualMode);
+    const checker = new Checker(
+        undefined,
+        undefined,
+        dualMode,
+        undefined,
+        internalOutputBindings(true),
+    );
     let declaration: Decl | undefined;
     try {
         for (const node of readLines(source).nodes) {
@@ -408,7 +415,11 @@ it('closes the older leaks that a linear closure would have gone through', () =>
 
 it('runs a move on the reference evaluator', () => {
     let output = '';
-    executeTypedProgram(checkSource(`${printing}handle("a", ~connection(1))`), {
+    executeTypedProgram(
+        checkSource(`${printing}handle("a", ~connection(1))`, {
+            serviceBindings: internalOutputBindings(true),
+        }),
+        {
         stdout: (text) => (output += text),
     });
     expect(output).toBe('a start\npeek 1\na done\nclose 1\n');
@@ -419,7 +430,9 @@ it('verifies in typed IR that each owned lens ends exactly once', () => {
 ${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
 { try {choose(true, ~connection(1))} catch {_ -> ()} }`;
     const forged = (edit: (cleanup: { kind: string }[]) => void) => {
-        const program = structuredClone(checkSource(source));
+        const program = structuredClone(
+            checkSource(source, { serviceBindings: internalOutputBindings(true) }),
+        );
         const unit = program.units.find((u) => u.definition?.endsWith('/choose'))!;
         const branch = unit.functions[0].body.instructions.find((i) => i.op === 'case')!;
         if (branch.op !== 'case') throw new Error('expected a branch');

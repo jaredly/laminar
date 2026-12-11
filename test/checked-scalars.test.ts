@@ -1,6 +1,6 @@
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { expect, it } from 'bun:test';
-import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
+import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';

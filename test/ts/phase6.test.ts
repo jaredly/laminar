@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { buildTs, runtimeSource } from '../../src/backends/ts/build.ts';
-import { compileTs, checkSource } from '../../src/compiler.ts';
+import { compileTs, checkSource } from '../backend/checked-source.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import { checkedEntry } from '../../src/entry-boundary.ts';
 import { gate } from './phase6-gate.ts';

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { outOfMemoryExitStatus, outOfMemoryPrefix } from '../../src/resource-limits.ts';
 

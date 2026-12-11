@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource } from '../backend/checked-source.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { net } from '../backend/owned-lens-samples.ts';
 

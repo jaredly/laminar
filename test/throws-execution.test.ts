@@ -1,7 +1,7 @@
 import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
-import { checkSource } from '../src/frontend.ts';
-import { compileLibrary, compileSource } from '../src/compiler.ts';
+import { checkSource } from './backend/checked-source.ts';
+import { compileLibrary, compileSource } from './backend/checked-source.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';

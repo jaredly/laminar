@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { compileWasmSource } from '../../src/compiler-core.ts';
+import { compileWasmSource } from '../backend/checked-source.ts';
 import { runWasm } from '../../src/backends/wasm/run.ts';
 import { buildAndRunWasm } from '../../src/backends/wasm/build.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';

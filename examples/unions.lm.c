@@ -4,8 +4,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <errno.h>
-typedef struct _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree;
-typedef struct Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f;
 typedef struct Union_Square_Int Union_Square_Int;
 typedef struct Tuple_Int_Int Tuple_Int_Int;
 typedef struct Union_Circle_Rect_Square_Int_Int_Int_Int Union_Circle_Rect_Square_Int_Int_Int_Int;
@@ -13,15 +11,14 @@ typedef struct Callable_Value_196fc0868a Callable_Value_196fc0868a;
 typedef struct Tuple_Int_Int_Union_Square_Int_Int Tuple_Int_Int_Union_Square_Int_Int;
 typedef struct Unit Unit;
 typedef struct Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit;
+typedef struct _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c;
 typedef struct Union_Circle_Square_Int_Int Union_Circle_Square_Int_Int;
 typedef struct Lens_Union_Square_Int Lens_Union_Square_Int;
+typedef struct Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0 Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0;
 typedef struct Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df;
 typedef int64_t (*Func_Union_Circle_Square_Int_Int_to_int64_t_5854acbbc8)(void *, Union_Circle_Square_Int_Int);
 typedef Unit (*Func_to_Unit_67b7c9ce73)(void *);
 typedef Unit (*Func_Union_Square_Int_to_Unit_b0fd42b907)(void *, Union_Square_Int);
-enum { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf = 0, _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node = 1 };
-struct _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree { uint32_t tag; union { int64_t v0; Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f *v1; } as; };
-struct Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree item0; _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree item1; };
 enum { Union_Square_Int_Square = 0 };
 struct Union_Square_Int { uint32_t tag; union { int64_t v0; } as; };
 struct Tuple_Int_Int { int64_t item0; int64_t item1; };
@@ -32,21 +29,24 @@ struct Tuple_Int_Int_Union_Square_Int_Int { int64_t item0; int64_t item1; Union_
 struct Unit { unsigned char inhabitant; };
 enum { Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit_Completed = 0, Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit_Failed = 1 };
 struct Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit { uint32_t tag; union { Tuple_Int_Int_Union_Square_Int_Int v0; Unit v1; } as; };
+enum { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c_Leaf = 0, _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c_Node = 1 };
+struct _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c { uint32_t tag; union { int64_t v0; Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0 *v1; } as; };
 enum { Union_Circle_Square_Int_Int_Circle = 0, Union_Circle_Square_Int_Int_Square = 1 };
 struct Union_Circle_Square_Int_Int { uint32_t tag; union { int64_t v0; int64_t v1; } as; };
 struct Lens_Union_Square_Int { Union_Square_Int *read; Func_Union_Square_Int_to_Unit_b0fd42b907 restore; void *context; };
+struct Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0 { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c item0; _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c item1; };
 struct Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df { void *environment; Func_to_Unit_67b7c9ce73 dispose; Func_Union_Circle_Square_Int_Int_to_int64_t_5854acbbc8 invoke0; };
 typedef struct { Union_Square_Int read0; } Backing_Union_Square_Int;
 static size_t live_contexts = 0;
 void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
-_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(void *environment, int64_t n);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area(void *environment, Union_Circle_Square_Int_Int shape);
-Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_double(void *environment, Lens_Union_Square_Int shape);
-Union_Circle_Rect_Square_Int_Int_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_grow(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(void *environment, _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree tree);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_rectOr(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape, Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df other);
+int64_t total(void *environment, _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c tree);
+int64_t area(void *environment, Union_Circle_Square_Int_Int shape);
+Unit double_2(void *environment, Lens_Union_Square_Int shape);
+int64_t rectOr(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape, Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df other);
+Union_Circle_Rect_Square_Int_Int_Int_Int grow(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape);
+_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c leaf(void *environment, int64_t n);
 Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit entry(void *environment);
 int64_t int_add(int64_t a, int64_t b);
 int64_t int_mul(int64_t a, int64_t b);
@@ -55,11 +55,30 @@ void print_Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit(Union_
 void print_Union_Square_Int(Union_Square_Int value);
 Unit drop_Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit(Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit value);
 Unit drop_Union_Square_Int(Union_Square_Int value);
-_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(void *environment, int64_t n) {
+int64_t total(void *environment, _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c tree) {
     (void)environment;
-    return (_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree){.tag=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf, .as.v0=n};
+    int64_t v0 = 0;
+    switch (tree.tag) {
+        case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c_Leaf:
+        {
+            v0 = tree.as.v0;
+            break;
+        }
+        case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c_Node:
+        {
+            Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0 v1 = *tree.as.v1;
+            release_context(tree.as.v1);
+            _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c l = v1.item0;
+            int64_t v3 = total(NULL, l);
+            _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c r = v1.item1;
+            int64_t v5 = total(NULL, r);
+            v0 = int_add(v3, v5);
+            break;
+        }
+    }
+    return v0;
 }
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area(void *environment, Union_Circle_Square_Int_Int shape) {
+int64_t area(void *environment, Union_Circle_Square_Int_Int shape) {
     (void)environment;
     int64_t v0 = 0;
     switch (shape.tag) {
@@ -80,7 +99,7 @@ int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamina
     }
     return v0;
 }
-Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_double(void *environment, Lens_Union_Square_Int shape) {
+Unit double_2(void *environment, Lens_Union_Square_Int shape) {
     (void)environment;
     Union_Square_Int v4 = *shape.read;
     Unit v3 = {0};
@@ -100,48 +119,7 @@ Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
     }
     return v3;
 }
-Union_Circle_Rect_Square_Int_Int_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_grow(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape) {
-    (void)environment;
-    Union_Circle_Rect_Square_Int_Int_Int_Int v0 = {0};
-    switch (shape.tag) {
-        case Union_Circle_Rect_Square_Int_Int_Int_Int_Circle:
-        {
-            int64_t r = shape.as.v0;
-            v0 = (Union_Circle_Rect_Square_Int_Int_Int_Int){.tag=Union_Circle_Rect_Square_Int_Int_Int_Int_Circle, .as.v0=int_add(r, 1)};
-            break;
-        }
-        default:
-        {
-            v0 = shape;
-            break;
-        }
-    }
-    return v0;
-}
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(void *environment, _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree tree) {
-    (void)environment;
-    int64_t v0 = 0;
-    switch (tree.tag) {
-        case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf:
-        {
-            v0 = tree.as.v0;
-            break;
-        }
-        case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node:
-        {
-            Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f v1 = *tree.as.v1;
-            release_context(tree.as.v1);
-            _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree l = v1.item0;
-            int64_t v3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(NULL, l);
-            _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree r = v1.item1;
-            int64_t v5 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(NULL, r);
-            v0 = int_add(v3, v5);
-            break;
-        }
-    }
-    return v0;
-}
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_rectOr(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape, Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df other) {
+int64_t rectOr(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape, Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df other) {
     (void)environment;
     int64_t v0 = 0;
     switch (shape.tag) {
@@ -184,31 +162,53 @@ int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamina
     }
     return v0;
 }
+Union_Circle_Rect_Square_Int_Int_Int_Int grow(void *environment, Union_Circle_Rect_Square_Int_Int_Int_Int shape) {
+    (void)environment;
+    Union_Circle_Rect_Square_Int_Int_Int_Int v0 = {0};
+    switch (shape.tag) {
+        case Union_Circle_Rect_Square_Int_Int_Int_Int_Circle:
+        {
+            int64_t r = shape.as.v0;
+            v0 = (Union_Circle_Rect_Square_Int_Int_Int_Int){.tag=Union_Circle_Rect_Square_Int_Int_Int_Int_Circle, .as.v0=int_add(r, 1)};
+            break;
+        }
+        default:
+        {
+            v0 = shape;
+            break;
+        }
+    }
+    return v0;
+}
+_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c leaf(void *environment, int64_t n) {
+    (void)environment;
+    return (_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c){.tag=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c_Leaf, .as.v0=n};
+}
 Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit entry(void *environment) {
     (void)environment;
     Union_Circle_Rect_Square_Int_Int_Int_Int v4 = (Union_Circle_Rect_Square_Int_Int_Int_Int){.tag=Union_Circle_Rect_Square_Int_Int_Int_Int_Rect, .as.v1=(Tuple_Int_Int){2, 5}};
-    Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df v5 = (Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df){.environment=NULL, .invoke0=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area};
-    int64_t rect = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_rectOr(NULL, v4, v5);
+    Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df v5 = (Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df){.environment=NULL, .invoke0=area};
+    int64_t rect = rectOr(NULL, v4, v5);
     Union_Circle_Rect_Square_Int_Int_Int_Int v10 = (Union_Circle_Rect_Square_Int_Int_Int_Int){.tag=Union_Circle_Rect_Square_Int_Int_Int_Int_Circle, .as.v0=1};
-    Union_Circle_Rect_Square_Int_Int_Int_Int v11 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_grow(NULL, v10);
-    Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df v12 = (Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df){.environment=NULL, .invoke0=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area};
-    int64_t circle = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_rectOr(NULL, v11, v12);
+    Union_Circle_Rect_Square_Int_Int_Int_Int v11 = grow(NULL, v10);
+    Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df v12 = (Callable_Union_Circle_Square_Int_Int_to_int64_t_f2581686df){.environment=NULL, .invoke0=area};
+    int64_t circle = rectOr(NULL, v11, v12);
     Union_Square_Int side = (Union_Square_Int){.tag=Union_Square_Int_Square, .as.v0=3};
     Backing_Union_Square_Int back0 = {0};
     back0.read0 = side;
     Lens_Union_Square_Int v19 = (Lens_Union_Square_Int){.read=&back0.read0};
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_double(NULL, v19);
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree v23 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(NULL, 1);
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree v26 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(NULL, 2);
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree v29 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_leaf(NULL, 3);
-    Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f *v31 = allocate_context(sizeof *v31);
-    *v31 = (Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f){v26, v29};
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree v30 = (_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree){.tag=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node, .as.v1=v31};
-    Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f *v32 = allocate_context(sizeof *v32);
-    *v32 = (Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexample_0165ee601f){v23, v30};
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree tree = (_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree){.tag=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node, .as.v1=v32};
+    double_2(NULL, v19);
+    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c v23 = leaf(NULL, 1);
+    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c v26 = leaf(NULL, 2);
+    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c v29 = leaf(NULL, 3);
+    Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0 *v31 = allocate_context(sizeof *v31);
+    *v31 = (Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0){v26, v29};
+    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c v30 = (_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c){.tag=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c_Node, .as.v1=v31};
+    Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0 *v32 = allocate_context(sizeof *v32);
+    *v32 = (Tuple__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclau_c6360832e0){v23, v30};
+    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c tree = (_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c){.tag=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fw_666aac066c_Node, .as.v1=v32};
     Union_Square_Int side_2 = back0.read0;
-    int64_t v35 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(NULL, tree);
+    int64_t v35 = total(NULL, tree);
     Tuple_Int_Int_Union_Square_Int_Int v36 = (Tuple_Int_Int_Union_Square_Int_Int){rect, circle, side_2, v35};
     return (Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit){.tag=Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit_Completed, .as.v0=v36};
 }

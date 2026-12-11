@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { checkSource, CompileError, compileSource } from '../src/compiler.ts';
+import { checkSource, CompileError, compileSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { nestedBlocks, type IRBlock } from '../src/typed-ir/typed-ir.ts';

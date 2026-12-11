@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { CompileError, checkSource } from '../src/compiler.ts';
+import { CompileError, checkSource } from './backend/checked-source.ts';
 
 /**
  * What typed channels accept. A channel's type says what kind of function it carries. Where

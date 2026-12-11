@@ -2,7 +2,7 @@
 // Only an owned read (an explicit `dup`, or `!`) emits `rt.copy`; the cons-list copy that used
 // to recurse once per element is gone.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';
 import { gate } from './phase6-gate.ts';

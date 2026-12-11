@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'bun:test';
-import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
+import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { goTarget } from '../src/backend/target.ts';
-import { formatReports, runTests } from '../src/test-runner.ts';
+import { formatReports, runTests as baseRunTests } from '../src/test-runner.ts';
 import type { Mode } from '../src/frontend/mode.ts';
+import { internalOutputBindings, needsInternalOutput } from './backend/internal-output.ts';
+
+/** Test fixtures still print; keep their output oracle through the internal bindings. */
+const runTests: typeof baseRunTests = (source, options = {}) =>
+    baseRunTests(source, {
+        ...options,
+        ...(needsInternalOutput(source) && !options.serviceBindings
+            ? { serviceBindings: internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source)) }
+            : {}),
+    });
 
 /** Each test's name, with the code and message of its failure if it failed. */
 const outcomes = (source: string, mode?: Mode) =>

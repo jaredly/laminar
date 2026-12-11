@@ -32,6 +32,7 @@ impl Console {
     type Error = [IoError({message: String, operation: String, resource: String})]
 
     hosted print :: (String) ={Error, !Stdout}> ()
+    hosted write :: (String) ={Error, !Stdout}> ()
     hosted getInput :: (String) ={Error, ![Stdin, Stdout]}> String
     hosted waitKey :: (Int) ={Error, ![Stdin, Stdout]}> String
 }`;
@@ -75,6 +76,7 @@ const platformConfig = {
             abiVersion: 1,
             operations: {
                 'Console.print': 'Print',
+                'Console.write': 'Write',
                 'Console.getInput': 'GetInput',
                 'Console.waitKey': 'WaitKey',
                 'File.readBytes': 'ReadBytes',
@@ -127,6 +129,14 @@ const hooks = (files: TestFiles, seed: number | undefined): Record<string, Forei
                 return null;
             } catch (error) {
                 return ioError(message(error), 'print', 'stdout');
+            }
+        },
+        'Console.write': function* (args, host) {
+            try {
+                host.stdout(String(args[0]));
+                return null;
+            } catch (error) {
+                return ioError(message(error), 'write', 'stdout');
             }
         },
         'Console.getInput': function* (args, host) {

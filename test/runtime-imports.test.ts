@@ -2,6 +2,7 @@ import { emitWasm } from '../src/backends/wasm/emit.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { wasmTarget } from '../src/backend/target.ts';
 import { isHostService } from '../src/host-services.ts';
+import { isInternalCompatibilityOperation } from '../src/frontend/builtin-modules.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
@@ -9,7 +10,7 @@ import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { linearNatives } from '../src/linear-ir/lower-linear.ts';
-import { compileLinear, compileTs } from '../src/compiler.ts';
+import { compileLinear, compileTs } from './backend/checked-source.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import {
@@ -17,6 +18,7 @@ import {
     checkReads,
     requireImport,
     runtimeImports,
+    usesHost,
     type RuntimeImport,
 } from '../src/runtime-imports.ts';
 import { referenceRun } from './backend/reference-run.ts';
@@ -130,7 +132,10 @@ it('rejects a reads parameter whose generic type a native could keep', () => {
     runtimeImports.forEach((i) => checkReads(i, i.signature(new Solver())));
 });
 
-for (const entry of runtimeImports)
+for (const entry of runtimeImports) {
+    // print and write survive only as internal display/runtime plumbing; source cannot name
+    // them. Their platform-backed behavior is covered by the demo-io conformance test.
+    if (isInternalCompatibilityOperation(entry.name)) continue;
     for (const style of isHostService(entry.name) ? ['direct', 'first-class'] : ['direct'])
         it(`implements ${entry.name} ${style} on every claimed backend`, () => {
             const probe = probes[entry.name]!;
@@ -161,19 +166,21 @@ for (const entry of runtimeImports)
             if (entry.backends.includes('go'))
                 expect(() => emitGo(compile(source, goTarget('test')))).not.toThrow();
         });
+}
 
 it('diagnoses unknown imports and missing capabilities', () => {
     expect(() => requireImport('native/launch', 'c')).toThrow(
         'No runtime import registered for launch',
     );
     const browser = wasm32Emscripten('test', 'emscripten-browser');
-    expect(() => emitC(compile('print("x")', browser))).not.toThrow();
+    expect(() => emitC(compile('heapsize()', browser))).not.toThrow();
 });
 
 it('marks result lines only for programs that use host I/O', () => {
-    expect(emitC(compile('print("x")'))).toContain("putchar('\\x1e');");
+    expect(usesHost(['native/print'])).toBe(true);
+    expect(usesHost(['native/heapsize'])).toBe(false);
     expect(emitC(compile('"x"'))).not.toContain("putchar('\\x1e');");
-    expect(emitGo(compile('print("x")', goTarget('test')))).toContain('fmt.Print("\\x1e")');
+    expect(emitGo(compile('sleep(0)', goTarget('test')))).toContain('fmt.Print("\\x1e")');
     expect(emitGo(compile('"x"', goTarget('test')))).not.toContain('bufio');
 });
 
