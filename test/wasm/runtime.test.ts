@@ -129,7 +129,7 @@ it('preserves deferred fatal diagnostics in the binary', () => {
     expect(() => runWasm(compiled.bytes)).toThrow(/type-mismatch/);
 });
 
-// Phase 7 of docs/plans/allow-toplevel-errors.md: in defer mode an error beyond the entry's
+// Phase 7 of docs/done/allow-toplevel-errors.md: in defer mode an error beyond the entry's
 // declared row traps. The value is left in the `error` global undecoded (a recorded limitation),
 // so only the nonzero exit is asserted.
 describe('uncaught top-level errors', () => {

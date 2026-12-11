@@ -1,4 +1,4 @@
-// Phases 4 and 5 of docs/plans/allow-toplevel-errors.md: in defer mode the checker accepts a
+// Phases 4 and 5 of docs/done/allow-toplevel-errors.md: in defer mode the checker accepts a
 // platform `main` that throws beyond its contract when every case both rows list has the same
 // payload, and lowering wraps it so the shared cases still travel the typed channel while the
 // extras escape uncaught. Strict mode keeps rejecting the call.

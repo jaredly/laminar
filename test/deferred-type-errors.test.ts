@@ -1275,7 +1275,7 @@ other()`;
     });
 });
 
-// Phase 1 of docs/plans/allow-toplevel-errors.md: in defer mode a top-level expression may throw
+// Phase 1 of docs/done/allow-toplevel-errors.md: in defer mode a top-level expression may throw
 // beyond the entry's empty row. Checking accepts it, and the reference evaluator runs it as an
 // uncaught error that names the case and payload. Strict mode and `rejects` still refuse it.
 describe('top-level uncaught errors', () => {
@@ -1473,7 +1473,7 @@ describe('what still blocks emission', () => {
     });
 });
 
-// Phase 4 of docs/plans/allow-toplevel-errors.md: in defer a callback may throw cases its
+// Phase 4 of docs/done/allow-toplevel-errors.md: in defer a callback may throw cases its
 // parameter's row does not name. Cases both rows name must have the same payload; everything
 // else about the function type still has to fit, and strict mode is unchanged.
 describe('a function argument that throws beyond its parameter', () => {

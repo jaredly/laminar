@@ -1118,7 +1118,7 @@ describe('what is not supported yet', () => {
     });
 });
 
-// Phase 8 of docs/plans/allow-toplevel-errors.md: in defer mode a top-level expression may
+// Phase 8 of docs/done/allow-toplevel-errors.md: in defer mode a top-level expression may
 // throw beyond the entry's empty row. The linear/JS backend does not report an uncaught error
 // yet, so it says so rather than failing as an internal lowering fault.
 describe('a top-level expression that throws', () => {

@@ -58,7 +58,7 @@ for (const sample of throwsSamples)
         ).not.toThrow();
     });
 
-// Phase 2 of docs/plans/allow-toplevel-errors.md: an error beyond the entry's empty row is
+// Phase 2 of docs/done/allow-toplevel-errors.md: an error beyond the entry's empty row is
 // uncatchable. The TypeScript runtime throws a class no generated `catch` accepts, and the runner
 // reports it and exits nonzero. `buildTs` runs each generated module under both runtimes.
 describe('an uncaught top-level error in the TypeScript target', () => {
@@ -143,7 +143,7 @@ try { f(0) } catch { Bad -> f(1) }`)) {
     }, 60_000);
 });
 
-// Phase 3 of docs/plans/allow-toplevel-errors.md: the C and Go targets report an uncaught
+// Phase 3 of docs/done/allow-toplevel-errors.md: the C and Go targets report an uncaught
 // top-level error and exit nonzero. The same `leave` path serves the inline `main` and the
 // dispatch-mode `test_N` wrapper, so both are exercised.
 describe('an uncaught top-level error in the compiled targets', () => {
