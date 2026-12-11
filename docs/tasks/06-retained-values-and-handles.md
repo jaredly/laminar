@@ -3,10 +3,20 @@
 Part of the platform-unions set; see [`README.md`](README.md). This is the option that removes the
 snapshot roundtrip entirely.
 
+## Implementation direction
+
+See the proposed [platform values by reference plan](../plans/platform-retained-value-bindings.md).
+It supersedes the spike's tea-ui-specific session proposal: compound values cross as their actual
+TS runtime values, generated types support direct host inspection, conversion to other shapes is
+explicit, and trusted hosts respect the existing Laminar signatures and ownership semantics. The current tea-ui loop already passes real
+models, messages and views; the next baseline is its structural boundary conversion, not the old
+snapshot loop. The spike findings below describe that earlier investigation.
+
 ## Goal
 
-The host holds an opaque handle, and the model stays live as a Laminar value in the instance between
-entries. A step is `update` on the stored value, with no conversion at all. Plain shared Laminar values can alias without copying. Retention removes model serialization,
+The TS host holds the actual runtime model value between entries and passes it back unchanged.
+A step is `update` on that value, with no boundary conversion or separate opaque handle layer.
+Plain shared Laminar values can alias without copying. Retention removes model serialization,
 but ownership rules still matter: mutable owned storage and explicit duplication do not acquire
 structural sharing merely by being put in a table.
 
