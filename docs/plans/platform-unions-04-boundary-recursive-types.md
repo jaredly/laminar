@@ -333,6 +333,16 @@ time on the workload from 05.
 
 ## Stage 7: C conversions and ownership
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): the C converters handle nominal sums and
+recursive types, so `c-native`, `emscripten-node` and `wasm-browser` accept and emit them (Go keeps both gates; the
+internal flag `BoundarySpec.allowNominalSums` now defaults to on for every profile but `go-native`, and an explicit
+`false` restores the old rejection). The depth counter matches the TypeScript definition exactly (1000 levels, the
+outermost recursive value is level 1, a `ref` hop adds one). `test/boundary/c-recursive.test.ts` runs a real C host
+under ASan and UBSan with optimization off and on, plus an assembled `emscripten-node` build. Findings: a wasm stack
+of 64 KiB (Emscripten's default) cannot hold 1000 levels, so a recursive Emscripten boundary now links with
+`-sSTACK_SIZE` (new optional recipe field `stackBytes`); AddressSanitizer's leak check does not exist on macOS, so the
+test also compiles the generated program against counting allocator wrappers.
+
 - Forward typedefs and definitions per stage 3. Direct recursion is a pointer field; the host owns input
   storage for the call, and outputs live in the outcome arena like every other aggregate.
 - **Input.** Convert a recursive value with a depth counter threaded through the element conversions;

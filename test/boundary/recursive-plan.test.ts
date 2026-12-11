@@ -407,9 +407,11 @@ describe('recursive marshalling plan', () => {
         );
     });
 
-    it('still refuses to emit a recursive boundary', () => {
+    it('still refuses to emit a recursive boundary on the Go profile', () => {
         const boundary = boundaryOf(TREE);
-        expect(() => emitBoundary(boundary)).toThrow(/Recursive wire types/);
+        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).toThrow(
+            /Recursive wire types/,
+        );
     });
 });
 

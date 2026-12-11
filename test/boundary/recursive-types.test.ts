@@ -30,7 +30,7 @@ fn main() { () }
             ownerId: 'cli',
         })),
     });
-    if (allow) fixture.spec.allowNominalSums = true;
+    fixture.spec.allowNominalSums = allow;
     return fixture;
 }
 
@@ -121,19 +121,17 @@ describe('recursive types: gate', () => {
         expect(record[0]!.message).toContain('needs a boxed representation');
     });
 
-    it('accepts recursion with the flag, and emission refuses it on the C and Go profiles', () => {
+    it('accepts recursion with the flag, and emission refuses it on the Go profile only', () => {
         const boundary = validated(TREE);
         expect(boundary.wireTypes.cyclic.size).toBeGreaterThan(0);
-        for (const profile of [
-            'c-native',
-            'go-native',
-            'emscripten-node',
-            'wasm-browser',
-        ] as const)
-            expect(() => emitBoundary({ ...boundary, profile })).toThrow(/Recursive wire types/);
-        // The TypeScript profiles (stage 4) accept it; see ts-recursive.test.ts for the emitted code.
-        for (const profile of ['ts-node', 'ts-browser'] as const)
+        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).toThrow(
+            /Recursive wire types/,
+        );
+        // The TypeScript profiles (stage 4) and the C profiles (stage 7) accept it; see
+        // ts-recursive.test.ts and c-recursive.test.ts for the emitted code.
+        for (const profile of ['ts-node', 'ts-browser', 'emscripten-node', 'wasm-browser'] as const)
             expect(() => emitBoundary({ ...boundary, profile })).not.toThrow(/Recursive wire types/);
+        expect(() => emitBoundary(boundary)).not.toThrow();
     });
 
     it('does not refuse an acyclic boundary, and a nominal used twice is not a cycle', () => {

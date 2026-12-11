@@ -655,3 +655,139 @@ step.
   `phase5-conformance`, `phase5-requirements`, `test/snapshot-writer-lists.test.ts`: all pass.
 - `tsc --noEmit -p .`: two errors, both old (`phase6-concurrency.test.ts`, `phase6-go-http.test.ts`).
 - Not run: the full suite, native and Go conformance beyond the listed files, `phase5-cache` (slow).
+
+# Stage 7: C conversions and ownership
+
+Implemented. `c-native`, `emscripten-node` and `wasm-browser` (which build the same generated C) now accept, emit and
+convert nominal sums and recursive types; Go keeps both gates. No preexisting fingerprint, snapshot or generated text
+moved: a boundary without recursion produces byte-identical `program.c`, `bindings.h` and `bindings.c` (the C, union, list
+and conformance suites pass unchanged), because every addition is conditional on a recursive aggregate or a deep plan.
+New: `test/boundary/c-recursive.test.ts` (8 tests).
+
+## What was built
+
+- **`ref` helpers** (`src/backends/c/lower.ts`). A `ref` that is a record field, union payload item or tuple item is a
+  `const T *` slot. `wireHelper` returns a separate helper for it, `lm_from_wire_ref_<fp>` and `lm_to_wire_ref_<fp>` (keyed
+  `ref:`, so it cannot collide with the target's own helper):
+  - in: `NULL` is `LM_CONV_INVALID` (the slot is zeroed), otherwise it calls the target's helper on `*value` with
+    `depth + 1`;
+  - out: allocates the pointee from the arena (`lm_arena_alloc(arena, sizeof *node)`, zeroed with `memset`), calls the
+    target with `depth + 1`, and stores the pointer only on success. A failure after the allocation leaves the node in
+    the arena, which `lm_release_arena` frees with everything else, so an error path has nothing to release.
+  A `ref` that is a **list element** is not a slot (the list already points at its elements), so the list helper looks the
+  target up in `boundary.aggregates` (`refTarget`) and converts the element with the target's own helper, passing
+  `depth + 1` itself. The aggregate table holds the container-accurate expansion of a recursive nominal (stage 3).
+- **Depth.** `wireDeep(plan)` (new, `src/backend/boundary-wire.ts`, the C twin of the TypeScript `deep`) is true for a
+  recursive node, a `ref`, or anything containing one. Only those helpers take `uint32_t depth` (last parameter); every
+  other helper keeps its signature. Every helper generated for a plan with `recursive: true` starts with
+  `if (depth >= LM_WIRE_MAX_DEPTH) { zero *out; return LM_CONV_INVALID; }`, a `ref` hop passes `depth + 1`, every other
+  edge passes `depth`, and a call from a signature position passes `0`. This is the stage 4 definition exactly: the
+  outermost recursive value is level 1, the structural union or record inside a nominal does not count (same `depth`),
+  two unrelated components add, list length and breadth do not count, and **1000 levels are accepted and 1001 are not**
+  (`#define LM_WIRE_MAX_DEPTH 1000u` is emitted into `program.c` only for a recursive boundary). Both directions are capped,
+  so a value the program itself grew past the cap fails on the way out (`grow`, below). A host's cyclic pointer graph (a
+  link that points at itself, a tree that lists itself, a directory that contains itself, a mutual pair that points back)
+  is therefore rejected after 1000 hops.
+- **Ownership.** Unchanged in kind, now tested for recursion. Input is borrowed and deep-copied into program storage
+  through the existing constructor path (`allocate_context` for boxed cases); every helper releases its own partial value
+  and leaves its slot zero on failure, so a failure at any depth releases what was built (the existing tuple cleanup
+  already releases earlier items when a later one, now a `ref`, fails; a test mutation that drops it is caught, below).
+  Output nodes, list arrays and strings live in the outcome arena; the result is readable after the producer's pool was
+  poisoned and freed and after `lm_destroy`, until the host releases the outcome.
+- **Arena alignment.** `lm_arena_block.bytes` is `_Alignas(max_align_t)` when the boundary has a list (03) and now also
+  when it has a recursive aggregate (a `Chain` has no list but its nodes hold `int64_t`). Other boundaries keep the old
+  declaration.
+- **Gates.** `emitBoundary` refuses nominal sums and recursion only on `go-native`. `validateBoundary` turns
+  `BoundarySpec.allowNominalSums` into `spec.allowNominalSums ?? profile !== 'go-native'`: the flag defaults on for every
+  profile whose conversions exist, and an explicit `false` still forces the old rejection (the stage 1 gate tests keep
+  working that way). The flag's doc comment says so. `Option` stays accepted on the TypeScript profiles only.
+
+## Emscripten: a finding that is not in the plan
+
+Run under `emscripten-node` unchanged, the corpus died with `RuntimeError: memory access out of bounds`: Emscripten's
+default stack is 64 KiB and a 1000-level conversion (plus the program's own recursive release of a value that deep) needs
+more, and a wasm stack overflow is not a trap, it corrupts memory, so this had to be fixed rather than documented.
+Measured at `-O0` (the largest frames): 256 KiB failed, 384 KiB passed. `AssemblyRecipe` gains an optional `stackBytes`,
+set (to `LM_WASM_RECURSIVE_STACK_BYTES`, 1 MiB, `src/backend/boundary-wire.ts`) only for `emscripten-node` and
+`wasm-browser` boundaries whose wire graph has a cycle; `invokeEmscripten` adds `-sSTACK_SIZE=<n>` and the cache's
+`buildFlags` carry it. Every other recipe is byte-identical (the field is absent). The test asserts the field is present
+for the two Emscripten profiles and absent for `c-native`, and runs the assembled `emscripten-node` artifact under Node with
+optimization off and on (with the constant lowered to 64 KiB the run fails again, checked by hand). The `wasm-browser`
+bundle gets the same flag; its JavaScript host is test-authored and was not run here (stage 9's corpus). Hosts that run the
+converter on a thread with a small stack (secondary threads on some systems get 512 KiB) need about the same headroom;
+`c-native` on a normal 8 MiB stack has a large margin.
+
+## Tests (`test/boundary/c-recursive.test.ts`)
+
+One Laminar module with `Tree` (a union through a list), `Chain` (direct), `Named` (a string before the recursive item),
+`Dir` (a recursive record with a list of itself), mutual `A`/`B`, `Node(Msg)` with a nominal sum payload, and a hosted
+operation failing with an error that carries a `Tree`; exports that echo and exports that call a hosted operation. The C
+host (ASan and UBSan, `-O0` and `-O2`, `-std=c11 -Wall -Wextra -Werror -pedantic`) checks:
+
+- round trips in both directions for every shape (the hosted operation copies and adds one, and the producer's storage is
+  poisoned and freed before the host reads what the program returned): empty branch, a leaf, a 20000-wide tree, chains of
+  0 to 12 links, all four mutual shapes, a mixed `Node(Msg)`, `Named`;
+- the cap: a chain of 998 to 1001 links and a tree of 998 to 1001 nested branches through an export (accepted up to exactly
+  1000 levels, `invalid-value` at 1001), hosted results of 999 and 1000 links or branches, `grow` (the program makes a
+  999-link chain 1001 levels, which fails on the way out; 998 links succeeds), and 300000 deep (no stack overflow; it stops
+  at the cap);
+- host-built cyclic pointer graphs in all four shapes, and two cyclic hosted results;
+- invalid values at depth: a bad tag after 50 links, a `NULL` link at 40, a bad tag in the third child of a branch under
+  good siblings, a `NULL` list with a length, a zero tag, a mutual pair invalid at its far end, a bad string in a nested
+  record, a button and the third `Named`, a bad far end and a `NULL` slot after three copied strings; and from a hosted
+  result (a poisoned tag at depth 0, 1 and 2, `NULL` data, a `NULL` ref), where the producer's outcome is released exactly
+  once;
+- a recursive value in a checked-error payload (valid, next to a plain error, the ordinary result, and a malformed one);
+- **leaks.** AddressSanitizer's leak check does not exist on macOS, and the runtime frees whatever an instance still
+  holds when it is destroyed (`instance->allocations`), so a leak is only visible before the destroy. For an export whose
+  argument is refused only the input conversion ran, so the instance must hold nothing then: 28 call sites assert it
+  (`settle_input`). A program's own result is never released by the entry (it stays on the instance until destroy, by
+  design), so that check is not made after a successful call. `program.c` and `bindings.c` (only those) are also compiled
+  with `-include alloc_hook.h`, which routes `malloc`, `calloc`, `realloc` and `free` to counting wrappers in the host, and
+  the counts must be equal after the destroy (output arenas and everything else). Mutation check: dropping the tuple
+  cleanup in the union helper (the earlier items of a case when the recursive one fails) is reported by `Named`
+  (`leak: a refused argument left runtime allocations`), and was restored.
+
+Also asserted: the forward typedefs and pointer fields in the header, the depth guard and cap in `program.c`, no depth
+machinery in a non-recursive boundary, and `emscripten-node` and `wasm-browser` publish a byte-identical `bindings.h`.
+Other negative controls run by hand: `depth > LM_WIRE_MAX_DEPTH` instead of `>=` fails the cap tests at exactly 1001
+levels; a 64 KiB Emscripten stack fails.
+
+A missing toolchain is **UNAVAILABLE**: the native tests print `[c-recursive] UNAVAILABLE ...` and return (visible, not
+parity), the Emscripten block likewise, and `LAMINAR_REQUIRE_C_RECURSIVE=1` makes either a failure. Here Apple clang 21,
+emcc 6.0.5 and Node all ran, so nothing was unavailable (Linux and its LeakSanitizer were not available, so ASan's own leak
+check did not run; the counters above stand in for it).
+
+## Existing tests that changed
+
+Only expectations about what is rejected: `nominal-sums.test.ts` (the gate: emission succeeds on C and is refused on Go; a
+new test for the default), `recursive-types.test.ts` and `recursive-plan.test.ts` (the refusal moved to `go-native`),
+`ts-recursive.test.ts` (the "C stays gated" test now asserts acceptance on C and an explicit `false` restoring the
+rejection) and `unions.test.ts` (its "a recursive payload is rejected" probe used a cycle that is finite and is accepted
+now; it uses `{next: Loop}`, which has no finite value). Their helpers set `allowNominalSums = false` explicitly when they
+mean "flag off". No snapshot or pinned fingerprint changed.
+
+## Findings and notes for later stages
+
+- **The generator version was still not advanced** (stage 4's reason: it would move every fingerprint). Advance it in
+  stage 9 with the pinned fingerprints in one commit.
+- **A hosted result that fails conversion cannot be recovered**: `lm_boundary_fail` longjmps out of the program, and what
+  the program still held on the C stack is the failed instance's to free at destroy. Nothing here depends on it.
+- **Frames.** A recursive level costs the ref helper, the union (or record) helper, the list helper and, for a nominal
+  record, the unwrapping helper: about four frames. At `-O0` under ASan 1000 levels ran on the default stack with a large
+  margin; the cap is a constant, not a stack probe.
+- **Stage 8 (Go) can follow this shape**: `wireHelper` memoizes before generating the body, `wireDeep` is shared, the level
+  numbers are the ones above. The Go lowerer still throws `recursiveConversionNotImplemented` at a `ref`, and `emitBoundary`
+  still refuses Go.
+- **Not done here.** The six-profile corpus, the guide and the task documents are stage 9's. `wasm-browser` was verified to
+  emit and to share the C path and the stack fix, but its browser host was not run.
+
+## Tests run (targeted)
+
+`test/boundary/c-recursive.test.ts` (8), `contracts`, `fingerprint`, `emit`, `nominal-sums`, `recursive-types`,
+`recursive-plan`, `ts-recursive`, `union-conformance` and `list-conformance` (all six profiles, so Go, Emscripten and the
+browser Wasm host too), `c-lists`, `c-unions`, `conformance`, `lists`, `unions`, `stage1-gate`, `bindings`, `native`,
+`union-plan`, `list-plan`, `resources`, `payloadless-errors`, `fixture`: all pass. Platform suites and `tsc` are listed
+below. Not run: the full suite.
+
+- Platform and assembly suites: `phase6-extensibility`, `phase6-stage0`, `phase5-requirements`, `phase6-tea-ui`, `boundary/assemble`, `boundary/cache` (176 pass, 0 fail). `tsc --noEmit -p .`: the two old errors only (`phase6-concurrency`, `phase6-go-http`).

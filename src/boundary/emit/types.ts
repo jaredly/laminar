@@ -97,6 +97,12 @@ export type AssemblyRecipe = {
     readonly assets: readonly AssemblyAsset[];
     /** Declared host inputs; absent when no assembly declaration was supplied. */
     readonly inputs?: RecipeInputs;
+    /**
+     * The linear-memory stack an Emscripten build needs (`-sSTACK_SIZE`), present only when the
+     * boundary has recursive types: the converters recurse to `LM_WIRE_MAX_DEPTH` levels, more
+     * than Emscripten's 64 KiB default stack holds (an overflow is silent memory corruption).
+     */
+    readonly stackBytes?: number;
     readonly generated: readonly RecipeGeneratedInput[];
     readonly additionalFingerprints: readonly GeneratedInputFingerprint[];
 } & (

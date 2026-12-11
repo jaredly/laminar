@@ -8,6 +8,7 @@ import { lowerGo } from '../../backends/go/lower.ts';
 import { printGo } from '../../backends/go/syntax.ts';
 import { lowerTs } from '../../backends/ts/lower.ts';
 import { runtimeSource } from '../../backends/ts/build.ts';
+import { LM_WASM_RECURSIVE_STACK_BYTES } from '../../backend/boundary-wire.ts';
 import { canonicalCheckedProgram, canonicalJson, compareCodePoints } from '../fingerprint.ts';
 import type {
     AssemblyCNativeSection,
@@ -88,11 +89,11 @@ export function emitBoundary(
     options: EmitOptions = {},
 ): EmittedBoundary {
     // Platform unions 04 stages 1 and 2 gates: recursive types and nominal sums validate and
-    // fingerprint on every profile, but only the TypeScript profiles (stage 4) have conversions.
-    // The C and Go emitters (stages 7 and 8) refuse them until they do; the TypeScript profile
-    // never consults the marshalling plan, so the check is made here for all. Lift it per
-    // profile when that profile's conversions and tests exist.
-    if (boundary.profile !== 'ts-node' && boundary.profile !== 'ts-browser') {
+    // fingerprint on every profile. The TypeScript profiles (stage 4) and the C profiles (stage 7:
+    // `c-native` and the two Emscripten profiles, which convert through C) have conversions; the
+    // Go emitter (stage 8) refuses them until it does. Lift it there when Go's conversions and
+    // tests exist.
+    if (boundary.profile === 'go-native') {
         if (boundary.wireTypes.cyclic.size) throw recursiveTypesNotImplemented();
         for (const node of boundary.wireTypes.nodes.values())
             if (node.shape.tag === 'union' && node.shape.nominalId !== undefined)
@@ -179,6 +180,9 @@ export function emitBoundary(
             sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
             includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
             assets,
+            ...(boundary.wireTypes.cyclic.size && boundary.profile !== 'c-native'
+                ? { stackBytes: LM_WASM_RECURSIVE_STACK_BYTES }
+                : {}),
             ...(c ? { inputs: wasm ? { ...cInputs(c), module: wasm.module } : cInputs(c) } : {}),
             generated: generatedInputs(files),
             additionalFingerprints: options.additionalFingerprints ?? [],

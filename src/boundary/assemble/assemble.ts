@@ -635,6 +635,7 @@ function invokeEmscripten(
             : []),
         `-O${options.optimization ?? 0}`,
         ...(browser ? WASM_BROWSER_FLAGS : ['-sENVIRONMENT=node', '-sEXIT_RUNTIME=1']),
+        ...(recipe.stackBytes ? [`-sSTACK_SIZE=${recipe.stackBytes}`] : []),
     ];
     for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
     for (const source of recipe.sources) args.push(join(stage, source));
@@ -1129,13 +1130,23 @@ function assembleInternal(
             emitted.profile === 'c-native'
                 ? [...cCompilerFlags(options), '-lm']
                 : emitted.profile === 'wasm-browser'
-                  ? ['emcc', ...WASM_BROWSER_FLAGS, `-O${options.optimization ?? 0}`]
+                  ? [
+                        'emcc',
+                        ...WASM_BROWSER_FLAGS,
+                        `-O${options.optimization ?? 0}`,
+                        ...(emitted.recipe.stackBytes
+                            ? [`-sSTACK_SIZE=${emitted.recipe.stackBytes}`]
+                            : []),
+                    ]
                   : emitted.profile === 'emscripten-node'
                     ? [
                           'emcc',
                           '-sENVIRONMENT=node',
                           '-sEXIT_RUNTIME=1',
                           `-O${options.optimization ?? 0}`,
+                          ...(emitted.recipe.stackBytes
+                              ? [`-sSTACK_SIZE=${emitted.recipe.stackBytes}`]
+                              : []),
                       ]
                     : emitted.profile === 'go-native'
                     ? [

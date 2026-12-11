@@ -293,11 +293,13 @@ impl Host {
         const recursive = validateFixture(
             sourceFixture(`type Host := {}
 impl Host {
-    type Loop := { next: [Next(Loop), Stop] }
+    type Loop := { next: Loop }
     at :: (U32) => [Got(Loop), Nothing]
     fn at(n) { Nothing }
 }`),
         );
+        // A cycle with no case that ends it has no finite value (a cycle through a union case or
+        // a list is accepted since platform unions 04).
         expect(recursive.ok).toBe(false);
         if (!recursive.ok)
             expect(recursive.diagnostics.map((d) => d.code)).toContain('boundary/recursive-type');

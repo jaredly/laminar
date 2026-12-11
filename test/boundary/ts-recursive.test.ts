@@ -941,7 +941,7 @@ fn echoMsg(m) { Lookup.msg(m) }
     });
 });
 
-describe('recursive types stay gated for the C and Go profiles', () => {
+describe('recursive types: the C profiles accept them, Go stays gated', () => {
     const fixture = () =>
         buildFixture({
             modules: {
@@ -957,8 +957,12 @@ impl Lookup {
             operations: [{ module: '/app/Lookup.lm', name: 'Lookup.tree', ownerId: 'cli' }],
         });
 
-    it('c-native: validation rejects nominal sums and recursion unless forced', () => {
-        const rejected = validateFixture(fixture());
+    it('c-native accepts nominal sums and recursion since stage 7; an explicit false restores the rejection', () => {
+        const accepted = validateFixture(fixture());
+        expect(accepted.ok).toBe(true);
+        const forcedOff = fixture();
+        forcedOff.spec.allowNominalSums = false;
+        const rejected = validateFixture(forcedOff);
         expect(rejected.ok).toBe(false);
         if (!rejected.ok)
             expect(rejected.diagnostics.map((d) => d.code)).toContain(
@@ -966,13 +970,14 @@ impl Lookup {
             );
     });
 
-    it('emission refuses a forced recursive boundary on every non-TypeScript profile', () => {
-        const forced = fixture();
-        forced.spec.allowNominalSums = true;
-        const accepted = validateFixture(forced);
+    it('emission refuses a recursive boundary on the Go profile only', () => {
+        const accepted = validateFixture(fixture());
         if (!accepted.ok) throw Error(JSON.stringify(accepted.diagnostics));
-        for (const profile of ['c-native', 'go-native', 'emscripten-node', 'wasm-browser'] as const)
-            expect(() => emitBoundary({ ...accepted.value, profile })).toThrow(
+        expect(() => emitBoundary({ ...accepted.value, profile: 'go-native' })).toThrow(
+            /Recursive wire types/,
+        );
+        for (const profile of ['c-native', 'emscripten-node', 'wasm-browser'] as const)
+            expect(() => emitBoundary({ ...accepted.value, profile })).not.toThrow(
                 /Recursive wire types/,
             );
     });

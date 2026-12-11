@@ -39,7 +39,7 @@ fn main() { () }
             ownerId: 'cli',
         })),
     });
-    if (allow) fixture.spec.allowNominalSums = true;
+    fixture.spec.allowNominalSums = allow;
     return fixture;
 }
 
@@ -79,12 +79,27 @@ describe('nominal sums: gate', () => {
         expect(diagnostics[0]!.message).toEndWith('is not a transparent record');
     });
 
-    it('accepts a nominal sum once the flag is on, and emission still refuses it', () => {
+    it('accepts a nominal sum, emits it on the C profile, and the Go emitter still refuses it', () => {
         const boundary = validated(sourceFixture(body));
         expect(nominalSums(boundary)).toHaveLength(1);
-        expect(() => emitBoundary(boundary)).toThrow(/Nominal sum wire values/);
-        for (const profile of ['emscripten-node', 'wasm-browser', 'go-native'] as const)
-            expect(() => emitBoundary({ ...boundary, profile })).toThrow(/Nominal sum wire values/);
+        // Stage 7: the C profile converts nominal sums (c-recursive.test.ts executes them).
+        expect(() => emitBoundary(boundary)).not.toThrow();
+        // Stage 8 lifts the last gate.
+        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).toThrow(
+            /Nominal sum wire values/,
+        );
+    });
+
+    it('defaults the flag on for every profile but Go', () => {
+        const fixture = (profile: 'c-native' | 'go-native') => {
+            const f = sourceFixture(body, ['at'], true);
+            delete f.spec.allowNominalSums;
+            f.spec.profile = profile;
+            return f;
+        };
+        expect(validateFixture(fixture('c-native')).ok).toBe(true);
+        const go = validateFixture(fixture('go-native'));
+        expect(go.ok).toBe(false);
     });
 
     it('does not refuse boundaries that carry only structural unions or records', () => {
