@@ -357,6 +357,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
     let next = 0;
     const functions: IRFunction[] = [];
     const types = new Map<ValueId, SemanticFlow>();
+    /** Defer-mode throws coercions, by the argument occurrence they were recorded at. */
+    const coercions = new Map((e.throwsCoercions ?? []).map((c) => [c.node, c]));
     /** For each `try`, what its `catch` expects to find emptied. */
     const catches = new Map<ValueId, Cleanup[]>();
     const id = (node: object): string => (node as { nodeId: string }).nodeId;
@@ -479,6 +481,202 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         result: '',
         cleanup: [],
     });
+    /**
+     * Wrap a function value whose throws row exceeds its parameter's (recorded in defer mode).
+     * The closure has the parameter's type, captures the original, and calls it with its own
+     * parameters. Every case both rows name is thrown again through the typed channel; the
+     * cases only the value names leave as an uncaught throw, which no `catch` names.
+     */
+    const coerceThrows = (
+        origin: string,
+        original: IRValue,
+        expected: SemanticType,
+        actual: SemanticType,
+        b: IRBlock,
+    ): IRValue => {
+        if (expected.tag !== 'fn' || actual.tag !== 'fn')
+            return fail('A throws coercion needs function types', { nodeId: origin });
+        if (expected.result.tag !== 'plain' || actual.result.tag !== 'plain')
+            return fail('A throws coercion needs a plain result', { nodeId: origin });
+        if (expected.args.length !== actual.args.length)
+            return fail('A throws coercion needs matching parameters', { nodeId: origin });
+        const expectedRow = expected.throws;
+        const actualRow = actual.throws;
+        if (
+            (expectedRow && (expectedRow.tag !== 'record' || expectedRow.rest)) ||
+            !actualRow ||
+            actualRow.tag !== 'record' ||
+            actualRow.rest
+        )
+            return fail('A throws coercion needs closed rows', { nodeId: origin });
+        const wanted = expectedRow?.tag === 'record' ? expectedRow.fields : [];
+        const shared = wanted.filter((f) => actualRow.fields.some((g) => g.name === f.name));
+        const extras = actualRow.fields.filter((f) => !shared.some((g) => g.name === f.name));
+        if (!extras.length) return original;
+        const actualUnion = semanticUnion(actualRow);
+        const expectedUnion = semanticUnion(semanticRecord(wanted));
+        const functionId = `${e.id}/throws-adapter${next++}`;
+        const capturePlace = `${e.id}/throws-capture${next++}`;
+        const parameters: IRFunction['parameters'] = [];
+        const inner = block({ nodeId: origin });
+        // The original is captured, and read here like any other captured binding.
+        const callee = emitAt(
+            inner,
+            origin,
+            { op: 'move', slot: { place: capturePlace, path: [] } },
+            irPlain(actual),
+        );
+        const args = actual.args.map((argument) => {
+            if (argument.tag === 'plain') {
+                const place = `${e.id}/throws-argument${next++}`;
+                parameters.push({
+                    pattern: { kind: 'bind', type: argument.value, slot: { place, path: [] } },
+                });
+                return emitAt(
+                    inner,
+                    origin,
+                    { op: 'move', slot: { place, path: [] } },
+                    irPlain(argument.value),
+                ).id;
+            }
+            const place = `${e.id}/throws-argument${next++}`;
+            parameters.push({ pattern: { kind: 'drop', type: argument.read }, lensPlace: place });
+            return emitAt(
+                inner,
+                origin,
+                argument.owned
+                    ? { op: 'give', from: { place } }
+                    : { op: 'acquire', slot: { place, path: [] } },
+                argument,
+            ).id;
+        });
+        const returned = emitAt(
+            inner,
+            origin,
+            { op: 'call', callee: callee.id, args },
+            irPlain(actual.result.value),
+        );
+        inner.result = returned.id;
+        const handler = block({ nodeId: origin });
+        const caught: IRValue = { id: `${e.id}/v${next++}`, type: irPlain(actualUnion) };
+        types.set(caught.id, caught.type);
+        const arms: { pattern: IRPattern; body: IRBlock }[] = shared.map((field) => {
+            const payload = actualRow.fields.find((g) => g.name === field.name)!.type;
+            if (payload.tag !== 'tuple')
+                return fail('A throws case holds the tuple of its arguments', { nodeId: origin });
+            const places = payload.items.map((type) => ({
+                type,
+                place: `${e.id}/throws-case${next++}`,
+            }));
+            const arm = block({ nodeId: origin });
+            const items = places.map(
+                (p) =>
+                    emitAt(
+                        arm,
+                        origin,
+                        { op: 'move', slot: { place: p.place, path: [] } },
+                        irPlain(p.type),
+                    ).id,
+            );
+            const made = emitAt(
+                arm,
+                origin,
+                { op: 'variant', name: field.name, items },
+                irPlain(expectedUnion),
+            );
+            const thrown = emitAt(
+                arm,
+                origin,
+                { op: 'throw', value: made.id, unwind: [] },
+                irPlain(expectedUnion),
+            );
+            arm.result = thrown.id;
+            return {
+                pattern: {
+                    kind: 'variant',
+                    type: actualUnion,
+                    name: field.name,
+                    items: places.map((p) => ({
+                        kind: 'bind',
+                        type: p.type,
+                        slot: { place: p.place, path: [] },
+                    })),
+                },
+                body: arm,
+            };
+        });
+        const remainder = semanticUnion(semanticRecord(extras));
+        const restPlace = `${e.id}/throws-rest${next++}`;
+        const rest = block({ nodeId: origin });
+        const moved = emitAt(
+            rest,
+            origin,
+            { op: 'move', slot: { place: restPlace, path: [] } },
+            irPlain(remainder),
+        );
+        const thrown = emitAt(
+            rest,
+            origin,
+            { op: 'throw', value: moved.id, unwind: [], uncaught: true },
+            irPlain(remainder),
+        );
+        rest.result = thrown.id;
+        arms.push({
+            pattern: {
+                kind: 'others',
+                type: actualUnion,
+                excluded: shared.map((f) => f.name),
+                inner: { kind: 'bind', type: remainder, slot: { place: restPlace, path: [] } },
+            },
+            body: rest,
+        });
+        const matched = emitAt(
+            handler,
+            origin,
+            { op: 'case', value: caught.id, cases: arms },
+            irPlain(actual.result.value),
+        );
+        handler.result = matched.id;
+        const body = block({ nodeId: origin });
+        const tried = emitAt(
+            body,
+            origin,
+            { op: 'try', body: inner, caught, handler },
+            irPlain(actual.result.value),
+        );
+        body.result = tried.id;
+        body.cleanup.push(
+            { kind: 'drop-place', slot: { place: capturePlace, path: [] } },
+            ...parameters.flatMap((p) =>
+                p.pattern.kind === 'bind'
+                    ? [
+                          {
+                              kind: 'drop-place' as const,
+                              slot: { place: p.pattern.slot.place, path: [] },
+                          },
+                      ]
+                    : [],
+            ),
+        );
+        functions.push({
+            id: functionId,
+            origin,
+            type: expected,
+            captures: [{ place: capturePlace, type: actual }],
+            parameters,
+            body,
+        });
+        return emitAt(
+            b,
+            origin,
+            {
+                op: 'closure',
+                function: functionId,
+                captures: [{ place: capturePlace, value: original.id }],
+            },
+            irPlain(expected),
+        );
+    };
     /** Inference has settled which kind of number each literal is. */
     const numberValue = (n: { value: number; int?: string }, t: SemanticType): EncodedLiteral =>
         n.int !== undefined && t.tag === 'con' && t.name === 'Int'
@@ -583,15 +781,19 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         const receiver = selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
         const args = n.args.map((a) => {
             if (a.type === 'lens') return lenses.get(a)!.id;
-            const value = linear(a, b);
+            let value = linear(a, b);
             const type = value.type.tag === 'plain' ? value.type.value : undefined;
+            // Dependencies are supplied first: the coercion records the supplied value's type.
             if (e.supplies?.includes(id(a)) && type?.tag === 'fn' && type.needs) {
                 const { needs: _, ...supplied } = type;
-                return emit(b, a, { op: 'supply', value: value.id }, {
+                value = emit(b, a, { op: 'supply', value: value.id }, {
                     ...value.type,
                     value: supplied,
-                } as SemanticFlow).id;
+                } as SemanticFlow);
             }
+            const coercion = coercions.get(id(a));
+            if (coercion)
+                return coerceThrows(id(a), value, coercion.expected, coercion.actual, b).id;
             return value.id;
         });
         if (receiver !== undefined) args.unshift(receiver);

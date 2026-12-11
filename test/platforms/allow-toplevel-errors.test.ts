@@ -1,7 +1,7 @@
-// Phase 4 of docs/plans/allow-toplevel-errors.md: in defer mode the checker accepts a platform
-// `main` that throws beyond its contract when every case both rows list has the same payload.
-// The coercion is recorded on the elaboration; lowering it is Phase 5, so preparation still
-// fails after checking. Strict mode keeps rejecting the call.
+// Phases 4 and 5 of docs/plans/allow-toplevel-errors.md: in defer mode the checker accepts a
+// platform `main` that throws beyond its contract when every case both rows list has the same
+// payload, and lowering wraps it so the shared cases still travel the typed channel while the
+// extras escape uncaught. Strict mode keeps rejecting the call.
 import { afterAll, describe, expect, it } from 'bun:test';
 import {
     cpSync,
@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Diagnostic } from '../../src/diagnostics.ts';
 import { CompileError } from '../../src/frontend.ts';
-import { prepareProject } from '../../src/platform-project.ts';
+import { prepareProject, runProject } from '../../src/platform-project.ts';
 import { tsTarget } from '../../src/backend/target.ts';
 
 const roots: string[] = [];
@@ -41,13 +41,13 @@ function markedText(error: CompileError, diagnostic: Diagnostic): string | undef
     return primary && source ? source.text.slice(primary.span.start, primary.span.end) : undefined;
 }
 
-function workspace() {
+function workspace(app = APP) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-toplevel-')));
     roots.push(root);
     cpSync(join(examples, 'async-cli'), join(root, 'pf'), { recursive: true });
     mkdirSync(join(root, 'app'), { recursive: true });
     const file = join(root, 'app', 'main.lm');
-    writeFileSync(file, APP);
+    writeFileSync(file, app);
     return {
         request: (
             typeErrors: 'strict' | 'defer',
@@ -65,20 +65,13 @@ function workspace() {
 }
 
 describe('async-cli main that throws beyond the contract', () => {
-    it('defer accepts the extra throw: checking reports no diagnostics', () => {
+    it('defer prepares after lowering the extra throw, with no diagnostics', () => {
         const reported: CompileError[] = [];
-        let failure: unknown;
-        try {
-            prepareProject(workspace().request('defer', (error) => reported.push(error)));
-        } catch (error) {
-            failure = error;
-        }
-        // Preparation still fails past checking until Phase 5 lowers the adapter.
-        expect(failure).toBeDefined();
+        const project = prepareProject(
+            workspace().request('defer', (error) => reported.push(error)),
+        );
         expect(reported.flatMap((error) => error.diagnostics).map((d) => d.code)).toEqual([]);
-        expect(
-            failure instanceof CompileError ? failure.diagnostics.map((d) => d.code) : [],
-        ).not.toContain('throws-mismatch');
+        expect(project.profile).toBe('ts-node');
     });
 
     it('strict still reports throws-mismatch at Driver.run(main)', () => {
@@ -95,5 +88,35 @@ describe('async-cli main that throws beyond the contract', () => {
         expect(diagnostic!.message).toBe(
             'These functions throw different errors: [OutputFailed] and [Boom, OutputFailed, ...a]',
         );
+    });
+});
+
+// Phase 5: the lowered adapter still sends `OutputFailed` through `Driver.run`'s typed catch, so
+// the platform's exit convention applies, while `Boom` is beyond the contract and escapes.
+describe('async-cli extra main errors run in defer', () => {
+    const app = (body: string) => `app { pf: platform "../pf" }\nfn main() {\n${body}\n}\n`;
+    const run = (body: string) => {
+        const project = prepareProject(workspace(app(body)).request('defer'));
+        return runProject(project, { cache: { mode: 'disabled' } });
+    };
+
+    it('a normal return is unchanged', () => {
+        const result = run('Console.line("hi")');
+        expect(result.stdout).toBe('hi\n');
+        expect(result.stderr).toBe('');
+        expect(result.status).toBe(0);
+    });
+
+    it('the contract error is still handled by the platform (74)', () => {
+        const result = run('Console.line("before")\n    throw OutputFailed');
+        expect(result.stdout).toBe('before\n');
+        expect(result.status).toBe(74);
+    });
+
+    it('an extra error escapes with the host fatal exit and names the case (70)', () => {
+        const result = run('Console.line("before")\n    throw Boom');
+        expect(result.stdout).toBe('before\n');
+        expect(result.stderr).toMatch(/Boom/);
+        expect(result.status).toBe(70);
     });
 });

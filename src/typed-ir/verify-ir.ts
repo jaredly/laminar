@@ -1188,10 +1188,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             uncaught = false,
         ): void => {
             const to = handler;
-            if (to.kind === 'nowhere') {
-                if (!uncaught) fail('Nothing can be thrown from here', origin);
-            } else if (!throwsWithin(row, to.row))
-                fail('An error is thrown where it is not expected', origin);
+            // An uncaught throw never reaches a handler, so no row there has to contain it.
+            if (!uncaught) {
+                if (to.kind === 'nowhere') fail('Nothing can be thrown from here', origin);
+                else if (!throwsWithin(row, to.row))
+                    fail('An error is thrown where it is not expected', origin);
+            }
             const s = clone(at);
             const surrounding = handler;
             // Ending a lens may run a cleanup, from which nothing can be thrown.
@@ -1216,7 +1218,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     if (full(s, { place, path: [] })) fail('A throw loses a value', origin);
                     s.slots.delete(place);
                 }
-            if (to.kind === 'try') {
+            // Nothing catches an uncaught throw, so it is not an arrival at a `try`.
+            if (to.kind === 'try' && !uncaught) {
                 to.arrivals.push(s);
                 return;
             }

@@ -1477,7 +1477,7 @@ describe('what still blocks emission', () => {
 // parameter's row does not name. Cases both rows name must have the same payload; everything
 // else about the function type still has to fit, and strict mode is unchanged.
 describe('a function argument that throws beyond its parameter', () => {
-    // Lowering the recorded coercion is Phase 5, so these stay at the analysis stage.
+    // Most cases stay at the analysis stage; the last few run the lowered adapter on reference.
     let next = 0;
     const analyze = (source: string, typeErrors: 'strict' | 'defer' = 'defer') => {
         const id = `/coerce-${next++}.lm`;
@@ -1585,5 +1585,48 @@ fn thing() { #now()
 1 }
 fn go() { apply(thing) }`),
         ).toContain('needs-mismatch');
+    });
+
+    // Phase 5 lowers the recorded coercion to an adapter closure. The reference evaluator runs
+    // the typed IR directly, so these exercise the adapter without a platform.
+    const lower = (source: string) => checkSourceWithItems(source, { typeErrors: 'defer' }).program;
+    const run = (source: string) => executeTypedProgram(lower(source), { stdout: () => {} });
+    const escaped = (source: string) => {
+        try {
+            run(source);
+            return undefined;
+        } catch (error) {
+            return error;
+        }
+    };
+
+    it('lowers: a shared case passes through and the consumer handles it', () => {
+        expect(
+            run(`apply :: (() ={[A]}> Int) => Int
+fn apply(g) { try { g() } catch { A -> 7 } }
+fn thing() { throw A
+0 }
+apply(thing)`),
+        ).toEqual(7);
+    });
+
+    it('lowers: a shared payload reaches the consumer intact', () => {
+        expect(
+            run(`apply :: (() ={[A(Int)]}> Int) => Int
+fn apply(g) { try { g() } catch { A(n) -> n } }
+fn thing() { throw A(42)
+0 }
+apply(thing)`),
+        ).toEqual(42);
+    });
+
+    it('lowers: a case only the value throws escapes uncaught', () => {
+        expect(
+            escaped(`apply :: (() ={[A]}> Int) => Int
+fn apply(g) { try { g() } catch { A -> 7 } }
+fn thing() { throw B
+0 }
+apply(thing)`),
+        ).toMatchObject({ code: 'uncaught-error', message: 'B' });
     });
 });
