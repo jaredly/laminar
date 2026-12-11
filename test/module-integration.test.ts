@@ -162,10 +162,11 @@ fn second() { B.(2) }`,
 });
 it('maps backend failures in imported implementations to dependency origins', () => {
     const host = new MemoryModuleHost({
-        '/app/Reader.lm': 'type Reader := []\nimpl Reader { fn read() { getInput("> ") } }',
+        '/app/Reader.lm':
+            'type Reader := []\nimpl Reader { fn read() { writeFile("path", [::]) } }',
     });
     try {
-        compileSource('import Reader\ntry { Reader.read() } catch { _ -> "" }', {
+        compileSource('import Reader\ntry { Reader.read() } catch { _ -> () }', {
             ...options,
             host,
             target: wasm32Emscripten('test', 'emscripten-browser'),
@@ -176,7 +177,7 @@ it('maps backend failures in imported implementations to dependency origins', ()
         const error = e as CompileError;
         expect(error.code).toBe('unavailable-capability');
         expect(error.render()).toContain('/app/Reader.lm:2:');
-        expect(error.render()).toContain('getInput');
+        expect(error.render()).toContain('writeFile');
     }
 });
 it('diamond test selection deduplicates modules and keeps ordinary execution independent of tests', () => {
@@ -231,7 +232,7 @@ rejects "type-mismatch" { fn value() { Stack.empty }
 });
 
 it('preserves legacy compiler diagnostic file formatting', () => {
-    for (const text of ['1 + true', 'try { getInput("x") } catch { _ -> "" }']) {
+    for (const text of ['1 + true', 'try { writeFile("x", [::]) } catch { _ -> () }']) {
         try {
             compileSource(text, { target: wasm32Emscripten('test', 'emscripten-browser') });
             throw Error('accepted invalid compilation');

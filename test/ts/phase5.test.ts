@@ -55,7 +55,6 @@ const extra = [
     { name: 'missing inherited filename', source: 'readBytes("constructor")' },
     { name: 'invalid byte', source: 'writeFile("out",[:0,256:])' },
     { name: 'array resource limit', source: 'Vector.array(2147483647,0)' },
-    { name: 'unicode key bytes', source: '(waitKey(0),waitKey(0),waitKey(0))', stdin: 'é' },
     { name: 'invalid random bound', source: 'random(0)' },
     { name: 'missing read file', source: 'readBytes("missing")' },
     { name: 'invalid slice', source: '{let v = [:1:]\n Vector.size(~Vector.slice(1,0,~v))}' },
@@ -244,9 +243,6 @@ test('host failures become the same checked IoError unions in both integer modes
     for (const [source, service] of [
         ['print("x")', 'stdout'],
         ['write("x")', 'stdout'],
-        ['getInput("? ")', 'stdin'],
-        ['getInput("? ")', 'stdout'],
-        ['waitKey(0)', 'key'],
         ['readBytes("path")', 'readFileSync'],
         ['writeFile("path",[:0:])', 'writeFileSync'],
     ] as const) {

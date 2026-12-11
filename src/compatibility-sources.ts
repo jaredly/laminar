@@ -1,7 +1,7 @@
 /** Versioned bundled package snapshots; mode changes ownership spelling, never identity. */
 export const compatibilityDeclarationSources: Readonly<Record<string, string>> = Object.freeze({
     '/laminar/compatibility/v1/Console.lm':
-        'type Console := {}\nimpl Console {\n    effect Stdout\n    effect Stdin\n    hosted print :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> ()\n    hosted write :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> ()\n    hosted getInput :: (String) ={[IoError({message: String, operation: String, resource: String})], ![Stdin, Stdout]}> String\n    hosted waitKey :: (Int) ={[IoError({message: String, operation: String, resource: String})], ![Stdin, Stdout]}> String\n}\n',
+        'type Console := {}\nimpl Console {\n    effect Stdout\n    hosted print :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> ()\n    hosted write :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> ()\n}\n',
     '/laminar/compatibility/v1/File.lm':
         'type File := {}\nimpl File {\n    effect FileRead\n    effect FileWrite\n    hosted readBytes :: (String) ={[IoError({message: String, operation: String, resource: String})], !FileRead}> Vector(U8)\n    hosted writeFile :: (String, Vector(Int)) ={[InvalidByte({index: Int, value: Int}), IoError({message: String, operation: String, resource: String})], !FileWrite}> ()\n    hosted writeBytes :: (String, ~Vector(U8)) ={[IoError({message: String, operation: String, resource: String})], !FileWrite}> ()\n}\n',
     '/laminar/compatibility/v1/Network.lm':
@@ -19,7 +19,7 @@ export const compatibilityDeclarationSources: Readonly<Record<string, string>> =
 });
 export const compatibilityDualDeclarationSources: Readonly<Record<string, string>> = Object.freeze({
     '/laminar/compatibility/v1/Console.lm':
-        'type Console := {}\nimpl Console {\n    effect Stdout\n    effect Stdin\n    hosted print :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> mut ()\n    hosted write :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> mut ()\n    hosted getInput :: (String) ={[IoError({message: String, operation: String, resource: String})], ![Stdin, Stdout]}> mut String\n    hosted waitKey :: (Int) ={[IoError({message: String, operation: String, resource: String})], ![Stdin, Stdout]}> mut String\n}\n',
+        'type Console := {}\nimpl Console {\n    effect Stdout\n    hosted print :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> mut ()\n    hosted write :: (String) ={[IoError({message: String, operation: String, resource: String})], !Stdout}> mut ()\n}\n',
     '/laminar/compatibility/v1/File.lm':
         'type File := {}\nimpl File {\n    effect FileRead\n    effect FileWrite\n    hosted readBytes :: (String) ={[IoError({message: String, operation: String, resource: String})], !FileRead}> mut Vector(U8)\n    hosted writeFile :: (String, mut Vector(Int)) ={[InvalidByte({index: Int, value: Int}), IoError({message: String, operation: String, resource: String})], !FileWrite}> mut ()\n    hosted writeBytes :: (String, ~Vector(U8)) ={[IoError({message: String, operation: String, resource: String})], !FileWrite}> mut ()\n}\n',
     '/laminar/compatibility/v1/Network.lm':

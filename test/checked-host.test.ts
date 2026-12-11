@@ -6,6 +6,8 @@ import { checkSource, compileSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { selectedBackends, expectRun } from './backend/backends.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { runTestHost } from './platforms/test-host.ts';
+import { successfulValue } from './backend/checked-entry.ts';
 
 const directory = mkdtempSync(join(tmpdir(), 'laminar-checked-host-'));
 const missing = join(directory, 'missing');
@@ -37,8 +39,6 @@ const sources: [string, string, unknown][] = [
         'try { print("hello")\n write("world")\n 42 } catch { IoError(_) -> -1 }',
         42,
     ],
-    ['normal EOF', 'try { getInput("") } catch { IoError(_) -> "error" }', ''],
-    ['normal key EOF', 'try { waitKey(0) } catch { IoError(_) -> "error" }', ''],
     [
         'file error handled inside cleanup',
         `// laminar: dual
@@ -92,6 +92,11 @@ for (const [name, source, expected] of sources) {
             if (name === 'invalid byte') expect([...readFileSync(file)]).toEqual([9, 8, 7]);
         }, 60000);
 }
+
+it('reference handles end of input for the moved host operations', () => {
+    expect(successfulValue(runTestHost('Console.getInput("")', { stdin: '' }).result)).toBe('');
+    expect(successfulValue(runTestHost('Console.waitKey(0)', { key: '' }).result)).toBe('');
+});
 
 it('normalizes an injected stdout failure without catching implementation faults', () => {
     const source =

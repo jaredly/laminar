@@ -9,6 +9,7 @@ exports[`the complete effectful builtin inventory and backend contracts are char
       "c",
       "go",
       "ts",
+      "wasm",
     ],
     "checkedErrors": [],
     "name": "heapsize",
@@ -24,23 +25,7 @@ exports[`the complete effectful builtin inventory and backend contracts are char
       "c",
       "go",
       "ts",
-    ],
-    "checkedErrors": [
-      "IoError",
-    ],
-    "name": "getInput",
-    "result": "owned",
-    "semantics": "Writes the consumed prompt to stdout, then reads one stdin line without its newline (end of input ends the line)",
-  },
-  {
-    "arguments": [
-      "owned",
-    ],
-    "backends": [
-      "reference",
-      "c",
-      "go",
-      "ts",
+      "wasm",
     ],
     "checkedErrors": [
       "IoError",
@@ -58,6 +43,7 @@ exports[`the complete effectful builtin inventory and backend contracts are char
       "c",
       "go",
       "ts",
+      "wasm",
     ],
     "checkedErrors": [
       "IoError",
@@ -274,23 +260,7 @@ exports[`the complete effectful builtin inventory and backend contracts are char
       "c",
       "go",
       "ts",
-    ],
-    "checkedErrors": [
-      "IoError",
-    ],
-    "name": "waitKey",
-    "result": "owned",
-    "semantics": "Flushes stdout, then waits up to the given milliseconds for one byte of stdin and returns it as a string; returns "" on timeout or end of input. On a terminal, input is unbuffered and unechoed during the wait only. The reference evaluator ignores the timeout",
-  },
-  {
-    "arguments": [
-      "owned",
-    ],
-    "backends": [
-      "reference",
-      "c",
-      "go",
-      "ts",
+      "wasm",
     ],
     "checkedErrors": [
       "InvalidRandomBound",

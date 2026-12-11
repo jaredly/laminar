@@ -25,15 +25,6 @@ export const compatibilitySamples: CompatibilitySample[] = [
         backends: synchronous,
         wasm: true,
     },
-    {
-        name: 'input prompts and EOF',
-        source: '{ let a = getInput("first> ")\n let b = getInput("next> ")\n (a, b) }',
-        stdin: 'last',
-        expected: ['last', ''],
-        output: 'first> next> ',
-        backends: synchronous,
-        wasm: true,
-    },
     ...[false, true].map((firstClass) => ({
         name: `spawn captures ambient dependencies${firstClass ? ' through a first-class alias' : ''}`,
         source: `// laminar: dual
@@ -71,8 +62,7 @@ fn finish(replies, n) { if n == 0 then chanSend(replies, dup(#answer)) else runn
 ];
 /** Independent checked list: a new observable builtin must update this migration inventory. */
 export const effectMigrationInventory = {
-    Stdout: ['print', 'write', 'getInput', 'waitKey'],
-    Stdin: ['getInput', 'waitKey'],
+    Stdout: ['print', 'write'],
     FileRead: ['readBytes'],
     FileWrite: ['writeFile', 'writeBytes'],
     Network: ['listen', 'accept', 'recv', 'send', 'closeHandle'],

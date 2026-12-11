@@ -117,10 +117,10 @@ it('allocates constructor constants in the reserved package namespace', () => {
 });
 
 it('reserves the POSIX names an import needs only when the program calls it', () => {
-    const named = 'fn read(x) {x}\nread("a")';
-    expect(compile(named).code).toMatch(/\bread\(void \*environment/);
-    const waiting = 'fn read(x) {x}\nread(waitKey(0))';
-    const { code } = compile(checkedEntry(waiting));
-    expect(code).toMatch(/\bread_2\(void \*environment/);
-    expect(code).toContain('read(0, &byte, 1)');
+    const named = 'fn time(x) {x}\ntime(1)';
+    expect(compile(named).code).toMatch(/\btime\(void \*environment/);
+    const seeded = 'fn time(x) {x}\ntime(random(2))';
+    const { code } = compile(checkedEntry(seeded));
+    expect(code).toMatch(/\btime_2\(void \*environment/);
+    expect(code).toContain('time(NULL)');
 });

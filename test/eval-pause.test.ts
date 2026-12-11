@@ -1,18 +1,16 @@
-import {checkedEntry, returned} from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
-import { checkSource } from '../src/frontend.ts';
-import { executeTypedProgram, startTypedProgram } from '../src/eval-typed.ts';
-
-const check = (source: string) => checkSource(checkedEntry(`// laminar: dual\n${source}`));
+import { returned } from './backend/checked-entry.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { startTestHost, testHostForeign, testHostProject } from './platforms/test-host.ts';
 
 it('pauses at each input request and resumes with the answer', () => {
     let output = '';
-    const execution = startTypedProgram(
-        check(`{
-            let name = getInput("name? ")
-            print(name)
-            waitKey(150)
-        }`),
+    const execution = startTestHost(
+        `{
+            let name = Console.getInput("name? ")
+            Console.print(name)
+            Console.waitKey(150)
+        }`,
         { stdout: (text) => (output += text) },
     );
     expect(execution.next()).toEqual({ done: false, value: { op: 'input' } });
@@ -26,10 +24,10 @@ it('pauses at each input request and resumes with the answer', () => {
 });
 
 it('pauses inside nested calls', () => {
-    const execution = startTypedProgram(
-        check(`fn ask(prompt: string) { getInput(prompt) }
+    const execution = startTestHost(
+        `fn ask(prompt) { Console.getInput(prompt) }
         fn both() { (ask("a"), ask("b")) }
-        both()`),
+        both()`,
         { stdout: () => {} },
     );
     execution.next();
@@ -38,11 +36,15 @@ it('pauses inside nested calls', () => {
 });
 
 it('reports a missing input service when run without pausing', () => {
-    const program = check('getInput("? ")');
-    expect(() => executeTypedProgram(program, { stdout: () => {} })).toThrow(
-        'The host does not provide `stdin`',
-    );
-    expect(() => executeTypedProgram(check('waitKey(1)'))).toThrow(
-        'The host does not provide `key`',
-    );
+    const getInput = testHostProject('Console.getInput("? ")');
+    expect(() =>
+        executeTypedProgram(getInput.program, {
+            foreign: testHostForeign(getInput),
+            stdout: () => {},
+        }),
+    ).toThrow('The host does not provide `stdin`');
+    const waitKey = testHostProject('Console.waitKey(1)');
+    expect(() =>
+        executeTypedProgram(waitKey.program, { foreign: testHostForeign(waitKey) }),
+    ).toThrow('The host does not provide `key`');
 });

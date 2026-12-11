@@ -82,34 +82,3 @@ test('Phase 9 type-free JavaScript embedding runs the task corpus', () => {
         });
     }
 });
-
-test('Phase 9 startProgram yields host requests for an embedding host', () => {
-    const compiled = compileTs(
-        checkSource(
-            '// laminar: dual\ntry {let x = getInput("> ")\n x} catch {IoError(_) -> "failed"}',
-        ),
-        { suspending: true },
-    ).code.replace(
-        'export function main(host: TsHost={})',
-        'function programMain(host: TsHost={})',
-    );
-    const source =
-        compiled +
-        `
-export function main(host:TsHost={}) {
-    rt.setHost(host);
-    const run = startProgram(host);
-    let reply: HostReply = '';
-    for (;;) {
-        const step = run.next(reply);
-        if (step.done) return step.value;
-        reply = step.value.op === 'input' ? 'line' : '';
-    }
-}`;
-    const build = buildTs([{ name: 'startprogram', source }]);
-    for (const run of build.runs) {
-        expect(run.result).toEqual({ result: 'line' });
-        expect(run.stdout).toBe('> ');
-    }
-    build.cleanup();
-}, 120_000);

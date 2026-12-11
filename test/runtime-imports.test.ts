@@ -23,6 +23,7 @@ import {
     type RuntimeImport,
 } from '../src/runtime-imports.ts';
 import { referenceRun } from './backend/reference-run.ts';
+import { runTestHost } from './platforms/test-host.ts';
 import { Solver, fn, plain, reads, con } from '../src/frontend/types.ts';
 
 const compile = (source: string, target = wasm32Emscripten('test')) => {
@@ -83,7 +84,6 @@ const probes: Record<string, string> = {
     '[::]': '[::]',
     '[:push:]': '[:1:]',
     charList: 'String.charList("ab")',
-    getInput: 'getInput("> ")',
     print: 'print("x")',
     write: 'write("x")',
     writeFile: 'writeFile("probe.bin", [:0:])',
@@ -101,7 +101,6 @@ const probes: Record<string, string> = {
     recv: 'recv(0)',
     send: 'send(0, "x")',
     closeHandle: 'closeHandle(0)',
-    waitKey: 'waitKey(0)',
     random: 'random(2)',
 };
 
@@ -185,8 +184,8 @@ it('diagnoses unknown imports and missing capabilities', () => {
         'No runtime import registered for launch',
     );
     const browser = wasm32Emscripten('test', 'emscripten-browser');
-    expect(() => emitC(compile('getInput("> ")', browser))).toThrow(
-        'Runtime import getInput needs stdin, which the emscripten-browser runtime does not provide',
+    expect(() => emitC(compile('readBytes("x")', browser))).toThrow(
+        'Runtime import readBytes needs files, which the emscripten-browser runtime does not provide',
     );
     expect(() => emitC(compile('print("x")', browser))).not.toThrow();
 });
@@ -195,15 +194,13 @@ it('marks result lines only for programs that use host I/O', () => {
     expect(emitC(compile('print("x")'))).toContain("putchar('\\x1e');");
     expect(emitC(compile('"x"'))).not.toContain("putchar('\\x1e');");
     expect(emitGo(compile('print("x")', goTarget('test')))).toContain('fmt.Print("\\x1e")');
-    const go = emitGo(compile('getInput("> ")', goTarget('test')));
-    expect(go).toContain('"bufio"');
     expect(emitGo(compile('"x"', goTarget('test')))).not.toContain('bufio');
 });
 
-it('captures reference host output and input', () => {
-    expect<unknown>(
-        referenceRun(typedProgram(checkedEntry('{print("a")\n getInput("? ")}')), 'b\n'),
-    ).toEqual({
+it('captures reference host output and input through the test platform', () => {
+    expect(
+        runTestHost('{Console.print("a")\n Console.getInput("? ")}', { stdin: 'b\n' }),
+    ).toMatchObject({
         result: returned('b'),
         output: 'a\n? ',
     });

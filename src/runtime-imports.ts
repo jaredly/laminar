@@ -385,16 +385,6 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Consumes a string and lists its Unicode code points',
     },
     {
-        name: 'getInput',
-        signature: () => fn([reads(string)], plain(string)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'stdin',
-        backends: all,
-        semantics:
-            'Writes the consumed prompt to stdout, then reads one stdin line without its newline (end of input ends the line)',
-    },
-    {
         name: 'print',
         signature: () => fn([reads(string)], plain(tuple())),
         arguments: ['owned'],
@@ -554,16 +544,6 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Closes a listener or connection handle; closing twice is harmless',
     },
     {
-        name: 'waitKey',
-        signature: () => fn([reads(int)], plain(string)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'stdin',
-        backends: all,
-        semantics:
-            'Flushes stdout, then waits up to the given milliseconds for one byte of stdin and returns it as a string; returns "" on timeout or end of input. On a terminal, input is unbuffered and unechoed during the wait only. The reference evaluator ignores the timeout',
-    },
-    {
         name: 'random',
         signature: () => fn([reads(int)], plain(int)),
         arguments: ['owned'],
@@ -578,8 +558,6 @@ const importDefinitions: readonly RuntimeImport[] = [
 const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
     print: ['IoError'],
     write: ['IoError'],
-    getInput: ['IoError'],
-    waitKey: ['IoError'],
     readBytes: ['IoError'],
     writeBytes: ['IoError'],
     writeFile: ['IoError', 'InvalidByte'],
@@ -618,8 +596,6 @@ const tsImports = new Set([
     'swapElements',
     'slice',
     'write',
-    'getInput',
-    'waitKey',
     'random',
     'readBytes',
     'writeBytes',

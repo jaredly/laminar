@@ -12,8 +12,11 @@ import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 if (corpusBackends().includes('linear')) {
     describe('linear corpus failures', () => {
         for (const [name, source, pattern] of vectorFailures)
-            it(`${name} is catchable`, () =>
-                expectRun('linear', caughtEntry(source, pattern), { expected: true }), 60_000);
+            it(
+                `${name} is catchable`,
+                () => expectRun('linear', caughtEntry(source, pattern), { expected: true }),
+                60_000,
+            );
     });
 }
 
@@ -69,9 +72,9 @@ describe('backend restrictions', () => {
         });
     it('rejects missing host capabilities per target', () => {
         expect(() =>
-            compileSource(checkedEntry('getInput("> ")'), {
+            compileSource(checkedEntry('readBytes("path")'), {
                 target: wasm32Emscripten('test', 'emscripten-browser'),
             }),
-        ).toThrow('needs stdin');
+        ).toThrow('needs files');
     });
 });

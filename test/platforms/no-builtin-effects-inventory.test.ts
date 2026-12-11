@@ -9,7 +9,9 @@ const examplesDir = new URL('../../examples/', import.meta.url);
 
 // `heapsize` is a compatibility operation but is not part of this removal.
 const ambientEffectful = builtinSourceInventory
-    .filter((entry) => entry.visibility === 'global' && entry.native in compatibilityOperationEffects)
+    .filter(
+        (entry) => entry.visibility === 'global' && entry.native in compatibilityOperationEffects,
+    )
     .map((entry) => entry.native)
     .filter((name) => name !== 'heapsize')
     .sort();
@@ -34,7 +36,6 @@ const expected: Record<string, string[]> = {
     chanRecv: [],
     chanSend: [],
     closeHandle: [],
-    getInput: [],
     listen: [],
     print: [],
     random: [],
@@ -43,7 +44,6 @@ const expected: Record<string, string[]> = {
     send: [],
     sleep: [],
     spawn: [],
-    waitKey: [],
     write: [],
     writeBytes: [],
     writeFile: [],

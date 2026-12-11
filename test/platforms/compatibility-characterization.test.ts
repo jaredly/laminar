@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import { runtimeImports, runtimeImportErrors } from '../../src/runtime-imports.ts';
-import { compatibilityOperationEffects, compatibilityEffectOwners } from '../../src/compatibility-platform.ts';
+import {
+    compatibilityOperationEffects,
+    compatibilityEffectOwners,
+} from '../../src/compatibility-platform.ts';
 import { isHostService } from '../../src/host-services.ts';
 import {
     backendAvailable,
@@ -67,11 +70,11 @@ for (const sample of compatibilitySamples.filter((s) => s.wasm)) {
         60_000,
     );
 }
-// Browser input support is deliberately narrower than Node input support.
-test('Emscripten browser preserves output support and rejects synchronous stdin', () => {
+// Browser support is deliberately narrower than Node support.
+test('Emscripten browser preserves output support and rejects file access', () => {
     const target = wasm32Emscripten('test', 'emscripten-browser');
     expect(() => compileSource(checkedEntry('print("browser")'), { target })).not.toThrow();
-    expect(() => compileSource(checkedEntry('getInput("prompt")'), { target })).toThrow('stdin');
+    expect(() => compileSource(checkedEntry('readBytes("path")'), { target })).toThrow('files');
 });
 
 // Exercise the public driver's final-expression display and exit convention, separately

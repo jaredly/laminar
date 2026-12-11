@@ -1,6 +1,7 @@
 import { expect, it } from 'bun:test';
 import { checkSource, CompileError } from '../src/frontend.ts';
 import { builtinSourceBindings, movedBuiltinNames } from '../src/frontend/builtin-modules.ts';
+import { movedHostServiceNames } from '../src/frontend/infer.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { executionEnabled } from './backend/backends.ts';
@@ -34,6 +35,26 @@ for (const [old, replacement] of movedBuiltinNames) {
         expect(
             executeTypedProgram(checkSource(`{ let ${old} = fn (x) { x + 1 }\n${old}(7) }`)),
         ).toBe(8);
+    });
+}
+
+for (const [old, { operation, platform }] of movedHostServiceNames) {
+    it(`reports ${old} as a platform operation, not an ambient global`, () => {
+        try {
+            checkSource(`${old}("x")`);
+            throw Error('accepted');
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            const found = error as CompileError;
+            expect(found.code).toBe('unbound-name');
+            expect(found.render()).toContain(operation);
+            expect(found.render()).toContain(platform);
+            expect(found.render()).not.toContain('native/');
+        }
+        // A local definition of the same name still resolves normally.
+        expect(executeTypedProgram(checkSource(`fn ${old}(x) { x }\n${old}("local")`))).toBe(
+            'local',
+        );
     });
 }
 

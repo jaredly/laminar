@@ -3,4 +3,4 @@ type error [unknown-effect]: Unknown effect Stdot. Did you mean Stdout?
     |
   1 | f :: () ={!Stdot}> ()
     |           ^
-  = help: the effects are Stdout, Stdin, FileRead, FileWrite, Network, Spawn, Channel, Sleep, Random and Heap
+  = help: the effects are Stdout, FileRead, FileWrite, Network, Spawn, Channel, Sleep, Random and Heap

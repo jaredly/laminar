@@ -66,7 +66,6 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         'bitRotateLeft',
         'bitRotateRight',
         // Host services; namespace design is separate work.
-        'getInput',
         'print',
         'write',
         'writeFile',
@@ -82,7 +81,6 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         'recv',
         'send',
         'closeHandle',
-        'waitKey',
         'random',
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
 ];

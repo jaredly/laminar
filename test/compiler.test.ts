@@ -61,7 +61,7 @@ it('requires an entry expression and maps backend diagnostics', () => {
     expect([error.stage, error.code]).toEqual(['type', 'not-displayable']);
     expect(
         failure(() =>
-            compileSource(checkedEntry('getInput("> ")'), {
+            compileSource(checkedEntry('readBytes("path")'), {
                 target: wasm32Emscripten('test', 'emscripten-browser'),
             }),
         ).code,
@@ -85,9 +85,7 @@ const file = (name: string, text: string) => {
 };
 const hello = file(
     'hello.lm',
-    checkedEntry(
-        'fn greet(n) {"hi ${n}"}\n{let n = getInput("name? ")\n print(greet(dup(~n)))\n String.charList(n)}\n',
-    ),
+    checkedEntry('fn greet(n) {"hi ${n}"}\n{print(greet("bob"))\n String.charList("bob")}\n'),
 );
 
 it('checks, emits and runs from the command line', () => {
@@ -105,7 +103,7 @@ it('checks, emits and runs from the command line', () => {
     expect(cli(['emit', hello, '--target', 'native', '-o', output]).status).toBe(0);
     expect(readFileSync(output, 'utf8')).toContain('int main(void)');
     expect(cli(['run', hello, '--target', 'reference'], 'bob\n').stdout).toBe(
-        `name? hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
+        `hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
     );
     expect(cli(['emit', hello, '--concrete']).stdout).toContain('code ');
     const usage = cli(['frob', hello]);
@@ -126,7 +124,7 @@ for (const name of ['native', 'go'] as const)
             );
             expect([run.status, run.stdout]).toEqual([
                 0,
-                `name? hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
+                `hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
             ]);
             const trap = cli([
                 'run',

@@ -189,7 +189,6 @@ Ok we've got our items. Next step:
 */
 
     let log: any[] = [];
-    let input: string[] = [];
     const builtins = {
         heapsize: (v: any) => {
             throw new Error(`heap fn is handled specially by the eval`);
@@ -224,14 +223,6 @@ Ok we've got our items. Next step:
         inc: (v: number) => [null, v + 1],
         log: (_: any, v: any) => {
             log.push(v);
-        },
-        setInput: (ins: string[]) => {
-            input = ins;
-        },
-        getInput(text: string) {
-            if (!input.length) throw new Error('no more input');
-            log.push(text);
-            return input.shift();
         },
         Some: (v: number) => ({ type: 'Some', args: [v] }),
         None: () => ({ type: 'None' }),

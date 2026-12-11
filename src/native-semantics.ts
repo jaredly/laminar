@@ -363,8 +363,6 @@ const table = semantics({
         suspends: false,
         hostIo: true,
     },
-    getInput: { category: 'io', directCall: false, mayThrow: false, suspends: true, hostIo: true },
-    waitKey: { category: 'io', directCall: false, mayThrow: false, suspends: true, hostIo: true },
     listen: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },
     accept: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },
     recv: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },

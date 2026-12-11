@@ -5,7 +5,6 @@ import type { LocalPlatform } from './platform.ts';
 export const COMPATIBILITY_PLATFORM_VERSION = 1;
 export const compatibilityEffectOwners = {
     Stdout: 'Console',
-    Stdin: 'Console',
     FileRead: 'File',
     FileWrite: 'File',
     Network: 'Network',
@@ -27,8 +26,6 @@ export const compatibilityOperationEffects: Readonly<
 > = {
     print: ['Stdout'],
     write: ['Stdout'],
-    getInput: ['Stdout', 'Stdin'],
-    waitKey: ['Stdout', 'Stdin'],
     readBytes: ['FileRead'],
     writeFile: ['FileWrite'],
     writeBytes: ['FileWrite'],
