@@ -471,7 +471,11 @@ describe('step 3: a payload union', () => {
     for (const [name, signature, code] of rejected)
         it(`rejects ${name} on every adapter with ${code}`, () => {
             const w = probe(signature);
-            for (const target of targets) expect(emitCode(w, target)).toBe(code);
+            // `Option` crosses on the TypeScript adapters only (a stop-gap of platform unions 04, stage 6,
+            // because tea-ui's `Model` holds options; task 07 owns the real design). The others still refuse it.
+            const tsOption = (name === 'Option(Int)' || name === 'an Option result');
+            for (const target of targets)
+                expect(emitCode(w, target)).toBe(tsOption && target === 'ts' ? 'ok' : code);
         });
     for (const [name, signature] of accepted)
         it(`accepts ${name}`, () => {

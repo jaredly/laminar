@@ -66,6 +66,8 @@ impl Lookup {
     fn failing(n) { Leaf(n) }
     plain :: (Int) => Int
     fn plain(n) { n }
+    type Spot := {x: Int, y: Int}
+    type Figure := {at: Spot, label: Option(String)}
 }
 
 appTree :: (Lookup.Tree) => Lookup.Tree
@@ -91,6 +93,15 @@ fn appFailing(n) {
 }
 appPlain :: (Int) => Int
 fn appPlain(n) { Lookup.plain(n) }
+appShape :: (Lookup.Figure) => Lookup.Figure
+fn appShape(s) { Lookup.Figure.{at: Lookup.Spot.{x: s.at.x + 1, y: s.at.y}, label: s.label} }
+appOption :: (Option(Int)) => Option(Int)
+fn appOption(o) {
+    match o {
+        Some(n) -> Some(n + 1)
+        None -> None
+    }
+}
 echoTree :: (Lookup.Tree) => Lookup.Tree
 fn echoTree(t) { t }
 echoChain :: (Lookup.Chain) => Lookup.Chain
@@ -110,6 +121,8 @@ const EXPORTS = [
     'appMsg',
     'appFailing',
     'appPlain',
+    'appShape',
+    'appOption',
     'echoTree',
     'echoChain',
     'echoDir',
@@ -464,6 +477,23 @@ for (const optimize of [true, false])
             expect(ctx.program.echoTree!(input)).toEqual(input);
             expect(ctx.program.echoTree!(leaf(7))).toEqual(leaf(7));
             expect(ctx.program.echoTree!(branch())).toEqual(branch());
+        });
+
+        it('converts a declared nominal record through its box and Option as a tagged sum', () => {
+            reset();
+            // The program reads the fields of the records it was given (`s.at.x`), so the conversion has to
+            // unbox on the way in and box on the way out.
+            const shape = { at: { x: 1, y: 2 }, label: { tag: 'Some', items: ['a'] } };
+            expect(ctx.program.appShape!(shape)).toEqual({ at: { x: 2, y: 2 }, label: { tag: 'Some', items: ['a'] } });
+            expect(ctx.program.appShape!({ at: { x: 5, y: 0 }, label: { tag: 'None' } })).toEqual({
+                at: { x: 6, y: 0 },
+                label: { tag: 'None' },
+            });
+            expect(ctx.program.appOption!({ tag: 'Some', items: [41] })).toEqual({ tag: 'Some', items: [42] });
+            expect(ctx.program.appOption!({ tag: 'None' })).toEqual({ tag: 'None' });
+            invalid(() => ctx.program.appShape!({ at: { x: 1 }, label: { tag: 'None' } }), /missing property y/);
+            invalid(() => ctx.program.appShape!({ at: { x: 1, y: 1 }, label: { tag: 'Some', items: [3] } }), /expected a string/);
+            invalid(() => ctx.program.appOption!({ tag: 'Maybe' }), /unknown case "Maybe"/);
         });
 
         it('round trips direct recursion, a recursive record and mutual recursion', () => {

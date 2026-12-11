@@ -514,3 +514,144 @@ backend), `test/schema-lists-js.test.ts` (artifact, declarations under `tsc --st
 - **Not done here (as the plan says, later or elsewhere).** tea-ui still sends bytes, and the boundary's recursive
   types are separate stages. Per-hop descriptor rebuilding (above) is the one known inefficiency. The `phase5-cache`
   suite (slow, keyed on the two versions through symbols) was not run.
+
+# Gate before stage 6: step time, before and after
+
+Task 05's measurements still did not exist (stage 0), so a small one was made here, before any stage 6 change and
+again after. `bench/tea-ui-step.ts` builds `apps/todo` for `ts-browser` (optimized), loads a model of N tasks and times
+`platformStep` per message: a `Toggle` (the model changes, the whole view is rebuilt) and a rejected `Remove` (the
+model and view come back unchanged). Each timed call is what a host does per click: the program entry plus the
+host-side work on its result (in the old transport `JSON.parse` of the view and unpacking the snapshot bytes into a
+`Uint8Array`; the message bytes are encoded outside the timer). Median of 20 toggles and 5 rejections after a warm-up,
+Bun 1.4.2, macOS arm64, one run each (no variance estimate; the gap is far larger than any noise).
+`bun bench/tea-ui-step.ts [--native] [--sizes 10,100,400] [--steps 20]`; `--native` times the stage 6 entries.
+
+| tasks | before: toggle | before: rejected | after: toggle | after: rejected | speed-up (toggle) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 2.72 ms | 2.88 ms | 0.03 ms | 0.02 ms | about 90x |
+| 100 | 22.99 ms | 30.10 ms | 0.12 ms | 0.08 ms | about 190x |
+| 400 | 83.17 ms | 109.92 ms | 0.27 ms | 0.24 ms | about 310x |
+| 1000 | not measured | not measured | 0.82 ms | 0.73 ms | |
+
+Reading. Most of the old cost was the snapshot round trip and the JSON and hex view, not view building: the old step was
+about 0.2 ms per task and the new one about 0.0007 ms per task (still linear: 0.27 ms at 400 and 0.82 ms at 1000, which
+is `update`'s own list walks, the view, and the boundary's deep copy of model and view). A rejected message used to cost
+about a third more than an accepted one (it decodes the snapshot a second time) and now costs the same. So 04 was the
+right next step and 06 (retained handles) buys little for this workload at these sizes; it would matter for a model large
+enough that the O(model) copy at the boundary shows. Not measured: a per-phase split (decode, update, encode, render, host
+parse), the form app, a browser, or sizes beyond 1000. The task 05 intrinsic and re-encode ideas are moot for the step
+path (the codecs are off the hot path now); `platformSave` and `platformLoad` still run the old codecs.
+
+# Stage 6: tea-ui with native values
+
+Implemented. `Render.lm`, the hex path, `Snapshot.restore` on the step path, `parseView` and the host JSON parsing are
+gone; `Model` crosses as a plain object, `Msg` as a plain object and the view as the nested `Node(Msg)` tree.
+`test/platforms/phase6-tea-ui.test.ts` passes (58 tests, in ordinary+strict and optimized+deferred builds), as do the
+boundary and platform suites listed at the end.
+
+## What was built
+
+- **Wrappers (`entry.lm`).** `platformStart(): Driver.Step(Model, Msg)`, `platformStep(model: Model, msg: Msg):
+  Driver.Step(Model, Msg)`, `platformSave(model: Model): Driver.Saved`, `platformLoad(mut bytes): Driver.Step(Model, Msg)`.
+  `Driver` has the parameterized alias `type Step(m, n) = {status: Int, model: m, view: Node(n), message: String}` (with
+  `=`, as stage 0 settled) and `type Saved = {status: Int, bytes: Vector(U8), message: String}`. `platform.json` lists the
+  four entries on both adapters; `Render` left the module list. `platform.lm` is unchanged: `Msg` still `derives schema`
+  (its codec is still generated, tested and a requirement of the contract, though nothing in the platform reads it now;
+  dropping that requirement would be a contract change and is left to a decision of its own).
+- **Statuses.** Step: `0` ok, `3` rejected (the model given comes back with a fresh view, `message` is the reason).
+  Save: `0`, `4` (cannot save, `non-finite:` and the transport limit). Load: `0`, `1` (bad bytes, schema errors in
+  `message`). Statuses 2 and 5 are gone. The catch-all `try` in the entries is gone and the program builds without it,
+  as the plan asked to confirm: the platform's own integer division (`Snapshot.lm`'s byte arithmetic) all sits inside
+  `pack`'s one `try`, which is why no wrapper needs another (a wrapper with an error row would be rejected at build time).
+- **Deviation: `platformLoad` returns a `Step`, not `{status, model, message}`.** A restore has to show something: with
+  the plan's shape the host would need another entry to get the view of a loaded model. A `Step` always carries a model,
+  so for bad bytes (`status` 1) the model is `init()` and the view its view; the hosts ignore both on any status other than
+  0 or 3. No `platformShow` entry was added (the host already holds the current view for `show`).
+- **Persistence.** `Driver.save` is `Snapshot.save` with status data; `Driver.load` is `Snapshot.restore` plus the view.
+  `Snapshot.lm` is unchanged.
+- **Hosts.** `host/ts-node/view.ts` (byte for byte the same file in `host/ts-browser`, pinned by the existing test) now holds
+  the whole model-holding loop, `Loop`, used by both `driver.ts` and `index.ts`: it keeps the program's own `Model` value and the
+  current `Node` tree, calls the entries, and maps outcomes to a `Frame`. `parseView`, `ViewNode`-as-JSON, hex messages
+  and the `sendBytes` and `corrupt` commands are gone. `ViewNode` is the public `Node` (`{tag: 'Column', items: [[...]]}`),
+  the renderers (`renderText`, `toVirtual`) consume it directly, and a click (`Loop.click(n)`, the DOM mount's
+  `data-action`) sends the `Msg` value held in the node straight to `platformStep`. The HTML keeps `data-action` and
+  `data-message`, now the message as JSON text, for inspection only (DOM clicks resolve through the app, so a `U64` in a
+  message never travels through an attribute). `createApp({trace: false})` (the form a page uses) costs the program call
+  alone; the default (and the terminal host) is the dev trace.
+- **The trace.** A `Frame` is still `{op, status, message, snapshot, model, view}`. In trace form each successful entry also
+  calls `platformSave` and decodes the bytes with `decodeSnapshot` and the generated descriptor, so `snapshot` and `model`
+  are exactly the old values (`Int` and `U64` as decimal text in `model`: the trace deliberately shows the schema form,
+  so only the host's own values are numbers and bigints, per the plan's remark). A model `platformSave` cannot save ends
+  the entry with status 4 and the host keeps the previous model, which keeps the old trace (the form app overflows a
+  `Float` twice) and its oracle unchanged although the program itself now holds the infinite value happily. `view` is the
+  native tree as deterministic JSON text (`{"t":"button","s":"+","m":{"tag":"Increment"}}`, a bigint written as a
+  string). The boundary's refusal of a malformed message (`LaminarTrap`, code `invalid-value`, path `platformStep
+  parameter 1...`) is reported as status 2 with the boundary's own message; the same failure on a returned value (a view
+  nested past the cap, path `internal value`) is not a client error and is `fatal` like any trap.
+- **Corpus (`tea-ui-corpus.ts`).** Messages are native objects (`{tag: 'Increment'}`, `Int` as a JS number: `{tag: 'Louder',
+  items: [40]}`); the model expectations are unchanged (decimal text). The `sendBytes`/`corrupt` steps became
+  boundary-refusal steps (status 2) and `restore` steps with bad bytes (status 1, `transport-tag:`, `shape:`); the
+  validation messages are the boundary's (`platformStep parameter 1.Toggle.items[0]: expected a safe integer`). The form
+  oracle takes numbers.
+
+## The 228-command form trace
+
+Checked against a dump of the old transport taken before any change (`[op, status, message, snapshot hex, decoded model]`
+per command, from the browser host in process; throwaway script, not committed): the form trace is identical in 226 of 228
+frames, **including every snapshot hex string, every status 3 and 4 and every model**; the two that differ are the two
+host-side validation commands (`Louder` with `12.5` and `Rename` with `5`), whose message text is now the boundary's. The
+todo trace is identical in 40 of 46 (the six differences are the validation messages) and the counter in 14 of 19 (the five
+are the validation commands, with the two `corrupt` ops now called `restore`). The view text is not part of that comparison
+(its message field is JSON now, not hex). The test suite's own check (`checkFrames`) is unchanged: the two hosts give equal
+frames, the program's writer and the generated encoder agree on every frame's bytes, and the form oracle agrees step by
+step.
+
+## Two boundary defects the real application exposed (fixed here, not in the plan)
+
+1. **A declared nominal record was converted unboxed on the TypeScript profiles.** The program holds `Model.{...}` as
+   `{tag: <nominal name>, items: [record]}`, but the stage 1 to 4 adapters read and wrote the fields directly on the
+   value, so the public value came out as `{}` and a program that read `model.count` failed. Stage 4's tests never saw it
+   because they only echo a value (`d => d`), which converts to the same wrong shape and back. The record plan now carries
+   `nominal` (the nominal id, which is also the box's tag) and `toPublic` and `fromPublic` read through `.items[0]` and write
+   `{tag: nominal, items: [record]}`; a nominal record always needs an adapter. A regression test in
+   `test/boundary/ts-recursive.test.ts` reads the fields of a nominal record nested in a nominal record. Only the TypeScript
+   profiles changed (C and Go lower through concrete layouts and were exercised by the stage 1 audit and conformance runs).
+2. **`Option` did not cross, so `form`'s `Model` could not.** `Model` holds `Option(String)` and `Option(Point)`. Task 07 owns
+   `Option`; as a stop-gap for the TypeScript profiles only (where it is an ordinary tagged value, `{tag: 'Some', items:
+   [x]}`) `TransferPolicy.allowOption` (set for `ts-node` and `ts-browser`) skips the rejection and the prelude `Option`
+   resolves as a nominal sum with cases `None`, `Some`: public form `{tag: 'None'}` and `{tag: 'Some', items: [value]}`.
+   C, Go and the other profiles keep the old rejection and message (their tests pass unchanged). The sum's case order and
+   discriminators follow the stage 1 rule, so a later public-form decision for `Option` (task 07) would change `Some`'s
+   spelling at one place; nothing else depended on the old rejection.
+
+## Findings and deviations
+
+- **Speed.** See the gate section: roughly two orders of magnitude on the todo workload.
+- **A fixture quirk, not fixed.** In the boundary fixtures, an exported function that calls an impl function that is not in the
+  `operations` list (`Lookup.moved` from `appShape`) fails the build with `invalid-ir: Duplicate definition` (the callee is
+  imported and defined). The regression test writes the logic inline instead. Real platform code does not hit it
+  (the application root and platform modules are linked differently).
+- **tsc.** `examples/platforms/**/host/ts-node/**` joined the exclusions of `tsconfig.json` beside `ts` and `ts-browser`:
+  the host imports the generated artifact, which exists only after emission (the assembler type-checks the host in its
+  staged layout, and did so in every build here). That removes the tea-ui `driver.ts` error; the two remaining errors
+  (`phase6-concurrency` and `phase6-go-http` tests, `Buffer`/`string`) are old and unrelated.
+- **The generator version** was not advanced (stage 4's note stands): no pinned fingerprint or generated snapshot moved,
+  and the only changed generated text is for programs with a nominal record on the TypeScript profiles.
+- **Not done.** No browser or DOM execution (the mount code is type-checked only, as before; its click path is
+  `app.click(Number(data-action))`). `docs/tasks/README.md`, the task files and the guide's "what crosses" table are stage 9's.
+  The guide's tea-ui section and the tea-ui Readme, the `Node.lm` header and the entry/driver comments are rewritten.
+  The `Msg` schema requirement stays (above).
+
+## Tests run (targeted)
+
+- `test/platforms/phase6-tea-ui.test.ts`: 58 pass (the new native-values section covers `Int` as number and `U64` as bigint, the
+  option form, the nested view, a click holding the `Msg`, a rejected and a refused message, the no-trace form, a view at the
+  1000-level cap and one level over, no `Render.lm` or hex path).
+- `test/boundary/ts-recursive.test.ts` (47, with the new nominal-record and `Option` test), `contracts`, `fingerprint`, `emit`,
+  `nominal-sums`, `recursive-types`, `recursive-plan`, `lists`, `unions`, `ts-lists`, `ts-unions`, `union-plan`, `list-plan`,
+  `stage1-gate`, `bindings`, `resources`, `union-conformance`, `list-conformance`, `conformance`: all pass.
+- `test/platforms/phase6-extensibility.test.ts`, `phase6-stage0.test.ts` (two `Option` rejection tests now expect `ok` on the `ts`
+  target only and still expect the rejection on native and Go), `phase6-sqlite`, `phase6-sqlite-repl`, `phase6-restricted`,
+  `phase5-conformance`, `phase5-requirements`, `test/snapshot-writer-lists.test.ts`: all pass.
+- `tsc --noEmit -p .`: two errors, both old (`phase6-concurrency.test.ts`, `phase6-go-http.test.ts`).
+- Not run: the full suite, native and Go conformance beyond the listed files, `phase5-cache` (slow).

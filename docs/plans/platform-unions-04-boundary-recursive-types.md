@@ -278,6 +278,11 @@ over-the-limit nesting; a recursive type inside a record field and inside an opt
 
 ## Gate before stage 6
 
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): task 05's measurements did not exist, so
+`bench/tea-ui-step.ts` measured the step before and after stage 6 on the `todo` app (toggle at 10, 100, 400 tasks: 2.7, 23.0
+and 83.2 ms before; 0.03, 0.12 and 0.27 ms after; 0.82 ms at 1000). Most of the old cost was the snapshot round trip and the
+JSON and hex view, so stage 6 was the big win and 06 buys little at these sizes.
+
 Look at task 05's measurements (stage 0, item 4). The native `Node(Msg)` removes JSON and hex but the step is
 still O(model) (decode into Laminar storage, re-expose publicly) because of deep copy at the boundary. If most
 of the cost was the snapshot round trip, stage 6 helps a lot; if it was view building, it helps less, and 06
@@ -285,6 +290,14 @@ is the real fix. Stage 6 is still worth doing (it deletes `Render.lm` and the he
 but record the measurement before and after.
 
 ## Stage 6: tea-ui with native values
+
+**Done** (see [the log](platform-unions-04-boundary-recursive-types.log.md)): `Render.lm` and the hex path are gone, `Model`,
+`Msg` and the view cross as real values, `platform.json` lists `platformStart`, `platformStep`, `platformSave` and
+`platformLoad`, and `test/platforms/phase6-tea-ui.test.ts` passes. Deviations: `platformLoad` returns a `Step` (so a restore
+has a view; bad bytes give status 1 and `init()` as a placeholder model); the real application exposed two TypeScript
+boundary defects, fixed here (a declared nominal record was converted unboxed; `Option` is accepted on the TypeScript profiles
+only, as a nominal sum, because `Model` holds options, a stop-gap for task 07); and the trace's frames are identical to the
+old transport's except for the two host-side validation messages (226 of 228 form frames).
 
 - **Wrappers** (`entry.lm`): `platformStart() -> Step`, `platformStep(model: Model, msg: Msg) -> Step`, where
   `Step := {status: Int, model: Model, view: Node(Msg), message: String}`. A parameterized `Step(model, msg)`

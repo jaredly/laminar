@@ -2,8 +2,8 @@
     "schemaVersion": 1,
     "id": "local:tea-ui",
     "root": ".",
-    "modules": ["Node", "Ui", "Snapshot", "Render", "Driver"],
-    "entries": ["platformStart", "platformRestore", "platformStep"],
+    "modules": ["Node", "Ui", "Snapshot", "Driver"],
+    "entries": ["platformStart", "platformStep", "platformSave", "platformLoad"],
     "link": {
         "imports": ["Driver"],
         "source": "entry.lm"
@@ -16,8 +16,9 @@
             "operations": {},
             "exports": {
                 "platformStart": "platformStart",
-                "platformRestore": "platformRestore",
-                "platformStep": "platformStep"
+                "platformStep": "platformStep",
+                "platformSave": "platformSave",
+                "platformLoad": "platformLoad"
             },
             "product": "embedded",
             "assembly": {
@@ -32,8 +33,9 @@
             "operations": {},
             "exports": {
                 "platformStart": "platformStart",
-                "platformRestore": "platformRestore",
-                "platformStep": "platformStep"
+                "platformStep": "platformStep",
+                "platformSave": "platformSave",
+                "platformLoad": "platformLoad"
             },
             "product": "embedded",
             "entryPolicy": "repeatable",

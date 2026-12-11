@@ -515,24 +515,34 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 ## Application-supplied types and a host-held model
 
 [`examples/platforms/tea-ui`](../examples/platforms/tea-ui/Readme.md) (stage 6, tested by
-`test/platforms/phase6-tea-ui.test.ts`) is a model/update/view platform with no hosted operation and no
-`src/` change. The application supplies `Model` and `Msg` as `type X derives schema` requirements plus
+`test/platforms/phase6-tea-ui.test.ts`) is a model/update/view platform with no hosted operation. The application supplies `Model` and `Msg` as `type X derives schema` requirements plus
 `init`, `update` and `view`; the platform's Laminar code does everything else.
 
-- **Hold Laminar data as a snapshot, not a handle.** An owned resource cannot outlive an entry, and a model is
-  data. Each wrapper takes the previous snapshot (`Vector(U8)`, the canonical `Schema.Input` encoding) and
-  returns a closed record `{status, model, view, message}`. The host keeps the bytes; any number of snapshots
-  can be in flight, saved or restored.
-- **Platform code can serialize an application type generically.** `Model.schema()` in `entry.lm` hands the
-  driver a `Schema(model)`; `Schema.decodeBytes` reads the canonical bytes and a small Laminar writer
-  (`Snapshot.lm`) produces them. The generated TypeScript codec writes the same bytes, and the tests assert the
-  two agree on every frame, including frames that hold lists and payload unions (the `todo` app and
+- **Hold Laminar data as a value, not a handle.** An owned resource cannot outlive an entry, and a model is
+  data. `Model` (a nominal record), `Msg` (a nominal sum) and the view `Node(Msg)` (a recursive generic sum) cross
+  the boundary as ordinary values: a nested JS object, `{tag: 'Column', items: [[...]]}` for a view node,
+  `{tag: 'Add', items: ['milk']}` for a message. `platformStep(model, msg)` takes the model the host holds and the
+  message value (a button in the view holds the `Msg` it sends, and the host passes it straight back) and returns
+  `{status, model, view, message}`; any number of models can be in flight. `Int` crosses as a JS number and
+  `U64` as a bigint; the boundary refuses a malformed `Msg` before the program runs (the host sees an
+  `invalid-value` error with a path, no status), so status 0 is ok and 3 a rejected message (the model it was
+  given comes back with its view). Each crossing copies the value (`deep-copy-at-boundary`), so a step costs
+  O(model + view); the measurement is in the
+  [plan log](plans/platform-unions-04-boundary-recursive-types.log.md).
+- **Persistence is a separate, off-the-hot-path entry pair.** `platformSave(model)` returns the canonical snapshot
+  bytes of the model's derived schema (`status` 4 when it cannot be encoded, for example an infinite `Float`) and
+  `platformLoad(bytes)` returns a `Step` for a saved model (`status` 1 with the schema errors for bad bytes, because
+  they are untrusted file contents, not a typed value). `Model.schema()` in `entry.lm` hands the driver a
+  `Schema(model)`; `Schema.decodeBytes` reads the canonical bytes and a small Laminar writer (`Snapshot.lm`)
+  produces them. The generated TypeScript codec writes the same bytes, and the tests assert the two agree on every
+  frame, including frames that hold lists and payload unions (the `todo` app and
   `test/snapshot-writer-lists.test.ts`). The writer sizes the output first and fills one vector, so its stack depth
   is the nesting of the value, not its length. The host's own snapshot reader (`decodeSnapshot` in
-  `host/*/view.ts`, which turns bytes into the generated JSON form for a frame) is a third reader of the format
-  and must learn any new tag.
-- **A tree is a string at the wire.** A recursive union is not transferable, so `view` returns an ordinary
-  `Node(Msg)` and the driver renders it to JSON; messages in it travel as their canonical bytes in hex.
+  `host/*/view.ts`, which turns bytes into the generated JSON form for the dev trace) is a third reader of the
+  format and must learn any new tag.
+- **A tree is a tree.** `Node(Msg)` is a recursive union, and recursive types cross (a nesting cap of 1000 levels
+  applies on both sides, so a view nested deeper fails the entry). There is no JSON string and no hex: the
+  hosts render the nested object tree.
 - **What `derive schema` carries decides what a `Msg` and a `Model` look like.** Lists and payload unions are
   carried (`apps/todo`: a `List(Item)` model and a `Msg` with `Add(String)`, `Rename(Int, String)`, ...; and
   `apps/form`: a sixteen-case `Msg`, the cases that carry nothing next to the ones that carry a `String` or an
@@ -540,8 +550,9 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   (a cycle needs a union case, a list or an option that ends it, or it is `schema-cycle`). See the next section for the
   exact rules.
 - **Integer division is a checked failure even by a constant**, and exported wrappers on the TypeScript profiles
-  must not throw. The platform's own helpers use `/` and `%`, so each entry point wraps its body in a `try` that
-  catches everything (status 5). An application cannot hide behind that: `update`'s row is closed
+  must not throw. The platform's own divisions (the snapshot writer's byte arithmetic) all sit inside the writer's
+  one `try`, so no wrapper needs a catch-all and there is no internal-error status; building proves it, because a
+  wrapper with an error row is rejected. An application cannot hide behind that: `update`'s row is closed
   (`={Ui.Error, ![]}>`), so its own division is `undeclared-throw`.
 - **Two host loops, one command language.** The browser host (`ts-browser`, DOM-free renderer; mounting is only
   type-checked) and the terminal host (`ts-node`, standard input) take the same JSON commands and return the same

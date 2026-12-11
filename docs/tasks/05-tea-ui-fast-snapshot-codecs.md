@@ -43,6 +43,13 @@ Anything that is still O(model) per step by design; that is what 04 and 06 addre
 - Not yet profiled. Hex encoding and JSON rendering are suspected to be a main cost, but the
   snapshot round-trip may dominate.
 
+## Measurement so far
+
+`bench/tea-ui-step.ts` (platform unions 04, gate before stage 6) records the step time before and after the move to native
+values: per toggle, 2.7, 23 and 83 ms at 10, 100 and 400 tasks with snapshot bytes and a JSON view, and 0.03, 0.12 and
+0.27 ms with native values (see the plan log). It does not time the phases separately, and with the snapshot off the hot
+path the intrinsics below no longer matter for the step.
+
 ## Done when
 
 - A recorded baseline and an after-measurement for the same workload, in the repository.

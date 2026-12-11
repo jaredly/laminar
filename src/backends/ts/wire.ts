@@ -46,7 +46,8 @@ export function needsAdapter(plan: WireValuePlan): boolean {
         case 'ref':
             return true;
         case 'record':
-            return plan.fields.some((field) => needsAdapter(field.plan));
+            // A declared nominal record is boxed in the program (`{tag: <name>, items: [record]}`).
+            return plan.nominal !== undefined || plan.fields.some((field) => needsAdapter(field.plan));
         default:
             return false;
     }
@@ -156,7 +157,7 @@ export function toPublic(plan: WireValuePlan, expression: string, depth = '0'): 
             return `Uint8Array.from((${expression} as any).items as number[])`;
         case 'record': {
             if (plan.recursive) return `${publicName(plan.fingerprint)}(${expression}, ${depth})`;
-            if (!plan.fields.length) return expression;
+            if (!plan.fields.length && plan.nominal === undefined) return expression;
             return `((o: any): any => ${recordToPublic(plan, 'o', depth)})(${expression})`;
         }
         case 'union':
@@ -174,14 +175,19 @@ export function toPublic(plan: WireValuePlan, expression: string, depth = '0'): 
     }
 }
 
-/** The object literal of a record's public form, reading the internal record `source`. */
-const recordToPublic = (plan: WireRecordPlan, source: string, depth: string): string =>
-    `({ ${plan.fields
+/**
+ * The object literal of a record's public form, reading the internal record `source` (for a declared
+ * nominal record, the record inside the box `source` holds).
+ */
+const recordToPublic = (plan: WireRecordPlan, source: string, depth: string): string => {
+    const fields = plan.nominal === undefined ? source : `${source}.items[0]`;
+    return `({ ${plan.fields
         .map(
             (field) =>
-                `[${q(field.name)}]: ${toPublic(field.plan, `${source}[${q(field.name)}]`, depth)}`,
+                `[${q(field.name)}]: ${toPublic(field.plan, `${fields}[${q(field.name)}]`, depth)}`,
         )
         .join(', ')} })`;
+};
 
 /**
  * Public value -> internal value, validating as it goes. `path` is a JS expression (a string);
@@ -243,8 +249,8 @@ const recordFromPublic = (
     source: string,
     path: string,
     depth: string,
-): string =>
-    `{ ${plan.fields
+): string => {
+    const literal = `{ ${plan.fields
         .map(
             (field) =>
                 `[${q(field.name)}]: ${fromPublic(
@@ -255,6 +261,11 @@ const recordFromPublic = (
                 )}`,
         )
         .join(', ')} }`;
+    // A declared nominal record is boxed under a case named like the type.
+    return plan.nominal === undefined
+        ? literal
+        : `{ tag: ${q(plan.nominal)}, items: [${literal}] }`;
+};
 
 /** The shared validation helpers, emitted once into any module that converts a union. */
 export const WIRE_HELPERS = `function __lm_fail(path: string, why: string): never { throw new LaminarTrap('invalid-value', path + ': ' + why); }

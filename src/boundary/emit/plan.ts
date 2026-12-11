@@ -251,6 +251,9 @@ class WirePlans {
                 kind: 'record',
                 fingerprint,
                 ...(recursive ? { recursive: true as const } : {}),
+                ...(node.shape.tag === 'record' && node.shape.nominalId !== undefined
+                    ? { nominal: node.shape.nominalId }
+                    : {}),
                 fields,
             };
         }
