@@ -41,6 +41,11 @@ errors but defer them to fatal runtime traps if the invalid code is reached. The
 successful run alone does **not** prove a program type checks. Use `check` and strict execution
 while developing.
 
+In defer mode a top-level expression and a platform `main` may throw beyond their declared rows.
+Such an error is not caught by anything that does not name it; it unwinds, is reported, and aborts
+the run, like an uncaught exception. This is a reported abort, not a trap. `check` and
+`--type-errors strict` still reject it.
+
 A program may contain definitions and top-level expressions. An ordinary standalone program
 can end in an expression; it does not need a `main` function. Explicit platforms supply their
 own entry contract, often a function named `main`.
@@ -778,7 +783,9 @@ try { checked(-2) } catch {
 
 A catch arm for an error the body cannot throw is rejected as unreachable. A final `...rest`
 arm can bind the remaining error cases. A top-level expression cannot leave any checked error
-uncaught; wrap fallible work in `try/catch`, or let an explicit platform's driver handle it.
+uncaught, except under defer mode's allowance above: there an error beyond the declared row
+escapes, is reported, and aborts the run, and no `try` catches it. Wrap fallible work in
+`try/catch`, or let an explicit platform's driver handle it.
 Even operations that seem safe for a particular input, such as indexed access or integer
 division, may have an inferred error contract to handle.
 
@@ -810,7 +817,8 @@ try {
 `x := parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
 caller catches the error. Cleanup bodies and spawned tasks must not let checked errors escape.
 Fatal runtime traps, including deferred type errors and unexpected host failures, are not
-catchable checked errors and do not promise Laminar cleanup.
+catchable checked errors and do not promise Laminar cleanup. An uncaught error beyond a declared
+row in defer mode is likewise not caught by `try`, but it is a reported abort rather than a trap.
 
 ### Effects
 

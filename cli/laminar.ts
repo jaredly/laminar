@@ -33,8 +33,10 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * `check --published` checks each type module as a published library, whose exports must
  * state every part of their types.
  * `--type-errors defer`, the default of `run`, `build`, `emit` and `test`, reports type errors
- * on stderr and compiles anyway; reaching invalid code is then a fatal trap. `strict` refuses
- * such a program, as `check` always does.
+ * on stderr and compiles anyway; reaching invalid code is then a fatal trap. In defer mode a
+ * top-level expression and a platform `main` may throw beyond their declared rows; the error
+ * escapes, is reported, and aborts the run, and no `try` catches it. `strict` refuses such a
+ * program, as `check` always does.
  * `--runtime` skips prepending the runtime to the output source, instead importing from the provided path. Should be a directory containing a runtime.ts and a numeric.ts
  */
 import {
@@ -112,6 +114,8 @@ const usage = `usage: laminar check <file> [--published]
        emit/build/run/test: [--type-errors strict|defer] (default: defer)
            defer: report type errors and compile anyway; invalid code traps if reached, and
              no \`try\` catches that. Success then does not mean that the program type checks.
+             A top-level expression and a platform \`main\` may throw beyond their declared rows;
+             the error escapes, is reported, and aborts the run; no \`try\` catches it.
              Syntax and import errors, usage errors, compiler bugs, unsupported backend
              features and exports without a valid signature still fail.
            strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;

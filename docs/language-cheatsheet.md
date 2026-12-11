@@ -12,7 +12,9 @@ bun run laminar test main.lm --type-errors strict
 ```
 
 `run/build/emit/test` default to deferred type errors: successful execution is NOT proof of
-valid typing. `check` is always strict. Backend/host support varies.
+valid typing. `check` is always strict. Backend/host support varies. In defer, a top-level
+expression and a platform `main` may throw beyond their declared rows; the error escapes, is
+reported, and aborts the run (not a trap), and no `try` catches it.
 
 ## Syntax
 
@@ -156,8 +158,10 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
-- Top-level expressions must have NO unresolved dependencies or uncaught checked errors.
-  Wrap fallible arithmetic, indexing, conversion, assertions, and host operations as needed.
+- Top-level expressions must have NO unresolved dependencies or uncaught checked errors under
+  `check`/strict; in defer one may throw beyond its declared row, and that error escapes, is
+  reported and aborts the run (no `try` catches it). Wrap fallible arithmetic, indexing,
+  conversion, assertions, and host operations as needed.
 - All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
   lens before a fallible call: use `let next = parse(dup(~x))` then `x := next` (dual: `let mut next`).
 - No escaping checked errors in cleanup or spawned task. Fatal traps are NOT catchable.

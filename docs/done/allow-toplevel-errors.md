@@ -1,8 +1,28 @@
 # Uncaught errors in top-level items and at platform boundaries
 
-Status: proposal (2026-12-10). Original request:
+Status: landed (2026-12-10). Original request:
 [`docs/tasks/allow-toplevel-errors.md`](../tasks/allow-toplevel-errors.md). The platform case
 was added the same day; see [Platform applications](#platform-applications).
+
+## Landed behavior and per-target limits
+
+Implemented in phases 0-8; this section records what shipped.
+
+- **Reference.** `run` exits nonzero and prints `<file>: error [uncaught-error]: <value>` on
+  stderr, using the CLI's `BackendDiagnostic` formatting. The value is source-style, e.g.
+  `Failed(2)`.
+- **TypeScript.** Prints `laminar uncaught error: <value>` on stderr and exits 1; a program-level
+  `try` cannot catch it. In async-cli the host driver puts the case on stderr and exits 70.
+- **C (native) and Go.** Print `laminar uncaught error: <JSON>` on stdout and exit 1, because the
+  result printer writes to stdout; moving the report to stderr is a follow-up. Compiled platform
+  adapters abort with the report and exit 1, bypassing the host's 70 convention (the TypeScript
+  control keeps 70).
+- **Wasm.** Traps (`wasm-runtime`, `Laminar trap 4`) with a nonzero exit; the payload is not
+  decoded.
+- **linear/JS.** Explicitly unsupported: `unsupported-linear`, "The linear backend does not
+  support a top-level expression that throws yet". No runtime report.
+- **Unchanged.** Host exports whose type can throw are still refused (`unsupported-export`);
+  `spawn`ed tasks still may not throw; a `const` still cannot throw.
 
 ## Goal
 
