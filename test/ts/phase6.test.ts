@@ -130,14 +130,9 @@ test('Phase 6 call invocation catch excludes throwing normal cleanup; traps skip
 }, 60_000);
 
 test('Phase 6 forced direct-style task and network diagnostics are stable', () => {
-    // Tasks select suspending mode automatically; forcing direct style keeps the
-    // original diagnostic, and network services stay unsupported in every mode.
-    for (const source of [
-        'listen(0)',
-        '{let c = chanNew()\nchanSend(c,1)}',
-        'sleep(1)',
-        'spawn(fn () ())',
-    ])
+    // Tasks select suspending mode automatically; forcing direct style keeps the original
+    // diagnostic. Network is a foreign platform operation now, so it has no runtime import.
+    for (const source of ['{let c = chanNew()\nchanSend(c,1)}', 'sleep(1)', 'spawn(fn () ())'])
         expect(() => compileTs(checkSource(checkedEntry(source)), { suspending: false })).toThrow(
             expect.objectContaining({ code: 'unsupported-import' }),
         );

@@ -24,8 +24,7 @@ const rejection = (source: string) => {
     }
     return 'ok';
 };
-const conn =
-    'type linear Conn := Int\nfn finish(mut c) {match c {mut Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}\n';
+const conn = 'type linear Conn := Int\nfn finish(mut c) {match c {mut Conn.(fd) -> ()}}\n';
 
 it('runs a spawned task on a goroutine, reading the task on the spawning side', () => {
     const code = emit('{let k = 7\n spawn(fn () {print("task ${k}")})\n sleep(10)}');
@@ -137,7 +136,7 @@ for (const file of ['server.lm', 'server-pool.lm', 'server-bounded.lm', 'server-
 
 it('cannot copy a connection or hand a borrowed one to a task', () => {
     const lens =
-        'type linear Conn := Int\nfn connection(l) ~{lens conn <- Conn.(accept(l))\n match conn {Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}\n';
+        'type linear Conn := Int\nfn connection(l) ~{lens conn <- Conn.(l)\n match conn {Conn.(fd) -> ()}}\n';
     expect(rejection(`${lens}{let conn = ~connection(1)\n let mut copy = dup(~conn)\n copy}`)).toBe(
         'dup-linear',
     );

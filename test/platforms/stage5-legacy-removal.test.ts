@@ -38,19 +38,22 @@ test('every retained and ambient native signature introduces zero effects', () =
 
 test('service descriptors, bundled declarations and runtime imports agree exactly', () => {
     const names = new Set(runtimeImports.map((entry) => entry.name));
-    expect(Object.keys(hostServiceEffectSlots).sort()).toEqual(
-        Object.keys(compatibilityOperationEffects).sort(),
-    );
+    // The bundled platform owns a subset of the descriptors: the surviving display and heap
+    // operations. The task/channel descriptors remain compiler runtime-service templates for
+    // explicit platforms, with no bundled declaration.
+    expect(Object.keys(compatibilityOperationEffects).sort()).toEqual(['heapsize', 'print', 'write']);
     for (const [name, slots] of Object.entries(hostServiceEffectSlots)) {
         expect(names.has(name)).toBe(true);
-        expect(compatibilityOperationEffects[name]).toHaveLength(slots);
+        if (compatibilityOperationEffects[name])
+            expect(compatibilityOperationEffects[name]).toHaveLength(slots);
     }
     // Source globals never include an effectful operation as an ambient native.
     for (const dual of [false, true]) {
         for (const entry of builtinSourceInventory)
             if (isHostService(entry.native))
-                // `internal` is display-only plumbing, never a source binding.
-                expect(['global', 'internal']).toContain(entry.visibility);
+                // `internal` is display-only plumbing and `service` is a compiler runtime
+                // template; neither is a default source binding.
+                expect(['global', 'internal', 'service']).toContain(entry.visibility);
         for (const [name, binding] of builtinSourceBindings(dual, false))
             expect([name, isHostService(binding.definition.replace(/^native\//, ''))]).toEqual([
                 name,
@@ -82,8 +85,12 @@ test('IR verification rejects forged native imports of every effectful service',
     }
 });
 
-test('the bundled platform alone spells the old effect names', () => {
-    expect([...compatibilityEffectAliases.keys()].sort()).toEqual(
-        [...new Set(Object.values(compatibilityOperationEffects).flat())].sort(),
-    );
+test('the retained legacy effect spellings are exactly the removed operations', () => {
+    const used = new Set(Object.values(compatibilityOperationEffects).flat());
+    for (const effect of used) expect(compatibilityEffectAliases.has(effect)).toBe(true);
+    expect(
+        [...compatibilityEffectAliases.keys()]
+            .filter((effect) => !used.has(effect as never))
+            .sort(),
+    ).toEqual(['Channel', 'Network', 'Sleep', 'Spawn']);
 });

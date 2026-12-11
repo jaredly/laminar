@@ -1,11 +1,20 @@
 // laminar: dual
+fn accept(listener) { listener + 0 }
+fn closeHandle(fd) { let _ = fd
+    () }
+fn recv(conn) { let _ = conn
+    "" }
+fn send(conn, text) { let _ = conn
+    let _ = text
+    () }
 fn connection(listener) ~{
     lens fd <- accept(listener)
-    try {closeHandle(fd)} catch {IoError(_) -> (); InvalidHandle(_) -> ()}
+    closeHandle(fd)
 }
 fn peek(~conn) { recv(dup(~conn)) }
 fn handle(text, mut ~conn) {
     let request = peek(~conn)
+    let _ = request
     send(dup(~conn), text)
 }
 fn f(~c) { handle("a", ~c) }

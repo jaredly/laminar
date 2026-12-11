@@ -461,65 +461,12 @@ const importDefinitions: readonly RuntimeImport[] = [
         backends: ['reference', 'go', 'ts'],
         semantics: 'Receives a value from a channel, blocking until a task sends one',
     },
-    {
-        name: 'listen',
-        signature: () => fn([reads(int)], plain(int)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics:
-            'Listens for TCP connections on the port and returns a handle; throws InvalidPort for an invalid port or IoError if the port cannot be bound',
-    },
-    {
-        name: 'accept',
-        signature: () => fn([reads(int)], plain(int)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics: 'Waits for a connection on a listener handle and returns a handle for it',
-    },
-    {
-        name: 'recv',
-        signature: () => fn([reads(int)], plain(string)),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics:
-            'Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of input; InvalidHandle or IoError on failure when no bytes were read',
-    },
-    {
-        name: 'send',
-        signature: () => fn([reads(int), reads(string)], plain(tuple())),
-        arguments: ['owned', 'owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics:
-            'Writes all text to the connection; throws InvalidHandle or IoError on failure (partial writes may remain)',
-    },
-    {
-        name: 'closeHandle',
-        signature: () => fn([reads(int)], plain(tuple())),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'network',
-        backends: ['go'],
-        semantics: 'Closes a listener or connection handle; closing twice is harmless',
-    },
 ];
 
 /** Each contract becomes part of the registry signature before inference/generalization. */
 const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
     print: ['IoError'],
     write: ['IoError'],
-    listen: ['InvalidPort', 'IoError'],
-    accept: ['InvalidHandle', 'IoError'],
-    recv: ['InvalidHandle', 'IoError'],
-    send: ['InvalidHandle', 'IoError'],
-    closeHandle: ['InvalidHandle', 'IoError'],
     array: ['InvalidArrayLength', 'ResourceLimit'],
     '[]': ['IndexOutOfBounds'],
     swapElements: ['IndexOutOfBounds'],

@@ -29,19 +29,9 @@ function usersOf(name: string): string[] {
 }
 
 // Stage 2 moved every example except the servers onto `demo-io`; stage 2b moved the servers onto
-// `demo-net`, so every example now has an `app` header and none resolve an ambient effectful global.
-const expected: Record<string, string[]> = {
-    accept: [],
-    chanNew: [],
-    chanRecv: [],
-    chanSend: [],
-    closeHandle: [],
-    listen: [],
-    recv: [],
-    send: [],
-    sleep: [],
-    spawn: [],
-};
+// `demo-net`, and Stage 4.5 removed the task, channel and network ambient globals entirely, so
+// no platformless example reaches an effectful global from the compatibility table.
+const expected: Record<string, string[]> = {};
 
 test('the ambient effectful globals are exactly the documented set', () => {
     expect(ambientEffectful).toEqual(Object.keys(expected).sort());

@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test';
 import { compileSource } from './backend/checked-source.ts';
 import { selectedBackends, expectRun } from './backend/backends.ts';
 import { goTarget } from '../src/backend/target.ts';
-import { runTestHost } from './platforms/test-host.ts';
+import { runTestHost, testNetwork } from './platforms/test-host.ts';
 import { successfulValue } from './backend/checked-entry.ts';
 
 // Output is a platform operation now. Compiled-backend output coverage lives with the
@@ -76,42 +76,59 @@ it('normalizes an injected stdout failure without catching implementation faults
     expect(successfulValue(result)).toEqual(['broken pipe', 'print', 'stdout']);
 });
 
-for (const direct of ['accept(-1)', 'recv(-1)', 'send(-1, "x")', 'closeHandle(-1)'])
-    for (const firstClass of [false, true]) {
-        const name = direct.slice(0, direct.indexOf('('));
-        const op = firstClass
-            ? `{let invoke = ${name}\n invoke${direct.slice(direct.indexOf('('))}}`
-            : direct;
-        const source = `try { let _ = ${op}\n 0 } catch { InvalidHandle({handle}) -> handle\n IoError(_) -> -2 }`;
-        it(`emits checked Go handle validation for ${op}`, () =>
-            expect(compileSource(source, { target: goTarget('test') }).code.length).toBeGreaterThan(
-                0,
-            ));
-        if (selectedBackends().includes('go'))
-            it(
-                `Go preserves checked handle behavior for ${op}`,
-                () => expectRun('go', source, { expected: name === 'closeHandle' ? 0 : -1 }),
-                60000,
-            );
-    }
-const port = 'try { listen(-1) } catch { InvalidPort(n) -> n\n IoError(_) -> -2 }';
-it('emits checked port validation', () =>
-    expect(compileSource(port, { target: goTarget('test') }).code.length).toBeGreaterThan(0));
-if (selectedBackends().includes('go'))
-    it('Go rejects an invalid port', () => expectRun('go', port, { expected: -1 }), 60000);
-
 const channelSource = `// laminar: dual
 { let ch = chanNew()
- try { closeHandle(1) } catch { InvalidHandle(_) -> ()\n IoError(_) -> () }
  spawn(fn () { chanSend(ch, 7) })
  chanRecv(ch) }`;
-it('emits a network close that cannot invalidate a channel', () =>
+it('emits channel code for the compiler runtime service', () =>
     expect(compileSource(channelSource, { target: goTarget('test') }).code.length).toBeGreaterThan(
         0,
     ));
 if (selectedBackends().includes('go'))
     it(
-        'Go keeps channel handles intact after a forged network close',
+        'Go keeps channel handles intact beside a task',
         () => expectRun('go', channelSource, { expected: 7 }),
         60000,
     );
+
+// Network is a foreign platform operation now. The in-repo test platform supplies
+// deterministic sockets through the reference evaluator's foreign hook.
+it('runs Network listen, accept and send through the test platform', () => {
+    const { result, network } = runTestHost(
+        `{ let listener = Network.listen(0)
+ let conn = Network.accept(listener)
+ Network.send(conn, "pong")
+ 1 }`,
+    );
+    expect(successfulValue(result)).toBe(1);
+    expect(network.listeners.size).toBe(1);
+    expect([...network.connections.values()].map((conn) => conn.sent)).toEqual(['pong']);
+});
+
+it('runs Network recv through the test platform', () => {
+    const { result } = runTestHost(
+        `{ let listener = Network.listen(0)
+ let conn = Network.accept(listener)
+ Network.recv(conn) }`,
+        { network: testNetwork({ acceptInbox: ['ping'] }) },
+    );
+    expect(successfulValue(result)).toBe('ping');
+});
+
+it('closes an unknown network handle harmlessly', () => {
+    const { result } = runTestHost(
+        '{ Network.closeHandle(999)\n Network.closeHandle(999)\n 1 }',
+    );
+    expect(successfulValue(result)).toBe(1);
+});
+
+it('reports InvalidPort and InvalidHandle as checked errors on the test platform', () => {
+    const port = runTestHost(
+        'try { let _ = Network.listen(-1)\n -1 } catch { InvalidPort(n) -> n }',
+    );
+    expect(successfulValue(port.result)).toBe(-1);
+    const handle = runTestHost(
+        'try { let _ = Network.accept(99)\n -1 } catch { InvalidHandle({handle, operation}) -> handle }',
+    );
+    expect(successfulValue(handle.result)).toBe(99);
+});

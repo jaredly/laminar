@@ -1,15 +1,19 @@
 import { checkedEntry, returned } from './checked-entry.ts';
 import { spawnSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
-import { compileSource, compileTs } from '../../src/compiler.ts';
+import { compileTs } from '../../src/compiler.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { goTarget, type TargetConfig } from '../../src/backend/target.ts';
 import { buildAndRun } from '../../src/backends/c/build.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';
-import { checkSource } from '../../src/compiler.ts';
 import { referenceRun } from './reference-run.ts';
-import { compileLinear, CompileError } from '../../src/compiler.ts';
+import {
+    checkSource,
+    compileLinear,
+    compileSource,
+    CompileError,
+} from './checked-source.ts';
 import { runJs } from '../../src/backends/js/emit.ts';
 import { writeFileSync } from 'node:fs';
 import { internalOutputBindings } from './internal-output.ts';

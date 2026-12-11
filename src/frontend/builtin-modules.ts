@@ -9,7 +9,7 @@ import type { Scheme } from './types.ts';
 
 export type BuiltinSourceEntry = { native: string } & (
     | { visibility: 'member'; owner: string; member: string }
-    | { visibility: 'global' | 'intrinsic' | 'internal' }
+    | { visibility: 'global' | 'intrinsic' | 'internal' | 'service' }
 );
 
 /**
@@ -76,23 +76,21 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         'bitShiftRight',
         'bitRotateLeft',
         'bitRotateRight',
-        // Host services; namespace design is separate work.
-        'spawn',
-        'sleep',
-        'chanNew',
-        'chanSend',
-        'chanRecv',
-        'listen',
-        'accept',
-        'recv',
-        'send',
-        'closeHandle',
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
     // Display-only plumbing for platformless final expressions. Deleted with the
     // compatibility display in Stage 5; never a source binding in the meantime.
     ...[...internalCompatibilityOperations].map(
         (native): BuiltinSourceEntry => ({ native, visibility: 'internal' }),
     ),
+    // Compiler runtime-service templates. Only an explicit platform's runtimeServices slots
+    // bind these names; they are never part of the default source prelude.
+    ...[
+        'spawn',
+        'sleep',
+        'chanNew',
+        'chanSend',
+        'chanRecv',
+    ].map((native): BuiltinSourceEntry => ({ native, visibility: 'service' })),
 ];
 
 /** Reject incomplete inventories and aliases that would silently overwrite one another. */
@@ -158,6 +156,7 @@ export function builtinSourceBindings(
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member' ||
             entry.visibility === 'internal' ||
+            entry.visibility === 'service' ||
             isHostService(entry.native)
                 ? []
                 : [

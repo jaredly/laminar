@@ -89,11 +89,6 @@ const probes: Record<string, string> = {
         '// laminar: dual\n{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
     chanRecv:
         '// laminar: dual\n{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
-    listen: 'listen(0)',
-    accept: 'accept(0)',
-    recv: 'recv(0)',
-    send: 'send(0, "x")',
-    closeHandle: 'closeHandle(0)',
 };
 
 it('derives source signatures from the registry, in registry order', () => {

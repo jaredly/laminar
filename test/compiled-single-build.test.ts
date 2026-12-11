@@ -10,6 +10,8 @@ import { runCompiledTests, type CompiledTestOptions } from '../src/compiled-test
 import { checkTests, type CheckedTest } from '../src/frontend.ts';
 import { runTests, type TestReport } from '../src/test-runner.ts';
 import { mergeTestPrograms } from '../src/typed-ir/merge-programs.ts';
+import { internalOutputBindings } from './backend/internal-output.ts';
+import { legacyTaskSelection } from './platforms/test-host.ts';
 
 const dependencies = () => ({
     ...moduleOptions(),
@@ -65,7 +67,10 @@ function counted(source: string, options: CompiledTestOptions) {
 
 for (const name of ['go', 'native'] as const) {
     const test = process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip;
-    const options = (): CompiledTestOptions => ({ target: detectTarget(name) });
+    const options = (extra: Partial<CompiledTestOptions> = {}): CompiledTestOptions => ({
+        target: detectTarget(name),
+        ...extra,
+    });
 
     describe(`one build for compiled tests: ${name}`, () => {
         test('builds once, and a failed test does not affect the next', () => {
@@ -90,9 +95,15 @@ test "writes" {
     assert(false)
 }
 test "also quiet" { () }`;
-            const { reports, builds } = counted(source, options());
+            const bindings = internalOutputBindings();
+            const { reports, builds } = counted(source, {
+                ...options(),
+                serviceBindings: bindings,
+            });
             expect(builds).toBe(1);
-            expect(summary(reports)).toEqual(summary(runTests(source)));
+            expect(summary(reports)).toEqual(
+                summary(runTests(source, { serviceBindings: bindings })),
+            );
         }, 120_000);
 
         test('builds only the tests the filter selects, and reports them in file order', () => {
@@ -130,7 +141,7 @@ test "threads" {
     chanSend(channel, 1)
 }
 test "after" { assert(false) }`,
-            { target: detectTarget('native') },
+            { target: detectTarget('native'), platformSelection: legacyTaskSelection(true) },
         );
         expect(reports.map((r) => r.failure?.code)).toEqual([
             undefined,

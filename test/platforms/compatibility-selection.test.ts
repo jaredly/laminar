@@ -15,6 +15,7 @@ import { compileLinear, compileSource } from '../backend/checked-source.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { MemoryModuleHost } from '../../src/modules.ts';
 import { internalOutputBindings } from '../backend/internal-output.ts';
+import { legacyTaskSelection } from './test-host.ts';
 
 const restricted = (): ResolvedPlatformSelection =>
     Object.freeze({
@@ -34,8 +35,10 @@ test('bundled selections contain the complete checked hosted inventory and canon
     for (const dual of [false, true]) {
         const selected = bundledPlatformSelection(dual);
         expect(Object.isFrozen(selected.authority)).toBe(true);
+        // The bundled platform carries only its surviving operations; the scheduler service
+        // descriptors remain for explicit platforms and the test platform.
         expect(selected.authority.bindings).toHaveLength(
-            Object.keys(hostServiceEffectSlots).length,
+            Object.keys(compatibilityOperationEffects).length,
         );
         for (const [name, effects] of Object.entries(compatibilityOperationEffects)) {
             const operation = compatibilityOperation(name);
@@ -52,9 +55,8 @@ test('bundled selections contain the complete checked hosted inventory and canon
                 (i) => i.definition.startsWith('native/') && isHostService(i.definition.slice(7)),
             ),
         ).toBe(false);
-        expect(program.units.some((u) => u.definition === compatibilityOperation('spawn'))).toBe(
-            false,
-        );
+        const spawn = legacyTaskSelection(dual).bindings.get('spawn')!.definition;
+        expect(program.units.some((u) => u.definition === spawn)).toBe(false);
         expect(() => verifyTypedProgram(program)).not.toThrow();
     }
 });
@@ -136,7 +138,9 @@ test('cached or forged imports cannot gain an unselected service or display bind
     const malformed = structuredClone(allowed);
     malformed.runtimeAuthority!.entry!.output = compatibilityOperation('write');
     expect(() => verifyTypedProgram(malformed)).toThrow('display authority');
-    const callback = structuredClone(checkSource('spawn(fn () ())'));
+    const callback = structuredClone(
+        checkSource('spawn(fn () ())', { platformSelection: legacyTaskSelection() }),
+    );
     callback.runtimeAuthority!.bindings.find(
         (b) => b.service === 'task.spawn',
     )!.signature.callsOnce = [];

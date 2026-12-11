@@ -17,6 +17,16 @@ export const movedHostServiceNames = new Map<string, { operation: string; platfo
     ['random', { operation: 'Random.below', platform: 'demo-io' }],
     ['print', { operation: 'Console.print', platform: 'demo-io' }],
     ['write', { operation: 'Console.write', platform: 'demo-io' }],
+    ['spawn', { operation: 'Task.spawn', platform: 'demo-net' }],
+    ['sleep', { operation: 'Clock.sleep', platform: 'demo-net' }],
+    ['chanNew', { operation: 'Channel.new', platform: 'demo-net' }],
+    ['chanSend', { operation: 'Channel.send', platform: 'demo-net' }],
+    ['chanRecv', { operation: 'Channel.recv', platform: 'demo-net' }],
+    ['listen', { operation: 'Network.listen', platform: 'demo-net' }],
+    ['accept', { operation: 'Network.accept', platform: 'demo-net' }],
+    ['recv', { operation: 'Network.recv', platform: 'demo-net' }],
+    ['send', { operation: 'Network.send', platform: 'demo-net' }],
+    ['closeHandle', { operation: 'Network.closeHandle', platform: 'demo-net' }],
 ]);
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';

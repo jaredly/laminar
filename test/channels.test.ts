@@ -23,8 +23,7 @@ fn connection(n) ~{
 }
 fn handle(mut ~conn) { () }
 type linear Conn := Int
-fn finish(mut c) { match c { mut Conn.(fd) -> try {closeHandle(fd)} catch {IoError(_) -> ()
- InvalidHandle(_) -> ()} } }
+fn finish(mut c) { match c { mut Conn.(fd) -> () } }
 type Box(a) := [Box(a)]
 `;
 /** A body that has queued one connection-owning job on `jobs`. */

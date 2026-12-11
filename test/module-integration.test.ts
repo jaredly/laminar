@@ -12,6 +12,7 @@ import { runTests, formatReports } from '../src/test-runner.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { stackModule as stack, moduleOptions } from './backend/module-fixtures.ts';
+import { legacyTaskSelection } from './platforms/test-host.ts';
 const options = moduleOptions();
 const source = 'import Stack as S\n{ let S.(xs) = S.push(S.of([1, 2]), 3)\n xs }';
 it('routes source checking and both emitters through the same explicit host', () => {
@@ -170,6 +171,8 @@ it('maps backend failures in imported implementations to dependency origins', ()
             ...options,
             host,
             target: wasm32Emscripten('test', 'emscripten-browser'),
+            // The imported module uses the task/channel runtime service.
+            platformSelection: legacyTaskSelection(),
         });
         throw Error('accepted unavailable capability');
     } catch (e) {

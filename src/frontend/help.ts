@@ -6,8 +6,7 @@ const help: Record<string, string> = {
     'opaque-representation': 'use an exported operation from the type’s declaring module',
     'orphan-declaration': 'put the function it names right after the signature',
     'invalid-effects': 'write `![]` alone for no effects, or leave it out and list the effects',
-    'unknown-effect':
-        'the effects are Stdout, Network, Spawn, Channel, Sleep and Heap',
+    'unknown-effect': 'the effects are Stdout and Heap',
     'missing-effects': 'write `![]` for a function that has no effects, as in `() ={![]}> ()`',
     'open-effects': 'list the effects the function may perform, as in `={![Stdout]}>`',
     'effect-in-constant': 'declare it as a function instead, with `fn`, and call that',

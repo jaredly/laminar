@@ -6,7 +6,9 @@
 import { expect, it } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CompileError, checkSource } from '../src/frontend.ts';
+// The low-level wrapper binds the former ambient scheduler names from the test platform, so
+// fixtures can still exercise task/channel diagnostics. Production `checkSource` rejects them.
+import { CompileError, checkSource } from './backend/checked-source.ts';
 
 const directory = join(import.meta.dir, 'diagnostics');
 

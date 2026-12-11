@@ -15,6 +15,30 @@ it('keeps the display operations out of every source binding map', () => {
         }
 });
 
+const removedHostServices = [
+    ['spawn', 'Task.spawn'],
+    ['sleep', 'Clock.sleep'],
+    ['chanNew', 'Channel.new'],
+    ['chanSend', 'Channel.send'],
+    ['chanRecv', 'Channel.recv'],
+    ['listen', 'Network.listen'],
+    ['accept', 'Network.accept'],
+    ['recv', 'Network.recv'],
+    ['send', 'Network.send'],
+    ['closeHandle', 'Network.closeHandle'],
+] as const;
+
+it('keeps the task, channel and network operations out of every source binding map', () => {
+    for (const [name] of removedHostServices) {
+        expect(movedHostServiceNames.get(name)?.platform).toBe('demo-net');
+        for (const linearTypes of [false, true])
+            for (const compatibility of [false, true])
+                expect(builtinSourceBindings(linearTypes, compatibility).has(name)).toBe(false);
+    }
+    for (const [name, operation] of removedHostServices)
+        expect(movedHostServiceNames.get(name)?.operation).toBe(operation);
+});
+
 it('removes every old member spelling from the source prelude', () => {
     const bindings = builtinSourceBindings();
     for (const [old, replacement] of movedBuiltinNames) {

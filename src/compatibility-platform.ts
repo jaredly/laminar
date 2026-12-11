@@ -3,16 +3,25 @@ import { declarationIdentity, definitionIdentity, unitIdentity } from './fronten
 import type { LocalPlatform } from './platform.ts';
 
 export const COMPATIBILITY_PLATFORM_VERSION = 1;
+/** Effects the surviving bundled operations declare; every one has an operation below. */
 export const compatibilityEffectOwners = {
     Stdout: 'Console',
+    Heap: 'Runtime',
+} as const;
+export type CompatibilityEffectName = keyof typeof compatibilityEffectOwners;
+/**
+ * Legacy spellings for effects whose operations are no longer ambient (Stage 4.5 removed the
+ * task, channel and network builtins). They remain resolvable in written signatures and print
+ * by their short names, so existing diagnostics and low-level fixtures keep their vocabulary;
+ * no bundled operation carries them. Stage 5 deletes the compatibility platform entirely.
+ */
+const removedCompatibilityEffectOwners = {
     Network: 'Network',
     Spawn: 'Task',
     Channel: 'Channel',
     Sleep: 'Clock',
-    Heap: 'Runtime',
 } as const;
-export type CompatibilityEffectName = keyof typeof compatibilityEffectOwners;
-/** Legacy effect spellings, as only the bundled package declares them. */
+/** The suggestion list names only effects a bundled operation still owns. */
 export const compatibilityEffectNames = Object.keys(compatibilityEffectOwners);
 /**
  * The effects the bundled package's declarations give each former builtin. This is bundled
@@ -23,20 +32,10 @@ export const compatibilityOperationEffects: Readonly<
 > = {
     print: ['Stdout'],
     write: ['Stdout'],
-    listen: ['Network'],
-    accept: ['Network'],
-    recv: ['Network'],
-    send: ['Network'],
-    closeHandle: ['Network'],
-    spawn: ['Spawn'],
-    chanNew: ['Channel'],
-    chanSend: ['Channel'],
-    chanRecv: ['Channel'],
-    sleep: ['Sleep'],
     heapsize: ['Heap'],
 };
-for (const [name, slots] of Object.entries(hostServiceEffectSlots))
-    if (compatibilityOperationEffects[name]?.length !== slots)
+for (const [name, effects] of Object.entries(compatibilityOperationEffects))
+    if (effects.length !== hostServiceEffectSlots[name])
         throw Error(`Bundled declarations of ${name} disagree with its service descriptor`);
 export const compatibilityPlatform: LocalPlatform = {
     schemaVersion: 1,
@@ -48,13 +47,15 @@ export const compatibilityPlatform: LocalPlatform = {
 };
 /** Same canonical module/declaration encoding as every selected local package. */
 export const compatibilityEffectAliases = new Map(
-    Object.entries(compatibilityEffectOwners).map(([name, owner]) => [
-        name,
-        declarationIdentity(`package/${encodeURIComponent(compatibilityPlatform.id)}/${owner}.lm`, [
-            owner,
+    Object.entries({ ...compatibilityEffectOwners, ...removedCompatibilityEffectOwners }).map(
+        ([name, owner]) => [
             name,
-        ]),
-    ]),
+            declarationIdentity(
+                `package/${encodeURIComponent(compatibilityPlatform.id)}/${owner}.lm`,
+                [owner, name],
+            ),
+        ],
+    ),
 );
 export { compatibilityDeclarationSources } from './compatibility-sources.ts';
 import {
@@ -95,9 +96,15 @@ export function compatibilitySuspendingEffects(): string[] {
         for (const effect of effects)
             carriers.set(effect, (carriers.get(effect) ?? true) && suspends);
     }
-    return [...carriers].flatMap(([effect, all]) =>
+    const suspending = [...carriers].flatMap(([effect, all]) =>
         all ? [compatibilityEffectAliases.get(effect)!] : [],
     );
+    // The task, channel and network effects no longer carry a bundled operation, but a
+    // platformless library that still writes one of their spellings keeps the conservative
+    // "may suspend" classification until Stage 5 removes the compatibility platform.
+    for (const effect of ['Network', 'Spawn', 'Channel', 'Sleep'])
+        suspending.push(compatibilityEffectAliases.get(effect)!);
+    return suspending;
 }
 export function compatibilityOperation(name: string): string {
     const effect = compatibilityOperationEffects[name]?.[0];

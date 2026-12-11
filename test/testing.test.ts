@@ -4,13 +4,21 @@ import { goTarget } from '../src/backend/target.ts';
 import { formatReports, runTests as baseRunTests } from '../src/test-runner.ts';
 import type { Mode } from '../src/frontend/mode.ts';
 import { internalOutputBindings, needsInternalOutput } from './backend/internal-output.ts';
+import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
-/** Test fixtures still print; keep their output oracle through the internal bindings. */
+/** Test fixtures still print and spawn; bind the removed globals from the test platform. */
 const runTests: typeof baseRunTests = (source, options = {}) =>
     baseRunTests(source, {
         ...options,
         ...(needsInternalOutput(source) && !options.serviceBindings
             ? { serviceBindings: internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source)) }
+            : {}),
+        ...(needsLegacyTaskBindings(source) && !options.platformSelection
+            ? {
+                  platformSelection: legacyTaskSelection(
+                      /^\s*\/\/\s*laminar: dual/m.test(source),
+                  ),
+              }
             : {}),
     });
 

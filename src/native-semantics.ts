@@ -342,17 +342,6 @@ const table = semantics({
     },
     print: { category: 'io', directCall: true, mayThrow: true, suspends: false, hostIo: true },
     write: { category: 'io', directCall: false, mayThrow: false, suspends: false, hostIo: true },
-    listen: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },
-    accept: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },
-    recv: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },
-    send: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },
-    closeHandle: {
-        category: 'io',
-        directCall: false,
-        mayThrow: true,
-        suspends: false,
-        hostIo: true,
-    },
     spawn: { category: 'task', directCall: false, mayThrow: false, suspends: true, hostIo: false },
     sleep: { category: 'task', directCall: false, mayThrow: false, suspends: true, hostIo: false },
     chanNew: {
