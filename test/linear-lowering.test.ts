@@ -5,6 +5,9 @@
  * src/value-passing/decompose.test.ts.
  */
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runJs } from '../src/backends/js/emit.ts';
 import { checkSource, compileLinear, CompileError } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
@@ -1113,4 +1116,79 @@ describe('what is not supported yet', () => {
     it('rejects dual mode when it is requested', () => {
         expect(() => compileLinear('1', { mode: 'dual' })).toThrow('does not support dual mode');
     });
+});
+
+// Phase 8 of docs/plans/allow-toplevel-errors.md: in defer mode a top-level expression may
+// throw beyond the entry's empty row. The linear/JS backend does not report an uncaught error
+// yet, so it says so rather than failing as an internal lowering fault.
+describe('a top-level expression that throws', () => {
+    const callThrows = 'type E := [Gone]\nfn f() { throw Gone }\nf()';
+    const alwaysThrows = 'type E := [Gone]\nthrow Gone';
+    const unsupported = (source: string, construct: string) => {
+        let thrown: unknown;
+        try {
+            compileLinear(source, { typeErrors: 'defer' });
+        } catch (error) {
+            thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(CompileError);
+        expect((thrown as CompileError).code).toBe('unsupported-linear');
+        expect((thrown as CompileError).message).toContain(construct);
+        expect((thrown as CompileError).message).not.toContain('linear-lowering');
+        return thrown as CompileError;
+    };
+
+    it('is unsupported when a call throws', () => {
+        const error = unsupported(callThrows, 'a top-level expression that throws');
+        expect(error.location?.line).toBe(3);
+    });
+
+    it('is unsupported when the expression always throws', () => {
+        const error = unsupported(alwaysThrows, 'a top-level expression that always throws');
+        expect(error.location?.line).toBe(2);
+    });
+
+    it('still fails earlier in strict mode', () => {
+        for (const source of [callThrows, alwaysThrows]) {
+            let thrown: unknown;
+            try {
+                compileLinear(source, { typeErrors: 'strict' });
+            } catch (error) {
+                thrown = error;
+            }
+            expect(thrown).toBeInstanceOf(CompileError);
+            expect((thrown as CompileError).code).toBe('uncaught-error');
+            expect((thrown as CompileError).code).not.toBe('unsupported-linear');
+        }
+    });
+
+    it('the run command reports it and exits nonzero', async () => {
+        const directory = mkdtempSync(join(tmpdir(), 'laminar-linear-uncaught-'));
+        try {
+            const file = join(directory, 'main.lm');
+            writeFileSync(file, callThrows);
+            const run = Bun.spawn(
+                [
+                    process.execPath,
+                    join(import.meta.dir, '../cli/laminar.ts'),
+                    'run',
+                    file,
+                    '--target',
+                    'js',
+                ],
+                { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' },
+            );
+            const [stdout, stderr, status] = await Promise.all([
+                new Response(run.stdout).text(),
+                new Response(run.stderr).text(),
+                run.exited,
+            ]);
+            expect(stdout).toBe('');
+            expect(stderr).toContain('unsupported-linear');
+            expect(stderr).toContain('a top-level expression that throws');
+            expect(status).toBe(1);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 60_000);
 });

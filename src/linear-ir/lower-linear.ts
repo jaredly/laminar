@@ -321,12 +321,19 @@ class Lowering {
         return this.flows.get(id) ?? broken(`${id} is not a lens`);
     }
 
-    /** The entry block of a unit. */
+    /**
+     * The entry block of a unit. In defer mode a top-level expression may throw beyond the
+     * entry's empty row; that error is uncaught and would have to be reported by `runJs` and
+     * `emitJs`, which this backend cannot do yet.
+     */
     entry(): LinearUnit {
         const root = this.at.block;
-        const made = this.block(this.unit.entry) ?? broken('an entry that always throws');
+        const made =
+            this.block(this.unit.entry) ??
+            unsupported('a top-level expression that always throws', this.unit.entry.origin);
         this.at.block.result = this.var(made);
-        if (this.frame.raised.length) broken('an entry that throws');
+        if (this.frame.raised.length)
+            unsupported('a top-level expression that throws', this.unit.entry.origin);
         this.endAtTraps(root);
         return { entry: root };
     }
