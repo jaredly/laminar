@@ -507,9 +507,10 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                 pat.child.items.length === 1 &&
                 isSpread(pat.child.items[0])
             ) {
-                const patLevel = listLevels.indexOf(pat.child.kind.text as '');
+                const levels = node.listPrecedence ?? listLevels;
+                const patLevel = levels.indexOf(pat.child.kind.text as '');
                 const childLevel =
-                    node.child.type === 'list' ? listLevels.indexOf(node.child.kind) : null;
+                    node.child.type === 'list' ? levels.indexOf(node.child.kind) : null;
                 // don't ignore strings
                 if (
                     patLevel !== -1 &&
