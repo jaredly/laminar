@@ -1,12 +1,10 @@
 /**
- * The bundled display operation, bound under its former source names for tests that inspect
- * generated IR or cleanup output. Production source cannot resolve `print` or `write`; they
- * survive only as internal compatibility plumbing until Stage 5. Tests that only need captured
- * output should prefer the in-repo test platform (`test/platforms/test-host.ts`); this helper
- * keeps low-level backend and linear-IR fixtures whose output is the oracle honest without
- * reaching for an example platform.
+ * The former `print`/`write` bindings, supplied by the test-only legacy platform selection.
+ * Low-level linear-IR and backend fixtures whose output is their oracle use this to keep that
+ * oracle; production source cannot resolve either name. New tests that need captured output
+ * should prefer the in-repo test platform (`test/platforms/test-host.ts`).
  */
-import { bundledPlatformSelection } from '../../src/compatibility-platform.ts';
+import { legacySelection } from '../platforms/legacy-host.ts';
 import type { CompilerServiceBindings } from '../../src/runtime-services.ts';
 
 /** Whether a fixture refers to either former output global as a bare name. */
@@ -17,7 +15,7 @@ export function needsInternalOutput(source: string): boolean {
 
 export function internalOutputBindings(linearTypes = false): CompilerServiceBindings {
     return new Map(
-        [...bundledPlatformSelection(linearTypes).bindings].filter(
+        [...legacySelection(linearTypes).bindings].filter(
             ([name]) => name === 'print' || name === 'write',
         ),
     );

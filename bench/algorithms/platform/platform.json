@@ -1,0 +1,54 @@
+{
+    "schemaVersion": 1,
+    "id": "local:bench-algorithms",
+    "root": ".",
+    "modules": ["Console"],
+    "entries": [],
+    "adapters": [
+        {
+            "id": "local:bench-algorithms/c-native",
+            "profile": "c-native",
+            "abiVersion": 1,
+            "runtimeServices": {
+                "schemaVersion": 1,
+                "operations": {
+                    "Console.getInput": {
+                        "service": "runtime.getInput",
+                        "version": 1,
+                        "effects": ["Console.Stdin", "Console.Stdout"]
+                    }
+                }
+            }
+        },
+        {
+            "id": "local:bench-algorithms/go-native",
+            "profile": "go-native",
+            "abiVersion": 1,
+            "runtimeServices": {
+                "schemaVersion": 1,
+                "operations": {
+                    "Console.getInput": {
+                        "service": "runtime.getInput",
+                        "version": 1,
+                        "effects": ["Console.Stdin", "Console.Stdout"]
+                    }
+                }
+            }
+        },
+        {
+            "id": "local:bench-algorithms/ts-node",
+            "profile": "ts-node",
+            "abiVersion": 1,
+            "runtimeServices": {
+                "schemaVersion": 1,
+                "operations": {
+                    "Console.getInput": {
+                        "service": "runtime.getInput",
+                        "version": 1,
+                        "effects": ["Console.Stdin", "Console.Stdout"]
+                    }
+                }
+            }
+        }
+    ]
+}

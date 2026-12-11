@@ -1,4 +1,4 @@
-import { compatibilityEffectAliases } from '../src/compatibility-platform.ts';
+import { legacyEffectAliases as compatibilityEffectAliases } from './platforms/test-host.ts';
 import { describe, expect, it } from 'bun:test';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';

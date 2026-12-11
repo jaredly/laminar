@@ -249,7 +249,7 @@ it('does not execute root production expressions while running dependency tests'
     const reports = runTests(
         // Production expressions are checked but never added to a test's executable unit.
         'import Stack\nheapsize()\ntest "root" { assert(true) }',
-        { ...options, dependencies: true },
+        { ...options, dependencies: true, platformSelection: legacyTaskSelection() },
     );
     expect(reports).toHaveLength(3);
     expect(reports.every((r) => r.output === '' && !r.failure)).toBe(true);

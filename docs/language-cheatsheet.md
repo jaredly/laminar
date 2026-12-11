@@ -172,8 +172,13 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow platform's entry.
   Effectful host services (console I/O, files, randomness, tasks, channels, network) come from
   the selected platform, not ambient globals: call `Console.getInput(...)`, never `getInput`.
-  The old compatibility globals (`print`, `getInput`, `sleep`, `random`) are still resolving
-  during migration but are being removed in stages (`docs/plans/no-builtin-effects.md`).
+  `print`, `getInput`, `waitKey`, `sleep`, `random`, file, channel and network names are
+  unbound outside a platform that declares them; so are the short effect spellings such as
+  `!Stdout` and `!Sleep`.
+- A program with no `app` header is a pure library or script. It can declare and evaluate
+  values, but it performs no effects and names none. `laminar run` prints its final
+  expression's result as a JSON line through the reference host; a definition-only file prints
+  nothing.
 
 ## Minimal pure-mode example
 

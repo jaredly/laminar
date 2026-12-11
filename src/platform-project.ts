@@ -35,10 +35,6 @@ import {
     type ValidatedAssemblySection,
 } from './boundary/index.ts';
 import { collectFile, collectTree } from './boundary/assemble/index.ts';
-import {
-    COMPATIBILITY_PLATFORM_VERSION,
-    bundledDeclarationSources,
-} from './compatibility-platform.ts';
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { CompileError, type TypeErrorMode } from './frontend.ts';
 import type { Mode } from './frontend/mode.ts';
@@ -419,11 +415,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         {
             id: 'platform-compiler',
             fingerprint: stableHash(
-                canonicalJson({
-                    effectInterface: EFFECT_INTERFACE_VERSION,
-                    compatibility: COMPATIBILITY_PLATFORM_VERSION,
-                    drivers: bundledDeclarationSources(),
-                }),
+                canonicalJson({ effectInterface: EFFECT_INTERFACE_VERSION }),
             ),
         },
         ...schemaFingerprints(prepared.resolvedSchemas),

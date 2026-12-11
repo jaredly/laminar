@@ -1,4 +1,4 @@
-import { freezePlatformSelection } from './compatibility-platform.ts';
+import { freezePlatformSelection } from './runtime-services.ts';
 import { requireImport } from './runtime-imports.ts';
 import {
     declarationIdentity,
@@ -443,7 +443,7 @@ export function platformModuleOptions(
     const owners = new Map<string, boolean>(packageSources.map((s) => [s.id, true]));
     return {
         host,
-        legacyEffects: false,
+        platformSelected: true,
         authorizeHosted: (source) => owners.get(source.id) === true,
         resolveImport(request) {
             const owned = owners.get(request.importer.id) === true;
@@ -1137,7 +1137,6 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         /** Module-graph options of this selection, for callers that check more source with it. */
         moduleOptions: options,
         selection: freezePlatformSelection({
-            kind: 'explicit' as const,
             ownerId: platform.id,
             authority: structuredClone(runtimeAuthority),
             bindings: new Map(

@@ -1,9 +1,8 @@
-import { compatibilityEffectAliases } from '../../src/compatibility-platform.ts';
 import { describe, expect, it } from 'bun:test';
 import { analyzeProgram, MemoryModuleHost } from '../../src/modules.ts';
 import { validateBoundary, type HostedOperationInput } from '../../src/boundary/index.ts';
 import type { SemanticType } from '../../src/frontend/elaborated.ts';
-import { bindingFile, buildFixture } from './helpers.ts';
+import { bindingFile, boundaryEffectAliases, buildFixture } from './helpers.ts';
 
 const fixture = () =>
     buildFixture({
@@ -33,7 +32,10 @@ describe('stage 1 portable boundary gate', () => {
                 'type Console := {}\nimpl Console {\nline :: (String) ={!Stdout}> ()\nfn line(text) { () }\n}',
         };
         const root = { id: '/app/main.lm', path: '/app/main.lm', text: modules['/app/main.lm'] };
-        const checked = analyzeProgram(root, { host: new MemoryModuleHost(modules) });
+        const checked = analyzeProgram(root, {
+            host: new MemoryModuleHost(modules),
+            effectAliases: boundaryEffectAliases,
+        });
         const iface = [...checked.interfaces.values()].find(
             (entry) => entry.source.id === '/app/Console.lm',
         )!;
@@ -48,6 +50,7 @@ describe('stage 1 portable boundary gate', () => {
                 ),
             }),
             moduleInterfaces: new Map([['/app/Console.lm', iface]]),
+            effectAliases: boundaryEffectAliases,
         });
         expect(callers.diagnostics).toEqual([]);
         expect(callers.elaborations.some((entry) => entry.sourceId === '/app/Console.lm')).toBe(
@@ -193,13 +196,14 @@ describe('stage 1 portable boundary gate', () => {
         }
     });
 
-    it('does not let caller configuration disable compiler-known suspending effects', () => {
+    it('rejects an operation carrying a caller-declared suspending effect', () => {
         const input = fixture();
         const original = input.operations[0]!;
         if (original.signature.tag !== 'fn') throw Error('function expected');
+        const sleep = boundaryEffectAliases.get('Sleep')!;
         const signature = {
             ...original.signature,
-            effects: { id: 'e', names: [compatibilityEffectAliases.get('Sleep')!], includes: [] },
+            effects: { id: 'e', names: [sleep], includes: [] },
         };
         const operations = [{ ...original, signature }, input.operations[1]!];
         const result = validateBoundary(
@@ -214,7 +218,7 @@ describe('stage 1 portable boundary gate', () => {
             {
                 ...input.spec,
                 operations,
-                suspendingEffects: [],
+                suspendingEffects: [sleep],
                 bindings: bindingFile(input),
             },
         );

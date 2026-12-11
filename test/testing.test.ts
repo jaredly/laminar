@@ -3,19 +3,15 @@ import { checkSource, compileSource, CompileError } from './backend/checked-sour
 import { goTarget } from '../src/backend/target.ts';
 import { formatReports, runTests as baseRunTests } from '../src/test-runner.ts';
 import type { Mode } from '../src/frontend/mode.ts';
-import { internalOutputBindings, needsInternalOutput } from './backend/internal-output.ts';
-import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
+import { legacySelection, needsLegacyBindings } from './platforms/legacy-host.ts';
 
 /** Test fixtures still print and spawn; bind the removed globals from the test platform. */
 const runTests: typeof baseRunTests = (source, options = {}) =>
     baseRunTests(source, {
         ...options,
-        ...(needsInternalOutput(source) && !options.serviceBindings
-            ? { serviceBindings: internalOutputBindings(/^\s*\/\/\s*laminar: dual/m.test(source)) }
-            : {}),
-        ...(needsLegacyTaskBindings(source) && !options.platformSelection
+        ...(needsLegacyBindings(source) && !options.platformSelection
             ? {
-                  platformSelection: legacyTaskSelection(
+                  platformSelection: legacySelection(
                       /^\s*\/\/\s*laminar: dual/m.test(source),
                   ),
               }

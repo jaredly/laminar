@@ -41,8 +41,8 @@ export type ModuleUnit = {
     docs: DocIndex;
 };
 export type ModuleGraphOptions = {
-    /** Instance-local resolved compiler input; explicit selections disable compatibility. */
-    platformSelection?: import('./compatibility-platform.ts').ResolvedPlatformSelection;
+    /** Instance-local resolved compiler input for an application that selects a platform. */
+    platformSelection?: import('./runtime-services.ts').ResolvedPlatformSelection;
     /** Compiler-owned checked module interfaces. No source syntax can register these. */
     moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
     host?: ModuleHost;
@@ -51,9 +51,14 @@ export type ModuleGraphOptions = {
     additionalSources?: readonly SourceUnit[];
     /** Compiler-only names used while checking a selected package contract. */
     rootImports?: readonly { source: SourceUnit; alias: string }[];
-    /** Temporary effect-name bridge; selected explicit platforms set this to false. */
-    legacyEffects?: boolean;
     serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
+    /**
+     * Short effect spellings supplied by an explicit selection. Production platform checking
+     * supplies its declared effects through imports instead; test fixtures may pass aliases.
+     */
+    effectAliases?: ReadonlyMap<string, string>;
+    /** Checking a selected platform package: ungranted host services are platform gaps. */
+    platformSelected?: boolean;
     authorizeHosted?: (source: SourceUnit) => boolean;
     /** Package-aware resolver; called before ordinary slash-path resolution. */
     resolveImport?: (request: ImportRequest) => SourceUnit | undefined;

@@ -1,5 +1,9 @@
 # No builtin effects: move `getInput`, `waitKey` and friends into a platform
 
+Status: complete. Stages 0–4.5 landed per family; Stage 5 deleted the compatibility platform,
+made platformless programs pure libraries/scripts (their `run` result prints through the
+reference host), and moved the algorithm benchmark corpus onto a dedicated platform.
+
 Request: [`docs/tasks/no-builtin-effects.md`](../tasks/no-builtin-effects.md). Remove `getInput`, `waitKey` and the
 other effectful builtins from the core runtime, add a `demo-io` platform, and migrate platformless
 examples onto it.

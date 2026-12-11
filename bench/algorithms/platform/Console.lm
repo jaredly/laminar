@@ -1,0 +1,13 @@
+// Line input for the benchmark corpus. The compiler's `runtime.getInput` service implements it
+// on the reference evaluator, C and Go, so the harness can feed each fixture on stdin.
+type Console := {}
+impl Console {
+    effect Stdout
+    effect Stdin
+
+    type Error = [IoError({message: String, operation: String, resource: String})]
+
+    // Writes the prompt to stdout, then reads one stdin line without its newline (end of input
+    // ends the line).
+    hosted getInput :: (String) ={Error, ![Stdin, Stdout]}> String
+}

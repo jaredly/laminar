@@ -6,6 +6,7 @@
  * here key backend runtime implementations and are never source-visible bindings.
  */
 export const hostServiceEffectSlots: Readonly<Record<string, number>> = {
+    getInput: 2,
     print: 1,
     write: 1,
     spawn: 1,

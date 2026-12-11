@@ -131,7 +131,13 @@ compiler checkout (or Git archive with its exact revision in `REVISION`) using
 `--compiler-root /path/to/compiler`. The harness and workload sources always come
 from this checkout; only compiler imports change. Environment metadata records
 both revisions and dirty state. The selected compiler must support the harness's
-`checkSource`/`compileProgram`/`buildCompiled` API.
+`preparePlatformProject`/`compileProgram`/`buildCompiled` API.
+
+The corpus is an application of `platform/`, a minimal benchmark platform whose
+`Console.getInput` is the compiler's `runtime.getInput` service. This keeps the
+reference evaluator, C and Go builds on the same checked operation while source
+itself has no ambient input global. `laminar/io.lm` carries the `app` header, so
+the web playground classifies each benchmark as platform-only.
 
 For reproducible source comparisons, use identical fixed sizes and batch counts
 for all cases; independently calibrated batches may differ and cannot be directly

@@ -1,6 +1,5 @@
 // Public builtin spellings and their existing native identities. Runtime contracts remain
 // in builtins.ts, independent of which names the source prelude makes visible.
-import { bundledPlatformSelection } from '../compatibility-platform.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeImports, type RuntimeImport } from '../runtime-imports.ts';
 import { builtinTypes } from './builtins.ts';
@@ -9,19 +8,8 @@ import type { Scheme } from './types.ts';
 
 export type BuiltinSourceEntry = { native: string } & (
     | { visibility: 'member'; owner: string; member: string }
-    | { visibility: 'global' | 'intrinsic' | 'internal' | 'service' }
+    | { visibility: 'global' | 'intrinsic' | 'service' }
 );
-
-/**
- * Bundled compatibility operations that survive only as internal runtime plumbing: the
- * final-expression display and the backend runtime implementations. They are never
- * source-visible names. Stage 5 decides what display means and deletes this path.
- */
-export const internalCompatibilityOperations: ReadonlySet<string> = new Set(['print', 'write']);
-
-/** Whether a bundled compatibility binding must stay out of every source scope. */
-export const isInternalCompatibilityOperation = (name: string): boolean =>
-    internalCompatibilityOperations.has(name);
 
 /** Every native must have an explicit source-visibility decision, including retained globals. */
 export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
@@ -66,7 +54,6 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         'panic',
         'assert',
         'assertEqual',
-        'heapsize',
         // Polymorphic word operations retain their generic signatures.
         'bitAnd',
         'bitOr',
@@ -77,14 +64,13 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         'bitRotateLeft',
         'bitRotateRight',
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
-    // Display-only plumbing for platformless final expressions. Deleted with the
-    // compatibility display in Stage 5; never a source binding in the meantime.
-    ...[...internalCompatibilityOperations].map(
-        (native): BuiltinSourceEntry => ({ native, visibility: 'internal' }),
-    ),
-    // Compiler runtime-service templates. Only an explicit platform's runtimeServices slots
-    // bind these names; they are never part of the default source prelude.
+    // Compiler runtime-service templates. Only an explicit platform's runtimeServices table
+    // binds these names; they are never part of the default source prelude.
     ...[
+        'getInput',
+        'print',
+        'write',
+        'heapsize',
         'spawn',
         'sleep',
         'chanNew',
@@ -149,13 +135,11 @@ export function builtinMemberBindings(
 /** Source prelude: retained globals, protected syntax natives and qualified members. */
 export function builtinSourceBindings(
     linearTypes = false,
-    compatibility = true,
 ): Map<string, { scheme: Scheme; definition: string }> {
     const schemes = builtinTypes(linearTypes);
     return new Map([
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member' ||
-            entry.visibility === 'internal' ||
             entry.visibility === 'service' ||
             isHostService(entry.native)
                 ? []
@@ -170,11 +154,6 @@ export function builtinSourceBindings(
                   ],
         ),
         ...builtinMemberBindings(linearTypes),
-        ...(compatibility
-            ? [...bundledPlatformSelection(linearTypes).bindings].filter(
-                  ([name]) => !isInternalCompatibilityOperation(name),
-              )
-            : []),
     ]);
 }
 

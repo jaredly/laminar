@@ -6,28 +6,9 @@
  * the generic `ReferenceOptions.foreign` hook this module supplies; the scheduler operations are
  * compiler runtime services, exactly as an explicit platform declares them.
  */
-import {
-    decodeDeclarationIdentity,
-    declarationIdentity,
-    definitionIdentity,
-    unitIdentity,
-} from '../../src/frontend/identity.ts';
+import { decodeDeclarationIdentity } from '../../src/frontend/identity.ts';
 import { MemoryModuleHost } from '../../src/modules.ts';
 import { preparePlatformProject } from '../../src/platform.ts';
-import {
-    bundledPlatformSelection,
-    compatibilityEffectAliases,
-    compatibilityPlatform,
-    freezePlatformSelection,
-    type ResolvedPlatformSelection,
-} from '../../src/compatibility-platform.ts';
-import {
-    createServiceBinding,
-    serviceScheme,
-    type CompilerServiceBindings,
-    type RuntimeServiceBinding,
-} from '../../src/runtime-services.ts';
-import { importScheme } from '../../src/typed-ir/lower-typed.ts';
 import {
     executeTypedProgram,
     foreignError,
@@ -506,92 +487,12 @@ export function startTestHost(
     });
 }
 
-/**
- * The test platform's source-compatible scheduler names. Low-level compiler tests use bare
- * `spawn`, `sleep` and `chan*` fixtures; production source only binds them through an explicit
- * platform's `runtimeServices.slots`. The names here are compatibility identities (so the
- * written effect spellings and printed types stay stable) but they are supplied by this
- * test-only selection, not by the bundled platform, which no longer knows these operations.
- */
-const legacyTaskOperations = [
-    { slot: 'spawn', owner: 'Task', name: 'spawn', service: 'task.spawn', effect: 'Spawn' },
-    {
-        slot: 'chanNew',
-        owner: 'Channel',
-        name: 'chanNew',
-        service: 'channel.new',
-        effect: 'Channel',
-    },
-    {
-        slot: 'chanSend',
-        owner: 'Channel',
-        name: 'chanSend',
-        service: 'channel.send',
-        effect: 'Channel',
-    },
-    {
-        slot: 'chanRecv',
-        owner: 'Channel',
-        name: 'chanRecv',
-        service: 'channel.receive',
-        effect: 'Channel',
-    },
-    { slot: 'sleep', owner: 'Clock', name: 'sleep', service: 'clock.sleep', effect: 'Sleep' },
-] as const;
 
-/** Whether a fixture calls one of the removed ambient scheduler names as a bare function. */
-export function needsLegacyTaskBindings(source: string): boolean {
-    return /(?<![A-Za-z0-9_.])(?:spawn|sleep|chanNew|chanSend|chanRecv)\b/.test(source);
-}
-
-const legacyTaskSelections = new Map<boolean, ResolvedPlatformSelection>();
-
-/**
- * A compatibility-shaped selection for tests: the surviving bundled operations plus the
- * compiler's scheduler services under their former bare spellings. It is never a production
- * selection and disappears with the compatibility platform in Stage 5.
- */
-export function legacyTaskSelection(linearTypes = false): ResolvedPlatformSelection {
-    const cached = legacyTaskSelections.get(linearTypes);
-    if (cached) return cached;
-    const base = bundledPlatformSelection(linearTypes);
-    const bindings: CompilerServiceBindings = new Map(base.bindings);
-    const authorityBindings: RuntimeServiceBinding[] = [...base.authority.bindings];
-    const operations = [...base.authority.operations];
-    const slots = { ...base.authority.slots };
-    const sourceId = `package/${encodeURIComponent(compatibilityPlatform.id)}`;
-    for (const operation of legacyTaskOperations) {
-        const module = `${sourceId}/${operation.owner}.lm`;
-        const definition = definitionIdentity(
-            unitIdentity(module),
-            declarationIdentity(module, [operation.owner, operation.name]),
-        );
-        const effects = [compatibilityEffectAliases.get(operation.effect)!];
-        const scheme = serviceScheme(operation.service, effects, linearTypes);
-        bindings.set(operation.slot, { scheme, definition, service: operation.service });
-        authorityBindings.push(
-            createServiceBinding(importScheme(definition, scheme), compatibilityPlatform.id, {
-                service: operation.service,
-                effects,
-                version: 1,
-            }),
-        );
-        operations.push({ id: definition, implementation: 'service' });
-        slots[operation.slot] = definition;
-    }
-    const selected = freezePlatformSelection({
-        kind: 'compatibility',
-        ownerId: compatibilityPlatform.id,
-        authority: {
-            schemaVersion: 1,
-            ownerId: compatibilityPlatform.id,
-            compatibility: true,
-            bindings: authorityBindings,
-            operations,
-            slots,
-        },
-        bindings,
-    });
-    legacyTaskSelections.set(linearTypes, selected);
-    return selected;
-}
+// Legacy bare-name fixture selection lives in its own test-only module.
+export {
+    legacySelection,
+    legacyTaskSelection,
+    legacyEffectAliases,
+    needsLegacyBindings,
+    needsLegacyTaskBindings,
+} from './legacy-host.ts';

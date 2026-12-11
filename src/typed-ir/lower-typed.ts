@@ -1,5 +1,4 @@
 import { isHostService } from '../host-services.ts';
-import { installCompatibilityEntry } from '../compatibility-entry.ts';
 import { installRuntimeWrappers } from '../runtime-services.ts';
 import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
@@ -1565,7 +1564,6 @@ export function lowerTypedProgram(
     if (authority) {
         program.runtimeAuthority = structuredClone(authority);
         installRuntimeWrappers(program);
-        installCompatibilityEntry(program);
     }
     if (verifyIR) verifyTypedProgram(program);
     return freezeTree(program);

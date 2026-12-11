@@ -7,8 +7,7 @@ import { lowerTypedProgram } from '../../src/typed-ir/lower-typed.ts';
 import type { Elaboration } from '../../src/frontend/elaborated.ts';
 import type { TypeEnvironment } from '../../src/frontend/infer.ts';
 import { declaredMode, policyFor } from '../../src/frontend/mode.ts';
-import { internalOutputBindings, needsInternalOutput } from './internal-output.ts';
-import { legacyTaskSelection, needsLegacyTaskBindings } from '../platforms/test-host.ts';
+import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
 
 /**
  * Check a source on `checker`, in dependency order. The elaborations are in the order of
@@ -51,18 +50,16 @@ export function typedProgram(
 ) {
     // A `// laminar: dual` pragma selects the dual language, as it does for the compiler.
     const declared = declaredMode(source);
-    // This low-level test helper retains the bundled display operations as internal service
-    // bindings, so legacy IR fixtures keep their output oracle. Production source never
-    // resolves `print` or `write`; the negative tests use `checkSource` directly.
+    // This low-level test helper binds the removed names through the test-only legacy platform
+    // selection, so legacy IR fixtures keep their output oracle. Production source never
+    // resolves them; the negative tests use the production `checkSource` directly.
     const linearTypes = declared === 'dual';
     const checker = new Checker(
         opts?.environment,
         undefined,
         typeof declared === 'string' ? policyFor(declared) : undefined,
-        undefined,
-        opts?.serviceBindings ??
-            (needsInternalOutput(source) ? internalOutputBindings(linearTypes) : undefined),
-        needsLegacyTaskBindings(source) ? legacyTaskSelection(linearTypes) : undefined,
+        opts?.serviceBindings,
+        needsLegacyBindings(source) ? legacySelection(linearTypes) : undefined,
     );
     const elaborations = elaborateSource(source, checker);
     return lowerTypedProgram(

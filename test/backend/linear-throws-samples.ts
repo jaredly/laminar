@@ -11,7 +11,7 @@ import { checkSource } from '../../src/compiler.ts';
 import type { LinearProgram } from '../../src/linear-ir/linear-ir.ts';
 import { lowerLinearProgram } from '../../src/linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from '../../src/linear-ir/verify-linear.ts';
-import { internalOutputBindings } from './internal-output.ts';
+import { legacySelection } from '../platforms/legacy-host.ts';
 
 /** Clears the mark on every shared read, leaving a plain `dup`. */
 function withoutSharing(node: unknown): void {
@@ -23,7 +23,7 @@ function withoutSharing(node: unknown): void {
 /** Check, lower and verify a dual-mode program. */
 export function lowerDual(source: string): LinearProgram {
     const typed = structuredClone(
-        checkSource(source, { serviceBindings: internalOutputBindings(true) }),
+        checkSource(source, { platformSelection: legacySelection(true) }),
     );
     withoutSharing(typed);
     const program = lowerLinearProgram(typed);

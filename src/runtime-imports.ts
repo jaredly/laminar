@@ -384,6 +384,16 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Consumes a string and lists its Unicode code points',
     },
     {
+        name: 'getInput',
+        signature: () => fn([reads(string)], plain(string)),
+        arguments: ['owned'],
+        result: 'owned',
+        capability: 'stdin',
+        backends: all,
+        semantics:
+            'Writes the consumed prompt to stdout, then reads one stdin line without its newline (end of input ends the line)',
+    },
+    {
         name: 'print',
         signature: () => fn([reads(string)], plain(tuple())),
         arguments: ['owned'],
@@ -465,6 +475,7 @@ const importDefinitions: readonly RuntimeImport[] = [
 
 /** Each contract becomes part of the registry signature before inference/generalization. */
 const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
+    getInput: ['IoError'],
     print: ['IoError'],
     write: ['IoError'],
     array: ['InvalidArrayLength', 'ResourceLimit'],
@@ -536,6 +547,7 @@ const tsImports = new Set([
     'fst',
     'charList',
     'print',
+    'getInput',
 ]);
 /** Direct Wasm owns these implementations; host I/O beyond stdout is unavailable. */
 const wasmImports = new Set([

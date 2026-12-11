@@ -187,12 +187,11 @@ test "in parentheses" {
             `type Stack := Vector(Int)
 impl Stack {
     fn size(n) { n + 100 }
-    fn print(n) { size(n) + 1 }
-    fn both(n) { print(n) }
+    fn dup(n) { size(n) + 1 }
+    fn both(n) { dup(n) }
 }
 test "builtins" {
     let ${mut}v = [:1, 2:]
-    heapsize()
     assertEqual((Vector.size(~v), Stack.size(1), Stack.both(1)), (2, 101, 102))
 }`,
             mode,

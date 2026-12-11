@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from './backend/checked-source.ts';
-import { bundledPlatformSelection, compatibilityOperation } from '../src/compatibility-platform.ts';
+import { legacySelection } from './platforms/legacy-host.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -161,9 +161,12 @@ const inTry = () => {
     );
 };
 const printingTrap = (): TypedProgram => {
-    // `print` is the bundled platform's checked operation, taken from a checked program.
-    const checked = checkSource('try print("") catch { IoError(_) -> () }', { platformSelection: bundledPlatformSelection() });
-    const operation = compatibilityOperation('print');
+    // `print` is the test platform's checked operation, taken from a checked program.
+    const selection = legacySelection();
+    const checked = checkSource('try print("") catch { IoError(_) -> () }', {
+        platformSelection: selection,
+    });
+    const operation = selection.bindings.get('print')!.definition;
     const imported = checked.imports.find((entry) => entry.definition === operation)!;
     const printType = imported.type as any;
     const throws = printType.throws;

@@ -1,4 +1,4 @@
-import { runtimeDefinition, compatibilityDisplayBinding } from '../../runtime-services.ts';
+import { runtimeDefinition } from '../../runtime-services.ts';
 import { verifyIR } from '../../verification.ts';
 import { isLocal, mapScope } from '../../backend/imperative/statements.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
@@ -139,16 +139,6 @@ export function lowerGo(
     const star = (operand: Expr): Expr =>
         activeLocals ? activeLocals.deref(operand) : derefText(operand);
     if (verifyIR) verifyConcreteProgram(program);
-    const entryDisplay = !options.boundary
-        ? compatibilityDisplayBinding(program.semantic.program)
-        : undefined;
-    if (entryDisplay)
-        requireImport(
-            `native/${entryDisplay.behavior.name}`,
-            'go',
-            program.target,
-            `${program.semantic.program.runtimeAuthority!.entry!.wrapper}/origin`,
-        );
     // Every import reaching Go must be registered, implemented and available on the target.
     const imports = program.semantic.program.imports
         .map((i) => runtimeDefinition(program.semantic.program, i.definition))

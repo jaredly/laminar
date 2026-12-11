@@ -1,5 +1,5 @@
 import { buildBoundaryFixture } from '../../src/boundary/index.ts';
-import { cNativeTarget } from './helpers.ts';
+import { boundaryEffectAliases, cNativeTarget } from './helpers.ts';
 
 const cTarget = cNativeTarget;
 
@@ -74,6 +74,7 @@ export function buildRich(
     mode: 'pure' | 'dual' = 'pure',
 ) {
     const fixture = buildBoundaryFixture({
+        effectAliases: boundaryEffectAliases,
         root: '/app/main.lm',
         modules: {
             '/app/main.lm': MAIN_MODULE,

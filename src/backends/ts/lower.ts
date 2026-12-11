@@ -1,4 +1,4 @@
-import { runtimeDefinition, compatibilityDisplayBinding } from '../../runtime-services.ts';
+import { runtimeDefinition } from '../../runtime-services.ts';
 import { verifyIR } from '../../verification.ts';
 import { cleanupPermissions } from '../../optimized-ir/permissions.ts';
 import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
@@ -212,8 +212,6 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const name = (id: string) => typeNames.get(id) ?? moduleNames.get(id);
     const exportSpecs = options.exports ?? [];
     const library = exportSpecs.length > 0;
-    const display = !library ? compatibilityDisplayBinding(program) : undefined;
-    if (display) requireImport(`native/${display.behavior.name}`, 'ts');
     const walk = (b: IRBlock): typeof b.instructions =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
     const taskNatives = new Set(nativeNamesInCategory('task'));

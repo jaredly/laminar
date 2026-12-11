@@ -19,7 +19,6 @@ const code = (source: string) => {
         undefined,
         undefined,
         dualMode,
-        undefined,
         internalOutputBindings(true),
         needsLegacyTaskBindings(source) ? legacyTaskSelection(true) : undefined,
     );
