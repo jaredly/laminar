@@ -43,3 +43,31 @@ it('emits, builds and runs direct Wasm without a foreign compiler', async () => 
         await rm(directory, { recursive: true });
     }
 });
+
+it('exits nonzero when a Wasm program reaches an uncaught error', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'laminar-wasm-uncaught-'));
+    try {
+        const input = join(directory, 'uncaught.lm');
+        await writeFile(input, 'type E := [Gone]\nfn f() { throw Gone }\nf()\n');
+        const child = Bun.spawn(
+            [
+                process.execPath,
+                join(import.meta.dir, '../../cli/laminar.ts'),
+                'run',
+                input,
+                '--target',
+                'wasm',
+            ],
+            { stdout: 'pipe', stderr: 'pipe' },
+        );
+        const [status, stdout, stderr] = await Promise.all([
+            child.exited,
+            new Response(child.stdout).text(),
+            new Response(child.stderr).text(),
+        ]);
+        expect(status).not.toBe(0);
+        expect(`${stdout}${stderr}`).toContain('wasm-runtime');
+    } finally {
+        await rm(directory, { recursive: true });
+    }
+});

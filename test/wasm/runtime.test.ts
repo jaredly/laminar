@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compileWasmSource } from '../../src/compiler-core.ts';
@@ -127,4 +127,43 @@ it('preserves deferred fatal diagnostics in the binary', () => {
     const compiled = compileWasmSource('1 + true', { typeErrors: 'defer' });
     expect(compiled.diagnostics.length).toBeGreaterThan(0);
     expect(() => runWasm(compiled.bytes)).toThrow(/type-mismatch/);
+});
+
+// Phase 7 of docs/plans/allow-toplevel-errors.md: in defer mode an error beyond the entry's
+// declared row traps. The value is left in the `error` global undecoded (a recorded limitation),
+// so only the nonzero exit is asserted.
+describe('uncaught top-level errors', () => {
+    const trap = (source: string) => {
+        const compiled = compileWasmSource(source, { typeErrors: 'defer' });
+        expect(compiled.diagnostics).toEqual([]);
+        let failure: { code?: string } | undefined;
+        try {
+            runWasm(compiled.bytes);
+        } catch (error) {
+            failure = error as { code?: string };
+        }
+        return failure;
+    };
+
+    it('traps when a top-level call throws beyond the entry row', () => {
+        expect(
+            trap(`type E := [Gone]
+fn f() { throw Gone }
+f()`),
+        ).toMatchObject({ code: 'wasm-runtime' });
+    });
+
+    it('traps when a throwing function coerced to an empty-row callback escapes', () => {
+        // The synthesized adapter's rest arm throws with an empty contract row. Before an
+        // uncaught throw trapped, the error leaked through the callback call (whose ABI has no
+        // error) and the later `try` swallowed it, so the program exited normally.
+        expect(
+            trap(`type E := [Gone]
+fn f() { throw Gone }
+run :: (() ={}> ()) => ()
+fn run(cb) { cb() }
+{run(f)
+ try { 1 } catch { _ -> 2 }}`),
+        ).toMatchObject({ code: 'wasm-runtime' });
+    });
 });

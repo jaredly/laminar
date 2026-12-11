@@ -1262,13 +1262,16 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                         result = call(wrappers.get(w.id)!, env, ...args);
                     }
                     result = b.save(result);
-                    if (abi.error) {
+                    // An uncaught call reports and aborts, so it traps even when the callee's
+                    // declared row is empty and has no error ABI to check.
+                    if (abi.error || i.uncaught) {
                         const saved = b.body,
                             failure: I[] = [];
                         b.body = failure;
                         [...adapters].reverse().forEach((v) => b.finish(value(ctx, v)));
                         clean(ctx, i.unwind ?? []);
-                        failure.push(ins('br', [], ctx.handler));
+                        if (i.uncaught) failure.push(...trap(4));
+                        else failure.push(ins('br', [], ctx.handler));
                         b.body = saved;
                         b.body.push(iff(global('error'), failure));
                     }
@@ -1357,7 +1360,10 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 case 'throw':
                     b.body.push(globalSet('error', value(ctx, i.value)));
                     clean(ctx, i.unwind);
-                    b.body.push(ins('br', [], ctx.handler));
+                    // Nothing can catch an uncaught throw: after the unwind it traps. The
+                    // payload stays in the `error` global, undecoded (Phase 7).
+                    if (i.uncaught) b.body.push(...trap(4));
+                    else b.body.push(ins('br', [], ctx.handler));
                     result = unit;
                     break;
                 default:
