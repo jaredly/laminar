@@ -122,7 +122,9 @@ export function createRuntime(host: JsHost = {}) {
             return failed ? raised(failed.label, failed.payload) : ok(value(args));
         };
     };
-    const natives: Record<LinearNative, Native> = {
+    // `getInput` and `writeFile` stay available to platform adapters even though they are no
+    // longer source-level linear natives.
+    const natives: Record<LinearNative, Native> & { getInput: Native; writeFile: Native } = {
         ...(Object.fromEntries(scalarNativeNames.map((name) => [name, scalar(name)])) as Record<
             ScalarNativeName,
             Native

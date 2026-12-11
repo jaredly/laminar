@@ -63,8 +63,6 @@ fn finish(replies, n) { if n == 0 then chanSend(replies, dup(#answer)) else runn
 /** Independent checked list: a new observable builtin must update this migration inventory. */
 export const effectMigrationInventory = {
     Stdout: ['print', 'write'],
-    FileRead: ['readBytes'],
-    FileWrite: ['writeFile', 'writeBytes'],
     Network: ['listen', 'accept', 'recv', 'send', 'closeHandle'],
     Spawn: ['spawn'],
     Channel: ['chanNew', 'chanSend', 'chanRecv'],

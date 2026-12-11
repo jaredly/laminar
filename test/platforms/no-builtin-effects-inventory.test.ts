@@ -39,14 +39,11 @@ const expected: Record<string, string[]> = {
     listen: [],
     print: [],
     random: [],
-    readBytes: [],
     recv: [],
     send: [],
     sleep: [],
     spawn: [],
     write: [],
-    writeBytes: [],
-    writeFile: [],
 };
 
 test('the ambient effectful globals are exactly the documented set', () => {

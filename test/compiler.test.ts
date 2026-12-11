@@ -59,13 +59,6 @@ it('requires an entry expression and maps backend diagnostics', () => {
     expect(failure(() => compileSource('fn f(x) x', { target })).code).toBe('missing-entry');
     const error = failure(() => compileSource('"${[1]}"', { target }));
     expect([error.stage, error.code]).toEqual(['type', 'not-displayable']);
-    expect(
-        failure(() =>
-            compileSource(checkedEntry('readBytes("path")'), {
-                target: wasm32Emscripten('test', 'emscripten-browser'),
-            }),
-        ).code,
-    ).toBe('unavailable-capability');
 });
 
 it('rejects unknown target names', () => {

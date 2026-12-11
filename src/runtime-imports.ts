@@ -44,7 +44,6 @@ const int = con('Int'),
     float = con('Float'),
     char = con('Char'),
     bool = con('Bool'),
-    byte = con('U8'),
     string = con('String');
 const all = ['reference', 'c', 'go'] as const;
 /** An operator on two values of one numeric or ordered type; the result is that type, or `result`. */
@@ -403,39 +402,6 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Writes the consumed string to stdout with no newline, then flushes stdout',
     },
     {
-        name: 'writeFile',
-        signature: () => fn([reads(string), plain(con('Vector', int))], plain(tuple())),
-        arguments: ['owned', 'owned'],
-        result: 'owned',
-        capability: 'files',
-        backends: all,
-        semantics:
-            'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable; invalid bytes throw InvalidByte and host failures throw IoError',
-    },
-    {
-        name: 'readBytes',
-        signature: () => fn([reads(string)], plain(con('Vector', byte))),
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'files',
-        backends: all,
-        semantics:
-            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Throws IoError unless the file can be read',
-    },
-    {
-        name: 'writeBytes',
-        signature: (s) => {
-            const v = con('Vector', byte);
-            return fn([reads(string), flow(v, v, s.fresh())], plain(tuple()));
-        },
-        arguments: ['owned', 'lens'],
-        result: 'owned',
-        capability: 'files',
-        backends: all,
-        semantics:
-            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Throws IoError unless the file is writable',
-    },
-    {
         name: 'spawn',
         // Spawning performs whatever the task may, beside spawning it.
         signature: (s) => {
@@ -558,9 +524,6 @@ const importDefinitions: readonly RuntimeImport[] = [
 const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
     print: ['IoError'],
     write: ['IoError'],
-    readBytes: ['IoError'],
-    writeBytes: ['IoError'],
-    writeFile: ['IoError', 'InvalidByte'],
     listen: ['InvalidPort', 'IoError'],
     accept: ['InvalidHandle', 'IoError'],
     recv: ['InvalidHandle', 'IoError'],
@@ -597,9 +560,6 @@ const tsImports = new Set([
     'slice',
     'write',
     'random',
-    'readBytes',
-    'writeBytes',
-    'writeFile',
     '+',
     '-',
     '*',

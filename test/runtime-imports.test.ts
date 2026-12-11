@@ -3,10 +3,7 @@ import { runWasm } from '../src/backends/wasm/run.ts';
 import { wasmTarget } from '../src/backend/target.ts';
 import { isHostService } from '../src/host-services.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, expect, it } from 'bun:test';
+import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
@@ -30,9 +27,6 @@ const compile = (source: string, target = wasm32Emscripten('test')) => {
     const p = typedProgram(checkedEntry(source));
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);
 };
-
-const directory = mkdtempSync(join(tmpdir(), 'laminar-import-probe-'));
-afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 /** One call per registered import, so every backend claim is exercised. */
 const probes: Record<string, string> = {
@@ -77,8 +71,6 @@ const probes: Record<string, string> = {
     array: 'Vector.array(2, 0)',
     swapElements: '{let v = [:1, 2:]\n Vector.swapElements(0, 1, ~v)}',
     slice: '{let v = [:1, 2:]\n let s = ~Vector.slice(0, 1, ~v)\n Vector.size(~s)}',
-    readBytes: '{writeFile("probe.bin", [:0:])\n readBytes("probe.bin")}',
-    writeBytes: '{let v = [:U8.fromInteger(0):]\n writeBytes("probe.bin", ~v)}',
     size: '{let v = [:1:]\n Vector.size(~v)}',
     '[]': '{let v = [:1:]\n dup(~v[0])}',
     '[::]': '[::]',
@@ -86,7 +78,6 @@ const probes: Record<string, string> = {
     charList: 'String.charList("ab")',
     print: 'print("x")',
     write: 'write("x")',
-    writeFile: 'writeFile("probe.bin", [:0:])',
     // only dual mode rewrites spawn into a detached call
     spawn: '// laminar: dual\nspawn(fn () { () })',
     sleep: 'sleep(0)',
@@ -156,14 +147,7 @@ for (const entry of runtimeImports)
             if (entry.backends.includes('reference'))
                 expect(
                     referenceRun(
-                        typedProgram(
-                            checkedEntry(
-                                source.replaceAll(
-                                    '"probe.bin"',
-                                    JSON.stringify(join(directory, 'probe.bin')),
-                                ),
-                            ),
-                        ),
+                        typedProgram(checkedEntry(source)),
                         'line\n',
                     ).result,
                 ).toMatchObject({ name: returned(null).name });
@@ -184,9 +168,6 @@ it('diagnoses unknown imports and missing capabilities', () => {
         'No runtime import registered for launch',
     );
     const browser = wasm32Emscripten('test', 'emscripten-browser');
-    expect(() => emitC(compile('readBytes("x")', browser))).toThrow(
-        'Runtime import readBytes needs files, which the emscripten-browser runtime does not provide',
-    );
     expect(() => emitC(compile('print("x")', browser))).not.toThrow();
 });
 

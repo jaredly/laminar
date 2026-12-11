@@ -37,26 +37,8 @@ const extra = [
         name: 'nested slice and swap',
         source: '{let v = [:1,2,3,4:]\n {let s = ~Vector.slice(0,4,~v)\n let t = ~Vector.slice(1,3,~s)\n Vector.swapElements(0,1,~t)}\n v}',
     },
-    {
-        name: 'byte read write',
-        source: '{let v = readBytes("in")\n v[1] := U8.fromInteger(255)\n writeBytes("out",~v)\n v}',
-        files: { in: [0, 128, 254, 10] },
-    },
-    {
-        name: 'slice byte write',
-        source: '{let v = readBytes("in")\n writeBytes("out",~Vector.slice(1,3,~v))\n v}',
-        files: { in: [0, 128, 254, 10] },
-    },
-    {
-        name: 'prototype-named byte files roundtrip',
-        source: '{let v = readBytes("__proto__")\n writeBytes("constructor",~v)\n writeBytes("toString",~v)\n writeBytes("__proto__",~v)\n v}',
-        files: { ['__proto__']: [0, 128, 255] },
-    },
-    { name: 'missing inherited filename', source: 'readBytes("constructor")' },
-    { name: 'invalid byte', source: 'writeFile("out",[:0,256:])' },
     { name: 'array resource limit', source: 'Vector.array(2147483647,0)' },
     { name: 'invalid random bound', source: 'random(0)' },
-    { name: 'missing read file', source: 'readBytes("missing")' },
     { name: 'invalid slice', source: '{let v = [:1:]\n Vector.size(~Vector.slice(1,0,~v))}' },
     { name: 'invalid swap index', source: '{let v = [:1:]\n Vector.swapElements(0,2,~v)}' },
     ...vectorFailures.map(([name, source]) => ({ name, source })),
@@ -243,8 +225,6 @@ test('host failures become the same checked IoError unions in both integer modes
     for (const [source, service] of [
         ['print("x")', 'stdout'],
         ['write("x")', 'stdout'],
-        ['readBytes("path")', 'readFileSync'],
-        ['writeFile("path",[:0:])', 'writeFileSync'],
     ] as const) {
         const p = checkSource(checkedEntry(source));
         let stdout = '';

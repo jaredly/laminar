@@ -55,60 +55,6 @@ exports[`the complete effectful builtin inventory and backend contracts are char
   {
     "arguments": [
       "owned",
-      "owned",
-    ],
-    "backends": [
-      "reference",
-      "c",
-      "go",
-      "ts",
-    ],
-    "checkedErrors": [
-      "IoError",
-      "InvalidByte",
-    ],
-    "name": "writeFile",
-    "result": "owned",
-    "semantics": "Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable; invalid bytes throw InvalidByte and host failures throw IoError",
-  },
-  {
-    "arguments": [
-      "owned",
-    ],
-    "backends": [
-      "reference",
-      "c",
-      "go",
-      "ts",
-    ],
-    "checkedErrors": [
-      "IoError",
-    ],
-    "name": "readBytes",
-    "result": "owned",
-    "semantics": "Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Throws IoError unless the file can be read",
-  },
-  {
-    "arguments": [
-      "owned",
-      "lens",
-    ],
-    "backends": [
-      "reference",
-      "c",
-      "go",
-      "ts",
-    ],
-    "checkedErrors": [
-      "IoError",
-    ],
-    "name": "writeBytes",
-    "result": "owned",
-    "semantics": "Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Throws IoError unless the file is writable",
-  },
-  {
-    "arguments": [
-      "owned",
     ],
     "backends": [
       "reference",

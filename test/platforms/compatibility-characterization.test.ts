@@ -71,10 +71,9 @@ for (const sample of compatibilitySamples.filter((s) => s.wasm)) {
     );
 }
 // Browser support is deliberately narrower than Node support.
-test('Emscripten browser preserves output support and rejects file access', () => {
+test('Emscripten browser preserves output support', () => {
     const target = wasm32Emscripten('test', 'emscripten-browser');
     expect(() => compileSource(checkedEntry('print("browser")'), { target })).not.toThrow();
-    expect(() => compileSource(checkedEntry('readBytes("path")'), { target })).toThrow('files');
 });
 
 // Exercise the public driver's final-expression display and exit convention, separately

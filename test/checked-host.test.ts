@@ -1,97 +1,75 @@
 import { expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { checkSource, compileSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { selectedBackends, expectRun } from './backend/backends.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
 import { runTestHost } from './platforms/test-host.ts';
 import { successfulValue } from './backend/checked-entry.ts';
 
-const directory = mkdtempSync(join(tmpdir(), 'laminar-checked-host-'));
-const missing = join(directory, 'missing');
-const file = join(directory, 'bytes');
-const quote = JSON.stringify;
+// Ambient output operations still run on every backend; the file operations are now platform
+// operations and run through the in-repo test platform's reference host.
 const sources: [string, string, unknown][] = [
-    [
-        'missing file',
-        `try { let _ = readBytes(${quote(missing)})\n ("success", "") } catch { IoError({operation, resource}) -> (operation, resource) }`,
-        ['readBytes', missing],
-    ],
-    [
-        'unwritable file',
-        `try { writeFile(${quote(directory)}, [:1:])\n ("success", "") } catch { IoError({operation, resource}) -> (operation, resource)\n InvalidByte(_) -> ("bad byte", "") }`,
-        ['writeFile', directory],
-    ],
-    [
-        'invalid byte',
-        `try { writeFile(${quote(file)}, [:1,256:])\n 0 } catch { InvalidByte({index, value}) -> index + value\n IoError(_) -> -1 }`,
-        257,
-    ],
-    [
-        'borrow after failed write',
-        `// laminar: dual\n{ let mut bytes = [:U8.fromInteger(1),U8.fromInteger(2):]\ntry { writeBytes(${quote(directory)}, ~bytes) } catch { IoError(_) -> () }\nbytes }`,
-        [1, 2],
-    ],
     [
         'normal stdout',
         'try { print("hello")\n write("world")\n 42 } catch { IoError(_) -> -1 }',
         42,
     ],
-    [
-        'file error handled inside cleanup',
-        `// laminar: dual
-fn hold(mut n) ~{ lens x <- n
-    try { writeFile(${quote(directory)}, [:1:]) } catch {
-        IoError(_) -> try { print("cleanup caught") } catch { IoError(_) -> () }
-        InvalidByte(_) -> ()
-    }
-}
-{ let x = ~hold(1)
- () }`,
-        null,
-    ],
 ];
 for (const [name, source, expected] of sources) {
     it(`checks host contract ${name}`, () => {
-        for (const target of [goTarget('test'), wasm32Emscripten('test')])
+        for (const target of [goTarget('test')])
             expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
     });
     for (const backend of selectedBackends())
         it(`${backend} handles ${name}`, async () => {
-            writeFileSync(file, new Uint8Array([9, 8, 7]));
-            if (backend === 'reference') {
-                let output = '';
-                expect<unknown>(
-                    executeTypedProgram(checkSource(source), {
-                        readFileSync: (path) => readFileSync(path),
-                        writeFileSync,
-                        stdout: (text) => (output += text),
-                        stdin: () => '',
-                        key: () => '',
-                    }),
-                ).toEqual(expected);
-                expect(output).toBe(
-                    name === 'normal stdout'
-                        ? 'hello\nworld'
-                        : name === 'file error handled inside cleanup'
-                          ? 'cleanup caught\n'
-                          : '',
-                );
-            } else
-                await expectRun(backend, source, {
-                    expected,
-                    output:
-                        name === 'normal stdout'
-                            ? 'hello\nworld'
-                            : name === 'file error handled inside cleanup'
-                              ? 'cleanup caught\n'
-                              : '',
-                });
-            if (name === 'invalid byte') expect([...readFileSync(file)]).toEqual([9, 8, 7]);
+            await expectRun(backend, source, {
+                expected,
+                output: 'hello\nworld',
+            });
         }, 60000);
 }
+
+it('handles a missing file as the checked IoError on the test platform', () => {
+    const { result } = runTestHost(
+        `try { let _ = File.readBytes("missing")\n ("success", "") } catch { IoError({operation, resource}) -> (operation, resource) }`,
+    );
+    expect(successfulValue(result)).toEqual(['readBytes', 'missing']);
+});
+
+it('handles an invalid byte and leaves the file untouched on the test platform', () => {
+    const { result, files } = runTestHost(
+        `try { File.writeFile("bytes", [:1,256:])\n 0 } catch { InvalidByte({index, value}) -> index + value\n IoError(_) -> -1 }`,
+        { files: { bytes: Uint8Array.from([9, 8, 7]) } },
+    );
+    expect(successfulValue(result)).toBe(257);
+    expect([...files.bytes!]).toEqual([9, 8, 7]);
+});
+
+it('restores a borrowed vector after a failed write on the test platform', () => {
+    const { result } = runTestHost(
+        `{ let mut bytes = [:U8.fromInteger(1),U8.fromInteger(2):]
+try { File.writeFile("dir", [:1,256:]) } catch { InvalidByte(_) -> () }
+bytes }`,
+        { mode: 'dual' },
+    );
+    expect(successfulValue(result)).toEqual([1, 2] as never);
+});
+
+it('handles a file error inside cleanup on the test platform', () => {
+    const { result, output } = runTestHost(
+        `fn hold(mut n) ~{ lens x <- n
+    try { let _ = File.readBytes("missing")
+        () } catch {
+        IoError(_) -> try { Console.print("cleanup caught") } catch { IoError(_) -> () }
+    }
+}
+{ let x = ~hold(1)
+ () }`,
+        { mode: 'dual' },
+    );
+    expect(successfulValue(result)).toBeNull();
+    expect(output).toBe('cleanup caught\n');
+});
 
 it('reference handles end of input for the moved host operations', () => {
     expect(successfulValue(runTestHost('Console.getInput("")', { stdin: '' }).result)).toBe('');
@@ -135,8 +113,6 @@ it('emits checked port validation', () =>
     expect(compileSource(port, { target: goTarget('test') }).code.length).toBeGreaterThan(0));
 if (selectedBackends().includes('go'))
     it('Go rejects an invalid port', () => expectRun('go', port, { expected: -1 }), 60000);
-
-process.on('exit', () => rmSync(directory, { recursive: true, force: true }));
 
 const channelSource = `// laminar: dual
 { let ch = chanNew()

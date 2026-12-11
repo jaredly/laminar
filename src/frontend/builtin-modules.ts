@@ -68,9 +68,6 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         // Host services; namespace design is separate work.
         'print',
         'write',
-        'writeFile',
-        'readBytes',
-        'writeBytes',
         'spawn',
         'sleep',
         'chanNew',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { checkedEntry, caughtEntry } from './backend/checked-entry.ts';
+import { caughtEntry } from './backend/checked-entry.ts';
 import { snapshots } from './backend/corpus-cases.ts';
 import { vectorFailures } from './backend/vector-samples.ts';
 import { corpusBackends, expectRun } from './backend/backends.ts';
@@ -70,11 +70,4 @@ describe('backend restrictions', () => {
             };
             expect([code(wasm32Emscripten('test')), code(goTarget('test'))]).toEqual([r.c, r.go]);
         });
-    it('rejects missing host capabilities per target', () => {
-        expect(() =>
-            compileSource(checkedEntry('readBytes("path")'), {
-                target: wasm32Emscripten('test', 'emscripten-browser'),
-            }),
-        ).toThrow('needs files');
-    });
 });

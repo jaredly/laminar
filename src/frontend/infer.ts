@@ -11,6 +11,9 @@ import { movedBuiltinNames } from './builtin-modules.ts';
 export const movedHostServiceNames = new Map<string, { operation: string; platform: string }>([
     ['getInput', { operation: 'Console.getInput', platform: 'demo-io' }],
     ['waitKey', { operation: 'Console.waitKey', platform: 'demo-io' }],
+    ['readBytes', { operation: 'File.readBytes', platform: 'demo-io' }],
+    ['writeFile', { operation: 'File.writeFile', platform: 'demo-io' }],
+    ['writeBytes', { operation: 'File.writeBytes', platform: 'demo-io' }],
 ]);
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
