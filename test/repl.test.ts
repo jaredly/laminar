@@ -6,6 +6,7 @@ import {
     type ReplOptions,
     type ReplOutcome,
 } from '../src/repl.ts';
+import { starterExamples } from '../web/starter-examples.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 
 /** What a client does: keep the ledger, and commit a fragment only from a success. */
@@ -441,5 +442,17 @@ describe('formatting', () => {
         expect(shown.text).toBe('<function>');
         expect(() => formatReplValue(10n ** 30n, undefined)).not.toThrow();
         expect(formatReplValue(10n ** 30n, undefined).text).toBe('1000000000000000000000000000000');
+    });
+});
+
+describe('playground help example', () => {
+    it('works as a REPL cell, and its const is kept while its let is not', () => {
+        const s = new Session();
+        const outcome = s.submit(starterExamples.repl.source);
+        expect(value(outcome)).toBe('81 : Int');
+        expect(s.ledger).toHaveLength(1);
+        expect(value(s.submit('inc(base)'))).toBe('41 : Int');
+        expect(codes(s.submit('doubled'))).not.toEqual([]);
+        expect(codes(s.submit('const base = 1'))).not.toEqual([]);
     });
 });
