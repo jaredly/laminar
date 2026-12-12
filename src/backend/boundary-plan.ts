@@ -455,7 +455,8 @@ export type ReferenceValuePlan = {
     /**
      * `shared`: a reusable reference, no duplication either way. `owned`: the callee takes
      * ownership and the other side must stop using that owner (nothing enforces it); a result is
-     * `owned` when the producer gives its owner away. `borrowed`: a call-scoped `~Resource`.
+     * `owned` when the producer gives its owner away. `borrowed`: a call-scoped `~Resource` (a
+     * bare handle) or, for any other `plan`, a call-scoped place `~T` the lender restores.
      */
     readonly mode: WireOwnership;
     readonly plan: ReferenceTypePlan;

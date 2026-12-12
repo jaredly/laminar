@@ -289,7 +289,7 @@ describe('reference interface emission', () => {
         expect(bindings).not.toMatch(/^\s*import\b/m);
         expect(bindings).not.toMatch(/\bfrom\s+['"]/);
         expect(bindings).toContain('export const LM_REFERENCE_LAYOUT_VERSION = 1;');
-        expect(bindings).toContain('export const LM_REFERENCE_HELPER_API_VERSION = 1;');
+        expect(bindings).toContain('export const LM_REFERENCE_HELPER_API_VERSION = 2;');
     });
 
     it('imports the declarations into the program as types only, under a namespace', () => {

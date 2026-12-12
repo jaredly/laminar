@@ -332,8 +332,11 @@ export const BINDING_SCHEMA_VERSION = 1;
  * in every ABI 3 fingerprint, so a layout change in the emitter invalidates builds and hosts.
  */
 export const REFERENCE_LAYOUT_VERSION = 1;
-/** Version of the optional generated helper API (constructors, traversal, materializers). */
-export const REFERENCE_HELPER_API_VERSION = 1;
+/**
+ * Version of the optional generated helper API (constructors, traversal, materializers; 2 adds the
+ * call-scoped borrow helpers `borrow`, `finish`, `move` and `LmBorrow`).
+ */
+export const REFERENCE_HELPER_API_VERSION = 2;
 
 /** True for the ABI that passes runtime values by reference. */
 export const isReferenceAbi = (abiVersion: number): boolean => abiVersion >= REFERENCE_ABI_VERSION;

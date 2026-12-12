@@ -12,6 +12,7 @@ import type {
     ReferenceDeclarationPlan,
     ReferenceFieldPlan,
     ReferenceTypePlan,
+    ReferenceValuePlan,
 } from './boundary-plan.ts';
 import { tsPropertyKey } from './boundary-wire.ts';
 
@@ -21,6 +22,7 @@ const q = JSON.stringify;
 export const REFERENCE_RESERVED_NAMES: readonly string[] = [
     'LmList',
     'LmVector',
+    'LmBorrow',
     'LmOpaque',
     'LmValues',
     'LmProgramExports',
@@ -218,6 +220,18 @@ export function referenceType(plan: ReferenceTypePlan, options: ReferenceTypeOpt
         }
     }
 }
+
+/**
+ * The spelling of an argument or result at a call: its type, or for a `borrowed` mode that is not a
+ * resource handle, the call-scoped place the callee reads and updates (`LmBorrow<T>`).
+ */
+export const referenceValueType = (
+    value: ReferenceValuePlan,
+    options: ReferenceTypeOptions,
+): string =>
+    value.mode === 'borrowed' && value.plan.kind !== 'resource'
+        ? `${options.qualifier ?? ''}LmBorrow<${referenceType(value.plan, options)}>`
+        : referenceType(value.plan, options);
 
 // ---------------------------------------------------------------------------------------------
 // Layout descriptors for the explicit materializers

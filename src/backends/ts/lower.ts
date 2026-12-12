@@ -112,6 +112,13 @@ export type TsOptions = {
             string,
             { readonly parameters: readonly string[]; readonly result: string }
         >;
+        /**
+         * The checked-error case names each hosted operation declares, by operation id. A host
+         * that throws a `LaminarThrow` of any other case traps with `invalid-value` instead of
+         * falling through every `catch` arm (the existing hosted error protocol is otherwise
+         * unchanged and payloads are not inspected).
+         */
+        readonly hostErrors: ReadonlyMap<string, readonly string[]>;
     };
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
@@ -397,6 +404,16 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     // lending): a bare handle at the public signature, a lens only inside the program.
     const borrowedHandle = (a: SemanticFlow): boolean =>
         a.tag === 'flow' && !a.owned && resourceIdentity(a.read) !== undefined;
+    // The reference interface (ABI 3) also lets a host lend a call-scoped place for `~T`: the
+    // wrapper hands the host's lens to the program untouched and the host restores it afterwards.
+    // An owned lens, a lens of another type and a lens result stay rejected below.
+    const borrowedPlace = (a: SemanticFlow): boolean =>
+        options.reference !== undefined &&
+        a.tag === 'flow' &&
+        !a.owned &&
+        a.replaceable !== false &&
+        resourceIdentity(a.read) === undefined &&
+        !containsFlow(a.read);
     const runtimeNames = library
         ? (options.runtimeExports ?? new Set<string>())
         : new Set<string>();
@@ -419,15 +436,20 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         if (t.tag !== 'fn') reject('it is not a function');
         const fn = t as SemanticType & { tag: 'fn' };
         if (
-            fn.args.some((a) => !borrowedHandle(a) && containsFlowValue(a)) ||
+            fn.args.some((a) => !borrowedHandle(a) && !borrowedPlace(a) && containsFlowValue(a)) ||
             containsFlowValue(fn.result)
         )
-            reject('a lens crosses the module boundary');
+            reject(
+                options.reference
+                    ? 'an owned lens, a lens result or a nested lens crosses the module boundary'
+                    : 'a lens crosses the module boundary',
+            );
         if (
-            [...fn.args.filter((a) => !borrowedHandle(a)), fn.result].some((flow) =>
-                flow.tag === 'flow'
-                    ? resourceIdentity(flow.read) !== undefined
-                    : resourceIdentity(flow.value) !== undefined,
+            [...fn.args.filter((a) => !borrowedHandle(a) && !borrowedPlace(a)), fn.result].some(
+                (flow) =>
+                    flow.tag === 'flow'
+                        ? resourceIdentity(flow.read) !== undefined
+                        : resourceIdentity(flow.value) !== undefined,
             )
         )
             reject('a resource crosses the module boundary');
@@ -589,7 +611,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const result = wireResult
                 ? fromPublic(wireResult, 'r', `${label} + " result"`)
                 : hostResult('r', t.result);
+            // The reference interface keeps the hosted error protocol: the host throws a
+            // `LaminarThrow` of a declared case and the payload reaches the program's `catch` by
+            // reference. A case the signature does not declare could only fall through every arm
+            // of the program's `catch`, so it fails here, by name, as the other refused host
+            // results do. An operation that declares no case has no `catch` to fall through:
+            // its call stays a direct, unwrapped host call.
+            const declaredErrors = options.reference?.hostErrors.get(i.definition)?.length
+                ? options.reference.hostErrors.get(i.definition)
+                : undefined;
             if (
+                !declaredErrors &&
                 args.every((argument, k) => argument === `a${k}`) &&
                 result === 'r' &&
                 !wireErrors.length
@@ -611,9 +643,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             .join(', ')}]] as const]`,
                 )
                 .join(', ');
-            const call = wireErrors.length
-                ? `let r: any; try { r = f(${args.join(', ')}); } catch (error) { throw __lm_thrown(error, new Map([${converters}]), ${label} + " error"); }`
-                : `const r = f(${args.join(', ')});`;
+            const call = declaredErrors
+                ? `let r: any; try { r = f(${args.join(', ')}); } catch (error) { throw __lm_hosted_error(error, ${q(declaredErrors)}, ${label}); }`
+                : wireErrors.length
+                  ? `let r: any; try { r = f(${args.join(', ')}); } catch (error) { throw __lm_thrown(error, new Map([${converters}]), ${label} + " error"); }`
+                  : `const r = f(${args.join(', ')});`;
             // The annotation keeps the shim's public shape identical to the internal
             // function type the caller sees, so the surrounding call needs no changes.
             const parameters = t.args

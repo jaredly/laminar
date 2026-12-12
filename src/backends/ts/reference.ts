@@ -13,6 +13,7 @@ import {
     referenceNames,
     referenceShapeTable,
     referenceType,
+    referenceValueType,
 } from '../../backend/boundary-reference.ts';
 import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
 import { WIRE_HELPERS } from './wire.ts';
@@ -25,6 +26,7 @@ const q = JSON.stringify;
  */
 const INTERPRETER = `const LM_REF_MAX_DEPTH = ${LM_WIRE_MAX_DEPTH};
 function __lm_ref_deep(depth: number, path: string): void { if (depth >= LM_REF_MAX_DEPTH) __lm_fail(path, 'nesting is deeper than ' + LM_REF_MAX_DEPTH + ' levels'); }
+function __lm_hosted_error(error: unknown, declared: readonly string[], label: string): unknown { if (!(error instanceof LaminarThrow)) return error; const value: any = error.value; const tag = typeof value === 'object' && value !== null ? value.tag : undefined; if (typeof tag === 'string' && declared.includes(tag)) return error; return new LaminarTrap('invalid-value', label + ' threw ' + (typeof tag === 'string' ? 'the undeclared error case ' + JSON.stringify(tag) : 'a value that is not an error case') + (declared.length ? '; declared: ' + declared.join(', ') : '; it declares no checked errors')); }
 function __lm_ref_has(object: object, key: string): boolean { return Object.prototype.hasOwnProperty.call(object, key); }
 function __lm_ref_to(d: any, v: any, depth: number): any {
     if (typeof d === 'string') return v;
@@ -105,6 +107,9 @@ const __lm_ref_shapes: Record<string, any> = ${q(shapes)};
 ${INTERPRETER}
 export const values: ${qualifier}.LmValues = {
     vector: <T>(items: T[]): any => new Vector<T>(items),
+    borrow: <T>(value: T): any => rt.cell<unknown, unknown>(value),
+    finish: (place: any): any => { const value = rt.read(place); place.finish(); return value; },
+    move: (place: any): any => rt.move(place),
     copyFromUint8Array: (bytes: Uint8Array): any => new Vector<number>(Array.from(bytes)),
     copyToUint8Array: (bytes: any): Uint8Array => Uint8Array.from(bytes.items as number[]),
     host: {
@@ -134,7 +139,7 @@ export function referenceExportTypes(
             entry.symbol,
             {
                 parameters: entry.signature.parameters.map((parameter) =>
-                    referenceType(parameter.plan, options),
+                    referenceValueType(parameter, options),
                 ),
                 result: referenceType(entry.signature.result.plan, options),
             },

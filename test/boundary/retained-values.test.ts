@@ -745,11 +745,6 @@ type Bag := {name: String, nums: Vector(Int)}
     }
 
     const wrappers: [string, string, string][] = [
-        [
-            'a borrowed aggregate lens parameter',
-            'f :: (~Pt) => ()\nfn f(~p) { p.x := 1\n () }',
-            'boundary/lens',
-        ],
         ['an owned lens parameter', 'f :: (mut ~Pt) => ()\nfn f(mut ~p) { () }', 'boundary/lens'],
         [
             'an escaping lens result',
@@ -784,11 +779,21 @@ type Bag := {name: String, nums: Vector(Int)}
             expect(outcome(source, false, 3)).toContain(code);
         });
 
-    it('ABI 3 hosted operation: aggregate lenses stay rejected', () => {
-        expect(outcome('f :: (~Pt) => ()\nfn f(~p) { p.x := 1\n () }', true, 3)).toContain(
+    it('ABI 3 admits a call-scoped borrow of storage (stage 3) and ABI 1/2 still refuse it', () => {
+        const borrow = 'f :: (~Pt) => ()\nfn f(~p) { p.x := 1\n () }';
+        expect(outcome(borrow, false, 3)).not.toContain('boundary/lens');
+        expect(outcome(borrow, true, 3)).not.toContain('boundary/lens');
+        for (const abi of [1, 2]) {
+            expect(outcome(borrow, false, abi)).toContain('boundary/lens');
+            expect(outcome(borrow, true, abi)).toContain('boundary/lens');
+        }
+    });
+
+    it('ABI 3 hosted operation: owned lenses and lens results stay rejected', () => {
+        expect(outcome('f :: (~Bag) => ~String\nfn f(~b) { ~b.name }', true, 3)).toContain(
             'boundary/lens',
         );
-        expect(outcome('f :: (~Bag) => ~String\nfn f(~b) { ~b.name }', true, 3)).toContain(
+        expect(outcome('f :: (mut ~Pt) => ()\nfn f(mut ~p) { () }', true, 3)).toContain(
             'boundary/lens',
         );
     });

@@ -262,6 +262,12 @@ export function emitBoundary(
                       reference: {
                           qualifier,
                           exports: referenceExportTypes(reference, exact, qualifier),
+                          hostErrors: new Map(
+                              reference.hosts.map((host) => [
+                                  host.definition,
+                                  host.signature.errors.cases.map((entry) => entry.name),
+                              ]),
+                          ),
                       },
                   }
                 : {}),

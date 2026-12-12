@@ -814,6 +814,33 @@ function authorizedResourceFlow(
     return flow.tag === 'flow' && authorizedResource(flow.read, policy, nominalTypes);
 }
 
+/**
+ * A call-scoped borrow of aggregate storage (`~Pt`, `~Vector(Int)`): the one lens shape the
+ * reference interface (ABI 3) bridges besides a resource borrow. The callee reads and updates the
+ * caller's place and the caller restores it when the call ends, so it cannot outlive the call.
+ * Owned lenses (the callee ends them), constructors of lenses (no storage of their own) and
+ * lenses whose write type differs from their read type stay rejected.
+ */
+export function referenceBorrow(flow: SemanticFlow, policy: TransferPolicy): boolean {
+    return (
+        policy.reference === true &&
+        flow.tag === 'flow' &&
+        !flow.owned &&
+        flow.replaceable !== false &&
+        typeKey(flow.read) === typeKey(flow.write)
+    );
+}
+
+/** Why a lens position cannot cross; the reference interface says what it would accept. */
+function lensMessage(flow: SemanticFlow, policy: TransferPolicy, path: readonly string[]): string {
+    if (!policy.reference) return 'lens and borrow conventions cannot cross the foreign boundary';
+    if (path[path.length - 1] === 'result')
+        return 'a lens result would outlive the call and cannot cross the foreign boundary';
+    return flow.tag === 'flow' && flow.owned
+        ? 'an owned lens hands its end to the callee and cannot cross the foreign boundary; pass the owned value instead'
+        : 'only a call-scoped borrow of storage (`~T`, same read and write type) can cross the foreign boundary';
+}
+
 function ownership(
     signature: SemanticType & { tag: 'fn' },
     pathPrefix: readonly string[],
@@ -861,14 +888,8 @@ function flowOwnership(
 ): ParameterOwnership {
     if (flow.tag === 'flow') {
         if (allowBorrow && authorizedResourceFlow(flow, policy, nominalTypes)) return 'borrowed';
-        diagnostics.push(
-            diag(
-                'boundary/lens',
-                'lens and borrow conventions cannot cross the foreign boundary',
-                path,
-                role.loc,
-            ),
-        );
+        if (allowBorrow && referenceBorrow(flow, policy)) return 'borrowed';
+        diagnostics.push(diag('boundary/lens', lensMessage(flow, policy, path), path, role.loc));
         return 'shared';
     }
     return flow.mode === 'shared' ? 'shared' : 'owned';
@@ -1078,13 +1099,26 @@ export function checkSignature(
                 if (resolved !== undefined) wireParameters.push(resolved);
                 continue;
             }
-            diagnostics.push(
-                diag(
-                    'boundary/lens',
-                    'lens and borrow conventions cannot cross the foreign boundary',
+            if (allowBorrowedParameters && referenceBorrow(argument, policy)) {
+                // A call-scoped borrow of aggregate storage (ABI 3): the host lends a place the
+                // callee reads and updates, and restores it when the call ends.
+                const resolved = resolveValue(
+                    argument.read,
                     path,
-                    role.loc,
-                ),
+                    role,
+                    nominalTypes,
+                    program.imports,
+                    policy,
+                    builder,
+                    { open: [] },
+                    allowResources,
+                    diagnostics,
+                );
+                if (resolved !== undefined) wireParameters.push(resolved);
+                continue;
+            }
+            diagnostics.push(
+                diag('boundary/lens', lensMessage(argument, policy, path), path, role.loc),
             );
             continue;
         }

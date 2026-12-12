@@ -300,6 +300,11 @@ Exit: legal trusted-host calls match the evaluator/current backend for mutation,
 cleanup and checked errors, and can roundtrip a compound value through a hosted operation
 without translation. Escaping lens/closure cases that remain unsupported fail explicitly.
 
+Results: [platform-retained-value-bindings-stage3.md](platform-retained-value-bindings-stage3.md)
+(`referenceBorrow` in `src/boundary/transfer.ts`, `values.borrow/finish/move`, `__lm_hosted_error`,
+tests in `test/ts/retained-values-calls.test.ts`). Call-scoped `~T` borrows bridge; owned lenses,
+lens results and closures stay rejected.
+
 ### 4. Bind runtime state once per generated program
 
 For ABI 3, emit `createProgram(hostOperations)` with instance-local runtime/definition closures,
