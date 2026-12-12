@@ -342,3 +342,30 @@ noted.
   wrapped.
 - **Part 2 scope.** Moving script files onto an explicit platform pulls in the reference
   evaluator, `test`, wasm/js backends and the web playground. Do not let Part 1 wait on it.
+
+## Log
+
+### Phase 0 — pin and inventory (2026-12-12)
+
+1. **Characterization tests.** `test/platforms/implicit-main-characterization.test.ts` pins both
+   table rows against a `demo-io` workspace (`workspace(app)` style copied from
+   `allow-toplevel-errors.test.ts`, strict `check`):
+   - No `main` plus `Console.print("hi")` and `1 + 2`: `uncaught-error` "Nothing catches IoError"
+     at the expression (span marks `Console`), then `unbound-name` "Unbound name main" with its
+     span inside the linked `entry.lm` text, not the user's file.
+   - `fn main` plus a dead top-level expression: `uncaught-error` when the expression throws; a
+     non-throwing expression (`1 + 2`) passes the check with no diagnostics at all.
+2. **Inventory.** App sources with top-level expressions *alongside* a defined `main` (these hit
+   the new `platform/unreachable-top-level-expression` in Phase 4):
+   - `examples/flow.lm` — `demo-io` app; `fn main` last, plus 9 dead top-level expressions
+     (`split`/`splitMany` calls and tuple literals, a block expression, `4.6`).
+   - `test/platforms/runtime-services.test.ts` — embedded app template ends `fn main() { ... }`
+     with a top-level `main()` call; its synthetic platform has `requires {}`, so confirm rule 5's
+     scope for contracts without a `main` requirement before fixing.
+   No other hits: 113 `app`-header `.lm` files under `examples/` and `test/` were parsed and
+   classified (`flow.lm` the only one with expressions); app sources embedded in test `.ts`
+   template strings and the `app` samples fenced in docs were scanned with the same classifier and
+   none conflict.
+3. **Baseline.** `LAMINAR_VERIFY_IR=1 bun test test/platforms/allow-toplevel-errors.test.ts
+   test/platforms/phase5-requirements.test.ts test/platforms/stage4-commands.test.ts
+   test/platforms/implicit-main-characterization.test.ts`: 65 pass, 0 fail.
