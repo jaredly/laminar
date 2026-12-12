@@ -1,5 +1,4 @@
-// End-to-end checker coverage for linking and probing an implicit main. The two original
-// characterization cases with an explicit main retain their behavior until Phase 4.
+// End-to-end checker coverage for linking, probing, and rejecting conflicts with implicit main.
 import { afterAll, describe, expect, it } from 'bun:test';
 import {
     cpSync,
@@ -51,10 +50,14 @@ function markedText(error: CompileError, diagnostic: Diagnostic): string | undef
     return primary && source ? source.text.slice(primary.span.start, primary.span.end) : undefined;
 }
 
-/** The strict-mode check result: the thrown `CompileError`, or undefined when it passes. */
-function check(app: string, files?: Record<string, string>): CompileError | undefined {
+/** The check result: the thrown `CompileError`, or undefined when it passes. */
+function check(
+    app: string,
+    files?: Record<string, string>,
+    typeErrors: 'strict' | 'defer' = 'strict',
+): CompileError | undefined {
     try {
-        prepareProject(workspace(app, files).request());
+        prepareProject({ ...workspace(app, files).request(), typeErrors });
     } catch (error) {
         if (error instanceof CompileError) return error;
         throw error;
@@ -64,6 +67,7 @@ function check(app: string, files?: Record<string, string>): CompileError | unde
 
 const HEADER = 'app { pf: platform "../pf" }\n';
 const CONSOLE = HEADER + 'import pf.Console\n\n';
+const implicitMainNote = "`main` is implicit: it is made from this file's top-level expressions";
 
 describe('demo-io application with top-level expressions and no main', () => {
     it('checks the expressions as main, including references to later definitions', () => {
@@ -80,6 +84,11 @@ describe('demo-io application with top-level expressions and no main', () => {
         const [diagnostic] = failure!.diagnostics;
         expect(diagnostic!.primary?.label).toBe('required main interface');
         expect(markedText(failure!, diagnostic!)).toBe('C');
+        expect(diagnostic!.related).toContainEqual({
+            sourceId: diagnostic!.primary?.sourceId,
+            span: diagnostic!.primary!.span,
+            label: implicitMainNote,
+        });
     });
 
     it('rejects a throw beyond the main contract in strict mode, but accepts it in defer', () => {
@@ -105,6 +114,7 @@ describe('demo-io application with top-level expressions and no main', () => {
         const diagnostic = failure!.diagnostics.find((d) => d.code === 'unbound-name')!;
         expect(diagnostic.primary?.sourceId).toEndWith('/app/main.lm');
         expect(diagnostic.primary?.label).toBeUndefined();
+        expect(diagnostic.related.map((r) => r.label)).not.toContain(implicitMainNote);
         expect(markedText(failure!, diagnostic)).toBe('missingMessage');
     });
 
@@ -127,33 +137,37 @@ describe('demo-io application with top-level expressions and no main', () => {
     });
 });
 
-describe('demo-io application with a main plus a dead top-level expression', () => {
-    it('a throwing expression is reported as uncaught-error and never runs', () => {
-        const app = `app { pf: platform "../pf" }
-import pf.Console
-
-fn main() {
-    Console.print("hi")
-}
-
-Console.print("extra")
-`;
-        const failure = check(app);
-        expect(failure).toBeInstanceOf(CompileError);
-        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['uncaught-error']);
-        expect(markedText(failure!, failure!.diagnostics[0]!)).toBe('Console');
+describe('demo-io application with explicit main and dead top-level expressions', () => {
+    it('rejects throwing and non-throwing expressions in both strict and defer mode', () => {
+        for (const typeErrors of ['strict', 'defer'] as const) {
+            for (const first of ['Console.print("extra")', '42']) {
+                const app = CONSOLE + `fn main() { Console.print("hi") }\n\n${first}\n99\n`;
+                const failure = check(app, undefined, typeErrors);
+                expect(failure).toBeInstanceOf(CompileError);
+                expect(failure!.diagnostics.map((d) => d.code)).toEqual([
+                    'platform/unreachable-top-level-expression',
+                ]);
+                const diagnostic = failure!.diagnostics[0]!;
+                expect(diagnostic.stage).toBe('usage');
+                expect(diagnostic.message).toBe(
+                    'Top-level expressions in this application never run; `main` is defined at line 5',
+                );
+                expect(diagnostic.primary?.sourceId).toEndWith('/app/main.lm');
+                const source = failure!.sources!.get(diagnostic.primary!.sourceId!);
+                expect(diagnostic.primary?.span.start).toBe(source.text.indexOf(first));
+                expect(diagnostic.related).toEqual([]);
+            }
+        }
     });
 
-    it('a non-throwing expression passes the check silently (dead code today)', () => {
-        const app = `app { pf: platform "../pf" }
-import pf.Console
-
-fn main() {
-    Console.print("hi")
-}
-
-1 + 2
-`;
-        expect(check(app)).toBeUndefined();
+    it('also treats a main declaration without a body as explicit', () => {
+        for (const typeErrors of ['strict', 'defer'] as const) {
+            const failure = check(HEADER + '42\nmain :: () => ()\n', undefined, typeErrors);
+            expect(failure).toBeInstanceOf(CompileError);
+            expect(failure!.diagnostics.map((d) => d.code)).toEqual([
+                'platform/unreachable-top-level-expression',
+            ]);
+            expect(markedText(failure!, failure!.diagnostics[0]!)).toBe('4');
+        }
     });
 });

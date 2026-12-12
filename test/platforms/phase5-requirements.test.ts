@@ -303,6 +303,28 @@ describe('phase 5 stage 1: value requirements remain linked', () => {
         expect(prepared.validate().ok).toBe(true);
     });
 
+    it('adds the implicit main note only to the mismatch of its own requirement', () => {
+        const note = "`main` is implicit: it is made from this file's top-level expressions";
+        for (const name of ['main', 'helper']) {
+            const error = failure(() =>
+                prepare({
+                    contract: `platform "local:stage-one"
+requires {
+    main :: () => ${name === 'main' ? 'Int' : '()'}
+    helper :: () => ()
+}
+exposes []
+`,
+                    app: `fn platformRun() { 0 }\nfn helper() { ${name === 'helper' ? '1' : '()'} }\n()`,
+                }),
+            );
+            expect(error.diagnostics.map((d) => d.code)).toEqual(['type-mismatch']);
+            const diagnostic = error.diagnostics[0]!;
+            expect(diagnostic.primary?.label).toBe(`required ${name} interface`);
+            expect(diagnostic.related.some((r) => r.label === note)).toBe(name === 'main');
+        }
+    });
+
     it('does not synthesize main for a non-function requirement', () => {
         const error = failure(() =>
             prepare({
@@ -334,5 +356,8 @@ describe('phase 5 stage 1: value requirements remain linked', () => {
         );
         expect(error.diagnostics[0]!.primary?.sourceId).toBe(ROOT);
         expect(error.diagnostics[0]!.primary?.label).toContain('required main interface');
+        expect(error.diagnostics[0]!.related.map((r) => r.label)).not.toContain(
+            "`main` is implicit: it is made from this file's top-level expressions",
+        );
     });
 });

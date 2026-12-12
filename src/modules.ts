@@ -4,7 +4,7 @@ import { CompileError, resolvePolicy, type TypeErrorMode } from './frontend.ts';
 import { parseSource } from './parse.ts';
 import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import type { Diagnostic } from './diagnostics.ts';
+import { locate, type Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface } from './module-check.ts';
 import { wrapImplicitMain } from './implicit-main.ts';
 import { isHeader, type HeaderItem, type ImportItem, type TopItem } from './frontend/ast.ts';
@@ -367,11 +367,14 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
             if (result.kind === 'wrapped') {
                 bodyItems = result.items.filter((i) => !isHeader(i));
                 unit.implicitMainLoc = result.loc;
+            } else if (result.kind === 'error') {
+                const { code, message, loc, mainLoc } = result;
+                const detail =
+                    mainLoc === undefined
+                        ? message
+                        : `${message}; \`main\` is defined at line ${locate(source.text, mainLoc).line}`;
+                fail(`platform/${code}`, detail, source, loc);
             }
-            // Phase 4 will reject expressions beside an explicit main. Until then, check them
-            // as ordinary top-level expressions, just as we did before implicit main.
-            else if (result.kind === 'error' && result.code !== 'unreachable-top-level-expression')
-                fail(`platform/${result.code}`, result.message, source, result.loc);
         }
         if (typeName) {
             if (!items.some((i) => i.type === 'nominal' && i.name.text === typeName))

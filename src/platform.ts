@@ -565,19 +565,20 @@ export function checkPlatformApplication(
         diagnostics: readonly Diagnostic[],
         name: string,
         loc: number,
+        implicitMain = false,
     ): never => {
+        const mark = { sourceId: root.id, span: { start: loc, end: loc + 1 } };
+        const note = "`main` is implicit: it is made from this file's top-level expressions";
         throw CompileError.inSources(
             sources,
-            diagnostics.map((d) => ({
-                ...d,
-                primary: inProbe(d)
-                    ? {
-                          sourceId: root.id,
-                          span: { start: loc, end: loc + 1 },
-                          label: `required ${name} interface`,
-                      }
-                    : d.primary,
-            })),
+            diagnostics.map((d) => {
+                if (!inProbe(d)) return d;
+                return {
+                    ...d,
+                    primary: { ...mark, label: `required ${name} interface` },
+                    related: implicitMain ? [...d.related, { ...mark, label: note }] : d.related,
+                };
+            }),
         );
     };
     let checked: CheckedProgram;
@@ -606,7 +607,8 @@ export function checkPlatformApplication(
                 const main = platform.requirements[i];
                 if (main?.kind === 'value') {
                     const mismatch = compare(main, i).filter(inProbe);
-                    if (mismatch.length) reportMismatch(graph.sources, mismatch, main.name, loc);
+                    if (mismatch.length)
+                        reportMismatch(graph.sources, mismatch, main.name, loc, true);
                 }
             }
         }
@@ -631,11 +633,14 @@ export function checkPlatformApplication(
         if (mismatch.length) {
             const definition = checked.rootScope.values.get(requirement.name);
             const entry = checked.elaborations.find((e) => e.id === definition);
+            const implicitMainLoc =
+                requirement.name === 'main' ? checked.graph.root.implicitMainLoc : undefined;
             reportMismatch(
                 checked.graph.sources,
                 mismatch,
                 requirement.name,
-                entry?.source.loc ?? 0,
+                implicitMainLoc ?? entry?.source.loc ?? 0,
+                implicitMainLoc !== undefined,
             );
         }
     }

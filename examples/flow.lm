@@ -436,14 +436,6 @@ fn split(c, xs) (
     }
 )
 
-split(' ', String.charList("One two"))
-
-(String.charList("One"), String.charList("two"))
-
-split(' ', String.charList("nope"))
-
-(String.charList("nope"), [])
-
 splitMany :: (Char, List(Char)) => List(List(Char))
 fn splitMany(c, xs) (
     match split(dup(~c), xs) {
@@ -453,10 +445,6 @@ fn splitMany(c, xs) (
         (word, tail) -> [word, ...splitMany(c, tail)]
     }
 )
-
-{splitMany(' ', String.charList("A B C"))}
-
-(["A"], ["B"], ["C"])
 
 // words :: String -> List String
 fn words(text) splitMany(' ', text)
@@ -486,17 +474,6 @@ fn avg(fileName, ~w) {
 //     avg("example.txt", ~w)
 //     // logs()
 // }
-
-(
-    "This source file has the following average number of words per line:", 2
-)
-
-{
-    let x = 3.4 + 1.2
-    x
-}
-
-4.6
 
 fn aside(~(a, b)) ~{
     lens c <- (a + b)

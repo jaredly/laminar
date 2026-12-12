@@ -15,7 +15,7 @@ export type ImplicitMainResult =
      * A refusal, at a location in the file. `code` is the bare diagnostic code; the caller adds
      * the `platform/` prefix when it reports it.
      */
-    | { kind: 'error'; code: string; message: string; loc: number };
+    | { kind: 'error'; code: string; message: string; loc: number; mainLoc?: number };
 
 /** Everything at the top of a file that is not a top-level expression. */
 const isDefinition = (item: TopItem): boolean =>
@@ -76,9 +76,9 @@ export function wrapImplicitMain(
         return {
             kind: 'error',
             code: 'unreachable-top-level-expression',
-            message:
-                'Top-level expressions in this application never run; `main` is already defined',
+            message: 'Top-level expressions in this application never run',
             loc: expressions[0]!.loc,
+            mainLoc: defined.loc,
         };
     }
     // No expressions: today's `platform/missing-requirement` applies, so nothing changes.

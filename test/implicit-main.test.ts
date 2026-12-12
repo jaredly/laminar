@@ -181,9 +181,9 @@ helper(2)
         expect(result).toEqual({
             kind: 'error',
             code: 'unreachable-top-level-expression',
-            message:
-                'Top-level expressions in this application never run; `main` is already defined',
+            message: 'Top-level expressions in this application never run',
             loc: items[1]!.loc,
+            mainLoc: items[0]!.loc,
         });
     });
 
