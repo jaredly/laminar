@@ -1,0 +1,11 @@
+type Host := []
+
+// The one hosted operation: a callback that takes a compound value. The host receives the
+// program's own `Reading` (a boxed record holding a list), not a copy, and answers with a number.
+impl Host {
+    effect Observe
+
+    type Reading := {seq: Int, text: String, tags: List(String)}
+
+    hosted note :: (Reading) ={!Observe}> Int
+}

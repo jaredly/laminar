@@ -14,7 +14,7 @@ It splits into six tasks:
 | 03 | [A list wire shape](03-boundary-lists.md) | 02 for lists of unions |
 | 04 | [Recursive types across the boundary and in `derive schema`; native tea-ui view](04-boundary-recursive-types.md) | 02, 03, 01 |
 | 05 | [Fast snapshot codecs and a baseline measurement](05-tea-ui-fast-snapshot-codecs.md) | none |
-| 06 | [Retained values and handles (no roundtrip)](06-retained-values-and-handles.md) | 05 |
+| 06 | [Retained values and handles (no roundtrip)](06-retained-values-and-handles.md): done on TypeScript as values by reference (ABI 3) | 05 |
 | 07 | [`Option(t)` across the boundary](07-boundary-option.md) | 02, 03 (follow-up) |
 
 ## Status
@@ -27,7 +27,12 @@ It splits into six tasks:
   profiles: [plan](../plans/platform-unions-04-boundary-recursive-types.md) and its
   [log](../plans/platform-unions-04-boundary-recursive-types.log.md), conformance in
   `test/boundary/recursive-conformance.test.ts`. Nominal-sum support was a prerequisite and landed with it, which
-  narrows 07 to `Option` alone. Generator version is 4.
+  narrows 07 to `Option` alone. Generator version was 4 then; it is 5 since the reference interface.
+- 06 (no roundtrip) has landed on the TypeScript profiles, as values passed by reference rather than as retained
+  handles: [plan](../plans/platform-retained-value-bindings.md), [measurements and completion
+  checklist](../plans/platform-retained-value-bindings-stage6.md), author-facing description in the
+  [platform author guide](../platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3). tea-ui uses it
+  (ABI 3 on `ts-node` and `ts-browser`); C, Go and Wasm have no reference ABI; adding one is a possible follow-up, not implied.
 - 07 (`Option(t)`) is still open. Until it lands, `Option` crosses on the TypeScript profiles only, as an
   ordinary nominal sum (`TransferPolicy.allowOption`, a stop-gap for tea-ui's `Model`), and C and Go reject it.
 
@@ -37,7 +42,8 @@ It splits into six tasks:
 2. 02, then 03, then 04. Flip the walkthrough's `Found/Missing` test at 02.
 3. Look at the 05 measurements before 04. If most of the cost is the snapshot round-trip and not the
    JSON tree, 04 alone will not fix tea-ui, and 06 is the real fix. If it is view rendering and JSON,
-   04 is enough.
+   04 is enough. (What happened: 04 landed, then 06 as values by reference; the measurements are the plan's stage 0
+   baseline and stage 6 comparison.)
 
 ## Gaps noted in the original request
 

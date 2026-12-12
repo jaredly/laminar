@@ -1,36 +1,55 @@
 // DOM mounting. This is the only file that touches the DOM, and it is type-checked (the
-// `ts-browser` build compiles it with the DOM library) but not executed by any test: the gate
-// exercises the DOM-free renderer in vdom.ts, which builds the same tree. Do not read "mounted in
-// a browser" into anything here.
+// `ts-browser` build compiles it with the DOM library); the gate exercises the DOM-free renderer in
+// vdom.ts, which builds the same tree, and a test drives `mount` against a minimal stand-in
+// document. Do not read "mounted in a browser" into anything here.
+//
+// Each button and checkbox gets its own event listener that closes over the actual `Msg` the view
+// holds for it and hands that object to `App.send`: no `data-*` lookup, no JSON, no decoding. The
+// handler's event and message types are the DOM's and the generated program's, so a mismatch fails the
+// build. A listener lives only as long as the element it is on; a repaint replaces both.
 import type { App } from './index.js';
 import { toVirtual, type VNode } from './vdom.js';
 
-function build(document: Document, node: VNode | string): Node {
+function build(
+    document: Document,
+    node: VNode | string,
+    send: (msg: NonNullable<VNode['message']>) => void,
+): Node {
     if (typeof node === 'string') return document.createTextNode(node);
     const element = document.createElement(node.tag);
     for (const [name, value] of Object.entries(node.attrs)) element.setAttribute(name, value);
-    for (const child of node.children) element.appendChild(build(document, child));
+    for (const child of node.children) element.appendChild(build(document, child, send));
+    const message = node.message;
+    if (message !== undefined)
+        element.addEventListener(node.tag === 'button' ? 'click' : 'change', (_event: Event) => {
+            send(message);
+        });
     return element;
 }
 
 /**
- * Render the app's current view into `root` and keep it current: a click on an element that carries
- * a `data-action` clicks that action (the app sends the `Msg` value the view holds for it) and the
- * whole tree is rebuilt from the new view. Returns a function that detaches the handler.
+ * Render the app's current view into `root` and keep it current: a click on a button, or a change of a
+ * checkbox, sends the `Msg` value the view holds for it and the whole tree is rebuilt from the new
+ * view. Returns a function that stops reacting.
  */
 export function mount(root: HTMLElement, app: App): () => void {
+    let live = true;
     const paint = (): void => {
         const view = app.view();
-        root.replaceChildren(view === undefined ? '' : build(root.ownerDocument, toVirtual(view)));
+        // The live tree carries no materialized message text.
+        root.replaceChildren(
+            view === undefined
+                ? ''
+                : build(root.ownerDocument, toVirtual(view), (msg) => {
+                      if (!live) return;
+                      app.send(msg);
+                      paint();
+                  }),
+        );
     };
-    const onClick = (event: Event): void => {
-        const target = (event.target as Element | null)?.closest('[data-action]');
-        if (!target) return;
-        app.click(Number(target.getAttribute('data-action')));
-        paint();
-    };
-    root.addEventListener('click', onClick);
     app.start();
     paint();
-    return () => root.removeEventListener('click', onClick);
+    return () => {
+        live = false;
+    };
 }

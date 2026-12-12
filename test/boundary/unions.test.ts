@@ -418,9 +418,12 @@ fn main() { () }
     return fixture;
 }
 
-// The ABI fingerprint covers the generator version, so advancing it (to 2 for union APIs, to 3 for
-// lists, to 4 for nominal sums and recursive types) moves this value deliberately: it was 152d4681...
-// at generator version 1, 71b8cbef... at version 2 and def7528e... at version 3. The wire node
-// identities asserted above are unchanged since before platform unions, and this constant must not move again unless the generator version or those shapes do.
+// The ABI fingerprint covers the generator version and the calling-convention metadata, so advancing
+// the version (to 2 for union APIs, to 3 for lists, to 4 for nominal sums and recursive types, to 5
+// for the reference interface, which also records the representation and owned-argument rule) moves
+// this value deliberately: it was 152d4681... at generator version 1, 71b8cbef... at version 2,
+// def7528e... at version 3 and 789a94d4... at version 4. The wire node identities asserted above
+// are unchanged since before platform unions, and this constant must not move again unless the
+// generator version, the conventions or those shapes do.
 const EXISTING_SHAPES_FINGERPRINT =
-    'sha256:789a94d47f27bf31d7c07d8dd10c267750337224eb6aeee599d431e18ec0b9bf';
+    'sha256:733acf9f4bd1aad332d389cb872f733edfe39c883822e1201072074e1f22df73';

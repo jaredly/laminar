@@ -12,7 +12,7 @@
         {
             "id": "local:tea-ui/ts-browser",
             "profile": "ts-browser",
-            "abiVersion": 1,
+            "abiVersion": 3,
             "operations": {},
             "exports": {
                 "platformStart": "platformStart",
@@ -29,7 +29,7 @@
         {
             "id": "local:tea-ui/ts-node",
             "profile": "ts-node",
-            "abiVersion": 1,
+            "abiVersion": 3,
             "operations": {},
             "exports": {
                 "platformStart": "platformStart",

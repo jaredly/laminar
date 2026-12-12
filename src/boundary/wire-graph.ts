@@ -11,7 +11,10 @@ export function wireChildren(shape: WireShape): readonly WireTypeId[] {
         case 'union':
             return shape.cases.flatMap((entry) => entry.payload);
         case 'list':
+        case 'vector':
             return [shape.element];
+        case 'tuple':
+            return shape.items;
         default:
             return [];
     }
@@ -83,8 +86,8 @@ export function stronglyConnected(
 /**
  * Nodes with no finite value: a nominal cycle where every case of every union passes back through
  * the cycle (`type T := {next: T}`, `type U := [Only(U)]`). The least fixed point of "a value
- * exists": scalars, resources and lists (the empty list) always have one, a record needs a value
- * for every field, a union for one of its cases.
+ * exists": scalars, resources, opaque values and lists or vectors (the empty one) always have one, a
+ * record needs a value for every field, a tuple for every item, a union for one of its cases.
  */
 export function uninhabitedNodes(nodes: ReadonlyMap<WireTypeId, WireTypeNode>): Set<WireTypeId> {
     const inhabited = new Set<WireTypeId>();
@@ -97,9 +100,11 @@ export function uninhabitedNodes(nodes: ReadonlyMap<WireTypeId, WireTypeNode>): 
             const ok =
                 shape.tag === 'record'
                     ? shape.fields.every((field) => has(field.type))
-                    : shape.tag === 'union'
-                      ? shape.cases.some((entry) => entry.payload.every(has))
-                      : true;
+                    : shape.tag === 'tuple'
+                      ? shape.items.every(has)
+                      : shape.tag === 'union'
+                        ? shape.cases.some((entry) => entry.payload.every(has))
+                        : true;
             if (ok) {
                 inhabited.add(node.id);
                 changed = true;

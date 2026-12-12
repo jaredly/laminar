@@ -51,6 +51,10 @@ export type BoundaryProfile =
 export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
     profile === 'ts-browser' || profile === 'wasm-browser';
 
+/** The TypeScript profiles; the only ones that can pass runtime values by reference (ABI 3). */
+export const isTsProfile = (profile: BoundaryProfile): boolean =>
+    profile === 'ts-node' || profile === 'ts-browser';
+
 /** Profiles whose foreign side is C (native executables and both Emscripten flavors). */
 export const isCProfile = (profile: BoundaryProfile): boolean =>
     profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
@@ -307,14 +311,40 @@ export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
  * inspection helpers (C, Go and TypeScript); version 3 adds list and vector values (a C array
  * view, a Go slice, a JavaScript array); version 4 adds declared nominal sums and recursive types
  * (a recursive reference is a pointer in C and Go, a named recursive alias in TypeScript, and every
- * adapter carries the shared nesting cap). It is part of every ABI fingerprint and cache key.
+ * adapter carries the shared nesting cap); version 5 adds the TypeScript reference interface (ABI 3:
+ * runtime values cross unchanged, so tuples, vectors, opaque nominals and the runtime layouts and
+ * ownership modes become part of the convention). It is part of every ABI fingerprint and cache key.
  */
-export const DEFAULT_GENERATOR_VERSION = 4;
-/** ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows. */
-export const SUPPORTED_ABI_VERSIONS = [1, 2] as const;
+export const DEFAULT_GENERATOR_VERSION = 5;
+/**
+ * ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows; ABI 3
+ * (TypeScript profiles only) passes the program's runtime values by reference instead of
+ * converting them to and from a structural public form.
+ */
+export const SUPPORTED_ABI_VERSIONS = [1, 2, 3] as const;
 export const RESOURCE_ABI_VERSION = 2;
+export const REFERENCE_ABI_VERSION = 3;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
+/**
+ * Version of the exposed runtime layouts a reference interface commits to (record objects,
+ * nominal boxes, `{tag, items}` unions, cons-cell lists, `Vector` storage, tuple arrays). It is
+ * in every ABI 3 fingerprint, so a layout change in the emitter invalidates builds and hosts.
+ */
+export const REFERENCE_LAYOUT_VERSION = 1;
+/**
+ * Version of the optional generated helper API (constructors, traversal, materializers; 2 adds the
+ * call-scoped borrow helpers `borrow`, `finish`, `move` and `LmBorrow`; 3 moves the program and its
+ * `values` into the `createProgram(hostOperations)` factory, one runtime per instance).
+ */
+export const REFERENCE_HELPER_API_VERSION = 3;
+
+/** True for the ABI that passes runtime values by reference. */
+export const isReferenceAbi = (abiVersion: number): boolean => abiVersion >= REFERENCE_ABI_VERSION;
+
+/** Which profiles an ABI version exists on. ABI 1 and 2 serve every profile; ABI 3 only TypeScript. */
+export const abiAvailableOnProfile = (abiVersion: number, profile: BoundaryProfile): boolean =>
+    !isReferenceAbi(abiVersion) || isTsProfile(profile);
 
 /** The conventions every validated boundary encodes, independent of profile. */
 export type BoundaryConventions = {
@@ -324,9 +354,23 @@ export type BoundaryConventions = {
     lifecycleStates: readonly LifecycleState[];
     errorDiscriminatorBase: typeof ERROR_CASE_DISCRIMINATOR_BASE;
     errorDiscriminatorOrder: 'canonical-case-name';
-    inputs: 'borrowed-for-synchronous-call';
-    outputs: 'producer-owned';
-    copies: 'deep-copy-at-boundary';
+    /** ABI 1/2: inputs are borrowed for the call and copied. ABI 3: the runtime value itself. */
+    inputs: 'borrowed-for-synchronous-call' | 'runtime-reference';
+    outputs: 'producer-owned' | 'runtime-reference';
+    /** ABI 1/2 deep-copy every compound value at the boundary; ABI 3 copies nothing implicitly. */
+    copies: 'deep-copy-at-boundary' | 'none';
+    /** How a compound value is represented to the host. */
+    representation: 'wire-copy' | 'runtime-reference';
+    /**
+     * What an owned (`mut`) argument means to the host. ABI 1/2 convert (and so copy) it, leaving
+     * the host's value intact. ABI 3 transfers ownership: the host must stop using it.
+     */
+    ownedArguments: 'defensive-copy' | 'transfer';
+    /** ABI 3 only: the runtime layout and helper API versions the host interface commits to. */
+    reference?: {
+        readonly layoutVersion: number;
+        readonly helperApiVersion: number;
+    };
     fatalPoisonsInstance: true;
     lifecycleErrorsDoNotExecute: true;
     /**
@@ -344,18 +388,46 @@ export type BoundaryConventions = {
 export type EntryPolicy = 'single' | 'repeatable';
 
 /**
+ * The reference interface's conventions (ABI 3): values cross unchanged, nothing is copied
+ * implicitly, and an owned argument is transferred to the callee.
+ */
+export const REFERENCE_CONVENTIONS: BoundaryConventions = {
+    synchronous: true,
+    outcomeStatus: OUTCOME_STATUS,
+    fatalCodes: FATAL_CODES,
+    lifecycleStates: LIFECYCLE_STATES,
+    errorDiscriminatorBase: ERROR_CASE_DISCRIMINATOR_BASE,
+    errorDiscriminatorOrder: 'canonical-case-name',
+    inputs: 'runtime-reference',
+    outputs: 'runtime-reference',
+    copies: 'none',
+    representation: 'runtime-reference',
+    ownedArguments: 'transfer',
+    reference: {
+        layoutVersion: REFERENCE_LAYOUT_VERSION,
+        helperApiVersion: REFERENCE_HELPER_API_VERSION,
+    },
+    fatalPoisonsInstance: true,
+    lifecycleErrorsDoNotExecute: true,
+    entryPolicy: 'single',
+    resources: 'top-level-handle',
+    borrows: 'call-scoped',
+};
+
+/**
  * Browser products are embedded in a page that calls the same instance repeatedly. Any other
  * profile is `single` unless its adapter declared an entry policy (an embedded native or node
- * product whose host enters the wrapper more than once).
+ * product whose host enters the wrapper more than once). The ABI version selects between the
+ * copying wire conventions (1, 2) and the reference conventions (3).
  */
 export const conventionsFor = (
     profile: BoundaryProfile,
     entryPolicy?: EntryPolicy,
+    abiVersion: number = SUPPORTED_ABI_VERSION,
 ): BoundaryConventions => {
     const policy = entryPolicy ?? (isBrowserProfile(profile) ? 'repeatable' : 'single');
-    return policy === BOUNDARY_CONVENTIONS.entryPolicy
-        ? BOUNDARY_CONVENTIONS
-        : { ...BOUNDARY_CONVENTIONS, entryPolicy: policy };
+    const base = isReferenceAbi(abiVersion) ? REFERENCE_CONVENTIONS : BOUNDARY_CONVENTIONS;
+    return policy === base.entryPolicy ? base : { ...base, entryPolicy: policy };
 };
 
 export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
@@ -368,6 +440,8 @@ export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
     inputs: 'borrowed-for-synchronous-call',
     outputs: 'producer-owned',
     copies: 'deep-copy-at-boundary',
+    representation: 'wire-copy',
+    ownedArguments: 'defensive-copy',
     fatalPoisonsInstance: true,
     lifecycleErrorsDoNotExecute: true,
     entryPolicy: 'single',
@@ -420,7 +494,26 @@ export type WireShape =
      * `Vector(U8)`, which is `bytes`) map here: which Laminar container sits behind the wire is a
      * per-signature marshalling fact, not part of the ABI identity.
      */
-    | { tag: 'list'; element: WireTypeId };
+    | { tag: 'list'; element: WireTypeId }
+    /**
+     * Reference interface (ABI 3) shapes. The structural wire ABIs never produce them: they either
+     * refuse the type (a tuple, an opaque nominal) or fold it into `list` (a vector).
+     *
+     * A non-empty tuple, a JavaScript array of its items in the program.
+     */
+    | { tag: 'tuple'; items: readonly WireTypeId[] }
+    /**
+     * A `Vector(t)` other than `Vector(U8)`. Unlike `list`, which folds `List` and `Vector` into
+     * one shape because the wire copy makes them identical, a reference keeps the program's
+     * runtime container, so the container is part of the type's identity.
+     */
+    | { tag: 'vector'; element: WireTypeId }
+    /**
+     * A declared opaque nominal. Its representation stays hidden: the reference interface carries
+     * the value but publishes no layout, exactly as a Laminar program cannot see inside it. The
+     * identity is the nominal name with its concrete type arguments.
+     */
+    | { tag: 'opaque'; nominalId: string };
 
 export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 

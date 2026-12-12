@@ -40,6 +40,13 @@ export type TransferPolicy = {
      * tagged representation; the other profiles keep refusing it (task 07).
      */
     allowOption?: boolean;
+    /**
+     * The reference interface (ABI 3): runtime values cross unchanged, so the validator admits what
+     * the structural wire format cannot express (non-empty tuples, `Vector(t)` as its own
+     * container, declared opaque nominals) and keeps a value's container and nominal identity in
+     * the graph. Only the TypeScript profiles set it.
+     */
+    reference?: boolean;
 };
 
 export type SignatureRole = {
@@ -94,7 +101,10 @@ export function describe(path: readonly string[]): string {
     }, '');
 }
 
-type ScalarTag = Exclude<WireShape['tag'], 'record' | 'resource' | 'union' | 'list'>;
+type ScalarTag = Exclude<
+    WireShape['tag'],
+    'record' | 'resource' | 'union' | 'list' | 'tuple' | 'vector' | 'opaque'
+>;
 
 /**
  * Canonical order and numbering for a tagged row's cases: code point order of case names,
@@ -126,6 +136,9 @@ const unionId = (cases: readonly WireCase[], nominalId: string | undefined): Wir
 };
 
 const listId = (element: WireTypeId): WireTypeId => JSON.stringify(['list', element]);
+const vectorId = (element: WireTypeId): WireTypeId => JSON.stringify(['vector', element]);
+const tupleId = (items: readonly WireTypeId[]): WireTypeId => JSON.stringify(['tuple', items]);
+const opaqueId = (nominalId: string): WireTypeId => JSON.stringify(['opaque', nominalId]);
 
 /**
  * The id a nominal gets while it is being resolved, before its children exist: its name and
@@ -204,6 +217,21 @@ class WireGraphBuilder {
         return this.add(listId(element), { tag: 'list', element });
     }
 
+    /** Reference interface only: a `Vector(t)`, whose container is part of its identity. */
+    vector(element: WireTypeId) {
+        return this.add(vectorId(element), { tag: 'vector', element });
+    }
+
+    /** Reference interface only: a non-empty tuple of already-added items. */
+    tuple(items: readonly WireTypeId[]) {
+        return this.add(tupleId(items), { tag: 'tuple', items });
+    }
+
+    /** Reference interface only: a declared opaque nominal, identified by name and arguments. */
+    opaque(nominalId: string) {
+        return this.add(opaqueId(nominalId), { tag: 'opaque', nominalId });
+    }
+
     /** A reference from inside a nominal to itself, recorded at the position that closed it. */
     backEdge(id: WireTypeId, path: readonly string[]) {
         if (!this.backEdges.has(id)) this.backEdges.set(id, [...path]);
@@ -252,6 +280,14 @@ class WireGraphBuilder {
                 const element = finalOf(shape.element);
                 mapped = { tag: 'list', element };
                 out = listId(element);
+            } else if (shape.tag === 'vector') {
+                const element = finalOf(shape.element);
+                mapped = { tag: 'vector', element };
+                out = vectorId(element);
+            } else if (shape.tag === 'tuple') {
+                const items = shape.items.map(finalOf);
+                mapped = { tag: 'tuple', items };
+                out = tupleId(items);
             }
             finals.set(id, out);
             shapes.set(id, mapped);
@@ -337,12 +373,35 @@ function resolveValue(
                 'boundary/unresolved-parameter',
                 'type parameter was not discharged to a concrete type',
             );
-        case 'tuple':
+        case 'tuple': {
             if (type.items.length === 0) return builder.scalar('unit');
-            return fail(
-                'boundary/unsupported-tuple',
-                'tuples are not transferable; use a closed record',
-            );
+            if (!policy.reference)
+                return fail(
+                    'boundary/unsupported-tuple',
+                    'tuples are not transferable; use a closed record',
+                );
+            // The reference interface passes the program's own tuple (a JavaScript array), so each
+            // item is just another value; every independent item problem is reported.
+            const items: WireTypeId[] = [];
+            let complete = true;
+            for (const [index, item] of type.items.entries()) {
+                const resolved = resolveValue(
+                    item,
+                    [...path, `item ${index}`],
+                    role,
+                    nominalTypes,
+                    imports,
+                    policy,
+                    builder,
+                    state,
+                    false,
+                    diagnostics,
+                );
+                if (resolved === undefined) complete = false;
+                else items.push(resolved);
+            }
+            return complete ? builder.tuple(items) : undefined;
+        }
         case 'union': {
             return resolveUnion(
                 type.row,
@@ -405,7 +464,9 @@ function resolveValue(
             if (name === 'Char')
                 return fail(
                     'boundary/unsupported-type',
-                    'Char is not in the version-1 transfer subset',
+                    policy.reference
+                        ? 'Char is not in the reference-interface subset yet'
+                        : 'Char is not in the version-1 transfer subset',
                 );
             if (name === 'Chan')
                 return fail(
@@ -449,6 +510,10 @@ function resolveValue(
                     diagnostics,
                 );
                 if (element === undefined) return undefined;
+                // A reference keeps the program's container in the type's identity; the wire
+                // copy folds both into one list and records the container per position.
+                if (policy.reference)
+                    return name === 'Vector' ? builder.vector(element) : builder.list(element);
                 builder.containers.set(
                     listContainerKey(path),
                     name === 'Vector' ? 'vector' : 'list',
@@ -484,6 +549,7 @@ function resolveValue(
                     'boundary/resource',
                     'linear/resource values cannot cross the foreign boundary',
                 );
+            if (nominal.opaque && policy.reference) return builder.opaque(typeKey(type));
             if (nominal.opaque)
                 return fail(
                     'boundary/opaque-transfer',
@@ -748,6 +814,33 @@ function authorizedResourceFlow(
     return flow.tag === 'flow' && authorizedResource(flow.read, policy, nominalTypes);
 }
 
+/**
+ * A call-scoped borrow of aggregate storage (`~Pt`, `~Vector(Int)`): the one lens shape the
+ * reference interface (ABI 3) bridges besides a resource borrow. The callee reads and updates the
+ * caller's place and the caller restores it when the call ends, so it cannot outlive the call.
+ * Owned lenses (the callee ends them), constructors of lenses (no storage of their own) and
+ * lenses whose write type differs from their read type stay rejected.
+ */
+export function referenceBorrow(flow: SemanticFlow, policy: TransferPolicy): boolean {
+    return (
+        policy.reference === true &&
+        flow.tag === 'flow' &&
+        !flow.owned &&
+        flow.replaceable !== false &&
+        typeKey(flow.read) === typeKey(flow.write)
+    );
+}
+
+/** Why a lens position cannot cross; the reference interface says what it would accept. */
+function lensMessage(flow: SemanticFlow, policy: TransferPolicy, path: readonly string[]): string {
+    if (!policy.reference) return 'lens and borrow conventions cannot cross the foreign boundary';
+    if (path[path.length - 1] === 'result')
+        return 'a lens result would outlive the call and cannot cross the foreign boundary';
+    return flow.tag === 'flow' && flow.owned
+        ? 'an owned lens hands its end to the callee and cannot cross the foreign boundary; pass the owned value instead'
+        : 'only a call-scoped borrow of storage (`~T`, same read and write type) can cross the foreign boundary';
+}
+
 function ownership(
     signature: SemanticType & { tag: 'fn' },
     pathPrefix: readonly string[],
@@ -795,14 +888,8 @@ function flowOwnership(
 ): ParameterOwnership {
     if (flow.tag === 'flow') {
         if (allowBorrow && authorizedResourceFlow(flow, policy, nominalTypes)) return 'borrowed';
-        diagnostics.push(
-            diag(
-                'boundary/lens',
-                'lens and borrow conventions cannot cross the foreign boundary',
-                path,
-                role.loc,
-            ),
-        );
+        if (allowBorrow && referenceBorrow(flow, policy)) return 'borrowed';
+        diagnostics.push(diag('boundary/lens', lensMessage(flow, policy, path), path, role.loc));
         return 'shared';
     }
     return flow.mode === 'shared' ? 'shared' : 'owned';
@@ -1012,13 +1099,26 @@ export function checkSignature(
                 if (resolved !== undefined) wireParameters.push(resolved);
                 continue;
             }
-            diagnostics.push(
-                diag(
-                    'boundary/lens',
-                    'lens and borrow conventions cannot cross the foreign boundary',
+            if (allowBorrowedParameters && referenceBorrow(argument, policy)) {
+                // A call-scoped borrow of aggregate storage (ABI 3): the host lends a place the
+                // callee reads and updates, and restores it when the call ends.
+                const resolved = resolveValue(
+                    argument.read,
                     path,
-                    role.loc,
-                ),
+                    role,
+                    nominalTypes,
+                    program.imports,
+                    policy,
+                    builder,
+                    { open: [] },
+                    allowResources,
+                    diagnostics,
+                );
+                if (resolved !== undefined) wireParameters.push(resolved);
+                continue;
+            }
+            diagnostics.push(
+                diag('boundary/lens', lensMessage(argument, policy, path), path, role.loc),
             );
             continue;
         }

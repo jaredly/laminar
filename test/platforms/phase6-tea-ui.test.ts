@@ -1,9 +1,11 @@
 // Stage 6 of docs/plans/platforms-plan-phase6.md, moved to native values by stage 6 of
-// docs/plans/platform-unions-04-boundary-recursive-types.md: `tea-ui` (examples/platforms/tea-ui), a
+// docs/plans/platform-unions-04-boundary-recursive-types.md and to the reference interface (ABI 3) by
+// stage 5 of docs/plans/platform-retained-value-bindings.md: `tea-ui` (examples/platforms/tea-ui), a
 // model/update/view platform whose application supplies `Model` and `Msg` (with derived schemas) and
-// `init`/`update`/`view`. The host holds the model between calls as the program's own `Model` value
-// (a plain object) and hands it back with each `Msg` value; the view crosses as a real `Node(Msg)` tree.
-// The derived schema now serves persistence only (`platformSave`, `platformLoad`).
+// `init`/`update`/`view`. The host builds the generated program with `createProgram({})`, holds the
+// model between calls as the program's own `Model` value and hands it back with each `Msg` value; the
+// view is the program's own `Node(Msg)` tree, read in place, and a click sends back the very `Msg`
+// object the view holds. The derived schema serves persistence only (`platformSave`, `platformLoad`).
 //
 //   1. layout and contract     toolchain-free: adapters, entries, no hosted operation, the shared
 //                              host file pinned identical, no Render.lm or hex path, the schema
@@ -15,8 +17,9 @@
 //                              identical frames, checked against fixed expectations and, for the
 //                              form, an independent TypeScript oracle; ordinary+strict and
 //                              optimized+deferred builds
-//   4. native values           what crosses: Int as number, U64 as bigint, the nested view, a click
-//                              holding the Msg value, a rejected message, a refused message, a deep view
+//   4. runtime values          what crosses: the program's own Model, view and Msg (identity, no
+//                              conversion on the live path), a click holding the Msg value, a rejected
+//                              message, a refused JSON message, a deep view, an old view's message
 //   5. save and restore        round trips through the program, the generated JavaScript encoder and
 //                              a state file shared by two terminal processes; invalid snapshots
 //   6. changing Model          toolchain-free emission: field, type, default and description changes
@@ -24,7 +27,8 @@
 //                              not; and what an old snapshot does under each changed Model
 //
 // Everything runs on Node and the pinned TypeScript compiler; there is no native toolchain. Nothing
-// here executes in a browser or touches a DOM (the mounting code is compiled, never run).
+// here executes in a browser: the DOM mounting is compiled and driven against a minimal stand-in
+// document.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
     appendFileSync,
@@ -32,6 +36,7 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
@@ -138,12 +143,13 @@ type App = {
     start(): Frame;
     restore(bytes: Uint8Array, op?: string): Frame;
     send(msg: unknown): Frame;
+    sendHost(msg: unknown): Frame;
     click(index: number): Frame;
     model(): any;
     snapshot(): Uint8Array | undefined;
     view(): any;
-    actions(): { kind: string; label: string; message: string; checked?: boolean }[];
-    virtual(): any;
+    actions(): { kind: string; label: string; message: any; checked?: boolean }[];
+    virtual(options?: { messageText?: boolean }): any;
     html(): string;
 };
 type Browser = {
@@ -151,12 +157,29 @@ type Browser = {
     encodeModelInput(model: unknown): { ok: boolean; bytes?: Uint8Array; errors?: any[] };
     toHex(bytes: ArrayLike<number>): string;
     fromHex(text: string): Uint8Array;
-    toVirtual(view: any): any;
+    toVirtual(view: any, messageText?: (msg: any) => unknown): any;
     toHtml(node: any): string;
     findAction(root: any, index: number): { element: any; message: string } | undefined;
-    viewText(view: any): string;
+    viewText(view: any, messageText: (msg: any) => unknown): string;
     decodeSnapshot(bytes: Uint8Array, shape?: unknown): unknown;
     descriptor: unknown;
+    /** The generated constructors of `Msg` and `Node`. */
+    msgs: Record<string, (...items: any[]) => any>;
+    nodes: Record<string, (...items: any[]) => any>;
+};
+
+/** The generated modules of one build, imported from the same files the browser host imports. */
+type Generated = {
+    createProgram(operations: object): any;
+    LifecycleError: abstract new (...args: any[]) => Error;
+    bindings: {
+        LmList: { fromArray(items: unknown[]): unknown; toArray(list: any): any[] };
+        Model: { fields(model: any): any } & Record<string, any>;
+        Msg: Record<string, (...items: any[]) => any>;
+        Node: Record<string, (...items: any[]) => any>;
+    };
+    /** The host's own view loop (view.js), for tests that give it a spying program. */
+    Loop: new (program: any, options: { trace: boolean }) => any;
 };
 
 type Mode = { optimize: boolean; typeErrors: 'strict' | 'defer' };
@@ -215,6 +238,29 @@ const browserModule = (built: Built): Promise<Browser> => {
     return one;
 };
 
+const generatedModules = new Map<string, Promise<Generated>>();
+const generated = (built: Built): Promise<Generated> => {
+    let one = generatedModules.get(built.destination);
+    if (!one) {
+        const url = (path: string) => pathToFileURL(join(built.destination, 'dist', path)).href;
+        one = Promise.all([
+            import(url('laminar_generated/program.js')),
+            import(url('laminar_generated/bindings.js')),
+            import(url('host/ts-browser/view.js')),
+        ]).then(([program, bindings, view]) => ({
+            createProgram: program.createProgram,
+            LifecycleError: program.LifecycleError,
+            bindings,
+            Loop: view.Loop,
+        }));
+        generatedModules.set(built.destination, one);
+    }
+    return one;
+};
+
+/** An optimized build: a shared value then passes through the program unchanged (identity). */
+const OPTIMIZED: Mode = { optimize: true, typeErrors: 'strict' };
+
 type Run = { status: number | null; stdout: string[]; stderr: string };
 
 /** Runs the terminal host: commands on standard input, one frame (trace) or screen (screen) out. */
@@ -257,6 +303,7 @@ describe('the tea-ui platform: layout and contract', () => {
             'platformLoad',
         ]);
         for (const adapter of manifest.adapters) {
+            expect(adapter.abiVersion).toBe(3);
             expect(adapter.operations).toEqual({});
             expect(adapter.exports).toEqual({
                 platformStart: 'platformStart',
@@ -289,6 +336,37 @@ describe('the tea-ui platform: layout and contract', () => {
         const entry = readFileSync(join(platformDir, 'entry.lm'), 'utf8');
         expect(entry).toContain('fn platformStep(model: Model, msg: Msg): Driver.Step(Model, Msg)');
         expect(entry).not.toContain('~message');
+    });
+
+    it('instantiates the generated program once per host loop and keeps retained-value concepts out of src/', () => {
+        const hostFile = (dir: string, file: string) =>
+            readFileSync(join(platformDir, 'host', dir, file), 'utf8');
+        const driver = hostFile('ts-node', 'driver.ts');
+        const index = hostFile('ts-browser', 'index.ts');
+        // The program is a factory (ABI 3): neither host imports the module as a namespace of entries.
+        for (const text of [driver, index]) {
+            expect(text).not.toMatch(/import \* as program/);
+            expect(text).toContain('createProgram({})');
+            expect(text).not.toMatch(/as unknown as Program/);
+        }
+        // The shared loop reads the generated declarations; it never decodes or encodes a message
+        // or a model, and builds no wire object by hand.
+        const view = hostFile('ts-node', 'view.ts');
+        expect(view).toContain("from '../../laminar_generated/bindings.js'");
+        expect(view).not.toMatch(/\.Node\.(toHost|fromHost)|\.Model\.(toHost|fromHost)/);
+        // Nothing in the compiler knows this platform.
+        const walk = (dir: string): string[] =>
+            readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+                entry.isDirectory()
+                    ? walk(join(dir, entry.name))
+                    : entry.name.endsWith('.ts')
+                      ? [join(dir, entry.name)]
+                      : [],
+            );
+        const offenders = walk(join(repoRoot, 'src')).filter((file) =>
+            /platformStep|platformStart|Driver\.Step|retain Model/.test(readFileSync(file, 'utf8')),
+        );
+        expect(offenders).toEqual([]);
     });
 
     it('requires application-supplied schema types and the three functions', () => {
@@ -468,32 +546,39 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
         expect(instance.html()).toContain('<span>count: 1 (1 handled)</span>');
     });
 
-    it('renders checkboxes, escaping and errors in the DOM-free tree', async () => {
-        const browser = await browserModule(build(app('form'), 'ts-browser'));
-        const view = {
-            tag: 'Column',
-            items: [
-                [
-                    { tag: 'Text', items: ['<b>"&"</b>'] },
-                    { tag: 'Checkbox', items: ['on', true, { tag: 'Toggle', items: [1] }] },
-                    { tag: 'Checkbox', items: ['off', false, { tag: 'Toggle', items: [2] }] },
-                ],
-            ],
-        };
-        const tree = browser.toVirtual(view);
+    it('renders checkboxes and escaping in the DOM-free tree from a view built with the generated constructors', async () => {
+        const built = build(app('form'), 'ts-browser');
+        const browser = await browserModule(built);
+        const { bindings, createProgram } = await generated(built);
+        const { LmList, Msg, Node } = bindings;
+        const view = Node.Column(
+            LmList.fromArray([
+                Node.Text('<b>"&"</b>'),
+                Node.Checkbox('on', true, Msg.Louder(1)),
+                Node.Checkbox('off', false, Msg.Louder(2)),
+            ]),
+        );
+        const toHost = createProgram({}).values.host.Msg.toHost;
+        const tree = browser.toVirtual(view, toHost);
         expect(browser.toHtml(tree)).toBe(
             '<div class="tea-column"><span>&lt;b&gt;"&amp;"&lt;/b&gt;</span>' +
-                '<label><input type="checkbox" data-action="1" data-message="{&quot;tag&quot;:&quot;Toggle&quot;,&quot;items&quot;:[1]}" checked>on</label>' +
-                '<label><input type="checkbox" data-action="2" data-message="{&quot;tag&quot;:&quot;Toggle&quot;,&quot;items&quot;:[2]}">off</label></div>',
+                '<label><input type="checkbox" data-action="1" data-message="{&quot;tag&quot;:&quot;Louder&quot;,&quot;items&quot;:[1]}" checked>on</label>' +
+                '<label><input type="checkbox" data-action="2" data-message="{&quot;tag&quot;:&quot;Louder&quot;,&quot;items&quot;:[2]}">off</label></div>',
         );
         expect(JSON.parse(browser.findAction(tree, 2)!.message)).toEqual({
-            tag: 'Toggle',
+            tag: 'Louder',
             items: [2],
         });
         expect(browser.findAction(tree, 3)).toBeUndefined();
-        // The trace form of the same view: fixed key order, the message value itself.
-        expect(browser.viewText(view)).toBe(
-            '{"t":"column","c":[{"t":"text","s":"<b>\\"&\\"</b>"},{"t":"checkbox","s":"on","v":true,"m":{"tag":"Toggle","items":[1]}},{"t":"checkbox","s":"off","v":false,"m":{"tag":"Toggle","items":[2]}}]}',
+        // The live form materializes nothing: the action elements hold the very Msg objects.
+        const live = browser.toVirtual(view);
+        expect(browser.toHtml(live)).not.toContain('data-message');
+        const checkbox = live.children[1].children[0];
+        expect(checkbox.message).toBe((view.items[0].items[1].items[0] as any).items[2]);
+        expect(browser.findAction(live, 2)!.message).toBe('');
+        // The trace form of the same view: fixed key order, the message as a plain object.
+        expect(browser.viewText(view, toHost)).toBe(
+            '{"t":"column","c":[{"t":"text","s":"<b>\\"&\\"</b>"},{"t":"checkbox","s":"on","v":true,"m":{"tag":"Louder","items":[1]}},{"t":"checkbox","s":"off","v":false,"m":{"tag":"Louder","items":[2]}}]}',
         );
     });
 
@@ -560,6 +645,100 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
             '\nexport const broken: number = "not a number";\n',
         );
         expect(() => attempt('out-broken')).toThrow();
+    });
+
+    it('type-checks the DOM events against the generated Msg: a handler that sends anything else fails the build', () => {
+        const root = tmp('laminar-phase6-tea-ui-dom-events-');
+        cpSync(teaRoot, root, { recursive: true });
+        const copy = join(root, 'apps/counter/main.lm');
+        const domFile = join(root, 'platform/host/ts-browser/dom.ts');
+        const attempt = (name: string) =>
+            buildArtifact(prepareProject(request(copy, 'ts-browser')), {
+                destination: join(root, name),
+                cache: { mode: 'disabled' },
+            });
+        const original = readFileSync(domFile, 'utf8');
+        // The listener closes over the view's own message and sends it; a message that is a string, or
+        // an event handler of the wrong shape, is a type error against the generated declarations.
+        expect(original).toContain('send(message);');
+        expect(attempt('out-ok').description.kind).toBe('browser-module');
+        writeFileSync(domFile, original.replace('send(message);', "send('Increment');"));
+        expect(() => attempt('out-string')).toThrow();
+        writeFileSync(
+            domFile,
+            original.replace('(_event: Event) =>', '(_event: KeyboardEvent, _extra: number) =>'),
+        );
+        expect(() => attempt('out-handler')).toThrow();
+    });
+
+    it('mounts against a stand-in document: each listener sends the very Msg the view holds', async () => {
+        const built = build(app('counter'), 'ts-browser', OPTIMIZED);
+        const browser = (await browserModule(built)) as Browser & {
+            mount(root: any, app: App): () => void;
+        };
+        const { bindings } = await generated(built);
+        type Fake = {
+            tag: string;
+            attrs: Record<string, string>;
+            children: Fake[];
+            listeners: Record<string, ((event: object) => void)[]>;
+            text?: string;
+        };
+        const element = (tag: string): any => ({
+            tag,
+            attrs: {},
+            children: [],
+            listeners: {},
+            setAttribute(name: string, value: string) {
+                this.attrs[name] = value;
+            },
+            appendChild(child: Fake) {
+                this.children.push(child);
+                return child;
+            },
+            addEventListener(type: string, handler: (event: object) => void) {
+                (this.listeners[type] ??= []).push(handler);
+            },
+            replaceChildren(...items: (Fake | string)[]) {
+                this.children = items.filter((item): item is Fake => typeof item !== 'string');
+            },
+        });
+        const document = {
+            createElement: element,
+            createTextNode: (text: string) => ({ tag: '#text', text, children: [], listeners: {} }),
+        };
+        const root = Object.assign(element('div'), { ownerDocument: document });
+        const buttons = (node: Fake): Fake[] => [
+            ...(node.tag === 'button' ? [node] : []),
+            ...node.children.flatMap(buttons),
+        ];
+
+        const instance = browser.createApp({ trace: false });
+        const sent: unknown[] = [];
+        const send = instance.send.bind(instance);
+        instance.send = (msg: unknown) => (sent.push(msg), send(msg));
+        const stop = browser.mount(root, instance);
+        const labels = () => buttons(root).map((b) => b.children[0]!.text);
+        expect(labels()).toEqual(['-', '+', 'x2', 'reset']);
+        // No data attribute carries a materialized message in the live tree.
+        expect(buttons(root).every((b) => b.attrs['data-message'] === undefined)).toBe(true);
+
+        const plus = buttons(root)[1]!;
+        expect(plus.listeners.click!.length).toBe(1);
+        const held = instance.actions()[1]!.message;
+        plus.listeners.click![0]!({});
+        // The handler sent the object the view held, and the tree was rebuilt from the new view.
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toBe(held);
+        expect(sent[0]).not.toBe(bindings.Msg.Increment());
+        expect(instance.model()).toEqual(
+            bindings.Model.of({ count: 1, handled: 1 }) as unknown as object,
+        );
+        expect(buttons(root)[1]).not.toBe(plus);
+        // After detaching, a listener of the last paint no longer reacts.
+        stop();
+        buttons(root)[1]!.listeners.click![0]!({});
+        expect(sent).toHaveLength(1);
     });
 });
 
@@ -687,98 +866,270 @@ describe('identical model and message traces on both hosts', () => {
 // 4. Native values across the boundary
 // ---------------------------------------------------------------------------------------------
 
-describe('what crosses: real values, not bytes', () => {
-    it("holds the model as the program's own plain value: Int is a number, U64 a bigint, an option is tagged", async () => {
-        const browser = await browserModule(build(app('form'), 'ts-browser'));
+describe("what crosses: the program's own values", () => {
+    it("holds the model as the program's own value: direct reads give Int as a number and U64 as a bigint", async () => {
+        const built = build(app('form'), 'ts-browser');
+        const browser = await browserModule(built);
+        const { bindings, createProgram } = await generated(built);
+        const { Msg, Model } = bindings;
+        const toHost = createProgram({}).values.host.Model.toHost;
         const instance = browser.createApp();
         instance.start();
-        const model = instance.model();
-        expect(model.big).toBe(1n);
-        expect(typeof model.volume).toBe('number');
-        expect(model.ticks).toBe(0);
-        expect(model.ratio).toBe(1.5);
-        expect(model.note).toEqual({ tag: 'None' });
-        expect(model.spot).toEqual({ x: 0, y: 0 });
-        instance.send({ tag: 'Annotate', items: ['né'] });
-        instance.send({ tag: 'Mark' });
-        expect(instance.model().note).toEqual({ tag: 'Some', items: ['né'] });
-        expect(instance.model().marker).toEqual({ tag: 'Some', items: [{ x: 0, y: 0 }] });
-        // The 64-bit value keeps its precision past 2^53 (a number could not).
-        for (let i = 0; i < 62; i++) instance.send({ tag: 'Shift' });
-        expect(instance.model().big).toBe(1n << 62n);
-    });
-
-    it('returns the view as a nested object tree and a click delivers the Msg value it holds', async () => {
-        const browser = await browserModule(build(app('counter'), 'ts-browser'));
-        const instance = browser.createApp();
-        instance.start();
-        expect(instance.view()).toEqual({
-            tag: 'Column',
-            items: [
-                [
-                    { tag: 'Text', items: ['count: 0 (0 handled)'] },
-                    {
-                        tag: 'Row',
-                        items: [
-                            [
-                                { tag: 'Button', items: ['-', { tag: 'Decrement' }] },
-                                { tag: 'Button', items: ['+', { tag: 'Increment' }] },
-                                { tag: 'Button', items: ['x2', { tag: 'Double' }] },
-                                { tag: 'Button', items: ['reset', { tag: 'Reset' }] },
-                            ],
-                        ],
-                    },
-                ],
-            ],
+        // The model is the nominal box the program holds; its fields are read in place.
+        const fields = () => Model.fields(instance.model());
+        expect(fields().big).toBe(1n);
+        expect(typeof fields().volume).toBe('number');
+        expect(fields().ticks).toBe(0);
+        expect(fields().ratio).toBe(1.5);
+        expect(fields().note).toEqual({ tag: 'None', items: [] });
+        // Explicit materialization is a copy in plain host shapes.
+        expect(toHost(instance.model())).toMatchObject({
+            note: { tag: 'None' },
+            spot: { x: 0, y: 0 },
         });
-        expect(instance.actions().map((a) => [a.kind, a.label, a.message as unknown])).toEqual([
-            ['button', '-', { tag: 'Decrement' }],
-            ['button', '+', { tag: 'Increment' }],
-            ['button', 'x2', { tag: 'Double' }],
-            ['button', 'reset', { tag: 'Reset' }],
-        ]);
-        expect(instance.click(2).model).toEqual({ count: '1', handled: '1' });
-        expect(instance.model()).toEqual({ count: 1, handled: 1 });
+        instance.send(Msg.Annotate('né'));
+        instance.send(Msg.Mark());
+        expect(fields().note).toEqual({ tag: 'Some', items: ['né'] });
+        expect(toHost(instance.model()).marker).toEqual({
+            tag: 'Some',
+            items: [{ x: 0, y: 0 }],
+        });
+        // The 64-bit value keeps its precision past 2^53 (a number could not).
+        for (let i = 0; i < 62; i++) instance.send(Msg.Shift());
+        expect(fields().big).toBe(1n << 62n);
     });
 
-    it('returns the unchanged model and the same view for a rejected message', async () => {
-        const browser = await browserModule(build(app('counter'), 'ts-browser'));
+    it('reads the view in place: list cells, nominal tags and the Msg objects a click delivers', async () => {
+        const built = build(app('counter'), 'ts-browser');
+        const browser = await browserModule(built);
+        const { bindings, createProgram } = await generated(built);
         const instance = browser.createApp();
         instance.start();
-        instance.send({ tag: 'Increment' });
+        const view = instance.view() as any;
+        expect(view.tag).toBe('Column');
+        // A column holds the program's list: cons cells, not an array.
+        expect(view.items[0].tag).toBe('cons');
+        const [text, row] = bindings.LmList.toArray(view.items[0]);
+        expect(text).toEqual({ tag: 'Text', items: ['count: 0 (0 handled)'] });
+        expect(row.tag).toBe('Row');
+        const buttons = bindings.LmList.toArray(row.items[0]);
+        expect(buttons.map((b: any) => [b.tag, b.items[0], b.items[1].tag])).toEqual([
+            ['Button', '-', 'Decrement'],
+            ['Button', '+', 'Increment'],
+            ['Button', 'x2', 'Double'],
+            ['Button', 'reset', 'Reset'],
+        ]);
+        const actions = instance.actions();
+        expect(actions.map((a) => [a.kind, a.label, a.message.tag])).toEqual([
+            ['button', '-', 'Decrement'],
+            ['button', '+', 'Increment'],
+            ['button', 'x2', 'Double'],
+            ['button', 'reset', 'Reset'],
+        ]);
+        // An action's message is the object inside the view.
+        expect(actions[1]!.message as unknown).toBe(buttons[1].items[1]);
+        // As a plain object (explicit materialization) it is the JSON form.
+        const toHost = createProgram({}).values.host.Msg.toHost;
+        expect(toHost(actions[1]!.message as any)).toEqual({ tag: 'Increment' });
+        expect(instance.click(2).model).toEqual({ count: '1', handled: '1' });
+        expect(bindings.Model.fields(instance.model())).toEqual({ count: 1, handled: 1 });
+    });
+
+    it('returns the unchanged model and an equal view for a rejected message', async () => {
+        const built = build(app('counter'), 'ts-browser');
+        const browser = await browserModule(built);
+        const { bindings } = await generated(built);
+        const instance = browser.createApp();
+        instance.start();
+        instance.send(bindings.Msg.Increment());
         const before = {
             model: instance.model(),
             view: instance.view(),
             snapshot: browser.toHex(instance.snapshot()!),
         };
-        const frame = instance.send({ tag: 'Refuse' });
+        const frame = instance.send(bindings.Msg.Refuse());
         expect([frame.status, frame.message]).toEqual([3, 'refused']);
         expect(instance.model()).toEqual(before.model);
         expect(instance.view()).toEqual(before.view);
         expect(frame.snapshot).toBe(before.snapshot);
     });
 
-    it('refuses a message that is not a valid Msg at the boundary, keeps the model and stays usable', async () => {
+    it('passes the same model and the same message object through: identity both ways, a rejection returns the model given', async () => {
+        const built = build(app('counter'), 'ts-browser', OPTIMIZED);
+        const { createProgram, bindings, Loop } = await generated(built);
+        const program = createProgram({});
+        const calls: { model: unknown; msg: unknown; result: any }[] = [];
+        const spy = {
+            ...program,
+            platformStep(model: unknown, msg: unknown) {
+                const result = program.platformStep(model, msg);
+                calls.push({ model, msg, result });
+                return result;
+            },
+        };
+        const loop = new Loop(spy, { trace: false });
+        loop.start();
+        const started = loop.model();
+        const held = loop.actions()[1].message;
+        expect(loop.click(2).status).toBe(0);
+        // The host handed back the model it held and the message object the view held, unchanged.
+        expect(calls[0]!.model).toBe(started);
+        expect(calls[0]!.msg).toBe(held);
+        // What it holds now is the Step's own model; nothing was rebuilt in between.
+        expect(loop.model()).toBe(calls[0]!.result.model);
+        expect(loop.view()).toBe(calls[0]!.result.view);
+        expect(bindings.Model.fields(loop.model())).toEqual({ count: 1, handled: 1 });
+        // A rejection returns the very model it was given.
+        const held2 = loop.model();
+        expect(loop.send(bindings.Msg.Refuse()).status).toBe(3);
+        expect(calls[1]!.model).toBe(held2);
+        expect(loop.model()).toBe(held2);
+        // A constructed message goes in as is as well.
+        const built2 = bindings.Msg.Increment();
+        loop.send(built2);
+        expect(calls[2]!.msg).toBe(built2);
+        // The model a call returns is a plain value: it stays usable after later steps.
+        expect(bindings.Model.fields(held2)).toEqual({ count: 1, handled: 1 });
+    });
+
+    it('does no whole-tree conversion on the live path: no toHost, no fromHost, no persistence', async () => {
+        const built = build(app('todo'), 'ts-browser', OPTIMIZED);
+        const { createProgram, bindings, Loop } = await generated(built);
+        const program = createProgram({});
+        const used: string[] = [];
+        const names = ['Item', 'Model', 'Msg', 'Node'] as const;
+        const host = Object.fromEntries(
+            names.map((name) => [
+                name,
+                {
+                    toHost: (value: unknown) => (
+                        used.push(`${name}.toHost`),
+                        (program.values.host as any)[name].toHost(value)
+                    ),
+                    fromHost: (value: unknown) => (
+                        used.push(`${name}.fromHost`),
+                        (program.values.host as any)[name].fromHost(value)
+                    ),
+                },
+            ]),
+        );
+        const entries: string[] = [];
+        const spy = new Proxy(
+            { ...program, values: { ...program.values, host } },
+            {
+                get(target: any, key) {
+                    const value = target[key];
+                    return typeof key === 'string' && key.startsWith('platform')
+                        ? (...args: unknown[]) => (entries.push(key), value(...args))
+                        : value;
+                },
+            },
+        );
+        const loop = new Loop(spy, { trace: false });
+        loop.start();
+        const { Msg } = bindings;
+        for (const msg of [Msg.Add('a'), Msg.Add('b'), Msg.Toggle(1), Msg.Remove(2), Msg.Add('c')])
+            expect(loop.send(msg).status).toBe(0);
+        // Buttons and checkboxes of the live view, found by reading cells in place.
+        expect(loop.actions().length).toBeGreaterThan(3);
+        expect(loop.click(1).status).toBe(0);
+        expect(loop.click(3).status).toBe(0);
+        expect(used).toEqual([]);
+        expect(entries).toEqual(
+            Array(entries.length).fill('platformStart').fill('platformStep', 1),
+        );
+        // Only the explicit forms materialize: a JSON command builds one Msg, the trace writes
+        // snapshots and message text.
+        loop.sendHost({ tag: 'Add', items: ['d'] });
+        expect(used).toEqual(['Msg.fromHost']);
+        expect(entries.at(-1)).toBe('platformStep');
+        const traced = new Loop(spy, { trace: true });
+        traced.start();
+        expect(entries.slice(-2)).toEqual(['platformStart', 'platformSave']);
+        expect(used).toContain('Msg.toHost');
+        expect(used.filter((name) => name.startsWith('Model') || name.startsWith('Node'))).toEqual(
+            [],
+        );
+    });
+
+    it('keeps an old view and its messages valid: nothing invalidates a frame', async () => {
+        const built = build(app('todo'), 'ts-browser', OPTIMIZED);
+        const { createProgram, bindings, Loop } = await generated(built);
+        const loop = new Loop(createProgram({}), { trace: false });
+        loop.start();
+        const firstActions = loop.actions();
+        const add = firstActions.find((a: any) => a.label === 'add')!;
+        const firstView = loop.view();
+        const firstModel = loop.model();
+        for (let i = 0; i < 5; i++) expect(loop.send(add.message).status).toBe(0);
+        expect(loop.model()).not.toBe(firstModel);
+        // The message from the very first view still works; so does the model of that first frame.
+        const tasks = (model: any) => bindings.LmList.toArray(bindings.Model.fields(model).items);
+        expect(tasks(loop.model()).length).toBe(5);
+        expect(tasks(firstModel).length).toBe(0);
+        expect(loop.view()).not.toBe(firstView);
+        expect(loop.send(add.message).status).toBe(0);
+        expect(tasks(loop.model()).length).toBe(6);
+        // The old model is still a legal input: a second branch from it, independent of the first.
+        const branch = createProgram({}).platformStep(firstModel, add.message);
+        expect(tasks(branch.model).length).toBe(1);
+        expect(tasks(loop.model()).length).toBe(6);
+    });
+
+    it('builds a message from generated constructors and from JSON, and both give the same frames', async () => {
+        const built = build(app('todo'), 'ts-browser');
+        const browser = await browserModule(built);
+        const { bindings } = await generated(built);
+        const byConstructor = browser.createApp();
+        const byJson = browser.createApp();
+        byConstructor.start();
+        byJson.start();
+        const pairs: [any, any][] = [
+            [bindings.Msg.Add('milk'), { tag: 'Add', items: ['milk'] }],
+            [bindings.Msg.Add('é😀'), { tag: 'Add', items: ['é😀'] }],
+            [bindings.Msg.Toggle(1), { tag: 'Toggle', items: [1] }],
+            [bindings.Msg.Rename(2, 'x'), { tag: 'Rename', items: [2, 'x'] }],
+            [bindings.Msg.ClearDone(), { tag: 'ClearDone' }],
+            [bindings.Msg.Remove(9), { tag: 'Remove', items: [9] }],
+        ];
+        for (const [msg, json] of pairs) {
+            const a = byConstructor.send(msg);
+            const b = byJson.sendHost(json);
+            expect([a.status, a.message, a.snapshot, a.view]).toEqual([
+                b.status,
+                b.message,
+                b.snapshot,
+                b.view,
+            ]);
+        }
+        expect(byConstructor.model()).toEqual(byJson.model());
+    });
+
+    it('refuses a JSON message that is not a valid Msg, names the path, keeps the model and stays usable', async () => {
         const browser = await browserModule(build(app('todo'), 'ts-browser'));
         const instance = browser.createApp();
         instance.start();
-        instance.send({ tag: 'Add', items: ['one'] });
+        instance.sendHost({ tag: 'Add', items: ['one'] });
         const before = instance.model();
-        for (const msg of [
-            { tag: 'Add', items: [1] },
-            { tag: 'Toggle', items: [1.5] },
-            { tag: 'Toggle', items: ['1'] },
-            { tag: 'Nope' },
-            { tag: 'Add', items: [] },
-            null,
-            'Add',
-        ]) {
-            const frame = instance.send(msg);
-            expect([JSON.stringify(msg), frame.status]).toEqual([JSON.stringify(msg), 2]);
-            expect(frame.message).toStartWith('platformStep parameter 1');
-            expect(instance.model()).toEqual(before);
+        const cases: [unknown, string][] = [
+            [{ tag: 'Add', items: [1] }, 'Msg.Add.items[0]: expected a string'],
+            [{ tag: 'Toggle', items: [1.5] }, 'Msg.Toggle.items[0]: expected a safe integer'],
+            [{ tag: 'Toggle', items: ['1'] }, 'Msg.Toggle.items[0]: expected a safe integer'],
+            [{ tag: 'Nope' }, 'Msg: unknown case "Nope"'],
+            [{ tag: 'Add', items: [] }, 'Msg.Add: expected 1 payload item(s), got 0'],
+            [null, 'Msg: expected an object'],
+            ['Add', 'Msg: expected an object'],
+        ];
+        for (const [msg, message] of cases) {
+            const frame = instance.sendHost(msg);
+            expect([JSON.stringify(msg), frame.status, frame.message]).toEqual([
+                JSON.stringify(msg),
+                2,
+                message,
+            ]);
+            expect(instance.model()).toBe(before);
         }
-        expect(instance.send({ tag: 'Toggle', items: [1] }).status).toBe(0);
+        expect(instance.sendHost({ tag: 'Toggle', items: [1] }).status).toBe(0);
     });
 
     it('costs the program call alone without the trace: no save, no snapshot, the same model', async () => {
@@ -816,33 +1167,30 @@ fn view(model) { nest(${levels}, Node.Button("+", Msg.Increment)) }
             );
             return file;
         };
-        const depthOf = (view: any): number =>
-            view.tag === 'Column' ? 1 + depthOf(view.items[0][0]) : 1;
+        const depthOf = (view: any): number => {
+            let depth = 1;
+            for (let node = view; node.tag === 'Column'; node = node.items[0].items[0]) depth += 1;
+            return depth;
+        };
 
-        it('renders at the depth cap (1000 levels of Node) and the click inside it still works', async () => {
-            const browser = await browserModule(
-                build(deepApp(999), 'ts-browser', MODES[0]!, {}, false),
-            );
-            const instance = browser.createApp({ trace: false });
-            expect(instance.start().status).toBe(0);
-            expect(depthOf(instance.view())).toBe(1000);
-            expect(
-                instance.html().startsWith('<div class="tea-column"><div class="tea-column">'),
-            ).toBe(true);
-            expect(instance.actions().length).toBe(1);
-            expect(instance.click(1).status).toBe(0);
-            expect(instance.model()).toEqual({ count: 1, handled: 1 });
-        });
-
-        it('fails one entry, not the host, one level past the cap', async () => {
-            const browser = await browserModule(
-                build(deepApp(1000), 'ts-browser', MODES[0]!, {}, false),
-            );
-            const instance = browser.createApp({ trace: false });
-            const frame = instance.start();
-            expect([frame.status, frame.message]).toEqual([-1, 'fatal']);
-            expect(instance.view()).toBeUndefined();
-        });
+        // The structural boundary capped a nested value at 1000 levels. A value passed as it is has no
+        // such cap: the deepest view is limited by the host's own traversal, not by the boundary.
+        for (const levels of [999, 1000, 2500]) {
+            it(`renders ${levels + 1} levels of Node and the click inside it still works`, async () => {
+                const built = build(deepApp(levels), 'ts-browser', MODES[0]!, {}, false);
+                const browser = await browserModule(built);
+                const { bindings } = await generated(built);
+                const instance = browser.createApp({ trace: false });
+                expect(instance.start().status).toBe(0);
+                expect(depthOf(instance.view())).toBe(levels + 1);
+                expect(
+                    instance.html().startsWith('<div class="tea-column"><div class="tea-column">'),
+                ).toBe(true);
+                expect(instance.actions().length).toBe(1);
+                expect(instance.click(1).status).toBe(0);
+                expect(bindings.Model.fields(instance.model())).toEqual({ count: 1, handled: 1 });
+            });
+        }
     });
 });
 
@@ -867,6 +1215,48 @@ describe('schema-derived save and restore', () => {
             restored += 1;
         }
         expect(restored).toBeGreaterThan(150);
+    });
+
+    it('transports snapshots only as explicit copies: platformSave bytes copied out, platformLoad bytes copied in', async () => {
+        const built = build(app('todo'), 'ts-browser', OPTIMIZED);
+        const { createProgram, bindings } = await generated(built);
+        const program = createProgram({});
+        const { Msg } = bindings;
+        let model = program.platformStart().model;
+        for (const msg of [Msg.Add('milk'), Msg.Add('é😀'), Msg.Toggle(1)])
+            model = program.platformStep(model, msg).model;
+        // `platformSave` returns the program's byte vector; the host copies it out for the file.
+        const saved = program.platformSave(model);
+        expect(saved.status).toBe(0);
+        expect(saved.bytes.items).toBeInstanceOf(Array);
+        const bytes: Uint8Array = program.values.copyToUint8Array(saved.bytes);
+        expect(bytes).toBeInstanceOf(Uint8Array);
+        expect(bytes.length).toBe(saved.bytes.items.length);
+        // The copy does not alias the program's storage, in either direction.
+        const before = Uint8Array.from(bytes);
+        bytes[0] = 0xff;
+        expect(Array.from(saved.bytes.items)).toEqual(Array.from(before));
+        bytes.set(before);
+        // The same file bytes load any number of times: each load copies them into its own vector.
+        const vector = program.values.copyFromUint8Array(bytes);
+        expect(vector.items).not.toBe(bytes);
+        for (let i = 0; i < 3; i++) {
+            const loaded = program.platformLoad(program.values.copyFromUint8Array(bytes));
+            expect([loaded.status, loaded.message]).toEqual([0, '']);
+            expect(program.values.host.Model.toHost(loaded.model)).toEqual(
+                program.values.host.Model.toHost(model),
+            );
+            // Saving the restored model gives the very bytes back.
+            expect(
+                Array.from(
+                    program.values.copyToUint8Array(program.platformSave(loaded.model).bytes),
+                ),
+            ).toEqual(Array.from(before));
+        }
+        // Malformed bytes are data (status 1, the model is `init()`), never a throw.
+        const bad = program.platformLoad(program.values.copyFromUint8Array(before.slice(0, 7)));
+        expect(bad.status).toBe(1);
+        expect(bad.message).toStartWith('transport-truncated:');
     });
 
     it('restores a model written as JSON by the generated encoder, and gets the same bytes back', async () => {
@@ -923,11 +1313,11 @@ describe('schema-derived save and restore', () => {
         // so the program rejects the message and the model is unchanged.
         const instance = browser.createApp();
         instance.restore(encoded.bytes!);
-        const renamed = instance.send({ tag: 'Rename', items: [2, 'é'] });
+        const renamed = instance.sendHost({ tag: 'Rename', items: [2, 'é'] });
         expect(renamed.status).toBe(3);
         expect(renamed.message).toBe('no task 2');
         expect(renamed.model).toEqual(model);
-        const changed = instance.send({ tag: 'Rename', items: [-3, 'é'] });
+        const changed = instance.sendHost({ tag: 'Rename', items: [-3, 'é'] });
         expect(changed.status).toBe(0);
         expect((changed.model as typeof model).items[2]!.title).toBe('é');
     });

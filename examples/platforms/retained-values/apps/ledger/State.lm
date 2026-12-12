@@ -1,0 +1,10 @@
+type State := {
+    /// The sum of every input so far.
+    total: Int,
+    /// How many entries have run.
+    entries: Int,
+    /// Every input, newest first.
+    history: List(Int),
+    /// A label that never changes.
+    name: String,
+}

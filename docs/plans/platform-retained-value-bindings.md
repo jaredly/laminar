@@ -1,6 +1,10 @@
 # Plan: platform values by reference on TypeScript
 
-Status: proposed, 2026-12-11. No implementation is included in this plan.
+Status: implemented on `ts-node` and `ts-browser` (ABI 3), 2026-12-12. Stages 0 to 6 are complete and
+[task 06](../tasks/06-retained-values-and-handles.md) is closed; the stage notes below carry the results, the
+measurements and the completion checklist ([stage 6](platform-retained-value-bindings-stage6.md)). The text of this
+plan is the design as proposed; where a stage note records a decision or deviation, the note wins. C, Go and Wasm have no
+reference ABI and none is implied.
 
 This is the implementation direction for [task 06](../tasks/06-retained-values-and-handles.md).
 It supersedes the tea-ui-specific session, retained-type declarations, checked handle tables and
@@ -130,8 +134,9 @@ still keep their existing visibility contract; this design does not abolish Lami
 | --- | --- |
 | Unit, Bool, numeric scalars | Existing TS primitive representation; preserve integer mode/range semantics |
 | String | JS string, already the TS runtime representation; no UTF-8 roundtrip |
-| Record, tuple, union/enum, Option, list | Actual generated runtime value, with accurate field/tag/payload/cell declarations |
-| Vector, bytes vector | Actual runtime Vector value; expose its real storage/API and applicable ownership contract |
+| Record, tuple, union/enum, Option, list | Actual generated runtime value, with accurate field/tag/payload/cell declarations (a non-empty tuple is a JS array; admitted in stage-1 planning) |
+| Vector, bytes vector | Actual runtime Vector value (`List` and `Vector` are distinct types); expose its real storage/API and applicable ownership contract |
+| Char | Not part of ABI 3; still rejected at the boundary (`boundary/unsupported-type`) as in ABI 1/2 |
 | Declared opaque nominal | Actual runtime value, with its existing representation-visibility restrictions preserved in the public declaration |
 | Existing resource | Preserve its authorized resource operations and ownership; do not reinterpret it as plain shareable data |
 | Flow/lens parameter | Actual typed borrowed/owned runtime capability derived from its semantic flow; not a copied host object |
@@ -230,6 +235,10 @@ spike's workload sizes, but use today's source and retain raw results and reprod
 
 Exit: a signature-to-binding behavior table backed by fixtures and a real-value baseline.
 
+Results: [platform-retained-value-bindings-stage0.md](platform-retained-value-bindings-stage0.md)
+(table, fixtures in `test/boundary/retained-values-baseline.test.ts`, baseline script
+`bench/tea-ui-boundary-baseline.ts` and raw results in `bench/results/`).
+
 ### 1. Add versioned reference interface planning
 
 In `src/boundary/types.ts`, `src/platform.ts` and `src/boundary/transfer.ts`, accept ABI 3 only
@@ -246,6 +255,10 @@ Existing ABI 1/2 validation and diagnostics remain intact.
 Exit: deterministic plans for recursive `Node(Msg)`, distinct nominal types, Option, opaque
 values, vectors and each supported argument mode; negative tests for unavailable
 profiles/signatures.
+
+Results: [platform-retained-value-bindings-stage1.md](platform-retained-value-bindings-stage1.md)
+(`planReferenceBoundary`, ABI 3 validation on the TS profiles, generator version 5, tests in
+`test/boundary/retained-values.test.ts`). Emission of ABI 3 is refused until stage 2.
 
 ### 2. Emit runtime value declarations and optional helpers
 
@@ -269,6 +282,10 @@ Option and bytes; constructor/helper roundtrips and explicit conversion tests. V
 opaque nominals retain their visibility. No wrapper allocation, required accessor call or hidden
 recursive copy.
 
+Results: [platform-retained-value-bindings-stage2.md](platform-retained-value-bindings-stage2.md)
+(`src/backend/boundary-reference.ts`, `src/backends/ts/reference.ts`, `generateTsReferenceBindings`,
+tests in `test/ts/retained-values.test.ts`). ABI 3 emits as a static module; the factory is stage 4.
+
 ### 3. Bridge hosted calls and ownership faithfully
 
 Use the same reference plan on exported wrappers and hosted arguments, results and checked-error
@@ -287,6 +304,11 @@ Exit: legal trusted-host calls match the evaluator/current backend for mutation,
 cleanup and checked errors, and can roundtrip a compound value through a hosted operation
 without translation. Escaping lens/closure cases that remain unsupported fail explicitly.
 
+Results: [platform-retained-value-bindings-stage3.md](platform-retained-value-bindings-stage3.md)
+(`referenceBorrow` in `src/boundary/transfer.ts`, `values.borrow/finish/move`, `__lm_hosted_error`,
+tests in `test/ts/retained-values-calls.test.ts`). Call-scoped `~T` borrows bridge; owned lenses,
+lens results and closures stay rejected.
+
 ### 4. Bind runtime state once per generated program
 
 For ABI 3, emit `createProgram(hostOperations)` with instance-local runtime/definition closures,
@@ -303,6 +325,11 @@ instances have independent runtime host configuration; make no need for module-c
 
 Exit: a non-UI example keeps an arbitrary compound value across repeated entries, accesses only
 one field, and exercises a hosted callback; two instances use different host implementations.
+
+Results: [platform-retained-value-bindings-stage4.md](platform-retained-value-bindings-stage4.md)
+(`createProgram(hostOperations)` in `src/backends/ts/lower.ts`, `LmProgram` in the bindings, the
+`examples/platforms/retained-values` example, tests in `test/ts/retained-values-factory.test.ts` and
+`test/boundary/retained-values-conformance.test.ts`). ABI 3 emits the factory only; `values` is per instance.
 
 ### 5. Migrate tea-ui as a client of the generic bindings
 
@@ -330,6 +357,10 @@ Exit: browser/terminal command corpus and save/load parity, identical runtime mo
 roundtrip, real DOM event typechecking, and a live view path without whole-tree boundary
 conversion. No tea-ui concepts in `src/` and no application-specific retained-type declaration.
 
+Results: [platform-retained-value-bindings-stage5.md](platform-retained-value-bindings-stage5.md)
+(both adapters on ABI 3, `createProgram({})` in the shared `Loop`, listeners holding the actual `Msg`,
+`Loop.sendHost` for JSON commands, tests extended in `test/platforms/phase6-tea-ui.test.ts`).
+
 ### 6. Measure, document and close the task
 
 Compare optimized structural ABI baseline, ABI 3 selective traversal, and ABI 3 explicit full
@@ -350,6 +381,11 @@ direct-runtime-value defaults, layout coupling, the trusted-host contract, owner
 explicit materialization, schema-independent operation, target availability and ABI 1/2
 migration. Mark the spike API as historical. Keep C/Go/Wasm reference ABIs as follow-up work,
 not implied parity.
+
+Results: [platform-retained-value-bindings-stage6.md](platform-retained-value-bindings-stage6.md)
+(`bench/tea-ui-reference-compare.ts` and raw results in `bench/results/`, three arms on 0 to 1000 items: the step is
+1.4 to 2.1 times faster than the structural ABI, passing a value costs about 5 ns at any size, a frame is about twice as
+fast; documentation in the author guide and host bindings API; completion checklist with the items not met).
 
 ## Validation and completion
 

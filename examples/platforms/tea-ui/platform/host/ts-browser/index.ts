@@ -1,5 +1,6 @@
-// The browser module a page (or a headless test) imports. It holds the current model as the program's
-// own value, calls the program's entries (`platformStart`, `platformStep`, and `platformSave` and
+// The browser module a page (or a headless test) imports. It builds the generated program with
+// `createProgram({})` (tea-ui has no hosted operation), holds the current model as the program's own
+// value, calls the program's entries (`platformStart`, `platformStep`, and `platformSave` and
 // `platformLoad` for persistence and the trace) and exposes the view through a DOM-free renderer
 // (vdom.ts). `mount` (dom.ts) puts that tree into a real element; it is type-checked here and not
 // executed by any test.
@@ -9,7 +10,8 @@
 // and their traces can be compared. `createApp()` is the trace form (every entry also saves the model
 // and fills the frame); `createApp({trace: false})` is the form a page uses, where an entry costs the
 // program call alone.
-import * as program from '../../laminar_generated/program.js';
+import { Msg as msgs, Node as nodes } from '../../laminar_generated/bindings.js';
+import { createProgram } from '../../laminar_generated/program.js';
 import { descriptor, encodeInput as encodeModel } from '../../laminar_generated/schema/model.js';
 import { toHtml, toVirtual, findAction, type VNode } from './vdom.js';
 import {
@@ -21,8 +23,9 @@ import {
     viewText,
     type Action,
     type Frame,
+    type HostMsg,
+    type Model,
     type Msg,
-    type Program,
     type ViewNode,
 } from './view.js';
 
@@ -38,14 +41,16 @@ export {
     toVirtual,
     viewText,
 };
-export type { Action, Frame, Msg, ViewNode, VNode };
+/** The generated constructors for `Msg` and `Node` values: a host builds a message with `msgs.Add('milk')`. */
+export { msgs, nodes };
+export type { Action, Frame, HostMsg, Model, Msg, ViewNode, VNode };
 
 export type Command =
     | { op: 'start' }
     | { op: 'show' }
     | { op: 'restore'; snapshot: string }
     | { op: 'restoreModel'; model: unknown }
-    | { op: 'send'; msg: Msg }
+    | { op: 'send'; msg: HostMsg }
     | { op: 'click'; index: number };
 
 /** The same for a `ModelInput` object (the generated JSON form), for restoring a model that was saved as JSON. */
@@ -57,9 +62,10 @@ export const encodeModelInput = (
 /** The model-holding loop of `view.ts`, with the browser's renderers on top. */
 export class App {
     readonly #loop: Loop;
+    readonly #program = createProgram({});
 
     constructor(options: { trace?: boolean } = {}) {
-        this.#loop = new Loop(program as unknown as Program, {
+        this.#loop = new Loop(this.#program, {
             descriptor,
             encodeModel,
             trace: options.trace ?? true,
@@ -72,7 +78,7 @@ export class App {
     }
 
     /** The current model, the program's own value. */
-    model(): unknown {
+    model(): Model | undefined {
         return this.#loop.model();
     }
 
@@ -84,10 +90,16 @@ export class App {
         return this.#loop.actions();
     }
 
-    /** The current view as the DOM-free tree and as HTML. */
-    virtual(): VNode | undefined {
+    /**
+     * The current view as the DOM-free tree. By default each action also carries `data-message`, its
+     * message as JSON text (materialized, for inspection); `{messageText: false}` is the live form
+     * `mount` uses, where a message is only the object the view holds.
+     */
+    virtual(options: { messageText?: boolean } = {}): VNode | undefined {
         const view = this.#loop.view();
-        return view === undefined ? undefined : toVirtual(view);
+        return view === undefined
+            ? undefined
+            : toVirtual(view, options.messageText === false ? undefined : this.#loop.messageText());
     }
 
     html(): string {
@@ -104,9 +116,14 @@ export class App {
         return this.#loop.restore(bytes, op);
     }
 
-    /** Send a message value, as the one a button in the view holds. */
+    /** Send a message value, as the one a button in the view holds or a generated constructor builds. */
     send(msg: Msg): Frame {
         return this.#loop.send(msg);
+    }
+
+    /** Send a message given as plain data (`{tag: 'Add', items: ['milk']}`): checked, then built once. */
+    sendHost(msg: unknown): Frame {
+        return this.#loop.sendHost(msg);
     }
 
     /** Click the n-th action (1-based): it sends the message the view holds for it. */

@@ -1,8 +1,8 @@
 // Appended to the application root by the platform's `link` declaration. `Model`, `Msg`, `init`,
 // `update` and `view` are the application's required names; the platform never imports the
-// application. The host holds the model between calls as a plain `Model` value (a nested object
-// on the TypeScript profiles); each entry takes and returns real values and never throws for a
-// program-level outcome. Effects are inferred, so extending the contract never edits this file.
+// application. The host holds the model between calls as the program's own `Model` value (the
+// TypeScript profiles pass it by reference, unchanged); each entry takes and returns real values and
+// never throws for a program-level outcome. Effects are inferred, so extending the contract never edits this file.
 //
 // `platformStart` and `platformStep` are the loop. `platformSave` and `platformLoad` are
 // persistence off the hot path: a model as the canonical snapshot bytes of its derived schema, and

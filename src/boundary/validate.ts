@@ -30,9 +30,11 @@ import type {
     WrapperExportInput,
 } from './types.ts';
 import {
+    abiAvailableOnProfile,
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
-    RESOURCE_ABI_VERSION,
+    isReferenceAbi,
+    REFERENCE_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
     invalid,
     sealValidatedBoundary,
@@ -165,6 +167,25 @@ export function validateBoundary(
                 `Unsupported boundary ABI version ${String(spec.abiVersion)}; expected one of ${SUPPORTED_ABI_VERSIONS.join(', ')}`,
             ),
         );
+    // The reference interface exists only where the program's values are the host's values, which
+    // is the TypeScript profiles; any other profile refuses it by name rather than silently
+    // falling back to the copying wire format.
+    if (
+        (SUPPORTED_ABI_VERSIONS as readonly number[]).includes(spec.abiVersion) &&
+        !abiAvailableOnProfile(spec.abiVersion, spec.profile)
+    )
+        diagnostics.push(
+            diag(
+                'boundary/unsupported-abi',
+                `Boundary ABI ${spec.abiVersion} (runtime values by reference) is available only on the ts-node and ts-browser profiles, not ${spec.profile}`,
+                undefined,
+                [
+                    `Use ABI ${REFERENCE_ABI_VERSION - 1} or lower on ${spec.profile}; C, Go and WebAssembly reference interfaces are separate work`,
+                ],
+            ),
+        );
+    const referenceInterface =
+        isReferenceAbi(spec.abiVersion) && abiAvailableOnProfile(spec.abiVersion, spec.profile);
     const generatorVersion = spec.generatorVersion ?? DEFAULT_GENERATOR_VERSION;
     if (!Number.isInteger(generatorVersion) || generatorVersion !== DEFAULT_GENERATOR_VERSION)
         diagnostics.push(
@@ -213,6 +234,7 @@ export function validateBoundary(
         // so it crosses as a nominal sum there (tea-ui's `Model` holds options); the other profiles
         // wait for task 07.
         allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
+        reference: referenceInterface,
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set(spec.suspendingEffects ?? []),
@@ -375,6 +397,22 @@ export function validateBoundary(
         );
         wrapperChecks.set(exported.definition, { check, unitId: unit.id, loc });
         diagnostics.push(...check.diagnostics);
+        // The TypeScript backend refuses a wrapper that can throw (`ts-export`), because an exported
+        // entry has no way to deliver a program-level checked error to the host: failures travel as
+        // result data. Say so at validation too, so the reference interface never plans a wrapper
+        // the emitter would reject later; the two layers stay in agreement.
+        if (referenceInterface && check.errors?.cases.length)
+            diagnostics.push(
+                diag(
+                    'boundary/wrapper-throws',
+                    `${exported.definition}: an exported wrapper cannot throw ${check.errors.cases
+                        .map((entry) => entry.name)
+                        .join(', ')}; return the failure as data`,
+                    loc,
+                    [],
+                    ['signature', 'errors'],
+                ),
+            );
         // Host-owned lending is implemented for the C and TypeScript products; the Go entry
         // conversion does not exist yet, so say so instead of failing inside the lowering.
         if (spec.profile === 'go-native' && check.ownership?.parameters.includes('borrowed'))
@@ -510,7 +548,7 @@ export function validateBoundary(
         targetKey: targetKey(targetValue),
         abiVersion: spec.abiVersion,
         generatorVersion,
-        conventions: conventionsFor(spec.profile, spec.entryPolicy),
+        conventions: conventionsFor(spec.profile, spec.entryPolicy, spec.abiVersion),
         operations,
         roots,
         wireTypes,
@@ -530,7 +568,7 @@ export function validateBoundary(
             abiVersion: spec.abiVersion,
             generatorVersion,
             abiFingerprint: abiFingerprintValue,
-            conventions: conventionsFor(spec.profile, spec.entryPolicy),
+            conventions: conventionsFor(spec.profile, spec.entryPolicy, spec.abiVersion),
             effects,
             ownership,
             errors,

@@ -52,15 +52,23 @@ export {
     FATAL_CODES,
     LIFECYCLE_STATES,
     OUTCOME_STATUS,
+    REFERENCE_ABI_VERSION,
+    REFERENCE_CONVENTIONS,
+    REFERENCE_HELPER_API_VERSION,
+    REFERENCE_LAYOUT_VERSION,
     RESOURCE_ABI_VERSION,
     SUPPORTED_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
     conventionsFor,
     isBrowserProfile,
+    abiAvailableOnProfile,
     isCProfile,
+    isReferenceAbi,
+    isTsProfile,
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
 export { emitBoundary } from './emit/index.ts';
+export { planReferenceBoundary } from './emit/plan.ts';
 export type {
     AssemblyRecipe,
     EmitOptions,

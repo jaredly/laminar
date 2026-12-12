@@ -2,10 +2,10 @@
 // leaves carry a message of the application's own `Msg` type: a click does not call back into
 // the program, it hands the host a message value to feed into the next `update`.
 //
-// The tree crosses the host boundary as it is: a recursive generic union is an ordinary boundary
-// value, so the host receives a nested object tree (`{tag: 'Column', items: [[...]]}`) and a
-// `Button` or `Checkbox` carries the application's `Msg` as a plain object, which the host passes
-// straight back to the next `platformStep`. No serialization sits in between.
+// The tree crosses the host boundary as it is: the host receives the program's own tree (a
+// `Column` holds a list of cells, a node is `{tag, items}`) and a `Button` or `Checkbox` carries the
+// application's `Msg` object, which the host passes straight back, the same object, to the next
+// `platformStep`. No serialization or conversion sits in between.
 type Node(m) := [
     Text(String),
     Column(List(Node(m))),

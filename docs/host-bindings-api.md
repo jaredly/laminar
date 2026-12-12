@@ -6,6 +6,12 @@ assembler used by the fixtures. See [host-bindings-codegen.md](host-bindings-cod
 foreign interfaces and [host-bindings-assembly.md](host-bindings-assembly.md) for assembly,
 complete artifact caching and runner integration.
 
+The sections below describe the **data and resource interface (ABI 1 and 2)**, which every profile
+implements and which copies values at the boundary. The two TypeScript profiles (`ts-node`,
+`ts-browser`) also have the **reference interface (ABI 3)**, which passes the program's runtime values
+unchanged; it is described in [ABI 3: the TypeScript reference interface](#abi-3-the-typescript-reference-interface).
+Where a statement below says values are copied, it is about ABI 1 and 2.
+
 ## Entry point
 
 ```typescript
@@ -36,14 +42,14 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `bindings`              | Version-1 binding input: parsed file, raw value or text. Omitted means both maps are empty.                                                                                                                                |
 | `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
-| `abiVersion`            | Boundary ABI version. Version 1 is the only supported value.                                                                                                                                                               |
+| `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (TypeScript profiles only: runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface)). ABI 3 on another profile is `boundary/unsupported-abi`. |
 | `assembly`              | Assembly inputs: `{ root, profile, declaration?, bindings?, files?, assets? }`. The validator structurally validates `declaration` during validation (paths only, no I/O); `bindings` is the coordinator-assigned generated file; see [host-bindings-assembly.md](host-bindings-assembly.md). |
 | `languagePolicy`        | Carries optional `mode: pure \| dual` and `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
 | `authorizedOpaqueTypes` | Deprecated compatibility input; never permits an opaque transfer. Use checked conversion wrappers.                                                                                                                                             |
 | `suspendingEffects`     | Additional suspending effect names. Suspension and tasks reachable through runtime-service operations are rejected, from validated service metadata and independently of effect spelling, unless the adapter sets `scheduler: true` (a runtime that implements the task services itself, such as Go's goroutines and timers). Programs without resolved runtime authority also reject the bundled package's suspending effects, derived from the same service behavior.                                                                                      |
 | `scheduler`             | Optional adapter capability. When `true`, an exported entry may reach the task runtime services even on a native profile; the host still calls the entry synchronously, so the version-1 foreign-operation contract is unchanged.                                                                                      |
-| `generatorVersion`      | Generated binding format version; defaults to 1. Other versions are rejected.                                                                                                                                                                           |
+| `generatorVersion`      | Generated binding format version; defaults to the current version (5). Other versions are rejected.                                                                                                                                                                           |
 | `adapterId`, `ownerId`  | Opaque identities carried to later artifact stages.                                                                                                                                                                        |
 
 ### `ValidatedBoundary`
@@ -66,7 +72,7 @@ and generates both direct hosted calls and first-class hosted stubs from the sam
 
 ## Transfer subset
 
-Both directions use exactly this subset:
+For ABI 1 and 2, both directions use exactly this subset (ABI 3 differs: see below):
 
 | Laminar value                                | Rule                                                                     |
 | -------------------------------------------- | ------------------------------------------------------------------------ |
@@ -92,6 +98,8 @@ never transferable; owner-authored checked wrappers convert them to public wire 
 
 ### Outcomes and lifecycle constants
 
+(Outcome statuses, fatal codes and lifecycle states are shared by every ABI. The ownership and copy statements are for ABI 1 and 2.)
+
 The validated model encodes the version-1 protocol before code generation:
 
 - statuses `Ok = 0`, `DeclaredError = 1`, `Fatal = 2`, `LifecycleError = 3`;
@@ -105,6 +113,35 @@ The validated model encodes the version-1 protocol before code generation:
 
 These are exported as `OUTCOME_STATUS`, `FATAL_CODES`, `LIFECYCLE_STATES`,
 `ERROR_CASE_DISCRIMINATOR_BASE` and `BOUNDARY_CONVENTIONS`.
+
+## ABI 3: the TypeScript reference interface
+
+Plan: [platform values by reference](plans/platform-retained-value-bindings.md); measurements in the
+[stage 6 note](plans/platform-retained-value-bindings-stage6.md); the platform author's view in the
+[platform author guide](platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
+
+`abiVersion: 3` is accepted on `ts-node` and `ts-browser` only (`abiAvailableOnProfile`). Anywhere else the validator
+reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`, naming the profile. C, Go and
+Wasm (the `c-native`, `go-native`, `emscripten-node` and `wasm-browser` profiles) have no reference interface, and none is implied.
+
+| Stage | API | What it does |
+| --- | --- | --- |
+| Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `~T` borrows are admitted; `Char`, owned lenses, lens results, function values, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
+| Plan | `planReferenceBoundary(validated)` | A position-independent `ReferenceBoundaryPlan`: declarations (record, union, opaque; sorted, with their runtime tags and `recursive` flag), and per signature the semantic mode of every parameter and result (`shared`, `owned`, `borrowed`) |
+| Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. There is no wire plan, no wire adapter and no `setHost` module export |
+
+Conventions (`REFERENCE_CONVENTIONS`): `inputs` and `outputs` are `runtime-reference`, `copies` is `none`,
+`representation` is `runtime-reference` and `ownedArguments` is `transfer` (ABI 1 and 2: `wire-copy` and
+`defensive-copy`). They and the `reference.layoutVersion` / `reference.helperApiVersion` pair are part of the
+fingerprint. The generated declarations describe the real runtime layout, so a layout change is a layout version
+change and host code is regenerated and typechecked with the program. Snapshot formats and schema fingerprints are
+unaffected by the call representation.
+
+The shared contract of every ABI 3 value is the trusted-host contract in the generated `bindings.ts` header: shared
+values are readonly views, owned arguments transfer, borrowed places are call-scoped, and nothing is enforced at run
+time. There is no handle table, `retain`/`release` or finalizer. The explicit conversions (`values.host.<Type>.toHost`
+and `fromHost`, `copyToUint8Array`, `copyFromUint8Array`) are the only operations that copy or validate, and only when
+called.
 
 ## Binding files (version 1)
 
@@ -150,7 +187,10 @@ expected)` accepts text, a raw value or a parsed file.
 - checked errors (names, one-based discriminators, payload wire types);
 - effects, ownership and synchronous conventions;
 - the binding maps (sorted by identity, so entry order does not matter);
-- target layout (`TargetConfig` plus `targetKey`) and generator version 1.
+- target layout (`TargetConfig` plus `targetKey`) and the generator version (currently 5);
+- the ABI-specific conventions: `inputs`, `outputs`, `copies`, `representation` and `ownedArguments`, and for ABI 3 the
+  `reference` layout and helper API versions, so changing how values cross or what the generated helpers
+  promise changes the fingerprint and every build key derived from it.
 
 Canonical JSON sorts object keys by Unicode scalar value, emits no whitespace, omits `undefined`
 object members and preserves array order. Semantic integers and floats must not pass through JSON

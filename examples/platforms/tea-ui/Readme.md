@@ -8,6 +8,15 @@ value** (a plain object, handed back with each message), and the view crosses as
 There is no JSON view string, no hex and no snapshot on the hot path; snapshots survive as the persistence entries
 `platformSave` and `platformLoad`.
 
+Both adapters select the **reference interface (ABI 3)** of the [retained-value bindings plan](../../../docs/plans/platform-retained-value-bindings.md)
+(stage 5 migrated them from the structural ABI 1): the host builds the program with `createProgram({})`, and `Model`,
+`Msg` and `Node` values cross unchanged, so the host holds the program's own objects, reads the view in place and sends
+back the very `Msg` object a button holds. Where this file says "plain object" for a model, a message or a view below, read
+the program's runtime value and the generated `laminar_generated/bindings.ts` declarations; `values.host.<Type>.toHost` /
+`fromHost` are the explicit conversions to and from plain data. The author-facing description is the
+[platform author guide](../../../docs/platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3) and the
+measurements are [below](#measurements).
+
 There is no hosted operation: the platform is Laminar modules, a manifest and two small host loops. The ts-node adapter
 declares `entryPolicy: repeatable` and both hosts import the `LifecycleError` class the re-entry guard emits (to let a
 re-entry error through rather than report it as a fatal). The native transport needed a nominal record to be converted
@@ -62,10 +71,12 @@ the [platform author guide](../../../docs/platform-author-guide.md#what-derive-s
   A snapshot nests at most 64 levels of `Schema.Input` (`transport-depth`).
 
 Two forms exist and differ for integers. What crosses the boundary (`Model` and `Msg` values, the view) is the program's
-public form: `Int` is a JS number (a safe integer), `U64` a bigint, `U8`/`U32` numbers, an option `{tag: 'None'}` or
-`{tag: 'Some', items: [value]}`, a union case `{tag, items}` (`items` absent without values) and a record a plain object.
-The generated schema codecs (the dev trace's `model`, `restoreModel`) use the derived-schema text form: `Int` and `U64`
-are decimal text and an option is `{tag: 'Some', value}`.
+own runtime value: `Int` is a JS number (a safe integer), `U64` a bigint, `U8`/`U32` numbers, a record a nominal box
+`{tag, items: [fields]}`, an option or union case `{tag, items}` (`items` is empty without values) and a list a chain of
+`cons`/`nil` cells. `values.host.<Type>.toHost` gives the plain-data form (`{tag: 'Some', items: [value]}`, nullary
+cases without `items`, lists as arrays), which is also what a JSON `send` command uses. The generated schema codecs (the
+dev trace's `model`, `restoreModel`) use the derived-schema text form: `Int` and `U64` are decimal text and an option is
+`{tag: 'Some', value}`.
 
 ## The entries and the frame
 
@@ -87,39 +98,45 @@ The host calls four entries (no wrapper throws for a program-level outcome):
 | 3 | step | `update` threw `Ui.Rejected`; `model` is the model given and `view` renders it again; `message` is the reason |
 | 4 | save | the model cannot be saved (an infinite or NaN `Float`; `message` starts `non-finite:`) |
 
-A message that is not a valid `Msg` has no status: the boundary refuses it before the program runs and the host sees an
-`invalid-value` error with a path (`platformStep parameter 1.Louder.items[0]: expected a safe integer`), which the hosts
-report as a frame with status 2. The old statuses 2 (bad message) and 5 (internal) are gone, and so is the catch-all
+A message that is not a valid `Msg` has no program status. A `Msg` the host builds with a generated constructor
+(`Msg.Add('milk')`) or takes from the view is the program's value and is passed as is; a message given as JSON (a
+`send` command) is checked once by `values.host.Msg.fromHost`, which fails with an `invalid-value` trap and a path
+(`Msg.Louder.items[0]: expected a safe integer`), and the hosts report that as a frame with status 2 without calling the
+program. The old statuses 2 (bad message) and 5 (internal) are gone, and so is the catch-all
 `try` in the entries (the wrappers still build without an error row). An unexpected failure (a trap, a host exception) is
 not a status either: the host sees an exception, keeps the model it had and carries on (`fatal` app; the TypeScript
 module is reusable after one, unlike a native instance).
 
-**Cost.** Each crossing copies the value (`deep-copy-at-boundary`), so a step is O(model + view). What it no longer pays is
-the snapshot decode and encode, the view JSON and its hex messages; the before and after times are in the plan log.
+**Cost.** A crossing copies nothing: the model, the message and the view pass by reference (O(1)), so what a step costs is
+`update`, `view` and the host's own traversal of the tree. Before the migration each crossing validated and rebuilt the value;
+see [Measurements](#measurements). A nominal's generated `tag` string contains the declaring module's absolute path, so the
+generated `bindings.ts` differs between checkouts; the hosts here never spell it (they use `Model.fields`, constructors and
+guards), and a path-independent tag is a follow-up.
 
 **Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 3, the version-2 bytes; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
 `Snapshot.lm` and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
 snapshot and saving it again returns the same bytes. The generated TypeScript `encodeInput` writes identical bytes
 (the test compares them on every frame of every trace). Limit 1 MiB.
 
-**Nesting.** A recursive value (a `Msg`, a view) is converted at most 1000 levels deep (`LM_WIRE_MAX_DEPTH`); a view nested
-deeper fails the entry as an unexpected failure.
+**Nesting.** A value passed as is has no depth cap, so a view nested 2500 levels renders (the host's own recursion is the
+limit). The explicit materializers (`toHost`, `fromHost`, the trace's `viewText`) still cap at 1000 nominal levels.
 
 ## The two hosts
 
 | Host | Adapter | What it is |
 | --- | --- | --- |
-| Browser | `local:tea-ui/ts-browser` (embedded, repeatable by its profile) | `index.ts`: `App` (holds the model), `createApp()`, and a DOM-free renderer (`vdom.ts`: `toVirtual`, `toHtml`, `findAction`); `mount(element, app)` in `dom.ts` |
+| Browser | `local:tea-ui/ts-browser` (embedded, repeatable by its profile) | `index.ts`: `App` (holds the model; `send(msg)` takes a `Msg`, `sendHost(json)` a plain object), `createApp()`, the generated constructors `msgs` and `nodes`, and a DOM-free renderer (`vdom.ts`: `toVirtual`, `toHtml`, `findAction`); `mount(element, app)` in `dom.ts` puts a listener holding the actual `Msg` on each button and checkbox |
 | Terminal | `local:tea-ui/ts-node` (embedded, `entryPolicy: repeatable`) | `driver.ts`: reads JSON commands from standard input |
 
 Both run the one model-holding loop in `view.ts` (`Loop`) and take the same commands (`start`, `send {msg}` with the `Msg`
-as a plain object, `click {index}`, `show`, `restore {snapshot}` (hex, to `platformLoad`), `restoreModel {model}`) and
+as plain JSON (built into the program's `Msg` once), `click {index}`, `show`, `restore {snapshot}` (hex, to `platformLoad`), `restoreModel {model}`) and
 return the same frame `{op, status, message, snapshot, model, view}`. In the trace form a frame is filled by calling
 `platformSave` and decoding the bytes (`model` is the snapshot in the generated `ModelInput` form, `snapshot` its hex)
 and `view` is the native tree as deterministic JSON text; a model that cannot be saved ends the entry with status 4
 and leaves the host where it was. `createApp({trace: false})` skips all of that (an entry costs the program call).
 `click n` takes the n-th button or checkbox of the current view in document order, the same numbering the DOM-free
-tree uses in `data-action`, and sends the `Msg` value the view holds (`data-message` is its JSON text, for inspection).
+tree uses in `data-action`, and sends the `Msg` value the view holds (`data-message` is its JSON text, a materialized copy for inspection that the
+live `mount` path does not build).
 
 ```sh
 # from ts/
@@ -135,6 +152,27 @@ bun cli/laminar.ts build examples/platforms/tea-ui/apps/counter/main.lm --target
 (`laminar run` refuses these embedded products.) The shared `view.ts` is byte for byte the same in both host
 directories (assembly does not follow symlinks); a test pins the copies identical.
 
+## Measurements
+
+Optimized todo application, no tracing, ts-browser adapter, 0/10/100/1000 items, Bun 1.4.2 on Apple silicon. Three arms:
+the structural ABI 1 version (extracted from git history, `1eee99e`), the shipped ABI 3 version read in place, and the ABI 3
+program driven with explicit `toHost`/`fromHost` of the whole model, message and view every frame. Medians of 25 samples
+(5 warmups); spreads, the program-call/traversal/persistence split and the memory evidence are in
+[the stage 6 note](../../../docs/plans/platform-retained-value-bindings-stage6.md), raw results in `bench/results/`.
+
+| At 1000 items, microseconds | structural | reference (shipped) | materialized |
+| --- | ---: | ---: | ---: |
+| model passed in, returns 0 | 87 | 0.004 | |
+| view passed in and out | 495 | 0.016 | |
+| `platformStep`, view-created message | 604 | 375 | |
+| a frame: step + in-place render | 1151 | 568 | 1204 |
+| `platformSave` + bytes | 47384 | 46303 | |
+
+Passing a value is flat at a few nanoseconds whatever its size; a step is about 1.5 to 2 times faster because the conversion is
+gone; a frame is about twice as fast, part of which is a renderer that no longer builds JSON text for every message
+(`helper.toVirtualText` in the raw results is the old renderer's work). Persistence is unchanged and two orders of magnitude
+larger than a step. Reproduce: `bun bench/tea-ui-reference-compare.ts --out bench/results/tea-ui-reference-compare.jsonl`.
+
 ## What the tests establish
 
 - **Identical traces.** For each application the same command corpus runs on the terminal host (a child process) and
@@ -147,10 +185,11 @@ directories (assembly does not follow symlinks); a test pins the copies identica
   non-integer number, a non-object). Its frames are
   checked byte for byte: the program's `Snapshot.lm` writer against the generated TypeScript `encodeInput` on every
   frame, with `test/snapshot-writer-lists.test.ts` pinning tags 9 and 10 and a 2000-element model.
-- **Native values.** The model is the program's value (`Int` a number, `U64` a bigint past 2^53, an option tagged), the view is a
-  nested object tree, a click sends the `Msg` value the node holds, a rejected message returns the unchanged model and
-  view, a refused message keeps the model, and a view nested at the 1000-level cap renders while one level more is an
-  unexpected failure that leaves the host usable.
+- **Runtime values.** The model is the program's value (read in place: `Int` a number, `U64` a bigint past 2^53, an option
+  tagged), the view is its own list cells and tagged nodes, a click sends the `Msg` object the node holds (the same
+  object, tested), the model goes back as the very object the step returned, a rejected message returns the model given,
+  a refused JSON message keeps the model, no `toHost`/`fromHost` runs on the live path, an old view's message stays valid,
+  and a view nested 2500 levels renders.
 - **Save and restore.** Every snapshot of the trace restores to the same snapshot, model and view; the program reads
   what the generated encoder writes and the generated encoder writes what the program writes; a state file carries a
   model between two terminal processes; invalid snapshots (empty, unknown tag, truncated, trailing bytes, wrong shape,
@@ -163,8 +202,9 @@ directories (assembly does not follow symlinks); a test pins the copies identica
 
 ## Not covered, not advertised
 
-- **No browser and no DOM execution.** `dom.ts` is compiled with the DOM library (a type error there fails the build,
-  tested) and never run. "Mounts in a browser" is not claimed.
+- **No browser.** `dom.ts` is compiled with the DOM library (a type error there, including a handler that sends anything
+  but a generated `Msg`, fails the build, tested) and driven against a minimal stand-in document by a test. "Mounts in a
+  browser" is not claimed.
 - **Entry re-entry guard.** The ts-browser/ts-node re-entry guard (stage 4) cannot be exercised here: the platform has
   no hosted operation, so a program has no way to call back into an entry.
 - **Negative zero** is saved as positive zero: the language cannot read the sign of zero (`1.0 / -0.0` is a checked

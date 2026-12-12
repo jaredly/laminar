@@ -1,5 +1,5 @@
-// The terminal host for the ts-node adapter. It holds the current model as the program's own value
-// (a plain object), calls the program's entries (`platformStart`, `platformStep`, and the persistence
+// The terminal host for the ts-node adapter. It builds the generated program with `createProgram({})`
+// (tea-ui has no hosted operation), holds the current model as the program's own value, calls the program's entries (`platformStart`, `platformStep`, and the persistence
 // entries `platformSave` and `platformLoad` for the trace) and renders the view as text. The browser
 // host (host/ts-browser) is the same loop over a DOM-free renderer; both produce one `Frame` per
 // command, which is what the conformance test compares.
@@ -10,8 +10,9 @@
 // reader, so standard input is read whole before the first command):
 //
 //   {"op":"start"}                          the model `init` returns
-//   {"op":"send","msg":<Msg>}               one message, as the plain object the program takes
-//                                           (`{"tag":"Add","items":["milk"]}`; `Int` is a JSON number)
+//   {"op":"send","msg":<Msg>}               one message, as plain JSON (`{"tag":"Add","items":["milk"]}`;
+//                                           `Int` is a JSON number); it is checked and built into the
+//                                           program's own `Msg` once, by `values.host.Msg.fromHost`
 //   {"op":"click","index":<n>}              the n-th button or checkbox of the current view (1-based);
 //                                           the message is the one the view holds
 //   {"op":"show"}                           the current model and view again
@@ -22,9 +23,10 @@
 // `screen` prints the rendered view and, for a rejected or invalid entry, the reason. With
 // `--state <file>` the host loads the file's snapshot at start-up (a `resume` frame) and rewrites it
 // after every entry that produced one: the model survives the process.
-import * as program from '../../laminar_generated/program.js';
+import { LmList } from '../../laminar_generated/bindings.js';
+import { createProgram } from '../../laminar_generated/program.js';
 import { descriptor, encodeInput as encodeModel } from '../../laminar_generated/schema/model.js';
-import { Loop, fromHex, type Frame, type Program, type ViewNode } from './view.js';
+import { Loop, fromHex, type Frame, type ViewNode } from './view.js';
 
 declare const process: {
     argv: readonly string[];
@@ -48,10 +50,17 @@ export function renderText(view: ViewNode): string[] {
         switch (node.tag) {
             case 'Text':
                 return node.items[0].split('\n');
-            case 'Column':
-                return node.items[0].flatMap(lines);
-            case 'Row':
-                return [node.items[0].map((child) => lines(child).join(' ')).join('  ')];
+            case 'Column': {
+                const block: string[] = [];
+                for (const child of LmList.iterate(node.items[0])) block.push(...lines(child));
+                return block;
+            }
+            case 'Row': {
+                const cells: string[] = [];
+                for (const child of LmList.iterate(node.items[0]))
+                    cells.push(lines(child).join(' '));
+                return [cells.join('  ')];
+            }
             case 'Button':
                 return [`[${++next}] ${node.items[0]}`];
             case 'Checkbox':
@@ -77,7 +86,7 @@ function main(): void {
     const mode = args[0] === 'screen' ? 'screen' : 'trace';
     const stateAt = args.indexOf('--state');
     const statePath = stateAt >= 0 ? args[stateAt + 1] : undefined;
-    const session = new Loop(program as unknown as Program, {
+    const session = new Loop(createProgram({}), {
         descriptor,
         encodeModel,
         trace: true,
