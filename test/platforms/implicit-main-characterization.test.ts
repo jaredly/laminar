@@ -1,8 +1,5 @@
-// Phase 0 of docs/plans/implicit-main.md: pin today's behavior for the two "what happens today"
-// rows, probed with demo-io applications (workspace(app) style from allow-toplevel-errors.test.ts).
-// Both rows change in Part 1: expressions without a `main` become the implicit main's body, and
-// expressions beside a defined `main` become `platform/unreachable-top-level-expression`. Update
-// these expectations deliberately when a phase lands, not silently.
+// End-to-end checker coverage for linking and probing an implicit main. The two original
+// characterization cases with an explicit main retain their behavior until Phase 4.
 import { afterAll, describe, expect, it } from 'bun:test';
 import {
     cpSync,
@@ -26,13 +23,14 @@ afterAll(() => {
 });
 const examples = join(import.meta.dir, '../../examples/platforms');
 
-function workspace(app: string) {
+function workspace(app: string, files: Record<string, string> = {}) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-implicit-main-')));
     roots.push(root);
     cpSync(join(examples, 'demo-io'), join(root, 'pf'), { recursive: true });
     mkdirSync(join(root, 'app'), { recursive: true });
     const file = join(root, 'app', 'main.lm');
     writeFileSync(file, app);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
     return {
         request: () => ({
             file,
@@ -42,7 +40,6 @@ function workspace(app: string) {
             typeErrors: 'strict' as const,
             resolveTarget: () => tsTarget('test'),
         }),
-        file,
     };
 }
 
@@ -55,9 +52,9 @@ function markedText(error: CompileError, diagnostic: Diagnostic): string | undef
 }
 
 /** The strict-mode check result: the thrown `CompileError`, or undefined when it passes. */
-function check(app: string): CompileError | undefined {
+function check(app: string, files?: Record<string, string>): CompileError | undefined {
     try {
-        prepareProject(workspace(app).request());
+        prepareProject(workspace(app, files).request());
     } catch (error) {
         if (error instanceof CompileError) return error;
         throw error;
@@ -65,35 +62,68 @@ function check(app: string): CompileError | undefined {
     return undefined;
 }
 
+const HEADER = 'app { pf: platform "../pf" }\n';
+const CONSOLE = HEADER + 'import pf.Console\n\n';
+
 describe('demo-io application with top-level expressions and no main', () => {
-    const app = `app { pf: platform "../pf" }
-import pf.Console
-
-Console.print("hi")
-1 + 2
-`;
-
-    it('reports uncaught-error at the expression, checked as a stand-alone entry', () => {
-        const failure = check(app);
-        expect(failure).toBeInstanceOf(CompileError);
-        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['uncaught-error', 'unbound-name']);
-        const [first] = failure!.diagnostics;
-        expect(first!.message).toBe('Nothing catches IoError, thrown here');
-        expect(markedText(failure!, first!)).toBe('Console');
+    it('checks the expressions as main, including references to later definitions', () => {
+        const app = CONSOLE + `1 + 2\nConsole.print(message())\nfn message() { "hi" }\n`;
+        const project = prepareProject(workspace(app).request());
+        expect(project.validate().ok).toBe(true);
     });
 
-    it('reports unbound-name for main inside the linked platformRun, not user code', () => {
+    it('reports the user’s final expression type, not the link trailer’s unit type', () => {
+        const app = CONSOLE + `Console.print("hi")\n1 + 2`;
         const failure = check(app);
-        const [, second] = failure!.diagnostics;
-        expect(second!.message).toBe('Unbound name main');
-        // The span points into the platform's linked `entry.lm` text, which the user never wrote.
-        expect(markedText(failure!, second!)).toBe('main');
-        const primary = second!.primary!;
-        const source =
-            primary.sourceId === undefined ? undefined : failure!.sources?.get(primary.sourceId);
-        expect(source).toBeDefined();
-        expect(source!.text).toContain('fn platformRun() { Driver.run(main) }');
-        expect(source!.text).not.toBe(app);
+        expect(failure).toBeInstanceOf(CompileError);
+        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['type-mismatch']);
+        const [diagnostic] = failure!.diagnostics;
+        expect(diagnostic!.primary?.label).toBe('required main interface');
+        expect(markedText(failure!, diagnostic!)).toBe('C');
+    });
+
+    it('rejects a throw beyond the main contract in strict mode, but accepts it in defer', () => {
+        const app = CONSOLE + `Console.print("hi")\nthrow Boom\n`;
+        const failure = check(app);
+        expect(failure).toBeInstanceOf(CompileError);
+        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['throws-mismatch']);
+        expect(failure!.diagnostics[0]!.primary?.label).toBe('required main interface');
+        const reported: CompileError[] = [];
+        const project = prepareProject({
+            ...workspace(app).request(),
+            typeErrors: 'defer',
+            onTypeErrors: (error) => reported.push(error),
+        });
+        expect(reported).toEqual([]);
+        expect(project.validate().ok).toBe(true);
+    });
+
+    it('keeps a body error at the offending expression in the application source', () => {
+        const app = CONSOLE + `Console.print("hi")\nmissingMessage()\n`;
+        const failure = check(app);
+        expect(failure).toBeInstanceOf(CompileError);
+        const diagnostic = failure!.diagnostics.find((d) => d.code === 'unbound-name')!;
+        expect(diagnostic.primary?.sourceId).toEndWith('/app/main.lm');
+        expect(diagnostic.primary?.label).toBeUndefined();
+        expect(markedText(failure!, diagnostic)).toBe('missingMessage');
+    });
+
+    it('does not wrap top-level expressions in an imported type module', () => {
+        const failure = check(HEADER + 'import Helper\n()\n', {
+            'app/Helper.lm': 'type Helper := {}\n()\n',
+        });
+        expect(failure).toBeInstanceOf(CompileError);
+        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['module-expression']);
+        expect(failure!.diagnostics[0]!.primary?.sourceId).toEndWith('/app/Helper.lm');
+    });
+
+    it('does not synthesize main from the link trailer alone', () => {
+        // The stub does not reference main, so it is the requirement check that rejects it.
+        const failure = check(HEADER + 'fn helper() { () }\n', {
+            'pf/entry.lm': 'fn platformRun() { 0 }\n()\n',
+        });
+        expect(failure).toBeInstanceOf(CompileError);
+        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['platform/missing-requirement']);
     });
 });
 

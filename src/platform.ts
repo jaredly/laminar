@@ -20,6 +20,7 @@ import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 /** Toolchain-free local package checking and adapter selection. */
 import {
     analyzeProgram,
+    loadModuleGraph,
     type ModuleGraphOptions,
     type ModuleHost,
     ModuleHostError,
@@ -31,6 +32,7 @@ import {
     typeIdentifier,
 } from './module-path.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
+import type { Diagnostic } from './diagnostics.ts';
 import {
     SUPPORTED_ABI_VERSIONS,
     abiAvailableOnProfile,
@@ -441,6 +443,7 @@ export function platformModuleOptions(
     linkedModules: readonly string[] = [],
     /** The application root source that receives the injected link imports. */
     linkedImporter?: string,
+    implicitMain?: ModuleGraphOptions['implicitMain'],
 ): ModuleGraphOptions {
     const inside = (path: string, root: string) =>
         normalizeModulePath(path).startsWith(normalizeModulePath(root).replace(/\/$/, '') + '/');
@@ -452,6 +455,7 @@ export function platformModuleOptions(
     return {
         host,
         platformSelected: true,
+        implicitMain,
         authorizeHosted: (source) => owners.get(source.id) === true,
         resolveImport(request) {
             const owned = owners.get(request.importer.id) === true;
@@ -539,7 +543,75 @@ export function checkPlatformApplication(
     platform: LocalPlatform,
     options: ModuleGraphOptions,
 ) {
-    const checked = analyzeProgram(root, options);
+    let prefix = 'platformCheck';
+    while (root.text.includes(prefix)) prefix += 'Internal';
+    const inProbe = (d: Diagnostic) =>
+        d.primary?.sourceId === root.id && d.primary.span.start >= root.text.length;
+    const compare = (requirement: Extract<PlatformRequirement, { kind: 'value' }>, i: number) => {
+        const declarations = `${prefix}${i} :: (${requirement.signature}) => ()\nfn ${prefix}${i}(value) { () }\nfn ${prefix}Require${i}() { ${prefix}${i}(${requirement.name}) }`;
+        try {
+            const compared = analyzeProgram(
+                { ...root, text: `${root.text}\n${declarations}\n` },
+                options,
+            );
+            return compared.diagnostics.filter(inProbe);
+        } catch (error) {
+            if (!(error instanceof CompileError)) throw error;
+            return error.diagnostics;
+        }
+    };
+    const reportMismatch = (
+        sources: SourceRegistry,
+        diagnostics: readonly Diagnostic[],
+        name: string,
+        loc: number,
+    ): never => {
+        throw CompileError.inSources(
+            sources,
+            diagnostics.map((d) => ({
+                ...d,
+                primary: inProbe(d)
+                    ? {
+                          sourceId: root.id,
+                          span: { start: loc, end: loc + 1 },
+                          label: `required ${name} interface`,
+                      }
+                    : d.primary,
+            })),
+        );
+    };
+    let checked: CheckedProgram;
+    try {
+        checked = analyzeProgram(root, options);
+    } catch (error) {
+        // The linked driver may reject the inferred main before we reach the requirement probe.
+        // Give the probe priority only if it confirms a contract mismatch for an implicit main.
+        const linkStart = options.implicitMain?.linkStart;
+        if (
+            linkStart !== undefined &&
+            error instanceof CompileError &&
+            error.diagnostics.every(
+                (d) =>
+                    d.stage === 'type' &&
+                    d.primary?.sourceId === root.id &&
+                    d.primary.span.start >= linkStart,
+            )
+        ) {
+            const graph = loadModuleGraph(root, options);
+            const loc = graph.root.implicitMainLoc;
+            if (loc !== undefined) {
+                const i = platform.requirements.findIndex(
+                    (r) => r.kind === 'value' && r.name === 'main',
+                );
+                const main = platform.requirements[i];
+                if (main?.kind === 'value') {
+                    const mismatch = compare(main, i).filter(inProbe);
+                    if (mismatch.length) reportMismatch(graph.sources, mismatch, main.name, loc);
+                }
+            }
+        }
+        throw error;
+    }
     for (const requirement of platform.requirements) {
         // A type requirement that asks for a derivation is resolved after the program is
         // checked, so the resolver reports the more precise `platform/missing-type`.
@@ -553,38 +625,17 @@ export function checkPlatformApplication(
                 `Application must supply ${requirement.kind} ${requirement.name}`,
             );
     }
-    let prefix = 'platformCheck';
-    while (root.text.includes(prefix)) prefix += 'Internal';
     for (const [i, requirement] of platform.requirements.entries()) {
         if (requirement.kind !== 'value') continue;
-        const declarations = `${prefix}${i} :: (${requirement.signature}) => ()\nfn ${prefix}${i}(value) { () }\nfn ${prefix}Require${i}() { ${prefix}${i}(${requirement.name}) }`;
-        try {
-            const compared = analyzeProgram(
-                { ...root, text: `${root.text}\n${declarations}\n` },
-                options,
-            );
-            const mismatch = compared.diagnostics.filter(
-                (d) => d.primary?.sourceId === root.id && d.primary.span.start >= root.text.length,
-            );
-            if (mismatch.length) throw CompileError.inSources(compared.graph.sources, mismatch);
-        } catch (error) {
-            if (!(error instanceof CompileError)) throw error;
+        const mismatch = compare(requirement, i);
+        if (mismatch.length) {
             const definition = checked.rootScope.values.get(requirement.name);
             const entry = checked.elaborations.find((e) => e.id === definition);
-            const loc = entry?.source.loc ?? 0;
-            throw CompileError.inSources(
+            reportMismatch(
                 checked.graph.sources,
-                error.diagnostics.map((d) => ({
-                    ...d,
-                    primary:
-                        d.primary?.sourceId === root.id && d.primary.span.start >= root.text.length
-                            ? {
-                                  sourceId: root.id,
-                                  span: { start: loc, end: loc + 1 },
-                                  label: `required ${requirement.name} interface`,
-                              }
-                            : d.primary,
-                })),
+                mismatch,
+                requirement.name,
+                entry?.source.loc ?? 0,
             );
         }
     }
@@ -637,6 +688,8 @@ export type PlatformProjectInput = {
     typeErrors?: 'strict' | 'defer';
     /** Trusted `link.imports` names the linker injects into the application root. */
     linkedModules?: readonly string[];
+    /** End of the application text (including injected imports), before appended link source. */
+    linkStart?: number;
     /** Called with deferred diagnostics, so the caller can report what recovery accepted. */
     onTypeErrors?: (errors: CompileError) => void;
 };
@@ -743,6 +796,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             'package-path',
             'Application and platform must have separate package roots',
         );
+    const main = requirements.items.find((r) => r.kind === 'value' && r.name.text === 'main');
     const options = platformModuleOptions(
         platform,
         app.alias.text,
@@ -751,6 +805,9 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         [input.contract],
         input.linkedModules,
         input.root.id,
+        main?.kind === 'value' && main.ann.type === 'fn'
+            ? { arity: main.ann.args.length, linkStart: input.linkStart ?? input.root.text.length }
+            : undefined,
     );
     const extras = modules.map((name) => {
         try {

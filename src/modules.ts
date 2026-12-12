@@ -6,6 +6,7 @@ import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface } from './module-check.ts';
+import { wrapImplicitMain } from './implicit-main.ts';
 import { isHeader, type HeaderItem, type ImportItem, type TopItem } from './frontend/ast.ts';
 import { declaredInts, declaredMode, type Mode } from './frontend/mode.ts';
 import {
@@ -31,10 +32,12 @@ export interface ModuleHost {
 export type ModuleEdge = { item: ImportItem; target: ModuleUnit };
 export type ModuleUnit = {
     source: SourceUnit;
-    /** Original AST with imports removed, ready for per-file preparation. */
+    /** Prepared AST without imports or headers, ready for per-file checking. */
     items: Exclude<TopItem, ImportItem | HeaderItem>[];
     imports: ModuleEdge[];
     headers: HeaderItem[];
+    /** The first expression's location, when this application root supplied an implicit main. */
+    implicitMainLoc?: number;
     /** Capitalized canonical filename, or undefined for a program. */
     typeName?: string;
     /** The file's documentation index, cached with this immutable source snapshot. */
@@ -48,6 +51,8 @@ export type ModuleGraphOptions = {
     host?: ModuleHost;
     /** Compiler-selected package authority; source paths alone never grant hosted access. */
     validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;
+    /** Platform contract's main arity and the end of the authored application root. */
+    implicitMain?: { arity: number; linkStart: number };
     additionalSources?: readonly SourceUnit[];
     /** Compiler-only names used while checking a selected package contract. */
     rootImports?: readonly { source: SourceUnit; alias: string }[];
@@ -351,7 +356,23 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                     unit.headers[0]!.loc,
                 );
         }
-        const bodyItems = items.filter((i) => !isHeader(i));
+        let bodyItems = items.filter((i) => !isHeader(i));
+        if (
+            source.id === rootSource.id &&
+            !typeName &&
+            options.implicitMain &&
+            !parsed.diagnostics.length
+        ) {
+            const result = wrapImplicitMain(bodyItems, options.implicitMain);
+            if (result.kind === 'wrapped') {
+                bodyItems = result.items.filter((i) => !isHeader(i));
+                unit.implicitMainLoc = result.loc;
+            }
+            // Phase 4 will reject expressions beside an explicit main. Until then, check them
+            // as ordinary top-level expressions, just as we did before implicit main.
+            else if (result.kind === 'error' && result.code !== 'unreachable-top-level-expression')
+                fail(`platform/${result.code}`, result.message, source, result.loc);
+        }
         if (typeName) {
             if (!items.some((i) => i.type === 'nominal' && i.name.text === typeName))
                 fail(

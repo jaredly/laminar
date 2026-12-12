@@ -277,6 +277,42 @@ describe('phase 5 stage 1: value requirements remain linked', () => {
     const canvas = `type Canvas := {width: U8}\n`;
     const lensContract = `platform "local:stage-one"\nrequires {\n    type Config derives schema\n    main :: (Config, ~Canvas) => ()\n}\nexposes [Canvas]\n`;
 
+    it('rejects implicit main at the first expression when the contract takes arguments', () => {
+        const text = 'import Settings as Config\nimport pf.Canvas\n\n()\n';
+        const error = failure(() =>
+            prepare({
+                contract: lensContract,
+                modules: ['Canvas'],
+                files: { ...files(settings), '/app/pf/Canvas.lm': canvas },
+                app: text,
+                typeErrors: 'defer',
+            }),
+        );
+        expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/implicit-main-args']);
+        const diagnostic = error.diagnostics[0]!;
+        expect(diagnostic.message).toContain('Define `fn main(...)`');
+        expect(diagnostic.primary?.sourceId).toBe(ROOT);
+        expect(diagnostic.primary?.span.start).toBe(error.sources!.get(ROOT).text.indexOf('()'));
+    });
+
+    it('uses the entire authored root when there is no appended link source', () => {
+        const prepared = prepare({
+            contract: `platform "local:stage-one"\nrequires { main :: () => () }\nexposes []\n`,
+            app: 'fn platformRun() {\n    main()\n    0\n}\n()',
+        });
+        expect(prepared.validate().ok).toBe(true);
+    });
+
+    it('does not synthesize main for a non-function requirement', () => {
+        const error = failure(() =>
+            prepare({
+                contract: `platform "local:stage-one"\nrequires { main :: Int }\nexposes []\n`,
+                app: 'fn platformRun() { 0 }\n1',
+            }),
+        );
+        expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/missing-requirement']);
+    });
+
     it('matches a lens parameter and preserves the application source position on mismatch', () => {
         const prepared = prepare({
             contract: lensContract,

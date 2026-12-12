@@ -271,14 +271,10 @@ function linkApplication(root: SourceUnit, platform: LocalPlatform, alias: strin
     const at = header.loc + line.length;
     const imports = (platform.link?.imports ?? []).map((name) => `import ${alias}.${name}\n`);
     const needsNewline = line.endsWith('\n') ? '' : '\n';
+    const text = root.text.slice(0, at) + needsNewline + imports.join('') + root.text.slice(at);
     return {
-        ...root,
-        text:
-            root.text.slice(0, header.loc + line.length) +
-            needsNewline +
-            imports.join('') +
-            root.text.slice(at) +
-            (link ? `\n${link}\n` : ''),
+        root: { ...root, text: text + (link ? `\n${link}\n` : '') },
+        linkStart: text.length,
     };
 }
 
@@ -332,7 +328,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     const link = configured.link
         ? readText(join(packageRoot, configured.link.source), 'link source', application)
         : '';
-    const root = linkApplication(application, configured, app.alias.text, link);
+    const { root, linkStart } = linkApplication(application, configured, app.alias.text, link);
     const target =
         request.resolveTarget?.(profile) ??
         (profile === 'ts-node'
@@ -354,6 +350,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
         linkedModules: configured.link?.imports ?? [],
+        linkStart,
     });
 
     // The adapter's assembly declaration decides the host files; the coordinator assigns the
