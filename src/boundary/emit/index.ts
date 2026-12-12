@@ -24,6 +24,7 @@ import {
     stageModulePath,
 } from '../assemble/path.ts';
 import { compileBoundary, planTsBoundary } from './plan.ts';
+import { isReferenceAbi } from '../types.ts';
 import { generateTsBindings } from './ts.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -83,6 +84,12 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
+    // The reference interface is planned (`planReferenceBoundary`) but not generated yet: emitting
+    // it as the copying ABI would hand a host the wrong representation under a matching ABI number.
+    if (isReferenceAbi(boundary.abiVersion))
+        throw Error(
+            `Emitting the reference interface (boundary ABI ${boundary.abiVersion}) is not implemented yet; select ABI 1 or 2`,
+        );
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,

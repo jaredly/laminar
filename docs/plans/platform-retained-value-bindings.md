@@ -130,8 +130,9 @@ still keep their existing visibility contract; this design does not abolish Lami
 | --- | --- |
 | Unit, Bool, numeric scalars | Existing TS primitive representation; preserve integer mode/range semantics |
 | String | JS string, already the TS runtime representation; no UTF-8 roundtrip |
-| Record, tuple, union/enum, Option, list | Actual generated runtime value, with accurate field/tag/payload/cell declarations |
-| Vector, bytes vector | Actual runtime Vector value; expose its real storage/API and applicable ownership contract |
+| Record, tuple, union/enum, Option, list | Actual generated runtime value, with accurate field/tag/payload/cell declarations (a non-empty tuple is a JS array; admitted in stage-1 planning) |
+| Vector, bytes vector | Actual runtime Vector value (`List` and `Vector` are distinct types); expose its real storage/API and applicable ownership contract |
+| Char | Not part of ABI 3; still rejected at the boundary (`boundary/unsupported-type`) as in ABI 1/2 |
 | Declared opaque nominal | Actual runtime value, with its existing representation-visibility restrictions preserved in the public declaration |
 | Existing resource | Preserve its authorized resource operations and ownership; do not reinterpret it as plain shareable data |
 | Flow/lens parameter | Actual typed borrowed/owned runtime capability derived from its semantic flow; not a copied host object |
@@ -250,6 +251,10 @@ Existing ABI 1/2 validation and diagnostics remain intact.
 Exit: deterministic plans for recursive `Node(Msg)`, distinct nominal types, Option, opaque
 values, vectors and each supported argument mode; negative tests for unavailable
 profiles/signatures.
+
+Results: [platform-retained-value-bindings-stage1.md](platform-retained-value-bindings-stage1.md)
+(`planReferenceBoundary`, ABI 3 validation on the TS profiles, generator version 5, tests in
+`test/boundary/retained-values.test.ts`). Emission of ABI 3 is refused until stage 2.
 
 ### 2. Emit runtime value declarations and optional helpers
 

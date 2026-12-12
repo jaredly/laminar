@@ -305,3 +305,198 @@ export type TsBoundaryOptions = {
         readonly signature: BoundarySignaturePlan;
     }[];
 };
+
+// ---------------------------------------------------------------------------------------------
+// Reference interface (ABI 3, TypeScript profiles). The structural plans above describe a copy:
+// every position is validated and rebuilt, so a plan depends on its signature position (a list's
+// container) and recursion is expanded once with `ref` back-edges. A reference interface passes
+// the program's own runtime values, so none of that applies. A plan names a type and the runtime
+// layout the host will see; it is position independent, and every declared nominal (record, sum
+// or opaque) is a named declaration that uses refer to by fingerprint. Recursion can only pass
+// through a nominal, so a plan walk always terminates and a recursive type is never expanded.
+// ---------------------------------------------------------------------------------------------
+
+export type ReferenceScalarKind =
+    | 'unit'
+    | 'bool'
+    | 'u8'
+    | 'u32'
+    | 'int'
+    | 'u64'
+    | 'float'
+    | 'string';
+
+export type ReferenceFieldPlan = {
+    /** Source field name; also the property key of the program's record object. */
+    readonly name: string;
+    readonly plan: ReferenceTypePlan;
+};
+
+/** One case of a union. The program's value is `{tag, items: [...payload]}`. */
+export type ReferenceCasePlan = {
+    /** Source case name. */
+    readonly name: string;
+    /**
+     * The tag in the program's runtime value. It is the case name itself and never a numbered
+     * public discriminator: nothing is renumbered, so a value is read exactly as it was built.
+     */
+    readonly tag: string;
+    /** Positional payload plans; empty for a nullary case (whose `items` array is empty). */
+    readonly payload: readonly ReferenceTypePlan[];
+};
+
+/**
+ * A use of a type. Scalars and structural aggregates are described in place; a declared nominal
+ * is a `named` use whose body lives in the plan's declaration table.
+ */
+export type ReferenceTypePlan =
+    | {
+          readonly kind: ReferenceScalarKind;
+          /** Full SHA-256 of the canonical wire type (the same value the wire plan carries). */
+          readonly fingerprint: string;
+      }
+    | {
+          /**
+           * `Vector(U8)`. Unlike the wire plan's `bytes` (a `Uint8Array` copy), the host sees the
+           * runtime `Vector` of numbers; byte transport is an explicit conversion.
+           */
+          readonly kind: 'bytes';
+          readonly fingerprint: string;
+      }
+    | {
+          /**
+           * A platform resource handle, carried exactly as ABI 2 carries it (an opaque `bigint`,
+           * authorized and call-scoped). It is never reinterpreted as shareable data.
+           */
+          readonly kind: 'resource';
+          readonly fingerprint: string;
+          readonly ownerId: string;
+          readonly identity: string;
+      }
+    | {
+          /** A non-empty tuple: a JavaScript array of its items. */
+          readonly kind: 'tuple';
+          readonly fingerprint: string;
+          readonly items: readonly ReferenceTypePlan[];
+      }
+    | {
+          /** A structural closed record: a plain object keyed by field name. */
+          readonly kind: 'record';
+          readonly fingerprint: string;
+          readonly fields: readonly ReferenceFieldPlan[];
+      }
+    | {
+          /** A structural union. Cases are in canonical (code point) case-name order. */
+          readonly kind: 'union';
+          readonly fingerprint: string;
+          readonly cases: readonly ReferenceCasePlan[];
+      }
+    | {
+          /** `List(t)`: the program's `{tag: 'cons', items: [head, tail]}` / `{tag: 'nil'}` chain. */
+          readonly kind: 'list';
+          readonly fingerprint: string;
+          readonly element: ReferenceTypePlan;
+      }
+    | {
+          /** `Vector(t)` other than bytes: the runtime `Vector`. A distinct type from `List(t)`. */
+          readonly kind: 'vector';
+          readonly fingerprint: string;
+          readonly element: ReferenceTypePlan;
+      }
+    | {
+          /** A declared nominal; look the body up by `fingerprint` in the declaration table. */
+          readonly kind: 'named';
+          readonly fingerprint: string;
+          readonly declaration: 'record' | 'union' | 'opaque';
+          /** The checked nominal identity (a type name, with arguments for an opaque). */
+          readonly nominal: string;
+      };
+
+/**
+ * The body of a declared nominal. Declarations are listed sorted by nominal name and then
+ * fingerprint, so the table does not depend on the order signatures were validated in; a use is a
+ * `named` reference, so declaration order carries no meaning.
+ */
+export type ReferenceDeclarationPlan =
+    | {
+          /**
+           * A declared nominal record (`type Model := {...}`). The program boxes it under a case
+           * named like the type: `{tag: <nominal>, items: [{...fields}]}`.
+           */
+          readonly kind: 'record';
+          readonly fingerprint: string;
+          readonly nominal: string;
+          /** The box's tag in the program's runtime value. */
+          readonly tag: string;
+          /** True when the record lies on a type cycle. */
+          readonly recursive?: true;
+          readonly fields: readonly ReferenceFieldPlan[];
+      }
+    | {
+          /** A declared nominal sum, including the prelude `Option`: `{tag, items}` cases. */
+          readonly kind: 'union';
+          readonly fingerprint: string;
+          readonly nominal: string;
+          readonly recursive?: true;
+          readonly cases: readonly ReferenceCasePlan[];
+      }
+    | {
+          /**
+           * A declared opaque nominal. The value is carried but no layout is published, so the
+           * host's declaration cannot name its fields or cases (the language's own visibility).
+           */
+          readonly kind: 'opaque';
+          readonly fingerprint: string;
+          readonly nominal: string;
+      };
+
+/** One argument or the result: its semantic mode (see `WireOwnership`) and its type. */
+export type ReferenceValuePlan = {
+    /**
+     * `shared`: a reusable reference, no duplication either way. `owned`: the callee takes
+     * ownership and the other side must stop using that owner (nothing enforces it); a result is
+     * `owned` when the producer gives its owner away. `borrowed`: a call-scoped `~Resource`.
+     */
+    readonly mode: WireOwnership;
+    readonly plan: ReferenceTypePlan;
+};
+
+export type ReferenceErrorCasePlan = {
+    readonly name: string;
+    /** Payloads pass by reference through the existing hosted error protocol. */
+    readonly payload: readonly ReferenceTypePlan[];
+};
+
+export type ReferenceErrorPlan = {
+    /** Full SHA-256 of the canonical error row; empty rows have no cases. */
+    readonly fingerprint: string;
+    readonly cases: readonly ReferenceErrorCasePlan[];
+};
+
+export type ReferenceSignaturePlan = {
+    readonly parameters: readonly ReferenceValuePlan[];
+    readonly result: ReferenceValuePlan;
+    readonly errors: ReferenceErrorPlan;
+};
+
+export type ReferenceCallPlan = {
+    /** Hosted operation identity, or exported definition identity. */
+    readonly definition: string;
+    /** The adapter's foreign symbol. */
+    readonly symbol: string;
+    readonly signature: ReferenceSignaturePlan;
+};
+
+/** The whole TypeScript reference interface of a validated ABI 3 boundary. */
+export type ReferenceBoundaryPlan = {
+    readonly abiVersion: number;
+    /** Runtime layout contract version the declarations commit to (`REFERENCE_LAYOUT_VERSION`). */
+    readonly layoutVersion: number;
+    /** Optional generated helper API version (`REFERENCE_HELPER_API_VERSION`). */
+    readonly helperApiVersion: number;
+    readonly declarations: readonly ReferenceDeclarationPlan[];
+    /** In validated wrapper order. */
+    readonly exports: readonly ReferenceCallPlan[];
+    /** In validated operation order. */
+    readonly hosts: readonly ReferenceCallPlan[];
+};

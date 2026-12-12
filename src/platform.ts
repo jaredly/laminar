@@ -33,6 +33,7 @@ import {
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import {
     SUPPORTED_ABI_VERSIONS,
+    abiAvailableOnProfile,
     isBrowserProfile,
     isCProfile,
     type BoundaryProfile,
@@ -416,6 +417,12 @@ export function selectPlatformAdapter(
     const adapter = candidates[0]!;
     if (!(SUPPORTED_ABI_VERSIONS as readonly number[]).includes(adapter.abiVersion))
         fail(source, 'abi-version', `Unsupported host ABI ${adapter.abiVersion}`);
+    if (!abiAvailableOnProfile(adapter.abiVersion, adapter.profile))
+        fail(
+            source,
+            'abi-version',
+            `Adapter ${adapter.id} selects host ABI ${adapter.abiVersion} (runtime values by reference), which exists only on the ts-node and ts-browser profiles, not ${adapter.profile}`,
+        );
     return adapter;
 }
 /** Validate lexical paths and the host's canonical paths, so symlinks cannot grant access. */

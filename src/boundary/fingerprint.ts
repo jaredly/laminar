@@ -149,6 +149,12 @@ function canonicalWireShape(shape: WireShape, label: WireLabel = (id) => id): un
             };
         case 'list':
             return { tag: 'list', element: label(shape.element) };
+        case 'vector':
+            return { tag: 'vector', element: label(shape.element) };
+        case 'tuple':
+            return { tag: 'tuple', items: shape.items.map(label) };
+        case 'opaque':
+            return { tag: 'opaque', nominalId: shape.nominalId };
         default:
             return { tag: shape.tag };
     }
@@ -304,6 +310,18 @@ export function abiFingerprint(input: AbiFingerprintInput): string {
             inputs: input.conventions.inputs,
             outputs: input.conventions.outputs,
             copies: input.conventions.copies,
+            // The representation, the owned-argument rule and (reference ABI) the runtime layout
+            // and helper API versions are part of the calling convention, not of the wire types.
+            representation: input.conventions.representation,
+            ownedArguments: input.conventions.ownedArguments,
+            ...(input.conventions.reference
+                ? {
+                      reference: {
+                          layoutVersion: input.conventions.reference.layoutVersion,
+                          helperApiVersion: input.conventions.reference.helperApiVersion,
+                      },
+                  }
+                : {}),
             fatalPoisonsInstance: input.conventions.fatalPoisonsInstance,
             lifecycleErrorsDoNotExecute: input.conventions.lifecycleErrorsDoNotExecute,
             // Version-1 products keep the historical key; only repeatable adds a field.
