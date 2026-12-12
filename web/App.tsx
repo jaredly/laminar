@@ -15,6 +15,8 @@ import {
 } from '../src/compiler-core.ts';
 import { declaredOnlyLabel, leafLabel, siteLabel, type CaseKind } from './throw-labels.ts';
 import { formatSource } from './format-source.ts';
+import { useRepl } from './useRepl.ts';
+import { ReplPanel } from './ReplPanel.tsx';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
 const views: { id: View; label: string }[] = [
@@ -24,6 +26,11 @@ const views: { id: View; label: string }[] = [
     { id: 'linear', label: 'Linear IR' },
     { id: 'optimized', label: 'Optimized IR' },
     { id: 'typed', label: 'Typed IR' },
+];
+
+const lowerTabs: { id: 'console' | 'repl'; label: string }[] = [
+    { id: 'console', label: 'Console' },
+    { id: 'repl', label: 'REPL' },
 ];
 
 export function App() {
@@ -49,9 +56,20 @@ export function App() {
     const compiled = useCompiledProgram();
     const runner = runMode === 'compiled' ? compiled : reference;
     const { output, result, typeErrors, status, start, sendLine, sendKey } = runner;
+    const repl = useRepl();
+    const [lowerTab, setLowerTab] = React.useState<'console' | 'repl'>('console');
+    // Stop belongs to the panel the user is looking at: the REPL never shares it with the editor.
     const stop = () => {
-        reference.stop();
-        compiled.stop();
+        if (lowerTab === 'repl') repl.stop();
+        else {
+            reference.stop();
+            compiled.stop();
+        }
+    };
+    const stoppable = lowerTab === 'repl' ? repl.state.running : status !== 'idle';
+    const run = () => {
+        setLowerTab('console');
+        start(code);
     };
     const reset = () => {
         reference.reset();
@@ -93,8 +111,10 @@ export function App() {
             className="workspace"
             onKeyDown={(event) => {
                 if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                    // The REPL panel handles its own submit; it must never run the source editor.
+                    if ((event.target as Element).closest('[data-repl-panel]')) return;
                     event.preventDefault();
-                    start(code);
+                    run();
                 }
             }}
         >
@@ -110,15 +130,15 @@ export function App() {
                 </div>
                 <div className="header-actions">
                     <span className="shortcut">⌘ / Ctrl + Enter to run</span>
-                    <button onClick={stop} disabled={status === 'idle'}>
+                    <button onClick={stop} disabled={!stoppable}>
                         Stop
                     </button>
-                    <button className="primary" onClick={() => start(code)}>
+                    <button className="primary" onClick={run}>
                         ▶ Run
                     </button>
                 </div>
             </header>
-            <div className="editor-grid">
+            <div className={`editor-grid ${lowerTab === 'repl' ? 'repl-open' : ''}`}>
                 <section className="panel source-panel" aria-label="Source editor">
                     <div className="panel-toolbar">
                         <div>
@@ -177,77 +197,125 @@ export function App() {
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>
-                <section className="panel console-panel" aria-label="Program console">
-                    <div className="console-heading">
-                        <h2>
-                            <span className={`status-dot ${status !== 'idle' ? 'active' : ''}`} />
-                            Console
-                        </h2>
-                        <label className="select-label">
-                            Run
-                            <select
-                                value={runMode}
-                                onChange={(event) => {
-                                    reset();
-                                    setRunMode(event.target.value as 'reference' | 'compiled');
-                                }}
-                            >
-                                <option value="reference">Reference interpreter</option>
-                                <option value="compiled">Compiled TypeScript</option>
-                            </select>
-                        </label>
-                        <span className="console-status">
-                            {status === 'key'
-                                ? 'Waiting for keys · focus console'
-                                : status === 'input'
-                                  ? 'Waiting for input'
-                                  : status === 'running'
-                                    ? 'Running'
-                                    : runMode === 'compiled'
-                                      ? 'Compiled TypeScript'
-                                      : 'Reference interpreter'}
-                        </span>
+                <section className="panel console-panel" aria-label="Console and REPL">
+                    <div className="tabs lower-tabs" role="tablist" aria-label="Console views">
+                        {lowerTabs.map((tab, index) => {
+                            const busy = tab.id === 'repl' ? repl.state.running : status !== 'idle';
+                            return (
+                                <button
+                                    key={tab.id}
+                                    id={`tab-${tab.id}`}
+                                    role="tab"
+                                    aria-selected={lowerTab === tab.id}
+                                    aria-controls={`${tab.id}-panel`}
+                                    tabIndex={lowerTab === tab.id ? 0 : -1}
+                                    onClick={() => setLowerTab(tab.id)}
+                                    onKeyDown={(event) => {
+                                        const next =
+                                            event.key === 'ArrowRight' || event.key === 'ArrowLeft'
+                                                ? (index + 1) % lowerTabs.length
+                                                : event.key === 'Home'
+                                                  ? 0
+                                                  : event.key === 'End'
+                                                    ? lowerTabs.length - 1
+                                                    : -1;
+                                        if (next >= 0) {
+                                            event.preventDefault();
+                                            setLowerTab(lowerTabs[next].id);
+                                            document
+                                                .getElementById(`tab-${lowerTabs[next].id}`)
+                                                ?.focus();
+                                        }
+                                    }}
+                                >
+                                    <span className={`status-dot ${busy ? 'active' : ''}`} />{' '}
+                                    {tab.label}
+                                    {busy && <span className="visually-hidden"> (running)</span>}
+                                </button>
+                            );
+                        })}
                     </div>
-                    <pre
-                        className="console-output"
-                        ref={screen}
-                        tabIndex={0}
-                        aria-label="Program output"
-                        onKeyDown={(event) => {
-                            if (status === 'idle' || event.metaKey || event.ctrlKey || event.altKey)
-                                return;
-                            const key = event.key === 'Enter' ? '\n' : event.key;
-                            if (key.length !== 1 || key.charCodeAt(0) > 127) return;
-                            event.preventDefault();
-                            sendKey(key);
-                        }}
+                    <div
+                        className="console-view"
+                        id="console-panel"
+                        role="tabpanel"
+                        aria-labelledby="tab-console"
+                        hidden={lowerTab !== 'console'}
                     >
-                        {output || (!result ? 'Run your code to see its output here.' : '')}
-                    </pre>
-                    {status === 'input' && (
-                        <form
-                            className="console-input"
-                            onSubmit={(event) => {
+                        <div className="console-heading">
+                            <h2>Console</h2>
+                            <label className="select-label">
+                                Run
+                                <select
+                                    value={runMode}
+                                    onChange={(event) => {
+                                        reset();
+                                        setRunMode(event.target.value as 'reference' | 'compiled');
+                                    }}
+                                >
+                                    <option value="reference">Reference interpreter</option>
+                                    <option value="compiled">Compiled TypeScript</option>
+                                </select>
+                            </label>
+                            <span className="console-status">
+                                {status === 'key'
+                                    ? 'Waiting for keys · focus console'
+                                    : status === 'input'
+                                      ? 'Waiting for input'
+                                      : status === 'running'
+                                        ? 'Running'
+                                        : runMode === 'compiled'
+                                          ? 'Compiled TypeScript'
+                                          : 'Reference interpreter'}
+                            </span>
+                        </div>
+                        <pre
+                            className="console-output"
+                            ref={screen}
+                            tabIndex={0}
+                            aria-label="Program output"
+                            onKeyDown={(event) => {
+                                if (
+                                    status === 'idle' ||
+                                    event.metaKey ||
+                                    event.ctrlKey ||
+                                    event.altKey
+                                )
+                                    return;
+                                const key = event.key === 'Enter' ? '\n' : event.key;
+                                if (key.length !== 1 || key.charCodeAt(0) > 127) return;
                                 event.preventDefault();
-                                sendLine(line);
-                                setLine('');
+                                sendKey(key);
                             }}
                         >
-                            <input
-                                autoFocus
-                                aria-label="Program input"
-                                value={line}
-                                onChange={(event) => setLine(event.target.value)}
-                            />
-                            <button type="submit">Send ↵</button>
-                        </form>
-                    )}
-                    {typeErrors && (
-                        <pre className="diagnostic" role="alert">
-                            {typeErrors}
+                            {output || (!result ? 'Run your code to see its output here.' : '')}
                         </pre>
-                    )}
-                    {result && <pre className="run-result">{result}</pre>}
+                        {status === 'input' && (
+                            <form
+                                className="console-input"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    sendLine(line);
+                                    setLine('');
+                                }}
+                            >
+                                <input
+                                    autoFocus
+                                    aria-label="Program input"
+                                    value={line}
+                                    onChange={(event) => setLine(event.target.value)}
+                                />
+                                <button type="submit">Send ↵</button>
+                            </form>
+                        )}
+                        {typeErrors && (
+                            <pre className="diagnostic" role="alert">
+                                {typeErrors}
+                            </pre>
+                        )}
+                        {result && <pre className="run-result">{result}</pre>}
+                    </div>
+                    <ReplPanel repl={repl} active={lowerTab === 'repl'} />
                 </section>
                 <section className="panel compiler-panel" aria-label="Compiler output">
                     <div className="panel-toolbar">

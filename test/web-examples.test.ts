@@ -6,6 +6,7 @@ import { inspectSource } from '../web/inspect.ts';
 import { platformOnlyMessage } from '../web/platform.ts';
 import { checkBenchmarkSource } from '../bench/algorithms/platform-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { starterExamples } from '../web/starter-examples.ts';
 
 const sources = (root: string) =>
     Object.fromEntries(
@@ -53,7 +54,10 @@ it('discovers new nested examples and keeps duplicate basenames distinct in sort
         },
         {},
     );
-    expect(Object.keys(result).slice(2)).toEqual(['examples/a/demo.lm', 'examples/z/demo.lm']);
+    expect(Object.keys(result).slice(Object.keys(starterExamples).length)).toEqual([
+        'examples/a/demo.lm',
+        'examples/z/demo.lm',
+    ]);
     expect(result['examples/a/demo.lm'].source).toBe('1');
     expect(result['examples/z/demo.lm'].source).toBe('2');
 });

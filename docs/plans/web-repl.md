@@ -1,6 +1,6 @@
 # Plan: Web REPL
 
-Status: proposed. Ship the reference evaluator first; compiled execution is a follow-up.
+Status: reference path implemented (`src/repl.ts`, `web/repl.worker.ts`, `web/ReplPanel.tsx`); compiled execution is a follow-up.
 
 ## User experience
 
