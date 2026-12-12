@@ -25,7 +25,9 @@ Key changes from this draft:
   Emscripten `wasm32`/`wasm-browser` targets.
 
 The flattening/C-layout oracle, free-list allocator, direct platform/library boundaries,
-playground UI, and Wasm GC exploration below remain future work.
+playground UI, and Wasm GC exploration below remain future work. See the
+[direct Wasm platform integration plan](wasm-platform-integration-plan.md) for the
+explicit-platform boundary follow-up.
 
 ---
 
