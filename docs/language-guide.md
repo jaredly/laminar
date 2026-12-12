@@ -46,9 +46,10 @@ Such an error is not caught by anything that does not name it; it unwinds, is re
 the run, like an uncaught exception. This is a reported abort, not a trap. `check` and
 `--type-errors strict` still reject it.
 
-A program may contain definitions and top-level expressions. An ordinary standalone program
-can end in an expression; it does not need a `main` function. Explicit platforms supply their
-own entry contract, often a function named `main`.
+A program may contain definitions and top-level expressions. A standalone script needs no
+`main` function. An application with an explicit platform can use the same script style if the
+platform requires a zero-argument `main`: its top-level expressions become that function's body.
+See [Platforms and host operations](#platforms-and-host-operations) for the entry rules.
 
 ```laminar
 fn inc(~x) { x := x + 1 }
@@ -897,10 +898,26 @@ assume arbitrary host-language libraries or implicit foreign imports are availab
 
 An explicit platform application begins with a header of the form
 `app { pf: platform "../platform-path" }`, imports public modules as `import pf.Console`,
-and supplies the functions required by that platform. The platform defines startup, permitted
-effects, checked errors, and adapter support. Its modules declare `hosted name :: signature`
-operations; `type resource Name` declares a platform-owned linear opaque resource. These are
-platform authoring facilities, not a way for an ordinary application to invent host functions.
+and satisfies the platform's entry contract. The platform defines startup, permitted effects,
+checked errors, and adapter support.
+
+If the contract requires a zero-argument `main`, you can omit it and write one or more
+expressions at the top level of the application root. These run in file order as the body of
+an **implicit `main`**. Earlier values are discarded, and the last expression returns a value
+of the type required by the contract. Definitions and tests stay at the top level. The
+application still uses the platform's driver; it does not automatically print the result.
+For example, [hello-cli](../examples/platforms/hello-cli/main.lm) ends with a `Console.line(...)`
+call, which prints a message and returns the required unit value `()`.
+
+If the required `main` takes arguments, define it explicitly. If there are no top-level
+expressions, no function is synthesized. Do not mix an explicit `main` with top-level
+expressions when the contract requires `main`: those expressions never run, so the compiler
+rejects them even in defer mode. The implicit rule does not apply to imported modules or to
+platforms that require a different entry function instead of `main`.
+
+Platform modules declare `hosted name :: signature` operations; `type resource Name` declares
+a platform-owned linear opaque resource. These are platform authoring facilities, not a way
+for an ordinary application to invent host functions.
 
 Concurrency services such as `Task.spawn`, channels (`Channel.new`, `send`, `recv`) and
 `Clock.sleep` exist only where the selected platform declares them and the host supports them.

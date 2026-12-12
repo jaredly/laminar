@@ -1,13 +1,14 @@
 # Implicit `main` and a default platform
 
-Status: plan, not started. Request: [`docs/tasks/implicit-main.md`](../tasks/implicit-main.md).
+Status: Part 1 done (Phases 0–5). Part 2 (default platform) is open and deferred.
+Request: [`docs/tasks/implicit-main.md`](../tasks/implicit-main.md).
 
 ## Goal
 
-Unify the two file modes. Today a file without a platform is a *script*: top-level expressions
-run in order and the last one is printed. A file with a platform is an *application*: it defines
-`main` (or whatever the contract asks for) and has no executable top level. The request is to make
-the script shape available everywhere:
+Unify the two file modes. Before Part 1, a file without a platform was a *script*: top-level
+expressions ran in order and the last one was printed. A file with a platform was an
+*application*: it defined `main` (or whatever the contract asked for) and had no executable top
+level. The request is to make the script shape available everywhere:
 
 - **Implicit main.** If a platform expects a `main` function, the file does not define `main`,
   and the file has top-level expressions, those expressions become the body of `main`. The last
@@ -21,7 +22,7 @@ its own. Part 2 touches the reference evaluator, `test`, the web playground and 
 platform, and has open design choices. Do Part 1 first; Part 2 is staged behind explicit decisions
 (see [Decisions](#decisions-and-open-questions)).
 
-## What happens today (verified 2026-12-10)
+## Behavior before Part 1 (verified 2026-12-10)
 
 Probed with `demo-io` apps (`bun cli/laminar.ts check ...`):
 
@@ -31,8 +32,8 @@ Probed with `demo-io` apps (`bun cli/laminar.ts check ...`):
 | `fn main() { Console.print("hi") }` plus a top-level `Console.print("extra")` | The same `uncaught-error` on the extra expression. If it did not throw it would pass the check and never run: compiled targets root `platformRun`, not the last expression. |
 | No header: `print("hi")` then `1 + 2` | `run --target reference` prints `hi` then `3`. |
 
-So "platform files may not have top-level expressions" is only true by accident: they are checked
-as script entries and then silently dead. Implicit main replaces that accident with a rule.
+So before Part 1, top-level expressions in platform files were checked as script entries and
+could end up silently dead. Implicit main replaces that accident with a rule.
 
 Relevant machinery (paths from the research pass; confirm line numbers before editing):
 
@@ -247,7 +248,7 @@ Gate: diagnostics coverage test and the platform suites pass.
 ## Part 2: the default platform
 
 Part 2 is intentionally less detailed. It cannot start until the decisions below are made, and
-parts of it overlap [`no-builtin-effects`](no-builtin-effects.md), which is already moving
+parts of it overlap the [`no-builtin-effects` migration](../done/no-builtin-effects.md) of
 `getInput`/`waitKey` and other ambient effects out of the core runtime.
 
 ### What actually differs between the two worlds
@@ -288,12 +289,10 @@ Stages A and B can each ship without the next. Stage C is the breaking change.
 
 ## Decisions and open questions
 
-These need an owner decision; recommendations are given. They do not block Part 1 except where
-noted.
+The settled Part 1 choices are recorded here alongside the open Part 2 questions.
 
-1. **Dead expressions next to a defined `main`** (blocks Phase 4). Recommend an error in every
-   mode: it is always a bug and today it hides silently. The alternative, a warning, needs a
-   non-blocking diagnostic channel the compiler does not have.
+1. **Dead expressions next to a defined `main`: settled in Phase 4 (`0b03571`).** For a platform
+   that requires a `main` function, this is a hard error in every mode, including defer mode.
 2. **Annotate the synthesized `main` with the contract signature?** Recommend not at first. An
    unannotated body reuses the landed defer-mode throws coercion and produces the same
    `required main interface` errors a hand-written `main` does. Annotating would put return type
@@ -369,3 +368,13 @@ noted.
 3. **Baseline.** `LAMINAR_VERIFY_IR=1 bun test test/platforms/allow-toplevel-errors.test.ts
    test/platforms/phase5-requirements.test.ts test/platforms/stage4-commands.test.ts
    test/platforms/implicit-main-characterization.test.ts`: 65 pass, 0 fail.
+
+### Phase 5 — docs and examples
+
+- Documented implicit `main` in the platform author guide, language guide, and cheatsheet.
+- Converted `examples/platforms/hello-cli/main.lm` and
+  `examples/platforms/demo-io/apps/probe.lm` to script style. The CLI checked both and ran
+  `hello-cli` in strict TypeScript mode. The strict TypeScript build of the interactive probe
+  produced the expected greeting, key, and seeded random number when run with piped input.
+- The change preview selected the full suite, so only the implicit-main rewrite and diagnostics
+  suites and four named platform CLI tests were run: 25 passed. Part 2 remains open.

@@ -1,13 +1,12 @@
-// Interactive smoke test: type two lines, then a key. `LAMINAR_SEED=7` fixes the number.
+// Interactive smoke test: type a line, then a key. `LAMINAR_SEED=7` fixes the number.
 app { pf: platform "../" }
 import pf.Console
 import pf.Random
 
-fn main() {
+{
     let name = Console.getInput("name? ")
     Console.print("hello ${name}")
     let key = Console.waitKey(100)
     Console.print("key=${key}")
-    let n = Random.below(100)
-    Console.print("n=${n}")
 }
+Console.print("n=${Random.below(100)}")

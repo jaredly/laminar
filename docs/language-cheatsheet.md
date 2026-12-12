@@ -158,10 +158,10 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
-- Top-level expressions must have NO unresolved dependencies or uncaught checked errors under
-  `check`/strict; in defer one may throw beyond its declared row, and that error escapes, is
-  reported and aborts the run (no `try` catches it). Wrap fallible arithmetic, indexing,
-  conversion, assertions, and host operations as needed.
+- Standalone script expressions must have NO unresolved dependencies or uncaught checked
+  errors under `check`/strict. In defer, an error beyond the allowed row escapes, is reported
+  and aborts the run (no `try` catches it). Wrap fallible arithmetic, indexing, conversion,
+  assertions, and host operations as needed.
 - All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
   lens before a fallible call: use `let next = parse(dup(~x))` then `x := next` (dual: `let mut next`).
 - No escaping checked errors in cleanup or spawned task. Fatal traps are NOT catchable.
@@ -173,8 +173,14 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - Nominal backing / dependency function type: bare `=>` = no needs/throws; stored nominal
   function types MUST state effects, e.g. `type Job := [Run(() ={![]}> ())]`.
 - `effect Name` declares an identity; explicit platforms declare hosted operations/contracts.
-  Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow platform's entry.
-  Effectful host services (console I/O, files, randomness, tasks, channels, network) come from
+  Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow the contract.
+- On a platform that requires zero-argument `main`, omit `main` and write one or more top-level
+  expressions in the app root. They run in order as implicit `main`; only the last value is
+  returned, and it must match the contract's result type (often `()`). Definitions stay top-level;
+  the contract still checks dependencies, effects, and throws. No automatic printing of the result.
+  If `main` takes arguments, write it explicitly. On a platform that requires `main`, combining
+  explicit `main` with top-level expressions is an error even in defer mode.
+- Effectful host services (console I/O, files, randomness, tasks, channels, network) come from
   the selected platform, not ambient globals: call `Console.getInput(...)`, never `getInput`.
   `print`, `getInput`, `waitKey`, `sleep`, `random`, file, channel and network names are
   unbound outside a platform that declares them; so are the short effect spellings such as

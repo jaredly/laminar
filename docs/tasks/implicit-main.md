@@ -1,3 +1,9 @@
+**Status: Part 1 landed; Part 2 remains open.** Explicit-platform applications can now use
+implicit `main`. Files without an `app` header keep their existing script behavior.
+See [the plan](../plans/implicit-main.md).
+
+Original request:
+
 There's currently a divergence between files that have a platform declared, and ones that don't. Laminar files without a platform can have toplevel expressions, which are evaluated, and the last one is printed to stdout. Files that do have a platform are not allowed to have toplevel expressions; they declare a `main` function or similar.
 
 I want to unify these two modes with the concept of an "implicit main" and a "default platform".

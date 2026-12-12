@@ -142,6 +142,16 @@ Rules every adapter must follow:
   contract lists, so list every effect and error the driver must handle in `requires`. A `main`
   that takes a borrowed resource must restate the thrown-error row exactly (stage-0 finding F4;
   not exercised by the walkthrough).
+- When `requires` names a zero-argument `main`, an application can omit the definition and write
+  at least one expression at the top level of its root file. Those expressions become the body of
+  an implicit `main`: they run in order, earlier values are discarded, and the last value must
+  match the required result type. Imported modules are unchanged. The same dependency, effect,
+  and checked-error rules apply as for a written `main`; the driver and entry wrapper need no
+  changes. A `main` that takes arguments must be written explicitly; trying to supply it with
+  top-level expressions instead is `platform/implicit-main-args`.
+- If the contract requires a `main` function and the application defines it explicitly, top-level
+  expressions in the root have nowhere to run. Move them into `main` or remove them:
+  `platform/unreachable-top-level-expression` is a hard error even with `--type-errors defer`.
 
 ## The second boundary: unions, and where compiler work begins
 

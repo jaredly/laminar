@@ -1,6 +1,4 @@
 app { pf: platform "../portable-cli" }
 import pf.Console
 
-fn main() {
-    Console.line("hello from Laminar — C, Go and TypeScript")
-}
+Console.line("hello from Laminar — C, Go and TypeScript")
