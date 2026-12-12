@@ -9,16 +9,16 @@ type Driver := []
 // lives in the program between entries, so any number of models can be in flight. A model is saved
 // and restored through the persistence entries below, off the hot path.
 //
-// `start` and `step` return one `Step` record, plain data on the wire, so the exported wrapper never
+// `start` and `step` return one `Step` record of plain data, so the exported wrapper never
 // throws for a program-level outcome (the same shape as the other phase-6 request platforms):
 //
 //   status  0 ok               `model` is the new model and `view` its tree
 //           3 rejected         `update` threw `Ui.Rejected` (`message` is its reason); `model` is the
 //                              model given, unchanged, and `view` renders it again
 //
-// A model or message that is not a valid `Model` or `Msg` is not a status: the boundary refuses it
-// before the program runs (the host sees a validation error). `Saved` and `load` use their own
-// statuses:
+// A message that is not a valid `Msg` is not a status: the host builds a `Msg` with a generated
+// constructor or takes it from the view, and a JSON message is checked by the host before the
+// program runs. `Saved` and `load` use their own statuses:
 //
 //   save    0 ok               `bytes` are the canonical snapshot
 //           4 cannot save      the model cannot be encoded (`message` says why, for example a

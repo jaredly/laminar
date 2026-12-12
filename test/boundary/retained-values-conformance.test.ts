@@ -335,12 +335,18 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
         );
     });
 
-    it('emits the static module for the tea-ui platform (ABI 1, no operations)', () => {
-        const app = join(repoRoot, 'examples/platforms/tea-ui/apps/counter/main.lm');
-        const emitted = emitProject(prepareProject(request(app, 'ts-browser')), { optimize: true });
-        const program = text(emitted, 'laminar_generated/program.ts');
-        expect(emitted.abiVersion).toBe(1);
-        expect(program).toMatch(/^export function platformStep\(/m);
-        expect(program).not.toContain('createProgram');
+    it('emits the factory for the tea-ui platform (ABI 3, no operations) on both profiles', () => {
+        for (const target of ['ts-browser', 'ts'] as const) {
+            const app = join(repoRoot, 'examples/platforms/tea-ui/apps/counter/main.lm');
+            const emitted = emitProject(prepareProject(request(app, target)), { optimize: true });
+            const program = text(emitted, 'laminar_generated/program.ts');
+            expect(emitted.abiVersion).toBe(3);
+            expect(program).toMatch(/^export function createProgram\(/m);
+            expect(program).not.toMatch(/^export function platformStep\(/m);
+            expect(program).not.toContain('__laminar_host');
+            expect(
+                emitted.files.some((file) => file.path === 'laminar_generated/bindings.ts'),
+            ).toBe(true);
+        }
     });
 });

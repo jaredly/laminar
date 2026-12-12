@@ -79,22 +79,21 @@ export const counterScript: Script = {
             cmd: { op: 'send', msg: { tag: 'Refuse' } },
             expect: { status: 3, message: 'refused', model: counter(0, 6) },
         },
-        // The boundary refuses a message that is not a valid `Msg` (status 2; the program never runs) ...
+        // The host refuses a JSON message that is not a valid `Msg` (status 2; `fromHost` says why, the program never runs) ...
         {
             cmd: { op: 'send', msg: { tag: 'Bogus' } },
-            expect: { status: 2, message: 'platformStep parameter 1: unknown case "Bogus"' },
+            expect: { status: 2, message: 'Msg: unknown case "Bogus"' },
         },
         {
             cmd: { op: 'send', msg: { tag: 'Increment', items: [1] } },
             expect: {
                 status: 2,
-                message:
-                    'platformStep parameter 1.Increment: a case without a payload must omit items',
+                message: 'Msg.Increment: a case without a payload must omit items',
             },
         },
         {
             cmd: { op: 'send', msg: 'Increment' },
-            expect: { status: 2, message: 'platformStep parameter 1: expected an object' },
+            expect: { status: 2, message: 'Msg: expected an object' },
         },
         // ... and `platformLoad` refuses bad snapshot bytes (status 1), with the program's own errors.
         {
@@ -363,14 +362,14 @@ export const formScript: Script = {
             cmd: { op: 'send', msg: { tag: 'Louder', items: [12.5] } },
             expect: {
                 status: 2,
-                message: 'platformStep parameter 1.Louder.items[0]: expected a safe integer',
+                message: 'Msg.Louder.items[0]: expected a safe integer',
             },
         },
         {
             cmd: { op: 'send', msg: { tag: 'Rename', items: [5] } },
             expect: {
                 status: 2,
-                message: 'platformStep parameter 1.Rename.items[0]: expected a string',
+                message: 'Msg.Rename.items[0]: expected a string',
             },
         },
         { cmd: { op: 'show' }, expect: { status: 0 } },
@@ -497,43 +496,42 @@ export const todoScript: Script = {
             expect: { status: 0, model: todo([task(4, 'five')], 5) },
         },
         { cmd: remove(4), expect: { status: 0, model: todo([], 5) } },
-        // The boundary's validation of a message: tag, arity, payload type, number kind, object shape.
+        // `fromHost`'s validation of a JSON message: tag, arity, payload type, number kind, object shape.
         {
             cmd: { op: 'send', msg: { tag: 'Bogus' } },
-            expect: { status: 2, message: 'platformStep parameter 1: unknown case "Bogus"' },
+            expect: { status: 2, message: 'Msg: unknown case "Bogus"' },
         },
         {
             cmd: { op: 'send', msg: { tag: 'Add', items: [] } },
             expect: {
                 status: 2,
-                message: 'platformStep parameter 1.Add: expected 1 payload item(s), got 0',
+                message: 'Msg.Add: expected 1 payload item(s), got 0',
             },
         },
         {
             cmd: { op: 'send', msg: { tag: 'ClearDone', items: ['x'] } },
             expect: {
                 status: 2,
-                message:
-                    'platformStep parameter 1.ClearDone: a case without a payload must omit items',
+                message: 'Msg.ClearDone: a case without a payload must omit items',
             },
         },
         {
             cmd: { op: 'send', msg: { tag: 'Add', items: [5] } },
             expect: {
                 status: 2,
-                message: 'platformStep parameter 1.Add.items[0]: expected a string',
+                message: 'Msg.Add.items[0]: expected a string',
             },
         },
         {
             cmd: { op: 'send', msg: { tag: 'Toggle', items: [1.5] } },
             expect: {
                 status: 2,
-                message: 'platformStep parameter 1.Toggle.items[0]: expected a safe integer',
+                message: 'Msg.Toggle.items[0]: expected a safe integer',
             },
         },
         {
             cmd: { op: 'send', msg: 'ClearDone' },
-            expect: { status: 2, message: 'platformStep parameter 1: expected an object' },
+            expect: { status: 2, message: 'Msg: expected an object' },
         },
         { cmd: { op: 'click', index: 5 }, expect: { status: -3, message: 'no action 5' } },
         { cmd: { op: 'show' }, expect: { status: 0, model: todo([], 5), screen: todoScreen([]) } },

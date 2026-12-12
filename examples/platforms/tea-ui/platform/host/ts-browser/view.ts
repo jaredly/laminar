@@ -2,28 +2,47 @@
 // same in `host/ts-node` and `host/ts-browser` (the assembler does not follow symlinks and a manifest
 // has no shared root, so the copy is pinned by a test). It is pure: no DOM, no Node API.
 //
-// The program's entries take and return real values (see platform/entry.lm):
+// The adapters select the reference interface (ABI 3): the program's values cross unchanged. A host
+// builds one program with `createProgram({})` (tea-ui declares no hosted operation) and calls its
+// entries, which take and return the program's own runtime values, never copies:
 //
 //   platformStart()              -> Step           the model `init` returns, and its view
 //   platformStep(model, msg)     -> Step           `update`, then the new view
 //   platformSave(model)          -> Saved          the model as snapshot bytes (persistence)
 //   platformLoad(bytes)          -> Step           a model from snapshot bytes, and its view
 //
-// A `Step` is `{status, model, view, message}` where `model` is the application's `Model` as a plain
-// object (a `U64` is a bigint, an `Int` a number), `view` is the nested `Node(Msg)` object tree
-// (`{tag: 'Column', items: [[...]]}`) and a button or checkbox holds the `Msg` value it sends, which
-// the host passes straight back to `platformStep`. `Loop` is the model-holding loop both hosts run.
-// Snapshot bytes appear only in `Frame`s (the dev trace) and the persistence entries.
+// A `Step` is `{status, model, view, message}`. `model` is the application's `Model` exactly as the
+// program holds it (the host keeps it and hands it back; it never looks inside), `view` is the `Node`
+// tree, read in place: a `Column` holds a list of cells (`LmList`), a button or checkbox holds the
+// very `Msg` object the program built, and a click passes that object straight back to
+// `platformStep`. `Loop` is the model-holding loop both hosts run. Snapshot bytes appear only in the
+// persistence entries (copied out or in with `copyToUint8Array` / `copyFromUint8Array`, the file
+// transport) and in `Frame`s (the dev trace). The trace and the JSON commands materialize on purpose
+// (`values.host`); neither is the live path.
+//
+// The generated declarations name the application's types by their source names: `Model` and `Msg`
+// are required by the platform contract and `Node` is the platform's own view type.
+import {
+    LmList,
+    type LmProgram,
+    type Model as ModelValue,
+    type Msg as MsgValue,
+    type MsgHost,
+    type Node as NodeValue,
+} from '../../laminar_generated/bindings.js';
+import { LifecycleError } from '../../laminar_generated/program.js';
 
-/** An application message: a plain object such as `{tag: 'Add', items: ['milk']}`; the host never reads it. */
-export type Msg = unknown;
+/** An application message: the program's own `Msg` value, as a constructor or a view built it. */
+export type Msg = MsgValue;
 
-/** The view tree the program returns (`Node(Msg)` in its public form). */
-export type ViewNode =
-    | { readonly tag: 'Text'; readonly items: readonly [string] }
-    | { readonly tag: 'Column' | 'Row'; readonly items: readonly [readonly ViewNode[]] }
-    | { readonly tag: 'Button'; readonly items: readonly [string, Msg] }
-    | { readonly tag: 'Checkbox'; readonly items: readonly [string, boolean, Msg] };
+/** The same message as a plain object (`{tag: 'Add', items: ['milk']}`), the form a JSON command uses. */
+export type HostMsg = MsgHost;
+
+/** The application's `Model`, as the program holds it. */
+export type Model = ModelValue;
+
+/** The view tree the program returns (`Node(Msg)`), read in place. */
+export type ViewNode = NodeValue;
 
 /** An interactive leaf, in document order; `message` is the `Msg` value the program put in the view. */
 export type Action = {
@@ -33,30 +52,14 @@ export type Action = {
     checked?: boolean;
 };
 
+/** The generated program instance a host calls (`createProgram({})`). */
+export type Program = LmProgram;
+
 /** The `Step` record as the generated program returns it. */
-export type Step = {
-    readonly status: number;
-    readonly model: unknown;
-    readonly view: ViewNode;
-    readonly message: string;
-};
+export type Step = ReturnType<Program['platformStart']>;
 
-/** The `Saved` record `platformSave` returns. */
-export type Saved = {
-    readonly status: number;
-    readonly bytes: { readonly items: readonly unknown[] };
-    readonly message: string;
-};
-
-/** The part of the generated program module a host calls. */
-export type Program = {
-    LifecycleError: abstract new (...args: any[]) => Error;
-    Vector: new (items: number[]) => { readonly items: readonly unknown[] };
-    platformStart(): Step;
-    platformStep(model: unknown, msg: unknown): Step;
-    platformSave(model: unknown): Saved;
-    platformLoad(bytes: any): Step;
-};
+/** Materialize one message as a plain object (`program.values.host.Msg.toHost`), for text and traces. */
+export type MessageText = (msg: Msg) => unknown;
 
 /**
  * One entry's outcome in the form a host keeps and a test compares. `snapshot` is hex of the saved
@@ -89,17 +92,12 @@ export function fromHex(text: string): Uint8Array {
     return out;
 }
 
-/** The bytes of a `Vector(U8)` the program returned. */
-export function bytesOf(vector: { readonly items: readonly unknown[] }): Uint8Array {
-    return Uint8Array.from(vector.items as readonly number[]);
-}
-
 /** Buttons and checkboxes in document order: the numbering `click` uses on every host. */
 export function actions(node: ViewNode, out: Action[] = []): Action[] {
     switch (node.tag) {
         case 'Column':
         case 'Row':
-            for (const child of node.items[0]) actions(child, out);
+            for (const child of LmList.iterate(node.items[0])) actions(child, out);
             break;
         case 'Button':
             out.push({ kind: 'button', label: node.items[0], message: node.items[1] });
@@ -128,21 +126,32 @@ export function jsonText(value: unknown): string {
 /**
  * The view as deterministic JSON text, for the trace and for comparing views as strings:
  * `{"t":"text","s":..}`, `column` and `row` with `c`, `button` with `s` and `m`, `checkbox` with `s`, `v`
- * and `m`, where `m` is the message value itself. Fixed key order, no whitespace.
+ * and `m`, where `m` is the message as a plain object (`messageText` materializes one). Fixed key
+ * order, no whitespace. This walks and copies the whole tree: the trace, never the live path.
  */
-export function viewText(node: ViewNode): string {
+export function viewText(node: ViewNode, messageText: MessageText): string {
+    const children = (cells: LmList<ViewNode>): unknown[] => {
+        const out: unknown[] = [];
+        for (const child of LmList.iterate(cells)) out.push(plain(child));
+        return out;
+    };
     const plain = (one: ViewNode): unknown => {
         switch (one.tag) {
             case 'Text':
                 return { t: 'text', s: one.items[0] };
             case 'Column':
-                return { t: 'column', c: one.items[0].map(plain) };
+                return { t: 'column', c: children(one.items[0]) };
             case 'Row':
-                return { t: 'row', c: one.items[0].map(plain) };
+                return { t: 'row', c: children(one.items[0]) };
             case 'Button':
-                return { t: 'button', s: one.items[0], m: one.items[1] };
+                return { t: 'button', s: one.items[0], m: messageText(one.items[1]) };
             case 'Checkbox':
-                return { t: 'checkbox', s: one.items[0], v: one.items[1], m: one.items[2] };
+                return {
+                    t: 'checkbox',
+                    s: one.items[0],
+                    v: one.items[1],
+                    m: messageText(one.items[2]),
+                };
         }
     };
     return jsonText(plain(node));
@@ -295,15 +304,16 @@ type Encoded = {
 };
 
 /**
- * The model-holding loop. Entries are sequential; the generated module is reusable after a completed
+ * The model-holding loop. Entries are sequential; the program instance is reusable after a completed
  * entry, a rejected message, a refused message and a failed load, and the host keeps the model it had
- * after anything unexpected. The model is held as the program's own value and handed back on the
- * next message, never copied or encoded by the host.
+ * after anything unexpected. The model and the view are held as the program's own values; a message
+ * (the one a click selected, or one built with a generated constructor) goes back as the same
+ * object. Nothing is copied, encoded or validated on that path.
  */
 export class Loop {
     readonly #program: Program;
     readonly #options: LoopOptions;
-    #model: unknown;
+    #model: Model | undefined;
     #held = false;
     #view: ViewNode | undefined;
     #snapshot: Uint8Array | undefined;
@@ -314,7 +324,7 @@ export class Loop {
     }
 
     /** The current model (the program's value), or undefined before the first successful entry. */
-    model(): unknown {
+    model(): Model | undefined {
         return this.#held ? this.#model : undefined;
     }
 
@@ -331,6 +341,11 @@ export class Loop {
         return this.#view === undefined ? [] : actions(this.#view);
     }
 
+    /** One message as a plain object (explicit materialization, for text and traces). */
+    messageText(): MessageText {
+        return this.#program.values.host.Msg.toHost;
+    }
+
     #frame(op: string, result: Step): Frame {
         if (!this.#options.trace) {
             this.#adopt(result, undefined);
@@ -345,9 +360,10 @@ export class Loop {
         }
         // The dev trace shows the saved model. A model the persistence entry cannot save (a `Float` that
         // is infinite or not a number) ends the entry with the save status and the host keeps what it had.
+        // The bytes are the program's byte vector, copied out once for the file or the trace.
         const saved = this.#program.platformSave(result.model);
         if (saved.status !== 0) return failure(op, saved.status, saved.message);
-        const bytes = bytesOf(saved.bytes);
+        const bytes = this.#program.values.copyToUint8Array(saved.bytes);
         this.#adopt(result, bytes);
         return {
             op,
@@ -355,7 +371,7 @@ export class Loop {
             message: result.message,
             snapshot: toHex(bytes),
             model: decodeSnapshot(bytes, this.#options.descriptor),
-            view: viewText(result.view),
+            view: viewText(result.view, this.messageText()),
         };
     }
 
@@ -375,32 +391,50 @@ export class Loop {
                 return failure(op, result.status, result.message);
             return this.#frame(op, result);
         } catch (error) {
-            if (error instanceof this.#program.LifecycleError) throw error;
-            // The boundary refused a message that is not a valid `Msg` (the program never ran).
-            if (isInvalidValue(error)) return failure(op, 2, error.message);
-            // An unexpected failure ends the entry without cleanup; the module stays usable and the
-            // host keeps the model it had.
-            this.#options.onFatal?.(error);
-            return failure(op, -1, 'fatal');
+            return this.#unexpected(op, error);
         }
+    }
+
+    /** An unexpected failure ends the entry without cleanup; the program stays usable and the host keeps the model it had. */
+    #unexpected(op: string, error: unknown): Frame {
+        if (error instanceof LifecycleError) throw error;
+        this.#options.onFatal?.(error);
+        return failure(op, -1, 'fatal');
     }
 
     start(): Frame {
         return this.#run('start', () => this.#program.platformStart());
     }
 
-    /** Restore saved snapshot bytes (`platformLoad`). */
+    /** Restore saved snapshot bytes (`platformLoad`): the bytes are copied into a byte vector, once. */
     restore(bytes: Uint8Array, op = 'restore'): Frame {
         return this.#run(op, () =>
-            this.#program.platformLoad(new this.#program.Vector(Array.from(bytes))),
+            this.#program.platformLoad(this.#program.values.copyFromUint8Array(bytes)),
         );
     }
 
-    /** Send a message value to the program with the model the host holds. */
+    /** Send a message value to the program with the model the host holds. The message goes in as is. */
     send(msg: Msg, op = 'send'): Frame {
         if (!this.#held) return failure(op, -2, 'no model: start first');
-        const model = this.#model;
+        const model = this.#model!;
         return this.#run(op, () => this.#program.platformStep(model, msg));
+    }
+
+    /**
+     * Send a message given as plain data (a JSON command): `fromHost` checks it and builds the
+     * program's own `Msg`. A message that is not a valid `Msg` is refused here (status 2) and the program
+     * never runs. This is new host input, so it is converted once; a message from the view is not.
+     */
+    sendHost(msg: unknown, op = 'send'): Frame {
+        if (!this.#held) return failure(op, -2, 'no model: start first');
+        let built: Msg;
+        try {
+            built = this.#program.values.host.Msg.fromHost(msg as HostMsg);
+        } catch (error) {
+            if (isInvalidValue(error)) return failure(op, 2, error.message);
+            return this.#unexpected(op, error);
+        }
+        return this.send(built, op);
     }
 
     click(index: number): Frame {
@@ -415,7 +449,7 @@ export class Loop {
         if (!this.#held) return failure('show', -2, 'no model: start first');
         return this.#frame('show', {
             status: 0,
-            model: this.#model,
+            model: this.#model!,
             view: this.#view!,
             message: '',
         });
@@ -445,7 +479,7 @@ export class Loop {
                 return this.restore(encoded.bytes!, 'restoreModel');
             }
             case 'send':
-                return this.send(command.msg);
+                return this.sendHost(command.msg);
             case 'click':
                 return this.click(Number(command.index));
             default:
@@ -454,14 +488,7 @@ export class Loop {
     }
 }
 
-/**
- * A refusal by the boundary of an argument the host passed (the message): the program never ran. The
- * same check on a value the program returned (its path starts `internal value`) is a program fault.
- */
+/** A refusal by `fromHost` of a message that is not a valid `Msg`: the program never ran. */
 function isInvalidValue(error: unknown): error is Error {
-    return (
-        error instanceof Error &&
-        (error as { code?: unknown }).code === 'invalid-value' &&
-        / parameter \d/.test(error.message)
-    );
+    return error instanceof Error && (error as { code?: unknown }).code === 'invalid-value';
 }

@@ -353,6 +353,10 @@ Exit: browser/terminal command corpus and save/load parity, identical runtime mo
 roundtrip, real DOM event typechecking, and a live view path without whole-tree boundary
 conversion. No tea-ui concepts in `src/` and no application-specific retained-type declaration.
 
+Results: [platform-retained-value-bindings-stage5.md](platform-retained-value-bindings-stage5.md)
+(both adapters on ABI 3, `createProgram({})` in the shared `Loop`, listeners holding the actual `Msg`,
+`Loop.sendHost` for JSON commands, tests extended in `test/platforms/phase6-tea-ui.test.ts`).
+
 ### 6. Measure, document and close the task
 
 Compare optimized structural ABI baseline, ABI 3 selective traversal, and ABI 3 explicit full
