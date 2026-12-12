@@ -2,15 +2,20 @@
 // tea-ui loop (ABI 1, structural boundary conversion) costs, split into the parts a by-reference
 // ABI could remove and the parts it could not.
 //
-// The application is the shipped todo example, built optimized with no tracing (the host `Loop`
+// Since stage 5 the shipped tea-ui is on the reference interface (ABI 3), so this script no longer
+// measures the working tree: it extracts tea-ui from `BASELINE_COMMIT` (stage 4, still ABI 1) with
+// `git archive` (`--source-commit <rev>` picks another) and builds that. The raw results recorded
+// in stage 0 came from the same sources. The three-arm comparison is `bench/tea-ui-reference-compare.ts`.
+//
+// The application is the todo example, built optimized with no tracing (the host `Loop`
 // runs with `trace: false`; no entry saves a model or fills a frame). The program is called
 // exactly as a host calls it: `platformStep(model, msg)` with the previous result's public model
 // and a message the view (or the host) produced.
 //
 // Boundary conversion cannot be timed from inside the generated module (its adapters are not
 // exported), so the script builds a *measurement copy* of the platform in a temporary directory
-// and adds a few extra entries to its `entry.lm` and `Driver.lm`. The shipped sources are never
-// modified, and every extra entry reuses the unmodified `init`, `update` and `view`:
+// and adds a few extra entries to its `entry.lm` and `Driver.lm`. The sources in the working tree are
+// never modified, and every extra entry reuses the unmodified `init`, `update` and `view`:
 //
 //   in.model      platformPassModel(model)       model in (public -> internal), returns 0
 //   in.msg        platformPassMsg(msg)           message in, returns 0
@@ -38,20 +43,12 @@
 // with the environment. Workloads: 0/10/100/1000 todo items; a view-created message (a checkbox's
 // Toggle taken from the view), a host-created message (`Add`), and a rejected message (the model
 // comes back unchanged).
-import {
-    cpSync,
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildArtifact, prepareProject } from '../src/platform-project.ts';
 import { tsTarget } from '../src/backend/target.ts';
+import { addMeasurementEntries, BASELINE_COMMIT, extractTeaUi, scratchDir } from './tea-ui-arms.ts';
 
 const args = process.argv.slice(2);
 const option = (name: string, fallback: string) => {
@@ -65,75 +62,18 @@ const targetName = option('--target', 'ts-browser') as 'ts-browser' | 'ts';
 const outFile = resolve(option('--out', ''));
 const hostDir = targetName === 'ts-browser' ? 'ts-browser' : 'ts-node';
 
-const repo = join(import.meta.dir, '..');
-const scratch = mkdtempSync(join(tmpdir(), 'tea-ui-baseline-'));
+const scratch = scratchDir('tea-ui-baseline-');
 
 // ---------------------------------------------------------------------------------------------
 // The measurement copy of tea-ui.
 // ---------------------------------------------------------------------------------------------
 
-cpSync(join(repo, 'examples/platforms/tea-ui'), join(scratch, 'tea-ui'), { recursive: true });
-const platform = join(scratch, 'tea-ui/platform');
+const source = option('--source-commit', BASELINE_COMMIT);
+const teaUi = extractTeaUi(source, join(scratch, 'source'));
+const platform = join(teaUi, 'platform');
+addMeasurementEntries(platform);
 
-const extraEntries = [
-    'platformPassModel',
-    'platformPassMsg',
-    'platformEchoModel',
-    'platformPassView',
-    'platformEchoView',
-    'platformMakeView',
-    'platformUpdateOnly',
-];
-const edit = (path: string, transform: (text: string) => string) =>
-    writeFileSync(path, transform(readFileSync(path, 'utf8')));
-
-edit(join(platform, 'entry.lm'), (text) =>
-    text.replace(
-        /\n\/\/ Foreign startup explicitly roots the wrappers/,
-        `
-fn platformPassModel(model: Model): Int { 0 }
-
-fn platformPassMsg(msg: Msg): Int { 0 }
-
-fn platformEchoModel(model: Model): Model { model }
-
-fn platformPassView(node: Node(Msg)): Int { 0 }
-
-fn platformEchoView(node: Node(Msg)): Node(Msg) { node }
-
-fn platformMakeView(model: Model): Node(Msg) { view(model) }
-
-fn platformUpdateOnly(model: Model, msg: Msg): Int { Driver.status(update, model, msg) }
-
-// Foreign startup explicitly roots the wrappers`,
-    ),
-);
-edit(join(platform, 'Driver.lm'), (text) => {
-    const needle = '    // A model as the canonical `Schema.Input` snapshot bytes.';
-    if (!text.includes(needle)) throw Error('Driver.lm changed: update the measurement copy');
-    return text.replace(
-        needle,
-        `    fn status(update: (model, msg) ={Ui.Error, ![]}> model, model: model, message: msg): Int {
-        try {
-            let _next = update(model, message)
-            0
-        } catch {
-            Rejected(_) -> 3
-        }
-    }
-
-${needle}`,
-    );
-});
-edit(join(platform, 'platform.json'), (text) => {
-    const manifest = JSON.parse(text);
-    manifest.entries.push(...extraEntries);
-    for (const adapter of manifest.adapters)
-        for (const name of extraEntries) adapter.exports[name] = name;
-    return JSON.stringify(manifest, null, 4);
-});
-
-const appFile = join(scratch, 'tea-ui/apps/todo/main.lm');
+const appFile = join(teaUi, 'apps/todo/main.lm');
 const destination = join(scratch, 'out');
 const buildStart = performance.now();
 buildArtifact(

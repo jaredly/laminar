@@ -1,6 +1,10 @@
 # Plan: platform values by reference on TypeScript
 
-Status: proposed, 2026-12-11. No implementation is included in this plan.
+Status: implemented on `ts-node` and `ts-browser` (ABI 3), 2026-12-12. Stages 0 to 6 are complete and
+[task 06](../tasks/06-retained-values-and-handles.md) is closed; the stage notes below carry the results, the
+measurements and the completion checklist ([stage 6](platform-retained-value-bindings-stage6.md)). The text of this
+plan is the design as proposed; where a stage note records a decision or deviation, the note wins. C, Go and Wasm have no
+reference ABI and none is implied.
 
 This is the implementation direction for [task 06](../tasks/06-retained-values-and-handles.md).
 It supersedes the tea-ui-specific session, retained-type declarations, checked handle tables and
@@ -377,6 +381,11 @@ direct-runtime-value defaults, layout coupling, the trusted-host contract, owner
 explicit materialization, schema-independent operation, target availability and ABI 1/2
 migration. Mark the spike API as historical. Keep C/Go/Wasm reference ABIs as follow-up work,
 not implied parity.
+
+Results: [platform-retained-value-bindings-stage6.md](platform-retained-value-bindings-stage6.md)
+(`bench/tea-ui-reference-compare.ts` and raw results in `bench/results/`, three arms on 0 to 1000 items: the step is
+1.4 to 2.1 times faster than the structural ABI, passing a value costs about 5 ns at any size, a frame is about twice as
+fast; documentation in the author guide and host bindings API; completion checklist with the items not met).
 
 ## Validation and completion
 

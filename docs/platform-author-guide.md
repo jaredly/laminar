@@ -4,7 +4,9 @@ Status: started in stage 1 of [platforms phase 6](plans/platforms-plan-phase6.md
 two boundaries a platform author needs first: what you can add with declarations and adapters
 alone, and where compiler work begins; stage 3 added a section on resources and vendored foreign code
 (`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Stage 8 added a section on distributing
-bundles (a lockfile, verification, diamond dependencies). The runnable material is
+bundles (a lockfile, verification, diamond dependencies). The retained-value bindings work added
+[Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3), the reference interface
+(ABI 3) that `tea-ui` now uses. The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
 
@@ -94,6 +96,10 @@ spells it.
 | Unexpected failure | return `LM_STATUS_FATAL` with `as.failure` | `StatusFatal` | throw any other exception |
 | String in | a call-borrowed `lm_view`: copy it if you keep it | a Go `string` | a JS `string` |
 | String out | a `lm_view` plus `out->owner = {pointer, release}`; the generated code releases it | a Go `string` | a JS `string` |
+
+The TypeScript column describes ABI 1 and 2 (a static module and wire-shaped objects). An ABI 3 adapter on `ts-node`
+or `ts-browser` implements an object typed `LmHostOperations` and receives and returns the program's own runtime
+values instead; see [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3).
 
 Case numbers are one-based and ordered **alphabetically by case name** (in `Env.Error`,
 `Invalid` is 1 and `NotFound` is 2), not by declaration order. The generated header or bindings
@@ -338,11 +344,13 @@ with no way out (`type T := {next: T}`) has no finite value and stays `boundary/
   `invalid-value` in C and Go, an error with that `code` in TypeScript. It applies to what a host passes in, to
   what a hosted operation returns, to a checked-error payload and to a result the program itself grew past
   the cap. An Emscripten (Wasm) build of a recursive boundary links with a larger stack so 1000 levels fit.
-- **Copy cost.** The policy is still `deep-copy-at-boundary`: inputs are borrowed and copied, outputs are copied
-  into producer-owned storage (the outcome arena in C, fresh slices and pointees in Go, new objects in
-  TypeScript), so each crossing is O(size of the value). For tea-ui that is O(model + view) per step; the
-  measurement is in the [plan log](plans/platform-unions-04-boundary-recursive-types.log.md), and avoiding the
-  copy is the work of tasks 05 and 06.
+- **Copy cost.** For ABI 1 and 2 the policy is `deep-copy-at-boundary`: inputs are borrowed and copied, outputs are
+  copied into producer-owned storage (the outcome arena in C, fresh slices and pointees in Go, new objects in
+  TypeScript), so each crossing is O(size of the value). For the structural tea-ui that was O(model + view) per
+  step (the [stage 6 measurements](plans/platform-retained-value-bindings-stage6.md) put it at about a quarter of a
+  step at 1000 items). On the TypeScript profiles the reference interface (ABI 3) removes the copy entirely; see
+  [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3). C, Go and Wasm
+  keep the copy.
 - **Ownership in C.** The host owns the storage of an input for the call only. An output tree is allocated from the
   outcome's arena, so the outcome's `owner.release` frees the whole tree and the host frees
   nothing else; a hosted operation's result is read, copied into the program and then released.
@@ -589,15 +597,17 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 
 - **Hold Laminar data as a value, not a handle.** An owned resource cannot outlive an entry, and a model is
   data. `Model` (a nominal record), `Msg` (a nominal sum) and the view `Node(Msg)` (a recursive generic sum) cross
-  the boundary as ordinary values: a nested JS object, `{tag: 'Column', items: [[...]]}` for a view node,
-  `{tag: 'Add', items: ['milk']}` for a message. `platformStep(model, msg)` takes the model the host holds and the
-  message value (a button in the view holds the `Msg` it sends, and the host passes it straight back) and returns
-  `{status, model, view, message}`; any number of models can be in flight. `Int` crosses as a JS number and
-  `U64` as a bigint; the boundary refuses a malformed `Msg` before the program runs (the host sees an
-  `invalid-value` error with a path, no status), so status 0 is ok and 3 a rejected message (the model it was
-  given comes back with its view). Each crossing copies the value (`deep-copy-at-boundary`), so a step costs
-  O(model + view); the measurement is in the
-  [plan log](plans/platform-unions-04-boundary-recursive-types.log.md).
+  the boundary as ordinary values. Both adapters select the reference interface (ABI 3, see
+  [below](#passing-values-by-reference-on-typescript-abi-3)): what crosses is the program's own runtime value, so
+  the host keeps the `Model` an entry returned and passes that very object to the next, a button in the view holds
+  the actual `Msg` it sends, and `Node` is read in place (`{tag: 'Column', items: [cells]}`, a `Column`'s children
+  a chain of `cons` cells). `platformStep(model, msg)` returns `{status, model, view, message}`; any number of
+  models can be in flight. `Int` is a JS number and `U64` a bigint. No entry validates, copies or converts a value
+  (a trusted host is not checked; a message from JSON is converted once with `values.host.Msg.fromHost`, which does
+  validate), so status 0 is ok and 3 a rejected message (the model it was given comes back with its view). A step
+  therefore costs what `update` and `view` cost, whatever the model's size. Under the structural ABI 1 each crossing
+  copied and validated the value (`deep-copy-at-boundary`), which at 1000 items was about a quarter of a step;
+  [the measurements](plans/platform-retained-value-bindings-stage6.md) compare the two.
 - **Persistence is a separate, off-the-hot-path entry pair.** `platformSave(model)` returns the canonical snapshot
   bytes of the model's derived schema (`status` 4 when it cannot be encoded, for example an infinite `Float`) and
   `platformLoad(bytes)` returns a `Step` for a saved model (`status` 1 with the schema errors for bad bytes, because
@@ -609,9 +619,10 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   is the nesting of the value, not its length. The host's own snapshot reader (`decodeSnapshot` in
   `host/*/view.ts`, which turns bytes into the generated JSON form for the dev trace) is a third reader of the
   format and must learn any new tag.
-- **A tree is a tree.** `Node(Msg)` is a recursive union, and recursive types cross (a nesting cap of 1000 levels
-  applies on both sides, so a view nested deeper fails the entry). There is no JSON string and no hex: the
-  hosts render the nested object tree.
+- **A tree is a tree.** `Node(Msg)` is a recursive union, and recursive types cross. There is no JSON string and no
+  hex: the hosts render the nested tree in place. A value passed as is has no depth cap, so a view nested 2500 levels
+  renders (the host's recursion is the limit); only the explicit materializers (`toHost`, `fromHost`) cap at 1000
+  nominal levels.
 - **What `derive schema` carries decides what a `Msg` and a `Model` look like.** Lists and payload unions are
   carried (`apps/todo`: a `List(Item)` model and a `Msg` with `Add(String)`, `Rename(Int, String)`, ...; and
   `apps/form`: a sixteen-case `Msg`, the cases that carry nothing next to the ones that carry a `String` or an
@@ -701,6 +712,209 @@ and nothing else, so every version-1 snapshot still decodes; the bump makes gene
 rebuild. The decoder is total for bounded input (1 MiB, nesting depth 64; a list's length does not count towards
 depth) and reports `transport-truncated`, `transport-trailing`, `transport-tag` (expected "1 through 10"),
 `transport-depth`, `transport-malformed` and `transport-too-large` instead of trapping.
+
+## Passing values by reference on TypeScript (ABI 3)
+
+Plan: [platform values by reference](plans/platform-retained-value-bindings.md); results and measurements in the
+[stage 6 note](plans/platform-retained-value-bindings-stage6.md). Runnable examples:
+[`tea-ui`](../examples/platforms/tea-ui/Readme.md) (a UI loop) and
+[`retained-values`](../examples/platforms/retained-values/Readme.md) (no UI, no schema, a hosted callback).
+
+ABI 1 and 2 convert every compound value at every crossing. On the two TypeScript profiles an adapter can instead
+select **ABI 3**, which passes the program's actual runtime values, unchanged, in both directions:
+
+```json
+{
+    "id": "local:tea-ui/ts-browser",
+    "profile": "ts-browser",
+    "abiVersion": 3,
+    "product": "embedded"
+}
+```
+
+Only the version changes; the platform's Laminar declarations (`entry.lm`, the driver, the hosted signatures) are
+the same ones an ABI 1 adapter uses. Every supported compound type in the interface follows the one rule, nested
+models, messages, views and error payloads included. There is no per-type opt-in, no `Handle<T>`, no `Retained(t)`
+type, no language syntax and no session primitive.
+
+### What the host gets
+
+- **The real value.** A record is the program's nominal box `{tag, items: [fields]}`, a union case `{tag, items}`
+  (`items` empty without values), `Option` the same, a tuple a JS array, a `List` a chain of `{tag: 'cons', items:
+  [head, tail]}` / `{tag: 'nil'}` cells, a `Vector` the runtime's `Vector` (read `items`; it is not a copy), `Int` a
+  JS number (a safe integer; a bigint under `// laminar: ints exact`), `U64` a bigint, `String` a JS string with no
+  UTF-8 round trip. Passing one is the identity: an entry that returns what it was given returns the same object
+  (optimized builds; the unoptimized program keeps the copies the source's `dup`s ask for).
+- **Generated declarations** (`laminar_generated/bindings.ts`, which imports nothing, so a host, the program and the
+  types can never form an initialization cycle). Every type is `readonly` and described by its actual layout, so a
+  host reads and narrows it directly and `tsc` checks the access: `step.status`, `model.items[0].nextId`,
+  `if (node.tag === 'Column') ... node.items[0]`. Distinct nominals stay distinct types even when their layout is
+  the same. A declared opaque type is only `LmOpaque<"Name">`: it is carried and passed back, never inspected, and no
+  field, constructor or `values.host` entry is published for it.
+- **Optional helpers**, never required: `Name.of` / `Name.fields` for a record, `Name.Case(...)` constructors and
+  `Name__is.Case` guards for a union, `LmList.nil/cons/isNil/isCons/iterate/toArray/fromArray` (a list is never turned
+  into an array unless you ask), and `values.vector`. A name is the type's source name; two instantiations of one
+  generic nominal (`Option(Int)`, `Option(String)`) or equal names in two modules get `<Name>_<fingerprint prefix>`
+  spellings, deterministic but not pretty.
+- **Explicit materialization**, on request only: `values.host.<Type>.toHost(value)` copies a value into plain host
+  data (nominal records as their fields, nullary cases without `items`, lists and vectors as arrays, bytes as
+  `Uint8Array`) and `fromHost(plain)` builds the program's value back, validating structure and scalar kinds with an
+  `invalid-value` trap that carries a path. Both walk the whole value (O(size)), cap nesting at 1000 nominal values
+  (which also stops a cyclic host object) and are neither persistence nor schema validation. For bytes,
+  `values.copyToUint8Array` and `copyFromUint8Array` copy. No call and no field read invokes any of them. Use one
+  only when the host genuinely wants a different shape (a JSON command, a trace, an external file); direct reading
+  does not need it.
+
+### Layout coupling
+
+Because the declarations describe the real runtime layout, **the layout is part of the generated host interface**.
+A change to the program, or to the compiler's representation, can change what the host must read: regenerate and
+re-typecheck the program and the host together (the assembler does this for a platform build). Nothing promises that
+two independently built artifacts agree on layout, or that equal values have one canonical identity. The helpers
+above insulate a host from the details where that matters, and `toHost`/`fromHost` give a layout-independent shape,
+but direct inspection of transparent values is supported, not an escape hatch. Generated declarations name a nominal
+type's identity in its `tag` string, and that string currently contains the source path of the declaring module (a
+URL-encoded absolute path), so the same program built in two checkouts generates different bindings text; hosts
+should read `Model.fields`, a constructor or a guard rather than spell the tag, as tea-ui does. A path-independent
+tag in the declarations is a follow-up.
+
+### The trusted-host contract
+
+The compiler generates the right operations and preserves Laminar's behavior; it does not police foreign code.
+Nothing below is checked at run time, and casts bypass the declarations just as other foreign code bypasses an FFI
+contract:
+
+- A shared (plain) value is a readonly view. Keep it, reuse it, hand it back as often as needed, never mutate it.
+- Obey the signature's modes. The host never infers ownership from the TypeScript shape.
+- Cleanup the language requires (a resource release, a scoped lens's finish) is the host's job to trigger; garbage
+  collection does not run it. Nothing here uses `FinalizationRegistry`.
+- There is no handle table, no `retain`/`release`, no generation counter and no shutdown scan. A JS reference is a GC
+  root: drop it when you are done. Old messages and views stay valid for as long as they are referenced; nothing
+  invalidates them when a new frame arrives.
+- A fatal host exception, a trap and an undeclared failure keep today's behavior: no snapshot, rollback or new
+  poisoning. The entry guard still resets and the next entry runs.
+- The entry overlap guard is kept: a hosted operation that calls back into an entry of the same instance gets a
+  `LifecycleError`.
+
+### One program, built once: `createProgram`
+
+The program module exports the factory (and `LifecycleError` and the runtime classes, nothing else). Importing it runs
+nothing.
+
+```ts
+import { createProgram } from '../../laminar_generated/program.js';
+import type { LmHostOperations } from '../../laminar_generated/bindings.js'; // a type, never the program
+
+// `Host.note :: (Reading) ={!Observe}> Int`: the argument is the program's own Reading, read in place.
+const operations: LmHostOperations = { note: (reading) => reading.items[0].seq * 10 };
+const program = createProgram(operations);
+let state = program.platformStart().state;       // the actual State value, never looked into
+const step = program.platformStep(state, 3);     // read one field of the result directly
+console.log(step.summary, step.acked);
+state = step.state;                              // handed back unchanged on the next entry
+```
+
+`createProgram(hostOperations)` allocates one runtime, one set of definition closures, one entry guard and one
+`values` for that instance, and reads each hosted operation once (a snapshot of the object, bound with `this`; a
+missing operation fails at creation, not at the first call). Two instances of one imported module are independent:
+each has its own operations and guard, and no module-cache busting is needed. Plain data is not tied to an instance,
+so either program takes the very object; closures, resources and borrowed places are bound to their runtime and must
+stay with the instance that made them. An ABI 3 platform needs no operations module in its manifest (a file that is
+named is still staged and typechecked, never imported by the program); `LmHostOperations` types the object the
+authored host entry supplies. If an operation needs the instance's `values` (for example to build a vector), it reads
+them lazily from the instance at call time, so there is still no program/host import cycle.
+
+### Ownership and borrows
+
+Ownership comes from the checked signature, in both directions (a host calling an entry, and a program calling a
+hosted operation), and the generated declarations repeat the mode on each parameter.
+
+| Signature | Host behavior |
+| --- | --- |
+| `(Pt) => Pt` shared | Pass and keep freely; the same object may come back |
+| `(mut Bag) => Int` owned argument | The callee takes the very object and may mutate it. **Ownership transfers: do not use `bag` again** unless the call returns it. ABI 1/2 copied on entry; ABI 3 does not |
+| `=> mut Bag` owned result | The host is its sole owner |
+| `(~Pt) => ()` borrowed argument | Lend a place, then end it. See below |
+| `(~Canvas)` borrowed resource | The bare `bigint` handle, call-scoped, exactly as under ABI 2 |
+| `mut ~x` owned lens, `=> ~T` lens result, function values, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
+
+A borrowed non-resource argument (`~T`, `T` with equal read and write types and a replaceable place) is a
+call-scoped place of storage. The host lends one with `values.borrow(value)`, which holds the very value (no copy),
+and ends it with `values.finish(place)`, which returns the restored owner: the lent value or the whole replacement
+the callee wrote. Record updates rebuild the path, so use the result of `finish`, not the object you lent. A place can
+be lent again for any number of calls.
+
+```laminar
+nudge :: (~Pt) => ()
+fn nudge(~p) { p.x := p.x + 10
+ () }
+```
+
+```ts
+const place = program.values.borrow(point);   // lend `point` as a `~Pt`
+program.nudge(place);                          // the callee reads and updates the place
+const moved = program.values.finish(place);    // the restored owner; use this, not `point`
+// values.move(place) instead takes the value out and leaves the place empty (do not finish it afterwards)
+```
+
+A hosted operation that takes `~T` receives the program's lens as `LmBorrow<T>` and uses `peek()` and `replace(v)`.
+It must not keep the place past the call or finish it: the program ends it, as for any call, so a scoped lens's
+cleanup (a producer's closing action) runs after the host returns, on success and on a checked or fatal failure.
+Call `finish` for a borrow on success and on failure alike, so the lender is restored. Checked errors keep today's
+protocol: the host throws `new LaminarThrow({tag, items})` from a hosted operation and the payload reaches the
+program's `catch` by reference. A hosted operation that declares checked cases and throws a case it did not declare
+is an `invalid-value` trap (ABI 1 and 2 fall through to a plain `TypeError`). An exported wrapper that can throw is
+`boundary/wrapper-throws`: program-level failures travel as ordinary result data (tea-ui's `Step.status`).
+
+### Independent of schemas
+
+Reference passing does not need a derived schema, a codec or a storage declaration. The `retained-values` example's
+`State` is an ordinary record holding a list and its emitted product has no schema module at all
+(`test/boundary/retained-values-closure.test.ts`). `tea-ui` derives schemas because it also offers save and load; that
+is a feature of the example, not of the interface. Persistence stays explicit: `platformSave` returns a byte
+`Vector`, which `values.copyToUint8Array` copies out for a file, and `platformLoad` takes bytes built with
+`values.copyFromUint8Array`. The snapshot byte format and malformed-file behavior are unchanged.
+
+### Availability and what stays out
+
+ABI 3 exists on `ts-node` and `ts-browser` only. Selecting it for `c-native`, `go-native`, `emscripten-node` or
+`wasm-browser` fails with `boundary/unsupported-abi` at validation and `abi-version` at adapter selection, naming the
+profile. Reference ABIs for C, Go and Wasm would need their own backend work (their values are not JS objects, and a
+host cannot hold them without a lifetime manager); it is possible follow-up work, and nothing here implies that it is planned or that parity exists.
+Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
+[return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), function values and closures,
+unresolved generics and dependency rows. `Option(t)` crosses on the TypeScript profiles only, as before.
+
+### Migrating an ABI 1/2 TypeScript adapter
+
+| | ABI 1 / 2 | ABI 3 |
+| --- | --- | --- |
+| Program module | static exports (`platformStep`, `setHost`, `disposalCount`) and a static import of the manifest's operations module | `createProgram(hostOperations)`; `setHost` and `disposalCount` are on the instance; no operations module |
+| Host operations | functions exported by the operations module | an object typed `LmHostOperations`, imported as a type |
+| Values | public structural objects (a nominal record unboxed, list and vector as arrays, tagged unions) built and validated at each crossing | the program's own values; build new ones with constructors (`Msg.Add('milk')`), `Name.of`, `LmList.fromArray`, `values.vector` or `fromHost` |
+| Reading a list | an array | `LmList.iterate` / direct `cons` cells, or `toHost` |
+| Copies and validation | deep copy and validation at each crossing; an owned argument was defensively copied | none: identity pass-through, owned arguments transfer; only `toHost`/`fromHost` validate |
+| A bad argument | an `invalid-value` trap with a path before the program runs | not checked (trusted host) |
+| Depth cap | 1000 levels at every crossing | none while passing; 1000 for `toHost`/`fromHost` |
+| Tuples, opaque nominals, `Vector(t)` | tuples and opaque rejected; one `list` wire shape | tuples (JS arrays), opaque (carried) and `Vector(t)` (distinct from `List(t)`) accepted |
+| Borrows | `~Resource` only | `~Resource` and call-scoped `~T` places |
+| Fingerprints | generator version 5 | the same generator version plus `representation`, `ownedArguments` and the layout and helper API versions |
+
+Steps: set `abiVersion: 3`; replace `import * as program` with `createProgram`; type the operations object as
+`LmHostOperations` and drop the manifest's operations module; replace the code that read plain objects with direct
+reads or helpers (or `toHost`); replace hand-built messages with constructors or `fromHost`; audit every owned
+argument for use after the call. The tea-ui hosts (`platform/host/*/view.ts`, `vdom.ts`, `dom.ts`) are a worked
+migration, and `git show 1eee99e:examples/platforms/tea-ui` is the same platform on ABI 1.
+
+### What it costs
+
+Measured on tea-ui's todo application (optimized, no tracing, same workloads, three arms; the full tables, spreads,
+raw data and reproduction commands are in the [stage 6 note](plans/platform-retained-value-bindings-stage6.md)): an
+entry that only passes a model or a view takes about 5 ns whatever its size (the structural ABI took 87 us for a
+1000-item model and 439 us for its view); the shipped step is 1.5 to 2 times faster; a full frame (step plus rendering)
+is about 2 times faster, partly because the structural renderer also built JSON text for every message. A renderer
+still pays for the nodes it visits, and explicit materialization of everything each frame costs about what the
+structural ABI did. Persistence is unchanged and dominates a step by two orders of magnitude at 1000 items.
 
 ## Distributing a platform or library
 

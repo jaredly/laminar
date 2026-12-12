@@ -1,3 +1,9 @@
+// HISTORICAL. This measured the structural tea-ui (ABI 1) of platform unions 04. tea-ui is now on
+// the reference interface (ABI 3), so the script extracts the tea-ui of `BASELINE_COMMIT` (the last
+// structural one, `git archive`) and builds that; only `--native` still matches its entries (the
+// snapshot-bytes entries no longer exist there). Use `bench/tea-ui-reference-compare.ts` for current
+// measurements. Original description:
+//
 // A small, cheap measurement of the tea-ui step (docs/plans/platform-unions-04-boundary-recursive-types.md,
 // "Gate before stage 6"). Builds the todo application for ts-browser, loads a model of N tasks and
 // times `platformStep` for a Toggle (the model changes, the view is rebuilt in full) and a rejected
@@ -9,12 +15,12 @@
 //
 // `--native` times the native-values entries (`platformLoad`, `platformStep(model, msg)`); without it
 // the snapshot-bytes entries (`platformRestore`, `platformStep(snapshot, message)`).
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildArtifact, prepareProject } from '../src/platform-project.ts';
 import { tsTarget } from '../src/backend/target.ts';
+import { BASELINE_COMMIT, extractTeaUi, scratchDir } from './tea-ui-arms.ts';
 
 const args = process.argv.slice(2);
 const native = args.includes('--native');
@@ -25,8 +31,8 @@ const option = (name: string, fallback: string) => {
 const sizes = option('--sizes', '10,100,400').split(',').map(Number);
 const steps = Number(option('--steps', '40'));
 
-const file = join(import.meta.dir, '../examples/platforms/tea-ui/apps/todo/main.lm');
-const destination = mkdtempSync(join(tmpdir(), 'tea-ui-bench-'));
+const destination = scratchDir('tea-ui-bench-');
+const file = join(extractTeaUi(BASELINE_COMMIT, join(destination, 'source')), 'apps/todo/main.lm');
 buildArtifact(
     prepareProject({
         file,
@@ -38,9 +44,9 @@ buildArtifact(
         optimize: true,
         resolveTarget: () => tsTarget('tea-ui-bench', { features: ['browser'] }),
     } as never),
-    { destination, optimize: true, cache: { mode: 'disabled' } },
+    { destination: join(destination, 'out'), optimize: true, cache: { mode: 'disabled' } },
 );
-const root = pathToFileURL(join(destination, 'dist/')).href;
+const root = pathToFileURL(join(destination, 'out/dist/')).href;
 const program: any = await import(`${root}laminar_generated/program.js`);
 const modelCodec: any = await import(`${root}laminar_generated/schema/model.js`);
 const msgCodec: any = await import(`${root}laminar_generated/schema/msg.js`);

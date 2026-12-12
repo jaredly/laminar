@@ -13,7 +13,9 @@ Both adapters select the **reference interface (ABI 3)** of the [retained-value 
 `Msg` and `Node` values cross unchanged, so the host holds the program's own objects, reads the view in place and sends
 back the very `Msg` object a button holds. Where this file says "plain object" for a model, a message or a view below, read
 the program's runtime value and the generated `laminar_generated/bindings.ts` declarations; `values.host.<Type>.toHost` /
-`fromHost` are the explicit conversions to and from plain data. The measurements and the author guide are stage 6.
+`fromHost` are the explicit conversions to and from plain data. The author-facing description is the
+[platform author guide](../../../docs/platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3) and the
+measurements are [below](#measurements).
 
 There is no hosted operation: the platform is Laminar modules, a manifest and two small host loops. The ts-node adapter
 declares `entryPolicy: repeatable` and both hosts import the `LifecycleError` class the re-entry guard emits (to let a
@@ -106,8 +108,10 @@ not a status either: the host sees an exception, keeps the model it had and carr
 module is reusable after one, unlike a native instance).
 
 **Cost.** A crossing copies nothing: the model, the message and the view pass by reference (O(1)), so what a step costs is
-`update`, `view` and the host's own traversal of the tree. (Before stage 5 each crossing deep-copied the value; the
-measurements of both are stage 6 work.)
+`update`, `view` and the host's own traversal of the tree. Before the migration each crossing validated and rebuilt the value;
+see [Measurements](#measurements). A nominal's generated `tag` string contains the declaring module's absolute path, so the
+generated `bindings.ts` differs between checkouts; the hosts here never spell it (they use `Model.fields`, constructors and
+guards), and a path-independent tag is a follow-up.
 
 **Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 3, the version-2 bytes; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
 `Snapshot.lm` and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
@@ -147,6 +151,27 @@ bun cli/laminar.ts build examples/platforms/tea-ui/apps/counter/main.lm --target
 
 (`laminar run` refuses these embedded products.) The shared `view.ts` is byte for byte the same in both host
 directories (assembly does not follow symlinks); a test pins the copies identical.
+
+## Measurements
+
+Optimized todo application, no tracing, ts-browser adapter, 0/10/100/1000 items, Bun 1.4.2 on Apple silicon. Three arms:
+the structural ABI 1 version (extracted from git history, `1eee99e`), the shipped ABI 3 version read in place, and the ABI 3
+program driven with explicit `toHost`/`fromHost` of the whole model, message and view every frame. Medians of 25 samples
+(5 warmups); spreads, the program-call/traversal/persistence split and the memory evidence are in
+[the stage 6 note](../../../docs/plans/platform-retained-value-bindings-stage6.md), raw results in `bench/results/`.
+
+| At 1000 items, microseconds | structural | reference (shipped) | materialized |
+| --- | ---: | ---: | ---: |
+| model passed in, returns 0 | 87 | 0.004 | |
+| view passed in and out | 495 | 0.016 | |
+| `platformStep`, view-created message | 604 | 375 | |
+| a frame: step + in-place render | 1151 | 568 | 1204 |
+| `platformSave` + bytes | 47384 | 46303 | |
+
+Passing a value is flat at a few nanoseconds whatever its size; a step is about 1.5 to 2 times faster because the conversion is
+gone; a frame is about twice as fast, part of which is a renderer that no longer builds JSON text for every message
+(`helper.toVirtualText` in the raw results is the old renderer's work). Persistence is unchanged and two orders of magnitude
+larger than a step. Reproduce: `bun bench/tea-ui-reference-compare.ts --out bench/results/tea-ui-reference-compare.jsonl`.
 
 ## What the tests establish
 
