@@ -230,6 +230,10 @@ spike's workload sizes, but use today's source and retain raw results and reprod
 
 Exit: a signature-to-binding behavior table backed by fixtures and a real-value baseline.
 
+Results: [platform-retained-value-bindings-stage0.md](platform-retained-value-bindings-stage0.md)
+(table, fixtures in `test/boundary/retained-values-baseline.test.ts`, baseline script
+`bench/tea-ui-boundary-baseline.ts` and raw results in `bench/results/`).
+
 ### 1. Add versioned reference interface planning
 
 In `src/boundary/types.ts`, `src/platform.ts` and `src/boundary/transfer.ts`, accept ABI 3 only
