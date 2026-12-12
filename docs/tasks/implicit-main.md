@@ -1,5 +1,6 @@
-**Status: Part 1 landed; Part 2 remains open.** Explicit-platform applications can now use
-implicit `main`. Files without an `app` header keep their existing script behavior.
+**Status: Part 1 and Part 2 Stage A landed.** Explicit-platform applications can use
+implicit `main`. Standalone scripts already have that entry shape on the reference host and
+keep their existing behavior. The bundled default platform is still open.
 See [the plan](../plans/implicit-main.md).
 
 Original request:

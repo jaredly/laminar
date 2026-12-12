@@ -1,6 +1,6 @@
 # Implicit `main` and a default platform
 
-Status: Part 1 done (Phases 0–5). Part 2 (default platform) is open and deferred.
+Status: Part 1 done (Phases 0–5). Part 2 Stage A done; Stages B and C remain open.
 Request: [`docs/tasks/implicit-main.md`](../tasks/implicit-main.md).
 
 ## Goal
@@ -30,7 +30,7 @@ Probed with `demo-io` apps (`bun cli/laminar.ts check ...`):
 | --- | --- |
 | `app {pf: platform "./platforms/demo-io"}`, `import pf.Console`, then `Console.print("hi")` and `1 + 2`, no `main` | Two errors: `uncaught-error` "Nothing catches IoError" at the expression (it is checked as a stand-alone entry expression with an empty throws row), and `unbound-name` for `main` at `fn platformRun() { Driver.run(main) }`. The second points into the linked `entry.lm` text, which the user never wrote. |
 | `fn main() { Console.print("hi") }` plus a top-level `Console.print("extra")` | The same `uncaught-error` on the extra expression. If it did not throw it would pass the check and never run: compiled targets root `platformRun`, not the last expression. |
-| No header: `print("hi")` then `1 + 2` | `run --target reference` prints `hi` then `3`. |
+| No header: `1` then `1 + 2` | `run --target reference` prints `3`. |
 
 So before Part 1, top-level expressions in platform files were checked as script entries and
 could end up silently dead. Implicit main replaces that accident with a rule.
@@ -57,16 +57,14 @@ Relevant machinery (paths from the research pass; confirm line numbers before ed
   optional `transform` hook. A top-level expression is any item that is not a named `fn`, `decl`,
   type declaration, `impl`, `const`, `derive`, `test`, `rejects`, `import` or header. Sequencing in
   a block is `{type: 'let', pat: {type: 'drop'}, value, body}`.
-- **Script mode.** A platform-less file is checked against the bundled `laminar:compatibility:v1`
-  selection (`src/compatibility-platform.ts`, `src/frontend/check.ts:159`). Expression units are
-  `'use'` units; the last one is the entry. `installCompatibilityEntry`
-  (`src/compatibility-entry.ts`) attaches the "print the result" behavior. The CLI's non-platform
-  branch (`cli/laminar.ts:532-737`) runs reference, ts, js/linear, wasm and compiled targets;
-  `runPlatformCommand` only supports `native`, `wasm32`, `go`, `ts`, `ts-browser`, `wasm-browser`.
+- **Script mode.** A file without an `app` header selects no platform. Top-level expressions
+  are checked as `'use'` units. The reference runner executes them in order and prints only
+  the last result. Some compiled targets root only the last expression. Scripts and explicit
+  platform apps still take separate paths in `cli/laminar.ts`.
 - **Platforms.** `demo-io`, `async-cli` and `portable-cli` all require a zero-argument `main`.
-  `image-draw` requires `main :: (Config, ~Canvas) ...` and is **not eligible**. `demo-io` is
-  nearly the compatibility platform in module form (same `Console`/`File`/`Random` operations and
-  error rows), minus ambient names, last-value display, tasks, channels, sockets and `sleep`.
+  `image-draw` requires `main :: (Config, ~Canvas) ...` and is **not eligible**. `demo-io`
+  provides explicit `Console`, `File`, and `Random` operations; it does not display the
+  result of `main` automatically.
 
 ## Part 1: implicit main for platform applications
 
@@ -247,43 +245,42 @@ Gate: diagnostics coverage test and the platform suites pass.
 
 ## Part 2: the default platform
 
-Part 2 is intentionally less detailed. It cannot start until the decisions below are made, and
-parts of it overlap the [`no-builtin-effects` migration](../done/no-builtin-effects.md) of
-`getInput`/`waitKey` and other ambient effects out of the core runtime.
+The [no-builtin-effects migration](../done/no-builtin-effects.md) already removed the bundled
+compatibility platform and ambient host operations. Part 2 starts from pure standalone scripts,
+not from an existing default platform package.
 
 ### What actually differs between the two worlds
 
-| Aspect | Script (compat platform) | Explicit platform |
+| Aspect | Standalone script (no platform) | Explicit platform |
 | --- | --- | --- |
-| Effect names | Ambient: `print`, `getInput`, `spawn`, `chan*`, `sleep`, `random`, sockets | Qualified: `import pf.Console`, `Console.print` |
-| Entry | Last top-level expression | `platformRun` from `entry.lm` (`Driver.run(main)`) |
-| Result | Printed as JSON by each backend | `main`'s result is dropped; the driver maps errors to exit codes |
-| Targets | reference, js/linear, wasm, C, Go, TS | native, wasm32, go, ts, ts-browser, wasm-browser |
+| Host operations | None | Qualified: `import pf.Console`, `Console.print` |
+| Entry | Top-level expressions; the last supplies the result | For example, `platformRun` from `entry.lm` (`Driver.run(main)`) |
+| Result | CLI prints the result as JSON | The driver handles `main`'s result; no automatic display |
+| Targets | reference, js/linear, direct wasm, native, wasm32, go, ts | native, wasm32, go, ts, ts-browser, wasm-browser |
 | Other commands | `test` (reference and compiled), web playground | `test` limited; no reference evaluator |
 
-Putting script files on `demo-io` therefore also means: the reference evaluator and the
-`linear/js` backend learn to run a platform application; `laminar test` works on one; the web
-worker (`web/compiler.worker.ts`, `web/useProgram.ts`) provides a platform host; and the result
-display and the missing features (tasks, channels, sockets, `sleep`) have a home.
+Before changing the default, preserve support for all current script targets and entry points,
+including the reference evaluator, `linear`/`js`, direct Wasm, `laminar test`, and the web
+playground. Default-platform result handling is a separate decision from Stage A's script display.
 
 ### Recommended staging
 
-**Stage A — Make script mode literally an implicit main.** Keep the compatibility platform, but
-define "a platform-less file" as an application of it whose `main` is the file's expressions.
-Internally this is already true (the last `'use'` unit is the entry). The work is documentation
-and a test that a script and the same program written with an explicit `main` over the compat
-platform behave identically. No user-visible change.
+**Stage A — Document script mode as an implicit main (done).** The reference host already runs
+a script's top-level expressions in order, as if they were the body of a zero-argument `main`,
+then displays the last result. `test/implicit-main.test.ts` runs the same expressions both as a
+script and in a hand-written `fn main` called by the top-level expression `main()`. Both use the
+real standalone CLI reference path. This does not synthesize a named function, select a platform,
+revive the compatibility package, or change any backend's entry behavior.
 
 **Stage B — A bundled default platform package.** Package `demo-io` (or a superset) so that a
 no-header file selects it without a path. Decide naming and how it resolves (`platform
 "laminar:default"` versus a path); allow writing the header explicitly so an app can opt in
 early. Behind a flag first (`--default-platform` or an `// laminar: platform default` note),
-migrate the script corpus (`test/platforms/compatibility-corpus.ts`, `examples.test.ts`
-`evaluate()`) and measure what breaks.
+migrate representative standalone scripts (see `test/examples.test.ts`) and measure what breaks.
 
-**Stage C — Flip the default, retire compat.** Remove the ambient globals once nothing
-depends on them (the end state of `no-builtin-effects`), and delete the compatibility entry
-authority.
+**Stage C — Flip the default.** Make no-header applications select the new default platform
+once all existing script targets are supported and `test` and the playground are ready. The old
+compatibility platform is already gone.
 
 Stages A and B can each ship without the next. Stage C is the breaking change.
 
@@ -311,13 +308,12 @@ The settled Part 1 choices are recorded here alongside the open Part 2 questions
    - (c) Provide a generic `Console.show`/`print` for any value, so scripts write
      `print(1 + 2)` and the contract stays `()`.
    Recommend (c) if a generic display exists or is cheap, else (a); avoid (b).
-5. **Ambient names versus modules** (blocks Part 2). `demo-io` is `Console.print`; compat is
-   `print`. Recommend the default platform auto-imports its `exposes` modules (`Console`, `File`,
-   `Random`) and drops the lowercase globals as the migration finishes, coordinated with
-   `no-builtin-effects`.
-6. **Which targets must a default platform support on day one** (blocks Part 2)? The reference
-   evaluator and `test` are the load-bearing ones; the explicit-platform path currently has
-   neither.
+5. **Ambient names versus modules** (for the new default). Ambient host names are already gone.
+   The default platform should auto-import its `exposes` modules (`Console`, `File`, `Random`)
+   without restoring lowercase globals.
+6. **Default switch target coverage.** Support every existing script backend before flipping
+   the default. The reference evaluator and `test` are especially important; the explicit-platform
+   path currently has no reference runner and only limited test support.
 7. **Where the implicit main lives in the interface listing / hover.** Treated as `main`,
    defined at the span of its first expression. Revisit if/when the language server exists
    (`docs/plans/language-server-plan.md`).

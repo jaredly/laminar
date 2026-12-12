@@ -1,8 +1,9 @@
-// Phase 1 of docs/plans/implicit-main.md: `wrapImplicitMain` is a pure rewrite of the parsed
-// items of a platform application's root file. These tests parse source, call the function and
-// assert on the items, then check the produced AST round-trips through `prepareFile` and the
-// unit analysis as if `main` were hand-written.
+// Unit coverage for the implicit-main AST rewrite, plus executable parity for standalone scripts.
 import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseSource } from '../src/parse.ts';
 import type { HeaderItem, ImportItem, Linear, TopItem } from '../src/frontend/ast.ts';
 import { wrapImplicitMain } from '../src/implicit-main.ts';
@@ -256,5 +257,80 @@ double(21)
             { sources: new SourceRegistry(), policy: pureMode },
         );
         expect([...handwritten.interface.values.keys()].sort()).toEqual(['double', 'main']);
+    });
+});
+
+// No bundled compatibility package remains. Exercise the current script runner: `main()`
+// plays the role of an entry driver for the hand-written function, using the same result display.
+describe('platformless script entry on the reference host', () => {
+    function run(source: string, typeErrors: 'strict' | 'defer' = 'strict') {
+        const dir = mkdtempSync(join(tmpdir(), 'laminar-script-main-'));
+        try {
+            const file = join(dir, 'script.lm');
+            writeFileSync(file, source);
+            const { status, stdout, stderr, error } = spawnSync(
+                process.execPath,
+                [
+                    join(import.meta.dir, '../cli/laminar.ts'),
+                    'run',
+                    file,
+                    '--target',
+                    'reference',
+                    '--type-errors',
+                    typeErrors,
+                ],
+                { encoding: 'utf8' },
+            );
+            if (error) throw error;
+            return { status, stdout, stderr };
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }
+
+    it('prints the same final result as a call to an explicit zero-argument main', () => {
+        const script = `"discarded"
+answer()
+fn answer() { 42 }
+`;
+        const explicit = `fn main() {
+    "discarded"
+    answer()
+}
+main()
+fn answer() { 42 }
+`;
+        const result = run(script);
+        expect(result).toEqual({ status: 0, stdout: '42\n', stderr: '' });
+        expect(run(explicit)).toEqual(result);
+    });
+
+    it('stops at the same first failing expression as an explicit main', () => {
+        const script = `panic("first expression failed")
+panic("second expression failed")
+42
+`;
+        const explicit = `fn main() {
+    panic("first expression failed")
+    panic("second expression failed")
+    42
+}
+main()
+`;
+        for (const source of [script, explicit]) {
+            const { status, stdout, stderr } = run(source, 'defer');
+            expect(status).toBe(1);
+            expect(stdout).toBe('');
+            expect(stderr).toContain('first expression failed');
+            expect(stderr).not.toContain('second expression failed');
+        }
+    });
+
+    it('does not call a function just because it is named main', () => {
+        expect(run('fn main() { panic("not an entry") }\n')).toEqual({
+            status: 0,
+            stdout: '',
+            stderr: '',
+        });
     });
 });

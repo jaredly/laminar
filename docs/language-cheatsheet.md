@@ -127,7 +127,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `String.charList(s)`, `Char.code(c)`, `Char.fromCode(i)`.
 - `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
-- `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`, `heapsize`.
+- `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`.
 - No old globals `size`, `array`, `charList`, `toFloat`, `toU8`, etc. No invented `List.map`.
 - `Int` arithmetic can throw; unsigned arithmetic wraps. Default TS Int has safe-number limits;
   `--ints exact` where supported. Interpolation accepts supported display scalars/strings,
@@ -185,10 +185,10 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   `print`, `getInput`, `waitKey`, `sleep`, `random`, file, channel and network names are
   unbound outside a platform that declares them; so are the short effect spellings such as
   `!Stdout` and `!Sleep`.
-- A program with no `app` header is a pure library or script. It can declare and evaluate
-  values, but it performs no effects and names none. `laminar run` prints its final
-  expression's result as a JSON line through the reference host; a definition-only file prints
-  nothing.
+- A file with no `app` header selects no platform. Its top-level expressions act as an
+  implicit zero-argument `main`. On the reference host they run in file order, and `laminar run`
+  prints only the last value as a JSON line. A user-defined `fn main` is not called automatically;
+  `main()` as a top-level expression calls it. A definition-only file prints nothing on that host.
 
 ## Minimal pure-mode example
 
