@@ -1,0 +1,44 @@
+{
+    "schemaVersion": 1,
+    "id": "local:keeper",
+    "root": ".",
+    "modules": ["Host", "Driver"],
+    "entries": ["platformStart", "platformStep"],
+    "link": {
+        "imports": ["Driver"],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:keeper/ts-node",
+            "profile": "ts-node",
+            "abiVersion": 3,
+            "operations": { "Host.note": "note" },
+            "exports": {
+                "platformStart": "platformStart",
+                "platformStep": "platformStep"
+            },
+            "product": "embedded",
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "module": "host/ts-node",
+                "entry": "driver.ts"
+            }
+        },
+        {
+            "id": "local:keeper/ts-browser",
+            "profile": "ts-browser",
+            "abiVersion": 3,
+            "operations": { "Host.note": "note" },
+            "exports": {
+                "platformStart": "platformStart",
+                "platformStep": "platformStep"
+            },
+            "product": "embedded",
+            "assembly": {
+                "module": "host/ts-browser",
+                "entry": "index.ts"
+            }
+        }
+    ]
+}

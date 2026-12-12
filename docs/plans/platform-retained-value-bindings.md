@@ -322,6 +322,11 @@ instances have independent runtime host configuration; make no need for module-c
 Exit: a non-UI example keeps an arbitrary compound value across repeated entries, accesses only
 one field, and exercises a hosted callback; two instances use different host implementations.
 
+Results: [platform-retained-value-bindings-stage4.md](platform-retained-value-bindings-stage4.md)
+(`createProgram(hostOperations)` in `src/backends/ts/lower.ts`, `LmProgram` in the bindings, the
+`examples/platforms/retained-values` example, tests in `test/ts/retained-values-factory.test.ts` and
+`test/boundary/retained-values-conformance.test.ts`). ABI 3 emits the factory only; `values` is per instance.
+
 ### 5. Migrate tea-ui as a client of the generic bindings
 
 Switch tea-ui's two adapters to ABI 3. Update its shared `host/ts-node/view.ts` and

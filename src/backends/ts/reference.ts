@@ -3,8 +3,9 @@
 // `toHost` / `fromHost` materializers live here because they use the runtime's `Vector`, and the
 // public bindings module must stay importable without the program (no initialization cycle).
 //
-// Nothing here runs when the program is entered: `values` is built once, as a table of layout
-// shapes (see `referenceShape`) and thin closures. The materializers walk a value only when a host
+// Nothing here runs when the program is entered: `values` is built once per program instance (by
+// `createProgram`), as thin closures over the instance's runtime, and the layout shape table (see
+// `referenceShape`) is built once per module. The materializers walk a value only when a host
 // asks, guided by the shape table, so a recursive type is described once and never expanded.
 // Validation in `fromHost` reuses the wire adapters' helpers (`WIRE_HELPERS`), which are emitted
 // beside it; the structural spellings of ABI 1/2 conversions are unchanged.
@@ -83,15 +84,17 @@ function __lm_ref_from(d: any, h: unknown, path: string, depth: number): any {
 `;
 
 /**
- * Source appended to the program module of an ABI 3 boundary: the layout shape table, the
- * materializer interpreter and `export const values`. `qualifier` is the namespace the program
- * imports the bindings module under (`import type * as <qualifier>`).
+ * The ABI 3 program module's two pieces of reference-interface source. `module` is appended to the
+ * module: the layout shape table and the materializer interpreter, which are pure, so one copy
+ * serves every program instance. `values` is an object expression the program factory evaluates
+ * once per instance, so the helpers that need the runtime (`borrow`, `finish`, `move`) close over
+ * that instance's runtime and a place stays with the instance that made it. `qualifier` is the
+ * namespace the program imports the bindings module under (`import type * as <qualifier>`).
  */
 export function referenceValuesSource(
     plan: ReferenceBoundaryPlan,
     exact: boolean,
-    qualifier: string,
-): string {
+): { module: string; values: string } {
     const names = referenceNames(plan.declarations);
     const shapes = referenceShapeTable(plan);
     const convert = plan.declarations
@@ -100,12 +103,13 @@ export function referenceValuesSource(
             const name = names.get(entry.fingerprint)!.name;
             return `        ${q(name)}: { toHost: (value: any) => __lm_ref_to({ t: 'named', n: ${q(name)} }, value, 0), fromHost: (host: any) => __lm_ref_from({ t: 'named', n: ${q(name)} }, host, ${q(name)}, 0) },`;
         });
-    return `
+    return {
+        module: `
 ${WIRE_HELPERS}const LM_REF_EXACT = ${exact};
 function __lm_ref_exact(v: unknown, path: string): bigint { if (typeof v !== 'bigint' || BigInt.asIntN(64, v) !== v) return __lm_fail(path, 'expected an Int bigint'); return v; }
 const __lm_ref_shapes: Record<string, any> = ${q(shapes)};
-${INTERPRETER}
-export const values: ${qualifier}.LmValues = {
+${INTERPRETER}`,
+        values: `{
     vector: <T>(items: T[]): any => new Vector<T>(items),
     borrow: <T>(value: T): any => rt.cell<unknown, unknown>(value),
     finish: (place: any): any => { const value = rt.read(place); place.finish(); return value; },
@@ -115,8 +119,8 @@ export const values: ${qualifier}.LmValues = {
     host: {
 ${convert.join('\n')}
     },
-};
-`;
+}`,
+    };
 }
 
 /**

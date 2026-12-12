@@ -1,0 +1,8 @@
+platform "local:keeper"
+requires {
+    type State
+    start :: () ={![]}> State
+    advance :: (State, Int) ={![]}> State
+    summary :: (State) ={![]}> String
+}
+exposes [Host, Driver]

@@ -34,6 +34,7 @@ import { SourceRegistry, type SourceUnit } from './sources.ts';
 import {
     SUPPORTED_ABI_VERSIONS,
     abiAvailableOnProfile,
+    isReferenceAbi,
     isBrowserProfile,
     isCProfile,
     type BoundaryProfile,
@@ -1027,6 +1028,9 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     if (
         (adapter.profile === 'ts-node' || adapter.profile === 'ts-browser') &&
         foreignOperations.length &&
+        // The reference interface (ABI 3) has no static operations module: the authored host entry
+        // constructs the program with `createProgram(operations)`, from wherever it keeps them.
+        !isReferenceAbi(adapter.abiVersion ?? 1) &&
         typeof (adapter.assembly as { operations?: unknown } | undefined)?.operations !== 'string'
     )
         fail(

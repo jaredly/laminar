@@ -255,9 +255,14 @@ type Host = { seen: { bounce?: unknown; keep?: unknown; view?: unknown; calls: n
 
 async function load(options: Emit = {}) {
     const root = stage(emit(options));
-    const program = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+    const module = (await import(join(root, 'laminar_generated/program.ts'))) as any;
     const bindings = (await import(join(root, 'laminar_generated/bindings.ts'))) as Bindings;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
+    // The authored entry: construct the program from the host's operations (its module namespace).
+    const program: Program = {
+        ...module.createProgram(host),
+        LifecycleError: module.LifecycleError,
+    };
     return { root, program, bindings, host };
 }
 
@@ -289,13 +294,18 @@ describe('reference interface emission', () => {
         expect(bindings).not.toMatch(/^\s*import\b/m);
         expect(bindings).not.toMatch(/\bfrom\s+['"]/);
         expect(bindings).toContain('export const LM_REFERENCE_LAYOUT_VERSION = 1;');
-        expect(bindings).toContain('export const LM_REFERENCE_HELPER_API_VERSION = 2;');
+        expect(bindings).toContain('export const LM_REFERENCE_HELPER_API_VERSION = 3;');
     });
 
     it('imports the declarations into the program as types only, under a namespace', () => {
         expect(program).toContain('import type * as LmPublic from "./bindings.js";');
         expect(program).not.toMatch(/^import (?!type)[^\n]*bindings/m);
-        expect(program).toContain('export const values: LmPublic.LmValues');
+        // The factory is the module's only runtime export; `values` lives inside it.
+        expect(program).toContain(
+            'export function createProgram(hostOperations: LmPublic.LmHostOperations): LmPublic.LmProgram',
+        );
+        expect(program).toContain('const values: LmPublic.LmValues');
+        expect(program).not.toMatch(/^export const values/m);
     });
 
     it('generates wrappers with no adapter, conversion or copy of their own', () => {
@@ -303,13 +313,13 @@ describe('reference interface emission', () => {
         expect(program).not.toMatch(/__lm_pub_|__lm_int_[0-9a-f]{8}/);
         const wrapper = (name: string) =>
             program.slice(
-                program.indexOf(`export function ${name}(`),
-                program.indexOf('\n', program.indexOf(`export function ${name}(`)),
+                program.indexOf(`\nfunction ${name}(`),
+                program.indexOf('\n', program.indexOf(`\nfunction ${name}(`) + 1),
             );
         for (const name of ['echo', 'stepOf', 'echoView', 'tokenText'])
             expect(wrapper(name)).not.toMatch(/__lm_|rt\.copy|Vector|\.map\(/);
         // Only the explicit helpers mention the materializers.
-        const outside = program.replace(/export const values[\s\S]*$/, '');
+        const outside = program.replace(/const values[^\n]*= \{[\s\S]*?\n\};\n/, '');
         expect(outside.replace(/function __lm_ref_[\s\S]*?\n}\n/g, '')).not.toContain(
             '__lm_ref_to(',
         );
@@ -843,7 +853,10 @@ describe('declarations typecheck host code', () => {
     };
 
     const READER = `import { Msg, Node, LmList, type Step, type Token, type LmProgramExports, type LmHostOperations } from '../../laminar_generated/bindings.js';
-import * as program from '../../laminar_generated/program.js';
+import { createProgram } from '../../laminar_generated/program.js';
+
+declare const hostOperations: LmHostOperations;
+const program = createProgram(hostOperations);
 
 // The program's wrappers satisfy the declared interface (a drift in either direction fails here).
 const exportsCheck: LmProgramExports['countOf'] = program.countOf;
@@ -893,7 +906,10 @@ export const impl: LmHostOperations = {
     it('rejects code that breaks the declared layout, ownership-blind misuse of opaque values and wrong tags', () => {
         const root = stage(emit(), HOST_MODULE, {
             'host/ts/bad.ts': `import { Msg, Node, type Token, type Step, type Model } from '../../laminar_generated/bindings.js';
-import * as program from '../../laminar_generated/program.js';
+import { createProgram } from '../../laminar_generated/program.js';
+import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+declare const hostOperations: LmHostOperations;
+const program = createProgram(hostOperations);
 declare const token: Token;
 declare const step: Step;
 export const a: string = token;                       // an opaque value is not its representation

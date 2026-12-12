@@ -1,0 +1,10 @@
+// Appended to the application root by the platform's `link` declaration. The host keeps `State`
+// (any compound value the application declares) between entries and passes it back as is.
+fn platformStart(): Driver.Step(State) { Driver.begin(start, summary) }
+
+fn platformStep(state: State, input: Int): Driver.Step(State) {
+    Driver.step(advance, summary, state, input)
+}
+
+// Foreign startup explicitly roots the wrappers; final-expression execution is unused.
+()

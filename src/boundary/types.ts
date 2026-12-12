@@ -334,9 +334,10 @@ export const BINDING_SCHEMA_VERSION = 1;
 export const REFERENCE_LAYOUT_VERSION = 1;
 /**
  * Version of the optional generated helper API (constructors, traversal, materializers; 2 adds the
- * call-scoped borrow helpers `borrow`, `finish`, `move` and `LmBorrow`).
+ * call-scoped borrow helpers `borrow`, `finish`, `move` and `LmBorrow`; 3 moves the program and its
+ * `values` into the `createProgram(hostOperations)` factory, one runtime per instance).
  */
-export const REFERENCE_HELPER_API_VERSION = 2;
+export const REFERENCE_HELPER_API_VERSION = 3;
 
 /** True for the ABI that passes runtime values by reference. */
 export const isReferenceAbi = (abiVersion: number): boolean => abiVersion >= REFERENCE_ABI_VERSION;

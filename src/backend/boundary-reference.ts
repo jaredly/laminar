@@ -25,6 +25,7 @@ export const REFERENCE_RESERVED_NAMES: readonly string[] = [
     'LmBorrow',
     'LmOpaque',
     'LmValues',
+    'LmProgram',
     'LmProgramExports',
     'LmHostOperations',
     'LM_REFERENCE_LAYOUT_VERSION',

@@ -104,7 +104,10 @@ export type TsOptions = {
      * declarations in the bindings module. `exports` maps each wrapper's foreign symbol to the
      * printed (`qualifier`-prefixed) TypeScript type of every parameter and of the result. The
      * program imports the bindings module as `import type * as <qualifier>`, so no public name can
-     * collide with a program-internal one.
+     * collide with a program-internal one. The module's only runtime entry is
+     * `createProgram(hostOperations)`: the runtime, definitions, entry guard, `values` and the
+     * hosted-call shims are allocated inside it, once per instance, and `hostOperations` is read
+     * once (see `hostOperations` above for the symbol each operation binds to; no `hostModule`).
      */
     reference?: {
         readonly qualifier: string;
@@ -119,6 +122,12 @@ export type TsOptions = {
          * unchanged and payloads are not inspected).
          */
         readonly hostErrors: ReadonlyMap<string, readonly string[]>;
+        /**
+         * Source of the instance's `values` object expression (see `./reference.ts`). It is placed
+         * inside the program factory, so its runtime-bound helpers close over that instance's
+         * runtime.
+         */
+        readonly values: string;
     };
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
@@ -302,6 +311,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     // module under a namespace; neither name may be taken by a program-internal declaration.
     if (options.reference) {
         moduleNames.taken.add('values');
+        moduleNames.taken.add('createProgram');
+        moduleNames.taken.add('hostOperations');
         moduleNames.taken.add(options.reference.qualifier);
     }
     for (const u of [...units.values(), ...(library ? [] : roots)]) {
@@ -419,6 +430,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         : new Set<string>();
     const exportNames = new Set<string>();
     const wrappers: string[] = [];
+    const factoryExports: string[] = [];
     for (const spec of exportSpecs) {
         const unit = units.get(spec.definition ?? `unit/definition/${spec.name}`)!;
         const signature = unit.signature;
@@ -479,7 +491,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             publicName === 'startProgram' ||
             publicName === 'setHost' ||
             publicName === 'program' ||
-            (options.reference !== undefined && publicName === 'values') ||
+            (options.reference !== undefined &&
+                (publicName === 'values' || publicName === 'createProgram')) ||
             runtimeNames.has(publicName)
         )
             reject(`the public name ${publicName} is already taken`);
@@ -550,7 +563,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const body = options.entryGuard
             ? `if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
             : `return ${run};`;
-        const wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
+        // The reference interface (ABI 3) builds the program inside a factory: the wrapper is a
+        // local function the factory returns, bound to that instance's runtime and entry guard.
+        if (options.reference) factoryExports.push(`${q(spec.name)}: ${publicName}`);
+        const wrapper = `${options.reference ? '' : 'export '}function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
             .map(
                 (a, k) =>
                     `${publicParameters[k]}: ${referenceSignature ? referenceSignature.parameters[k]! : borrowedHandle(a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true) : flow(subFlow(a))}`,
@@ -568,6 +584,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         suspending,
         js,
     );
+    /** Reference interface: each distinct hosted-call shim, hoisted into the program factory. */
+    const hostShims = new Map<string, string>();
     /** Host operations see a bare handle, never the internal wrapper or a lens object. */
     const hostArgument = (expr: string, flow: SemanticFlow): string => {
         if (flow.tag === 'flow') {
@@ -589,7 +607,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         // it never becomes a runtime native or an executable Laminar body.
         const hostSymbol = options.hostOperations?.get(i.definition);
         if (hostSymbol) {
-            const host = `(__laminar_host as any)[${q(hostSymbol)}]`;
+            // The reference interface reads the instance's operations once, when the program is
+            // created (`__lm_ops`); the other interfaces call the static host module's export.
+            const host = options.reference
+                ? `__lm_ops[${q(hostSymbol)}]`
+                : `(__laminar_host as any)[${q(hostSymbol)}]`;
             if (i.type.tag !== 'fn') return host;
             const t = i.type;
             const wire = options.boundary?.hosts.find((entry) => entry.definition === i.definition);
@@ -653,9 +675,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const parameters = t.args
                 .map((argument, k) => `a${k}${annotation(flow(argument))}`)
                 .join(',');
-            return `((f: any) => (${parameters})${annotation(
+            const shim = `((f: any) => (${parameters})${annotation(
                 flow(t.result),
             )} => { ${call} return ${result}; })(${host})`;
+            if (!options.reference) return shim;
+            // Built once per program instance, not once per use or per entry.
+            let hoisted = hostShims.get(shim);
+            if (!hoisted) {
+                hoisted = `__lm_host_${hostShims.size}`;
+                hostShims.set(shim, hoisted);
+            }
+            return hoisted;
         }
         const u = units.get(i.definition);
         if (!u) return fail(`Unknown definition ${i.definition}`);
@@ -2375,7 +2405,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
               )
               .join('\n')}\n`;
     const hostImport =
-        library && !js && options.hostModule && options.hostOperations?.size
+        library && !js && !options.reference && options.hostModule && options.hostOperations?.size
             ? `import * as __laminar_host from ${q(options.hostModule)};\n`
             : '';
     const unionPlans = options.boundary?.unions ?? [];
@@ -2427,6 +2457,26 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         options.entryGuard && wrappers.length
             ? `${js ? '' : 'export '}class LifecycleError extends Error { constructor(message${annotation('string')}) { super(message); this.name = 'LifecycleError'; } }\nlet entryActive${annotation('boolean')} = false;\n`
             : '';
+    if (options.reference) {
+        // ABI 3: nothing runs when the module is imported. `createProgram` allocates the runtime,
+        // the definition closures, the entry guard and the helpers once per instance, and binds
+        // that instance's hosted operations; the declared exports and `values` are its result.
+        const operations = [...(options.hostOperations?.values() ?? [])];
+        const hostRecord = `const __lm_ops${annotation('Record<string, any>')} = {};\nfor (const symbol of ${q(operations)}) { const operation = (hostOperations as any)[symbol]; if (typeof operation !== 'function') throw new TypeError('createProgram: the hosted operation ' + symbol + ' is not a function'); __lm_ops[symbol] = operation.bind(hostOperations); }\n`;
+        const shims = [...hostShims].map(
+            ([shim, id]) => `const ${id}${annotation('any')} = ${shim};\n`,
+        );
+        const factory = `export function createProgram(hostOperations: ${options.reference.qualifier}.LmHostOperations): ${options.reference.qualifier}.LmProgram {\nconst rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${hostRecord}${shims.join('')}let entryActive${annotation('boolean')} = false;\n${definitions}\n${wrappers.join('\n')}\nconst values${annotation(`${options.reference.qualifier}.LmValues`)} = ${options.reference.values};\nreturn { ${[...factoryExports, 'values', 'setHost: (host: any) => rt.setHost(host)', 'disposalCount: () => rt.disposalCount()'].join(', ')} };\n}`;
+        const lifecycle =
+            options.entryGuard && wrappers.length
+                ? `export class LifecycleError extends Error { constructor(message${annotation('string')}) { super(message); this.name = 'LifecycleError'; } }\n`
+                : '';
+        return {
+            code: `${typeImport}${declarationsPart}${lifecycle}${factory}\n`,
+            castCount,
+            optimized,
+        };
+    }
     const code = `${typeImport}${hostImport}${declarationsPart}${adapters}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
     return { code, castCount, optimized };
 }

@@ -1,0 +1,25 @@
+// laminar: dual
+app { pf: platform "../../platform" }
+import ./State
+
+// The application's state is an ordinary compound value: a record holding a list. The platform
+// never inspects it and the host never decodes it; the host reads the summary of each step and
+// hands the state back for the next one. An input of zero leaves the state exactly as it was.
+
+start :: () ={![]}> State
+fn start() { State.{total: 0, entries: 0, history: [], name: "ledger"} }
+
+advance :: (State, Int) ={![]}> State
+fn advance(state, input) {
+    if input == 0 then state else {
+        State.{
+            total: state.total + input,
+            entries: state.entries + 1,
+            history: [input, ...state.history],
+            name: state.name,
+        }
+    }
+}
+
+summary :: (State) ={![]}> String
+fn summary(state) { "${state.name}: ${state.total} over ${state.entries} entries" }

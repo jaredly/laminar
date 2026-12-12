@@ -1,0 +1,30 @@
+import Host
+
+type Driver := []
+
+// The keeper loop over a value the platform knows nothing about. `State` is the application's own
+// type (no derived schema, no encoding): the host keeps the `state` field of a `Step` between
+// entries and hands it back to `step` unchanged. A `Step` also carries one small field the host
+// reads directly (`summary`) and the answer of the hosted callback (`acked`).
+impl Driver {
+    type Step(s) = {state: s, summary: String, acked: Int}
+
+    // The first state and its summary. Nothing is reported to the host.
+    fn begin(start: () ={![]}> s, summary: (s) ={![]}> String): Step(s) {
+        let state = start()
+        {state: state, summary: summary(state), acked: 0}
+    }
+
+    // One entry: advance the state, then report a `Reading` of it through the hosted callback.
+    fn step(
+        advance: (s, Int) ={![]}> s,
+        summary: (s) ={![]}> String,
+        state: s,
+        input: Int,
+    ): Step(s) {
+        let next = advance(state, input)
+        let text = summary(next)
+        let acked = Host.note(Host.Reading.{seq: input, text: text, tags: ["seen", text]})
+        {state: next, summary: text, acked: acked}
+    }
+}

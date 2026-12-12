@@ -252,8 +252,10 @@ const fileText = (emitted: EmittedBoundary, path: string): string =>
 /** The host's operations: the same behavior as the fixture's Laminar bodies. */
 const HOST_MODULE = String.raw`
 import { Pt, Bag } from '../../laminar_generated/bindings.js';
-import { LaminarThrow, values } from '../../laminar_generated/program.js';
+import { LaminarThrow } from '../../laminar_generated/program.js';
 
+// The program instance owns \`values\`; the operations reach it lazily, once it exists.
+export const link: { values?: any } = {};
 export const control: { mode: string; reenter?: () => unknown } = { mode: 'normal' };
 export const log: string[] = [];
 export const seen: Record<string, any> = {};
@@ -299,11 +301,11 @@ export function hostTouch(place: any): null {
     seen.touchPlace = place;
     const vector = place.peek();
     seen.touchBefore = vector;
-    place.replace(values.vector([77, 2, 3]));
+    place.replace(link.values.vector([77, 2, 3]));
     return null;
 }
 export function hostMake(n: number): any {
-    return Bag.of({ name: 'made', nums: values.vector([n, n + 1]) });
+    return Bag.of({ name: 'made', nums: link.values.vector([n, n + 1]) });
 }
 export function hostBumpInt(place: any): null {
     log.push('bumpInt');
@@ -341,6 +343,7 @@ type Program = Record<string, (...args: any[]) => any> & {
     LaminarTrap: new (code: string, message?: string) => Error & { code: string };
 };
 type Host = {
+    link: { values?: unknown };
     control: { mode: string; reenter?: () => unknown };
     log: string[];
     seen: Record<string, any>;
@@ -350,10 +353,20 @@ type Bindings = Record<string, any>;
 async function load(options: Fixture = {}) {
     const emitted = emit(options);
     const root = stage(emitted);
-    const program = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+    const module = (await import(join(root, 'laminar_generated/program.ts'))) as any;
     const bindings = (await import(join(root, 'laminar_generated/bindings.ts'))) as Bindings;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
-    return { root, emitted, program, bindings, host };
+    // The authored host entry: construct the program from the operations, then give the operations
+    // the instance's \`values\`. Nothing here busts the module cache.
+    const instance = module.createProgram(host);
+    host.link.values = instance.values;
+    const program: Program = {
+        ...instance,
+        LifecycleError: module.LifecycleError,
+        LaminarThrow: module.LaminarThrow,
+        LaminarTrap: module.LaminarTrap,
+    };
+    return { root, emitted, program, bindings, host, module };
 }
 type Ctx = Awaited<ReturnType<typeof load>>;
 
@@ -660,10 +673,17 @@ describe('program-internal copies', () => {
 
     it('never adds a copy at an exported wrapper or a hosted call', () => {
         for (const text of [optimized, plain]) {
-            const wrappers = text.slice(text.indexOf('export class LifecycleError'));
-            const exported = wrappers.slice(0, wrappers.indexOf('export const values'));
+            // The wrappers (from the first one to `values`) and the hoisted hosted-call shims
+            // (from the host record to the first definition) add no copy.
+            const wrappers = text.slice(text.indexOf('\nfunction nudge('));
+            const exported = wrappers.slice(0, wrappers.indexOf('\nconst values'));
             expect(exported).not.toContain('rt.copy');
-            expect(text).not.toMatch(/__laminar_host as any\)\[[^\n]*rt\.copy/);
+            const shims = text.slice(
+                text.indexOf('const __lm_ops'),
+                text.indexOf('function nudge_2('),
+            );
+            expect(shims).toContain('__lm_host_0');
+            expect(shims).not.toContain('rt.copy');
         }
     });
 
@@ -949,8 +969,8 @@ describe('emitted borrow bridge', () => {
 
     it('hands the host lens to the program without wrapping, copying or finishing it', () => {
         const wrapper = program.slice(
-            program.indexOf('export function nudge('),
-            program.indexOf('\n', program.indexOf('export function nudge(')),
+            program.indexOf('function nudge('),
+            program.indexOf('\n', program.indexOf('function nudge(')),
         );
         expect(wrapper).not.toMatch(/__lm_|rt\.copy|rt\.cell|\.finish\(/);
         expect(wrapper).toContain('p as unknown as Lens<');
@@ -967,26 +987,27 @@ describe('emitted borrow bridge', () => {
     });
 
     it('keeps the helpers out of every call path', () => {
-        const outside = program.replace(/export const values[\s\S]*$/, '');
+        const outside = program.replace(/const values[^\n]*= \{[\s\S]*?\n\};\n/, '');
         expect(outside).not.toContain('values.borrow');
         for (const name of ['nudge', 'viaHostBump', 'failing'])
             expect(program).not.toMatch(
-                new RegExp(`export function ${name}\\([^\\n]*(__lm_ref_|rt\\.cell)`),
+                new RegExp(`function ${name}\\([^\\n]*(__lm_ref_|rt\\.cell)`),
             );
     });
 
     it('is identical for ts-node and ts-browser', () => {
         const browser = emit({ profile: 'ts-browser' });
         expect(fileText(browser, 'laminar_generated/bindings.ts')).toBe(bindings);
-        expect(fileText(browser, 'laminar_generated/program.ts')).toContain(
-            'export function nudge(',
-        );
+        expect(fileText(browser, 'laminar_generated/program.ts')).toContain('function nudge(');
     });
 });
 
 const READER = String.raw`
 import { Pt, type Bag, type LmBorrow, type LmHostOperations, type LmProgramExports, type LmValues } from '../../laminar_generated/bindings.js';
-import * as program from '../../laminar_generated/program.js';
+import { createProgram } from '../../laminar_generated/program.js';
+
+declare const hostOperations: LmHostOperations;
+const program = createProgram(hostOperations);
 
 // The program's wrappers satisfy the declared interface, borrow parameters included.
 export const nudgeCheck: LmProgramExports['nudge'] = program.nudge;
@@ -1030,7 +1051,10 @@ export type _Unused = Bag;
 
 const NEGATIVE = String.raw`
 import { Pt, type Bag, type LmBorrow } from '../../laminar_generated/bindings.js';
-import * as program from '../../laminar_generated/program.js';
+import { createProgram } from '../../laminar_generated/program.js';
+import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+declare const hostOperations: LmHostOperations;
+const program = createProgram(hostOperations);
 declare const pt: Pt;
 declare const bag: Bag;
 export const a = program.nudge(pt);                                  // a value is not a place
