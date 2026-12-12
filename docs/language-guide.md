@@ -46,10 +46,11 @@ Such an error is not caught by anything that does not name it; it unwinds, is re
 the run, like an uncaught exception. This is a reported abort, not a trap. `check` and
 `--type-errors strict` still reject it.
 
-A program may contain definitions and top-level expressions. A standalone script needs no
-`main` function. An application with an explicit platform can use the same script style if the
-platform requires a zero-argument `main`: its top-level expressions become that function's body.
-See [Platforms and host operations](#platforms-and-host-operations) for the entry rules.
+A program may contain definitions and top-level expressions. In a standalone script, the
+expressions act as an implicit `main`: the last expression gives the script's result. An
+application with an explicit platform can use the same style if the platform requires a
+zero-argument `main`. See [Platforms and host operations](#platforms-and-host-operations) for
+the entry rules.
 
 ```laminar
 fn inc(~x) { x := x + 1 }
@@ -888,18 +889,47 @@ reachable dependency tests.
 
 ## Platforms and host operations
 
-A program with no `app` header is a pure library or script: it may declare and evaluate
-values, but it cannot perform effects or name the short effect spellings (`!Stdout`,
-`!Sleep`, and so on). `laminar run` prints the final expression's result as a JSON line
-through the reference host; a file of definitions alone prints nothing. Everything effectful
-— console input and output, files, randomness, tasks, channels and network — is supplied only
-by a selected platform. Its operations have checked contracts and backend limits; do not
-assume arbitrary host-language libraries or implicit foreign imports are available.
+Without an `app` header or `--default-platform`, a program is a standalone library or script. On the reference host,
+a script runs its top-level expressions in file order, like the body of a zero-argument
+`main`: earlier values are discarded, and `laminar run --target reference` prints the final
+value as a JSON line. The script needs no `main` definition. A function named `main` is
+ordinary code here: to use it as the entry, call `main()` as a top-level expression. A file
+of definitions alone prints nothing on the reference host.
+
+A standalone script selects no platform and has no ambient host operations or short effect
+names such as `!Stdout` and `!Sleep`. Console I/O, files, randomness, tasks, channels, and
+networking are supplied only by a selected platform. Its operations have checked contracts
+and backend limits; do not assume arbitrary host-language libraries or implicit foreign imports
+are available.
 
 An explicit platform application begins with a header of the form
 `app { pf: platform "../platform-path" }`, imports public modules as `import pf.Console`,
 and satisfies the platform's entry contract. The platform defines startup, permitted effects,
 checked errors, and adapter support.
+
+The bundled `laminar:default` platform is available without a local package directory. Select
+it with `app { pf: platform "laminar:default" }`, or pass `--default-platform` for a file
+with no header. A written header takes precedence over the flag. The playground accepts the
+explicit bundled header as well.
+
+```laminar
+app { pf: platform "laminar:default" }
+
+Console.print("The answer is ${6 * 7}.")
+```
+
+The bundled platform auto-imports `Console` into the application root. `Console.print(String)`
+adds a newline and `Console.write(String)` does not. Neither is an unqualified builtin. End
+`main` with `()` or an expression that returns `()`, such as a print call. There is no automatic
+result display. Use string interpolation for supported scalar values. For input, files, or
+randomness, choose another platform such as [demo-io](../examples/platforms/demo-io/Readme.md).
+
+The bundled platform runs on `reference`, `js`, direct `wasm`, `native`, `go`, `ts`, and
+Emscripten `wasm32`. `emit --target linear` shows the IR used by `js`. `test` supports
+`reference`, `native`, and `go`. `build --target ts-browser` or `wasm-browser` produces a browser
+module instead of a CLI executable. Import `run(stdout)` from `dist/host/ts-browser/index.js`
+(synchronous) or `dist/index.js` (asynchronous) in the respective artifact directory. The
+callback receives text, and `run` reports the application exit status.
 
 If the contract requires a zero-argument `main`, you can omit it and write one or more
 expressions at the top level of the application root. These run in file order as the body of

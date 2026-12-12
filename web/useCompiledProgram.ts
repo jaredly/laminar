@@ -1,8 +1,8 @@
 import React from 'react';
 
-import { checkSource, CompileError } from '../src/frontend.ts';
+import { CompileError } from '../src/frontend.ts';
 import { runtimeError } from './runtime-error.ts';
-import { platformOnlyMessage } from './platform.ts';
+import { checkPlaygroundSource, platformOnlyMessage, playgroundResult } from './platform.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { resultProtocol, type HostRequest, type HostReply } from '../src/backends/ts/runtime.ts';
 
@@ -13,6 +13,7 @@ const clearScreen = '\x1b[H\x1b[2J';
 export type CompiledStatus = 'idle' | 'running' | 'input' | 'key';
 
 type Run = {
+    platform: boolean;
     execution: Generator<HostRequest, unknown, HostReply>;
     screen: string;
     steps: number;
@@ -69,7 +70,11 @@ export function useCompiledProgram() {
         }
         setOutput(run.screen);
         if (step.done) {
-            finish(JSON.stringify(resultProtocol(step.value)));
+            finish(
+                playgroundResult(run.platform, step.value, (value) =>
+                    JSON.stringify(resultProtocol(value)),
+                ),
+            );
             return;
         }
         const request = step.value;
@@ -104,10 +109,12 @@ export function useCompiledProgram() {
             onTypeErrors: (errors: CompileError) => setTypeErrors(errors.render()),
         };
         try {
-            const compiled = compileTsJavaScript(checkSource(source, options), {
+            const checked = checkPlaygroundSource(source, options);
+            const compiled = compileTsJavaScript(checked.program, {
                 suspending: true,
             });
             const run: Run = {
+                platform: checked.platform,
                 screen: '',
                 steps: 0,
                 keys: [],

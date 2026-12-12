@@ -1,8 +1,8 @@
 import React from 'react';
 
-import { checkSource, CompileError } from '../src/frontend.ts';
+import { CompileError } from '../src/frontend.ts';
 import { runtimeError } from './runtime-error.ts';
-import { platformOnlyMessage } from './platform.ts';
+import { checkPlaygroundSource, platformOnlyMessage, playgroundResult } from './platform.ts';
 import { startTypedProgram, type Execution } from '../src/eval-typed.ts';
 
 /** The page is frozen while the program computes, so this bounds each stretch between pauses. */
@@ -12,6 +12,7 @@ const clearScreen = '\x1b[H\x1b[2J';
 export type Status = 'idle' | 'running' | 'input' | 'key';
 
 type Run = {
+    platform: boolean;
     execution: Execution;
     screen: string;
     steps: number;
@@ -73,7 +74,7 @@ export function useProgram() {
         }
         setOutput(run.screen);
         if (step.done) {
-            finish(JSON.stringify(step.value));
+            finish(playgroundResult(run.platform, step.value, JSON.stringify));
             return;
         }
         const request = step.value;
@@ -110,11 +111,13 @@ export function useProgram() {
             onTypeErrors: (errors: CompileError) => setTypeErrors(errors.render()),
         };
         try {
+            const checked = checkPlaygroundSource(source, options);
             const run: Run = {
+                platform: checked.platform,
                 screen: '',
                 steps: 0,
                 keys: [],
-                execution: startTypedProgram(checkSource(source, options), {
+                execution: startTypedProgram(checked.program, {
                     // The platform host's stdout. Input and keys arrive as the `input`/`key`
                     // suspension requests that `advance` answers, not as blocking callbacks.
                     stdout: (text) => write(run, text),

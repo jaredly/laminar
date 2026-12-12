@@ -102,6 +102,8 @@ class Builder {
 export type WasmOptions = {
     /** Hard bound on the execution arena, in 64KiB pages. */ maxMemoryPages?: number;
     dispatch?: boolean;
+    /** Return a single Int entry as an i32 status instead of writing the result protocol. */
+    exitCode?: boolean;
 };
 /**
  * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
@@ -1526,7 +1528,9 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             b.body.push(call(wrappers.get(w.source)!, get('p0'), ...args));
         else unsupported('Hosted platform operations');
     }
-    const main = func('main', options.dispatch ? 1 : 0, []),
+    if (options.exitCode && (options.dispatch || program.entries.length !== 1))
+        unsupported('An exit status requires exactly one entry');
+    const main = func('main', options.dispatch ? 1 : 0, options.exitCode ? ['i32'] : []),
         b = new Builder(main);
     module.functions.push(main);
     if (options.dispatch)
@@ -1538,13 +1542,19 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             body: I[] = [];
         b.body = body;
         const value = b.save(call(codes.get(entry)!, i32(0)));
-        body.push(
-            iff(global('error'), trap(4)),
-            call('putchar', i32(30)),
-            call(printer(c.body.layout), value),
-            call('putchar', i32(10)),
-            drop(call(disposer(c.body.layout), value)),
-        );
+        body.push(iff(global('error'), trap(4)));
+        if (options.exitCode) {
+            if (layout(c.body.layout).kind !== 'i64') unsupported('An exit status requires Int');
+            const status = b.save(op('i32.wrap_i64', ins('i64.load', [value])));
+            body.push(drop(call(disposer(c.body.layout), value)), status);
+        } else {
+            body.push(
+                call('putchar', i32(30)),
+                call(printer(c.body.layout), value),
+                call('putchar', i32(10)),
+                drop(call(disposer(c.body.layout), value)),
+            );
+        }
         b.body = saved;
         if (options.dispatch) saved.push(iff(op('i32.eq', get('p0'), i32(n)), body));
         else saved.push(...body);

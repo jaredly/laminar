@@ -7,7 +7,13 @@ import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { locate, type Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface } from './module-check.ts';
 import { wrapImplicitMain } from './implicit-main.ts';
-import { isHeader, type HeaderItem, type ImportItem, type TopItem } from './frontend/ast.ts';
+import {
+    isHeader,
+    isTypeDecl,
+    type HeaderItem,
+    type ImportItem,
+    type TopItem,
+} from './frontend/ast.ts';
 import { declaredInts, declaredMode, type Mode } from './frontend/mode.ts';
 import {
     schemaLibrarySource,
@@ -52,10 +58,14 @@ export type ModuleGraphOptions = {
     /** Compiler-selected package authority; source paths alone never grant hosted access. */
     validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;
     /** Platform contract's main arity and the end of the authored application root. */
-    implicitMain?: { arity: number; linkStart: number };
+    implicitMain?: { arity: number; linkStart: number; allowEmpty?: boolean };
     additionalSources?: readonly SourceUnit[];
-    /** Compiler-only names used while checking a selected package contract. */
-    rootImports?: readonly { source: SourceUnit; alias: string }[];
+    /** Compiler-injected imports: private contract names or shadowable platform defaults. */
+    rootImports?: readonly {
+        source: SourceUnit;
+        alias: string;
+        defaultImport?: true;
+    }[];
     serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
     /**
      * Short effect spellings supplied by an explicit selection. Production platform checking
@@ -503,17 +513,28 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
     for (const extra of options.additionalSources ?? []) visit(extra);
     for (const imported of options.rootImports ?? []) visit(imported.source);
     const root = visit(rootSource);
-    for (const imported of options.rootImports ?? [])
+    for (const imported of options.rootImports ?? []) {
+        if (
+            imported.defaultImport &&
+            (root.imports.some(
+                (edge) =>
+                    (edge.item.alias?.text ?? edge.target.typeName) === imported.alias ||
+                    edge.item.exposing?.some((name) => name.text === imported.alias),
+            ) ||
+                root.items.some((item) => isTypeDecl(item) && item.name.text === imported.alias))
+        )
+            continue;
         root.imports.push({
             item: {
                 type: 'import',
-                compilerOnly: true,
+                compilerOnly: imported.defaultImport ? undefined : true,
                 path: imported.alias,
                 alias: { type: 'id', text: imported.alias, loc: 0 },
                 loc: 0,
             },
             target: visit(imported.source),
         });
+    }
     if (schemaDerive) {
         if (policy.mode === 'pure') {
             fail(
