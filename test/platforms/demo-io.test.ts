@@ -2,7 +2,7 @@
 // seeded random numbers) behaves identically on every adapter it declares: C, Go and ts-node.
 // Execution is skipped per missing toolchain, as in phase6-extensibility.test.ts.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
@@ -29,14 +29,25 @@ const available: Record<Target, boolean> = {
 };
 
 function run(app: string, target: Target, stdin = '', environment: Record<string, string> = {}) {
-    const file = join(apps, app);
+    return runFile(join(apps, app), target, { stdin, environment });
+}
+
+function runFile(
+    file: string,
+    target: Target,
+    options: {
+        stdin?: string;
+        environment?: Record<string, string>;
+        typeErrors?: 'strict' | 'defer';
+    } = {},
+) {
     const text = readFileSync(file, 'utf8');
     const project = prepareProject({
         file,
         text,
         sourceId: file,
         target,
-        typeErrors: 'strict',
+        typeErrors: options.typeErrors ?? 'strict',
         mode: 'dual',
         resolveTarget: target === 'ts' ? () => tsTarget('demo-io') : () => detectTarget(target),
     });
@@ -48,11 +59,11 @@ function run(app: string, target: Target, stdin = '', environment: Record<string
     });
     const result = runArtifact(artifact, {
         args: [],
-        stdin,
-        environment: { ...process.env, ...environment },
+        stdin: options.stdin ?? '',
+        environment: { ...process.env, ...options.environment },
     });
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
-    return { status: result.status, stdout: result.stdout ?? '' };
+    return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 }
 
 /** The reference xorshift32 (13, 17, 5) the runtime documents, reduced modulo the bound. */
@@ -103,6 +114,58 @@ describe('demo-io conformance', () => {
             expect(run('bad-byte.lm', target).status).toBe(65);
             expect(run('bad-bound.lm', target).status).toBe(64);
             expect(run('missing-file.lm', target).status).toBe(74);
+        });
+    }
+});
+
+describe('demo-io implicit main', () => {
+    function script(body: string) {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-demo-io-script-')));
+        roots.push(root);
+        cpSync(join(apps, '..'), join(root, 'pf'), { recursive: true });
+        const file = join(root, 'script.lm');
+        writeFileSync(
+            file,
+            `app { pf: platform "./pf" }\nimport pf.Console\nimport pf.File\n\n${body}\n`,
+        );
+        return file;
+    }
+
+    for (const target of targets) {
+        const it_ = available[target] ? it : it.skip;
+
+        it_(`${target}: runs top-level expressions in order without printing their values`, () => {
+            const result = runFile(
+                script(`Console.print("first")
+1 + 2
+Console.print(message())
+fn message() { "last" }`),
+                target,
+            );
+            expect(result).toEqual({ status: 0, stdout: 'first\nlast\n', stderr: '' });
+        });
+
+        it_(`${target}: a checked IoError still exits 74`, () => {
+            const result = runFile(
+                script(`Console.print("before")
+File.readBytes("no-such-directory/no-such-file")
+Console.print("unreachable")`),
+                target,
+            );
+            expect(result.status).toBe(74);
+            expect(result.stdout).toBe('before\n');
+        });
+
+        it_(`${target}: an extra error in defer mode still aborts and names the case`, () => {
+            const result = runFile(script('Console.print("before")\nthrow Boom'), target, {
+                typeErrors: 'defer',
+            });
+            expect(result.stdout).toStartWith('before\n');
+            // TS reports a host fatal exit; C and Go abort directly at the uncaught throw.
+            expect(result.status).toBe(target === 'ts' ? 70 : 1);
+            const fatal = target === 'ts' ? result.stderr : result.stdout;
+            expect(fatal).toContain('Boom');
+            if (target !== 'ts') expect(fatal).toContain('laminar uncaught error:');
         });
     }
 });

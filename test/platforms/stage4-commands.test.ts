@@ -472,6 +472,39 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
 });
 
 describe('command line', () => {
+    test('check, run, build and emit accept a platform script with an implicit main', () => {
+        const w = workspace({
+            app: `app { pf: platform "../pf" }
+import pf.Console
+
+Console.line("first")
+Console.line("last")
+`,
+        });
+        const checked = cli('check', w.file, '--target', 'ts');
+        expect(checked.status).toBe(0);
+        expect(checked.stdout).toBe(`${w.file}: ok\n`);
+
+        const strictTs = ['--target', 'ts', '--type-errors', 'strict'];
+        const ran = cli('run', w.file, ...strictTs);
+        expect(ran.status).toBe(0);
+        expect(ran.stdout).toBe('first\nlast\n');
+
+        const built = w.destination('built');
+        const build = cli('build', w.file, ...strictTs, '-o', built);
+        expect(build.status).toBe(0);
+        expect(build.stdout).toContain('(built, cache ');
+        expect(existsSync(join(built, 'dist/host/ts/driver.js'))).toBe(true);
+
+        const emitted = w.destination('emitted');
+        const emit = cli('emit', w.file, ...strictTs, '-o', emitted);
+        expect(emit.status).toBe(0);
+        expect(emit.stdout).toContain('(emitted, cache ');
+        expect(existsSync(join(emitted, 'laminar_generated/program.ts'))).toBe(true);
+        expect(existsSync(join(emitted, 'build/recipe.json'))).toBe(true);
+        expect(existsSync(join(emitted, 'dist/host/ts/driver.js'))).toBe(false);
+    });
+
     test('check accepts a platform application and strict mode rejects errors', () => {
         const ok = cli('check', join(examples, 'hello-cli/main.lm'));
         expect(ok.stdout).toContain(': ok');

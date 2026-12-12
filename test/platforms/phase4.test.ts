@@ -62,6 +62,11 @@ fn main() {
 
 const ts = () => tsTarget('test');
 const wasm = () => wasm32Emscripten('test');
+const portableTargets = [
+    ...(hasC ? [['native', 'c-native', () => cNativeTarget] as const] : []),
+    ...(hasGo ? [['go', 'go-native', () => goNativeTarget] as const] : []),
+    ['ts', 'ts-node', ts] as const,
+];
 
 describe('profile selection', () => {
     test('maps supported targets and rejects environments that are not advertised', () => {
@@ -121,12 +126,7 @@ describe('TypeScript host and driver', () => {
     });
 
     test('the same contract preserves output and checked errors across native, Go and TS', () => {
-        const cases = [
-            ...(hasC ? [['native', 'c-native', () => cNativeTarget] as const] : []),
-            ...(hasGo ? [['go', 'go-native', () => goNativeTarget] as const] : []),
-            ['ts', 'ts-node', ts] as const,
-        ];
-        for (const [target, profile, resolveTarget] of cases) {
+        for (const [target, profile, resolveTarget] of portableTargets) {
             const w = workspace('portable-cli', APP);
             const project = prepareProject(w.request(target, { resolveTarget }));
             expect(project.profile).toBe(profile);
@@ -207,6 +207,75 @@ describe('a TypeScript platform with tasks', () => {
     let _ = chanRecv(ch)`),
         );
         expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow();
+    });
+});
+
+const script = (body: string) => `app { pf: platform "../pf" }\n\n${body}\n`;
+
+describe('portable-cli implicit main', () => {
+    for (const [target, profile, resolveTarget] of portableTargets) {
+        test(`${target}: runs the script and preserves the checked and fatal exits`, () => {
+            const w = workspace('portable-cli', script('import pf.Console\nConsole.line("hello")'));
+            const project = prepareProject(w.request(target, { resolveTarget }));
+            expect(project.profile).toBe(profile);
+            const ok = runProject(project, { cache: { mode: 'disabled' } });
+            expect(ok.stdout).toBe('hello\n');
+            expect(ok.status).toBe(0);
+
+            const extra = workspace(
+                'portable-cli',
+                script('import pf.Console\nConsole.line("before")\nthrow Boom'),
+            );
+            const deferred = prepareProject(
+                extra.request(target, { resolveTarget, typeErrors: 'defer' }),
+            );
+            const cache = { mode: 'enabled' as const, directory: extra.destination('cache') };
+            // A checked output failure takes the typed path even with Boom in the inferred row.
+            const checked = runProject(deferred, { cache, args: ['--fail-output'] });
+            expect(checked.stdout).toBe('');
+            expect(checked.status).toBe(74);
+
+            const fatal = runProject(deferred, { cache });
+            expect(fatal.stdout).toStartWith('before\n');
+            expect(fatal.status).toBe(target === 'ts' ? 70 : 1);
+            expect(target === 'ts' ? fatal.stderr : fatal.stdout).toContain('Boom');
+        });
+    }
+});
+
+describe('async-cli implicit main', () => {
+    function runScript(body: string, typeErrors: 'strict' | 'defer' = 'strict') {
+        const w = workspace('async-cli', script(body));
+        const project = prepareProject(w.request('ts', { resolveTarget: ts, typeErrors }));
+        return runProject(project, { cache: { mode: 'disabled' } });
+    }
+
+    test('runs top-level expressions and waits for a spawned task', () => {
+        const result = runScript(`Console.line("start")
+{
+    let ch = chanNew()
+    let sender = dup(~ch)
+    spawn(fn () {
+        sleep(5)
+        chanSend(sender, 42)
+    })
+    Console.line("\${chanRecv(ch)}")
+}`);
+        expect(result.stdout).toBe('start\n42\n');
+        expect(result.status).toBe(0);
+    });
+
+    test('the driver still handles a checked OutputFailed', () => {
+        const result = runScript('Console.line("before")\nthrow OutputFailed');
+        expect(result.stdout).toBe('before\n');
+        expect(result.status).toBe(74);
+    });
+
+    test('an extra error in defer mode still reaches the host fatal exit', () => {
+        const result = runScript('Console.line("before")\nthrow Boom', 'defer');
+        expect(result.stdout).toBe('before\n');
+        expect(result.stderr).toContain('Boom');
+        expect(result.status).toBe(70);
     });
 });
 
