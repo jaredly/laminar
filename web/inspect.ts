@@ -1,15 +1,14 @@
 import { printOptimizedProgram } from '../src/optimized-ir/print.ts';
 import {
-    checkSourceWithItems,
     compileProgram,
-    compileLinear,
+    compileLinearProgram,
     resolvePolicy,
     CompileError,
     type TopLevelItem,
     type ThrowProvenanceGraph,
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
-import { platformOnlyMessage } from './platform.ts';
+import { checkPlaygroundSource, platformOnlyMessage } from './platform.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
@@ -51,7 +50,7 @@ export function inspectSource(source: string, backend: Backend): Inspection {
     };
     try {
         // Deferred errors are still errors here: they are shown beside what compiled anyway.
-        const checked = checkSourceWithItems(source, {
+        const checked = checkPlaygroundSource(source, {
             typeErrors: 'defer',
             onTypeErrors: (errors) => {
                 result.error = errors.render();
@@ -65,8 +64,7 @@ export function inspectSource(source: string, backend: Backend): Inspection {
         if (resolvePolicy(source).mode === 'pure') {
             try {
                 result.linear = printLinearProgram(
-                    compileLinear(source, {
-                        typeErrors: 'defer',
+                    compileLinearProgram(program, checked.sources, {
                         onInvalid: (linear) => {
                             result.linear = printLinearProgram(linear);
                         },
@@ -82,7 +80,7 @@ export function inspectSource(source: string, backend: Backend): Inspection {
             result.code = refmt(lowered.code);
             return result;
         }
-        const compiled = compileProgram(program, source, {
+        const compiled = compileProgram(program, checked.sources, {
             target: backends[backend].target,
             onOptimized: (optimized) => {
                 result.optimized = printOptimizedProgram(optimized);

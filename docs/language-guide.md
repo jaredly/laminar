@@ -889,7 +889,7 @@ reachable dependency tests.
 
 ## Platforms and host operations
 
-A program with no `app` header is a standalone library or script. On the reference host,
+Without an `app` header or `--default-platform`, a program is a standalone library or script. On the reference host,
 a script runs its top-level expressions in file order, like the body of a zero-argument
 `main`: earlier values are discarded, and `laminar run --target reference` prints the final
 value as a JSON line. The script needs no `main` definition. A function named `main` is
@@ -906,6 +906,30 @@ An explicit platform application begins with a header of the form
 `app { pf: platform "../platform-path" }`, imports public modules as `import pf.Console`,
 and satisfies the platform's entry contract. The platform defines startup, permitted effects,
 checked errors, and adapter support.
+
+The bundled `laminar:default` platform is available without a local package directory. Select
+it with `app { pf: platform "laminar:default" }`, or pass `--default-platform` for a file
+with no header. A written header takes precedence over the flag. The playground accepts the
+explicit bundled header as well.
+
+```laminar
+app { pf: platform "laminar:default" }
+
+Console.print("The answer is ${6 * 7}.")
+```
+
+The bundled platform auto-imports `Console` into the application root. `Console.print(String)`
+adds a newline and `Console.write(String)` does not. Neither is an unqualified builtin. End
+`main` with `()` or an expression that returns `()`, such as a print call. There is no automatic
+result display. Use string interpolation for supported scalar values. For input, files, or
+randomness, choose another platform such as [demo-io](../examples/platforms/demo-io/Readme.md).
+
+The bundled platform runs on `reference`, `js`, direct `wasm`, `native`, `go`, `ts`, and
+Emscripten `wasm32`. `emit --target linear` shows the IR used by `js`. `test` supports
+`reference`, `native`, and `go`. `build --target ts-browser` or `wasm-browser` produces a browser
+module instead of a CLI executable. Import `run(stdout)` from `dist/host/ts-browser/index.js`
+(synchronous) or `dist/index.js` (asynchronous) in the respective artifact directory. The
+callback receives text, and `run` reports the application exit status.
 
 If the contract requires a zero-argument `main`, you can omit it and write one or more
 expressions at the top level of the application root. These run in file order as the body of

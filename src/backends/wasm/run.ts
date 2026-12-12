@@ -5,7 +5,13 @@ import { encodeNumber } from '../../typed-ir/typed-ir.ts';
 export function runWasm(
     bytes: Uint8Array<ArrayBuffer>,
     options: { entry?: number; seed?: number } = {},
-): { results: unknown[]; output: string; text: string; instance: WebAssembly.Instance } {
+): {
+    results: unknown[];
+    output: string;
+    text: string;
+    instance: WebAssembly.Instance;
+    status?: number;
+} {
     let text = '',
         trapCode: number | undefined,
         memory: WebAssembly.Memory;
@@ -77,7 +83,10 @@ export function runWasm(
         memory = instance.exports.memory as WebAssembly.Memory;
         const rng = instance.exports.rng as WebAssembly.Global | undefined;
         if (rng && options.seed !== undefined) rng.value = options.seed >>> 0 || 2463534242;
-        (instance.exports.main as (entry?: number) => void)(options.entry);
+        const status = (instance.exports.main as (entry?: number) => number | undefined)(
+            options.entry,
+        );
+        if (status !== undefined) return { results: [], output: text, text, instance, status };
     } catch (error) {
         const diagnostic = trapCode === undefined ? undefined : diagnostics[trapCode - 10];
         throw new BackendDiagnostic(

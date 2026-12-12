@@ -124,9 +124,24 @@ export function compileWasmSource(
         Omit<WasmOptions, 'dispatch'> & { target?: TargetConfig } = {},
 ): CompiledWasm {
     const checked = checkedInput(source, options);
+    return {
+        ...compileWasmProgram(checked.program, checked.sources, {
+            ...options,
+            specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
+        }),
+        diagnostics: checked.diagnostics,
+    };
+}
+
+/** Direct Wasm lowering for an already checked program, including linked applications. */
+export function compileWasmProgram(
+    program: TypedProgram,
+    source: string | SourceRegistry,
+    options: Omit<CompileOptions, 'target'> &
+        Omit<WasmOptions, 'dispatch'> & { target?: TargetConfig } = {},
+): CompiledWasm {
     try {
-        const program = checked.program,
-            optimized = prepareProgram(program, options.optimization);
+        const optimized = prepareProgram(program, options.optimization);
         options.onOptimized?.(optimized);
         const last = optimized.body.units.findLast((u) => !u.definition);
         const entries = options.dispatch ?? (last ? [last.id] : []);
@@ -136,22 +151,16 @@ export function compileWasmSource(
             optimized,
             options.target ?? wasmTarget(),
             entries.map((unit) => ({ unit, arguments: [] })),
-            { specializeLenses: sourceLensSelectors(checked, options.specializeLenses) },
+            { specializeLenses: options.specializeLenses },
         );
         const bytes = emitWasm(concrete, {
             maxMemoryPages: options.maxMemoryPages,
             dispatch: !!options.dispatch,
+            exitCode: options.exitCode,
         });
-        return {
-            program,
-            optimized,
-            concrete,
-            language: 'wasm',
-            bytes,
-            diagnostics: checked.diagnostics,
-        };
+        return { program, optimized, concrete, language: 'wasm', bytes, diagnostics: [] };
     } catch (error) {
-        throw backendError(error, checked.sources, checked.program);
+        throw backendError(error, source, program);
     }
 }
 
@@ -232,15 +241,36 @@ export function compileLinearWithDiagnostics(
         onInvalid?: (program: LinearProgram) => void;
     } = {},
 ): { program: LinearProgram; diagnostics: readonly import('./diagnostics.ts').Diagnostic[] } {
+    const mode = resolvePolicy(source, options.mode).mode;
+    requireLinearMode(mode);
+    const checked = checkedInput(source, options);
+    return {
+        program: compileLinearProgram(checked.program, checked.sources, { ...options, mode }),
+        diagnostics: checked.diagnostics,
+    };
+}
+
+function requireLinearMode(mode?: Mode): void {
     // Shared values would break the single-use rule.
-    if (resolvePolicy(source, options.mode).mode === 'dual')
+    if (mode === 'dual')
         throw new CompileError(
             'backend',
             'unsupported-linear',
             'The linear backend does not support dual mode',
         );
-    const checked = checkedInput(source, options);
-    const program = checked.program;
+}
+
+/** Linear lowering for an already checked program, including linked applications. */
+export function compileLinearProgram(
+    program: TypedProgram,
+    source: string | SourceRegistry,
+    options: {
+        mode?: Mode;
+        optimization?: OptimizationOptions;
+        onInvalid?: (program: LinearProgram) => void;
+    } = {},
+): LinearProgram {
+    requireLinearMode(options.mode);
     try {
         const optimized = prepareProgram(program, options.optimization);
         // Linear lowering still speaks the original vocabulary.
@@ -251,9 +281,9 @@ export function compileLinearWithDiagnostics(
             options.onInvalid?.(linear);
             throw error;
         }
-        return { program: linear, diagnostics: checked.diagnostics };
+        return linear;
     } catch (error) {
-        throw backendError(error, checked.sources, program);
+        throw backendError(error, source, program);
     }
 }
 

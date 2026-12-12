@@ -1,6 +1,6 @@
 # Implicit `main` and a default platform
 
-Status: Part 1 done (Phases 0–5). Part 2 Stage A done; Stages B and C remain open.
+Status: Part 1 done (Phases 0–5). Part 2 Stages A and B done; Stage C remains open.
 Request: [`docs/tasks/implicit-main.md`](../tasks/implicit-main.md).
 
 ## Goal
@@ -272,7 +272,7 @@ script and in a hand-written `fn main` called by the top-level expression `main(
 real standalone CLI reference path. This does not synthesize a named function, select a platform,
 revive the compatibility package, or change any backend's entry behavior.
 
-**Stage B — A bundled default platform package.** Package `demo-io` (or a superset) so that a
+**Stage B — A bundled default platform package (done).** Package `demo-io` (or a superset) so that a
 no-header file selects it without a path. Decide naming and how it resolves (`platform
 "laminar:default"` versus a path); allow writing the header explicitly so an app can opt in
 early. Behind a flag first (`--default-platform` or an `// laminar: platform default` note),
@@ -299,7 +299,7 @@ The settled Part 1 choices are recorded here alongside the open Part 2 questions
    makes `1 + 2` as the last expression a type error on `demo-io`. Recommend accepting that for
    explicit platforms (end the script with an effect or `()`), with a hint in the error. This is
    the biggest change to the script *feel* once demo-io is the default, so it drives Part 2.
-4. **Last-value printing under a default platform** (blocks Part 2). Options:
+4. **Last-value printing under a default platform** (settled in Stage B). Options:
    - (a) Drop it: scripts print explicitly. Simplest; breaks the playground, the corpus and the
      reference-evaluator expectation tests.
    - (b) Keep it as a property of the default platform only: the default platform's `main`
@@ -307,10 +307,12 @@ The settled Part 1 choices are recorded here alongside the open Part 2 questions
      contract, which does not exist (no wildcard return type).
    - (c) Provide a generic `Console.show`/`print` for any value, so scripts write
      `print(1 + 2)` and the contract stays `()`.
-   Recommend (c) if a generic display exists or is cheap, else (a); avoid (b).
+   Stage B uses (a): explicit `Console.print(String)` / `Console.write(String)`, with ordinary
+   interpolation for supported scalar types. No wildcard result or general display conversion.
 5. **Ambient names versus modules** (for the new default). Ambient host names are already gone.
-   The default platform should auto-import its `exposes` modules (`Console`, `File`, `Random`)
-   without restoring lowercase globals.
+   The default platform auto-imports its exposed `Console` module into the application root
+   without restoring lowercase globals. Stage B ships the portable stdout subset of `demo-io`;
+   use `demo-io` explicitly for stdin, files and random numbers.
 6. **Default switch target coverage.** Support every existing script backend before flipping
    the default. The reference evaluator and `test` are especially important; the explicit-platform
    path currently has no reference runner and only limited test support.
@@ -374,3 +376,38 @@ The settled Part 1 choices are recorded here alongside the open Part 2 questions
   produced the expected greeting, key, and seeded random number when run with piped input.
 - The change preview selected the full suite, so only the implicit-main rewrite and diagnostics
   suites and four named platform CLI tests were run: 25 passed. Part 2 remains open.
+
+### Stage B — bundled default opt-in
+
+Use `--default-platform` on a no-header application, or write
+`app { pf: platform "laminar:default" }`. An authored platform always wins over the flag. The
+package is mounted from compiler snapshots, so it does not depend on the working directory or
+on the example tree. It supplies checked `Console.print(String)` and `Console.write(String)`
+and a zero-argument, unit-returning `main` contract. Definitions-only files and test-only files
+supply an empty main. The driver returns status 0 on success or 74 on a caught `IoError`;
+it never displays an application result. Only the root gets the default `Console` import, and
+an explicit binding of that name takes precedence. Unbundled packages and unselected scripts
+keep their previous behavior.
+
+`test/platforms/default-platform.test.ts` migrates the plain-functions example and playground
+Hello starter in memory. The execution matrix asserts stdout, including UTF-8 and a final
+write with no added newline:
+
+| Path | Coverage |
+| --- | --- |
+| CLI `run` | `reference`, `js` (linear IR), `wasm` (direct), `native` (C), `go`, `ts`, `wasm32` (Emscripten/Node) |
+| CLI `emit` / `build` | Linear IR emission, runnable JS with its runtime, runnable direct Wasm with an `i32` status |
+| Browser artifacts | `ts-browser` and `wasm-browser`, built and invoked with real stdout callbacks, including callback failures |
+| CLI `test` | `reference`, `native`, `go`, including a test-only root and captured output |
+| Playground | Both reference and compiled TS engines, plus inspection, with an explicit bundled header |
+
+**Stage C handoff.** Flip the opt-in policy at the CLI and playground callers of
+`usesDefaultPlatform` / `checkPlaygroundSource`, not in the low-level language or module APIs.
+Keep library/published checks, explicit platform declarations, and library exports out of
+the application flip. Migrate result-observing examples, CLI tests and playground starters to
+explicit printing, or keep intentionally standalone compiler fixtures on the standalone APIs.
+Update CLI output-path expectations: assembled platforms stage artifact directories rather
+than standalone C/Go/TS source files. Decide which standalone-only flags must remain available
+(e.g. `--export`, `--runtime`, `--concrete`, `--specialize-lenses`, `--sanitize`, `--time`) rather
+than assuming the two command lanes have identical flags. Module-backed playground inspection
+shows IR and emitted code but does not yet provide the standalone per-item hover metadata.

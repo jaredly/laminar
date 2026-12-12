@@ -51,6 +51,10 @@ import type { TargetConfig } from './backend/target.ts';
 import { validateBoundary } from './boundary/validate.ts';
 import type { BindingFileInput, BoundarySpec, AssemblyInput } from './boundary/types.ts';
 
+export const defaultPlatformId = 'laminar:default';
+export const defaultPlatformRoot = '/@laminar/default';
+export const defaultPlatformAlias = 'pf';
+
 export type PlatformRequirement =
     | { kind: 'type'; name: string; derives?: readonly string[] }
     | { kind: 'value'; name: string; signature: string };
@@ -676,6 +680,11 @@ export function headerItems(source: SourceUnit): HeaderItem[] {
 
 export type PlatformProjectInput = {
     root: SourceUnit;
+    /** The caller mounted the bundled package, possibly selected without a source header. */
+    bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+    /** Optional application import root. */
+    sourceRoot?: string;
+    ints?: 'default' | 'exact';
     /** Host-resolved platform.lm, whose directory is the canonical package root. */
     contract: SourceUnit;
     config: SourceUnit;
@@ -702,11 +711,24 @@ export type PlatformProjectInput = {
 export function preparePlatformProject(input: PlatformProjectInput) {
     const appHeaders = headerItems(input.root);
     const app = appHeaders.find((h) => h.type === 'app-header');
-    if (!app || appHeaders.length !== 1 || !/^[a-z][a-zA-Z0-9_]*$/.test(app.alias.text))
+    const bundled =
+        input.bundledDefault !== undefined &&
+        (app?.path === defaultPlatformId || !appHeaders.length);
+    if (
+        (!bundled && !app) ||
+        (app && (appHeaders.length !== 1 || !/^[a-z][a-zA-Z0-9_]*$/.test(app.alias.text)))
+    )
         fail(input.root, 'application-header', 'Application requires exactly one platform alias');
-    if (!app.path.startsWith('./') && !app.path.startsWith('../'))
-        fail(input.root, 'package-path', 'Only local platform paths are supported');
-    const expectedRoot = normalizeModulePath(`${moduleDirectory(input.root.path)}/${app.path}`);
+    const alias = app?.alias.text ?? defaultPlatformAlias;
+    if (!bundled && !app!.path.startsWith('./') && !app!.path.startsWith('../'))
+        fail(
+            input.root,
+            'package-path',
+            'Only local platform paths and laminar:default are supported',
+        );
+    const expectedRoot = bundled
+        ? defaultPlatformRoot
+        : normalizeModulePath(`${moduleDirectory(input.root.path)}/${app!.path}`);
     if (expectedRoot !== moduleDirectory(input.contract.path))
         fail(
             input.root,
@@ -731,7 +753,11 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             'Contract requires platform, requires and exposes headers',
         );
     const configured = loadPlatformConfig(input.config);
-    if (configured.id !== declaration.name || configured.root !== expectedRoot)
+    if (
+        configured.id !== declaration.name ||
+        configured.root !== expectedRoot ||
+        (bundled && configured.id !== defaultPlatformId)
+    )
         fail(
             input.config,
             'contract-identity',
@@ -804,20 +830,24 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const main = requirements.items.find((r) => r.kind === 'value' && r.name.text === 'main');
     const options = platformModuleOptions(
         platform,
-        app.alias.text,
-        moduleDirectory(input.root.path),
+        alias,
+        input.sourceRoot ?? moduleDirectory(input.root.path),
         input.host,
         [input.contract],
         input.linkedModules,
         input.root.id,
         main?.kind === 'value' && main.ann.type === 'fn'
-            ? { arity: main.ann.args.length, linkStart: input.linkStart ?? input.root.text.length }
+            ? {
+                  arity: main.ann.args.length,
+                  linkStart: input.linkStart ?? input.root.text.length,
+                  allowEmpty: bundled,
+              }
             : undefined,
     );
     const extras = modules.map((name) => {
         try {
             return options.resolveImport!({
-                path: `${app.alias.text}.${name}`,
+                path: `${alias}.${name}`,
                 importer: input.contract,
                 sourceRoot: expectedRoot,
             })!;
@@ -835,13 +865,24 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         headerItems(source);
     };
     options.mode = input.mode;
+    options.ints = input.ints;
     options.typeErrors = input.typeErrors ?? 'strict';
     options.onTypeErrors = input.onTypeErrors;
     // Contract type names resolve in the platform scope, independently of application
     // spelling. Fresh compiler-only aliases cannot be named by application source.
     let contractPrefix = 'PlatformContract';
     while (input.root.text.includes(contractPrefix)) contractPrefix += 'Internal';
-    options.rootImports = extras.map((source, i) => ({ source, alias: `${contractPrefix}${i}` }));
+    options.rootImports = extras.flatMap((source, i) => {
+        const name = modules[i]!;
+        const imports: NonNullable<ModuleGraphOptions['rootImports']>[number][] = [
+            { source, alias: `${contractPrefix}${i}` },
+        ];
+        if (bundled && platform.exposes.includes(name))
+            imports.push({ source, alias: name, defaultImport: true });
+        const linkedAlias = bundled ? input.bundledDefault!.linkImports.get(name) : undefined;
+        if (linkedAlias) imports.push({ source, alias: linkedAlias });
+        return imports;
+    });
     const contractPlatform = {
         ...platform,
         requirements: platform.requirements.map((requirement) => {

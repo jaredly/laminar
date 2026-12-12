@@ -63,7 +63,7 @@ const namesMain = (item: TopItem): boolean => {
  */
 export function wrapImplicitMain(
     items: readonly TopItem[],
-    options: { arity: number; linkStart: number },
+    options: { arity: number; linkStart: number; allowEmpty?: boolean },
 ): ImplicitMainResult {
     const { arity, linkStart } = options;
     // The appended link and probe text is not user code, whatever it contains.
@@ -81,12 +81,21 @@ export function wrapImplicitMain(
             mainLoc: defined.loc,
         };
     }
-    // No expressions: today's `platform/missing-requirement` applies, so nothing changes.
-    if (!expressions.length) return { kind: 'none' };
-    const [first] = expressions;
-    // A `const`, type or import named `main` is not a definition for this rule, so the
-    // existing duplicate and conflict diagnostics apply: do not wrap.
     if (written.some(namesMain)) return { kind: 'none' };
+    const [first] = expressions;
+    if (!first) {
+        if (!options.allowEmpty || arity !== 0) return { kind: 'none' };
+        // A bundled default application may consist only of definitions or tests.
+        const loc = 0;
+        const main: TopItem = {
+            type: 'fn',
+            name: 'main',
+            args: [],
+            body: { type: 'tuple', items: [], loc },
+            loc,
+        };
+        return { kind: 'wrapped', items: [main, ...items], loc };
+    }
     // Rule 2: a `main` that takes arguments cannot be implicit.
     if (arity > 0) {
         return {

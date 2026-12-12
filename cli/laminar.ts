@@ -1,5 +1,10 @@
 #!/usr/bin/env bun
-import { compileWasmSource } from '../src/compiler-core.ts';
+import {
+    compileLinearProgram,
+    compileWasmProgram,
+    compileWasmSource,
+} from '../src/compiler-core.ts';
+import { usesDefaultPlatform } from '../src/default-platform.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
@@ -107,7 +112,8 @@ const usage = `usage: laminar check <file> [--published]
            snapshots and recipes without invoking a foreign tool; build/run assemble and cache.
        emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
        test: [--dependencies] (include reached modules once, dependency first)
-       all: [--source-root <directory>] (default: entry directory)
+       all: [--default-platform] (opt into laminar:default for files without an app header)
+            [--source-root <directory>] (default: entry directory)
             [--error-format full|short] (default: full)
             [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)
        emit/build/run/test: [--type-errors strict|defer] (default: defer)
@@ -140,6 +146,7 @@ function parseArgs(argv: string[]) {
         published: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         adapter: undefined as string | undefined,
+        defaultPlatform: false,
         programArgs: [] as string[],
     };
     for (let i = 0; i < rest.length; i++) {
@@ -152,7 +159,8 @@ function parseArgs(argv: string[]) {
             flags.adapter = rest[++i];
             if (!flags.adapter)
                 throw new CompileError('usage', 'usage', `--adapter needs an adapter id\n${usage}`);
-        } else if (arg === '--source-root') {
+        } else if (arg === '--default-platform') flags.defaultPlatform = true;
+        else if (arg === '--source-root') {
             const root = rest[++i];
             if (!root || root.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--source-root needs a directory');
@@ -378,12 +386,13 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
-        const platformApp = isPlatformApplication(source);
+        const bundled = usesDefaultPlatform(source, args.defaultPlatform);
+        const platformApp = bundled || isPlatformApplication(source);
         if (args.adapter && !platformApp)
             throw new CompileError(
                 'usage',
                 'usage',
-                '--adapter needs an application with an app header',
+                '--adapter needs an app header or --default-platform',
             );
         // `check` is strict; the commands that execute or emit defer unless told otherwise.
         const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
@@ -406,8 +415,8 @@ async function main(argv: string[]): Promise<number> {
                     '--published is not supported for platform applications',
                 );
             const supported = ['native', 'wasm32', 'go', 'ts', 'ts-browser', 'wasm-browser'];
-            const target = args.command === 'test' ? undefined : (args.target ?? 'native');
-            if (target && !supported.includes(target))
+            const target = args.command === 'test' && !bundled ? 'native' : args.target;
+            if (!bundled && !supported.includes(target))
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
@@ -417,8 +426,11 @@ async function main(argv: string[]): Promise<number> {
                 file,
                 text: source,
                 sourceId: canonical,
-                target: target ?? 'native',
+                target,
                 adapterId: args.adapter,
+                defaultPlatform: args.defaultPlatform,
+                sourceRoot: args.sourceRoot,
+                ints: args.ints,
                 typeErrors,
                 mode: args.mode,
                 optimize: args.optimize,
@@ -443,40 +455,87 @@ async function main(argv: string[]): Promise<number> {
                         : error;
                 }
             };
+            const project = prepare(request);
             if (args.command === 'test') {
-                const project = prepare({
-                    ...request,
-                    resolveTarget: (profile) =>
-                        profile === 'ts-node'
-                            ? detectTsTarget()
-                            : profile === 'ts-browser'
-                              ? detectTsBrowserTarget()
-                              : profile === 'wasm-browser'
-                                ? detectWasmBrowserTarget()
-                                : detectTarget(
-                                      profile === 'c-native'
-                                          ? 'native'
-                                          : profile === 'emscripten-node'
-                                            ? 'wasm32'
-                                            : 'go',
-                                  ),
-                });
-                const reports = runTests(project.root.text, {
+                const options = {
                     ...project.moduleOptions,
                     platformSelection: project.selection,
-                    source: { id: project.root.id, path: resolve(file) },
-                    typeErrors,
-                    onTypeErrors,
+                    source: { id: project.root.id, path: project.root.path },
                     dependencies: args.dependencies,
                     filter: args.filter,
                     ...nodeHost(),
-                });
+                };
+                const reports =
+                    bundled && target !== 'reference'
+                        ? runCompiledTests(project.root.text, {
+                              ...options,
+                              target: project.spec.target,
+                              optimize: args.optimize,
+                              sanitize: args.sanitize,
+                          })
+                        : runTests(project.root.text, options);
                 process.stdout.write(formatReports(reports, file));
                 return reports.some((r) => r.failure) ? 1 : 0;
             }
-            const project = prepare(request);
             if (args.command === 'check') {
                 console.log(`${file}: ok`);
+                return 0;
+            }
+            if (bundled && target === 'reference')
+                return Number(executeTypedProgram(project.program, nodeHost()));
+            if (bundled && (target === 'js' || target === 'linear')) {
+                const program = compileLinearProgram(
+                    project.program,
+                    project.checked.graph.sources,
+                    {
+                        mode: project.checked.graph.policy.mode,
+                        onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
+                    },
+                );
+                if (args.command === 'run')
+                    return Number(runJs(program, { stdout: (text) => process.stdout.write(text) }));
+                const text =
+                    target === 'linear' ? printLinearProgram(program) + '\n' : emitJs(program);
+                if (args.output) writeFileSync(args.output, text);
+                else process.stdout.write(text);
+                return 0;
+            }
+            if (bundled && target === 'wasm') {
+                if (args.exports.length || args.sanitize)
+                    throw new CompileError(
+                        'usage',
+                        'usage',
+                        '--target wasm takes no --export or --sanitize',
+                    );
+                const compiled = compileWasmProgram(
+                    project.program,
+                    project.checked.graph.sources,
+                    {
+                        exitCode: true,
+                        optimization: { optimize: args.optimize },
+                        specializeLenses: args.specializeLenses.map(
+                            (name) => project.checked.rootScope.values.get(name) ?? name,
+                        ),
+                    },
+                );
+                if (args.command === 'run') {
+                    const result = runWasm(compiled.bytes);
+                    process.stdout.write(result.output);
+                    return result.status ?? 70;
+                }
+                if (args.command === 'emit' && args.concrete) {
+                    const text = printConcreteProgram(compiled.concrete) + '\n';
+                    if (args.output) writeFileSync(args.output, text);
+                    else process.stdout.write(text);
+                } else {
+                    if (!args.output)
+                        throw new CompileError(
+                            'usage',
+                            'usage',
+                            'Binary Wasm output needs -o <module.wasm>',
+                        );
+                    writeFileSync(args.output, compiled.bytes);
+                }
                 return 0;
             }
             if (args.command === 'run') {

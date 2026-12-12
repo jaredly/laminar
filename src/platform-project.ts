@@ -35,6 +35,8 @@ import {
     type ValidatedAssemblySection,
 } from './boundary/index.ts';
 import { collectFile, collectTree } from './boundary/assemble/index.ts';
+import { defaultPlatformHostFiles } from './default-platform-hosts.ts';
+import { prepareDefaultPlatform, usesDefaultPlatform } from './default-platform.ts';
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { CompileError, type TypeErrorMode } from './frontend.ts';
 import type { Mode } from './frontend/mode.ts';
@@ -97,9 +99,12 @@ export type PlatformProjectRequest = {
     text: string;
     /** Canonical identity of the application root. */
     sourceId: string;
-    /** `native` or `go`, as `--target` spells them. */
+    /** A CLI target name (`native`, `go`, `ts`, etc.). */
     target: string;
     adapterId?: string;
+    defaultPlatform?: boolean;
+    sourceRoot?: string;
+    ints?: 'default' | 'exact';
     typeErrors: TypeErrorMode;
     mode?: Mode;
     optimize?: boolean;
@@ -210,8 +215,8 @@ export function schemaFingerprints(
 export function deriveAssemblyFiles(
     packageRoot: string,
     section: ValidatedAssemblySection,
+    materializer = diskInputMaterializer(packageRoot),
 ): AssemblyFile[] {
-    const materializer = diskInputMaterializer(packageRoot);
     const files: AssemblyFile[] = [];
     const seen = new Set<string>();
     const problems: { code: string; message: string }[] = [];
@@ -289,7 +294,7 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
 };
 
 /**
- * Check an explicit-platform application and everything it needs to assemble. The adapter is
+ * Check a platform application and everything it needs to assemble. The adapter is
  * selected before the target is resolved, so an unsupported selection fails before any tool runs.
  */
 export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
@@ -300,11 +305,40 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         path: realpathSync(resolve(request.file)),
         text: request.text,
     };
+    if (usesDefaultPlatform(application.text, request.defaultPlatform)) {
+        // In-process runners use the same runtime-service inventory as the TS node adapter,
+        // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
+        const profile = ['reference', 'linear', 'js', 'wasm'].includes(request.target)
+            ? 'ts-node'
+            : profileForTarget(request.target);
+        const prepared = prepareDefaultPlatform(application, {
+            profile,
+            resolveTarget: request.resolveTarget ?? resolveProfileTarget,
+            host: request.moduleHost ?? createFilesystemModuleHost(),
+            adapterId: request.adapterId,
+            sourceRoot: request.sourceRoot,
+            ints: request.ints,
+            mode: request.mode,
+            typeErrors: request.typeErrors,
+            onTypeErrors: request.onTypeErrors,
+        });
+        return attachAssembly(
+            prepared,
+            prepared.root,
+            prepared.packageRoot,
+            prepared.packageContents,
+            memoryInputMaterializer({ files: defaultPlatformHostFiles }),
+        );
+    }
     const app = headerItems(application).find((h) => h.type === 'app-header');
     if (!app)
         throw failure('application-header', 'Application has no platform header', application);
     if (!app.path.startsWith('./') && !app.path.startsWith('../'))
-        throw failure('package-path', 'Only local platform paths are supported', application);
+        throw failure(
+            'package-path',
+            'Only local platform paths and laminar:default are supported',
+            application,
+        );
     const lexicalRoot = resolve(dirname(application.path), app.path);
     if (!existsSync(lexicalRoot))
         throw failure('package-path', `Platform directory ${app.path} does not exist`, application);
@@ -329,15 +363,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         ? readText(join(packageRoot, configured.link.source), 'link source', application)
         : '';
     const { root, linkStart } = linkApplication(application, configured, app.alias.text, link);
-    const target =
-        request.resolveTarget?.(profile) ??
-        (profile === 'ts-node'
-            ? detectTsTarget()
-            : profile === 'ts-browser'
-              ? detectTsBrowserTarget()
-              : profile === 'wasm-browser'
-                ? detectWasmBrowserTarget()
-                : detectTarget(request.target as 'native' | 'wasm32' | 'go'));
+    const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
     const prepared = preparePlatformProject({
         root,
         contract,
@@ -353,6 +379,46 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         linkStart,
     });
 
+    const moduleSources = (configured.modules ?? []).map((name) => [
+        name,
+        readText(join(packageRoot, `${name}.lm`), `module ${name}`),
+    ]);
+    return attachAssembly(prepared, root, packageRoot, {
+        contract: contract.text,
+        // Canonical parsed config, not raw text: reformatting platform.json must not
+        // invalidate the cache, but any recipe change must.
+        config: JSON.parse(config.text),
+        modules: moduleSources,
+        link,
+    });
+}
+
+function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
+    switch (profile) {
+        case 'ts-node':
+            return detectTsTarget();
+        case 'ts-browser':
+            return detectTsBrowserTarget();
+        case 'wasm-browser':
+            return detectWasmBrowserTarget();
+        case 'c-native':
+            return detectTarget('native');
+        case 'emscripten-node':
+            return detectTarget('wasm32');
+        case 'go-native':
+            return detectTarget('go');
+    }
+}
+
+function attachAssembly(
+    prepared: ReturnType<typeof preparePlatformProject>,
+    root: SourceUnit,
+    packageRoot: string,
+    packageContents: object,
+    materializer?: ReturnType<typeof diskInputMaterializer>,
+): PreparedPlatformProject {
+    const { adapter } = prepared;
+    const { profile } = adapter;
     // The adapter's assembly declaration decides the host files; the coordinator assigns the
     // generated bindings file a fixed path outside any author-controlled tree.
     const section = validateAssemblyDeclaration(
@@ -370,7 +436,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             'assembly/invalid-declaration',
             section.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
-    const files = deriveAssemblyFiles(packageRoot, section.value);
+    const files = deriveAssemblyFiles(packageRoot, section.value, materializer);
     // The bindings file is generated from the checked operation and entry IDs, never authored.
     const bindingFile = prepared.spec.bindings;
     if (bindingFile?.kind === 'parsed')
@@ -386,24 +452,10 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         files,
     };
 
-    const moduleSources = (configured.modules ?? []).map((name) => [
-        name,
-        readText(join(packageRoot, `${name}.lm`), `module ${name}`),
-    ]);
     const fingerprints = [
         {
-            // Canonical parsed config, not raw text: reformatting platform.json must not
-            // invalidate the cache, but any recipe change must. The parse is repeated from
-            // text `loadPlatformConfig` already accepted, so it cannot fail here.
             id: 'platform-package',
-            fingerprint: stableHash(
-                canonicalJson({
-                    contract: contract.text,
-                    config: JSON.parse(config.text),
-                    modules: moduleSources,
-                    link,
-                }),
-            ),
+            fingerprint: stableHash(canonicalJson(packageContents)),
         },
         {
             id: 'platform-runtime-services',
