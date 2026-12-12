@@ -278,6 +278,10 @@ Option and bytes; constructor/helper roundtrips and explicit conversion tests. V
 opaque nominals retain their visibility. No wrapper allocation, required accessor call or hidden
 recursive copy.
 
+Results: [platform-retained-value-bindings-stage2.md](platform-retained-value-bindings-stage2.md)
+(`src/backend/boundary-reference.ts`, `src/backends/ts/reference.ts`, `generateTsReferenceBindings`,
+tests in `test/ts/retained-values.test.ts`). ABI 3 emits as a static module; the factory is stage 4.
+
 ### 3. Bridge hosted calls and ownership faithfully
 
 Use the same reference plan on exported wrappers and hosted arguments, results and checked-error

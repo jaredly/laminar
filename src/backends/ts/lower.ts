@@ -98,6 +98,21 @@ export type TsOptions = {
     boundary?: TsBoundaryOptions;
     /** Specifier of the generated public bindings module (type-only import). */
     bindingsModule?: string;
+    /**
+     * Platform products on the reference interface (ABI 3): exported wrappers take and return the
+     * program's own runtime values unchanged, with no wire adapter, and are typed by the public
+     * declarations in the bindings module. `exports` maps each wrapper's foreign symbol to the
+     * printed (`qualifier`-prefixed) TypeScript type of every parameter and of the result. The
+     * program imports the bindings module as `import type * as <qualifier>`, so no public name can
+     * collide with a program-internal one.
+     */
+    reference?: {
+        readonly qualifier: string;
+        readonly exports: ReadonlyMap<
+            string,
+            { readonly parameters: readonly string[]; readonly result: string }
+        >;
+    };
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
 
@@ -276,6 +291,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         u.signature.quantified.forEach((_, k) => moduleNames.taken.add(genericName(k)));
     for (const spec of exportSpecs) moduleNames.taken.add(identifier(spec.name));
     for (const runtime of options.runtimeExports ?? []) moduleNames.taken.add(runtime);
+    // The reference interface exports `values` from the program module, and imports the bindings
+    // module under a namespace; neither name may be taken by a program-internal declaration.
+    if (options.reference) {
+        moduleNames.taken.add('values');
+        moduleNames.taken.add(options.reference.qualifier);
+    }
     for (const u of [...units.values(), ...(library ? [] : roots)]) {
         if (u.definition) {
             const binding = u.bindings.find(
@@ -436,6 +457,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             publicName === 'startProgram' ||
             publicName === 'setHost' ||
             publicName === 'program' ||
+            (options.reference !== undefined && publicName === 'values') ||
             runtimeNames.has(publicName)
         )
             reject(`the public name ${publicName} is already taken`);
@@ -473,8 +495,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 ? wire.parameters[k]
                 : undefined;
         const publicResult = wire && needsAdapter(wire.result) ? wire.result : undefined;
+        const referenceSignature = options.reference?.exports.get(spec.name);
         const argument = (a: SemanticFlow, k: number): string => {
             const plan = publicParameter(k);
+            // The reference interface hands the program's runtime value over unchanged; the public
+            // declaration and the internal type describe one layout, and the cast only bridges the
+            // two spellings (a vector, an opaque nominal) without touching the value.
+            if (referenceSignature && !borrowedHandle(a))
+                return normalize(cast(publicParameters[k]!, flow(subFlow(a)), true), subFlow(a));
             return borrowedHandle(a)
                 ? `rt.cell<unknown, unknown>({tag: ${q(resourceIdentity((a as SemanticFlow & { tag: 'flow' }).read)!)}, items: [${publicParameters[k]}]}) as any`
                 : plan
@@ -492,16 +520,22 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         // must call `setHost` first; that keeps the exported signature free of host plumbing.
         const result = flow(subFlow(fn.result));
         const internal = suspending ? `rt.runProgram(${call}) as ${result}` : call;
-        const run = publicResult ? toPublic(publicResult, `(${internal})`) : internal;
+        const run = referenceSignature
+            ? cast(`(${internal})`, referenceSignature.result, true)
+            : publicResult
+              ? toPublic(publicResult, `(${internal})`)
+              : internal;
         const body = options.entryGuard
             ? `if (entryActive) throw new LifecycleError('entry is not available'); entryActive = true; try { return ${run}; } finally { entryActive = false; }`
             : `return ${run};`;
         const wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
             .map(
                 (a, k) =>
-                    `${publicParameters[k]}: ${borrowedHandle(a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true) : flow(subFlow(a))}`,
+                    `${publicParameters[k]}: ${referenceSignature ? referenceSignature.parameters[k]! : borrowedHandle(a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true) : flow(subFlow(a))}`,
             )
-            .join(', ')}): ${publicResult ? tsWireType(publicResult) : result} { ${body} }`;
+            .join(
+                ', ',
+            )}): ${referenceSignature ? referenceSignature.result : publicResult ? tsWireType(publicResult) : result} { ${body} }`;
         wrappers.push(wrapper);
     }
     const { literal, native, nativeExpression } = scalarLowering(
@@ -2326,10 +2360,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             .filter((entry) => publicRecords.has(entry.fingerprint))
             .map((entry) => entry.name),
     ];
-    const typeImport =
-        importedTypes.length && options.bindingsModule
-            ? `import type { ${importedTypes.join(', ')} } from ${q(options.bindingsModule)};\n`
-            : '';
+    const typeImport = options.reference
+        ? `import type * as ${options.reference.qualifier} from ${q(options.bindingsModule ?? './bindings.js')};\n`
+        : importedTypes.length && options.bindingsModule
+          ? `import type { ${importedTypes.join(', ')} } from ${q(options.bindingsModule)};\n`
+          : '';
     // Every signature-position plan that crosses in public form; the adapters are generated from
     // these (not from the shared aggregates) because a list's container is a per-position fact.
     const adapted: WireValuePlan[] = [];

@@ -2,7 +2,7 @@
 // planning. ABI 3 (TypeScript profiles only) is accepted by validation, keeps the semantic
 // argument modes and the nominal identity and runtime container of every type, and yields a
 // deterministic `ReferenceBoundaryPlan` that is not forced through the structural wire copy. ABI 1
-// and 2 are unchanged. Emission and the executed bindings are later stages.
+// and 2 are unchanged. Emission is stage 2 (test/ts/retained-values.test.ts); the program factory and ownership bridging are later.
 //
 //   1. planning       recursive `Node(Msg)`, distinct nominals of one layout, Option, opaque
 //                     values, lists, vectors, bytes, tuples and every argument mode
@@ -716,9 +716,11 @@ describe('reference interface is unavailable where it cannot exist', () => {
         );
     });
 
-    it('does not plan or emit a reference interface through the copying paths', () => {
+    it('does not plan the reference interface through the copying paths, and emits it separately', () => {
         const boundary = validated(SMALL);
-        expect(() => emitBoundary(boundary)).toThrow('not implemented yet');
+        // Stage 2: emission exists and has its own generator (test/ts/retained-values.test.ts).
+        const emitted = emitBoundary(boundary);
+        expect(emitted.files.map((file) => file.path)).toContain('laminar_generated/bindings.ts');
         expect(() => planTsBoundary(boundary)).toThrow('planReferenceBoundary');
         const legacy = validated({ ...SMALL, abi: 1 });
         expect(() => planReferenceBoundary(legacy)).toThrow('no reference interface');

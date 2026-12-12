@@ -1,0 +1,143 @@
+// The program module's half of the TypeScript reference interface (ABI 3): `values`, the helpers
+// that need the program's own runtime. Constructing a `Vector`, copying bytes and the explicit
+// `toHost` / `fromHost` materializers live here because they use the runtime's `Vector`, and the
+// public bindings module must stay importable without the program (no initialization cycle).
+//
+// Nothing here runs when the program is entered: `values` is built once, as a table of layout
+// shapes (see `referenceShape`) and thin closures. The materializers walk a value only when a host
+// asks, guided by the shape table, so a recursive type is described once and never expanded.
+// Validation in `fromHost` reuses the wire adapters' helpers (`WIRE_HELPERS`), which are emitted
+// beside it; the structural spellings of ABI 1/2 conversions are unchanged.
+import type { ReferenceBoundaryPlan } from '../../backend/boundary-plan.ts';
+import {
+    referenceNames,
+    referenceShapeTable,
+    referenceType,
+} from '../../backend/boundary-reference.ts';
+import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
+import { WIRE_HELPERS } from './wire.ts';
+
+const q = JSON.stringify;
+
+/**
+ * The interpreter. `d` is a `ReferenceShape`; `v` an internal value (`toHost`) or a host value
+ * (`fromHost`). `depth` counts nominal hops, the same unit as the structural ABI's cap.
+ */
+const INTERPRETER = `const LM_REF_MAX_DEPTH = ${LM_WIRE_MAX_DEPTH};
+function __lm_ref_deep(depth: number, path: string): void { if (depth >= LM_REF_MAX_DEPTH) __lm_fail(path, 'nesting is deeper than ' + LM_REF_MAX_DEPTH + ' levels'); }
+function __lm_ref_has(object: object, key: string): boolean { return Object.prototype.hasOwnProperty.call(object, key); }
+function __lm_ref_to(d: any, v: any, depth: number): any {
+    if (typeof d === 'string') return v;
+    switch (d.t) {
+        case 'named': __lm_ref_deep(depth, 'internal value'); return __lm_ref_to(__lm_ref_shapes[d.n], v, depth + 1);
+        case 'box': return __lm_ref_to(d.r, v.items[0], depth);
+        case 'rec': { const out: any = {}; for (const [key, shape] of d.f) out[key] = __lm_ref_to(shape, v[key], depth); return out; }
+        case 'sum': {
+            const payload = __lm_ref_has(d.c, v.tag) ? d.c[v.tag] : undefined;
+            if (payload === undefined) return __lm_fail('internal union', 'unknown case ' + String(v.tag));
+            return payload.length ? { tag: v.tag, items: payload.map((shape: any, i: number) => __lm_ref_to(shape, v.items[i], depth)) } : { tag: v.tag };
+        }
+        case 'tuple': return d.i.map((shape: any, i: number) => __lm_ref_to(shape, v[i], depth));
+        case 'list': { const out: any[] = []; let cell = v; while (cell.tag === 'cons') { out.push(__lm_ref_to(d.e, cell.items[0], depth)); cell = cell.items[1]; } return out; }
+        case 'vector': return v.items.map((item: any) => __lm_ref_to(d.e, item, depth));
+        case 'bytes': return Uint8Array.from(v.items as number[]);
+    }
+}
+function __lm_ref_from(d: any, h: unknown, path: string, depth: number): any {
+    if (typeof d === 'string') {
+        switch (d) {
+            case 'unit': return __lm_unit(h, path);
+            case 'bool': return __lm_bool(h, path);
+            case 'u8': return __lm_word(h, path, 255, 'U8');
+            case 'u32': return __lm_word(h, path, 4294967295, 'U32');
+            case 'int': return LM_REF_EXACT ? __lm_ref_exact(h, path) : __lm_int(h, path);
+            case 'u64': return __lm_u64(h, path);
+            case 'float': return __lm_float(h, path);
+            case 'string': return __lm_string(h, path);
+            default: return h;
+        }
+    }
+    switch (d.t) {
+        case 'named': __lm_ref_deep(depth, path); return __lm_ref_from(__lm_ref_shapes[d.n], h, path, depth + 1);
+        case 'box': return { tag: d.tag, items: [__lm_ref_from(d.r, h, path, depth)] };
+        case 'rec': { __lm_object(h, path); const out: any = {}; for (const [key, shape] of d.f) out[key] = __lm_ref_from(shape, __lm_prop(h, key, path), path + '.' + key, depth); return out; }
+        case 'sum': {
+            const tag = __lm_tag(h, path);
+            const payload = __lm_ref_has(d.c, tag) ? d.c[tag] : undefined;
+            if (payload === undefined) return __lm_fail(path, 'unknown case ' + JSON.stringify(tag));
+            const where = path + '.' + tag;
+            if (!payload.length) { __lm_bare(h, where); return { tag, items: [] }; }
+            const items = __lm_items(h, payload.length, where);
+            return { tag, items: payload.map((shape: any, i: number) => __lm_ref_from(shape, items[i], where + '.items[' + i + ']', depth)) };
+        }
+        case 'tuple': {
+            if (!Array.isArray(h) || h.length !== d.i.length) return __lm_fail(path, 'expected an array of ' + d.i.length);
+            return d.i.map((shape: any, i: number) => __lm_ref_from(shape, h[i], path + '[' + i + ']', depth));
+        }
+        case 'list': case 'vector': return __lm_list(h, path, (x: unknown, p: string): any => __lm_ref_from(d.e, x, p, depth), d.t === 'vector');
+        case 'bytes': return __lm_bytes(h, path);
+    }
+}
+`;
+
+/**
+ * Source appended to the program module of an ABI 3 boundary: the layout shape table, the
+ * materializer interpreter and `export const values`. `qualifier` is the namespace the program
+ * imports the bindings module under (`import type * as <qualifier>`).
+ */
+export function referenceValuesSource(
+    plan: ReferenceBoundaryPlan,
+    exact: boolean,
+    qualifier: string,
+): string {
+    const names = referenceNames(plan.declarations);
+    const shapes = referenceShapeTable(plan);
+    const convert = plan.declarations
+        .filter((entry) => entry.kind !== 'opaque')
+        .map((entry) => {
+            const name = names.get(entry.fingerprint)!.name;
+            return `        ${q(name)}: { toHost: (value: any) => __lm_ref_to({ t: 'named', n: ${q(name)} }, value, 0), fromHost: (host: any) => __lm_ref_from({ t: 'named', n: ${q(name)} }, host, ${q(name)}, 0) },`;
+        });
+    return `
+${WIRE_HELPERS}const LM_REF_EXACT = ${exact};
+function __lm_ref_exact(v: unknown, path: string): bigint { if (typeof v !== 'bigint' || BigInt.asIntN(64, v) !== v) return __lm_fail(path, 'expected an Int bigint'); return v; }
+const __lm_ref_shapes: Record<string, any> = ${q(shapes)};
+${INTERPRETER}
+export const values: ${qualifier}.LmValues = {
+    vector: <T>(items: T[]): any => new Vector<T>(items),
+    copyFromUint8Array: (bytes: Uint8Array): any => new Vector<number>(Array.from(bytes)),
+    copyToUint8Array: (bytes: any): Uint8Array => Uint8Array.from(bytes.items as number[]),
+    host: {
+${convert.join('\n')}
+    },
+};
+`;
+}
+
+/**
+ * The printed, `qualifier`-prefixed public type of every exported wrapper's parameters and result,
+ * keyed by foreign symbol: what `lowerTs` annotates the wrappers with.
+ */
+export function referenceExportTypes(
+    plan: ReferenceBoundaryPlan,
+    exact: boolean,
+    qualifier: string,
+): ReadonlyMap<string, { readonly parameters: readonly string[]; readonly result: string }> {
+    const options = {
+        exact,
+        mode: 'runtime' as const,
+        names: referenceNames(plan.declarations),
+        qualifier: `${qualifier}.`,
+    };
+    return new Map(
+        plan.exports.map((entry) => [
+            entry.symbol,
+            {
+                parameters: entry.signature.parameters.map((parameter) =>
+                    referenceType(parameter.plan, options),
+                ),
+                result: referenceType(entry.signature.result.plan, options),
+            },
+        ]),
+    );
+}
