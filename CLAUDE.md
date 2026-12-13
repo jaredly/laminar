@@ -28,3 +28,15 @@ bun test ./test/changed.test.ts -t 'top-level contributor'  # one Bun test by na
 - `check` and the programmatic APIs are strict by default. CLI `run`, `build`, `emit`, and `test` can report type errors yet succeed if the invalid code is never reached; pass `--type-errors strict` to reject them. Bun tests set `LAMINAR_VERIFY_IR=1`; set it before launching the CLI to debug an IR invariant.
 
 The [architecture guide](docs/architecture.md) links phase contracts and describes corpus ownership. Many root-level `src/` evaluators are historical; start at the compiler entry points above when changing current semantics.
+
+## Development cycle
+
+How to write a plan:
+- plans go in docs/plans/[slug].md
+- plans should contain concrete implementation phases
+- call out any design decisions made
+
+How to implement a plan:
+- use a new worktree based off of local main unless otherwise specified
+- use a clean, no-context subagent to implement and commit each phase
+- once complete, move the plan to docs/done/
