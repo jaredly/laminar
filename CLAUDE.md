@@ -35,6 +35,8 @@ How to write a plan:
 - plans go in docs/plans/[slug].md
 - plans should contain concrete implementation phases
 - call out any design decisions made
+- in a choice between a clean design and backwards compatability, choose the clean design
+- performance is important, but not so much that it should lead to a convoluted design
 
 How to implement a plan:
 - use a new worktree based off of local main unless otherwise specified
