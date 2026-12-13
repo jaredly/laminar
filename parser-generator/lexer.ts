@@ -1,4 +1,6 @@
-import { defaultLayout, projectFragment, sourceFragment, type LayoutKind } from './layout.ts';
+import { defaultLayout, type LayoutKind } from './layout.ts';
+import { LayoutSession } from './layout-cursor.ts';
+import { itemsOf, nodeOfInput } from './layout-shape.ts';
 
 export type WrapperKind = '{' | '[' | '(' | '<' | '[:' | '{:' | '(:';
 export type ListKind = ' ' | ':' | '' | '\n' | '"' | ',' | ';';
@@ -43,8 +45,10 @@ export type Wrapper = {
 /**
  * One node model for ids, operators, wrappers, lists and source sequences. The reader emits
  * `list` only for `,`, `;` and strings; colon, space, newline and adjacency live in sequence
- * gaps. Layout kinds (`' '`, `':'`, `''`, `'\n'`) on a list are the grouped form that
- * projection and `dsl` builders still produce until the consumers are migrated.
+ * gaps. Layout kinds (`' '`, `':'`, `''`, `'\n'`) on a list are only the grouped form that
+ * `dsl.list` builds for printing, which the matcher reads through the legacy-input adapter; no
+ * reader or production consumer makes one. The structural readers (`read`, `readLine`,
+ * `readLines`, `readFile`) return this model: see `lineNodes`.
  */
 export type Node =
     | { type: 'id'; text: string; loc: Loc; end?: Loc }
@@ -116,7 +120,8 @@ export const dsl = {
 type Compact = string | Compact[];
 /**
  * A short description of a node: ids and operators as their text, a source sequence as its atoms
- * with the class of each gap (`['seq', 'a', ' ', 'b']`), wrappers and lists with their children.
+ * with the class of each gap (`['seq', 'a', ' ', 'b']`; a sequence of one atom is that atom),
+ * wrappers and lists with their children.
  * It reads the node as written and builds no grouping. `limit` bounds how many nodes are
  * described, for display of a node that may be a whole file; what is left out reads as `…`.
  */
@@ -134,6 +139,9 @@ export const compact = (node: Node, loc = false, limit?: { left: number }): Comp
         return out;
     };
     // A source sequence is described as written: atoms with the class of each gap between them.
+    // One atom has no gap to describe: it reads as that atom, as it does to the matcher.
+    if (node.type === 'sequence' && !node.tail.length && !loc)
+        return compact(node.head, loc, limit);
     if (node.type === 'sequence') {
         const parts: Compact[] = [
             ...(loc ? [node.loc + ''] : []),
@@ -392,9 +400,18 @@ const unexpected = (text: string, at: number, closer: string | undefined, opener
     return error;
 };
 
-/** Ordinary-node readers use one fixed layout. Source grammar callers retain contents instead. */
-const structuralView = (contents: Node): Node | undefined =>
-    projectFragment(sourceFragment(contents), defaultLayout).node;
+/**
+ * The structural readers below (`read`, `readLine`, `readLines`, `readFile`, `readLinesTolerant`)
+ * return the reader's own nodes: a source sequence for contents
+ * with several atoms (its gaps carry the layout class), a lone atom or wrapper as itself, and
+ * `,`/`;`/string lists with normalized real children. Lines are the entries of the newline
+ * partition under the fixed default layout, as bounded shallow sequences over the same atoms;
+ * nothing is regrouped into colon/space/newline lists.
+ */
+const lineNodes = (contents: Node): Node[] => {
+    const entry = { layout: defaultLayout, session: new LayoutSession() };
+    return itemsOf(entry, contents).map((item) => nodeOfInput(entry, item)!);
+};
 
 /** Read exactly one atom or delimited wrapper, without surrounding trivia. */
 export const read = (text: string, config = defaultConfig): Node => {
@@ -409,7 +426,7 @@ export const read = (text: string, config = defaultConfig): Node => {
     const root = readSourceLayout(text, config).root;
     if (root.type !== 'sequence' || root.tail.length || root.leading.text || root.trailing.text)
         throw new LexError(0, 'expected exactly one atom without surrounding trivia', text.length);
-    return structuralView(root)!;
+    return root.head;
 };
 
 /** Read one structural line, terminated by a newline or EOF, including nested wrappers. */
@@ -418,7 +435,7 @@ export const readLine = (text: string, config = defaultConfig): Node => {
     const result = readSourceSequence(0, text, config, '\n');
     if (result.i < text.length)
         throw new LexError(result.i, 'unexpected text after the end of the line', text.length);
-    const node = structuralView(result.sequence);
+    const node = lineNodes(result.sequence)[0];
     if (!node) throw new LexError(0, 'nothing to lex');
     return node;
 };
@@ -445,13 +462,9 @@ export const readLines = (
     nodes: Node[];
     pos: (loc: number) => { line: number; char: number };
 } => {
-    const root = readSourceLayout(text, config).root;
-    const node = structuralView(root);
-    if (!node) throw new LexError(0, 'there is nothing here to compile', text.length);
-    return {
-        nodes: node.type === 'list' && node.kind === '\n' ? node.children : [node],
-        pos: locLines(text.split('\n')),
-    };
+    const nodes = lineNodes(readSourceLayout(text, config).root);
+    if (!nodes.length) throw new LexError(0, 'there is nothing here to compile', text.length);
+    return { nodes, pos: locLines(text.split('\n')) };
 };
 
 export const readFile = (
@@ -462,18 +475,10 @@ export const readFile = (
     raw: string;
     pos: (loc: number) => { line: number; char: number };
 } => {
-    const lines = readLines(text, config);
-    return {
-        node: {
-            type: 'list',
-            kind: '\n',
-            children: lines.nodes,
-            loc: 0,
-            end: text.length,
-        },
-        pos: lines.pos,
-        raw: text,
-    };
+    const root = readSourceLayout(text, config).root;
+    if (!lineNodes(root).length)
+        throw new LexError(0, 'there is nothing here to compile', text.length);
+    return { node: root, pos: locLines(text.split('\n')), raw: text };
 };
 
 /** Config patterns must match exactly at the cursor and always advance. */
@@ -640,9 +645,8 @@ export function readLinesTolerant(
     options: ReaderOptions = {},
 ) {
     const result = readSourceLayoutTolerant(text, config, options);
-    const node = structuralView(result.root);
     return {
-        nodes: !node ? [] : node.type === 'list' && node.kind === '\n' ? node.children : [node],
+        nodes: lineNodes(result.root),
         errors: result.errors,
         recoveries: result.recoveries,
         complete: result.complete,

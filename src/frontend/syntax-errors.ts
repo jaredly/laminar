@@ -546,13 +546,17 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
 /** A source of parts under the layout the items are read with, charged to the given limits. */
 function sourceFor(limits?: MatchLimits): Source {
     let left = limits?.maxSteps;
-    return new Source(
-        grammar.layoutForRule('TopItem'),
+    const charge =
         left === undefined
             ? undefined
-            : (units) => {
+            : (units: number) => {
                   if ((left! -= units) < 0) throw new MatchLimit();
-              },
+              };
+    // The document's own structure (partitions, slices) is reused; the budget is this walk's.
+    return new Source(
+        grammar.layoutForRule('TopItem'),
+        charge,
+        limits?.session ? limits.session.forOperation(charge) : undefined,
     );
 }
 

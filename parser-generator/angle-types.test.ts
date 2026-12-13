@@ -4,6 +4,7 @@ import {
     defaultConfig,
     grammarConfig,
     readFile,
+    readLines,
     readLinesTolerant,
     scanSource,
     stringify,
@@ -15,11 +16,8 @@ import { formatSource } from '../web/format-source.ts';
 import { typedProgram } from '../test/backend/typed-program.ts';
 
 const tree = (source: string) => readFile(source).node;
-const one = (source: string): Node => {
-    const node = tree(source);
-    if (node.type !== 'list') throw Error('Expected file');
-    return node.children[0];
-};
+/** The first line of the file, as the source nodes the reader makes. */
+const one = (source: string): Node => readLines(source).nodes[0];
 const parse = (rule: string, source: string) => {
     const result = grammar.parse(rule, rule === 'File' ? tree(source) : one(source));
     if (result.type === 'failure') throw Error(rule + ' failed for ' + source);
@@ -32,36 +30,41 @@ const parse = (rule: string, source: string) => {
 
 it('contains commas, whitespace and nested closing angles within type arguments', () => {
     expect(compact(one('Map<K, List<V>>'))).toEqual([
-        '',
+        'seq',
         'Map',
-        ['<,', 'K', ['', 'List', ['<', 'V']]],
+        '',
+        ['<,', 'K', ['seq', 'List', '', ['<', 'V']]],
     ]);
-    expect(compact(one('Box<a>=x'))).toEqual(['', 'Box', ['<', 'a'], '=', 'x']);
+    expect(compact(one('Box<a>=x'))).toEqual(['seq', 'Box', '', ['<', 'a'], '', '=', '', 'x']);
     const wrapper = one('Box<a>');
     expect(wrapper.end).toBe(6);
 });
 
 it('keeps unattached and compound angle operators available', () => {
     for (const op of ['<', '<=', '<<', '<~', '<=>', '>', '>=', '>>']) {
-        expect(compact(one('a ' + op + ' b'))).toEqual([' ', 'a', op, 'b']);
+        expect(compact(one('a ' + op + ' b'))).toEqual(['seq', 'a', ' ', op, ' ', 'b']);
     }
     for (const op of ['<=', '<<', '<=>']) {
-        expect(compact(one('a' + op + 'b'))).toEqual(['', 'a', op, 'b']);
+        expect(compact(one('a' + op + 'b'))).toEqual(['seq', 'a', '', op, '', 'b']);
     }
-    expect(compact(one('1<2'))).toEqual(['', '1', '<', '2']);
+    expect(compact(one('1<2'))).toEqual(['seq', '1', '', '<', '', '2']);
     // Comments separate atoms (lexer-improvements), so this reads like `a <b`.
     expect(compact(one('a/* gap */<b'))).toEqual(compact(one('a <b')));
-    expect(compact(one('a <b'))).toEqual([' ', 'a', ['', '<', 'b']]);
-    expect(compact(readFile('a<b', grammarConfig).node)).toEqual(['\n', ['', 'a', '<', 'b']]);
+    expect(compact(one('a <b'))).toEqual(['seq', 'a', ' ', '<', '', 'b']);
+    expect(compact(readFile('a<b', grammarConfig).node)).toEqual(['seq', 'a', '', '<', '', 'b']);
     expect(compact(readFile('a<b', { ...defaultConfig, attachedAngles: false }).node)).toEqual([
-        '\n',
-        ['', 'a', '<', 'b'],
+        'seq',
+        'a',
+        '',
+        '<',
+        '',
+        'b',
     ]);
     expect(() => tree('a<b')).toThrow('never closed');
 });
 
 it('splits configured prefixes only after an adjacent name', () => {
-    expect(compact(one('Box<~a>'))).toEqual(['', 'Box', ['<', ['', '~', 'a']]]);
+    expect(compact(one('Box<~a>'))).toEqual(['seq', 'Box', '', ['<', ['seq', '~', '', 'a']]]);
     expect(parse('Type', 'Box<~a>')).toEqual(parse('Type', 'Box(~a)'));
     expect(parse('Type', 'Map<~a, Box<~b>>')).toEqual(parse('Type', 'Map(~a, Box(~b))'));
     for (const source of ['Box <~a', 'Box/*gap*/<~a', '1<~a']) {
@@ -78,7 +81,16 @@ it('splits configured prefixes only after an adjacent name', () => {
         { ...defaultConfig, attachedAnglePrefixes: [''] },
     ]) {
         const source = 'Box<~a>';
-        expect(compact(readFile(source, config).node)).toEqual(['\n', ['', 'Box', '<~', 'a', '>']]);
+        expect(compact(readFile(source, config).node)).toEqual([
+            'seq',
+            'Box',
+            '',
+            '<~',
+            '',
+            'a',
+            '',
+            '>',
+        ]);
         expect(
             scanSource(source, config)
                 .filter((t) => t.kind === 'operator')
@@ -87,10 +99,21 @@ it('splits configured prefixes only after an adjacent name', () => {
     }
     const config = { ...defaultConfig, attachedAnglePrefixes: ['!!'] };
     expect(compact(readFile('Box<!!a>', config).node)).toEqual([
-        '\n',
-        ['', 'Box', ['<', ['', '!!', 'a']]],
+        'seq',
+        'Box',
+        '',
+        ['<', ['seq', '!!', '', 'a']],
     ]);
-    expect(compact(readFile('Box<!a>', config).node)).toEqual(['\n', ['', 'Box', '<!', 'a', '>']]);
+    expect(compact(readFile('Box<!a>', config).node)).toEqual([
+        'seq',
+        'Box',
+        '',
+        '<!',
+        '',
+        'a',
+        '',
+        '>',
+    ]);
     expect(() => tree('Box<~a')).toThrow('never closed');
 });
 
@@ -128,7 +151,12 @@ it('prints attached allowed prefixes and retains gaps for disallowed ones', () =
 
 it('retains operator tokens inside angle arguments and nested ordinary wrappers', () => {
     expect(parse('Type', 'Box<(a) => b>')).toEqual(parse('Type', 'Box((a) => b)'));
-    expect(compact(one('Box<(a > b)>'))).toEqual(['', 'Box', ['<', ['( ', 'a', '>', 'b']]]);
+    expect(compact(one('Box<(a > b)>'))).toEqual([
+        'seq',
+        'Box',
+        '',
+        ['<', ['(', ['seq', 'a', ' ', '>', ' ', 'b']]],
+    ]);
 });
 
 it('builds the existing type AST for all application paths', () => {
@@ -183,7 +211,10 @@ it('reports missing angles and recovers at enclosing delimiters', () => {
         opener: 4,
         diagnosticId: 0,
     });
-    expect(result.nodes.map((n) => compact(n))).toEqual([['(', ['', 'Box', ['<', 'a']]], 'x']);
+    expect(result.nodes.map((n) => compact(n))).toEqual([
+        ['(', ['seq', 'Box', '', ['<', 'a']]],
+        'x',
+    ]);
 });
 
 it('scans angle punctuation without splitting arrows or comparisons', () => {

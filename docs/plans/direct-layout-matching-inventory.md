@@ -65,45 +65,45 @@ Apple M5 Pro (18 cores), Bun 1.4.2, 7 samples, 2 warmups, scale 1, single run. M
 whole-workload pass. MAD was at most 8% on every row (almost all at most 3%). Ratio is projected over
 original; `current` was within noise of `projected` everywhere (it is the same code).
 
-| workload/phase | inputs | original | projected | ratio |
-| --- | --- | --- | --- | --- |
-| corpus-valid/reader | 468 | 21.8 | 29.7 | 1.36x |
-| corpus-valid/matcher | 468 | 82.4 | 272.5 | 3.31x |
-| corpus-valid/strict | 468 | 113.7 | 343.3 | 3.02x |
-| corpus-valid/report | 468 | 136.5 | 368.2 | 2.70x |
-| corpus-valid/color | 468 | 203.8 | 386.2 | 1.90x |
-| corpus-valid/format | 245 | 39.1 | 87.2 | 2.23x |
-| corpus-invalid/matcher | 22 | 2.3 | 9.7 | 4.20x |
-| corpus-invalid/strict | 22 | 6.0 | 15.2 | 2.56x |
-| corpus-invalid/report | 22 | 22.0 | 50.9 | 2.31x |
-| corpus-invalid/color | 22 | 21.4 | 36.6 | 1.71x |
-| corpus-recovery/report | 8 | 1.1 | 2.2 | 2.02x |
-| corpus-recovery/color | 8 | 1.4 | 1.8 | 1.35x |
-| many-small-items/reader | 2 | 7.1 | 12.1 | 1.72x |
-| many-small-items/matcher | 2 | 41.7 | 91.5 | 2.20x |
-| many-small-items/strict | 2 | 45.7 | 104.3 | 2.28x |
-| many-small-items/report | 2 | 50.0 | 110.0 | 2.20x |
-| many-small-items/color | 2 | 28.7 | 125.9 | 4.39x |
-| many-small-items/format | 2 | 17.2 | 47.9 | 2.78x |
-| large-sequences/reader | 6 | 3.0 | 4.8 | 1.62x |
-| large-sequences/matcher | 6 | 4.2 | 388.3 | 92.89x |
-| large-sequences/strict | 6 | 6.9 | 394.0 | 56.79x |
-| large-sequences/report | 6 | 7.3 | 35.9 | 4.94x |
-| large-sequences/color | 6 | 15.2 | 46.9 | 3.09x |
-| large-sequences/format | 6 | 6.9 | 16.8 | 2.43x |
-| deep-nesting/reader | 4 | 0.2 | 0.4 | 1.66x |
-| deep-nesting/matcher | 4 | 1.4 | 124.9 | 90.03x |
-| deep-nesting/strict | 4 | 2.2 | 122.7 | 56.46x |
-| deep-nesting/report | 4 | 2.0 | 38.2 | 19.11x |
-| deep-nesting/color | 4 | 4.2 | 65.9 | 15.67x |
-| deep-nesting/format | 4 | 4.8 | 5.3 | 1.11x |
-| malformed/matcher | 2 | 4.4 | 380.3 | 86.92x |
-| malformed/strict | 2 | 5.4 | 377.0 | 69.73x |
-| malformed/report | 4 | 21.1 | 57.9 | 2.75x |
-| malformed/color | 4 | 25.8 | 85.6 | 3.32x |
-| repetition-ambiguity/reader | 6 | 3.0 | 4.7 | 1.58x |
-| repetition-ambiguity/matcher | 6 | 0.9 | 218.9 | 254.12x |
-| repetition-ambiguity/strict | 6 | 3.5 | 228.1 | 64.30x |
+| workload/phase               | inputs | original | projected | ratio   |
+| ---------------------------- | ------ | -------- | --------- | ------- |
+| corpus-valid/reader          | 468    | 21.8     | 29.7      | 1.36x   |
+| corpus-valid/matcher         | 468    | 82.4     | 272.5     | 3.31x   |
+| corpus-valid/strict          | 468    | 113.7    | 343.3     | 3.02x   |
+| corpus-valid/report          | 468    | 136.5    | 368.2     | 2.70x   |
+| corpus-valid/color           | 468    | 203.8    | 386.2     | 1.90x   |
+| corpus-valid/format          | 245    | 39.1     | 87.2      | 2.23x   |
+| corpus-invalid/matcher       | 22     | 2.3      | 9.7       | 4.20x   |
+| corpus-invalid/strict        | 22     | 6.0      | 15.2      | 2.56x   |
+| corpus-invalid/report        | 22     | 22.0     | 50.9      | 2.31x   |
+| corpus-invalid/color         | 22     | 21.4     | 36.6      | 1.71x   |
+| corpus-recovery/report       | 8      | 1.1      | 2.2       | 2.02x   |
+| corpus-recovery/color        | 8      | 1.4      | 1.8       | 1.35x   |
+| many-small-items/reader      | 2      | 7.1      | 12.1      | 1.72x   |
+| many-small-items/matcher     | 2      | 41.7     | 91.5      | 2.20x   |
+| many-small-items/strict      | 2      | 45.7     | 104.3     | 2.28x   |
+| many-small-items/report      | 2      | 50.0     | 110.0     | 2.20x   |
+| many-small-items/color       | 2      | 28.7     | 125.9     | 4.39x   |
+| many-small-items/format      | 2      | 17.2     | 47.9      | 2.78x   |
+| large-sequences/reader       | 6      | 3.0      | 4.8       | 1.62x   |
+| large-sequences/matcher      | 6      | 4.2      | 388.3     | 92.89x  |
+| large-sequences/strict       | 6      | 6.9      | 394.0     | 56.79x  |
+| large-sequences/report       | 6      | 7.3      | 35.9      | 4.94x   |
+| large-sequences/color        | 6      | 15.2     | 46.9      | 3.09x   |
+| large-sequences/format       | 6      | 6.9      | 16.8      | 2.43x   |
+| deep-nesting/reader          | 4      | 0.2      | 0.4       | 1.66x   |
+| deep-nesting/matcher         | 4      | 1.4      | 124.9     | 90.03x  |
+| deep-nesting/strict          | 4      | 2.2      | 122.7     | 56.46x  |
+| deep-nesting/report          | 4      | 2.0      | 38.2      | 19.11x  |
+| deep-nesting/color           | 4      | 4.2      | 65.9      | 15.67x  |
+| deep-nesting/format          | 4      | 4.8      | 5.3       | 1.11x   |
+| malformed/matcher            | 2      | 4.4      | 380.3     | 86.92x  |
+| malformed/strict             | 2      | 5.4      | 377.0     | 69.73x  |
+| malformed/report             | 4      | 21.1     | 57.9      | 2.75x   |
+| malformed/color              | 4      | 25.8     | 85.6      | 3.32x   |
+| repetition-ambiguity/reader  | 6      | 3.0      | 4.7       | 1.58x   |
+| repetition-ambiguity/matcher | 6      | 0.9      | 218.9     | 254.12x |
+| repetition-ambiguity/strict  | 6      | 3.5      | 228.1     | 64.30x  |
 
 What this baseline says:
 
@@ -134,13 +134,13 @@ Gates compare medians measured in the same run (machine speed cancels), require 
 15% MAD (either arm) to count as conclusive, and are encoded in `budget` in
 `bench/layout-matching.ts`. `bun bench/layout-matching.ts --check` exits 1 on any conclusive failure.
 
-| Gate | Typical workloads (`corpus-*`, `many-small-items`) | Stress workloads (`large-sequences`, `deep-nesting`, `malformed`, `repetition-ambiguity`) |
-| --- | --- | --- |
-| reader, current / original | at most 1.5x | at most 1.5x |
-| matcher, strict, report, color, format, current / original | at most 1.25x | at most 2.0x |
-| any phase, current / projected | at most 1.05x (never slower than what it replaces) | same |
-| worst single input, current / original (inputs the original needs at least 0.25 ms for) | at most 2.0x | at most 2.0x |
-| `groupingNodes`, `projectionFrames` in every counted phase | exactly 0, explicitly reported | exactly 0, explicitly reported |
+| Gate                                                                                    | Typical workloads (`corpus-*`, `many-small-items`) | Stress workloads (`large-sequences`, `deep-nesting`, `malformed`, `repetition-ambiguity`) |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| reader, current / original                                                              | at most 1.5x                                       | at most 1.5x                                                                              |
+| matcher, strict, report, color, format, current / original                              | at most 1.25x                                      | at most 2.0x                                                                              |
+| any phase, current / projected                                                          | at most 1.05x (never slower than what it replaces) | same                                                                                      |
+| worst single input, current / original (inputs the original needs at least 0.25 ms for) | at most 2.0x                                       | at most 2.0x                                                                              |
+| `groupingNodes`, `projectionFrames` in every counted phase                              | exactly 0, explicitly reported                     | exactly 0, explicitly reported                                                            |
 
 Rationale: "near-baseline" means a quarter over the original on real source, where the baseline shows
 today's cost is 2x to 3x. Stress inputs get a looser bound because the direct matcher may still pay
@@ -163,17 +163,17 @@ changes it.
 
 ### Matcher, reader and layout core
 
-| File | Contract used today | Stage |
-| --- | --- | --- |
-| `parser-generator/lexer.ts` | `Node` union with `separators?` on wrapper and list; `SourceSeparator`; `SourceGap.separators`; `SourceFixedList.separators`; gap-punctuation helpers (`hard`, `RawSourceGap`, lines ~807 to 890); `structuralView` projects with `defaultLayout` to build ordinary nodes for `read`/`readLine`/`readLines`/`readFile`; `dsl` and `stringify`/`compact` assume list kinds `' '`, `':'`, `''`, `'\n'` | 2, 5 |
-| `parser-generator/layout.ts` | `SourceFragment`, `projectFragment`, `ProjectionSession` (`project`/`intern`/`slice`/`listSlice`), `sourceFromNode`/`fragmentFromNode` (synthetic Node to source), `sourceSeparators`, `sourceContents` | 2 (cursor ops), 6 (delete projection) |
-| `parser-generator/grammar-lexer.ts` | `Grammar.parse`/`parseSource`/`parseFragment`/`projectSource`/`parsePat*`/`trace*`; `Context.projections`; repetition matching around lines 885 to 1030 (`slice`/`listSlice` prefix chunks); `collectBindings`; `malformedLayout(node)` | 3 |
-| `parser-generator/highlight.ts` | own `ProjectionSession` use with action-free matching, budgets and ranking | 5 |
-| `parser-generator/debugFailures.ts` | `compact(failure.rule.node)` display of projected nodes | 4 |
-| `parser-generator/toFile.ts`, `make.ts` | `stringify` of `any`-captured raw code/annotations (`function`, `const`, `import`, `rest:*any`, `ann:any`); `dslHead`; `make.ts` reads grammars with legacy `readFile` | 4 |
-| `parser-generator/self.cst` (+ `self-lexer.ts`) | `:any` and `*any` captures (7), `Grammar.malformedLayout(node)` | 4 |
-| `src/self-back.cst` | three `*any` raw captures | 4 |
-| `parser-generator/json.cst` | `node as Id` cast on a regex capture only | 4 (check) |
+| File                                            | Contract used today                                                                                                                                                                                                                                                                                                                                                                                  | Stage                                 |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `parser-generator/lexer.ts`                     | `Node` union with `separators?` on wrapper and list; `SourceSeparator`; `SourceGap.separators`; `SourceFixedList.separators`; gap-punctuation helpers (`hard`, `RawSourceGap`, lines ~807 to 890); `structuralView` projects with `defaultLayout` to build ordinary nodes for `read`/`readLine`/`readLines`/`readFile`; `dsl` and `stringify`/`compact` assume list kinds `' '`, `':'`, `''`, `'\n'` | 2, 5                                  |
+| `parser-generator/layout.ts`                    | `SourceFragment`, `projectFragment`, `ProjectionSession` (`project`/`intern`/`slice`/`listSlice`), `sourceFromNode`/`fragmentFromNode` (synthetic Node to source), `sourceSeparators`, `sourceContents`                                                                                                                                                                                              | 2 (cursor ops), 6 (delete projection) |
+| `parser-generator/grammar-lexer.ts`             | `Grammar.parse`/`parseSource`/`parseFragment`/`projectSource`/`parsePat*`/`trace*`; `Context.projections`; repetition matching around lines 885 to 1030 (`slice`/`listSlice` prefix chunks); `collectBindings`; `malformedLayout(node)`                                                                                                                                                              | 3                                     |
+| `parser-generator/highlight.ts`                 | own `ProjectionSession` use with action-free matching, budgets and ranking                                                                                                                                                                                                                                                                                                                           | 5                                     |
+| `parser-generator/debugFailures.ts`             | `compact(failure.rule.node)` display of projected nodes                                                                                                                                                                                                                                                                                                                                              | 4                                     |
+| `parser-generator/toFile.ts`, `make.ts`         | `stringify` of `any`-captured raw code/annotations (`function`, `const`, `import`, `rest:*any`, `ann:any`); `dslHead`; `make.ts` reads grammars with legacy `readFile`                                                                                                                                                                                                                               | 4                                     |
+| `parser-generator/self.cst` (+ `self-lexer.ts`) | `:any` and `*any` captures (7), `Grammar.malformedLayout(node)`                                                                                                                                                                                                                                                                                                                                      | 4                                     |
+| `src/self-back.cst`                             | three `*any` raw captures                                                                                                                                                                                                                                                                                                                                                                            | 4                                     |
+| `parser-generator/json.cst`                     | `node as Id` cast on a regex capture only                                                                                                                                                                                                                                                                                                                                                            | 4 (check)                             |
 
 ### Grammar actions
 
@@ -194,30 +194,30 @@ Generated parsers to regenerate and diff at stage 4 (`bun run laminar-parser`, `
 
 ### Production tree consumers
 
-| File | Contract used today | Stage |
-| --- | --- | --- |
-| `src/parse.ts` | `projectSource('File')`, items from `root.children`/`root.node.kind === '\n'`, `parseFragment('TopItem', frame.fragment)`, recoveries intersected by `node.loc`/`node.end` | 5 |
-| `src/frontend/syntax-errors.ts` | `grammar.trace*`/`parseFragment` with `trace.fragments` identity keyed on projected nodes; ~28 `list`/`children`/`kind` tests (lines 18 to 475) including `kind === ' '`, `'\n'`, `';'`, `','`, `':'` and `''` | 4 |
-| `src/frontend/recovery.ts` | `wordsOf(node)` and `item.children.some(op '::')` over the ordinary `Node` | 4 |
-| `src/entry-boundary.ts` | `projectSource('File')` twice, `kind === '\n'` partition, `parseFragment('FileItem', ...)` | 5 |
-| `src/highlight.ts` | `readSourceLayoutTolerant` then `captureSourceSyntax` | 5 |
-| `web/format-source.ts` | `projectSource('File').node`, `compact(projectSource(...))` self-check, `kind === '"'` and generic list branches (lines 72 to 96), `dsl` | 4 |
-| `cli/run.ts` | `grammar.parseSource('File', readSourceLayout(...).root)` | 5 (likely unchanged) |
-| `src/frontend/doc-comments.ts`, `laminar-helpers.ts` | `scanSource` / `Op` / `decodeChar` only: lexical, unaffected | none |
-| `src/modules.ts`, `src/frontend.ts`, `src/frontend/impls.ts`, `src/repl.ts`, `src/platform*.ts`, `src/default-platform.ts`, `src/implicit-main.ts`, `web/platform.ts`, `web/bundled-platforms.ts` | call `parseSource`/`parseFragment` through the report API only, or read parsed AST (no source-node shape) | verify only |
+| File                                                                                                                                                                                              | Contract used today                                                                                                                                                                                            | Stage                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `src/parse.ts`                                                                                                                                                                                    | `projectSource('File')`, items from `root.children`/`root.node.kind === '\n'`, `parseFragment('TopItem', frame.fragment)`, recoveries intersected by `node.loc`/`node.end`                                     | 5                    |
+| `src/frontend/syntax-errors.ts`                                                                                                                                                                   | `grammar.trace*`/`parseFragment` with `trace.fragments` identity keyed on projected nodes; ~28 `list`/`children`/`kind` tests (lines 18 to 475) including `kind === ' '`, `'\n'`, `';'`, `','`, `':'` and `''` | 4                    |
+| `src/frontend/recovery.ts`                                                                                                                                                                        | `wordsOf(node)` and `item.children.some(op '::')` over the ordinary `Node`                                                                                                                                     | 4                    |
+| `src/entry-boundary.ts`                                                                                                                                                                           | `projectSource('File')` twice, `kind === '\n'` partition, `parseFragment('FileItem', ...)`                                                                                                                     | 5                    |
+| `src/highlight.ts`                                                                                                                                                                                | `readSourceLayoutTolerant` then `captureSourceSyntax`                                                                                                                                                          | 5                    |
+| `web/format-source.ts`                                                                                                                                                                            | `projectSource('File').node`, `compact(projectSource(...))` self-check, `kind === '"'` and generic list branches (lines 72 to 96), `dsl`                                                                       | 4                    |
+| `cli/run.ts`                                                                                                                                                                                      | `grammar.parseSource('File', readSourceLayout(...).root)`                                                                                                                                                      | 5 (likely unchanged) |
+| `src/frontend/doc-comments.ts`, `laminar-helpers.ts`                                                                                                                                              | `scanSource` / `Op` / `decodeChar` only: lexical, unaffected                                                                                                                                                   | none                 |
+| `src/modules.ts`, `src/frontend.ts`, `src/frontend/impls.ts`, `src/repl.ts`, `src/platform*.ts`, `src/default-platform.ts`, `src/implicit-main.ts`, `web/platform.ts`, `web/bundled-platforms.ts` | call `parseSource`/`parseFragment` through the report API only, or read parsed AST (no source-node shape)                                                                                                      | verify only          |
 
 ### Programmatic layout-list builders (`dsl`)
 
 Builders construct grouped trees by hand and `stringify` them; they need the decision in the plan
 ("audit `dsl.list` calls using layout kinds"):
 
-| Site | Use |
-| --- | --- |
-| `src/decompose.ts` (31 calls, kinds `' '`, `''`, `'"'`, `'('`, `'{;'`), `maybeWrap` at line 962 reads `node.kind === ''` | IR printing for the legacy evaluator |
-| `src/value-passing/decompose.ts` (25 calls), `maybeWrap` at line 272 | value-passing IR printing |
-| `src/typed-ir/print-typed.ts` (12 calls) | typed-IR text, round-tripped by IR fixtures |
-| `src/concrete-ir/print-concrete.ts` (13 calls) | concrete-IR text |
-| `web/format-source.ts` | rebuilds formatted trees |
+| Site                                                                                                                     | Use                                          |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| `src/decompose.ts` (31 calls, kinds `' '`, `''`, `'"'`, `'('`, `'{;'`), `maybeWrap` at line 962 reads `node.kind === ''` | IR printing for the legacy evaluator         |
+| `src/value-passing/decompose.ts` (25 calls), `maybeWrap` at line 272                                                     | value-passing IR printing                    |
+| `src/typed-ir/print-typed.ts` (12 calls)                                                                                 | typed-IR text, round-tripped by IR fixtures  |
+| `src/concrete-ir/print-concrete.ts` (13 calls)                                                                           | concrete-IR text                             |
+| `web/format-source.ts`                                                                                                   | rebuilds formatted trees                     |
 | tests: `parser-generator/layout.test.ts` (6 `dsl.list`), `layout-matching.test.ts` (1), `lexer-improvements.test.ts` (1) | synthetic layout-kind lists as matcher input |
 
 All of these use `' '`, `':'`, `''`, `'\n'` list kinds as ordinary grouped output. The proposal is
@@ -261,22 +261,22 @@ These are intentional contract changes, to be asserted explicitly and excluded f
 language regression" diffs. Language acceptance, semantic ASTs, meaningful spans, diagnostics,
 recovery and lexical events must still match the original/projected baselines.
 
-| Surface | Today (`91048bd`) | After the plan | Where stated in tests/notes |
-| --- | --- | --- | --- |
-| `Node` union | `id`, `op`, `wrapper`, grouped `list` (kinds `' '`, `':'`, `''`, `'\n'`, `'"'`, `','`, `';'`) | adds `sequence` (`head` + `tail: {gap, atom}[]`); `list` remains only for `','`, `';'` and strings | stage 2 |
-| Source-only types | `SourceSequence`, `SourceNonEmptySequence`, `SourceWrapper`, `SourceFixedList`, `SourceNode`, `SourceContents`, `SourceFragment`, `Projection` | consolidated into `Node`; `SourceFragment`/`Projection` deleted | stages 2, 6 |
-| Wrapper contents | `child` is the grouped node (ordinary API) or `SourceContents` (source API) | one `child?: Node` | stage 2 |
-| Action `node` | the grouped projected node for the matched pattern | the matched source node or shallow sequence slice; `node.loc`/`node.end` unchanged | stage 3, 4 |
-| `node.type`/`kind`/`children` on grouping lists | grouping lists exist for space/colon/newline/adjacency | do not exist; consumers use `isBraced`-style predicates, ranges or `outerKind(input, layout)` | stage 4 |
-| `any`/raw captures | grouped node (or slice) | source node or shallow sequence slice; serialized directly | stage 4 |
-| `Wrapper.separators`, list `separators`, `readLines(...).separators`, `readFile(...).node.separators`, `sourceSeparators`, `SourceSeparator`, gap `separators` arrays | punctuation spans of discarded redundant `,`/`;`/`:` | removed; classified gaps only | stage 2 |
-| Redundant punctuation | retained as evidence, printed back by consumers that read it | normalized: `[a,,b,]` reads and prints as `[a,b]` (no empty entries added); acceptance unchanged | stages 2, 5 |
-| Fixed lists (`,`/`;`) | children plus punctuation ledger | normalized real children only | stage 2 |
-| `read`/`readLine`/`readLines`/`readFile` | build the default-layout grouped tree via `structuralView` | return unified nodes (sequence-based); documented shape change; optional documented legacy-input adapter for external callers, not on production paths | stage 5, 6 |
-| `dsl.list(kind, ...)` with layout kinds | grouped list (also matcher input via `sourceFromNode`) | builders for printing keep working; matching synthetic layout lists needs sequence builders or the documented adapter | stage 4 |
-| `Grammar.projectSource`, `ProjectionSession`, `traceFragment`/`parseFragment` fragments | production session API | replaced by range/cursor entry points; projection kept only as a test oracle until stage 6 | stages 3, 5, 6 |
-| `debugFailures`, `compact`/`stringify` display | grouped tree display | source sequence or range description; no effect on diagnostic selection | stage 4 |
-| Formatting | grouped-tree walk | source-node walk with normalized separators; comment/doc attachment, idempotence and refusals unchanged | stage 4 |
+| Surface                                                                                                                                                               | Today (`91048bd`)                                                                                                                              | After the plan                                                                                                                                         | Where stated in tests/notes |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| `Node` union                                                                                                                                                          | `id`, `op`, `wrapper`, grouped `list` (kinds `' '`, `':'`, `''`, `'\n'`, `'"'`, `','`, `';'`)                                                  | adds `sequence` (`head` + `tail: {gap, atom}[]`); `list` remains only for `','`, `';'` and strings                                                     | stage 2                     |
+| Source-only types                                                                                                                                                     | `SourceSequence`, `SourceNonEmptySequence`, `SourceWrapper`, `SourceFixedList`, `SourceNode`, `SourceContents`, `SourceFragment`, `Projection` | consolidated into `Node`; `SourceFragment`/`Projection` deleted                                                                                        | stages 2, 6                 |
+| Wrapper contents                                                                                                                                                      | `child` is the grouped node (ordinary API) or `SourceContents` (source API)                                                                    | one `child?: Node`                                                                                                                                     | stage 2                     |
+| Action `node`                                                                                                                                                         | the grouped projected node for the matched pattern                                                                                             | the matched source node or shallow sequence slice; `node.loc`/`node.end` unchanged                                                                     | stage 3, 4                  |
+| `node.type`/`kind`/`children` on grouping lists                                                                                                                       | grouping lists exist for space/colon/newline/adjacency                                                                                         | do not exist; consumers use `isBraced`-style predicates, ranges or `outerKind(input, layout)`                                                          | stage 4                     |
+| `any`/raw captures                                                                                                                                                    | grouped node (or slice)                                                                                                                        | source node or shallow sequence slice; serialized directly                                                                                             | stage 4                     |
+| `Wrapper.separators`, list `separators`, `readLines(...).separators`, `readFile(...).node.separators`, `sourceSeparators`, `SourceSeparator`, gap `separators` arrays | punctuation spans of discarded redundant `,`/`;`/`:`                                                                                           | removed; classified gaps only                                                                                                                          | stage 2                     |
+| Redundant punctuation                                                                                                                                                 | retained as evidence, printed back by consumers that read it                                                                                   | normalized: `[a,,b,]` reads and prints as `[a,b]` (no empty entries added); acceptance unchanged                                                       | stages 2, 5                 |
+| Fixed lists (`,`/`;`)                                                                                                                                                 | children plus punctuation ledger                                                                                                               | normalized real children only                                                                                                                          | stage 2                     |
+| `read`/`readLine`/`readLines`/`readFile`                                                                                                                              | build the default-layout grouped tree via `structuralView`                                                                                     | return unified nodes (sequence-based); documented shape change; optional documented legacy-input adapter for external callers, not on production paths | stage 5, 6                  |
+| `dsl.list(kind, ...)` with layout kinds                                                                                                                               | grouped list (also matcher input via `sourceFromNode`)                                                                                         | builders for printing keep working; matching synthetic layout lists needs sequence builders or the documented adapter                                  | stage 4                     |
+| `Grammar.projectSource`, `ProjectionSession`, `traceFragment`/`parseFragment` fragments                                                                               | production session API                                                                                                                         | replaced by range/cursor entry points; projection kept only as a test oracle until stage 6                                                             | stages 3, 5, 6              |
+| `debugFailures`, `compact`/`stringify` display                                                                                                                        | grouped tree display                                                                                                                           | source sequence or range description; no effect on diagnostic selection                                                                                | stage 4                     |
+| Formatting                                                                                                                                                            | grouped-tree walk                                                                                                                              | source-node walk with normalized separators; comment/doc attachment, idempotence and refusals unchanged                                                | stage 4                     |
 
 Differential tests should therefore compare logical grouping decisions against the archived
 projection oracle and semantic ASTs against both baselines, and assert node-shape changes only
@@ -420,18 +420,18 @@ Measured (`bun bench/layout-matching.ts --quick`: every 8th corpus file, scale 0
 conclusive only for ranking; Apple M5 Pro, ratios of same-run medians; `current` is the working
 tree; `report` still projects to partition items):
 
-| workload/phase | projected/original | current/original (direct matcher) |
-| --- | --- | --- |
-| corpus-valid/matcher | 2.64x | 1.58x |
-| corpus-valid/strict | 2.30x | 1.37x |
-| corpus-valid/report | 3.14x | 1.65x |
-| many-small-items/matcher | 2.08x | 1.18x |
-| many-small-items/strict | 2.12x | 1.43x |
-| large-sequences/matcher | 7.32x | 2.66x |
-| deep-nesting/matcher | 5.82x | 2.42x |
-| malformed/matcher | 5.00x | 2.04x |
-| repetition-ambiguity/matcher | 51.2x | 3.46x |
-| repetition-ambiguity/strict | 13.7x | 1.51x |
+| workload/phase               | projected/original | current/original (direct matcher) |
+| ---------------------------- | ------------------ | --------------------------------- |
+| corpus-valid/matcher         | 2.64x              | 1.58x                             |
+| corpus-valid/strict          | 2.30x              | 1.37x                             |
+| corpus-valid/report          | 3.14x              | 1.65x                             |
+| many-small-items/matcher     | 2.08x              | 1.18x                             |
+| many-small-items/strict      | 2.12x              | 1.43x                             |
+| large-sequences/matcher      | 7.32x              | 2.66x                             |
+| deep-nesting/matcher         | 5.82x              | 2.42x                             |
+| malformed/matcher            | 5.00x              | 2.04x                             |
+| repetition-ambiguity/matcher | 51.2x              | 3.46x                             |
+| repetition-ambiguity/strict  | 13.7x              | 1.51x                             |
 
 Outcome agreement (acceptance, semantic AST, report, colors, format) is identical to the projected arm
 in every row, with the same pre-existing drift as the baseline. The direct path is faster than the
@@ -514,7 +514,7 @@ mutations of them (character deleted or duplicated, `=>` or one of `{ ( , ; -> =
 highlighted and formatted): 0 differences in colors, formatted text and refusals. A first version of the `syntax-errors.ts` port
 differed on 16 of 1,476 inputs (a `;` island is an atom of the file's sequence, so the evidence
 key and the walk had to treat a lone fixed-list atom as the list); the regressions
-`explains a \`;\` island ...` and `gives a fixed list ... the identity of its entry` cover it.
+`explains a \`;\` island ...`and`gives a fixed list ... the identity of its entry` cover it.
 
 Tests (new): `parser-generator/source-consumers.test.ts` (raw captures, deterministic and
 legacy-equal generation for the four grammars, one-line grammar files, malformed layout span, bounded
@@ -539,3 +539,100 @@ gate reads as unreported; report explicit zeros there at stage 6. Evidence for r
 is still not recorded (stage 3). Measured quick smoke (`--quick --workload corpus-valid`, 60 files,
 3 samples, ratios of same-run medians): report 0.63x and format 0.57x of the projected arm, outcomes
 `same`; this is not budget evidence (stage 6).
+
+## 10. Stage 5 record: production parsing and action-free tooling
+
+What landed. Nothing on a production path builds a projected tree, a grouping node or a
+`ProjectionSession` any more; the archived projection in `layout.ts` is read only by oracle tests.
+
+- **Shared shapes** (`parser-generator/layout-shape.ts`, new). The part of `grammar-lexer.ts` that
+  says what an input looks like under a layout moved here unchanged (`Shape`, `shapeOf`, `entryOf`,
+  `entriesOf`, `aloneOf`, spans, `nodeOfShape`, `memoItems`) and takes a small `ShapeContext`
+  (`layout`, `session`, optional `views`) instead of the matcher's `Context`. The matcher, `highlight.ts`
+  and the consumers below read the same splitting, aliases, singleton collapse and rule layouts. New
+  there: `identityOf` (owner and range key, shared by the matcher's failure slots and highlight's
+  match cache), `itemsOf(ctx, root)` (the top-level items of complete input) and `entriesFrom`
+  (entries from an index on, for an embedded `ir->` marker).
+- **Reporting** (`src/parse.ts`). The whole input is partitioned once with `File`'s layout into original
+  item ranges (`itemsOf`, a single cached weakest-class partition of the file range); each item goes to
+  `Grammar.parseInput('TopItem', item, { session, ... })` and, on failure, to `syntaxDiagnostics(item,
+  max, limits)`. One document-local `LayoutSession` serves every item; budgets, failures, actions and
+  traces stay per operation (`syntax-errors.ts` now builds its `Source` from `limits.session` too).
+  Item spans are `spanOf(item)`. The item limit, `parse-limit` diagnostics, recoveries between items
+  and the strict/tolerant agreement are unchanged. The file is never grouped first.
+- **Entry adapters and fixtures** (`src/entry-boundary.ts`, `test/fixtures.ts`,
+  `src/value-passing/fixtures.ts`) use `itemsOf`, `parseInput`, `locOf`/`nodeOfInput` for the item's
+  source node, and `entriesFrom(item, 1)` for what follows an `ir->` marker. `cli/run.ts` and the
+  other `parseSource('File', root)` callers were already ranges.
+- **Highlighting** (`parser-generator/highlight.ts`) was rewritten over `MatchInput`s. It keeps its own
+  recognizer: partial-match ranking (`better`), anchoring, keyword and binding-path captures, the
+  per-call step budget, the depth guard, `stopped` exhaustion and the lexical fallback. It no longer
+  projects: shapes, partitions (charged to the same budget through `LayoutSession`'s `charge`),
+  singleton wrapper coercion, `**` prefix chunks and `many-items` windows come from `layout-shape.ts`
+  and `layout-cursor.ts`. Matches are cached by owner, range or boundary, layout, rule and selected
+  option. `captureSyntax(nodes)` adapts ordinary nodes once (`adaptInput`) and reads them like
+  source; the old verbatim matching of grammars without layouts is gone, as in stage 3.
+- **Structural readers** (`parser-generator/lexer.ts`). `read` is the atom or wrapper as read (its
+  contents are a sequence, a fixed list or `EmptySource`), `readLine` the single line's node,
+  `readLines(...).nodes` and `readLinesTolerant(...).nodes` the entries of the newline partition under
+  the default layout (a lone atom, or a bounded shallow sequence over the file's own atoms), and
+  `readFile(...).node` the reader's root. `structuralView` is gone. Redundant `,`/`;` still
+  normalizes: `[a,,b,]` reads as `[a,b]`. `compact` prints a sequence of one atom as that atom, since
+  such a sequence has no gap to describe and the matcher reads it as the atom.
+- **Removed**: `Grammar.projectSource`, `Grammar.parseFragment`, `Grammar.traceFragment` and
+  `parser-generator/trace-projection.ts` (`inputOfFragment`, `projectContents`). Callers use
+  `parseInput`/`traceInput` with a range. `SourceFragment`, `projectFragment`, `ProjectionSession` and
+  `fragmentFromNode` stay in `layout.ts` for the oracle tests (`layout.test.ts`, `layout-cursor.test.ts`)
+  and go in stage 6. `layout-migration-probe.ts` now partitions with `itemsOf`.
+
+Intentional API/shape changes from this stage (in addition to sections 5, 7 and 9): `read*` return
+unified nodes (sequences with gap classes, no `' '`/`':'`/`''`/`'\n'` lists, `readFile(...).node` is a
+sequence, not a `'\n'` list); the grammar-less verbatim mode of `captureSyntax` is gone; the removed
+`Grammar` methods above; `compact` collapses one-atom sequences.
+
+Differential checks against `ff4ea5b` (the previous commit, extracted next to the working tree, same
+inputs through both): `parseSource` (items with spans and AST values, diagnostics, recoveries,
+completeness), `highlightSource`, `formatSource`, `checkedEntry` and `caughtEntry` over all 490
+repository `.lm` files and 7,478 seeded mutations of them (character deleted or duplicated, or one of
+`=> { ( , ; -> = let : } ) \n " [ . ` inserted): 7,968 inputs, 0 differences in every output. Highlighting
+at the default budget agrees everywhere. At small explicit budgets the results differ because the step
+accounting differs (partition scans and cursor lookups are charged, projection nodes no longer exist):
+at budget 50,000, 19 of 1,494 inputs differ in spans, of which 3 became incomplete and 2 complete;
+at 500, 165 inputs that completed no longer do. The smallest budget at which each of the 12 largest
+corpus files colors completely is within about 15% either way of the old one.
+
+Tests. New: `parser-generator/structural-readers.test.ts` (unified readers, lines as shallow slices,
+normalization, agreement of line matching with whole-source reporting, tolerant lines) and
+`test/production-partition.test.ts` (reporting, partitioning, entry adapters, highlighting, formatting and
+the IR fixture splitter with every `ProjectionSession` entry point made to throw; session reuse and zero
+grouping/projection counters; item limit and recoveries). Updated for the intended changes:
+`lexer.test.ts`, `lexer-improvements.test.ts`, `angle-types.test.ts`, `source-layout.test.ts` (compact
+and snapshot assertions now describe sequences and gap classes; the four wrapper snapshots use a `shape`
+helper), `layout-matching.test.ts` (a deeply nested input no longer trips the highlight depth guard,
+because wrappers are entered only as a pattern asks for them; recursion in the grammar still does) and
+`test/layout-migration.test.ts`. `parser-generator/` (168 tests plus the new ones), and these `test/`
+files pass: layout-migration, highlight, parser-recovery, diagnostics, diagnostics-coverage,
+diagnostics-mutations, web-format, doc-comments, source-consumers, strings, pointers, infer, union,
+constructor-lens, constructor-lens-syntax, aslens, aslens-patterns, lens-branches, elaborated, di,
+function-type-syntax, throws, legacy-lens-cleanup, production-partition. A further batch (examples,
+compiler, typed-ir, owned-lenses, records, method-calls, nominal-union and others) has exactly the same
+set of failures before and after (68 lines, including the stale `print-concrete` and
+`throws-execution` fixtures that fail at `ff4ea5b` too), so this stage introduces none.
+
+Measured (`bun bench/layout-matching.ts --quick`, ratios of same-run medians, Apple M5 Pro; quick runs rank
+but are not budget evidence): `corpus-valid` strict 1.54x, report 1.44x, color 1.07x of the original
+(projected: 2.96x, 2.93x, 1.58x), outcomes `same`; `many-small-items` strict 1.94x, report 1.21x, color
+1.80x (projected 2.27x, 2.03x, 2.16x); `large-sequences` 3.12x, 2.82x, 2.13x (projected 6.16x, 6.34x,
+3.58x); `deep-nesting` 1.72x, 2.33x, 1.56x (projected 3.39x, 5.15x, 2.74x). Counters on every phase:
+`groupingNodes` 0, `projectionFrames` 0. Reporting is now cheaper than strict parsing of the whole file
+(it no longer projects the file), and the budget gates are still open items for stage 6.
+
+`bun parser-generator/layout-migration-probe.ts` stops at the `json.cst` "Grammar DSL AST" check both at
+`ff4ea5b` and here (the check predates this stage), so it was not usable as evidence.
+
+Deferred to stage 6: delete `ProjectionSession`, `projectFragment`, `SourceFragment`, `fragmentFromNode`
+and `sourceFromNode`'s projection-era helpers once the oracle tests move to archived-baseline loading;
+narrow `ListKind`; report explicit zero counters for the formatter bench rows; the full budget run and
+profiling (sound prefix pruning, lazy failure messages, indexing of partitions for right recursion);
+`src/value-passing/fixtures.ts` has no caller (it was ported, not removed). Evidence for repeated-prefix
+chunks is still not recorded (stage 3).

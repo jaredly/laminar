@@ -1,8 +1,9 @@
 # Plan: direct layout matching with sequences in Node
 
 Status: in progress (2026-12-13). Stages 1 (baselines and inventory), 2 (unified `Node` and direct
-cursor operations), 3 (direct matching of all patterns and repetitions) and 4 (actions, generation and
-tree consumers) are done; later stages have not started. This supersedes the
+cursor operations), 3 (direct matching of all patterns and repetitions), 4 (actions, generation and
+tree consumers) and 5 (production parsing and action-free tooling) are done; only stage 6
+(validation, benchmarking and removing the obsolete projection machinery) has not started. This supersedes the
 previous lazy-node-view design in this plan. The selected design makes source
 sequences part of `Node`, matches them directly, and adapts consumers to that model.
 It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
@@ -192,18 +193,18 @@ failure on an otherwise successful parse.
 
 ## Consumer migration
 
-| Consumer | Required change |
-| --- | --- |
-| Position-only frontend/IR actions | Keep cheap `node.loc`/`node.end`; ensure `node` is the correct source range, not a projected group |
-| `isBraced` and other shape helpers | Inspect singleton sequence membership or explicit wrapper predicates, rather than old list branches |
-| `any`, wildcard/raw bindings and tree-valued no-action results | Return unified source nodes/shallow sequence slices; update types and callers explicitly |
-| Self grammar, `toFile.ts`, `dslHead`, `collectBindings` | Accept sequence-valued raw code/annotations and serialize directly without constructing a grouped Node tree |
-| Traces and `syntax-errors.ts` | Store fragment/layout/pattern evidence and query source containment instead of projected-node identity |
-| `debugFailures.ts`, `compact`, `stringify` | Handle sequence nodes directly, or display source slices/range summaries; do not materialize grouped trees for display |
-| `highlight.ts` | Use direct splitting, ranges and binding paths without actions or grouping nodes |
-| `src/parse.ts` | Partition the file into original ranges and reuse a session for item parsing/diagnostics |
-| `web/format-source.ts` | Traverse source nodes and layout-aware range iterators; print normalized separators directly |
-| `read`/`readLine`/`readLines`/`readFile`, builders and external callers | Return/accept the unified node model with documented source-node shape semantics |
+| Consumer                                                                | Required change                                                                                                        |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Position-only frontend/IR actions                                       | Keep cheap `node.loc`/`node.end`; ensure `node` is the correct source range, not a projected group                     |
+| `isBraced` and other shape helpers                                      | Inspect singleton sequence membership or explicit wrapper predicates, rather than old list branches                    |
+| `any`, wildcard/raw bindings and tree-valued no-action results          | Return unified source nodes/shallow sequence slices; update types and callers explicitly                               |
+| Self grammar, `toFile.ts`, `dslHead`, `collectBindings`                 | Accept sequence-valued raw code/annotations and serialize directly without constructing a grouped Node tree            |
+| Traces and `syntax-errors.ts`                                           | Store fragment/layout/pattern evidence and query source containment instead of projected-node identity                 |
+| `debugFailures.ts`, `compact`, `stringify`                              | Handle sequence nodes directly, or display source slices/range summaries; do not materialize grouped trees for display |
+| `highlight.ts`                                                          | Use direct splitting, ranges and binding paths without actions or grouping nodes                                       |
+| `src/parse.ts`                                                          | Partition the file into original ranges and reuse a session for item parsing/diagnostics                               |
+| `web/format-source.ts`                                                  | Traverse source nodes and layout-aware range iterators; print normalized separators directly                           |
+| `read`/`readLine`/`readLines`/`readFile`, builders and external callers | Return/accept the unified node model with documented source-node shape semantics                                       |
 
 The action contract can keep the `node` binding: extending `Node` is sufficient.
 Use an internal matched span to complete absent AST ends and report faults. Helpers
@@ -348,6 +349,18 @@ Keep strict/tolerant agreement, bounded recovery and lexical fallback. Update pu
 structural-reader tests to the unified model. Update separator tests to assert
 intentional normalization, not preservation of discarded punctuation evidence.
 
+Status: done. `src/parse.ts`, `src/entry-boundary.ts`, `test/fixtures.ts` and
+`src/value-passing/fixtures.ts` partition complete input with the entry layout into original item ranges
+(`itemsOf` in `parser-generator/layout-shape.ts`) and pass them to `Grammar.parseInput` and the
+diagnostics; reporting reuses one document-local `LayoutSession` for every item. `highlight.ts` reads
+the same shapes (splitting, aliases, coercion, rule layouts) through `layout-shape.ts` while keeping its
+own ranking, budget and action-free policy. `read`/`readLine`/`readLines`/`readFile` return the
+unified model, `Grammar.projectSource`/`parseFragment`/`traceFragment` and `trace-projection.ts` are
+gone, and no production path creates a `ProjectionSession`. Differential runs against `ff4ea5b` show no
+change in reports, colors, formatting or entry adapters over the corpus and thousands of mutations.
+Details and the deferred items are in "Stage 5 record" of
+[direct-layout-matching-inventory.md](direct-layout-matching-inventory.md).
+
 ### 6. Validate, benchmark and remove obsolete projection machinery
 
 Run explicit targeted reader/layout/declaration/matching/reconciliation/bootstrap,
@@ -376,22 +389,24 @@ new syntax and lossless source editing remain separate work.
 ## Completion checklist
 
 - [x] `SourceSequence` is a case of `Node`; owned contents use the same node model (stage 2).
-- [ ] Matching and action-free recognition operate directly on bounded source ranges (matching: stage 3;
-  action-free recognition in `highlight.ts`: stage 5).
-- [ ] No eager/lazy projected grouping trees or recursive Projection frames are needed (the matcher needs
-  none, stage 3; partitioning and highlighting still project until stage 5; diagnostics traces and the formatter do not, stage 4).
+- [x] Matching and action-free recognition operate directly on bounded source ranges (matching: stage 3;
+      action-free recognition in `highlight.ts`: stage 5).
+- [x] No eager/lazy projected grouping trees or recursive Projection frames are needed on any production
+      path (matcher, stage 3; diagnostics traces and formatter, stage 4; item partitioning, fixtures,
+      entry adapters, reporting and highlighting, stage 5). The archived `ProjectionSession` remains only as
+      a test oracle until stage 6 deletes it.
 - [x] Wrapper/list `separators` metadata and redundant evidence ledgers are removed (stage 2).
 - [x] Redundant comma/semicolon spelling intentionally normalizes; `[a,,b,]` prints
-  like `[a,b]`, without adding empty entries to preserve punctuation (reader: stage 2; formatter
-  test: stage 4).
+      like `[a,b]`, without adding empty entries to preserve punctuation (reader: stage 2; formatter
+      test: stage 4).
 - [ ] Defaults, overrides, aliases, patterns, strings and fixed-list scope are unchanged.
 - [x] Actions/raw captures, helpers, generation, diagnostics and formatting handle
-  sequences directly, with documented input-node API changes (stage 4; item partitioning in
-  `src/parse.ts` and highlighting are stage 5).
+      sequences directly, with documented input-node API changes (stage 4; item partitioning in
+      `src/parse.ts` and highlighting are stage 5).
 - [x] Cache isolation, fresh actions, spans, recursion and resource limits are tested (stage 3,
-  `direct-matching.test.ts`).
+      `direct-matching.test.ts`).
 - [ ] Corpus/IR/diagnostic/format checks and targeted tests pass, accounting narrowly
-  for intended node-shape/normalization changes.
+      for intended node-shape/normalization changes.
 - [ ] Typecheck, scoped formatting and deterministic generation pass.
 - [ ] Warm end-to-end performance and allocation measurements meet the agreed budget,
-  with remaining costs and long-tail behavior reported honestly.
+      with remaining costs and long-tail behavior reported honestly.

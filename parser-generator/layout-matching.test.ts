@@ -29,7 +29,7 @@ import {
     type Node,
     type ListKind,
 } from './lexer.ts';
-import { sequenceFragment, sourceFromNode, type LayoutLevel } from './layout.ts';
+import { sourceFromNode, type LayoutLevel } from './layout.ts';
 import { sequenceRange } from './layout-cursor.ts';
 import { captureSourceSyntax, captureSyntax } from './highlight.ts';
 import type { SyntaxDescription } from './highlight-metadata.ts';
@@ -377,9 +377,12 @@ test('default source policy is fixed, with an explicit fragment entry and synthe
     ]);
     const contents = source('x: a b');
     if (contents.type !== 'sequence') throw new Error('expected sequence');
-    expect(
-        compact(success<Node>(g.parseFragment('Ann', sequenceFragment(contents, 0, 2)))),
-    ).toEqual(['seq', 'x', ':', 'a']);
+    expect(compact(success<Node>(g.parseInput('Ann', sequenceRange(contents, 0, 2))))).toEqual([
+        'seq',
+        'x',
+        ':',
+        'a',
+    ]);
     const declared = grammar('loose');
     declared.add('Empty', [option(list(' ', many('items', 'id')), ({ items }: any) => items)]);
     expect(success(declared.parse('Empty', nodes(' ')))).toEqual([]);
@@ -482,14 +485,18 @@ test('action-free rest, multi-rest, many-items, strings and wrapper aliases shar
         layout: 'reverseAlias',
     });
     expect(captureSourceSyntax(syntax(g), source('(a b)')).complete).toBe(true);
-    expect(
-        captureSourceSyntax(
-            syntax(g),
-            sourceFromNode(
-                Array.from({ length: 200 }).reduce<Node>((node) => dsl.w('(', node), dsl.i('x')),
-            ),
-        ).complete,
-    ).toBe(false);
+    // Nesting is entered only as far as a pattern asks for it: recursion depth is the grammar's own.
+    const deep = grammar();
+    deep.add('Nested', [option(wrapper('(', b('inner', 'Nested'))), option(b('leaf', 'id'))]);
+    deep.add('TopItem', [option(b('nested', 'Nested'))]);
+    const nested = (levels: number) =>
+        sourceFromNode(
+            Array.from({ length: levels }).reduce<Node>((node) => dsl.w('(', node), dsl.i('x')),
+        );
+    expect(captureSourceSyntax(syntax(deep), nested(3)).complete).toBe(true);
+    expect(captureSourceSyntax(syntax(deep), nested(200)).complete).toBe(false);
+    // A wrapper pattern that never asks for its contents does not walk them.
+    expect(captureSourceSyntax(syntax(g), nested(200)).complete).toBe(true);
 });
 
 test('generated executable and action-free metadata apply rule-local declarations end to end', async () => {

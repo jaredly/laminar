@@ -28,7 +28,7 @@ test('comments retain external and internal newline boundaries and separate atom
         expect(readLinesTolerant(source).nodes.map((node) => compact(node))).toEqual(['a', 'b']);
     }
     for (const source of ['a/*c*/b', 'a /*c*/ b']) {
-        expect(shapes(source)).toEqual([[' ', 'a', 'b']]);
+        expect(shapes(source)).toEqual([['seq', 'a', ' ', 'b']]);
         expect(shapes(stringify(readLines(source).nodes[0]))).toEqual(shapes(source));
     }
     // An explicit comma still continues a list across the newline.
@@ -38,7 +38,7 @@ test('comments retain external and internal newline boundaries and separate atom
 
 test('comment markers terminate operators in both scanner and reader', () => {
     const source = 'a+/*c*/b';
-    expect(shapes(source)).toEqual([[' ', ['', 'a', '+'], 'b']]);
+    expect(shapes(source)).toEqual([['seq', 'a', '', '+', ' ', 'b']]);
     expect(
         scanSource(source).map((token) => [token.kind, source.slice(token.start, token.end)]),
     ).toEqual([
@@ -79,7 +79,7 @@ test('line API accepts EOF and trailing line comments but rejects another line',
         expect(compact(readLine(source))).toBe('a');
     for (const source of ['a\nb', 'a //c\nb'])
         expect(() => readLine(source)).toThrow('after the end of the line');
-    expect(compact(readLine('a b'))).toEqual([' ', 'a', 'b']);
+    expect(compact(readLine('a b'))).toEqual(['seq', 'a', ' ', 'b']);
     expect(() => readLine('')).toThrow('nothing to lex');
 });
 
@@ -169,9 +169,20 @@ test('strict recursion fails with a lexical limit rather than overflowing the st
 test('existing source syntax and grammar bootstrap conventions stay intact', () => {
     expect(grammar.parse('Linear', readLines('1 + 2').nodes[0]).type).toBe('success');
     expect(grammar.parse('Linear', readLines('1+2').nodes[0]).type).toBe('failure');
-    expect(compact(read('{x: 2 + 3}'))).toEqual(['{ ', [':', 'x', '2'], '+', '3']);
-    expect(compact(readLine('let x: T = y'))).toEqual([' ', 'let', [':', 'x', 'T'], '=', 'y']);
-    expect(compact(readLine('name:Rule', grammarConfig))).toEqual([':', 'name', 'Rule']);
+    expect(compact(read('{x: 2 + 3}'))).toEqual(['{', ['seq', 'x', ':', '2', ' ', '+', ' ', '3']]);
+    expect(compact(readLine('let x: T = y'))).toEqual([
+        'seq',
+        'let',
+        ' ',
+        'x',
+        ':',
+        'T',
+        ' ',
+        '=',
+        ' ',
+        'y',
+    ]);
+    expect(compact(readLine('name:Rule', grammarConfig))).toEqual(['seq', 'name', ':', 'Rule']);
 });
 
 test('explicit DSL builders distinguish colon wrappers from colon lists', () => {
@@ -192,9 +203,13 @@ test('structural APIs preserve atom and line contracts with one context-free lay
     for (const text of ['{x: 2 + 3}', '{\nx: 2 + 3}', '[x: 2 + 3]', '(x: 2 + 3)']) {
         const node = read(text);
         expect(node.type === 'wrapper' && node.child && compact(node.child)).toEqual([
+            'seq',
+            'x',
+            ':',
+            '2',
             ' ',
-            [':', 'x', '2'],
             '+',
+            ' ',
             '3',
         ]);
         expect(readLine(text + '\n')).toEqual(node);

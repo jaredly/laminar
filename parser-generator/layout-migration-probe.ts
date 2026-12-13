@@ -24,7 +24,8 @@ import {
     lexpr as valueLexpr,
     linearToExpr as valueLinearToExpr,
 } from '../src/value-passing/decompose.ts';
-import { ProjectionSession } from './layout.ts';
+import { LayoutSession } from './layout-cursor.ts';
+import { entriesFrom, entryOf, itemsOf, locOf, nodeOfInput, shapeOf } from './layout-shape.ts';
 
 const baseline = process.argv[2] ?? 'e414b2a';
 const archived = extractBaseline(baseline);
@@ -91,7 +92,6 @@ try {
         .stdout.toString()
         .split('\0')
         .filter(Boolean);
-    const views = new ProjectionSession();
     const start = performance.now();
     for (const path of paths) {
         const source = readFileSync(resolve(path), 'utf8');
@@ -238,21 +238,19 @@ try {
         }
         if (!old) continue;
         // Historical IR fixtures are embedded after ir-> markers in .lm files.
-        const frame = grammar.projectSource('File', neutral.root);
-        const frames =
-            frame.node?.type === 'list' && frame.node.kind === '\n' ? frame.children : [frame];
-        for (const item of frames) {
-            const node = item.node;
-            if (
-                node?.type !== 'list' ||
-                node.kind !== ' ' ||
-                !equal(compact(node.children[0]), ['', 'ir', '->'])
-            )
-                continue;
+        const entry = { layout: grammar.layoutForRule('File'), session: new LayoutSession() };
+        for (const item of itemsOf(entry, neutral.root)) {
+            const shape = shapeOf(entry, item);
+            const first =
+                shape.t === 'list' && shape.list.kind === ' '
+                    ? nodeOfInput(entry, entryOf(shape.list, 0))
+                    : undefined;
+            const loc = locOf(item);
+            if (!first || !equal(compact(first), ['seq', 'ir', '', '->'])) continue;
             const legacyLine = oldReader
                 .readLines(source)
-                .nodes.find((line: any) => line.loc === node.loc);
-            require(legacyLine?.type === 'list', `IR marker ${path}:${node.loc}`);
+                .nodes.find((line: any) => line.loc === loc);
+            require(legacyLine?.type === 'list', `IR marker ${path}:${loc}`);
             const tail = {
                 ...legacyLine,
                 children: legacyLine.children.slice(1),
@@ -260,10 +258,10 @@ try {
             };
             for (const [index, parser] of [ir, valueIR].entries()) {
                 const a = oldIR[index].parse('Expr', tail);
-                const b = parser.parseFragment('Expr', views.slice(item, 1));
+                const b = parser.parseInput('Expr', entriesFrom(entry, item, 1)!);
                 require(a.type === b.type &&
                     (a.type !== 'success' ||
-                        equal(a, b)), `IR fixture AST: ${path}:${node.loc}:${index}`);
+                        equal(a, b)), `IR fixture AST: ${path}:${loc}:${index}`);
                 count(`ir:fixture-${index}-${a.type}`);
             }
         }

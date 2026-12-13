@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { compact, LexError, readFile, readSourceLayout } from './lexer.ts';
+import { compact, LexError, readFile, readLines, readSourceLayout } from './lexer.ts';
 import { compileLayout, projectFragment, sourceFragment, sourceContents } from './layout.ts';
 const value = compileLayout(['\n', ':', ' ']);
 
@@ -137,15 +137,14 @@ test('fixed lists keep newline scope and explicit continuation', () => {
     });
     for (const text of ['a,b\nc', 'a\nb,c', 'a,\nb', 'a;\nb,c', '[,a,,b,]', '[,]']) {
         const source = readSourceLayout(text);
-        const projected = projectFragment(sourceFragment(source.root), value).node;
-        const structural = readFile(text).node;
-        const unwrapped =
-            structural.type === 'list' &&
-            structural.kind === '\n' &&
-            structural.children.length === 1
-                ? structural.children[0]
-                : structural;
-        expect(compact(projected!)).toEqual(compact(unwrapped));
+        // The structural reader returns the reader's own nodes: no regrouping of the file.
+        expect(readFile(text).node).toEqual(source.root);
+        const lines = readLines(text).nodes;
+        expect(lines.length).toBe(
+            source.root.type === 'sequence'
+                ? 1 + source.root.tail.filter(({ gap }) => gap.kind === '\n').length
+                : 1,
+        );
     }
 });
 
