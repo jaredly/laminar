@@ -11,12 +11,75 @@ import { isHeader } from './frontend/ast.ts';
 import {
     defaultPlatformId,
     defaultPlatformRoot,
+    importInsertionPoint,
     loadPlatformConfig,
     preparePlatformProject,
     selectPlatformAdapter,
     type PlatformAdapter,
 } from './platform.ts';
 import type { SourceUnit } from './sources.ts';
+
+/** Extra source a checker appends to an application: hoisted imports and prompt declarations. */
+export type PromptSource = { imports?: string; body?: string };
+
+/** Where each prompt region sits in the prepared application root. */
+export type PromptLayout = {
+    /** End of the authored document (after injected imports), before the prompt body. */
+    bodyStart: number;
+    bodyEnd: number;
+    /** Where prompt imports were inserted into the authored document, and the insertion size. */
+    insertionAt: number;
+    insertionLength: number;
+    /** Offset and length of the prompt imports within the insertion. */
+    importOffset: number;
+    importLength: number;
+    /** The original authored document's length. */
+    documentLength: number;
+};
+
+/**
+ * Build the root text an application is checked from when an extra prompt source follows the
+ * document and precedes the platform link. Prompt imports are hoisted to the root's import
+ * region; prompt declarations stay after the authored document, so every document definition
+ * and imported alias is visible under its original name.
+ */
+export function assemblePromptRoot(
+    application: SourceUnit,
+    prompt: PromptSource,
+    linkImports = '',
+): { text: string; layout: PromptLayout } {
+    const document = application.text;
+    const imports = prompt.imports ?? '';
+    const importsText = imports && !imports.endsWith('\n') ? `${imports}\n` : imports;
+    const body = prompt.body ?? '';
+    let text = document;
+    let insertionAt = document.length;
+    let insertionLength = 0;
+    let importOffset = 0;
+    if (importsText || linkImports) {
+        const where = importInsertionPoint(application);
+        const separator = where.needsNewline ? '\n' : '';
+        const inserted = `${separator}${linkImports}${importsText}`;
+        insertionAt = where.at;
+        insertionLength = inserted.length;
+        importOffset = separator.length + linkImports.length;
+        text = document.slice(0, where.at) + inserted + document.slice(where.at);
+    }
+    const lead = body && !text.endsWith('\n') ? '\n' : '';
+    const bodyStart = text.length + lead.length;
+    return {
+        text: `${text}${lead}${body}`,
+        layout: {
+            bodyStart,
+            bodyEnd: bodyStart + body.length,
+            insertionAt,
+            insertionLength,
+            importOffset,
+            importLength: importsText.length,
+            documentLength: document.length,
+        },
+    };
+}
 
 /** An authored platform always takes precedence over the caller's fallback policy. */
 export function usesDefaultPlatform(text: string, fallback = false): boolean {
@@ -108,16 +171,19 @@ export function prepareDefaultPlatform(
         mode?: Mode;
         typeErrors?: TypeErrorMode;
         onTypeErrors?: (errors: CompileError) => void;
+        /** Prompt source checked on top of the document, but not part of its runnable program. */
+        prompt?: PromptSource;
     } = {},
 ) {
     // Append instead of prepending a synthetic header or imports; authored spans stay intact.
+    const assembled = assemblePromptRoot(application, options.prompt ?? {});
     let entry = 'laminarDefaultRun';
-    while (application.text.includes(entry)) entry += 'Internal';
+    while (assembled.text.includes(entry)) entry += 'Internal';
     const driver = `DefaultDriver${entry}`;
     const link = `fn ${entry}() { ${driver}.run(main) }
 ${entry}()
 `;
-    const root = { ...application, text: `${application.text}\n${link}` };
+    const root = { ...application, text: `${assembled.text}\n${link}` };
     const platformConfig = {
         schemaVersion: 1,
         id: defaultPlatformId,
@@ -168,11 +234,14 @@ ${entry}()
                     : packageHost.load(request);
             },
         },
-        linkStart: application.text.length,
+        // An implicit `main` folds only the authored document's expressions: the prompt body
+        // starts at the boundary and must remain its own executable root.
+        linkStart: assembled.layout.bodyStart,
     });
     return {
         ...prepared,
         root,
+        promptLayout: assembled.layout,
         packageRoot: defaultPlatformRoot,
         packageContents: { contract, consoleModule, driverModule, platformConfig, link },
     };

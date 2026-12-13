@@ -2,6 +2,7 @@
 // source files are registered up front (see `bundled-platform-files.ts`) and checked through an
 // in-memory module host, exactly as the CLI checks the same directory on disk.
 import { tsTarget } from '../src/backend/target.ts';
+import { assemblePromptRoot, type PromptSource } from '../src/default-platform.ts';
 import { decodeDeclarationIdentity } from '../src/frontend/identity.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { parseSource } from '../src/parse.ts';
@@ -44,12 +45,34 @@ export function selectedBundledPlatform(text: string): string | undefined {
     return undefined;
 }
 
+/**
+ * The prepared root of a bundled application with a prompt, before it is checked. A checker uses
+ * this to know where the document, the prompt imports and the prompt body land even when
+ * checking throws.
+ */
+export function assembleBundledPrompt(application: SourceUnit, name: string, prompt: PromptSource) {
+    const files = registry.get(name)!;
+    const config: SourceUnit = {
+        id: `${playgroundRoot}/platforms/${name}/platform.json`,
+        path: `${playgroundRoot}/platforms/${name}/platform.json`,
+        text: files['platform.json']!,
+    };
+    const configured = loadPlatformConfig(config);
+    const header = headerItems(application).find((h) => h.type === 'app-header')!;
+    const linkImports = (configured.link?.imports ?? [])
+        .map((m) => `import ${header.alias.text}.${m}\n`)
+        .join('');
+    return { ...assemblePromptRoot(application, prompt, linkImports), linkImports };
+}
+
 export function prepareBundledPlatform(
     application: SourceUnit,
     name: string,
     options: {
         typeErrors?: TypeErrorMode;
         onTypeErrors?: (errors: CompileError) => void;
+        /** Prompt source checked on top of the document, but not part of its runnable program. */
+        prompt?: PromptSource;
     } = {},
 ) {
     const files = registry.get(name)!;
@@ -65,19 +88,11 @@ export function prepareBundledPlatform(
     const profile = 'ts-node';
     const adapter = selectPlatformAdapter(configured, config, profile);
 
-    // `link.imports` and `link.source` are injected into the application root, as the CLI does.
-    const header = headerItems(application).find((h) => h.type === 'app-header')!;
-    const rest = application.text.slice(header.loc);
-    const line = /^[^\n]*\n?/.exec(rest)![0];
-    const at = header.loc + line.length;
-    const imports = (configured.link?.imports ?? []).map(
-        (m) => `import ${header.alias.text}.${m}\n`,
-    );
-    const text =
-        application.text.slice(0, at) +
-        (line.endsWith('\n') ? '' : '\n') +
-        imports.join('') +
-        application.text.slice(at);
+    // `link.imports`, the prompt's imports and `link.source` are injected into the root, as the
+    // CLI does. The prompt body follows the authored document so every document name stays
+    // visible, and the link comes last.
+    const assembled = assembleBundledPrompt(application, name, options.prompt ?? {});
+    const text = assembled.text;
     const link = configured.link ? files[configured.link.source]! : '';
     // The in-process runners execute the root's final expression, so call the entry there; native
     // hosts reach the same entry through their own `main`.
@@ -106,9 +121,11 @@ export function prepareBundledPlatform(
             typeErrors: options.typeErrors,
             onTypeErrors: options.onTypeErrors,
             linkedModules: configured.link?.imports ?? [],
-            linkStart: text.length,
+            // An implicit `main` folds only the authored document's expressions.
+            linkStart: assembled.layout.bodyStart,
         }),
         root,
+        promptLayout: assembled.layout,
     };
 }
 

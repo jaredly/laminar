@@ -1,7 +1,31 @@
-import { prepareDefaultPlatform, usesDefaultPlatform } from '../src/default-platform.ts';
-import { checkSourceWithItems, describeSourceItems, type SourceOptions } from '../src/frontend.ts';
-import { parseSource } from '../src/parse.ts';
 import {
+    assemblePromptRoot,
+    prepareDefaultPlatform,
+    usesDefaultPlatform,
+    type PromptLayout,
+    type PromptSource,
+} from '../src/default-platform.ts';
+import {
+    checkSourceWithItems,
+    describeSourceItems,
+    type SourceOptions,
+    type TopLevelItem,
+} from '../src/frontend.ts';
+import { CompileError } from '../src/frontend.ts';
+import { analyzeProgram, lowerCheckedProgram } from '../src/modules.ts';
+import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
+import { locate, spanAt, type Diagnostic, type Span } from '../src/diagnostics.ts';
+import { parseSource } from '../src/parse.ts';
+import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
+import type {
+    ReplChecker,
+    ReplCheckedResult,
+    ReplDiagnostic,
+    ReplSegment,
+    ReplSpan,
+} from '../src/repl.ts';
+import {
+    assembleBundledPrompt,
     hostedDefinitions,
     playgroundRoot,
     prepareBundledPlatform,
@@ -75,12 +99,400 @@ export function playgroundResult(
         : format(value);
 }
 
+const emptyProgram: TypedProgram = { schemaVersion: 1, imports: [], units: [] };
+
+type PromptImport = {
+    /** Range within the concatenated prompt imports. */
+    preparedStart: number;
+    preparedEnd: number;
+    /** The same text's range in the joined prompt source. */
+    sourceStart: number;
+    sourceEnd: number;
+};
+
+type PromptMapping = {
+    rootId: string;
+    document: SourceUnit;
+    /** The prepared root text, without the platform link. */
+    rootText: string;
+    layout: PromptLayout;
+    imports: readonly PromptImport[];
+    segments: readonly ReplSegment[];
+    sources: SourceRegistry;
+};
+
+/** Prompt imports, hoisted out of the body; the body keeps their offsets so cells still map. */
+function splitImports(source: string): {
+    body: string;
+    importsText: string;
+    imports: PromptImport[];
+} {
+    const items: Span[] = [];
+    for (const item of parseSource(source).items)
+        if (item.kind === 'valid' && item.value.type === 'import') items.push(item.span);
+    items.sort((a, b) => a.start - b.start);
+    let body = source;
+    let importsText = '';
+    const imports: PromptImport[] = [];
+    for (const span of items) {
+        const text = source.slice(span.start, span.end);
+        // Blank the import in the body, keeping its length and every line break.
+        body = body.slice(0, span.start) + text.replace(/[^\n]/g, ' ') + body.slice(span.end);
+        const preparedStart = importsText.length;
+        importsText += text.endsWith('\n') ? text : `${text}\n`;
+        imports.push({
+            preparedStart,
+            preparedEnd: preparedStart + text.length,
+            sourceStart: span.start,
+            sourceEnd: span.end,
+        });
+    }
+    return { body, importsText, imports };
+}
+
+type PromptProject = {
+    application: SourceUnit;
+    layout: PromptLayout;
+    rootText: string;
+    checked?: ReturnType<typeof analyzeProgram>;
+    program?: TypedProgram;
+    sources?: SourceRegistry;
+    error?: CompileError;
+};
+
+/** Prepare the same document with a prompt before its platform link. */
+function preparePromptProject(
+    document: string,
+    bundled: string | undefined,
+    prompt: PromptSource,
+    options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'>,
+    defaultPlatform: boolean,
+): PromptProject {
+    const path = `${playgroundRoot}/main.lm`;
+    const application: SourceUnit = { id: path, path, text: document };
+    const assembled =
+        bundled !== undefined
+            ? assembleBundledPrompt(application, bundled, prompt)
+            : assemblePromptRoot(application, prompt);
+    const rootText = assembled.text;
+    try {
+        if (bundled !== undefined) {
+            const project = prepareBundledPlatform(application, bundled, { ...options, prompt });
+            return {
+                application,
+                layout: assembled.layout,
+                rootText,
+                checked: project.checked,
+                program: project.program,
+                sources: project.checked.graph.sources,
+            };
+        }
+        if (usesDefaultPlatform(document, defaultPlatform)) {
+            const project = prepareDefaultPlatform(application, {
+                ...options,
+                profile: 'ts-browser',
+                prompt,
+            });
+            return {
+                application,
+                layout: assembled.layout,
+                rootText,
+                checked: project.checked,
+                program: project.program,
+                sources: project.checked.graph.sources,
+            };
+        }
+        // No platform: the same single-file analysis the standalone checker uses, but with a
+        // module host if one was supplied, and with the prompt before no link at all.
+        const root: SourceUnit = { ...application, text: rootText };
+        const checked = analyzeProgram(root, options);
+        const program = checked.diagnostics.length ? undefined : lowerCheckedProgram(checked);
+        return {
+            application,
+            layout: assembled.layout,
+            rootText,
+            checked,
+            program,
+            sources: checked.graph.sources,
+        };
+    } catch (error) {
+        if (!(error instanceof CompileError)) throw error;
+        return { application, layout: assembled.layout, rootText, error };
+    }
+}
+
+/** The prepared root position as a cell, the editor document, or an imported module. */
+function mapRootSpan(mapping: PromptMapping, start: number, end: number): ReplSpan | undefined {
+    const {
+        insertionAt,
+        insertionLength,
+        importOffset,
+        importLength,
+        bodyStart,
+        bodyEnd,
+        documentLength,
+    } = mapping.layout;
+    const textEnd = documentLength + insertionLength;
+    /** Where one prepared-root offset points, before it is placed. */
+    const point = (
+        loc: number,
+    ): { kind: 'cell'; offset: number } | { kind: 'document'; offset: number } | undefined => {
+        if (loc >= insertionAt && loc < insertionAt + insertionLength) {
+            const within = loc - insertionAt;
+            if (within < importOffset || within >= importOffset + importLength) return undefined;
+            const at = within - importOffset;
+            const placement =
+                mapping.imports.find((one) => at >= one.preparedStart && at < one.preparedEnd) ??
+                mapping.imports.find((one) => at === one.preparedEnd);
+            if (!placement) return undefined;
+            return {
+                kind: 'cell',
+                offset: placement.sourceStart + (at - placement.preparedStart),
+            };
+        }
+        if (loc < insertionAt) return { kind: 'document', offset: loc };
+        if (loc < textEnd) return { kind: 'document', offset: loc - insertionLength };
+        if (loc >= bodyStart && loc < bodyEnd) return { kind: 'cell', offset: loc - bodyStart };
+        return undefined;
+    };
+    const from = point(start);
+    if (!from) return undefined;
+    const to = end > start ? point(end) : undefined;
+    const same = to?.kind === from.kind;
+    if (from.kind === 'cell') {
+        const segment = mapping.segments.find(
+            (one) => from.offset >= one.start && from.offset < one.end,
+        );
+        if (!segment) return undefined;
+        const local = from.offset - segment.start;
+        const limit = same ? to.offset - segment.start : local + 1;
+        // A span running into the next fragment ends where this one does.
+        const end = Math.max(local, Math.min(limit, segment.text.length));
+        return {
+            cell: segment.id,
+            span: { start: local, end },
+            ...locate(segment.text, local),
+        };
+    }
+    const offset = from.offset;
+    const span = spanAt(mapping.document.text, offset, same ? to.offset : undefined) ?? {
+        start: offset,
+        end: offset + 1,
+    };
+    return {
+        span,
+        ...locate(mapping.document.text, span.start),
+        source: {
+            kind: 'document',
+            id: mapping.document.id,
+            path: mapping.document.path,
+            text: mapping.document.text,
+        },
+    };
+}
+
+/** Place a raw diagnostic in its cell, editor document, or imported module. */
+function mapDiagnostic(mapping: PromptMapping, diagnostic: Diagnostic): ReplDiagnostic {
+    const place = (mark: {
+        span: Span;
+        sourceId?: string;
+        label?: string;
+    }): ReplSpan | undefined => {
+        if (mark.sourceId === undefined || mark.sourceId === mapping.rootId)
+            return mapRootSpan(mapping, mark.span.start, mark.span.end);
+        let source;
+        try {
+            source = mapping.sources.get(mark.sourceId);
+        } catch {
+            return undefined;
+        }
+        const span = spanAt(source.text, mark.span.start, mark.span.end) ?? {
+            start: mark.span.start,
+            end: mark.span.start + 1,
+        };
+        return {
+            span,
+            ...locate(source.text, span.start),
+            source: {
+                kind: 'module',
+                id: source.id,
+                path: source.path,
+                text: source.text,
+            },
+        };
+    };
+    const primary = diagnostic.primary && place(diagnostic.primary);
+    return {
+        stage: diagnostic.stage,
+        code: diagnostic.code,
+        message: diagnostic.message,
+        ...(primary ? { primary: { ...primary, label: diagnostic.primary?.label } } : {}),
+        related: diagnostic.related.flatMap((related) => {
+            const where = place(related);
+            return where ? [{ ...where, label: related.label }] : [];
+        }),
+        help: [...diagnostic.help],
+    };
+}
+
+/** The program whose only executable roots are the prompt's expressions. */
+function promptProgram(project: PromptProject): TypedProgram {
+    const checked = project.checked!;
+    const program = project.program!;
+    const { bodyStart, bodyEnd } = project.layout;
+    const roots = new Set(
+        checked.elaborations
+            .filter(
+                (definition) =>
+                    definition.sourceId === project.application.id &&
+                    definition.source.loc >= bodyStart &&
+                    definition.source.loc < bodyEnd,
+            )
+            .map((definition) => definition.id),
+    );
+    // Every definition stays: the evaluator only turns them into closures. Dropping the
+    // document's expression roots and the link's entry call leaves the prompt expression alone.
+    return {
+        ...program,
+        units: program.units.filter((unit) => unit.definition !== undefined || roots.has(unit.id)),
+    };
+}
+
+/** Prompt items, with offsets in the joined prompt source rather than the prepared root. */
+function promptItems(project: PromptProject): ReplCheckedResult['items'] {
+    const checked = project.checked!;
+    const { bodyStart, bodyEnd } = project.layout;
+    const described = describeSourceItems(
+        project.rootText,
+        checked.root,
+        checked.graph.policy.linearTypes,
+    );
+    return described.items
+        .filter((item) => item.loc >= bodyStart && item.loc < bodyEnd)
+        .map((item: TopLevelItem) => ({
+            name: item.name,
+            kind: item.kind,
+            type: item.type,
+            loc: item.loc - bodyStart,
+        }));
+}
+
+/**
+ * A checker that owns a playground document's settings: the same module resolver, mode, integer
+ * policy, platform link and hosted operation definitions as document execution. The prompt is
+ * checked on top of the authored document, but the returned program runs only its expression, so
+ * the document entry is never invoked. Editor checks do not see prompt declarations: they never
+ * call this.
+ */
+export function playgroundPromptChecker(
+    document: string,
+    options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> = {},
+    defaultPlatform = true,
+): ReplChecker {
+    const bundled = selectedBundledPlatform(document);
+    return (request) => {
+        const { body, importsText, imports } = splitImports(request.source);
+        let project: PromptProject;
+        try {
+            project = preparePromptProject(
+                document,
+                bundled,
+                { imports: importsText, body },
+                options,
+                defaultPlatform,
+            );
+        } catch (error) {
+            if (!(error instanceof CompileError)) throw error;
+            // A malformed document may fail before its layout is known; the prompt has not been
+            // joined yet, so its diagnostics point straight into the editor source.
+            const source: SourceUnit = {
+                id: `${playgroundRoot}/main.lm`,
+                path: `${playgroundRoot}/main.lm`,
+                text: document,
+            };
+            const mapping: PromptMapping = {
+                rootId: source.id,
+                document: source,
+                rootText: document,
+                layout: {
+                    bodyStart: document.length,
+                    bodyEnd: document.length,
+                    insertionAt: document.length,
+                    insertionLength: 0,
+                    importOffset: 0,
+                    importLength: 0,
+                    documentLength: document.length,
+                },
+                imports: [],
+                segments: request.segments,
+                sources: error.sources ?? new SourceRegistry([source]),
+            };
+            return {
+                program: emptyProgram,
+                items: [],
+                diagnostics: error.diagnostics.map((one) => mapDiagnostic(mapping, one)),
+            };
+        }
+        const sources =
+            project.sources ?? project.error?.sources ?? new SourceRegistry([project.application]);
+        const mapping: PromptMapping = {
+            rootId: project.application.id,
+            document: project.application,
+            rootText: project.rootText,
+            layout: project.layout,
+            imports,
+            segments: request.segments,
+            sources,
+        };
+        const raw = project.error
+            ? [...project.error.diagnostics]
+            : project.checked
+              ? [...project.checked.diagnostics]
+              : [];
+        if (raw.length)
+            return {
+                program: emptyProgram,
+                items: [],
+                diagnostics: raw.map((one) => mapDiagnostic(mapping, one)),
+            };
+        const program = promptProgram(project);
+        const placeRuntime: ReplCheckedResult['placeRuntime'] = (origin) => {
+            if (origin.loc === undefined) return undefined;
+            if (origin.sourceId !== undefined && origin.sourceId !== mapping.rootId) {
+                let source;
+                try {
+                    source = mapping.sources.get(origin.sourceId);
+                } catch {
+                    return undefined;
+                }
+                const span = spanAt(source.text, origin.loc);
+                return span
+                    ? {
+                          span,
+                          ...locate(source.text, span.start),
+                          source: {
+                              kind: 'module',
+                              id: source.id,
+                              path: source.path,
+                              text: source.text,
+                          },
+                      }
+                    : undefined;
+            }
+            const span = spanAt(mapping.rootText, origin.loc);
+            return span && mapRootSpan(mapping, span.start, span.end);
+        };
+        return { program, items: promptItems(project), diagnostics: [], placeRuntime };
+    };
+}
+
 /**
  * Why the playground cannot run this source, when it is a platform application, platform
  * definition or imported module. Those need a module host the playground does not provide, and
  * the compiler reports them all as `import-loader-required`; this says which host is missing.
  *
- * This module must stay free of React and evaluator imports: the compiler worker uses it.
+ * This module must stay free of React and evaluator imports: the compiler worker uses it. (The
+ * REPL types it uses are type-only; the evaluator lives in `src/repl.ts`.)
  */
 export function platformOnlyMessage(source: string): string | undefined {
     if (usesDefaultPlatform(source) || selectedBundledPlatform(source) !== undefined)

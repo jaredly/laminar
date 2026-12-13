@@ -5,6 +5,7 @@
 import { locate, spanAt, type CompileStage, type Diagnostic, type Span } from './diagnostics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { CompileError, checkSourceWithItems } from './frontend.ts';
+import type { ReferenceOptions } from './eval-typed.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { preludeConstructors, preludeTypes } from './frontend/builtins.ts';
 import { displayChar, sourceEscapes } from './frontend/display.ts';
@@ -96,17 +97,40 @@ export const defaultReplLimits: ReplLimits = {
     maxDisplayNodes: 10_000,
 };
 
+/**
+ * Host services a checked program may use while it runs. A standalone cell has no platform, so
+ * it supplies none; a prompt checked against a playground document supplies the document's host
+ * bindings, so a prompt expression can use the same console, files and input the document does.
+ */
+export type ReplRuntimeOptions = Omit<ReferenceOptions, 'stdin' | 'key' | 'maxSteps'>;
+
 export type ReplOptions = {
     limits?: Partial<ReplLimits>;
     /** Called with each program about to run, for tests that audit what the REPL builds. */
     onProgram?: (program: TypedProgram, source: string) => void;
+    /** Host bindings used while evaluating a prompt expression. */
+    runtime?: ReplRuntimeOptions;
+    /**
+     * Check the session with a host-provided checker instead of the standalone single-file one.
+     * A playground document supplies this so the prompt inherits its module resolver, mode,
+     * integer policy, platform link and hosted operations.
+     */
+    check?: ReplChecker;
+    /** Whether cells may contain imports. Defaults to whether a host checker is supplied. */
+    allowImports?: boolean;
 };
 
-/** A position in one cell, as a diagnostic points at it. */
+/**
+ * Where a diagnostic points: a prompt cell, the editor document, or an imported module. A cell
+ * position carries `cell`; the other two carry `source` so a client can name the file.
+ */
 export type ReplSpan = {
-    cell: string;
+    /** Set when the position is in prompt source; names the cell that wrote it. */
+    cell?: string;
+    /** Set when the position is in the editor document or an imported module. */
+    source?: { kind: 'document' | 'module'; id: string; path: string; text?: string };
     span: Span;
-    /** 1-based, within the cell. */
+    /** 1-based, within its source. */
     line: number;
     column: number;
 };
@@ -147,13 +171,83 @@ export type ReplOutcome =
     /** Nothing is retained. */
     | { kind: 'error'; phase: ReplErrorPhase; diagnostics: ReplDiagnostic[] };
 
-/** Segments of the joined program: where each fragment's text starts. */
-type Segment = { id: string; text: string; start: number; end: number };
+/** Segments of the joined prompt: where each fragment's text starts. */
+export type ReplSegment = { id: string; text: string; start: number; end: number };
+
+/**
+ * What a host checker is given: the accepted ledger and the new cell, already classified. The
+ * `source` is the standalone join, which a document checker may rearrange; `segments` maps its
+ * offsets back to the cells that wrote them.
+ */
+export type ReplCheckRequest = {
+    accepted: readonly ReplFragment[];
+    cell: ReplCell;
+    /** Source retained from the new cell: up to the end of its last declaration. */
+    retained: string;
+    /** The new cell's valid, supported declaration items. */
+    declarations: readonly ParsedItem[];
+    /** The new cell's one expression, when it has one. */
+    expression?: ParsedItem & { kind: 'valid' };
+    /** Accepted declarations and the new cell (or its retained declarations) joined in order. */
+    source: string;
+    /** Where the new cell's text starts in `source`. */
+    offset: number;
+    segments: readonly ReplSegment[];
+};
+
+/** A top-level item a checker reports, with `loc` in the joined prompt source. */
+export type ReplCheckedItem = {
+    name: string;
+    kind: 'function' | 'constant' | 'type' | 'entry';
+    type: string;
+    loc: number;
+};
+
+/** A diagnostic resolved to its cell, the editor document, or an imported module. */
+export type ReplCheckedResult = {
+    /** Runs only the prompt expression root(s), with every definition still available. */
+    program: TypedProgram;
+    /** Top-level prompt items, with `loc` in the joined prompt source. */
+    items: readonly ReplCheckedItem[];
+    /** Problems, placed in their own origins. */
+    diagnostics: readonly ReplDiagnostic[];
+    /**
+     * Places a runtime fault from the program's origin table. A document checker supplies this
+     * because program offsets are in its prepared source, not the joined prompt source.
+     */
+    placeRuntime?: (origin: { loc?: number; sourceId?: string }) => ReplSpan | undefined;
+};
+
+/** Checks a classified prompt against a host's settings without running anything. */
+export type ReplChecker = (request: ReplCheckRequest) => ReplCheckedResult;
+
+/** The result of checking one cell. `checked` may still be declaration-only. */
+export type ReplCheckOutcome =
+    | { kind: 'noop' }
+    | {
+          kind: 'checked';
+          declared: ReplDeclared[];
+          /** Present when the cell declared anything to retain. */
+          fragment?: ReplFragment;
+          /** Present when the cell ends in an expression, with its printed inferred type. */
+          expression?: { type: string };
+          /** The program that would run; only the expression root is executable. */
+          program: TypedProgram;
+          /** The joined source that was checked. */
+          source: string;
+          /** Where each accepted fragment and the new cell sit in `source`. */
+          segments: readonly ReplSegment[];
+          placeRuntime?: ReplCheckedResult['placeRuntime'];
+      }
+    | { kind: 'error'; phase: ReplErrorPhase; diagnostics: ReplDiagnostic[] };
 
 const endLine = (text: string) => (text.endsWith('\n') ? text : `${text}\n`);
 
-function join(fragments: readonly ReplFragment[]): { source: string; segments: Segment[] } {
-    const segments: Segment[] = [];
+function join(fragments: readonly ReplFragment[]): {
+    source: string;
+    segments: ReplSegment[];
+} {
+    const segments: ReplSegment[] = [];
     let source = '';
     for (const { id, text } of fragments) {
         const start = source.length;
@@ -173,7 +267,7 @@ const plain = (stage: CompileStage, code: string, message: string, help: string[
     ({ stage, code, message, related: [], help }) satisfies ReplDiagnostic;
 
 /** The cell and local span containing a span of the joined source. */
-function place(segments: readonly Segment[], span: Span): ReplSpan | undefined {
+export function placeReplSpan(segments: readonly ReplSegment[], span: Span): ReplSpan | undefined {
     const segment = segments.find((s) => span.start >= s.start && span.start < s.end);
     if (!segment) return undefined;
     const start = span.start - segment.start;
@@ -188,10 +282,11 @@ function place(segments: readonly Segment[], span: Span): ReplSpan | undefined {
 
 /** Diagnostics about the joined source, remapped to the cells that wrote the text. */
 function remap(
-    segments: readonly Segment[],
+    segments: readonly ReplSegment[],
     diagnostics: readonly Diagnostic[],
     active?: ReplCell,
 ): ReplDiagnostic[] {
+    const place = placeReplSpan;
     return diagnostics.map((d) => {
         const primary = d.primary && place(segments, d.primary.span);
         const related = d.related.flatMap((r) => {
@@ -227,10 +322,10 @@ function inCell(
     return where!;
 }
 
-const unsupported = (item: TopItem): string | undefined => {
+const unsupported = (item: TopItem, allowImports: boolean): string | undefined => {
     switch (item.type) {
         case 'import':
-            return 'imports are not supported in the REPL';
+            return allowImports ? undefined : 'imports are not supported in the REPL';
         case 'app-header':
         case 'platform-header':
         case 'requires-header':
@@ -260,7 +355,8 @@ const unsupported = (item: TopItem): string | undefined => {
 };
 
 /** Whether an item is retained session state, rather than something to evaluate. */
-const isDeclaration = (item: TopItem) =>
+const isDeclaration = (item: TopItem, allowImports: boolean) =>
+    (allowImports && item.type === 'import') ||
     item.type === 'decl' ||
     item.type === 'type-alias' ||
     item.type === 'nominal' ||
@@ -278,19 +374,23 @@ type Classified = {
 };
 
 /** Classify a parsed cell, or explain why it cannot be a cell. */
-function classify(cell: ReplCell, items: readonly ParsedItem[]): Classified | ReplDiagnostic[] {
+function classify(
+    cell: ReplCell,
+    items: readonly ParsedItem[],
+    allowImports: boolean,
+): Classified | ReplDiagnostic[] {
     const problems: ReplDiagnostic[] = [];
     const declarations: ParsedItem[] = [];
     let expression: (ParsedItem & { kind: 'valid' }) | undefined;
     for (const [index, item] of items.entries()) {
         if (item.kind !== 'valid') continue;
         const value = item.value;
-        const reason = unsupported(value);
+        const reason = unsupported(value, allowImports);
         if (reason) {
             problems.push(inCell(cell, item.span, 'usage', 'repl-unsupported', reason));
             continue;
         }
-        if (isDeclaration(value)) {
+        if (isDeclaration(value, allowImports)) {
             if (expression)
                 problems.push(
                     inCell(
@@ -481,9 +581,9 @@ export function formatReplValue(
     return { text, truncated: display.truncated };
 }
 
-/** Drive a program to its result. A platformless program has no host to answer a request. */
-function evaluate(program: TypedProgram, maxSteps: number) {
-    const execution = startTypedProgram(program, { maxSteps });
+/** Drive a program to its result. A request means no host is available to answer it. */
+function evaluate(program: TypedProgram, maxSteps: number, runtime?: ReplRuntimeOptions) {
+    const execution = startTypedProgram(program, { ...runtime, maxSteps });
     const step = execution.next();
     if (!step.done)
         throw new BackendDiagnostic(
@@ -497,9 +597,10 @@ function evaluate(program: TypedProgram, maxSteps: number) {
 function runtimeFault(
     error: unknown,
     program: TypedProgram,
-    segments: readonly Segment[],
+    segments: readonly ReplSegment[],
     source: string,
     maxSteps: number,
+    placeRuntime?: ReplCheckedResult['placeRuntime'],
 ): ReplDiagnostic {
     const message = error instanceof Error ? error.message : String(error);
     if (!(error instanceof BackendDiagnostic)) return plain('backend', 'runtime-fault', message);
@@ -507,7 +608,12 @@ function runtimeFault(
         ? program.units.flatMap((u) => u.origins).find((o) => o.id === error.node)
         : undefined;
     const span = origin?.loc === undefined ? undefined : spanAt(source, origin.loc);
-    const primary = span && place(segments, span);
+    const primary =
+        origin?.loc === undefined
+            ? undefined
+            : placeRuntime
+              ? placeRuntime(origin)
+              : span && placeReplSpan(segments, span);
     return {
         stage: 'backend',
         code: error.code,
@@ -522,22 +628,22 @@ function runtimeFault(
 }
 
 /**
- * Check, and if the cell ends in an expression run, one cell on top of the accepted fragments.
+ * Check one cell on top of the accepted fragments, without running anything. The standalone
+ * checker is a single file; a document host supplies `options.check` to use its own resolver and
+ * return a program whose only executable root is the new expression.
+ *
  * It never throws, and it keeps no state: the caller retains `fragment` only from a success, so
- * a parse or type error, a trap, a step-limit failure or a stopped worker leaves the session as
- * it was. The program that runs is always the accepted declarations plus this cell, so its one
- * expression is the only thing evaluated.
+ * a parse or type error leaves the session as it was.
  */
-export function runReplCell(
+export function checkReplCell(
     accepted: readonly ReplFragment[],
     cell: ReplCell,
     options: ReplOptions = {},
-): ReplOutcome {
+): ReplCheckOutcome {
     const limits = { ...defaultReplLimits, ...options.limits };
     try {
-        return runCell(accepted, cell, limits, options);
+        return checkCell(accepted, cell, limits, options);
     } catch (error) {
-        // Nothing the checker or evaluator throws should reach the UI as an exception.
         return failure('internal', [
             plain(
                 'backend',
@@ -548,12 +654,12 @@ export function runReplCell(
     }
 }
 
-function runCell(
+function checkCell(
     accepted: readonly ReplFragment[],
     cell: ReplCell,
     limits: ReplLimits,
     options: ReplOptions,
-): ReplOutcome {
+): ReplCheckOutcome {
     if (cell.text.length > limits.maxCellChars)
         return failure('limit', [
             plain(
@@ -594,7 +700,8 @@ function runCell(
         ]);
     }
 
-    const classified = classify(cell, parsed.items);
+    const allowImports = options.allowImports ?? options.check !== undefined;
+    const classified = classify(cell, parsed.items, allowImports);
     if (Array.isArray(classified)) return failure('unsupported', classified);
     const { retained, declarations, expression } = classified;
 
@@ -613,9 +720,28 @@ function runCell(
     const program = join([...accepted, { id: cell.id, text: expression ? cell.text : retained }]);
     const { source, segments } = program;
     const offset = segments.at(-1)!.start;
-    let checked;
+    const request: ReplCheckRequest = {
+        accepted,
+        cell,
+        retained,
+        declarations,
+        expression,
+        source,
+        offset,
+        segments,
+    };
+    let result: ReplCheckedResult;
     try {
-        checked = checkSourceWithItems(source);
+        if (options.check) {
+            result = options.check(request);
+        } else {
+            const checked = checkSourceWithItems(source);
+            result = {
+                program: checked.program,
+                items: checked.items,
+                diagnostics: remap(segments, checked.diagnostics, cell),
+            };
+        }
     } catch (error) {
         if (error instanceof CompileError)
             return failure('check', remap(segments, error.diagnostics, cell));
@@ -627,16 +753,24 @@ function runCell(
             ),
         ]);
     }
-    if (checked.diagnostics.length)
-        return failure('check', remap(segments, checked.diagnostics, cell));
+    if (result.diagnostics.length) return failure('check', [...result.diagnostics]);
 
     const fragment = retained ? { id: cell.id, text: retained } : undefined;
-    const declared = declaredBy(declarations, checked.items, offset);
-    if (!expression) return fragment ? { kind: 'declared', declared, fragment } : { kind: 'noop' };
+    const declared = declaredBy(declarations, result.items, offset);
+    if (!expression)
+        return {
+            kind: 'checked',
+            declared,
+            ...(fragment ? { fragment } : {}),
+            program: result.program,
+            source,
+            segments,
+            ...(result.placeRuntime ? { placeRuntime: result.placeRuntime } : {}),
+        };
 
-    // Earlier cells hold only declarations, so the new expression is the one executable root.
-    const roots = checked.program.units.filter((u) => !u.definition).length;
-    const entries = checked.items.filter((i) => i.kind === 'entry');
+    // The accepted cells hold only declarations, so the new expression is the one executable root.
+    const roots = result.program.units.filter((u) => !u.definition).length;
+    const entries = result.items.filter((i) => i.kind === 'entry');
     if (roots !== 1 || entries.length !== 1)
         return failure('internal', [
             plain(
@@ -645,23 +779,73 @@ function runCell(
                 `expected one expression to run, found ${roots}; the session was not changed`,
             ),
         ]);
-    options.onProgram?.(checked.program, source);
-    const root = checked.program.units.find((u) => !u.definition)!;
-    let result;
+    return {
+        kind: 'checked',
+        declared,
+        expression: { type: entries[0]!.type },
+        ...(fragment ? { fragment } : {}),
+        program: result.program,
+        source,
+        segments,
+        ...(result.placeRuntime ? { placeRuntime: result.placeRuntime } : {}),
+    };
+}
+
+/** Run the expression of a checked cell, if it has one. */
+export function evaluateReplCell(
+    checked: ReplCheckOutcome,
+    options: ReplOptions = {},
+): ReplOutcome {
+    if (checked.kind === 'noop' || checked.kind === 'error') return checked;
+    const limits = { ...defaultReplLimits, ...options.limits };
+    const { declared, fragment, expression } = checked;
+    if (!expression) return fragment ? { kind: 'declared', declared, fragment } : { kind: 'noop' };
     try {
-        result = evaluate(checked.program, limits.maxSteps);
+        options.onProgram?.(checked.program, checked.source);
     } catch (error) {
-        return failure('runtime', [
-            runtimeFault(error, checked.program, segments, source, limits.maxSteps),
+        return failure('internal', [
+            plain(
+                'backend',
+                'repl-internal',
+                error instanceof Error ? error.message : String(error),
+            ),
         ]);
     }
-    const shown = formatReplValue(result, root.signature.type, limits);
-    return {
-        kind: 'value',
-        value: shown.text,
-        truncated: shown.truncated,
-        type: entries[0]!.type,
-        declared,
-        ...(fragment ? { fragment } : {}),
-    };
+    try {
+        const root = checked.program.units.find((u) => !u.definition)!;
+        const result = evaluate(checked.program, limits.maxSteps, options.runtime);
+        const shown = formatReplValue(result, root.signature.type, limits);
+        return {
+            kind: 'value',
+            value: shown.text,
+            truncated: shown.truncated,
+            type: expression.type,
+            declared,
+            ...(fragment ? { fragment } : {}),
+        };
+    } catch (error) {
+        return failure('runtime', [
+            runtimeFault(
+                error,
+                checked.program,
+                checked.segments,
+                checked.source,
+                limits.maxSteps,
+                checked.placeRuntime,
+            ),
+        ]);
+    }
+}
+
+/**
+ * Check, and if the cell ends in an expression run, one cell on top of the accepted fragments.
+ * The program that runs is always the accepted declarations plus this cell, so its one
+ * expression is the only thing evaluated.
+ */
+export function runReplCell(
+    accepted: readonly ReplFragment[],
+    cell: ReplCell,
+    options: ReplOptions = {},
+): ReplOutcome {
+    return evaluateReplCell(checkReplCell(accepted, cell, options), options);
 }
