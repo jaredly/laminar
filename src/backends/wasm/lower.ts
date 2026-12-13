@@ -53,6 +53,9 @@ import {
     drop,
     ret,
     trap,
+    reborrowTarget,
+    reborrowTargetName,
+    transparentLensKind,
 } from './runtime.ts';
 
 const unsupported = (message: string): never => {
@@ -86,8 +89,34 @@ class Builder {
         this.body.push(ins(`${type}.store`, [p, value]));
         return p;
     }
-    lens(kind: number, target: I, n = 0, callback = 0, env = i32(0)): I {
+    /** Construct a descriptor other than a transparent borrow; use `reborrow` for kind 5. */
+    lens(kind: 0 | 1 | 2 | 3 | 4 | 6, target: I, n = 0, callback = 0, env = i32(0)): I {
         return this.words([i32(kind), target, i32(n), i32(callback), env, i32(0)]);
+    }
+    /**
+     * A fresh transparent borrow of `target` (kind 5, no callback, its own finished flag).
+     *
+     * Invariant: a transparent descriptor's target is never another transparent descriptor.
+     * `reborrow_target` collapses one immediate kind-5 link, so `new -> borrowed -> destination`
+     * is built as `new -> destination` while `borrowed` stays intact for its other users. Reads
+     * and writes delegate to the target unchanged, so removing that hop preserves the location;
+     * the stored target pointer keeps later replacements of the location visible.
+     *
+     * Returning the incoming handle itself instead of a fresh descriptor would be wrong: the
+     * handle and its parent would share one finished flag, so finishing either would mark the
+     * other finished, `lens_finish` on the child would release the parent's borrow before its
+     * restoration ran, and a second finish would be silently skipped. Always allocate anew; the
+     * arena keeps the target alive for the whole execution.
+     */
+    reborrow(target: I): I {
+        return this.words([
+            i32(transparentLensKind),
+            call(reborrowTargetName, target),
+            i32(0),
+            i32(0),
+            i32(0),
+            i32(0),
+        ]);
     }
     own(value: I): I {
         return this.lens(0, this.words([value]));
@@ -1118,7 +1147,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                       p.items.length,
                   );
         }
-        return ctx.b.lens(5, lens);
+        return ctx.b.reborrow(lens);
     }
     /**
      * The instructions that turn a self tail call into a jump: reassign each parameter local to
@@ -1217,7 +1246,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     result = call(clone(id), call('lens_get', ref(ctx, i.slot)));
                     break;
                 case 'acquire':
-                    result = b.lens(5, ref(ctx, i.slot));
+                    result = b.reborrow(ref(ctx, i.slot));
                     break;
                 case 'lens-tuple':
                     result = b.lens(1, b.words(i.items.map((v) => value(ctx, v))), i.items.length);
@@ -1580,5 +1609,17 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     module.globals.find((g) => g.name === 'heap')!.value = arenaStart;
     main.body.unshift(globalSet('heap', i32(arenaStart)), globalSet('error', i32(0)));
     main.body.push(globalSet('heap', i32(arenaStart)));
+    // The canonicalizing helper is private and needs no import, export, table entry or
+    // allocation. Emit it only when a lowered body calls it, so programs without reborrows do
+    // not grow. The encoder resolves calls by name, so appending it last is fine.
+    const references = (body: I[]): boolean =>
+        body.some(
+            (i) =>
+                (i.op === 'call' && i.immediate === reborrowTargetName) ||
+                references(i.args) ||
+                references(i.then ?? []) ||
+                references(i.else ?? []),
+        );
+    if (module.functions.some((f) => references(f.body))) module.functions.push(reborrowTarget());
     return module;
 }

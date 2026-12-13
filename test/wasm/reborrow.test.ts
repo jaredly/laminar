@@ -22,8 +22,9 @@ import { referenceRun } from '../backend/reference-run.ts';
  * chain of transparent descriptors. These tests lock down what such a chain must observe: the
  * final value, the caller's storage, error payloads, restoration order, and the self-tail loop.
  *
- * The counts at the bottom are pre-change baselines, not goals. Phase 3 of
- * docs/plans/wasm-reborrow-flattening-plan.md replaces them with a growth bound.
+ * The counts at the bottom are exact post-flattening guards; the pre-change numbers remain in
+ * a comment there for the historical record. Phase 3 of
+ * docs/plans/wasm-reborrow-flattening-plan.md adds a growth bound.
  */
 const dual = (source: string) => `// laminar: dual\n${source}`;
 const OPTIMIZATIONS = [true, false] as const;
@@ -312,37 +313,47 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
 };
 
 /**
- * Pre-change baselines for the fixed one-element-vector increment loop, measured at the
- * revision that added these tests. They show the quadratic forwarding work: each tail
- * iteration leaves another transparent descriptor for reads to walk. Phase 3 requires linear
- * growth (the 256/128 ratio is about 3.8 here, not about 2) and will tighten or replace these
- * literals. They are upper bounds to confirm improvement, never goals to preserve.
+ * Exact visit counts for the fixed one-element-vector increment loop after canonicalizing
+ * reborrows at construction. `lens_get` is now linear: consecutive 64-iteration steps add 896
+ * (optimized) or 1088 (unoptimized), so the 256/128 ratio is 2. `allocate`, `lens_set` and
+ * `lens_finish` are unchanged, since flattening removes forwarding hops rather than
+ * descriptors or completion. Phase 3 adds a growth-ratio bound; these literals stay exact
+ * regression guards.
+ *
+ * Pre-change baselines (same fixture, revision 67ff554) for the historical record. Their
+ * 256/128 `lens_get` ratio was about 3.8, the quadratic chain this change removes:
+ *   optimized    N=64 {lens_get: 5134, lens_set: 323, lens_finish: 391, allocate: 1761}
+ *                N=128 {lens_get: 18446, lens_set: 643, lens_finish: 775, allocate: 3489}
+ *                N=256 {lens_get: 69646, lens_set: 1283, lens_finish: 1543, allocate: 6945}
+ *   unoptimized  N=64 {lens_get: 5328, lens_set: 323, lens_finish: 585, allocate: 3121}
+ *                N=128 {lens_get: 18832, lens_set: 643, lens_finish: 1161, allocate: 6193}
+ *                N=256 {lens_get: 70416, lens_set: 1283, lens_finish: 2313, allocate: 12337}
  */
-const INCREMENT_BASELINE: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 5134, lens_set: 323, lens_finish: 391, allocate: 1761 },
-    '128': { lens_get: 18446, lens_set: 643, lens_finish: 775, allocate: 3489 },
-    '256': { lens_get: 69646, lens_set: 1283, lens_finish: 1543, allocate: 6945 },
+const INCREMENT_COUNTS: Record<'64' | '128' | '256', Counters> = {
+    '64': { lens_get: 909, lens_set: 323, lens_finish: 391, allocate: 1761 },
+    '128': { lens_get: 1805, lens_set: 643, lens_finish: 775, allocate: 3489 },
+    '256': { lens_get: 3597, lens_set: 1283, lens_finish: 1543, allocate: 6945 },
 };
 
 /** The same fixture with optimization disabled, for a mode-independent record. */
-const INCREMENT_BASELINE_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 5328, lens_set: 323, lens_finish: 585, allocate: 3121 },
-    '128': { lens_get: 18832, lens_set: 643, lens_finish: 1161, allocate: 6193 },
-    '256': { lens_get: 70416, lens_set: 1283, lens_finish: 2313, allocate: 12337 },
+const INCREMENT_COUNTS_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
+    '64': { lens_get: 1103, lens_set: 323, lens_finish: 585, allocate: 3121 },
+    '128': { lens_get: 2191, lens_set: 643, lens_finish: 1161, allocate: 6193 },
+    '256': { lens_get: 4367, lens_set: 1283, lens_finish: 2313, allocate: 12337 },
 };
 
-describe('increment loop work before reborrow flattening', () => {
+describe('increment loop work after reborrow flattening', () => {
     for (const n of ['64', '128', '256'] as const)
         it(`records N=${n} with optimization`, () => {
             const { results, counters } = countRun(increment(Number(n)));
             expect(successfulValue(results[0])).toEqual([Number(n), Number(n)]);
-            expect(counters).toEqual(INCREMENT_BASELINE[n]);
+            expect(counters).toEqual(INCREMENT_COUNTS[n]);
         });
 
     for (const n of ['64', '128', '256'] as const)
         it(`records N=${n} without optimization`, () => {
             const { results, counters } = countRun(increment(Number(n)), false);
             expect(successfulValue(results[0])).toEqual([Number(n), Number(n)]);
-            expect(counters).toEqual(INCREMENT_BASELINE_UNOPTIMIZED[n]);
+            expect(counters).toEqual(INCREMENT_COUNTS_UNOPTIMIZED[n]);
         });
 });

@@ -7,8 +7,13 @@ import {
     ins,
     set,
     type Instruction as I,
+    type WasmFunction,
     type WasmModule,
 } from './syntax.ts';
+/** Descriptor kind of a transparent borrow: reads and writes delegate to its target. */
+export const transparentLensKind = 5;
+/** Name of the internal helper that canonicalizes a transparent borrow's target. */
+export const reborrowTargetName = 'reborrow_target';
 export const op = (name: string, ...args: I[]) => ins(name, args);
 export const load = (address: I, offset = 0) => ins('i32.load', [address], offset);
 export const store = (address: I, value: I, offset = 0) =>
@@ -243,4 +248,25 @@ export function runtime(module: WasmModule): void {
         i32(0),
     ];
     module.functions.push(allocate, lensGet, lensSet, lensFinish, concat, union, dispose);
+}
+/**
+ * Canonicalize a transparent borrow's target in one hop. Reads and writes through a
+ * transparent descriptor (kind 5) delegate to its target without transforming the value, so
+ * an adjacent transparent link is redundant and can be skipped. The returned pointer is the
+ * immediate target for a plain kind-5 descriptor and the input pointer for every other kind.
+ *
+ * The callback guard (offset 12) is defensive. A kind-5 descriptor that carries a restoration
+ * callback is a boundary whose target must not be followed, but the current producer never
+ * sets that field on a kind 5. Emitted only when a lowered program constructs a reborrow; the
+ * encoder resolves calls by name, so its position in `module.functions` does not matter.
+ */
+export function reborrowTarget(): WasmFunction {
+    const fn = func(reborrowTargetName, 1);
+    const p = get('p0');
+    fn.body = [
+        iff(op('i32.ne', load(p), i32(transparentLensKind)), [ret(p)]),
+        iff(op('i32.ne', load(p, 12), i32(0)), [ret(p)]),
+        load(p, 4),
+    ];
+    return fn;
 }
