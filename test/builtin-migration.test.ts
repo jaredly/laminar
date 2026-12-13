@@ -205,8 +205,9 @@ it('CLI check, test, run and emit share the qualified source interface', () => {
         file,
         `test "qualified builtin" { assertEqual(Bool.not(false), true) }
 rejects "unbound-name" { size }
-try { let v = Vector.array(2, 7)
- Vector.size(~v) } catch { _ -> 0 }`,
+{ let n = try { let v = Vector.array(2, 7)
+ Vector.size(~v) } catch { _ -> 0 }
+ Console.print("\${n}") }`,
     );
     const run = (...args: string[]) => {
         const result = spawnSync(
@@ -225,7 +226,8 @@ try { let v = Vector.array(2, 7)
             expect(run('run', file, '--target', target).trim()).toBe('2');
         for (const target of ['native', 'go', 'wasm32', 'js'] as const) {
             if (target !== 'js' && !executionEnabled(target)) continue;
-            expect(run('emit', file, '--target', target).length).toBeGreaterThan(0);
+            const output = target === 'js' ? [] : ['-o', join(directory, `emit-${target}`)];
+            expect(run('emit', file, '--target', target, ...output).length).toBeGreaterThan(0);
         }
     } finally {
         rmSync(directory, { recursive: true, force: true });

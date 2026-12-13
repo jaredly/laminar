@@ -1,8 +1,7 @@
 import { executionEnabled } from './backend/backends.ts';
-import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -75,16 +74,13 @@ const cli = (args: string[], input = '') =>
         encoding: 'utf8',
         input,
     });
-const directory = mkdtempSync(join(tmpdir(), 'laminar-cli-'));
+const directory = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-cli-')));
 const file = (name: string, text: string) => {
     const path = join(directory, name);
     writeFileSync(path, text);
     return path;
 };
-const hello = file(
-    'hello.lm',
-    checkedEntry('fn greet(n) {"hi ${n}"}\n(greet("bob"), String.charList("bob"))\n'),
-);
+const hello = file('hello.lm', 'fn greet(n) {"hi ${n}"}\nConsole.print(greet("bob"))\n');
 
 it('checks, emits and runs from the command line', () => {
     expect(cli(['check', hello]).stdout).toBe(`${hello}: ok\n`);
@@ -97,13 +93,12 @@ it('checks, emits and runs from the command line', () => {
         1,
         `${bad}:2:6: type error [type-mismatch]: the right side of \`+\` must be \`Int\`, but it is \`Bool\`\n`,
     ]);
-    const output = join(directory, 'hello.c');
+    const output = join(directory, 'hello-emit');
     expect(cli(['emit', hello, '--target', 'native', '-o', output]).status).toBe(0);
-    expect(readFileSync(output, 'utf8')).toContain('int main(void)');
-    expect(cli(['run', hello, '--target', 'reference'], 'bob\n').stdout).toBe(
-        `${JSON.stringify(returned(['hi bob', ['b', 'o', 'b']]))}\n`,
-    );
-    expect(cli(['emit', hello, '--concrete']).stdout).toContain('code ');
+    expect(readFileSync(join(output, 'generated/bindings.h'), 'utf8')).toContain('app_run');
+    expect(cli(['run', hello, '--target', 'reference']).stdout).toBe('hi bob\n');
+    const pure = file('pure.lm', '42');
+    expect(cli(['emit', pure, '--no-default-platform', '--concrete']).stdout).toContain('code ');
     const usage = cli(['frob', hello]);
     expect([usage.status, usage.stderr.startsWith('usage: laminar check')]).toEqual([1, true]);
     expect(cli(['run', hello, '--target', 'mips']).stderr).toBe(
@@ -116,14 +111,17 @@ for (const name of ['native', 'go'] as const)
     (executionEnabled(name) ? it : it.skip)(
         `builds and runs on ${name}`,
         () => {
-            const run = cli(
-                ['run', hello, '--target', name, ...(name === 'native' ? ['--sanitize'] : [])],
-                'bob\n',
-            );
-            expect([run.status, run.stdout]).toEqual([
-                0,
-                `hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
-            ]);
+            const run = cli(['run', hello, '--target', name]);
+            expect([run.status, run.stdout]).toEqual([0, 'hi bob\n']);
+            if (name === 'native') {
+                const standalone = cli([
+                    'run',
+                    file('pure-sanitize.lm', '42'),
+                    '--no-default-platform',
+                    '--sanitize',
+                ]);
+                expect([standalone.status, standalone.stdout]).toEqual([0, '42\n']);
+            }
             const trap = cli([
                 'run',
                 file(`trap-${name}.lm`, 'match 1 {2 -> 3}\n'),

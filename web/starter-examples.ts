@@ -6,12 +6,12 @@ fn greet(name) {
     "Hello, \${name}!"
 }
 
-greet("world")
+Console.print(greet("world"))
 `,
     },
     generic: {
         name: 'Generic functions',
-        source: 'fn identity(x) { x }\n\n(identity(42), identity(true))\n',
+        source: 'fn identity(x) { x }\n\nConsole.print("${identity(42)}, ${identity(true)}")\n',
     },
     repl: {
         name: 'Using the REPL',

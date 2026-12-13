@@ -1,6 +1,7 @@
-**Status: Part 1 and Part 2 Stage A landed.** Explicit-platform applications can use
-implicit `main`. Standalone scripts already have that entry shape on the reference host and
-keep their existing behavior. The bundled default platform is still open.
+**Status: Done.** Applications support implicit `main`. The CLI and playground select
+`laminar:default` for headerless applications and display only explicit `Console` output.
+The bundled platform covers all existing script backends; interactive and filesystem operations
+still require an explicit platform such as `demo-io`.
 See [the plan](../plans/implicit-main.md).
 
 Original request:

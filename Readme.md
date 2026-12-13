@@ -6,6 +6,12 @@ A linear/flow language, based on the paper [Flow Typing: A New Lens on Linearity
 
 The compiler checks Laminar source and emits C, Go, TypeScript, or WebAssembly. See [compiler usage](docs/done/compiler.md#running-the-compiler) and the [architecture guide](docs/architecture.md). Run `bun cli/laminar.ts --help` for the current targets and options.
 
+**Breaking change: headerless CLI apps and playground programs now use `laminar:default`.**
+End `main` with `()` and use `Console.print(String)` or `Console.write(String)` instead of
+relying on last-value display. An explicit `app` header still wins. Use `--no-default-platform`
+for standalone CLI examples that return a value or emit raw C, Go or TypeScript source.
+The bundled platform provides stdout only; use an explicit platform for other host operations.
+
 `run`, `build`, `emit` and `test` report type errors but defer them to runtime traps, so code that does not reach an error still runs; `check` and `--type-errors strict` reject them. See [type errors](docs/done/compiler.md#type-errors).
 
 ## What it looks like

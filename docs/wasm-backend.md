@@ -6,17 +6,20 @@ and in-process runner can be bundled for a browser. `wasm32` and `wasm-browser` 
 existing Emscripten targets; `wasm` selects this backend.
 
 ```sh
-bun cli/laminar.ts run example.lm --target wasm
-bun cli/laminar.ts emit example.lm --target wasm -o example.wasm
-bun cli/laminar.ts build example.lm --target wasm -o example.wasm
-bun cli/laminar.ts emit example.lm --target wasm --concrete
+bun cli/laminar.ts run examples/method-calls.lm --target wasm
+bun cli/laminar.ts emit examples/method-calls.lm --target wasm -o example.wasm
+bun cli/laminar.ts build examples/method-calls.lm --target wasm -o example.wasm
+bun cli/laminar.ts emit examples/method-calls.lm --target wasm --concrete
+bun cli/laminar.ts run examples/1-plain-fns.lm --target wasm --no-default-platform
 bun run test:wasm
 ```
 
-`emit` and `build` both write the binary directly. Standalone programs can print to stdout.
-Synchronous stdin, files, tasks/channels, foreign platform operations, and public library
-exports are not implemented. These fail with backend diagnostics. Explicit platform
-applications still use their existing adapters. There is no direct Wasm platform adapter.
+`emit` and `build` both write the binary directly. The bundled `laminar:default` platform
+(inferred for headerless apps) supports `Console.print` and `Console.write` here. It returns an
+`i32` exit status and does not write a result-protocol line. Standalone mode retains the result
+protocol. Synchronous stdin, files, tasks/channels, foreign platform operations, and public
+library exports are not implemented. Custom platforms use their own adapters; there is no
+custom direct Wasm adapter.
 
 ## Compiler and runner APIs
 
@@ -48,9 +51,8 @@ as the existing compiled runners. Float NaN, infinities, and negative zero use t
 tagged JSON protocol. Constructor, opaque, list, record, string, and vector output follows
 the existing backend protocol.
 
-Random numbers use the language's xorshift32 algorithm. Pass `{seed: 7}` to `runWasm` for
-an explicit seed; zero selects 2463534242, which is also the standalone default. The CLI
-honors `LAMINAR_SEED`. No host clock is read during compilation.
+The runner can seed the underlying xorshift32 engine via `{seed: 7}`; neither standalone
+source nor the bundled platform exposes a random operation.
 
 The Node helper `buildAndRunWasm(programOrBytes, {expected, output, seed})` adds result
 comparison and failure artifacts. Failures retain `build.json` and `module.wasm` when

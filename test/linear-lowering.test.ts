@@ -1187,6 +1187,7 @@ describe('a top-level expression that throws', () => {
                     join(import.meta.dir, '../cli/laminar.ts'),
                     'run',
                     file,
+                    '--no-default-platform',
                     '--target',
                     'js',
                 ],

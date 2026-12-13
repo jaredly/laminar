@@ -9,20 +9,29 @@ This is the user-facing summary of the compiler as of phase 7 of the
 
 ```
 bun cli/laminar.ts check <file>
-bun cli/laminar.ts emit  <file> [--target native|wasm32|go] [-o <path>] [--concrete]
+bun cli/laminar.ts emit  <file> --target native -o <artifact-directory>
+bun cli/laminar.ts build <file> --target native -o <artifact-directory>
 bun cli/laminar.ts emit  <file> --export <name,...> --header <path> [-o <path>]
-bun cli/laminar.ts run   <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
+bun cli/laminar.ts run   <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize]
+bun cli/laminar.ts emit  <file> --no-default-platform --concrete
 bun cli/laminar.ts test  <file> [--dependencies] [--filter <text>] [--target reference|native|go]
 # All commands accept --source-root <directory> and --mode pure|dual.
 # emit, run, test (and build) accept --type-errors strict|defer; the default is defer.
 ```
 
-`bun run laminar` is the same command. A file is a sequence of type
-declarations, definitions and expressions; the last top-level expression is the
-program's entry, and `run` prints its result as a JSON line after any program
-output. `--target reference` runs the typed-IR evaluator, the semantic reference
-every backend is tested against. Errors print as
-`file:line:column: stage error [code]: message`.
+`bun run laminar` is the same command. A file without an application or platform-definition
+header normally selects `laminar:default` (except for type modules, published checks, and
+library exports). Its top-level expressions form the body of `main`, which returns `()`.
+Use `Console.print(String)` or `Console.write(String)` for output. A written `app` header selects
+its own platform. Assembled products need an output directory; direct Wasm and JavaScript file
+outputs do not. See the [language guide](../language-guide.md#platforms-and-host-operations)
+for the target matrix and examples.
+
+Use `--no-default-platform` to compile a headerless file in standalone mode. Standalone `run`
+displays its result as JSON. Standalone options such as `--runtime`, `--sanitize`, or `--time`
+remain available on their supported targets. The option does not disable an authored platform.
+`--target reference` runs the typed-IR evaluator, the semantic reference every backend is
+tested against. Errors identify their file, line, column, stage and code.
 
 The programmatic API is `src/compiler.ts`: `checkSource`, `compileSource`,
 `buildCompiled` and `compileLibrary`.
@@ -54,8 +63,8 @@ stop the rest from running. Success therefore does not mean that a program type 
 - Syntax errors, import and module graph errors, invalid options, compiler bugs, invalid IR,
   unsupported backend features and a host export without a valid signature still fail.
 - At most 20 diagnostics are shown; every invalid region traps regardless.
-- Native and Go programs run only the last top-level expression, so a trap in an earlier one is
-  reached only by the reference and linear (`js`) paths.
+- Standalone native and Go programs run only the last top-level expression. Platform apps run
+  all top-level expressions in order as the body of `main`, on every supported backend.
 
 The programmatic APIs are strict by default. Pass `typeErrors: 'defer'` to recover, and
 `onTypeErrors` to receive the retained diagnostics as a `CompileError`; `compileSource`,
@@ -66,7 +75,8 @@ as `diagnostics`. The playground defers and shows the errors beside what compile
 
 Every command loads the entry with a filesystem host. `--source-root <directory>` selects the
 base for bare imports; its default is the entry directory. `./` and `../` imports use the
-importing file's directory and may reach outside that root. `.lm` is appended. Components must
+importing file's directory. Standalone and bundled default applications can import ordinary
+libraries outside that root; custom platforms enforce their package boundaries. `.lm` is appended. Components must
 match case exactly; canonical files are checked and linked once, including through symlinks.
 See [language rules](type-inference.md#type-modules-and-imports) for syntax, visibility and
 transparent representations. Mode and integer policy apply to the whole graph; conflicting

@@ -54,6 +54,7 @@ test('aggregate capture is deterministic, exact CLI assembly and decomposed byte
                 'cli/laminar.ts',
                 'emit',
                 `examples/${item.name}.lm`,
+                '--no-default-platform',
                 '--target',
                 target,
                 ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),

@@ -37,7 +37,11 @@ export type InspectRequest = { id: number; source: string; backend: Backend };
 export type InspectResponse = Inspection & { id: number };
 
 /** Keep checked IR available even when a backend cannot lower the program. */
-export function inspectSource(source: string, backend: Backend): Inspection {
+export function inspectSource(
+    source: string,
+    backend: Backend,
+    defaultPlatform = true,
+): Inspection {
     const result: Inspection = {
         typed: '',
         optimized: '',
@@ -50,12 +54,16 @@ export function inspectSource(source: string, backend: Backend): Inspection {
     };
     try {
         // Deferred errors are still errors here: they are shown beside what compiled anyway.
-        const checked = checkPlaygroundSource(source, {
-            typeErrors: 'defer',
-            onTypeErrors: (errors) => {
-                result.error = errors.render();
+        const checked = checkPlaygroundSource(
+            source,
+            {
+                typeErrors: 'defer',
+                onTypeErrors: (errors) => {
+                    result.error = errors.render();
+                },
             },
-        });
+            defaultPlatform,
+        );
         const { program } = checked;
         result.items = checked.items;
         result.throwProvenance = checked.throwProvenance;

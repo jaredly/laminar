@@ -98,9 +98,13 @@ describe('the command', () => {
     };
     const cli = join(import.meta.dir, '../cli/laminar.ts');
     const laminar = (...args: string[]) =>
-        spawnSync(process.execPath, [cli, ...args, '--error-format', 'short'], {
-            encoding: 'utf8',
-        });
+        spawnSync(
+            process.execPath,
+            [cli, ...args, '--no-default-platform', '--error-format', 'short'],
+            {
+                encoding: 'utf8',
+            },
+        );
     const unused = write('unused.lm', `${bad}2`);
     const reached = write('reached.lm', `${bad}bad(1)`);
     const trap = `laminar trap [type-mismatch]: the result of \`bad\` must be \`Int\`, but it is \`String\`\n`;
@@ -186,7 +190,7 @@ describe('the command', () => {
 
 describe('the playground', () => {
     it('shows deferred errors beside what compiled', () => {
-        const result = inspectSource(`${bad}bad(1)`, 'c');
+        const result = inspectSource(`${bad}bad(1)\n()`, 'c');
         expect(result.error).toContain('type-mismatch');
         expect(result.typed).toContain('trap');
         expect(result.code).toContain('laminar_trap');

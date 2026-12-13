@@ -86,7 +86,8 @@ export function wrapImplicitMain(
     if (!first) {
         if (!options.allowEmpty || arity !== 0) return { kind: 'none' };
         // A bundled default application may consist only of definitions or tests.
-        const loc = 0;
+        // It has no authored span; keep it out of the editor's item listing.
+        const loc = linkStart;
         const main: TopItem = {
             type: 'fn',
             name: 'main',

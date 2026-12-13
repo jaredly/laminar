@@ -28,7 +28,7 @@ for (const [name, source] of [
         const output = printOptimizedProgram(optimizeTypedProgram(checked));
         expect(output).toMatchSnapshot();
         for (const backend of ['ts', 'c', 'go', 'wasm'] as const) {
-            const view = inspectSource(source, backend);
+            const view = inspectSource(source, backend, false);
             expect(view.error).toBeUndefined();
             expect(view.optimized).toBe(output);
             expect(view.typed).toBe(printTypedProgram(checked));

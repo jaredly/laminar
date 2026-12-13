@@ -2,11 +2,11 @@ import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { executionEnabled } from './backend/backends.ts';
 import { createExampleCatalog } from '../web/example-catalog.ts';
 import { inspectSource } from '../web/inspect.ts';
-import { checkSource } from '../src/frontend.ts';
+import { checkPlaygroundSource } from '../web/platform.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 const source = readFileSync(new URL('../examples/method-calls.lm', import.meta.url), 'utf8');
@@ -14,13 +14,16 @@ const source = readFileSync(new URL('../examples/method-calls.lm', import.meta.u
 it('browser catalog checks and emits receiver calls without a module loader', () => {
     const catalog = createExampleCatalog({ '../examples/method-calls.lm': source }, {});
     const sample = catalog['examples/method-calls.lm']!;
-    expect(executeTypedProgram(checkSource(sample.source))).toEqual([9, ['a', 'b', 'c']]);
+    let output = '';
+    const { program } = checkPlaygroundSource(sample.source);
+    expect(executeTypedProgram(program, { stdout: (chunk) => (output += chunk) })).toBe(0);
+    expect(output).toBe('9\nabc\n');
     for (const backend of ['c', 'go', 'wasm'] as const) {
         const result = inspectSource(sample.source, backend);
         expect(result.error).toBeUndefined();
         expect(result.linearError).toBeUndefined();
         expect(result.typed).toContain('native/charList');
-        expect(result.typed).toContain('unit/definition/Counter.add');
+        expect(result.typed).toContain('Counter.add');
         expect(result.code.length).toBeGreaterThan(0);
     }
 });
@@ -44,7 +47,11 @@ test "dependency method" { assertEqual(Counter.make(2).value(), 2) }`,
 test "method" { assertEqual(make(4).add(3).value(), 7) }
 rejects "unknown-member" { make(1).missing() }
 rejects "opaque-representation" { C.(1) }
-(make(4).add(3).value(), "abc".charList())`,
+Console.print("\${make(4).add(3).value()}")
+match "abc".charList() {
+ [a, b, c] -> Console.print("\${a}\${b}\${c}")
+ _ -> ()
+}`,
     );
     const cli = (...args: string[]) => {
         const result = spawnSync(
@@ -62,14 +69,15 @@ rejects "opaque-representation" { C.(1) }
             '4 passed',
         );
         for (const target of ['reference', 'js', 'ts'])
-            expect(
-                JSON.parse(cli('run', file, '--target', target, '--type-errors', 'strict')),
-            ).toEqual([7, ['a', 'b', 'c']]);
+            expect(cli('run', file, '--target', target, '--type-errors', 'strict')).toBe(
+                '7\nabc\n',
+            );
         for (const target of ['native', 'go', 'wasm32', 'js', 'ts'] as const) {
             if (target !== 'js' && target !== 'ts' && !executionEnabled(target)) continue;
-            expect(
-                cli('emit', file, '--target', target, '--type-errors', 'strict').length,
-            ).toBeGreaterThan(0);
+            const args = ['emit', file, '--target', target, '--type-errors', 'strict'];
+            const destination = join(directory, `emit-${target}`);
+            const emitted = cli(...args, ...(target === 'js' ? [] : ['-o', destination]));
+            expect(emitted).toContain(target === 'js' ? 'export default' : basename(destination));
         }
     } finally {
         rmSync(directory, { recursive: true, force: true });

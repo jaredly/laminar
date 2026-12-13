@@ -25,6 +25,7 @@ if (import.meta.main) {
                     'cli/laminar.ts',
                     'emit',
                     `examples/${name}.lm`,
+                    '--no-default-platform',
                     '--target',
                     target,
                     ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),

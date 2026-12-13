@@ -448,6 +448,7 @@ export function platformModuleOptions(
     /** The application root source that receives the injected link imports. */
     linkedImporter?: string,
     implicitMain?: ModuleGraphOptions['implicitMain'],
+    applicationImports: 'package' | 'filesystem' = 'package',
 ): ModuleGraphOptions {
     const inside = (path: string, root: string) =>
         normalizeModulePath(path).startsWith(normalizeModulePath(root).replace(/\/$/, '') + '/');
@@ -478,10 +479,15 @@ export function platformModuleOptions(
                 path = match[2]!;
                 sourceRoot = root;
             }
-            const boundary = match || owned ? root : applicationRoot;
+            const owner = !!match || owned;
             const filename = importFilename(path, request.importer.path, sourceRoot);
+            // Bundled applications keep ordinary filesystem imports (including ../). The
+            // platform's own sources still require a qualified import and package authority.
             const allowed = (p: string) =>
-                inside(p, boundary) && !(!owned && !match && inside(p, root));
+                owner
+                    ? inside(p, root)
+                    : !inside(p, root) &&
+                      (applicationImports === 'filesystem' || inside(p, applicationRoot));
             if (!allowed(filename))
                 throw new ModuleHostError('import-path', `Import escapes package: ${request.path}`);
             let loaded = host.load({ ...request, path, sourceRoot });
@@ -490,7 +496,6 @@ export function platformModuleOptions(
                     'import-path',
                     `Canonical import escapes package: ${request.path}`,
                 );
-            const owner = !!match || owned;
             if (owner)
                 loaded = {
                     ...loaded,
@@ -843,6 +848,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
                   allowEmpty: bundled,
               }
             : undefined,
+        bundled ? 'filesystem' : 'package',
     );
     const extras = modules.map((name) => {
         try {

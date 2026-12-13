@@ -18,13 +18,13 @@ import {
 } from './platform.ts';
 import type { SourceUnit } from './sources.ts';
 
-/** An authored platform always takes precedence over the opt-in fallback. */
-export function usesDefaultPlatform(text: string, optIn = false): boolean {
+/** An authored platform always takes precedence over the caller's fallback policy. */
+export function usesDefaultPlatform(text: string, fallback = false): boolean {
     const headers = parseSource(text).items.flatMap((item) =>
         item.kind === 'valid' && isHeader(item.value) ? [item.value] : [],
     );
     const app = headers.find((header) => header.type === 'app-header');
-    return app ? app.path === defaultPlatformId : optIn && headers.length === 0;
+    return app ? app.path === defaultPlatformId : fallback && headers.length === 0;
 }
 
 const contract = `platform "${defaultPlatformId}"

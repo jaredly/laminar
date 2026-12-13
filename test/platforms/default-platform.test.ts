@@ -51,10 +51,10 @@ for (const [target, available] of [
     ['wasm32', hasEmscripten],
 ] as const) {
     it.skipIf(!available)(
-        `runs the opt-in default platform on ${target}`,
+        `runs the implicit default platform on ${target}`,
         () => {
             const file = app(`smoke-${target}`, smoke);
-            const result = cli('run', file, '--default-platform', '--target', target, ...strict);
+            const result = cli('run', file, '--target', target, ...strict);
             expect(result.stderr).toBe('');
             expect(result.status).toBe(0);
             expect(result.stdout).toBe(expected);
@@ -70,7 +70,7 @@ for (const [target, entry, available] of [
     it.skipIf(!available)(
         `builds and executes the ${target} browser product`,
         () => {
-            const file = app(target, header + smoke);
+            const file = app(target, smoke);
             const destination = join(root, target);
             const built = cli('build', file, '--target', target, '-o', destination, ...strict);
             expect(built.stderr).toBe('');
@@ -99,7 +99,7 @@ for (const [target, entry, available] of [
 }
 
 it('emits linear IR and produces executable JS and direct Wasm modules', async () => {
-    const file = app('value-passing', header + smoke);
+    const file = app('value-passing', smoke);
     const linear = cli('emit', file, '--target', 'linear', ...strict);
     expect(linear.stderr).toBe('');
     expect(linear.status).toBe(0);
@@ -123,6 +123,25 @@ it('emits linear IR and produces executable JS and direct Wasm modules', async (
         text: expected,
         results: [],
     });
+    const concrete = cli('emit', file, '--target', 'wasm', '--concrete', ...strict);
+    expect([concrete.status, concrete.stderr]).toEqual([0, '']);
+    expect(concrete.stdout).toContain('wasm32-unknown-unknown');
+});
+
+it('keeps explicit stdout before an uncaught app error', () => {
+    const file = app('aborted', 'Console.print("before")\nthrow Failed(2)');
+    for (const target of ['ts', 'wasm']) {
+        const result = cli('run', file, '--target', target);
+        expect(result.status).not.toBe(0);
+        expect(result.stdout).toBe('before\n');
+        expect(result.stderr).not.toBe('');
+    }
+});
+
+it('preserves exact TypeScript integers when printing an application result', () => {
+    const file = app('exact', 'Console.print("${9007199254740993}")');
+    const result = cli('run', file, '--target', 'ts', '--ints', 'exact', ...strict);
+    expect([result.status, result.stdout, result.stderr]).toEqual([0, '9007199254740993\n', '']);
 });
 
 for (const [target, available] of [
@@ -144,7 +163,7 @@ test "output before failure" {
 }
 `,
             );
-            const result = cli('test', file, '--default-platform', '--target', target, ...strict);
+            const result = cli('test', file, '--target', target, ...strict);
             expect(result.stderr).toBe('');
             expect(result.status).toBe(1);
             expect(result.stdout).toContain('output:\n    captured test output\n');
@@ -154,20 +173,16 @@ test "output before failure" {
     );
 }
 
-it('keeps standalone results unless selected and pins the unit contract at the authored span', () => {
+it('requires a unit result at the authored span and keeps standalone results with an explicit opt-out', () => {
     const file = app('unselected', plainFunctions);
-    expect(cli('run', file, '--target', 'reference', ...strict).stdout).toBe('[25,15]\n');
-    const rejected = cli('check', file, '--default-platform', '--target', 'ts');
+    expect(
+        cli('run', file, '--no-default-platform', '--target', 'reference', ...strict).stdout,
+    ).toBe('[25,15]\n');
+    const rejected = cli('check', file, '--target', 'ts');
     expect(rejected.status).toBe(1);
     expect(rejected.stderr).toContain('required main interface');
     expect(rejected.stderr).toContain(':12:5');
-    const unbound = cli(
-        'check',
-        app('unbound', 'print("not ambient")'),
-        '--default-platform',
-        '--target',
-        'ts',
-    );
+    const unbound = cli('check', app('unbound', 'print("not ambient")'), '--target', 'ts');
     expect(unbound.status).toBe(1);
     expect(unbound.stderr).toContain('platform/unauthorized-operation');
 });
@@ -177,29 +192,89 @@ it('allows an explicit import without colliding with the auto-import', () => {
         'explicit',
         header + 'import host.Console\nfn main() { Console.print("explicit") }\n',
     );
-    const result = cli('run', file, '--target', 'reference', ...strict);
-    expect(result.stderr).toBe('');
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe('explicit\n');
+    for (const flag of [[], ['--no-default-platform']]) {
+        const result = cli('run', file, '--target', 'reference', ...strict, ...flag);
+        expect(result.stderr).toBe('');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toBe('explicit\n');
+    }
 });
 
-it('does not override an authored local platform when the flag is present', () => {
+it('checks a default-platform application without a target toolchain', () => {
+    const file = app('tool-free', 'Console.print("checked")');
+    for (const target of ['native', 'go', 'wasm32']) {
+        const result = spawnSync(process.execPath, [command, 'check', file, '--target', target], {
+            encoding: 'utf8',
+            cwd: root,
+            env: { ...process.env, PATH: root },
+        });
+        expect([result.status, result.stdout, result.stderr]).toEqual([0, `${file}: ok\n`, '']);
+    }
+});
+
+it('keeps an authored local platform ahead of either default flag', () => {
     const file = join(import.meta.dir, '../../examples/platforms/hello-cli/main.lm');
-    const result = cli('check', file, '--default-platform', '--target', 'ts');
-    expect(result.stderr).toBe('');
-    expect(result.status).toBe(0);
+    for (const flag of [[], ['--default-platform'], ['--no-default-platform']]) {
+        const result = cli('check', file, '--target', 'ts', ...flag);
+        expect(result.stderr).toBe('');
+        expect(result.status).toBe(0);
+    }
 });
 
-it('checks and runs the migrated Hello starter using both playground engines', () => {
-    const hello = starterExamples.hello.source.replace(
-        'greet("world")',
-        'Console.print(greet("world"))',
+it('allows a silent application, including files with only definitions', () => {
+    for (const [name, source] of [
+        ['silent', '42\n()'],
+        ['definitions', 'fn identity(x) { x }'],
+    ] as const) {
+        const file = app(name, source);
+        for (const flag of [[], ['--default-platform']]) {
+            const result = cli('run', file, '--target', 'reference', ...strict, ...flag);
+            expect([result.status, result.stdout, result.stderr]).toEqual([0, '', '']);
+        }
+    }
+});
+
+it('does not mount an application contract for modules, published checks or C exports', () => {
+    const module = app('Lib', 'type Lib := Int\nimpl Lib { fn value(Lib.(n)) { n } }');
+    expect(cli('check', module).status).toBe(0);
+    expect(cli('check', module, '--published').stderr).toContain('[inferred-export]');
+    const pure = app('published', '42');
+    expect(cli('check', pure, '--published').status).toBe(0);
+    const library = app('library', 'inc :: (Int) => Int\nfn inc(x) { x + 1 }');
+    const output = join(root, 'library.h');
+    const emitted = cli('emit', library, '--export', 'inc', '--header', output, ...strict);
+    expect(emitted.status).toBe(0);
+    expect(emitted.stdout).not.toContain('app_run');
+    expect(readFileSync(output, 'utf8')).toContain('laminar_inc');
+});
+
+it('diagnoses standalone-only flags instead of changing the selected platform', () => {
+    const file = app('flags', 'Console.print("still an app")');
+    for (const args of [
+        ['run', file, '--time'],
+        ['run', file, '--sanitize'],
+        ['emit', file, '--concrete'],
+        ['emit', file, '--specialize-lenses', '*'],
+        ['emit', file, '--target', 'ts', '--runtime', './runtime'],
+    ]) {
+        const result = cli(...args);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('--no-default-platform');
+    }
+    expect(
+        cli('run', file, '--target', 'js', '--adapter', 'laminar:default/ts-node').stderr,
+    ).toContain('--adapter needs an assembled target');
+    expect(cli('check', file, '--no-default-platform', '--default-platform').stderr).toContain(
+        'Conflicting default platform flags',
     );
-    const source = header + hello;
+});
+
+it('checks and runs the unflagged Hello starter using both playground engines', () => {
+    const source = starterExamples.hello.source;
     const checked = checkPlaygroundSource(source);
     expect(checked.platform).toBe(true);
-    expect(checkPlaygroundSource(hello, {}, true).platform).toBe(true);
-    expect(checkPlaygroundSource(starterExamples.hello.source).platform).toBe(false);
+    expect(checkPlaygroundSource(header + source).platform).toBe(true);
+    expect(checkPlaygroundSource('1', {}, false).platform).toBe(false);
     let output = '';
     const host = { stdout: (text: string) => (output += text) };
     expect(
