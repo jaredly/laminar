@@ -442,3 +442,79 @@ working tree. Times include startup, parsing and output. The host was uncontroll
 | sort-sorted-256 | laminar-ts | 87.25 | 73.06 | 1.19× | -16.3% |
 | sort-reverse-256 | laminar-ts | 86.59 | 73.55 | 1.18× | -15.1% |
 | sort-duplicates-256 | laminar-ts | 94.70 | 76.95 | 1.23× | -18.7% |
+
+## Phase 4: transparent call arguments
+
+Phase 4 of [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md)
+stops creating a borrowed adapter, an identity `replace(peek())` preparation and a caller-side
+finish for a direct call argument that is already the caller's own lens parameter. The analysis
+in [vector-access.ts](../../src/backends/ts/vector-access.ts) marks an `(call, position)` only
+when all of the following hold:
+
+- the callee is a direct `global` definition with an IRUnit, not detached, shared or a task;
+- the actual value is an empty-path, permit-free `acquire` with exactly one computational use
+  (this call);
+- the caller's place is one of its own lens parameters, and every direct-call edge into that
+  parameter comes from compiler-created local storage or another trusted parameter (a
+  first-class, exported, capture or non-`acquire` path vetoes it; unseeded cycles stay opaque);
+- the callee's corresponding parameter is a non-owned flow lens whose body never gives, moves,
+  captures, returns, ends or passes it to an owned flow argument. Writes through the handle are
+  allowed; the local scan is per callee and bounded.
+
+Lowering passes the handle directly, skips the `replace` preparation and skips the argument's
+`finish`. Discard unwind steps that named the not-yet-consumed adapter are dropped: that
+adapter's `finish` was already a no-op, and finishing the raw handle would be wrong. Opaque
+incoming lenses, element projections, permitted loans, non-parameter places, debug,
+optimization-disabled, suspending and library/reference/host-module builds keep the previous
+path, as does the WeakMap borrow fallback.
+
+Re-run `bun test/ts/measure-vector-reads.ts <fresh-dir>` before (at `61c1690`, Phase 3) and after
+(Phase 4). Inputs are unchanged: seed 1729, size 256, one batch, default integers. Counts are
+generated calls into the public runtime object; runtime-internal calls are excluded.
+
+| One batch at size 256 | Empty borrows | Path borrows | Element lenses | Scalar reads | Copies | Swaps | `Vector.put` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sorted AVL, before | 363,357 | 3,864 | 6,785 | 1,215,422 | 3,441 | 5,885 | 5,373 |
+| Sorted AVL, after | 112,849 | 3,864 | 6,785 | 1,215,422 | 3,441 | 5,885 | 5,373 |
+| Random sort, before | 24,228 | 0 | 12,676 | 63,631 | 4,608 | 4,608 | 12,676 |
+| Random sort, after | 13,448 | 0 | 12,676 | 63,631 | 4,608 | 4,608 | 12,676 |
+
+Only empty-path borrows move. The remainder are element and native argument parents
+(`~a[i]`, `Vector.size(~nodes)`), which Phase 4 deliberately leaves alone. The pure-read
+fixture's 128 reads now add **zero** empty borrows (previously 256); 32 and 256 iterations
+differ by zero adapter calls.
+
+Generated bodies show the change directly. `update` emits
+`left<T,number,number,number,U>(tmp, nodes as unknown as Lens<...>)`,
+`height<...>(tmp_2, nodes as unknown as Lens<...>)` and similarly `right`, with no `rt.borrow`,
+`replace` or `finish` for those arguments. `insert` passes `nodes` and the owned `next` handle
+to `key`, recursive `insert`, `setLeft`, `setRight` and `balance` the same way. In mergesort,
+`runs` and `passes` contain no `rt.borrow` at all; `merge` stages `a_2`/`scratch_2` before
+rebinding the tail parameters and only its element lenses (`~a[i]`, `~scratch[i]`) still borrow.
+`sumKeys` contains no borrow, no `replace` and no `finish`. The first-class forwarding fixture
+still emits `rt.borrow(nodes,[])`, `tmp.replace(tmp.peek())` and a no-op adapter finish, so an
+opaque hand-written lens observes its replacement and the owner is finished exactly once.
+
+| Workload | Standalone source | Runtime prefix | Workload body | Minified bundle |
+| --- | ---: | ---: | ---: | ---: |
+| Sorted AVL, before | 128,672 | 52,498 | 76,173 | 33,333 |
+| Sorted AVL, after | 105,481 | 52,498 | 52,982 | 29,016 |
+| Random sort, before | 87,442 | 52,498 | 34,943 | 25,791 |
+| Random sort, after | 82,985 | 52,498 | 30,486 | 24,887 |
+
+Fresh-process timing comparison with `bench/algorithms/compare.ts`, `--backends ts`, size 256,
+samples 7, warmups 1, AVL at one batch and mergesort at eight batches. The compared artifacts
+bracket this phase (`bench-p3-after-*` at `61c1690` and `bench-p4-*` at the Phase 4 working tree).
+Times include startup, parsing and output. The host was uncontrolled; the handwritten `ts`
+control shows its own 0-11% noise, so treat the laminar-ts column as the phase signal.
+
+| Fixture | Target | Before ms | After ms | Speedup | Time change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| avl-tree-sorted-256 | laminar-ts | 133.01 | 86.52 | 1.54× | -35.0% |
+| avl-tree-reverse-256 | laminar-ts | 135.30 | 89.72 | 1.51× | -33.7% |
+| avl-tree-random-256 | laminar-ts | 57.35 | 40.55 | 1.41× | -29.3% |
+| avl-tree-churn-256 | laminar-ts | 50.46 | 36.92 | 1.37× | -26.8% |
+| sort-random-256 | laminar-ts | 78.07 | 66.16 | 1.18× | -15.3% |
+| sort-sorted-256 | laminar-ts | 73.06 | 60.95 | 1.20× | -16.6% |
+| sort-reverse-256 | laminar-ts | 73.55 | 60.56 | 1.21× | -17.7% |
+| sort-duplicates-256 | laminar-ts | 76.95 | 63.53 | 1.21× | -17.4% |

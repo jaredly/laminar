@@ -10,11 +10,13 @@ import { checkedEntry, successfulValue } from '../../src/entry-boundary.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { buildTs } from '../../src/backends/ts/build.ts';
+import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';
 import {
     benchmarkFunctionBody,
     lowerBenchmark,
     pureReadSource,
+    transparentSources,
     vectorReadSources,
     type BenchmarkWorkload,
 } from './vector-read-bench.ts';
@@ -399,5 +401,185 @@ describe('real benchmark bodies are capturable', () => {
         expect(sort.merge).toContain('scratch');
         expect(sort.merge).toContain('scalarOrder("<="');
         expect(sort.copyRange).toContain('scratch');
+    });
+});
+
+// Phase 4: a direct call over the caller's own lens parameter passes the handle itself. The
+// callee must be proven not to finish, consume, capture or return it, and the caller's storage
+// must be reachable only through compiler-created handles. Otherwise the adapter stays.
+describe('phase 4 transparent call arguments', () => {
+    // The counted build returns its counters in the same sorted order as the Phase 1 helper.
+    const countsOf = (value: unknown): Record<string, number> =>
+        Object.fromEntries(
+            (['borrowEmpty', 'borrowPath', 'copy', 'element', 'put', 'scalarRead'] as const).map(
+                (key, index) => [key, (value as number[])[index]!],
+            ),
+        );
+    const countAt = (iterations: number): Record<string, number> => {
+        const ordinary = compileTs(dual(checkedEntry(pureReadSource(iterations)))).code;
+        const build = buildTs([
+            { name: `p4_pure_${iterations}_ordinary`, source: ordinary, stdin: '' },
+            {
+                name: `p4_pure_${iterations}_counted`,
+                source: countedPureRead(iterations),
+                stdin: '',
+            },
+        ]);
+        try {
+            const run = (name: string) =>
+                build.runs.find(
+                    (candidate) => candidate.name === name && candidate.runtime === 'bun',
+                )!;
+            const outcome = (name: string) => run(name).result as { result: any };
+            const ordinaryValue = outcome(`p4_pure_${iterations}_ordinary`).result;
+            const [countedValue, counts] = outcome(`p4_pure_${iterations}_counted`).result as [
+                unknown,
+                number[],
+            ];
+            expect(countedValue).toEqual(ordinaryValue);
+            return countsOf(counts);
+        } finally {
+            build.cleanup();
+        }
+    };
+
+    it('creates no empty-path adapter per forwarded-vector iteration', () => {
+        const small = countAt(32);
+        const large = countAt(256);
+        // Setup traffic cancels; a trusted tail loop adds nothing per pass.
+        expect(large.borrowEmpty! - small.borrowEmpty!).toBe(0);
+        expect(large.borrowPath! - small.borrowPath!).toBe(0);
+        expect(large.element! - small.element!).toBe(0);
+        expect(large.copy! - small.copy!).toBe(0);
+        expect(large.put! - small.put!).toBe(0);
+        expect(large.scalarRead! - small.scalarRead!).toBeGreaterThan(0);
+    });
+
+    it('passes the caller handle to AVL readers and setters directly', () => {
+        const code = lowerBenchmark('avl-tree').code;
+        const update = benchmarkFunctionBody(code, 'update');
+        for (const name of ['left', 'right', 'height'])
+            expect(update).toMatch(new RegExp(`${name}<[^>]*>\\([^,]+, nodes as unknown as Lens`));
+        const insert = benchmarkFunctionBody(code, 'insert');
+        expect(insert).toMatch(/key<[^>]*>\([^,]+, nodes as unknown as Lens/);
+        expect(insert).toMatch(/insert<[^>]*>\([^,]+, [^,]+, nodes as unknown as Lens/);
+        expect(insert).toMatch(/setLeft<[^>]*>\([^,]+, [^,]+, nodes as unknown as Lens/);
+        expect(insert).toMatch(/setRight<[^>]*>\([^,]+, [^,]+, nodes as unknown as Lens/);
+        expect(insert).toMatch(/balance<[^>]*>\([^,]+, nodes as unknown as Lens/);
+        // The owned `mut ~next` parameter is forwarded as its own handle too.
+        expect(insert).toContain('next as unknown as Lens');
+    });
+
+    it('passes the sort run handles directly and stages tail rebinding', () => {
+        const code = lowerBenchmark('mergesort').code;
+        for (const name of ['runs', 'passes'])
+            expect(benchmarkFunctionBody(code, name)).not.toContain('rt.borrow');
+        const merge = benchmarkFunctionBody(code, 'merge');
+        // Both tail branches stage the caller handles directly, with no adapter.
+        expect(
+            merge.match(
+                /const tmp_\d+ = a_2 as Lens<unknown,unknown>;const tmp_\d+ = scratch_2 as Lens<unknown,unknown>;/g,
+            )?.length,
+        ).toBe(2);
+        // The six remaining borrows build element lenses for `~a[i]`/`~scratch[i]`.
+        expect(merge.match(/rt\.borrow/g)?.length).toBe(6);
+        const runs = benchmarkFunctionBody(code, 'runs');
+        expect(runs).toContain('merge<');
+        expect(runs).toContain('copyRange<');
+        expect(benchmarkFunctionBody(code, 'passes')).toContain('runs<');
+    });
+
+    it('keeps the loop-forwarding body free of adapters and preparation', () => {
+        const body = functionBody(lowered(vectorReadSources.loopForwarding), 'sumKeys');
+        expect(body).not.toContain('rt.borrow');
+        expect(body).not.toContain('.replace(');
+        expect(body).not.toContain('.finish()');
+        expect(body).toContain('key<');
+        expect(body).toContain('sumKeys<');
+    });
+
+    it('keeps an opaque incoming lens adapter observable and finishes once', () => {
+        const source =
+            compileTs(dual(checkedEntry(transparentSources.opaqueFirstClass))).code.replace(
+                'export function main(',
+                'export function programMain(',
+            ) +
+            `
+let events = '';
+export function main() {
+    const out = (programMain as any)({});
+    let current: any = out.items[0][0];
+    const incoming: any = {
+        peek: () => current,
+        replace(value: any) { events += 'replace;'; const old = current; current = value; return old; },
+        finish() { events += 'finish;'; },
+    };
+    forward(0, incoming);
+    incoming.finish();
+    return [events, current.items?.[0]?.[0]];
+}`;
+        const build = buildTs([{ name: 'p4_opaque', source, stdin: '' }]);
+        try {
+            const run = build.runs.find(
+                (candidate) => candidate.name === 'p4_opaque' && candidate.runtime === 'bun',
+            )!;
+            const [events, key] = (run.result as { result: [string, number] }).result;
+            expect(key).toBe(5);
+            expect(events).toContain('replace;');
+            expect(events.match(/finish;/g)?.length).toBe(1);
+        } finally {
+            build.cleanup();
+        }
+    });
+
+    const adversarial = [
+        {
+            name: 'a later argument throws after a transparent first argument',
+            source: transparentSources.laterArgumentThrows,
+            expected: 701,
+        },
+        {
+            name: 'tail calls forward permuted loans without early rebinding',
+            source: transparentSources.permutedLoans,
+            expected: 60,
+        },
+    ];
+
+    it('preserves checked-error identity and permuted forwarding', () => {
+        for (const fixture of adversarial) {
+            const value = successfulValue(
+                executeTypedProgram(dual(checkedEntry(fixture.source)), {
+                    maxSteps: 20_000_000,
+                    seed: 7,
+                }),
+            );
+            expect(value).toEqual(fixture.expected);
+        }
+        gate(
+            adversarial.map(({ name, source }) => ({ name, source })),
+            'phase4_adversarial',
+            [true, false],
+        );
+    });
+
+    it('keeps the throw fixture cleanup-free at the transparent argument', () => {
+        const body = functionBody(lowered(transparentSources.laterArgumentThrows), 'run');
+        expect(body).not.toContain('rt.borrow');
+        expect(body).not.toContain('.replace(');
+        // The throwing second argument still propagates its checked error.
+        expect(body).toContain('key<');
+        expect(body).toContain('catch');
+    });
+
+    it('runs an eligible reader through the type-free JavaScript backend', () => {
+        const program = dual(checkedEntry(vectorReadSources.avlReaders));
+        const expected = successfulValue(
+            executeTypedProgram(program, { maxSteps: 20_000_000, seed: 7 }),
+        );
+        const compiled = compileTsJavaScript(program);
+        const raw = compiled.program.main();
+        // The checked entry wraps the program value in its `CorpusReturned` variant.
+        const value = Array.isArray(raw) ? raw : (raw as { items: unknown[] }).items[0];
+        expect(value).toEqual(expected);
     });
 });

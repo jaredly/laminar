@@ -1047,6 +1047,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 .join('');
         const unwindActions = (steps: readonly UnwindStep[]) =>
             steps
+                // A transparent argument is the caller's own lens handle, not a temporary
+                // adapter: an intervening throw must not finish it. The adapter's discard was
+                // already a no-op, so dropping the step preserves the original behavior.
+                .filter((c) => !(c.kind === 'discard' && vectorAccess?.transparentAcquire(c.value)))
                 .map((c) =>
                     c.kind === 'discard'
                         ? values.get(c.value)?.tag === 'flow'
@@ -1552,9 +1556,18 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         instances.get(i.callee)?.definition === declaration
                     ) {
                         const inst = instances.get(i.callee)!;
+                        // Phase 4: transparent arguments are staged before any parameter is
+                        // rebound, so a permuted forwarding keeps the pre-rebinding handles.
+                        const transparentArguments = new Set(
+                            i.args.flatMap((_, k) =>
+                                vectorAccess?.transparentArgument(i, k) ? [k] : [],
+                            ),
+                        );
+                        const stagedName = (k: number) =>
+                            spelling(`${i.out.id}/tail-argument/${k}`);
                         const borrowed = i.args.filter((a, k) => {
                             const t = inst.type.tag === 'fn' ? inst.type.args[k] : values.get(a);
-                            return t?.tag === 'flow' && !t.owned;
+                            return t?.tag === 'flow' && !t.owned && !transparentArguments.has(k);
                         });
                         const finish =
                             !options.debug &&
@@ -1583,6 +1596,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         emit(
                             i.args
                                 .map((a, k) => {
+                                    if (transparentArguments.has(k)) return '';
                                     const t = values.get(a);
                                     return t?.tag === 'flow' &&
                                         (options.debug ||
@@ -1593,13 +1607,21 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 })
                                 .join(''),
                         );
-
+                        // Stage every transparent handle before rebinding, then assign from the
+                        // stage. Same-position rebinding is a no-op, and permutation is safe.
+                        emit(
+                            [...transparentArguments]
+                                .map((k) => `const ${stagedName(k)} = ${name(i.args[k]!)};`)
+                                .join(''),
+                        );
                         emit(
                             i.args
-                                .map(
-                                    (a, k) =>
-                                        `${parameterNames[k]} = ${cast(name(a), flow(f.type.args[k]!), true)};`,
-                                )
+                                .map((a, k) => {
+                                    const source = transparentArguments.has(k)
+                                        ? stagedName(k)
+                                        : name(a);
+                                    return `${parameterNames[k]} = ${cast(source, flow(f.type.args[k]!), true)};`;
+                                })
                                 .join(''),
                         );
                         const ds = [...required.get(declaration!)!];
@@ -1854,6 +1876,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     case 'acquire': {
                         const t = i.out.type;
                         if (t.tag !== 'flow') return fail('Acquire type');
+                        // Phase 4: a proven call argument passes the caller's own lens handle
+                        // directly. No adapter (and so no prepare or finish) is created.
+                        if (vectorAccess?.transparentAcquire(i.out.id)) {
+                            recipes.set(i.out.id, {
+                                kind: 'opaque',
+                                source: directLensParameters.has(i.slot.place)
+                                    ? name(i.slot.place)
+                                    : cast(name(i.slot.place), 'Lens<unknown,unknown>'),
+                            });
+                            continue;
+                        }
                         const aggregate = symbolicPlaces.get(i.slot.place);
                         if (aggregate?.kind === 'aggregate' && !i.slot.path.length) {
                             symbolicValues.set(i.out.id, {
@@ -2036,8 +2069,19 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             break;
                         }
                         const callFacts = instructionFacts.get(i)?.call;
+                        // Phase 4: these arguments pass the caller's own lens handle, so they
+                        // need neither the identity preparation nor a caller-side finish.
+                        const transparentArgumentAt = (k: number): boolean =>
+                            i.op === 'call' && vectorAccess?.transparentArgument(i, k) === true;
+                        const argument = (a: (typeof i.args)[number], k: number): string => {
+                            const t = signature?.args[k];
+                            return transparentArgumentAt(k) && t?.tag === 'flow'
+                                ? cast(name(a), flow(t), true)
+                                : name(a);
+                        };
                         const initialize = i.args
                             .map((a, k) => {
+                                if (transparentArgumentAt(k)) return '';
                                 const t = signature?.args[k];
                                 return t?.tag === 'flow' &&
                                     (options.debug ||
@@ -2052,11 +2096,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                       nativeExpression(i.instance, i.args.map(reference)),
                                   )
                                 : suspending
-                                  ? `yield* rt.call(${callee(i.callee)},[${i.args.map(name).join(',')}])`
-                                  : `${callee(i.callee)}(${i.args.map(name)})`;
+                                  ? `yield* rt.call(${callee(i.callee)},[${i.args.map(argument).join(',')}])`
+                                  : `${callee(i.callee)}(${i.args.map(argument)})`;
                         const borrowed = i.args.filter((a, k) => {
                             const t = signature?.args[k];
-                            return t?.tag === 'flow' && !t.owned;
+                            return t?.tag === 'flow' && !t.owned && !transparentArgumentAt(k);
                         });
                         const finish =
                             !options.debug &&
@@ -2096,7 +2140,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                                         kind: 'verbatim-literal',
                                                         source: callee(i.callee),
                                                     },
-                                                    { kind: 'array', items: i.args.map(reference) },
+                                                    {
+                                                        kind: 'array',
+                                                        items: i.args.map((a, k) =>
+                                                            transparentArgumentAt(k)
+                                                                ? {
+                                                                      kind: 'opaque' as const,
+                                                                      source: argument(a, k),
+                                                                  }
+                                                                : reference(a),
+                                                        ),
+                                                    },
                                                 ],
                                             },
                                         }
@@ -2106,7 +2160,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                                 kind: 'verbatim-literal',
                                                 source: callee(i.callee),
                                             },
-                                            args: i.args.map(reference),
+                                            args: i.args.map((a, k) =>
+                                                transparentArgumentAt(k)
+                                                    ? {
+                                                          kind: 'opaque' as const,
+                                                          source: argument(a, k),
+                                                      }
+                                                    : reference(a),
+                                            ),
                                         };
                             if (!effectiveUnwind(i).length && !i.uncaught) structured = invocation;
                             else if (

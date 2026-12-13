@@ -109,6 +109,39 @@ fn exercise(i, end, acc, ~nodes) {
   nodes[3] := (7, -1, -1, 1)
   exercise(0, ${iterations}, 0, ~nodes) }`;
 
+/**
+ * Phase 4 adversarial fixtures. `laterArgumentThrows` evaluates a transparent first argument
+ * and then a throwing second argument; `permutedLoans` forwards two lens parameters in swapped
+ * positions across a tail call; `opaqueFirstClass` makes the forwarding parameter reachable
+ * first-class, so its adapter and preparation must remain.
+ */
+export const transparentSources = {
+    laterArgumentThrows: `// laminar: dual
+fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+ dup(~k) }
+fn first(~nodes, x) { () }
+fn run(i, ~nodes) { let _ = first(~nodes, key(i, ~nodes))
+  0 }
+{ let mut nodes = Vector.array(1, (5, -1, -1, 1))
+  try { run(7, ~nodes) } catch { IndexOutOfBounds({index, length}) -> index * 100 + length } }`,
+    permutedLoans: `// laminar: dual
+fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+ dup(~k) }
+fn swappass(i, end, acc, ~a, ~b) {
+  if i == end then acc else { swappass(i + 1, end, acc + key(0, ~a), ~b, ~a) }
+}
+{ let mut a = Vector.array(1, (10, -1, -1, 1))
+  let mut b = Vector.array(1, (20, -1, -1, 1))
+  swappass(0, 4, 0, ~a, ~b) }`,
+    opaqueFirstClass: `// laminar: dual
+fn key(i, ~nodes) { let (k, _) = ~nodes[i]
+ dup(~k) }
+fn forward(i, ~nodes) { key(i, ~nodes) }
+{ let mut nodes = Vector.array(1, (5, 1))
+  let f = forward
+  (nodes, f) }`,
+} as const;
+
 export const benchmarkRoot = resolve(import.meta.dir, '../../bench/algorithms');
 
 /** The corpus source exactly as bench/algorithms/build.ts assembles it, before the entry wrapper. */
