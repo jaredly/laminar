@@ -490,7 +490,7 @@ differ by zero adapter calls.
 Generated bodies show the change directly. `update` emits
 `left<T,number,number,number,U>(tmp, nodes as unknown as Lens<...>)`,
 `height<...>(tmp_2, nodes as unknown as Lens<...>)` and similarly `right`, with no `rt.borrow`,
-`replace` or `finish` for those arguments. `insert` passes `nodes` and the owned `next` handle
+`replace` or `finish` for those arguments. `insert` passes `nodes` and the `next` handle
 to `key`, recursive `insert`, `setLeft`, `setRight` and `balance` the same way. In mergesort,
 `runs` and `passes` contain no `rt.borrow` at all; `merge` stages `a_2`/`scratch_2` before
 rebinding the tail parameters and only its element lenses (`~a[i]`, `~scratch[i]`) still borrow.

@@ -5,6 +5,15 @@ and the [TypeScript codegen plan](ts-codegen-plan.md), phase 10. This work
 targets the generic TypeScript emitter and its runtime. The direct Wasm work
 can proceed independently.
 
+> **Status (2026-12-13):** Phases 1–4 are implemented and verified on branch
+> `worktree-ts-bench-improvements`; Phase 5 (owned tuple copies) and Phase 6
+> (standalone runtime size) remain. Evidence, adapter counts and timing tables
+> are in [the spike](../spikes/ts-wasm-bench-results.md); the measurement helper
+> is `test/ts/measure-vector-reads.ts`. Commits: Phase 1 `0b091e4`, Phase 2
+> `d2d9652`, Phase 3 `61c1690`, Phase 4 `9dcbb69` plus `970961a`. Cumulative
+> Laminar TS at size 256: sorted AVL 209.48 → 86.52 ms (2.42×) and random sort
+> 95.76 → 66.16 ms (1.45×).
+
 ## Goal and evidence
 
 Make a read of a scalar field in a known vector of tuples compile to a
