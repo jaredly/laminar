@@ -389,3 +389,181 @@ own contemporaneous controls. Counter runs were separate from timings.
 The host was uncontrolled, and these two inputs were chosen to expose work
 in sorting and auditing. Treat the numbers as directions for experiments,
 not performance guarantees across the suite.
+
+## Phase 1 baseline: TypeScript vector-read traffic
+
+Baseline for [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md),
+taken at revision `88b2c24` with uncommitted phase 1 tests, Bun 1.4.2, default integers.
+Reproduce with `bun test/ts/measure-vector-reads.ts`; it writes a fresh
+`test/ts/results/vector-reads-<timestamp>/results.json` with fixture hashes, the runtime hash,
+raw fresh-process samples and the diagnostics below. Timings include process startup and one
+batch and are observations only.
+
+The counted build wraps `borrow`, `element`, `scalarRead`, `copy`, `swap` and `Vector.put`
+after emission, and was checked to return the same result as the ordinary build. Counts are
+generated calls only; runtime-internal calls are excluded. Inputs are seed 1729, size 256,
+one batch: `avl-tree-sorted-256` and `sort-random-256`.
+
+| One batch at size 256 | Empty borrows | Path borrows | Element lenses | Scalar reads | Copies | Swaps | `Vector.put` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sorted AVL | 526,917 | 126,270 | 170,345 | 1,298,281 | 125,847 | 5,885 | 127,779 |
+| Random sort | 24,228 | 3,460 | 12,676 | 60,171 | 8,068 | 4,608 | 16,136 |
+
+**A read writes.** A pure-read fixture setup builds and fills a four-node vector, then reads it
+128 times without any semantic write. Subtracting the zero-iteration build leaves 384 empty
+borrows, 128 path borrows, 128 element lenses, 896 scalar reads, 128 copies, no swaps and
+**128 `Vector.put` calls**. None of those writes changes an observable value.
+
+**Lowering path.** The generic field reader is `copy-read`/`scalar-read` in
+[lower.ts](../../src/backends/ts/lower.ts) lines 1721–1793. When the source place is an
+incoming or element lens, the copy-view branch emits
+`adapter.replace(materialize(adapter.peek()))` and then `rt.copy(rt.read(adapter))`; both AVL
+readers and the sort's `key` take it. The element parent is borrowed by `slot()` at lines
+881–907 and prepared by the call/native argument preparation at lines 1979–1989 (tail calls at
+1524–1536), which emits another `replace(peek())` before `rt.element`. The optimized IR shows
+the matching `acquire`, `native:native/[]` with materialization
+`["scalar-identity","unknown"]`, a `borrow`, a `copy-read` on field path `[0]`, and a
+`release` of the field loan.
+
+**Bytes and compilation.** Prefix is `runtimeSource()`; body is the remainder of `compileTs`
+output. The bundle is `Bun.build({minify: true})` over the same launcher used for both builds.
+
+| Workload | Standalone source | Runtime prefix | Workload body | Minified bundle | Compile ms | Median fresh run |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sorted AVL | 130,404 | 51,861 | 78,542 | 33,799 | 75.2 | 209.4 ms |
+| Random sort | 86,903 | 51,861 | 35,041 | 25,738 | 31.5 | 26.4 ms |
+
+These counts reproduce the earlier spike's one-batch adapter table exactly. The tests in
+[vector-reads.test.ts](../../test/ts/vector-reads.test.ts) fix only semantics and the
+hand-derived results; later phases may remove the adapters and preparation writes measured
+here.
+
+## Phase 3: checked reads without write-back
+
+Phase 3 of [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md)
+emits an eligible reader as one checked `rt.readElement` (vector-field) or one
+`rt.scalarRead` over the borrowed tuple (tuple-field), with no element lens, field adapter,
+tuple reconstruction or generic scalar copy. Ineligible readers, debug and optimization-disabled
+builds, suspending programs, library/reference/host-module builds and exported definitions keep
+the generic body. The runtime gained `readElement`, which peeks the parent once and reuses the
+existing empty-parent trap and index validation.
+
+Re-run `bun test/ts/measure-vector-reads.ts <fresh-dir>` at `d2d9652` (before) and at the Phase 3
+commit (after). Inputs are unchanged: seed 1729, size 256, one batch, default integers. Counts are
+generated calls into the public runtime object; runtime-internal calls are excluded.
+
+| One batch at size 256 | Empty borrows | Path borrows | Element lenses | Scalar reads | Copies | Swaps | `Vector.put` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sorted AVL, before | 526,917 | 126,270 | 170,345 | 1,298,281 | 125,847 | 5,885 | 127,779 |
+| Sorted AVL, after | 363,357 | 3,864 | 6,785 | 1,215,422 | 3,441 | 5,885 | 5,373 |
+| Random sort, before | 24,228 | 3,460 | 12,676 | 60,171 | 8,068 | 4,608 | 16,136 |
+| Random sort, after | 24,228 | 0 | 12,676 | 63,631 | 4,608 | 4,608 | 12,676 |
+
+The pure-read fixture now constructs its vector directly in the entry so the eligibility analysis
+can seed it (a `setup()` call result is opaque). After setup its 128 reads add no element lens,
+no path borrow, no copy and **zero `Vector.put`**; 256 empty borrows remain for argument
+preparation, which Phase 4 targets. The counted build still returns the ordinary build's value.
+The sort's element lenses are unchanged because they are built while preparing `key`'s argument
+at the call site, also Phase 4 work.
+
+Generated bodies show the change directly: `key`/`left`/`right` emit
+`return rt.scalarRead<T>(rt.readElement<...>(i,nodes,false),[field]);`, `height` emits the
+negative-index guard before that read, and the tuple readers emit
+`return rt.scalarRead<T>(item.peek(),[0]);`. The runtime prefix grows from 51,861 to 52,498 bytes;
+the AVL workload body shrinks from 78,542 to 76,173 bytes. Timings were not part of the pass/fail
+tests; the separate before/after harness comparison is recorded with the phase commit.
+
+Fresh-process timing comparison with `bench/algorithms/compare.ts`, `--backends ts`, size 256,
+samples 7, AVL at one batch and mergesort at eight batches. The compared artifacts bracket this
+phase; the runner records revision `d2d9652` for both because the after build included the phase's
+working tree. Times include startup, parsing and output. The host was uncontrolled.
+
+| Fixture | Target | Before ms | After ms | Speedup | Time change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| avl-tree-sorted-256 | laminar-ts | 209.48 | 133.01 | 1.57× | -36.5% |
+| avl-tree-reverse-256 | laminar-ts | 209.98 | 135.30 | 1.55× | -35.6% |
+| avl-tree-random-256 | laminar-ts | 90.25 | 57.35 | 1.57× | -36.5% |
+| avl-tree-churn-256 | laminar-ts | 78.11 | 50.46 | 1.55× | -35.4% |
+| sort-random-256 | laminar-ts | 95.76 | 78.07 | 1.23× | -18.5% |
+| sort-sorted-256 | laminar-ts | 87.25 | 73.06 | 1.19× | -16.3% |
+| sort-reverse-256 | laminar-ts | 86.59 | 73.55 | 1.18× | -15.1% |
+| sort-duplicates-256 | laminar-ts | 94.70 | 76.95 | 1.23× | -18.7% |
+
+## Phase 4: transparent call arguments
+
+Phase 4 of [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md)
+stops creating a borrowed adapter, an identity `replace(peek())` preparation and a caller-side
+finish for a direct call argument that is already the caller's own lens parameter. The analysis
+in [vector-access.ts](../../src/backends/ts/vector-access.ts) marks an `(call, position)` only
+when all of the following hold:
+
+- the callee is a direct `global` definition with an IRUnit, not detached, shared or a task;
+- the actual value is an empty-path, permit-free `acquire` with exactly one computational use
+  (this call);
+- the caller's place is one of its own lens parameters, and every direct-call edge into that
+  parameter comes from compiler-created local storage or another trusted parameter (a
+  first-class, exported, capture or non-`acquire` path vetoes it; unseeded cycles stay opaque);
+- the callee's corresponding parameter is a non-owned flow lens whose body never gives, moves,
+  captures, returns, ends or passes it to an owned flow argument. Writes through the handle are
+  allowed; the local scan is per callee and bounded;
+- the argument's read type is not a tuple or record, because the skipped preparation is
+  `replace(materialize(peek()))` and lowering's `materialize` rebuilds those types into fresh
+  storage. Only inert (identity) materializations may drop the preparation.
+
+Lowering passes the handle directly, skips the `replace` preparation and skips the argument's
+`finish`. Discard unwind steps that named the not-yet-consumed adapter are dropped: that
+adapter's `finish` was already a no-op, and finishing the raw handle would be wrong. Opaque
+incoming lenses, element projections, permitted loans, non-parameter places, debug,
+optimization-disabled, suspending and library/reference/host-module builds keep the previous
+path, as does the WeakMap borrow fallback.
+
+Re-run `bun test/ts/measure-vector-reads.ts <fresh-dir>` before (at `61c1690`, Phase 3) and after
+(Phase 4). Inputs are unchanged: seed 1729, size 256, one batch, default integers. Counts are
+generated calls into the public runtime object; runtime-internal calls are excluded.
+
+| One batch at size 256 | Empty borrows | Path borrows | Element lenses | Scalar reads | Copies | Swaps | `Vector.put` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sorted AVL, before | 363,357 | 3,864 | 6,785 | 1,215,422 | 3,441 | 5,885 | 5,373 |
+| Sorted AVL, after | 112,849 | 3,864 | 6,785 | 1,215,422 | 3,441 | 5,885 | 5,373 |
+| Random sort, before | 24,228 | 0 | 12,676 | 63,631 | 4,608 | 4,608 | 12,676 |
+| Random sort, after | 13,448 | 0 | 12,676 | 63,631 | 4,608 | 4,608 | 12,676 |
+
+Only empty-path borrows move. The remainder are element and native argument parents
+(`~a[i]`, `Vector.size(~nodes)`), which Phase 4 deliberately leaves alone. The pure-read
+fixture's 128 reads now add **zero** empty borrows (previously 256); 32 and 256 iterations
+differ by zero adapter calls.
+
+Generated bodies show the change directly. `update` emits
+`left<T,number,number,number,U>(tmp, nodes as unknown as Lens<...>)`,
+`height<...>(tmp_2, nodes as unknown as Lens<...>)` and similarly `right`, with no `rt.borrow`,
+`replace` or `finish` for those arguments. `insert` passes `nodes` and the `next` handle
+to `key`, recursive `insert`, `setLeft`, `setRight` and `balance` the same way. In mergesort,
+`runs` and `passes` contain no `rt.borrow` at all; `merge` stages `a_2`/`scratch_2` before
+rebinding the tail parameters and only its element lenses (`~a[i]`, `~scratch[i]`) still borrow.
+`sumKeys` contains no borrow, no `replace` and no `finish`. The first-class forwarding fixture
+still emits `rt.borrow(nodes,[])`, `tmp.replace(tmp.peek())` and a no-op adapter finish, so an
+opaque hand-written lens observes its replacement and the owner is finished exactly once.
+
+| Workload | Standalone source | Runtime prefix | Workload body | Minified bundle |
+| --- | ---: | ---: | ---: | ---: |
+| Sorted AVL, before | 128,672 | 52,498 | 76,173 | 33,333 |
+| Sorted AVL, after | 105,481 | 52,498 | 52,982 | 29,016 |
+| Random sort, before | 87,442 | 52,498 | 34,943 | 25,791 |
+| Random sort, after | 82,985 | 52,498 | 30,486 | 24,887 |
+
+Fresh-process timing comparison with `bench/algorithms/compare.ts`, `--backends ts`, size 256,
+samples 7, warmups 1, AVL at one batch and mergesort at eight batches. The compared artifacts
+bracket this phase (`bench-p3-after-*` at `61c1690` and `bench-p4-*` at the Phase 4 working tree).
+Times include startup, parsing and output. The host was uncontrolled; the handwritten `ts`
+control shows its own 0-11% noise, so treat the laminar-ts column as the phase signal.
+
+| Fixture | Target | Before ms | After ms | Speedup | Time change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| avl-tree-sorted-256 | laminar-ts | 133.01 | 86.52 | 1.54× | -35.0% |
+| avl-tree-reverse-256 | laminar-ts | 135.30 | 89.72 | 1.51× | -33.7% |
+| avl-tree-random-256 | laminar-ts | 57.35 | 40.55 | 1.41× | -29.3% |
+| avl-tree-churn-256 | laminar-ts | 50.46 | 36.92 | 1.37× | -26.8% |
+| sort-random-256 | laminar-ts | 78.07 | 66.16 | 1.18× | -15.3% |
+| sort-sorted-256 | laminar-ts | 73.06 | 60.95 | 1.20× | -16.6% |
+| sort-reverse-256 | laminar-ts | 73.55 | 60.56 | 1.21× | -17.7% |
+| sort-duplicates-256 | laminar-ts | 76.95 | 63.53 | 1.21× | -17.4% |

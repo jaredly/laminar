@@ -3,3 +3,4 @@ coverage/
 .claude/settings.*
 
 dist/
+test/ts/results/
