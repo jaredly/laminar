@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+    describeReplPrelude,
     formatReplValue,
     runReplCell,
     type ReplFragment,
@@ -454,5 +455,48 @@ describe('playground help example', () => {
         expect(value(s.submit('inc(base)'))).toBe('41 : Int');
         expect(codes(s.submit('doubled'))).not.toEqual([]);
         expect(codes(s.submit('const base = 1'))).not.toEqual([]);
+    });
+});
+
+describe('prelude listing', () => {
+    it('lists every type and term a session starts with', () => {
+        const prelude = describeReplPrelude();
+        const names = (entries: readonly { name: string }[]) => entries.map((e) => e.name);
+        // The builtin types, then the prelude ones.
+        expect(names(prelude.types)).toEqual([
+            'Int',
+            'Float',
+            'Char',
+            'U8',
+            'U32',
+            'U64',
+            'Bool',
+            'String',
+            'World',
+            'Handle',
+            'Chan',
+            'Vector',
+            'List',
+            'Option',
+        ]);
+        // Operators, retained globals, qualified members and the Option constructors.
+        for (const term of ['dup', 'panic', 'bitNot', 'Vector.array', 'Bool.not', 'Some', 'None'])
+            expect(names(prelude.terms)).toContain(term);
+        // Host services need a platform the REPL does not select.
+        for (const absent of ['print', 'getInput', 'spawn', 'heapsize', 'chanNew'])
+            expect(names(prelude.terms)).not.toContain(absent);
+        // List is built with literals; its constructors are not bare terms.
+        expect(names(prelude.terms)).not.toContain('nil');
+        expect(names(prelude.terms)).not.toContain('cons');
+        // Every listed term carries a printed type.
+        for (const term of prelude.terms) expect(term.type).toBeTruthy();
+    });
+
+    it('lists names that resolve in a session', () => {
+        const s = new Session();
+        expect(value(s.submit('Some(1)'))).toBe('Some(1) : Option(Int)');
+        expect(value(s.submit('None'))).toBe('None : Option(a)');
+        expect(value(s.submit('String.charList("abc")'))).toBe("['a', 'b', 'c'] : List(Char)");
+        expect(value(s.submit('Bool.not(false)'))).toBe('true : Bool');
     });
 });

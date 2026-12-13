@@ -1,9 +1,55 @@
 import React from 'react';
-import type { ReplDiagnostic, ReplOutcome, ReplSpan } from '../src/repl.ts';
+import {
+    describeReplPrelude,
+    type ReplDiagnostic,
+    type ReplOutcome,
+    type ReplSpan,
+} from '../src/repl.ts';
 import type { ReplEntry } from './repl-session.ts';
 import type { Repl } from './useRepl.ts';
 
 const kindLabel = { function: 'fn', constant: 'const', type: 'type' } as const;
+
+/**
+ * Every definition the session starts with, pinned above the transcript. Host services are
+ * absent: the REPL selects no platform, so they are not in scope.
+ */
+function PreludeHeader() {
+    const prelude = React.useMemo(describeReplPrelude, []);
+    const section = (
+        label: string,
+        entries: readonly { name: string; type?: string }[],
+        /** Types show their shape (`Vector(a)`) instead of repeating the bare name. */
+        showShape: boolean,
+    ) => (
+        <div className="repl-prelude-group">
+            <div className="repl-label">{label}</div>
+            <ul className="repl-prelude-list">
+                {entries.map((entry) => (
+                    <li key={`${label}:${entry.name}`}>
+                        <span className="repl-prelude-name">
+                            {showShape && entry.type && entry.type !== entry.name
+                                ? entry.type
+                                : entry.name}
+                        </span>
+                        {!showShape && entry.type && entry.type !== entry.name ? (
+                            <span className="repl-type"> : {entry.type}</span>
+                        ) : null}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+    return (
+        <details className="repl-prelude" open>
+            <summary>
+                Available definitions · {prelude.types.length} types · {prelude.terms.length} terms
+            </summary>
+            {section('Types', prelude.types, true)}
+            {section('Terms', prelude.terms, false)}
+        </details>
+    );
+}
 
 const where = (span: ReplSpan) => `cell ${span.cell}:${span.line}:${span.column}`;
 
@@ -170,6 +216,7 @@ export function ReplPanel({ repl, active }: { repl: Repl; active: boolean }) {
                 aria-label="REPL transcript"
                 aria-busy={state.running}
             >
+                <PreludeHeader />
                 {state.omitted > 0 && (
                     <div className="repl-note">
                         {state.omitted} earlier {state.omitted === 1 ? 'entry was' : 'entries were'}{' '}
