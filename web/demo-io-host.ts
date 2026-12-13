@@ -170,14 +170,12 @@ export function demoIoForeign(
 }
 
 /**
- * Host operations for compiled TypeScript, by the `ts-node` adapter's symbol names. Compiled code
- * calls these synchronously, so they cannot pause for the console UI: `getInput` uses the
- * browser's blocking prompt, and `waitKey` reports a timeout.
+ * The compiled scheduler drives generator hosts through the same terminal as the interpreter.
  */
 export function demoIoHostOperations(
     stdout: (text: string) => void,
     files: MemoryFiles,
-    options: { seed?: number; prompt?: (message: string) => string | null } = {},
+    options: { seed?: number } = {},
 ): Record<string, (...args: any[]) => unknown> {
     const below = randomSource(options.seed);
     const ioThrow = (error: unknown, operation: string, resource: string): never => {
@@ -199,14 +197,14 @@ export function demoIoHostOperations(
             stdout(text);
             return null;
         },
-        getInput(promptText: string) {
+        *getInput(promptText: string) {
             stdout(promptText);
-            const line = options.prompt?.(promptText) ?? '';
-            stdout(`${line}\n`);
+            const line: string = yield { op: 'input' };
             return line;
         },
-        waitKey() {
-            return '';
+        *waitKey(milliseconds: number) {
+            const key: string = yield { op: 'key', milliseconds: Number(milliseconds) };
+            return key;
         },
         readBytes(path: string) {
             const bytes = files.read(path);
@@ -216,10 +214,10 @@ export function demoIoHostOperations(
         },
         writeFile(path: string, list: Vector<number> | readonly number[]) {
             // No boundary adapter runs in the browser, so a `Vector(Int)` arrives as the runtime's.
-            const values = list instanceof Vector ? list.items.map(Number) : list;
+            const values = list instanceof Vector ? list.items : list;
             const bytes = new Uint8Array(values.length);
             for (let index = 0; index < values.length; index++) {
-                const value = values[index]!;
+                const value = Number(values[index]!);
                 if (!Number.isInteger(value) || value < 0 || value > 255)
                     throw new LaminarThrow({ tag: 'InvalidByte', items: [{ index, value }] });
                 bytes[index] = value;
@@ -227,7 +225,7 @@ export function demoIoHostOperations(
             return save('writeFile', path, bytes);
         },
         writeBytes(path: string, bytes: Vector<number>) {
-            return save('writeBytes', path, Uint8Array.from(bytes.items.map(Number)));
+            return save('writeBytes', path, Uint8Array.from(bytes.items, Number));
         },
         below(bound: number) {
             if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)

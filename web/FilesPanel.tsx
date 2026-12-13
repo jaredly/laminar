@@ -42,7 +42,15 @@ function textPreview(bytes: Uint8Array): string {
 }
 
 /** The programs' in-memory filesystem: what they wrote, with image and text previews. */
-export function FilesPanel({ files }: { files: MemoryFiles }) {
+export function FilesPanel({
+    files,
+    hidden,
+    onWrite,
+}: {
+    files: MemoryFiles;
+    hidden: boolean;
+    onWrite: () => void;
+}) {
     const snapshot = React.useSyncExternalStore(files.subscribe, files.getSnapshot);
     const [chosen, setChosen] = React.useState<string>();
     const seen = React.useRef<ReadonlyMap<string, Uint8Array>>(new Map());
@@ -52,11 +60,14 @@ export function FilesPanel({ files }: { files: MemoryFiles }) {
         let written: string | undefined;
         for (const [path, bytes] of snapshot) if (seen.current.get(path) !== bytes) written = path;
         seen.current = snapshot;
-        if (written !== undefined) setChosen(written);
-    }, [snapshot]);
+        if (written !== undefined) {
+            setChosen(written);
+            onWrite();
+        }
+    }, [snapshot, onWrite]);
 
     const paths = [...snapshot.keys()].sort();
-    const current = chosen !== undefined && snapshot.has(chosen) ? chosen : undefined;
+    const current = chosen !== undefined && snapshot.has(chosen) ? chosen : paths[0];
     const bytes = current === undefined ? undefined : snapshot.get(current);
     const type = current === undefined ? undefined : imageType(current);
 
@@ -79,50 +90,43 @@ export function FilesPanel({ files }: { files: MemoryFiles }) {
     };
 
     return (
-        <section className="files-panel" aria-label="Files">
-            <div className="files-heading">
-                <h3>Files{paths.length > 0 && ` (${paths.length})`}</h3>
-                <button onClick={() => files.clear()} disabled={paths.length === 0}>
-                    Clear
-                </button>
-            </div>
-            {paths.length === 0 ? (
+        <section className="files-panel" aria-label="Files" hidden={hidden}>
+            {bytes && current !== undefined ? (
+                <>
+                    <div className="files-heading">
+                        <select
+                            aria-label="Preview file"
+                            value={current}
+                            onChange={(event) => setChosen(event.target.value)}
+                        >
+                            {paths.map((path) => (
+                                <option key={path} value={path}>
+                                    {path} · {size(snapshot.get(path)!.length)}
+                                </option>
+                            ))}
+                        </select>
+                        <button onClick={download}>Download</button>
+                        <button
+                            aria-label={`Delete ${current}`}
+                            onClick={() => files.delete(current)}
+                        >
+                            Delete
+                        </button>
+                        {paths.length > 1 && (
+                            <button onClick={() => files.clear()}>Clear all</button>
+                        )}
+                    </div>
+                    <div className="file-preview">
+                        {type ? (
+                            url && <img src={url} alt={`Contents of ${current}`} />
+                        ) : (
+                            <pre>{textPreview(bytes)}</pre>
+                        )}
+                    </div>
+                </>
+            ) : (
                 <div className="files-empty">
                     Files a program writes with <code>File.writeBytes</code> appear here.
-                </div>
-            ) : (
-                <ul className="files-list">
-                    {paths.map((path) => (
-                        <li key={path} className={path === current ? 'selected' : undefined}>
-                            <button
-                                className="file-name"
-                                aria-pressed={path === current}
-                                onClick={() => setChosen(path)}
-                            >
-                                {path}
-                            </button>
-                            <span className="file-size">{size(snapshot.get(path)!.length)}</span>
-                            <button
-                                aria-label={`Delete ${path}`}
-                                onClick={() => files.delete(path)}
-                            >
-                                ✕
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
-            {bytes && current !== undefined && (
-                <div className="file-preview">
-                    <div className="file-preview-bar">
-                        <span>{current}</span>
-                        <button onClick={download}>Download</button>
-                    </div>
-                    {type ? (
-                        url && <img src={url} alt={`Contents of ${current}`} />
-                    ) : (
-                        <pre>{textPreview(bytes)}</pre>
-                    )}
                 </div>
             )}
         </section>

@@ -1287,3 +1287,39 @@ it('marks automatic runs so the panel can avoid stealing focus', async () => {
         jest.useRealTimers();
     }
 });
+
+it('runs compiled documents in the worker and reports the completed bitmap', async () => {
+    const { driver, files, workers } = await driverFor();
+    const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
+        .replace('fn width() { 2050 }', 'fn width() { 20 }')
+        .replace('fn height() { 2020 }', 'fn height() { 12 }');
+    driver.startDocument(source, undefined, true);
+    await until(() => driver.getState().status === 'idle');
+    expect(workers[0].requests[0]).toMatchObject({ kind: 'document', compiled: true });
+    expect(driver.getState().output).toBe('wrote mandelbrot.bmp, 20 x 12\n');
+    expect(files.read('mandelbrot.bmp')?.length).toBe(54 + 60 * 12);
+});
+
+it('suspends compiled demo-io for terminal input and keys', async () => {
+    const { driver } = await driverFor();
+    driver.startDocument(
+        `// laminar: dual
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+fn main() {
+    let line = Console.getInput("name? ")
+    let key = Console.waitKey(1000)
+    Console.print("${'$'}{line} ${'$'}{key}")
+}`,
+        undefined,
+        true,
+    );
+    await until(() => driver.getState().status !== 'running');
+    expect(driver.getState().status).toBe('input');
+    driver.sendLine('Ada');
+    await until(() => driver.getState().status !== 'running');
+    expect(driver.getState().status).toBe('key');
+    driver.sendKey('x');
+    await until(() => driver.getState().status === 'idle');
+    expect(driver.getState().output).toBe('name? Ada\nAda x\n');
+});

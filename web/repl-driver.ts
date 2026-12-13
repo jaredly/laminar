@@ -145,10 +145,11 @@ export class ReplDriver {
     }
 
     /** Start a document run, replacing any previous one. */
-    startDocument = (source: string, settle?: ReplDriverSettle) => {
+    startDocument = (source: string, settle?: ReplDriverSettle, compiled = false) => {
         this.#begin('document', settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'document',
+                ...(compiled && { compiled }),
                 operation,
                 source,
                 files: this.#snapshot(),

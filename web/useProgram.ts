@@ -11,13 +11,17 @@ const createWorker = () =>
         type: 'module',
     }) as unknown as ReplDriverWorker;
 
-/**
- * Runs the reference evaluator in a worker, showing its streamed output and collecting its input.
- * The panel layout and return shape are unchanged; `ReplDriver` owns the operation, worker, timers
- * and file synchronization, so the prompt can reuse it in the next phase.
- */
-export function useProgram(files: MemoryFiles) {
-    const [driver] = React.useState(() => new ReplDriver({ createWorker, files }));
+/** Run a standalone document through the same worker protocol as the session. */
+export function useProgram(files: MemoryFiles, compiled = false) {
+    const [driver] = React.useState(
+        () =>
+            new ReplDriver({
+                createWorker,
+                files,
+                // Large compiled renders can take longer than the interactive interpreter budget.
+                ...(compiled && { timeoutMs: 120_000 }),
+            }),
+    );
     const state = React.useSyncExternalStore(driver.subscribe, driver.getState);
     React.useEffect(() => () => driver.dispose(), [driver]);
 
@@ -26,7 +30,7 @@ export function useProgram(files: MemoryFiles) {
         result: state.result,
         typeErrors: state.typeErrors,
         status: state.status,
-        start: driver.startDocument,
+        start: (source: string) => driver.startDocument(source, undefined, compiled),
         stop: driver.stop,
         reset: driver.reset,
         sendLine: driver.sendLine,

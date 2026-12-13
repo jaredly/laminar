@@ -1,6 +1,7 @@
+import { Tabs } from './Tabs.tsx';
 import React from 'react';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
-import { useCompiledProgram } from './useCompiledProgram.ts';
+import { useProgram } from './useProgram.ts';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
 import { backends, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
@@ -40,7 +41,7 @@ export function App() {
     const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const files = React.useMemo(() => new MemoryFiles(), []);
-    const compiled = useCompiledProgram(files);
+    const compiled = useProgram(files, true);
     /** The compiled adapter has its own runner; auto-reload must wait for it. */
     const compiledBusy = React.useRef(false);
     compiledBusy.current = compiled.status !== 'idle';
@@ -286,40 +287,13 @@ export function App() {
                         </label>
                     </div>
                     <div className="output-toolbar">
-                        <div className="tabs" role="tablist" aria-label="Compiler views">
-                            {views.map((tab, index) => (
-                                <button
-                                    key={tab.id}
-                                    id={`tab-${tab.id}`}
-                                    role="tab"
-                                    aria-selected={view === tab.id}
-                                    aria-controls="compiler-view"
-                                    tabIndex={view === tab.id ? 0 : -1}
-                                    onClick={() => setView(tab.id)}
-                                    onKeyDown={(event) => {
-                                        const next =
-                                            event.key === 'ArrowRight'
-                                                ? (index + 1) % views.length
-                                                : event.key === 'ArrowLeft'
-                                                  ? (index + views.length - 1) % views.length
-                                                  : event.key === 'Home'
-                                                    ? 0
-                                                    : event.key === 'End'
-                                                      ? views.length - 1
-                                                      : -1;
-                                        if (next >= 0) {
-                                            event.preventDefault();
-                                            setView(views[next].id);
-                                            document
-                                                .getElementById(`tab-${views[next].id}`)
-                                                ?.focus();
-                                        }
-                                    }}
-                                >
-                                    {tab.label}
-                                </button>
-                            ))}
-                        </div>
+                        <Tabs
+                            label="Compiler views"
+                            panel="compiler-view"
+                            views={views}
+                            view={view}
+                            setView={setView}
+                        />
                         <button
                             className="copy-button"
                             disabled={!text || inspection.pending}

@@ -1,19 +1,21 @@
-// Runs one web REPL operation per worker: a playground document (reference evaluator) or a prompt
+// Runs one web REPL operation per worker: a playground document (reference or compiled) or a prompt
 // cell. The client seeds the in-memory file store and receives every file the program completes
 // writing, so the authoritative store on the main thread stays current even if this worker is
 // terminated. Output is streamed in bounded chunks. A `getInput` or `waitKey` pauses the program
 // with a suspension request that the client answers; Stop simply terminates the worker.
 import './bundled-platform-files.ts';
 import { CompileError } from '../src/frontend.ts';
-import { startTypedProgram, type Execution } from '../src/eval-typed.ts';
-import type { HostReply } from '../src/eval-tasks.ts';
+import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
+import { resultProtocol } from '../src/backends/ts/runtime.ts';
+import { startTypedProgram } from '../src/eval-typed.ts';
+import type { HostRequest, HostReply } from '../src/eval-tasks.ts';
 import {
     replayReplLedger,
     startReplCell,
     type ReplOutcome,
     type ReplRuntimeOptions,
 } from '../src/repl.ts';
-import { demoIoForeign, MemoryFiles } from './demo-io-host.ts';
+import { demoIoForeign, demoIoHostOperations, MemoryFiles } from './demo-io-host.ts';
 import {
     checkPlaygroundDocument,
     checkPlaygroundSource,
@@ -58,7 +60,8 @@ class WorkerFiles extends MemoryFiles {
 type RunState = {
     kind: 'document' | 'cell';
     operation: number;
-    execution?: Execution;
+    execution?: Generator<HostRequest, unknown, HostReply>;
+    compiled?: boolean;
     platform: boolean;
     typeErrors: string;
     /** Output produced but not yet posted as a message. */
@@ -113,7 +116,9 @@ function completeValue(state: RunState, value: unknown) {
         send({
             kind: 'document-complete',
             operation: state.operation,
-            result: playgroundResult(state.platform, value, JSON.stringify),
+            result: playgroundResult(state.platform, value, (result) =>
+                JSON.stringify(state.compiled ? resultProtocol(result) : result),
+            ),
             typeErrors: state.typeErrors,
         });
     else
@@ -230,18 +235,32 @@ function startDocument(request: ReplDocumentRequest) {
     }
     state.platform = checked.platform;
     try {
-        state.execution = startTypedProgram(checked.program, {
-            // Input and keys arrive as `input`/`key` suspension requests, not blocking callbacks.
-            stdout: (text) => emit(state, text),
-            maxSteps: Infinity,
-            ...(checked.hosted && {
-                foreign: demoIoForeign(checked.hosted.operations, files),
-            }),
-            onStep: () => {
-                if (++state.steps > maxStepsBetweenPauses)
-                    throw new Error('Stopped: too many steps without pausing for input');
-            },
-        });
+        const stdout = (text: string) => emit(state, text);
+        if (request.compiled) {
+            state.compiled = true;
+            const compiled = compileTsJavaScript(
+                checked.program,
+                { suspending: true, hostOperations: checked.hosted?.hostOperations },
+                checked.hosted ? demoIoHostOperations(stdout, files) : {},
+            );
+            state.execution = compiled.program.startProgram({ stdout }) as Generator<
+                HostRequest,
+                unknown,
+                HostReply
+            >;
+        } else
+            state.execution = startTypedProgram(checked.program, {
+                // Input and keys arrive as `input`/`key` suspension requests, not blocking callbacks.
+                stdout,
+                maxSteps: Infinity,
+                ...(checked.hosted && {
+                    foreign: demoIoForeign(checked.hosted.operations, files),
+                }),
+                onStep: () => {
+                    if (++state.steps > maxStepsBetweenPauses)
+                        throw new Error('Stopped: too many steps without pausing for input');
+                },
+            });
     } catch (error) {
         completeError(state, error);
         return;

@@ -20,6 +20,7 @@ export type ReplFileSnapshot = Readonly<Record<string, Uint8Array>>;
 /** Run the playground document and its platform entry. */
 export type ReplDocumentRequest = {
     kind: 'document';
+    compiled?: boolean;
     operation: number;
     source: string;
     /** The authoritative file state at the moment the operation starts. */
