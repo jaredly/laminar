@@ -1,395 +1,347 @@
-# Plan: match layout sequences directly
+# Plan: direct layout matching with sequences in Node
 
-Status: proposed (2026-12-12). Option A is selected: direct source matching with
-shallow ordinary-node views and lazy, memoized structural getters. Implementation
-has not started. This optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md) without
-changing its DSL, source representation or language policies.
+Status: proposed (2026-12-13). Implementation has not started. This supersedes the
+previous lazy-node-view design in this plan. The selected design makes source
+sequences part of `Node`, matches them directly, and adapts consumers to that model.
+It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
+without changing the layout DSL or intended language acceptance.
 
-## Goal and recommendation
+## Goal and decisions
 
-Match grammar patterns against source fragments directly. Keep the reader's
-head/tail sequences, exact gaps, owned wrapper/interpolation contents and ordinary
-comma/semicolon lists. Remove the requirement to construct and intern an ordinary
-`Node` tree and a parallel recursive `Projection` tree before matching can proceed.
+Use one source node model containing IDs, operators, wrappers, ordinary lists and
+head/tail sequences. Match patterns directly against nodes and bounded sequence
+ranges. Remove eager projection trees, parallel recursive `Projection` frames and
+lazy facades that recreate colon/space/newline list trees for consumers.
 
-Implement one direct matcher shared by strict parsing and action-free recognition.
-Consumers retain the ordinary `Node` interface through shallow views. Their top-level
-`type`, `kind`, `loc`, `end` and lexical text are available without building children.
-List `children` and wrapper `child` are lazy, memoized getters; they create only
-immediate child views, whose descendants remain lazy.
+The decisions are:
 
-This is the selected Option A. Do not migrate actions/tools to a tree-free public
-contract as part of this plan, and do not make direct matching traverse the lazy
-compatibility nodes. Keeping the existing projection engine temporarily as a
-differential oracle is a migration tool, not a second permanent matcher.
+- `SourceSequence` is a variant of `Node`, not a parallel public source AST. Wrapper
+  contents, interpolation contents and list children reference that same node model.
+- A sequence retains a head atom and a tail of gap/atom pairs. Layout precedence and
+  aliases are applied by the matcher, without constructing layout-list nodes.
+- Commas and semicolons remain ordinary lists. Strings remain quote-kind lists with
+  literal text as IDs, alternating with interpolation nodes.
+- Remove optional `separators` metadata from wrappers and lists. Leading, repeated
+  and trailing redundant punctuation is intentionally normalized; `[a,,b,]` should
+  pretty-print as `[a,b]`, subject to the formatter's ordinary spacing style.
+- Consumers use source nodes, matched ranges and cheap metadata. There is no
+  materializer or lazy `children`/`child` getter strategy in this implementation.
 
-## Motivation and current costs
+The grammar's pattern AST remains distinct from its input nodes. A pattern such as
+`[":" name:id value:Expr]` still describes a colon grouping, even though the input
+is a sequence and no colon-list node is built.
 
-The completed layout migration reported roughly 2.4× strict parsing and 2.6× reporting
-overhead in one local corpus sample. A later warmed, matcher-only experiment with
-already-read inputs measured median 108 ms for the original matcher versus 334 ms
-for current source matching across 490 reader-accepted files. These measurements
-have different boundaries and are not interchangeable benchmark guarantees.
+## Motivation and baseline
 
-Inspection and a CPU sample identify concrete work to remove:
+The completed migration reported approximately 2.4× strict parsing and 2.6× reporting
+overhead in one local corpus sample. A later warmed matcher-only experiment with
+already-read inputs measured median 108 ms versus 334 ms across 490 reader-accepted
+files. These are different measurement boundaries, not interchangeable guarantees.
 
-- `layout.ts` recursively projects wrapper and interpolation contents before a
-  pattern needs them. Different rule layouts can materialize different versions.
-- `ProjectionSession.intern` walks newly constructed frames again and clones list
-  and wrapper nodes to establish the identities used by caches and traces.
-- Grouping repeatedly classifies gaps and scans a range at successive ranks.
-- `src/parse.ts` projects a complete file, then starts fresh parsing sessions for
-  individual top items. Diagnostics can start further sessions on the same input.
-- Repetition constructs source slices and candidate projected lists, including
-  special synthetic singleton list boundaries for `**`.
+Current costs include recursive projection under multiple layouts, a second
+interning/cloning pass, repeated boundary scans/classification, fresh sessions for
+already-projected report items, and allocations for speculative repeated prefixes.
+The performance goal is to remove that extra representation and work, not rename it
+or defer its construction behind getters.
 
-Direct matching should eliminate ordinary-tree construction from attempted matches,
-not merely rename projection frames or make their getters lazy while eagerly building
-all descendants. The remaining cost of grouping and grammar backtracking must still
-be measured.
+## Unified node and gap representation
 
-## Preserve the existing contract
+The target is schematically:
 
-The following are unchanged under either option:
+```ts
+type Node = Id | Op | Wrapper | List | SourceSequence;
 
-- Named `@layout` declarations, weakest-first ordering, alias canonicalization and
-  distinct strongest adjacency when omitted from a declaration.
-- Grammar-wide default and per-rule overrides. An unannotated named callee uses
-  the grammar default, not its caller's override. Anonymous patterns use their
-  owning rule's layout.
-- Existing pattern syntax, including `["" left:id "." right:id]`, space/colon/newline
-  patterns, wrapper shorthand, and all repetition forms.
-- Lexical comment/gap classification, explicit separator continuation, operator
-  runs, literal decoding and colon-suffixed delimiter recognition.
-- Comma/semicolon islands, string text IDs and direct ownership of nested contents.
-  No layout or repeated slice may reach through a fixed delimiter/list boundary.
-- Alternative priority, action rejection through `ActionFault`, fresh successful
-  action execution and the current strict/tolerant acceptance boundary.
-- Bounded parsing/coloring, item recovery, lexical fallback and source spans.
+type Wrapper = {
+    type: 'wrapper';
+    kind: WrapperKind;
+    child?: Node;
+    // existing span fields
+};
 
-Ordinary `Grammar.parse(Node)`/`parsePat(Node)` callers are an explicit compatibility
-surface. Define their behavior separately from original-source matching; never claim
-that a tree already aliased by a previous layout contains its original spacing.
+type SourceSequence = {
+    type: 'sequence';
+    head: Node;
+    tail: { gap: Gap; atom: Node }[];
+    // existing span and boundary-trivia fields
+};
+```
 
-## Direct matching representation
+This sketch omits reader-empty handling and detailed spans; settle those using the
+existing empty-content contracts rather than adding fake operands. Wrappers own
+contents directly, and lists contain actual child nodes. The reader emits ordinary
+lists only for comma, semicolon and strings; colon, space, newline and adjacency
+live in sequence gaps. Keep grammar `Pat` list kinds and input `Node` kinds separate
+in types and helpers, so adding sequences does not widen every pattern operation.
 
-Retain `SourceFragment` as the identity of an input range. Introduce an internal
-matching input/cursor with three cases:
+Classify gaps once with the shared lexical helpers. A gap needs its layout-relevant
+class and source bounds; keep text/trivia only where a real reader/editor/formatter
+consumer uses it. Adjacency is an empty gap. Comment-separated atoms, internal
+comment newlines and explicit separator continuation keep their existing semantics.
+Do not parse comment contents as punctuation or change maximal operators such as
+`::` and `+-` while simplifying gap storage.
 
-1. A sequence plus `[start, end)` atom indices.
-2. An existing structural atom or a bounded range of fixed-list/string children.
-3. An explicitly required list boundary around a bounded child range, for singleton
-   coercion and repeated-prefix matching.
+Remove `Wrapper.separators`, list `separators`, the redundant punctuation evidence
+collection/merging helpers and their tests. Remove gap-level punctuation arrays too
+if they exist only to reconstruct redundant punctuation; a classified colon gap
+must not need an array of colon occurrences. Retain legitimate source spans,
+comments, recovery markers and lexical tokens used by tooling.
 
-The third case is a matching instruction, not a fake source node or a materialized
-list tree. It must preserve the distinction between a list holding one operand and
-an operand that is itself a list. The previous migration found a real `**` bug here;
-keep those nested-call/string/conditional regressions.
+Comma/semicolon lists contain normalized real children, not empty entries added to
+remember redundant punctuation. No replacement delimiter ledger, raw copy of each
+list or parallel separator array is required. Keeping the original source buffer
+for source excerpts and comments is useful, but the plan does not require consumers
+to recover punctuation that the reader deliberately discards. Serialized nodes and
+normalized printing are not lossless source encodings.
 
-Use indices and original owners rather than source offsets for membership. This
-supports synthetic `dsl` inputs where every `loc` is `-1`. Compute spans from the
-selected atoms and boundaries; retain leading/trailing trivia as evidence, never
-as extra operands.
+## Language and API boundaries
 
-Each cursor exposes bounded operations such as `span`, `atom`, `outerKind`,
-`children(kind, layout)` and `slice`. These inspect source data and yield ranges;
-they must not recursively allocate a shadow grouping tree. A range boundary index
-or cached partition is permitted as optional derived acceleration. Source ownership
-and fragment reconstruction cannot depend on a cache or lookup table.
+Preserve the following:
 
-### Matching a list pattern
+- Existing `@layout` declarations, ordering, aliases and implicit strongest adjacency.
+- Grammar-wide default and per-rule overrides. Named callees use their own override
+  or the grammar default; anonymous patterns use the owning rule's layout.
+- Existing pattern syntax, wrapper shorthand and all repetition forms.
+- Fixed comma/semicolon scope, delimiter variants, lexical escapes/comments/operators,
+  string text IDs, recovery behavior and meaningful source spans.
+- Alternative priority, `ActionFault`, fresh successful action execution, bounded
+  parsing/coloring and lexical fallback.
 
-For `[kind ...patterns]` against a sequence:
+This intentionally changes the input-node contract for consumers that expected a
+space/colon/newline list tree. Update those consumers explicitly. An action's `node`
+now denotes the matched source node or shallow sequence slice, not the old grouped
+view. `node.loc`/`node.end` remain cheap, but old grouping-sensitive `node.type`,
+`node.kind` and `node.children` assumptions must be audited too.
 
-1. Canonicalize the requested kind using the effective layout.
-2. Inspect internal gaps and find the weakest separator class in the selected
-   range. Gap classification is lexical and can be computed once; rank and alias
-   interpretation depend on layout.
-3. Compare the actual outer class with the requested class using the same shape
-   and singleton rules as the current matcher. Equal precedence without an alias
-   group must never accidentally mean equivalent spelling.
-4. Iterate boundaries of that class and yield contiguous child inputs. Stronger
-   boundaries remain inside the yielded ranges. No child `Node` is constructed.
-5. Match each child pattern or repetition against those inputs. Named children
-   receive the original range and select their own layout.
+Keep the `Node` name rather than introducing a second public source-capture API
+alongside it. Preserve useful programmatic builders and entry points by adapting
+them to the unified model. Audit `dsl.list` calls using layout kinds and either make
+them construct equivalent sequence boundaries or provide an explicit documented
+legacy-input adapter. Do not silently reinterpret synthetic inputs or preserve their
+old grouped shape through a hidden production materializer. Tests and release/API
+notes must identify intentional node-shape changes separately from language changes.
 
-A single atom has no separator to split. Preserve its actual atom shape and apply
-only the singleton/coercion rules already supported by the grammar; do not invent
-one-element lists to make arbitrary patterns succeed. Empty inputs and explicitly
-supplied empty ordinary lists remain distinguishable.
+No new acceptance or stricter separator validation is introduced. In particular,
+removing punctuation metadata does not enable newline-separated records or change
+how explicit colon operators are tokenized. Redundant punctuation remains accepted
+where current policy accepts it and is normalized when printed.
 
-For example, the value-layout field rule splits `x: 2 + 3` into `[0,1)` and `[1,4)`.
-`Expr` matches `[1,4)` using its effective layout. Strict versus loose path matching
-compares the gaps around `.` through the layout's aliases. None of these operations
-requires a colon, space or adjacency node.
+## Direct matcher
 
-### Atoms, wrappers, strings and fixed lists
+### Input ranges
 
-- Literal and regexp patterns inspect original ID/operator atoms directly.
-- Wrapper patterns check the opener and enter owned contents only if the wrapper
-  pattern is attempted. Unvisited wrappers are not traversed for grouping.
-- String patterns preserve the alternating text-ID/interpolation structure. Text IDs
-  are lexical data, not code to regroup. Named rules on interpolation contents use
-  the same direct fragment path as other code.
-- Comma/semicolon patterns iterate existing list entries and preserve punctuation
-  evidence. Singleton collapse/coercion is a cursor operation; it does not erase
-  the underlying fixed container.
+Retain original owners and `[start, end)` atom indices for sequence fragments.
+For other inputs, use the actual node or a bounded range of fixed-list/string
+children. Repetition and singleton coercion may need an explicitly required list
+boundary around a range; represent that as a small cursor descriptor, not a fake
+source node or recursive grouping tree.
 
-`rest`, `many`, `many-items` and multi-rest must preserve consumed ranges, alternative
-priority, zero-progress checks and named-callee layout selection. Do not allocate
-an array of copied child inputs for every speculative prefix. Start with bounded
-range cursors. Sound arity/first-pattern pruning can follow if profiling shows prefix
-search remains hot; do not change which successful alternative wins.
+Indices define membership even when synthetic nodes all have `loc = -1`. Source
+spans locate diagnostics. If an action or raw binding receives a subrange rather
+than the entire original sequence, provide a shallow sequence slice with correct
+head/tail membership and bounds. It may reuse atoms and gap/atom pairs; it must not
+return the whole owner accidentally or copy descendants.
 
-## Sessions, caches and limits
+### Pattern matching
 
-Create a document-local matching session reusable for entry partitioning, top-item
-matching and diagnostic retries. Separate reusable immutable grouping information
-from per-operation budgets, action execution, failures and trace collection.
-Sharing a session must not cause one item's exhausted limit to leak into another,
-or permit a cached result to bypass the cost policy for a fresh operation.
+For `[kind ...patterns]` on a sequence:
 
-Key failure and active-recursion caches by source owner, range/boundary descriptor,
-effective layout, rule and selected alternative as appropriate. Do not key them by
-synthetic ordinary-node identity. Alias views of the same fragment must remain
-independently matchable. Cache only successful structural information, not AST action
-results; successful actions must continue to run fresh. Failure summaries may be
-cached, but diagnostic rendering should not eagerly stringify trees on successful
-parse paths.
+1. Canonicalize the requested kind under the effective layout.
+2. Find the weakest internal gap class in the selected range.
+3. Check the actual class against the pattern, preserving existing singleton rules.
+4. Iterate boundaries of that class to yield contiguous child ranges. Stronger
+   gaps stay inside those ranges; no child grouping node is allocated.
+5. Match child patterns directly, giving named calls their original ranges and
+   letting them choose their own layouts.
 
-Charge boundary inspection, cursor traversal, prefix attempts and recursion to
-limits. Cache construction is charged; define an affordable charge for lookup/hit
-work too. Preserve deterministic exhaustion behavior and lexical coloring fallback,
-without promising identical step counts to the projection implementation.
+A bare atom has no separator to split. Do not invent singleton lists to make
+arbitrary patterns succeed. Distinguish empty input, empty fixed containers and a
+synthetic explicit list boundary where the existing matcher requires it.
 
-## Selected consumer strategy: shallow nodes with lazy structural getters
+For `x: 2 + 3`, a value-layout field rule passes `[0,1)` to `name` and `[1,4)` to
+`Expr`. Strict versus loose path rules inspect gap equivalence around `.` directly.
+Wrapper patterns enter owned children only when attempted. String patterns traverse
+the existing alternating text/interpolation structure; text IDs are never code to
+regroup. Fixed-list patterns iterate normalized real children.
 
-Audit authored source and generator code, not just generated parser output. Preserve
-the existing action and raw-capture contracts through the following boundary:
+All `rest`, `many`, `many-items` and multi-rest forms must preserve consumption,
+priority, progress checks and callee layouts. Keep the regressions for singleton
+repeated operands that are themselves calls, strings or lists. Use bounded cursor
+ranges instead of copying arrays for every candidate prefix. Sound prefix/arity
+pruning may follow profiling, without changing the winning alternative.
 
-| Consumer | Actual information used | Selected handling |
-| --- | --- | --- |
-| Most frontend/IR actions | Captured values, token text, `loc`/`end` | Existing bindings and cheap top-level node fields; no child expansion |
-| `isBraced` in `laminar.cst` and other shape helpers | Selected wrapper/list shape | Open only immediate children reached by the helper |
-| `any`, wildcard/raw bindings, tree-valued no-action results | Ordinary-node values | Return shallow lazy views, preserving current return contracts |
-| Self grammar and `toFile.ts` | Raw JS actions/imports/functions and TS annotations | Existing serialization traverses only the requested lazy view |
-| Traces and `syntax-errors.ts` | Matched/refused/shaped regions and containment | Collect fragment evidence during matching; expose stable lazy node views on demand |
-| `debugFailures.ts` | Rule path, source excerpt and compact tree display | Tree display opens only the requested diagnostic views |
-| `highlight.ts`/captures | Binding paths, spans and acceptance evidence | Direct recognition and ranges; no compatibility nodes or child getters |
-| `src/parse.ts` | File partition, item spans, recovery intersections | Direct file cursor and item ranges |
-| `web/format-source.ts` | Structural traversal, comments, printing and equivalence | Explicit tree consumer; traversal expands the required file view |
-| Existing `Node` APIs/builders | Supplied tree contracts | Explicit adapter preserves current behavior; supplied trees need not be rebuilt |
+### Sessions, caches and limits
 
-### Node-view contract
+Use a document-local session for reusable boundary classification/partition data,
+entry partitioning, item matches and diagnostic retries. Keep per-operation limits,
+actions, failures and trace collection distinct so one item's exhausted budget or
+action results do not leak into another operation.
 
-Provide a `nodeView(input, layout)` boundary, with the exact API name chosen during
-implementation. It returns the existing node union's shape, not a second recursively
-built projection object:
+Key failures and recursion by original owner, range/boundary descriptor, effective
+layout, rule and selected alternative as needed. Do not intern ordinary grouping
+nodes to obtain cache identities. Cache structural information, not successful AST
+action results. Classify gaps once; optional numeric range indexes/partitions are
+acceleration, never the storage required to locate source contents.
 
-- ID/operator/text atoms reuse existing lexical values where safe.
-- Top-level list/wrapper classification and `loc`/`end` come from the direct input
-  operations. Determining an outer list kind may scan that sequence's boundaries;
-  it must not project descendants.
-- A list has an own enumerable `children` getter. On first access it partitions the
-  current input and creates an array of shallow child views. Repeated accesses return
-  the same array and child objects. Child getters remain unevaluated.
-- A wrapper has an own enumerable `child` getter with the same behavior, preserving
-  the existing empty-wrapper result (`undefined`) and property shape.
-- String lists keep text as IDs. Opening their `children` exposes the existing
-  alternating structure, with interpolation contents represented by lazy views.
-- Capture the original fragment, effective layout and explicit singleton/list
-  boundary in the view. A getter invoked after a rule returns must not consult a
-  mutable current-rule layout or reinterpret input with its caller's layout.
-- Memoize views within an input/document session by original owner, range, layout
-  and boundary descriptor. Preserve stable identity for repeated access, compatible
-  trace sets/maps and consumers comparing children. Source provenance stays direct;
-  this cache is not required to locate source contents.
-- View creation and child access never mutate source sequences. Audit existing
-  ordinary-node mutation assumptions and choose accessor/data-property behavior
-  explicitly; assignments or array edits on a consumer view cannot change what the
-  source matcher sees. Do not silently freeze previously mutable public nodes.
+Charge scans, cursor traversal, cache construction/lookups, prefix attempts and
+recursion to budgets. Preserve deterministic exhaustion and coloring fallback,
+without requiring identical implementation-specific step counts. Generate compact
+failure evidence while matching; do not stringify source trees for every speculative
+failure on an otherwise successful parse.
 
-Do not implement an eager getter on the action's `node` binding that constructs a
-whole subtree when an action destructures its parameters. Returning the shallow node
-itself must be cheap: `({node}) => ({loc: node.loc})` does not evaluate any structural
-getter. Existing generated signatures may continue to destructure `node`; no action
-text inference or rewrite to a new span binding is required for that fast path.
+## Consumer migration
 
-`act` and fault handling should use the input span directly where possible, or the
-cheap `node.loc`/`node.end` fields. They must not force children merely to complete
-AST result ranges or report an action fault. All current raw-input surfaces, including
-`any`, wildcard captures, no-action results and `Failure.rule.node`, need the same
-lazy boundary rather than a fallback to eager projection.
+| Consumer | Required change |
+| --- | --- |
+| Position-only frontend/IR actions | Keep cheap `node.loc`/`node.end`; ensure `node` is the correct source range, not a projected group |
+| `isBraced` and other shape helpers | Inspect singleton sequence membership or explicit wrapper predicates, rather than old list branches |
+| `any`, wildcard/raw bindings and tree-valued no-action results | Return unified source nodes/shallow sequence slices; update types and callers explicitly |
+| Self grammar, `toFile.ts`, `dslHead`, `collectBindings` | Accept sequence-valued raw code/annotations and serialize directly without constructing a grouped Node tree |
+| Traces and `syntax-errors.ts` | Store fragment/layout/pattern evidence and query source containment instead of projected-node identity |
+| `debugFailures.ts`, `compact`, `stringify` | Handle sequence nodes directly, or display source slices/range summaries; do not materialize grouped trees for display |
+| `highlight.ts` | Use direct splitting, ranges and binding paths without actions or grouping nodes |
+| `src/parse.ts` | Partition the file into original ranges and reuse a session for item parsing/diagnostics |
+| `web/format-source.ts` | Traverse source nodes and layout-aware range iterators; print normalized separators directly |
+| `read`/`readLine`/`readLines`/`readFile`, builders and external callers | Return/accept the unified node model with documented source-node shape semantics |
 
-### Traversal, enumeration and explicit expansion
+The action contract can keep the `node` binding: extending `Node` is sufficient.
+Use an internal matched span to complete absent AST ends and report faults. Helpers
+that need an effective outer kind use a direct `outerKind(input, layout)` operation;
+they do not request a projected node. Prefer explicit grammar captures for semantic
+structure already represented by patterns.
 
-`Object.keys` can list the ordinary property names without invoking getters, but
-object spread, `Object.assign`, `JSON.stringify`, `compact` and `stringify` may read
-structural properties and expand views. Preserve their observable values and test
-their behavior rather than hiding enumerable properties to improve a benchmark.
+Raw grammar code/imports/functions/type annotations can use original source slices
+when a buffer exists. Synthetic nodes need a direct sequence serializer or explicit
+text. Preserve the grammar DSL's lexical conventions and deterministic generation;
+a fragment is not automatically a byte-for-byte source encoding.
 
-Reading `children.length` creates that immediate array, not all descendant trees.
-Traversing or serializing the whole view may legitimately expand all of it. An
-explicit full-expansion helper may be provided for a consumer needing plain data,
-but must be a separate opt-in operation. Requesting `node` or reading top-level
-fields never calls that helper. Ordinary getter traversal is enough for consumers
-that already walk trees; do not clone a second complete tree for them by default.
+Trace evidence needs stable source/range/layout/pattern identities and explicit
+matched/shaped/refused/rejected status, plus ordered action faults. Refactor the
+current diagnostic traversal deliberately so codes, messages, help and meaningful
+ranges remain stable. Debug output may change from a compact grouped tree to a source
+sequence/range description, but that must not change diagnostic selection.
 
-A formatter invocation is expected to traverse much of a file. A failed-parse debug
-request may traverse its selected failure region. Those costs belong to those
-consumers; neither should cause every successful parse to expand an entire tree.
-
-### Trace identity and direct matching remain separate
-
-The matcher stores source/range/layout/pattern identities and statuses. It does not
-use shallow node identity as the key for recursion, failures or successful structural
-caches. It must not read `node.children` or `node.child` in order to perform a match.
-
-Diagnostic compatibility adapters can map that evidence onto stable shallow nodes
-when existing trace/diagnostic consumers request them. Merely exposing those nodes
-does not open their children. `syntax-errors.ts` and debug display can traverse them
-where needed. Action-free recognition uses direct ranges and binding paths throughout
-and never constructs compatibility nodes or calls compiler actions.
-
-### Decision and performance gates
-
-Option A is selected. The earlier Option B (migrating actions, raw captures,
-diagnostics and formatter to a tree-free contract) is deferred and is not an
-implementation stage or fallback in this plan. Such a migration would need a separate
-explicit decision if measured lazy-view usage later justifies it.
-
-Measure shallow node objects separately from expanded child arrays, getter hits,
-full-expansion requests and ordinary nodes actually visited. Span-only actions may
-create or receive a shallow view, but must expand zero children. Coloring must create
-zero compatibility node views. Tree-heavy consumers may retain nontrivial cost;
-include their real work in end-to-end benchmarks. Compatibility and stable identity
-are requirements, not reasons to restore eager whole-tree construction.
+The formatter should walk actual source nodes and interpret sequence ranges using
+the active layout where needed. Keep comment/doc attachment, literal spelling,
+semantic preservation, idempotence and refusal of meaning-changing edits. Normalize
+leading/repeated/trailing commas and semicolons. Test `[a,,b,]` and `[a,b]` producing
+the same normalized list/output (with the formatter's chosen spacing). Compare
+formatted structure directly or through semantic parsing, not by constructing
+projection trees just to compare `compact` output.
 
 ## Implementation stages
 
-### 1. Establish a maintained performance and allocation baseline
+### 1. Establish maintained performance and compatibility baselines
 
-Add a focused benchmark under `bench/` for original `e414b2a`, current projected
-`5589c38` and the new direct path. Reuse the archived-baseline machinery from
-`layout-migration-probe.ts` without timing archive/import/file I/O as parsing.
-Warm each implementation, rotate execution order, run repeated samples sequentially
-and report medians/dispersion. Do not profile concurrently with timed samples.
+Add a focused benchmark under `bench/` for original `e414b2a`, projected `5589c38`
+and the direct path. Reuse archived-baseline loading from `layout-migration-probe.ts`,
+keeping archive/import/file I/O outside timed parsing. Warm implementations, rotate
+order, run samples sequentially and report medians/dispersion. Do not profile
+concurrently with timing samples.
 
-Measure separately: reader-only, matcher-only with pre-read inputs, end-to-end strict
-parse, tolerant reporting, coloring and formatting. Include valid/invalid corpus
-inputs, many small items, one large nested item, large lists and ambiguous repetition.
-Record the corpus/file counts and AST acceptance/checks alongside timings.
+Separate reader-only, matcher-only, end-to-end strict parsing, reporting, coloring
+and formatting. Include valid/invalid corpus inputs, many small items, large/deep
+sequences and ambiguous repetitions. Track boundary scans/classifications, cache
+hits, prefix attempts, shallow sequence slices and any unexpected grouping-node or
+projection-frame allocations. Set a measurable rollout budget before implementation;
+target near-baseline parsing without promising an unmeasured speedup.
 
-Add counters for gap classifications/scans, partition cache hits, prefix attempts,
-ordinary nodes/projection frames created, shallow views created, structural getter
-misses/hits, expanded child arrays and explicit full-expansion requests. Collect
-allocation/heap profiles separately from wall-time samples. Establish a performance
-budget before rollout; target near-baseline parsing, without claiming that a specific
-speedup is guaranteed before measurement. Do not trade correctness for an attractive
-aggregate or hide long-tail regressions behind the median.
+Inventory all source-node consumers and programmatic layout-list builders before
+changing the union. Record intended node-shape and separator-metadata API changes,
+so differential tests do not mistake these for unexplained language regressions.
 
-### 2. Implement and differential-test direct input operations
+### 2. Unify Node and implement direct cursor operations
 
-Introduce cursor/range operations in `layout.ts` or a small adjacent module. Reuse
-compiled layouts and shared lexical gap classification. Add per-sequence boundary
-classification and optional per-layout range partition caching. Avoid map-of-string
-range keys and recursive whole-tree interning if numeric ranges suffice.
+Include source sequences in `Node`, wire wrapper/list/string children to the unified
+type and consolidate redundant source-only types. Retain the existing head/tail and
+empty-content contracts. Remove wrapper/list separator arrays and evidence-merging
+helpers; replace gap punctuation ledgers with classified gaps where appropriate.
+Preserve spans, comments, lexical scanning and recovery data.
 
-Test outer-kind queries, alias groups, range partitions, wrappers, fixed-list and
-string boundaries, synthetic explicit list boundaries, empty inputs and punctuation
-evidence. Repeatedly reinterpret original ranges under strict/value/loose layouts.
-Check cursor results against current projections in tests, including random bounded
-sequences/layout permutations and malformed reader output. The production direct
-operations must not call the oracle themselves.
+Implement bounded span/outer-kind/partition/slice operations in `layout.ts` or a small
+adjacent module. They may cache partitions, but never construct a shadow recursive
+grouping tree. Support synthetic inputs without meaningful offsets.
 
-### 3. Match every pattern and repetition form directly
+Differential-test logical grouping decisions against the archived projection oracle,
+not raw equality between intentionally different node unions. Include layout
+permutations/aliases, random bounded ranges, wrappers, fixed lists, strings,
+empty/singleton cases, malformed input and repeated strict/loose reinterpretation.
+
+### 3. Match all patterns and repetitions directly
 
 Integrate cursors into `grammar-lexer.ts`, preserving defaults/overrides, alternative
-order, selected-option calls, progress checks and fresh actions. Provide cheap
-input spans and shallow node bindings to actions. Test `x: 2 + 3` field/Expr subranges,
-strict callees after loose callers, aliases, recursive rules, all repetitions,
-singleton nested list operands, action rejection and budget exhaustion.
+order, selected-option calls, fresh actions and limits. Pass original source nodes
+or shallow range slices to actions/raw captures. Test field/Expr subranges, strict
+callees after loose callers, aliases, recursion, every repetition form and synthetic
+singleton boundaries.
 
-Use a small no-tree action grammar for the first benchmark. Keep existing projected
-matching available only for differential testing and explicitly selected transitional
-consumer boundaries. Do not run both matchers on every production input.
+Benchmark a small grammar first. Keep projected matching as an external/test oracle,
+not a production fallback or a second engine run on each input. Exit: matching has
+no dependency on recursively grouped Node trees or Projection frames.
 
-Exit: structural matching has no dependency on materialized ordinary-node or
-Projection trees. Identical source ranges can be tried under different layouts with
-stable cache/trace identities and bounded work.
+### 4. Adapt actions, generation and tree consumers
 
-### 4. Implement shallow lazy nodes and preserve consumer contracts
+Update the consumer inventory above to accept sequence nodes. Port shape helpers,
+raw captures, self grammar/code generation, traces, diagnostics, debugging and
+formatting directly. Regenerate the self parser, frontend parser/syntax and both IR
+parsers; two formatted self-generation passes must agree. Do not substitute a new
+name for the old projected tree or introduce lazy structural getters.
 
-Implement session-memoized shallow node views and one-level `children`/`child`
-getters. Bind them to existing actions/raw captures; keep result-end/fault handling
-on cheap spans. Verify actual generated action parameter destructuring leaves all
-structural getters unopened for position-only actions. No new action-context API
-or broad action rewrite is required.
+Preserve lexical ID/operator/text types and common span-only actions where possible.
+Document the changed raw-input node shape rather than claiming full compatibility
+with consumers expecting grouped `node.children`. Add targeted regressions for each
+actual grouping-dependent consumer.
 
-Wire diagnostic trace adapters, debug display, self-grammar raw captures/serialization
-and formatter traversal through those views. Preserve stable identity, enumerable
-property behavior, empty wrappers/lists, string text IDs and ordinary public APIs.
-Test repeated getter access, descendant laziness, deferred access after a rule layout
-switch/return, object spread/JSON, view mutation isolation and zero expansion on
-rejected alternatives that do not inspect a consumer node.
+### 5. Wire production parsing and action-free tooling
 
-Regenerate self grammar, frontend parser/syntax and both IR parsers. Two formatted
-self-generation passes and all maintained generation commands must be deterministic.
-Keep a clear distinction between source fragments, lazy consumer nodes and pattern/AST
-objects. The old eager projector remains an oracle only until comparisons pass.
+Share splitting, aliases, coercion and rule-layout operations with `highlight.ts`,
+while retaining its independent partial-match ranking, budgets and action-free
+policy. Production reporting partitions complete input using the entry layout and
+passes original item ranges to grammar/diagnostics; it does not eagerly group the
+file first. Migrate entry-boundary, CLI, IR fixtures and formatter consumers too.
 
-### 5. Share the direct engine with action-free tooling and production entry points
+Keep strict/tolerant agreement, bounded recovery and lexical fallback. Update public
+structural-reader tests to the unified model. Update separator tests to assert
+intentional normalization, not preservation of discarded punctuation evidence.
 
-Wire `highlight.ts` to the same splitting, aliases, shape/coercion and named-rule
-layout operations. Preserve its independent ranking/partial-match policy and budgets;
-sharing primitives must not run compiler actions or turn strict acceptance into a
-requirement for coloring incomplete input.
+### 6. Validate, benchmark and remove obsolete projection machinery
 
-Wire `src/parse.ts` file partitioning, top-item matching and diagnostic retry to one
-source session with explicit per-operation limits. Migrate entry-boundary/CLI/IR
-fixture adapters and web formatting through the selected shallow-view boundary. Retain
-strict/tolerant recovery evidence; do not split the file before its entry layout has
-interpreted the top-level sequence.
+Run explicit targeted reader/layout/declaration/matching/reconciliation/bootstrap,
+recovery, diagnostic, highlighting, formatter and affected language/IR tests. Follow
+AGENTS/CLAUDE: preview change-aware selection, do not run full/core without explicit
+authorization, and run repository typecheck plus scoped formatting/generation checks.
 
-### 6. Validate, compare and remove the eager projection path
+Compare against the projected commit and original baseline for language acceptance,
+semantic ASTs, meaningful spans, diagnostics, recovery, lexical events and normalized
+formatting. Recount inputs; the prior migration covered 498 `.lm`, seven grammars
+and embedded/representative/emitted IR. Source-node snapshots and redundant separator
+metadata intentionally differ: replace those assertions with tests of the new
+contracts. Do not broadly bless unrelated AST, diagnostic or recovery drift.
 
-Run targeted reader/layout/declaration/matching/reconciliation/bootstrap/recovery,
-diagnostic, highlighting, formatter and affected language/IR tests by explicit file.
-Follow current AGENTS/CLAUDE instructions: preview change-aware selection, and do not
-run a full/core suite without explicit authorization. Run repository typecheck and
-scoped formatting/generated-artifact checks.
+Measure the full consumer pipeline, not just a no-action matcher microbenchmark.
+Check large/deep/malformed bounds and repetition tails, allocation profiles and
+long-tail timings. Delete production `ProjectionSession`/`intern`, recursive
+projection, lazy-node facade plans/helpers, redundant source-node types and optional
+separator bookkeeping once all consumers use the unified model. Keep only any
+explicitly documented legacy-input adapter needed by external callers; it cannot
+reintroduce a source-tree materializer on production paths.
 
-Use the maintained migration probe to compare against both the projected commit
-and the original baseline. Preserve all accepted/rejected programs, semantic ASTs,
-source ranges, diagnostic codes/messages, recovery metadata, lexical streams and
-format/comment behavior except already documented migration corrections. Recount
-inputs rather than copying previous totals; the completed migration covered 498
-`.lm`, seven grammars and representative/embedded/emitted IR. Diagnostic and coloring
-resource limits may complete more work when implementation costs shrink; record
-such differences separately from language acceptance.
-
-Repeat performance/allocation measurements with shallow consumer views fully wired.
-Include view allocation and actual getter-triggered expansion, especially formatter
-and diagnostic traversal, not just the no-action matcher microbenchmark. Verify large/deep/malformed input bounds
-and repetition tails. Remove production `ProjectionSession`/`intern` and the eager
-recursive projection path only once their consumers and caches are replaced. Keep
-only shallow lazy consumer nodes, any explicitly requested full-expansion helper,
-and declared legacy Node API support. Move this plan to `docs/done/` after the
-selected design and all completion gates are satisfied.
+Move this plan to `docs/done/` only when all gates pass. Scanner-event unification,
+new syntax and lossless source editing remain separate work.
 
 ## Completion checklist
 
-- [ ] Source matching consumes ranges directly and never requires a projected tree.
-- [ ] DSL syntax, defaults, overrides, aliases, fixed lists and string IDs are unchanged.
-- [ ] Repetition, recursion, cache isolation and budgets preserve their contracts.
-- [ ] Option A is implemented across actions, raw captures, traces, tools and APIs.
-- [ ] Span-only actions expand zero child arrays; action-free coloring creates zero
-  compatibility node views.
-- [ ] `children`/`child` getters are one-level, lazy and memoized, with stable identities
-  and deferred access using the view's captured fragment/layout.
-- [ ] Raw captures, no-action returns, diagnostics, debugging and formatting follow
-  the shallow lazy boundary explicitly; all structural expansion is accounted for.
-- [ ] Differential corpus/IR/diagnostic/formatting checks and targeted tests pass.
-- [ ] Typecheck, scoped formatting and deterministic bootstrap/generation pass.
-- [ ] Warm end-to-end benchmarks and allocation profiles meet the agreed budget,
-  with long-tail behavior and remaining costs reported honestly.
+- [ ] `SourceSequence` is a case of `Node`; owned contents use the same node model.
+- [ ] Matching and action-free recognition operate directly on bounded source ranges.
+- [ ] No eager/lazy projected grouping trees or recursive Projection frames are needed.
+- [ ] Wrapper/list `separators` metadata and redundant evidence ledgers are removed.
+- [ ] Redundant comma/semicolon spelling intentionally normalizes; `[a,,b,]` prints
+  like `[a,b]`, without adding empty entries to preserve punctuation.
+- [ ] Defaults, overrides, aliases, patterns, strings and fixed-list scope are unchanged.
+- [ ] Actions/raw captures, helpers, generation, diagnostics and formatting handle
+  sequences directly, with documented input-node API changes.
+- [ ] Cache isolation, fresh actions, spans, recursion and resource limits are tested.
+- [ ] Corpus/IR/diagnostic/format checks and targeted tests pass, accounting narrowly
+  for intended node-shape/normalization changes.
+- [ ] Typecheck, scoped formatting and deterministic generation pass.
+- [ ] Warm end-to-end performance and allocation measurements meet the agreed budget,
+  with remaining costs and long-tail behavior reported honestly.
