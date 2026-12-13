@@ -1,10 +1,9 @@
 // Reproducible old/new comparison. The immutable baseline is loaded from Git
 // into a temporary directory, independently of the current source reader.
 // Run: bun parser-generator/layout-migration-probe.ts [baseline-revision]
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { extractBaseline } from './archived-baseline.ts';
 import {
     readSourceLayout,
     readSourceLayoutTolerant,
@@ -28,7 +27,8 @@ import {
 import { ProjectionSession } from './layout.ts';
 
 const baseline = process.argv[2] ?? 'e414b2a';
-const directory = mkdtempSync(join(tmpdir(), 'laminar-layout-baseline-'));
+const archived = extractBaseline(baseline);
+const directory = archived.directory;
 const counts: Record<string, number> = {};
 const timings: Record<string, number> = {};
 function timed<T>(name: string, operation: () => T): T {
@@ -58,7 +58,7 @@ const note = (key: string, value: unknown) => (changed[key] ??= []).push(value);
 const require = (ok: boolean, message: string) => {
     if (!ok) throw new Error(message);
 };
-const load = (path: string) => import(pathToFileURL(join(directory, path)).href);
+const load = archived.load;
 const spanChanges: Record<string, readonly number[]> = {
     'examples/platforms/retained-values/platform/Driver.lm': [842, 860],
     'examples/platforms/tea-ui/platform/Driver.lm': [2363, 2399],
@@ -77,12 +77,6 @@ function differences(a: any, b: any, path = ''): { path: string; old: unknown; n
     return [{ path, old: a, next: b }];
 }
 try {
-    const archive = Bun.spawnSync(['git', 'archive', '--format=tar', baseline]);
-    require(archive.exitCode === 0, 'Cannot archive baseline');
-    const extracted = Bun.spawnSync(['tar', '-xf', '-', '-C', directory], {
-        stdin: archive.stdout,
-    });
-    require(extracted.exitCode === 0, 'Cannot extract baseline');
     const oldReader = await load('parser-generator/lexer.ts');
     const oldGrammar = (await load('src/frontend/laminar-parser.ts')).grammar;
     const oldSelf = (await load('parser-generator/self-lexer.ts')).grammar;
@@ -329,5 +323,5 @@ try {
         ),
     );
 } finally {
-    rmSync(directory, { recursive: true, force: true });
+    archived.dispose();
 }

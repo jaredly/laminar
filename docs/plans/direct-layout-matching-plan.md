@@ -1,6 +1,6 @@
 # Plan: direct layout matching with sequences in Node
 
-Status: proposed (2026-12-13). Implementation has not started. This supersedes the
+Status: proposed (2026-12-13). Stage 1 (baselines and inventory) is done; later stages have not started. This supersedes the
 previous lazy-node-view design in this plan. The selected design makes source
 sequences part of `Node`, matches them directly, and adapts consumers to that model.
 It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
@@ -248,6 +248,20 @@ target near-baseline parsing without promising an unmeasured speedup.
 Inventory all source-node consumers and programmatic layout-list builders before
 changing the union. Record intended node-shape and separator-metadata API changes,
 so differential tests do not mistake these for unexplained language regressions.
+
+Status: done. The benchmark is `bench/layout-matching.ts` (archived-baseline loading is shared
+in `parser-generator/archived-baseline.ts`). The recorded baseline, rollout budget, consumer and
+builder inventory, and node-shape/separator change record are in
+[direct-layout-matching-inventory.md](direct-layout-matching-inventory.md).
+
+Rollout budget (ratios of same-run medians, 7 samples, at most 15% MAD; enforced by
+`bun bench/layout-matching.ts --check`): on real source (corpus, many small items) the matcher,
+strict, report, coloring and formatting phases stay within 1.25x of the original `e414b2a` and the
+reader within 1.5x; on synthetic stress inputs (large, deep, malformed, ambiguous repetition) within
+2.0x; no phase is slower than the projected `5589c38` (1.05x noise allowance); no single input
+exceeds 2.0x of the original; and the direct path explicitly reports zero grouping-node and
+projection-frame allocations. Baseline today is about 2.7x to 3.0x on real source and 50x to 250x on
+stress inputs, so this is a near-baseline target, not a promised speedup.
 
 ### 2. Unify Node and implement direct cursor operations
 
