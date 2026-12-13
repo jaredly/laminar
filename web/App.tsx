@@ -91,6 +91,12 @@ export function App() {
     };
     /** Confirm the pending reload; the compiled adapter starts after its scope is applied. */
     const continueReload = () => {
+        // An automatic reload always runs on the reference worker, which the session starts.
+        // Only an explicit compiled Run leaves the entry for `compiled.start` below.
+        if (repl.state.proposal?.automatic) {
+            repl.continueProposal();
+            return;
+        }
         const result = repl.continueProposal();
         if (result.kind !== 'activated' || execution !== 'compiled') return;
         if (result.entry) compiled.start(code);
