@@ -237,11 +237,16 @@ it('keeps an imported module as a diagnostic origin', () => {
     expect(primary?.source?.path).toContain('Thing.lm');
 });
 
-it('inspects a demo-io app on every backend without a hosted-import error', () => {
-    const source = example('mandelbrot.lm');
-    for (const backend of ['ts', 'c', 'go', 'wasm'] as const) {
-        const inspected = inspectSource(source, backend);
-        expect(inspected.error).toBeUndefined();
-        expect(inspected.code).not.toBe('');
-    }
-});
+it(
+    'inspects a demo-io app on every backend without a hosted-import error',
+    () => {
+        const source = example('mandelbrot.lm');
+        for (const backend of ['ts', 'c', 'go', 'wasm'] as const) {
+            const inspected = inspectSource(source, backend);
+            expect(inspected.error).toBeUndefined();
+            expect(inspected.code).not.toBe('');
+        }
+    },
+    // Four full backend inspections of mandelbrot sit close to Bun's 5-second default.
+    20_000,
+);

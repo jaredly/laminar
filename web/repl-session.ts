@@ -1,14 +1,14 @@
 // The client side of the web REPL, free of React and of the `Worker` global so it can be tested
 // with a fake worker. It owns the accepted declaration ledger, allows one in-flight cell, and
-// commits a fragment only from a reply matching the current generation and submission ID.
+// commits a fragment only from a reply matching the current operation ID.
 import { defaultReplLimits, type ReplFragment, type ReplOutcome } from '../src/repl.ts';
-import type { ReplRequest, ReplResponse } from './repl-protocol.ts';
+import type { ReplWorkerMessage, ReplWorkerRequest } from './repl-protocol.ts';
 
 /** The part of `Worker` the session uses. */
 export type ReplWorkerLike = {
-    postMessage(request: ReplRequest): void;
+    postMessage(request: ReplWorkerRequest): void;
     terminate(): void;
-    onmessage: ((event: { data: ReplResponse }) => void) | null;
+    onmessage: ((event: { data: ReplWorkerMessage }) => void) | null;
     onerror: ((event: { message?: string }) => void) | null;
     onmessageerror: ((event: unknown) => void) | null;
 };
@@ -55,7 +55,6 @@ export type SubmitResult = 'accepted' | 'rejected';
 
 type InFlight = {
     id: number;
-    generation: number;
     entry: ReplEntry;
     worker: ReplWorkerLike;
     timer: ReturnType<typeof setTimeout>;
@@ -185,7 +184,6 @@ export class ReplSession {
         }
 
         return new Promise<SubmitResult>((settle) => {
-            const generation = this.#generation;
             let worker: ReplWorkerLike;
             try {
                 worker = this.#options.createWorker();
@@ -200,7 +198,6 @@ export class ReplSession {
             }
             const flight: InFlight = {
                 id,
-                generation,
                 entry,
                 worker,
                 settle,
@@ -226,8 +223,8 @@ export class ReplSession {
             this.#publish(`Running cell ${cell}`);
             try {
                 worker.postMessage({
-                    generation,
-                    id,
+                    kind: 'cell',
+                    operation: id,
                     accepted: [...this.#ledger],
                     cell: { id: cell, text },
                 });
@@ -237,16 +234,18 @@ export class ReplSession {
         });
     }
 
-    #reply(flight: InFlight, response: ReplResponse) {
-        // A reply for anything but the current in-flight submission is stale: ignore it entirely.
-        if (
-            this.#inFlight !== flight ||
-            response.generation !== this.#generation ||
-            response.generation !== flight.generation ||
-            response.id !== flight.id
-        )
+    #reply(flight: InFlight, message: ReplWorkerMessage) {
+        // A reply for anything but the current in-flight operation is stale: ignore it entirely.
+        if (this.#inFlight !== flight || message.operation !== flight.id) return;
+        if (message.kind === 'failed') {
+            this.#interrupt(
+                { kind: 'failed', message: `The REPL worker failed: ${message.message}` },
+                `Cell ${flight.entry.cell} failed: the REPL worker crashed`,
+            );
             return;
-        const { outcome } = response;
+        }
+        if (message.kind !== 'cell-complete') return;
+        const { outcome } = message;
         this.#endFlight(flight);
         const retained =
             outcome.kind === 'declared' || outcome.kind === 'value' ? outcome.fragment : undefined;
