@@ -5,8 +5,9 @@ Status: complete (2026-12-12). All five stages are implemented and validated. Th
 implementation; its context-selected facade and experimental record policy are removed.
 The motivating issue is [lexer improvements §3](../spikes/lexer-improvements.md#3-colon-precedence-embeds-language-context-in-the-reader).
 The follow-up [direct layout matching plan](../plans/direct-layout-matching-plan.md)
-addresses projection overhead through direct sequence matching and shallow consumer
-nodes with lazy, memoized structural getters (selected Option A).
+addresses projection overhead by making sequences part of `Node`, matching them
+directly and adapting consumers. It also intentionally drops redundant separator
+metadata; the earlier lazy-node-view proposal has been superseded.
 
 ## Recommendation
 
