@@ -1,6 +1,6 @@
 # Direct WebAssembly backend
 
-The direct backend compiles verified concrete IR to a WebAssembly binary in TypeScript.
+The direct backend compiles concrete IR to a WebAssembly binary in TypeScript.
 It needs no C compiler, Emscripten, assembler, WASI, or reference evaluator. The compiler
 and in-process runner can be bundled for a browser. `wasm32` and `wasm-browser` remain the
 existing Emscripten targets; `wasm` selects this backend.
@@ -39,10 +39,16 @@ identity. The encoder version, runtime, and required `bulk-memory` feature parti
 the target key. `compileSource` continues to return textual C/Go output; use
 `compileWasmSource` for binary output.
 
-For an already verified `ConcreteProgram`, use `emitWasm(program)` or
-`lowerWasm(program)` followed by `encodeWasm(module)`. The concrete program must have the
-direct Wasm target, rather than an Emscripten target. `printWasm(module)` produces folded
-WAT from the same instruction tree.
+For a compiler-produced `ConcreteProgram` targeting direct Wasm, use `emitWasm(program)`
+or `lowerWasm(program)` followed by `encodeWasm(module)`. `printWasm(module)` produces
+folded WAT from the same instruction tree.
+
+Set `LAMINAR_VERIFY_IR=1` before starting the compiler to enable internal IR checks,
+including concrete IR verification at Wasm lowering. Bun tests enable this through
+their preload. Callers supplying detached or modified IR should call
+`verifyConcreteProgram(program)` from `src/concrete-ir/verify-concrete.ts` explicitly.
+Target checks, memory limit checks and the engine's binary validation remain active
+regardless of the setting.
 
 `runWasm` validates and instantiates the bytes, invokes `main`, and returns the parsed
 results, separate program output, exact protocol text, and instance. Large `Int`/`U64`

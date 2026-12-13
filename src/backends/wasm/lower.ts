@@ -1,4 +1,5 @@
 import { wasmRecordSize } from './layout.ts';
+import { verifyIR } from '../../verification.ts';
 import {
     maxCollectionBytes,
     maxCollectionLength,
@@ -116,7 +117,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             'invalid-target',
             'Direct Wasm requires the current wasmTarget() profile',
         );
-    verifyConcreteProgram(program);
+    if (verifyIR) verifyConcreteProgram(program);
     const max = options.maxMemoryPages ?? 256;
     if (!Number.isInteger(max) || max < 1 || max > 32767)
         throw new BackendDiagnostic('invalid-wasm-memory', 'maxMemoryPages must be in [1, 32767]');

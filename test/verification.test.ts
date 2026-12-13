@@ -2,13 +2,16 @@ import { expect, test } from 'bun:test';
 import { verifyIR } from '../src/verification.ts';
 
 const probe = `
-import { checkSource, compileSource, CompileError } from './src/compiler-core.ts';
+import { checkSource, compileSource, compileWasmSource, CompileError } from './src/compiler-core.ts';
 import { lowerC } from './src/backends/c/lower.ts';
+import { lowerWasm } from './src/backends/wasm/lower.ts';
 import { verifyConcreteProgram } from './src/concrete-ir/verify-concrete.ts';
 import { backends } from './web/backends.ts';
 import { verifyIR } from './src/verification.ts';
 const compiled = compileSource('fn id(x) x\\n(id(1), id(true))', { target: backends.c.target });
 const corrupted = { ...compiled.concrete, schemaVersion: 2 };
+const wasm = compileWasmSource('(1, true)');
+const corruptedWasm = { ...wasm.concrete, schemaVersion: 2 };
 function rejects(action) {
     try { action(); return false; }
     catch (error) {
@@ -28,6 +31,9 @@ console.log(JSON.stringify({
     code: compiled.code,
     automaticRejects: rejects(() => lowerC(corrupted)),
     explicitRejects: rejects(() => verifyConcreteProgram(corrupted)),
+    wasmBytes: Buffer.from(wasm.bytes).toString('base64'),
+    wasmAutomaticRejects: rejects(() => lowerWasm(corruptedWasm)),
+    wasmExplicitRejects: rejects(() => verifyConcreteProgram(corruptedWasm)),
 }));
 `;
 
@@ -62,4 +68,9 @@ test('normal compilation skips assertions; opt-in verification preserves generat
     expect(debug.automaticRejects).toBe(true);
     expect(normal.explicitRejects).toBe(true);
     expect(debug.explicitRejects).toBe(true);
+    expect(normal.wasmBytes).toBe(debug.wasmBytes);
+    expect(normal.wasmAutomaticRejects).toBe(false);
+    expect(debug.wasmAutomaticRejects).toBe(true);
+    expect(normal.wasmExplicitRejects).toBe(true);
+    expect(debug.wasmExplicitRejects).toBe(true);
 });
