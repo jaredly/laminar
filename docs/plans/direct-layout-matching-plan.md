@@ -1,6 +1,7 @@
 # Plan: direct layout matching with sequences in Node
 
-Status: proposed (2026-12-13). Stage 1 (baselines and inventory) is done; later stages have not started. This supersedes the
+Status: in progress (2026-12-13). Stages 1 (baselines and inventory) and 2 (unified `Node` and direct
+cursor operations) are done; later stages have not started. This supersedes the
 previous lazy-node-view design in this plan. The selected design makes source
 sequences part of `Node`, matches them directly, and adapts consumers to that model.
 It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
@@ -280,6 +281,16 @@ not raw equality between intentionally different node unions. Include layout
 permutations/aliases, random bounded ranges, wrappers, fixed lists, strings,
 empty/singleton cases, malformed input and repeated strict/loose reinterpretation.
 
+Status: done. `Node` now includes `SourceSequence` (and the reader's `EmptySource` contract); wrapper,
+list and string contents use that one model, gaps carry a class decided once by the reader, and all
+`separators` metadata and evidence helpers are gone. The cursor operations are in
+`parser-generator/layout-cursor.ts` (`LayoutSession`: ranges, weakest-class partitions with a
+document-local cache, outer kind, children, chunks, explicit one-item boundaries, shallow slices with
+atom-based spans). `layout-cursor.test.ts` checks them against the archived 5589c38 projection. The
+projected matcher still runs in production until stage 3; see "Stage 2 record" in
+[direct-layout-matching-inventory.md](direct-layout-matching-inventory.md) for what changed, what
+was adapted minimally and what is deferred.
+
 ### 3. Match all patterns and repetitions directly
 
 Integrate cursors into `grammar-lexer.ts`, preserving defaults/overrides, alternative
@@ -344,10 +355,10 @@ new syntax and lossless source editing remain separate work.
 
 ## Completion checklist
 
-- [ ] `SourceSequence` is a case of `Node`; owned contents use the same node model.
+- [x] `SourceSequence` is a case of `Node`; owned contents use the same node model (stage 2).
 - [ ] Matching and action-free recognition operate directly on bounded source ranges.
 - [ ] No eager/lazy projected grouping trees or recursive Projection frames are needed.
-- [ ] Wrapper/list `separators` metadata and redundant evidence ledgers are removed.
+- [x] Wrapper/list `separators` metadata and redundant evidence ledgers are removed (stage 2).
 - [ ] Redundant comma/semicolon spelling intentionally normalizes; `[a,,b,]` prints
   like `[a,b]`, without adding empty entries to preserve punctuation.
 - [ ] Defaults, overrides, aliases, patterns, strings and fixed-list scope are unchanged.

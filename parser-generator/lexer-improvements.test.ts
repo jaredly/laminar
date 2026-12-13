@@ -83,20 +83,19 @@ test('line API accepts EOF and trailing line comments but rejects another line',
     expect(() => readLine('')).toThrow('nothing to lex');
 });
 
-test('explicit separator positions survive structural collapsing at every wrapper', () => {
+test('redundant fixed punctuation normalizes and leaves no separator metadata', () => {
     const node = read('[,1,,2,]');
     expect(node.type).toBe('wrapper');
-    if (node.type !== 'wrapper') return;
-    expect(node.separators).toEqual([1, 3, 4, 6].map((loc) => ({ kind: ',', loc, end: loc + 1 })));
     expect(compact(node)).toEqual(['[,', '1', '2']);
-    expect(readLines('a,,b;').separators).toEqual([
-        { kind: ',', loc: 1, end: 2 },
-        { kind: ',', loc: 2, end: 3 },
-        { kind: ';', loc: 4, end: 5 },
-    ]);
+    expect(compact(node)).toEqual(compact(read('[1,2]')));
+    expect(stringify(node)).toBe(stringify(read('[1,2]')));
+    expect(JSON.stringify(node)).not.toContain('separators');
+    const [line] = readLines('a,,b;').nodes;
+    expect(compact(line)).toEqual(compact(readLines('a,b;').nodes[0]));
+    expect(Object.keys(readLines('a,,b;')).sort()).toEqual(['nodes', 'pos']);
     const nested = read('[a,(b,)]');
-    expect(nested.type === 'wrapper' && nested.separators).toEqual([{ kind: ',', loc: 2, end: 3 }]);
-    expect(readLinesTolerant('a,,b;').separators).toEqual(readLines('a,,b;').separators);
+    expect(JSON.stringify(nested)).not.toContain('separators');
+    expect(compact(readLinesTolerant('a,,b;').nodes[0])).toEqual(compact(line));
     expect(readFile('a,').node.end).toBe(2);
 });
 

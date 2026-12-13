@@ -1,19 +1,13 @@
 import { expect, test } from 'bun:test';
 import { compact, LexError, readFile, readSourceLayout } from './lexer.ts';
-import {
-    compileLayout,
-    projectFragment,
-    sourceFragment,
-    sourceContents,
-    sourceSeparators,
-} from './layout.ts';
+import { compileLayout, projectFragment, sourceFragment, sourceContents } from './layout.ts';
 const value = compileLayout(['\n', ':', ' ']);
 
-test('gaps retain leading, repeated, trailing punctuation and exact source coverage', () => {
+test('gaps keep exact source coverage and normalize leading, repeated, trailing punctuation', () => {
     const text = ' /*lead*/ {,x: 2,, y: 3,} //tail\n';
     const source = readSourceLayout(text);
     for (const sequence of sourceContents(source.root)) {
-        if (sequence.type === 'list') continue;
+        if (sequence.type !== 'sequence' && sequence.type !== 'empty') continue;
         const rebuilt =
             sequence.type === 'empty'
                 ? sequence.gap.text
@@ -28,8 +22,15 @@ test('gaps retain leading, repeated, trailing punctuation and exact source cover
     if (source.root.type !== 'sequence' || source.root.head.type !== 'wrapper')
         throw new Error('expected wrapper');
     const child = source.root.head.child;
-    expect(child.type).toBe('list');
-    expect(sourceSeparators(child).map((sep) => sep.kind)).toEqual([',', ':', ',', ',', ':', ',']);
+    expect(child?.type).toBe('list');
+    // Redundant punctuation is normalized away: two real entries, no punctuation ledger.
+    expect(child).toMatchObject({ type: 'list', kind: ',', children: [{}, {}] });
+    expect(JSON.stringify(source)).not.toContain('separators');
+    expect(
+        sourceContents(source.root)
+            .toArray()
+            .some((node) => node.type === 'list' && 'separators' in node),
+    ).toBe(false);
 });
 
 test('neutral reading validates lexical structure and nesting', () => {
@@ -53,7 +54,7 @@ test('head/tail trees own nested contents and survive serialization', () => {
     const project = (tree: typeof source) => projectFragment(sourceFragment(tree.root), value).node;
     expect(project(roundtrip)).toEqual(project(source));
     const call = source.root.tail[0].atom;
-    if (call.type !== 'wrapper' || call.child.type !== 'list') throw new Error('expected call');
+    if (call.type !== 'wrapper' || call.child?.type !== 'list') throw new Error('expected call');
     const first = call.child.children[0];
     if (first.type !== 'sequence') throw new Error('expected argument sequence');
     const string = first.head;
@@ -102,17 +103,21 @@ test('commas and semicolons are list nodes, never sequence gaps', () => {
     });
     for (const contents of sourceContents(source.root)) {
         if (contents.type === 'list') {
-            expect(contents.separators.some((sep) => sep.kind === ',' || sep.kind === ';')).toBe(
-                true,
-            );
+            expect(contents.kind === ',' || contents.kind === ';').toBe(true);
             continue;
         }
         const gaps =
             contents.type === 'empty'
                 ? [contents.gap]
-                : [contents.leading, ...contents.tail.map(({ gap }) => gap), contents.trailing];
-        expect(gaps.every((gap) => gap.separators.every((sep) => sep.kind === ':'))).toBe(true);
+                : contents.type === 'sequence'
+                  ? [contents.leading, ...contents.tail.map(({ gap }) => gap), contents.trailing]
+                  : [];
+        // Gaps carry a class decided once; commas and semicolons never become gaps.
+        expect(gaps.every((gap) => [' ', '\n', ':', ''].includes(gap.kind))).toBe(true);
     }
+    const colon = readSourceLayout('a,:\nb').root;
+    if (colon.type !== 'list') throw new Error('expected a list');
+    expect(colon.children[1]).toMatchObject({ type: 'sequence', leading: { kind: ':' } });
     expect(projectFragment(sourceFragment(source.root), value).node).toMatchObject({
         type: 'list',
         kind: ';',
@@ -144,20 +149,21 @@ test('fixed lists keep newline scope and explicit continuation', () => {
     }
 });
 
-test('fixed containers preserve colon evidence inside leading, repeated and trailing punctuation', () => {
-    for (const text of ['{a,:,, b;:, c}', '{,:;,}', '{a, : , b}', '{a: b, c: d; e: f}']) {
+test('redundant fixed punctuation normalizes to real children and keeps no ledger', () => {
+    const entries = (text: string) => {
         const root = readSourceLayout(text).root;
         if (root.type !== 'sequence' || root.head.type !== 'wrapper')
             throw Error('expected wrapper');
         const contents = root.head.child;
-        const expected = [...text.matchAll(/[:,;]/g)].map((match) => ({
-            kind: match[0] as ':' | ',' | ';',
-            loc: match.index!,
-            end: match.index! + 1,
-        }));
-        expect(sourceSeparators(contents)).toEqual(expected);
-        expect(sourceSeparators(JSON.parse(JSON.stringify(contents)))).toEqual(expected);
+        expect(JSON.stringify(root)).not.toContain('separators');
         const projected = projectFragment(sourceFragment(root), value).node;
-        expect(projected?.type === 'wrapper' && projected.separators).toEqual(expected);
-    }
+        expect(projected?.type === 'wrapper' && 'separators' in projected).toBe(false);
+        return contents?.type === 'list' ? contents.children.length : contents?.type;
+    };
+    expect(entries('[,a,,b,]')).toBe(entries('[a,b]'));
+    expect(entries('[a,,b,]')).toBe(2);
+    expect(entries('{a,:,, b;:, c}')).toBe(2);
+    expect(entries('{,:;,}')).toBe(0);
+    expect(entries('{a, : , b}')).toBe(2);
+    expect(entries('{a: b, c: d; e: f}')).toBe(2);
 });

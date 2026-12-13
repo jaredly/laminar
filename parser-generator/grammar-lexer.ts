@@ -12,16 +12,7 @@ import {
     type LayoutLevel,
 } from './layout.ts';
 import { JSONValue } from './json.ts';
-import {
-    Id,
-    Op,
-    Node,
-    stringify,
-    ListKind,
-    WrapperKind,
-    listLevels,
-    type SourceContents,
-} from './lexer.ts';
+import { Id, Op, Node, stringify, ListKind, WrapperKind, listLevels } from './lexer.ts';
 
 export type { Id, Op, Node };
 
@@ -417,13 +408,13 @@ export class Grammar {
     }
     /** Original source is required to reinterpret distinctions erased by an aliased view. */
     /** Project complete original input with the entry rule's declared layout. */
-    projectSource(rule: string, contents: SourceContents, limits?: MatchLimits): Projection {
+    projectSource(rule: string, contents: Node, limits?: MatchLimits): Projection {
         return this.context(limits).projections!.project(
             sourceFragment(contents),
             this.layoutForRule(rule),
         );
     }
-    parseSource<T>(rule: string, contents: SourceContents, limits?: MatchLimits): ParseResult<T> {
+    parseSource<T>(rule: string, contents: Node, limits?: MatchLimits): ParseResult<T> {
         return this.parseFragment<T>(rule, sourceFragment(contents), limits);
     }
     parseFragment<T>(rule: string, fragment: SourceFragment, limits?: MatchLimits): ParseResult<T> {
@@ -432,7 +423,7 @@ export class Grammar {
         if (!frame.node) return emptyFragmentFailure(frame);
         return parse<T>(rule, frame.node, ctx, 0, frame);
     }
-    parsePatSource(pat: Pat, contents: SourceContents, limits?: MatchLimits): PatResult {
+    parsePatSource(pat: Pat, contents: Node, limits?: MatchLimits): PatResult {
         const ctx = this.context(limits);
         const frame = ctx.projections!.project(sourceFragment(contents), this.defaultLayout);
         if (!frame.node)
@@ -461,7 +452,7 @@ export class Grammar {
         parse(rule, trace.root, ctx, 0, frame);
         return trace;
     }
-    traceSource(rule: string, contents: SourceContents, limits?: MatchLimits): Trace {
+    traceSource(rule: string, contents: Node, limits?: MatchLimits): Trace {
         return this.traceFragment(rule, sourceFragment(contents), limits);
     }
     traceFragment(rule: string, fragment: SourceFragment, limits?: MatchLimits): Trace {
@@ -1279,6 +1270,7 @@ const isSpread = (s: Pat) => s.type === 'rest' || s.type === 'many' || s.type ==
 const brief = (node: Node) => {
     if (node.type === 'list') return `list(${JSON.stringify(node.kind)})`;
     if (node.type === 'wrapper') return `wrapper(${JSON.stringify(node.kind)})`;
+    if (node.type === 'sequence' || node.type === 'empty') return node.type;
     return node.type + ':' + node.text;
 };
 

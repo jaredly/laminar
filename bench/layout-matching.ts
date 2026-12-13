@@ -27,6 +27,8 @@
 // when `globalThis.__laminarLayoutCounters` is an object, increment any of the numeric fields
 //   boundaryScans, boundaryClassifications, cacheHits, cacheMisses, prefixAttempts,
 //   sequenceSlices, groupingNodes, projectionFrames
+// (parser-generator/layout-cursor.ts `LayoutSession` is the reporter since plan stage 2; it reports
+// explicit zeros for groupingNodes/projectionFrames.)
 // (absent fields print as "-"; production code must keep the check to one global lookup).
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

@@ -289,3 +289,61 @@ through the new contracts above. Anything that changes outside this table is a r
 - `bun parser-generator/layout-migration-probe.ts` still passes after switching to the shared
   baseline loader.
 - `bun run typecheck` and `oxfmt` on the touched files.
+
+## 7. Stage 2 record: unified `Node` and direct cursor operations
+
+What landed (`parser-generator/lexer.ts`, `layout.ts`, new `layout-cursor.ts`):
+
+- `Node = Id | Op | Wrapper | List | SourceSequence | EmptySource`. `SourceSequence`
+  (`head`, `tail: {gap, atom}[]`, `leading`/`trailing`, spans) is the reader's output for every
+  space/colon/newline/adjacency run; `list` is emitted for `,`, `;` and strings only. `Wrapper.child`
+  is a `Node` (a sequence, a fixed list or, as read, `EmptySource`; the grouped/ordinary form still uses
+  `undefined` for empty). `EmptySource` is the existing empty-content contract (it keeps its
+  boundary trivia), not an operand.
+- `SourceGap = {loc, end, text, kind}` where `kind` is the layout class decided once by the reader
+  (colon, then newline, then any trivia, then adjacency). `classifySourceGap` is removed.
+- Removed: `SourceSeparator`, `Wrapper.separators`, list `separators`, `SourceGap.separators`,
+  `sourceSeparators`, `readLines(...).separators`, `readLinesTolerant(...).separators`,
+  `readFile(...).node.separators`, and the source-only types `SourceNode`, `SourceWrapper`,
+  `SourceFixedList`, `SourceNonEmptySequence`, `SourceContents`. The reader still tracks punctuation
+  while structuring a gap, but only inside `structureSourceSequence`; nothing is stored. `[a,,b,]`
+  reads as a two-entry list; `[,]` stays an empty fixed list.
+- `LayoutSession` (`layout-cursor.ts`) provides ranges (`SequenceRange`: owner plus `[start,end)`,
+  optional explicit `boundary` descriptor), `weakestRank`, `partition` (outer kind and child bounds,
+  cached by owner, layout and range), `outerKind`, `children`, `chunk` (consecutive partition
+  children), `slice` (shallow `SourceSequence` sharing atoms and gap/atom pairs; spans are those of
+  the contained atoms, matching the old grouped node), `rangeSpan`/`nodeSpan`. It builds no grouping
+  node or frame, supports synthetic `loc = -1` input by index, and takes an optional `charge`
+  callback for budgets.
+- Counter protocol: `LayoutSession` reads `globalThis.__laminarLayoutCounters` once per session and
+  reports `boundaryScans`, `boundaryClassifications`, `cacheHits`, `cacheMisses` and
+  `sequenceSlices`, with explicit zeros for `groupingNodes` and `projectionFrames`.
+  `prefixAttempts` belongs to the stage 3 repetition matcher. `bench/layout-matching.ts` needed no
+  change: its legacy wrappers and the global protocol already compose (a fresh run shows `current`
+  within noise of `projected`, since production still projects).
+
+Adapted minimally (kept compatible, migrated in the stage noted):
+
+- Projection (`projectFragment`, `ProjectionSession`, `sourceFromNode`) now consumes the unified nodes
+  and still produces grouped `list` nodes with layout kinds for the matcher, `read`/`readLine`/
+  `readLines`/`readFile` and `dsl` printers. Those layout-kind lists remain legal in `List` until the
+  consumers move (stages 3 to 6). `sourceFromNode` passes sequence nodes through unchanged.
+- `stringify`/`compact` accept sequences directly (flat join by gap class; `['seq', atom, kind, atom,
+  ...]`), without grouping.
+- Tests updated for intentional changes: removed separator snapshots and assertions
+  (`lexer.test.ts`, `lexer-improvements.test.ts`, `source-layout.test.ts`, `layout-matching.test.ts`)
+  now assert normalization and the absence of separator metadata; `layout.test.ts` reads
+  `gap.kind` instead of `classifySourceGap`.
+
+Differential coverage (`parser-generator/layout-cursor.test.ts`, oracle `5589c38`): generated
+sources (seeded) and tolerant-read garbage under a dozen layouts (permutations, aliases, explicit and
+implicit adjacency) compare full logical grouping shapes (through wrappers, strings, fixed lists,
+empty and singleton cases), outer kinds, partition bounds, slice membership/spans and gap
+classification against the oracle projection for the whole root and random bounded ranges, repeated
+through one cached session and fresh sessions, plus synthetic offset-free nodes reinterpreted
+strict, loose, strict.
+
+Deferred: grammar matching still goes through projection (stage 3); `isBraced`, raw captures, traces,
+`syntax-errors.ts`, formatter and `src/parse.ts` partitioning (stages 4 and 5); narrowing `ListKind`
+to `,`/`;`/`"` and deleting projection (stage 6). `EmptySource` gap trivia and the optional
+`SequenceRange.boundary` are the only parts of the model stage 3 may still simplify.

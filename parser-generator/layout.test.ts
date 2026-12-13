@@ -1,11 +1,5 @@
 import { expect, test } from 'bun:test';
-import {
-    compact,
-    dsl,
-    readSourceLayout,
-    classifySourceGap,
-    type SourceNonEmptySequence,
-} from './lexer.ts';
+import { compact, dsl, readSourceLayout, type SourceSequence } from './lexer.ts';
 import { Grammar, list, b, option } from './grammar-lexer.ts';
 import {
     compileLayout,
@@ -19,7 +13,7 @@ import {
 const statement = compileLayout(['\n', ' ', ':']);
 const value = compileLayout(['\n', ':', ' ']);
 const loose = compileLayout(['\n', ':', [' ', '']]);
-const sequence = (text: string): SourceNonEmptySequence => {
+const sequence = (text: string): SourceSequence => {
     const contents = readSourceLayout(text).root;
     if (contents.type !== 'sequence') throw new Error('expected sequence');
     return contents;
@@ -106,7 +100,7 @@ test('alias flattening retains every original adjacency for strict reinterpretat
 test('gaps share lexical comments, compound colons, continuation and trivia spans', () => {
     for (const gap of [':\n ', ' : /*\n*/ ', ': // comment\n']) {
         const source = sequence('x' + gap + 'y z');
-        expect(classifySourceGap(source.tail[0].gap)).toBe(':');
+        expect(source.tail[0].gap.kind).toBe(':');
         expect(compact(projectFragment(sourceFragment(source), value).node!)).toEqual([
             ':',
             'x',

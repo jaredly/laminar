@@ -1,4 +1,4 @@
-import { defaultLayout, projectFragment, sourceFragment, sourceSeparators } from './layout.ts';
+import { defaultLayout, projectFragment, sourceFragment, type LayoutKind } from './layout.ts';
 
 export type WrapperKind = '{' | '[' | '(' | '<' | '[:' | '{:' | '(:';
 export type ListKind = ' ' | ':' | '' | '\n' | '"' | ',' | ';';
@@ -13,29 +13,46 @@ const closer = {
 } as const;
 
 export type Loc = number;
-/** Explicit punctuation retained even when the structural lists collapse separators. */
-export type SourceSeparator = { kind: ':' | ',' | ';'; loc: Loc; end: Loc };
+/**
+ * The layout class of the trivia between two atoms, decided once when the reader (or a
+ * builder) creates the gap. Comment-separated atoms are `' '`/`'\n'` like whitespace; an
+ * explicit colon makes the gap `':'`. Punctuation spans themselves are not retained.
+ */
+export type SourceGap = { loc: Loc; end: Loc; text: string; kind: LayoutKind };
+/** Atoms of one source sequence: a head and a tail of gap/atom pairs, with boundary trivia. */
+export type SourceSequence = {
+    type: 'sequence';
+    loc: Loc;
+    end: Loc;
+    leading: SourceGap;
+    head: Node;
+    tail: { gap: SourceGap; atom: Node }[];
+    trailing: SourceGap;
+};
+/** The reader's contract for contents with no atoms; never an operand. */
+export type EmptySource = { type: 'empty'; loc: Loc; end: Loc; gap: SourceGap };
 /** A node covers the source from `loc` up to `end`. Nodes that are made up have no `end`. */
 export type Wrapper = {
     type: 'wrapper';
     kind: WrapperKind;
+    /** Owned contents: a source sequence, a fixed list or (as read) `EmptySource`. */
     child?: Node;
     loc: Loc;
     end?: Loc;
-    separators?: SourceSeparator[];
 };
+/**
+ * One node model for ids, operators, wrappers, lists and source sequences. The reader emits
+ * `list` only for `,`, `;` and strings; colon, space, newline and adjacency live in sequence
+ * gaps. Layout kinds (`' '`, `':'`, `''`, `'\n'`) on a list are the grouped form that
+ * projection and `dsl` builders still produce until the consumers are migrated.
+ */
 export type Node =
     | { type: 'id'; text: string; loc: Loc; end?: Loc }
     | { type: 'op'; text: string; loc: Loc; end?: Loc }
     | Wrapper
-    | {
-          type: 'list';
-          kind: ListKind;
-          children: Node[];
-          loc: Loc;
-          end?: Loc;
-          separators?: SourceSeparator[];
-      };
+    | { type: 'list'; kind: ListKind; children: Node[]; loc: Loc; end?: Loc }
+    | SourceSequence
+    | EmptySource;
 export type Id = Node & { type: 'id' };
 export type List = Node & { type: 'list' };
 export type Op = Node & { type: 'op' };
@@ -74,6 +91,15 @@ export const dsl = {
 
 type Compact = string | Compact[];
 export const compact = (node: Node, loc = false): Compact => {
+    // A source sequence is described as written: atoms with the class of each gap between them.
+    if (node.type === 'sequence')
+        return [
+            ...(loc ? [node.loc + ''] : []),
+            'seq',
+            compact(node.head, loc),
+            ...node.tail.flatMap(({ gap, atom }) => [gap.kind, compact(atom, loc)]),
+        ];
+    if (node.type === 'empty') return [...(loc ? [node.loc + ''] : []), 'empty'];
     if (node.type === 'wrapper') {
         if (node.child?.type === 'list' && node.child.kind !== '') {
             return [
@@ -97,7 +123,15 @@ const encodeStringText = (node: Node): string => {
     return JSON.stringify(node.text).slice(1, -1).replace(/\$\{/g, '\\${');
 };
 
+const gapText: Record<SourceGap['kind'], string> = { '\n': '\n', ' ': ' ', ':': ': ', '': '' };
+
 export const stringify = (node: Node, config = defaultConfig): string => {
+    if (node.type === 'empty') return '';
+    if (node.type === 'sequence')
+        return (
+            stringify(node.head, config) +
+            node.tail.map(({ gap, atom }) => gapText[gap.kind] + stringify(atom, config)).join('')
+        );
     if (node.type === 'wrapper') {
         let child = node.child ? stringify(node.child, config) : '';
         if (child.includes('\n') || child.length > 50) {
@@ -200,65 +234,8 @@ export const grammarConfig: Config = {
     escapePolicy: 'permissive',
 };
 
-/** Exact trivia and punctuation between adjacent source atoms. */
-export type SourceGap = {
-    loc: Loc;
-    end: Loc;
-    text: string;
-    separators: (SourceSeparator & { kind: ':' })[];
-};
-/** Lexical classification shared by source structuring and all layout projections. */
-export function classifySourceGap(gap: SourceGap): '\n' | ' ' | ':' | '' {
-    if (gap.separators.length) return ':';
-    if (gap.text.includes('\n')) return '\n';
-    // Comments have already been recognized by the reader and separate atoms.
-    return gap.text.replace(/\r/g, '').length ? ' ' : '';
-}
-export type SourceNonEmptySequence = {
-    type: 'sequence';
-    loc: Loc;
-    end: Loc;
-    leading: SourceGap;
-    head: SourceNode;
-    tail: { gap: SourceGap; atom: SourceNode }[];
-    trailing: SourceGap;
-};
-export type SourceSequence =
-    | SourceNonEmptySequence
-    | {
-          type: 'empty';
-          loc: Loc;
-          end: Loc;
-          gap: SourceGap;
-      };
-export type SourceWrapper = Omit<Wrapper, 'child'> & {
-    child: SourceContents;
-};
-/** Commas and semicolons have fixed structure before ambiguous layout is projected. */
-export type SourceFixedList = {
-    type: 'list';
-    kind: ',' | ';';
-    children: SourceContents[];
-    loc: Loc;
-    end: Loc;
-    /** All explicit punctuation on this container, including discarded colon runs. */
-    separators: SourceSeparator[];
-};
-export type SourceContents = SourceSequence | SourceFixedList;
-/** Strings keep the existing list/text-id alternation; only embedded code is neutral. */
-export type SourceNode =
-    | Id
-    | Op
-    | SourceWrapper
-    | SourceFixedList
-    | {
-          type: 'list';
-          kind: '"';
-          children: (Id | SourceNonEmptySequence | SourceFixedList)[];
-          loc: Loc;
-          end: Loc;
-      };
-export type SourceLayout = { root: SourceContents };
+/** Root contents as written: a source sequence, a `,`/`;` list or `empty`. */
+export type SourceLayout = { root: Node };
 
 /** Strict neutral reading. Nested sequences live directly in wrappers and strings. */
 export function readSourceLayout(text: string, config = defaultConfig): SourceLayout {
@@ -365,27 +342,8 @@ const unexpected = (text: string, at: number, closer: string | undefined, opener
 };
 
 /** Ordinary-node readers use one fixed layout. Source grammar callers retain contents instead. */
-const structuralView = (contents: SourceContents): Node | undefined => {
-    // Separator evidence belongs to the owning wrapper/file in the ordinary API.
-    // Matching frames keep the richer evidence on every original source container.
-    const ordinary = (node: Node): Node => {
-        if (node.type === 'list') {
-            const { separators, ...list } = node;
-            return { ...list, children: list.children.map(ordinary) };
-        }
-        if (node.type === 'wrapper') {
-            const { separators, ...wrapper } = node;
-            return {
-                ...wrapper,
-                child: wrapper.child && ordinary(wrapper.child),
-                ...(separators?.length ? { separators } : {}),
-            };
-        }
-        return node;
-    };
-    const node = projectFragment(sourceFragment(contents), defaultLayout).node;
-    return node && ordinary(node);
-};
+const structuralView = (contents: Node): Node | undefined =>
+    projectFragment(sourceFragment(contents), defaultLayout).node;
 
 /** Read exactly one atom or delimited wrapper, without surrounding trivia. */
 export const read = (text: string, config = defaultConfig): Node => {
@@ -434,7 +392,6 @@ export const readLines = (
     config = defaultConfig,
 ): {
     nodes: Node[];
-    separators: SourceSeparator[];
     pos: (loc: number) => { line: number; char: number };
 } => {
     const root = readSourceLayout(text, config).root;
@@ -443,7 +400,6 @@ export const readLines = (
     return {
         nodes: node.type === 'list' && node.kind === '\n' ? node.children : [node],
         pos: locLines(text.split('\n')),
-        separators: sourceSeparators(root),
     };
 };
 
@@ -463,7 +419,6 @@ export const readFile = (
             children: lines.nodes,
             loc: 0,
             end: text.length,
-            separators: lines.separators,
         },
         pos: lines.pos,
         raw: text,
@@ -637,7 +592,6 @@ export function readLinesTolerant(
     const node = structuralView(result.root);
     return {
         nodes: !node ? [] : node.type === 'list' && node.kind === '\n' ? node.children : [node],
-        separators: sourceSeparators(result.root),
         errors: result.errors,
         recoveries: result.recoveries,
         complete: result.complete,
@@ -804,33 +758,47 @@ const readStringWith = <T>(
     throw error;
 };
 
-type RawSourceGap = Omit<SourceGap, 'separators'> & { separators: SourceSeparator[] };
+/** Reader-internal: punctuation inside a gap only decides structure and is never retained. */
+type RawSeparator = { kind: ':' | ',' | ';'; loc: Loc; end: Loc };
+type RawSourceGap = { loc: Loc; end: Loc; text: string; separators: RawSeparator[] };
 type RawSourceSequence =
     | {
           loc: Loc;
           end: Loc;
           leading: RawSourceGap;
-          head: SourceNode;
-          tail: { gap: RawSourceGap; atom: SourceNode }[];
+          head: Node;
+          tail: { gap: RawSourceGap; atom: Node }[];
           trailing: RawSourceGap;
       }
     | { loc: Loc; end: Loc; gap: RawSourceGap };
 
-/** Build the fixed list islands, keeping only colon/layout gaps in sequences. */
-const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceContents => {
+/** Classify trivia text once. A colon outranks everything; comments separate like whitespace. */
+const gapKind = (text: string, colon: boolean): SourceGap['kind'] =>
+    colon ? ':' : text.includes('\n') ? '\n' : text.replace(/\r/g, '').length ? ' ' : '';
+
+/** Build the fixed list islands, keeping only classified gaps in sequences. */
+const structureSourceSequence = (raw: RawSourceSequence, text: string): Node => {
     const hard = (gap: RawSourceGap) => gap.separators.filter((sep) => sep.kind !== ':');
-    const gapSlice = (gap: RawSourceGap, loc: number, end: number): SourceGap => ({
-        loc,
-        end,
-        text: text.slice(loc, end),
-        separators: gap.separators.filter(
-            (sep): sep is SourceSeparator & { kind: ':' } =>
-                sep.kind === ':' && sep.loc >= loc && sep.end <= end,
-        ),
-    });
+    const gapSlice = (gap: RawSourceGap, loc: number, end: number): SourceGap => {
+        const slice = text.slice(loc, end);
+        return {
+            loc,
+            end,
+            text: slice,
+            kind: gapKind(
+                slice,
+                gap.separators.some((sep) => sep.kind === ':' && sep.loc >= loc && sep.end <= end),
+            ),
+        };
+    };
     const clean = (gap: RawSourceGap) => gapSlice(gap, gap.loc, gap.end);
     const prefix = (gap: RawSourceGap) => gapSlice(gap, gap.loc, hard(gap)[0]?.loc ?? gap.end);
     const suffix = (gap: RawSourceGap) => gapSlice(gap, hard(gap).at(-1)?.end ?? gap.loc, gap.end);
+    // A classified slice only needs to remember whether it held a colon.
+    const raws = (gap: SourceGap): RawSourceGap => ({
+        ...gap,
+        separators: gap.kind === ':' ? [{ kind: ':', loc: gap.loc, end: gap.end }] : [],
+    });
     if ('gap' in raw) {
         const separators = hard(raw.gap);
         return separators.length
@@ -840,7 +808,6 @@ const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceCo
                   children: [],
                   loc: raw.loc,
                   end: raw.end,
-                  separators: raw.gap.separators,
               }
             : { type: 'empty', loc: raw.loc, end: raw.end, gap: clean(raw.gap) };
     }
@@ -851,7 +818,7 @@ const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceCo
         end: number,
         leading: RawSourceGap,
         trailing: RawSourceGap,
-    ): SourceContents => {
+    ): Node => {
         const allGaps = [leading, ...gaps.slice(start, end - 1), trailing];
         const separators = allGaps.flatMap(hard);
         if (!separators.length)
@@ -867,44 +834,37 @@ const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceCo
                 trailing: clean(trailing),
             };
         const kind = separators.some((sep) => sep.kind === ';') ? ';' : ',';
-        const children: SourceContents[] = [];
+        const children: Node[] = [];
         let from = start;
-        let before: RawSourceGap = suffix(leading);
+        let before: RawSourceGap = raws(suffix(leading));
         for (let i = start; i < end - 1; i++) {
             if (!gaps[i].separators.some((sep) => sep.kind === kind)) continue;
-            children.push(group(from, i + 1, before, prefix(gaps[i])));
+            children.push(group(from, i + 1, before, raws(prefix(gaps[i]))));
             from = i + 1;
-            before = suffix(gaps[i]);
+            before = raws(suffix(gaps[i]));
         }
-        children.push(group(from, end, before, prefix(trailing)));
-        return {
-            type: 'list',
-            kind,
-            children,
-            loc: leading.loc,
-            end: trailing.end,
-            separators: allGaps.flatMap((gap) => gap.separators),
-        };
+        children.push(group(from, end, before, raws(prefix(trailing))));
+        return { type: 'list', kind, children, loc: leading.loc, end: trailing.end };
     };
     // Newline has its existing fixed relation to comma/semicolon. A newline in
     // an explicit separator gap continues that separator, as in the ordinary reader.
     let from = 0;
     let leading: RawSourceGap = raw.leading;
-    let result: SourceNonEmptySequence | undefined;
+    let result: SourceSequence | undefined;
     let pending: SourceGap | undefined;
-    const append = (content: SourceContents) => {
+    const append = (content: Node) => {
         if (content.type === 'empty') throw new Error('nonempty source chunk expected');
-        const part: SourceNonEmptySequence =
+        const part: SourceSequence =
             content.type === 'sequence'
                 ? content
                 : {
                       type: 'sequence',
                       loc: content.loc,
-                      end: content.end,
-                      leading: { loc: content.loc, end: content.loc, text: '', separators: [] },
+                      end: content.end!,
+                      leading: { loc: content.loc, end: content.loc, text: '', kind: '' },
                       head: content,
                       tail: [],
-                      trailing: { loc: content.end, end: content.end, text: '', separators: [] },
+                      trailing: { loc: content.end!, end: content.end!, text: '', kind: '' },
                   };
         if (!result) {
             result = part;
@@ -916,11 +876,11 @@ const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceCo
     };
     let split = false;
     for (let i = 0; i < gaps.length; i++) {
-        if (gaps[i].separators.length || classifySourceGap(clean(gaps[i])) !== '\n') continue;
+        if (gaps[i].separators.length || gapKind(gaps[i].text, false) !== '\n') continue;
         split = true;
-        append(group(from, i + 1, leading, gapSlice(gaps[i], gaps[i].loc, gaps[i].loc)));
+        append(group(from, i + 1, leading, raws(gapSlice(gaps[i], gaps[i].loc, gaps[i].loc))));
         pending = clean(gaps[i]);
-        leading = gapSlice(gaps[i], gaps[i].end, gaps[i].end);
+        leading = raws(gapSlice(gaps[i], gaps[i].end, gaps[i].end));
         from = i + 1;
     }
     if (!split) return group(0, atoms.length, raw.leading, raw.trailing);
@@ -937,13 +897,13 @@ const readSourceSequence = (
     opener = 0,
     depth = 0,
     state?: ReaderState,
-): { i: number; sequence: SourceContents; closed: boolean } => {
+): { i: number; sequence: Node; closed: boolean } => {
     let i = start;
     let leading: RawSourceGap | undefined;
-    let head: SourceNode | undefined;
-    const tail: { gap: RawSourceGap; atom: SourceNode }[] = [];
-    let previous: SourceNode | undefined;
-    let pendingSeparators: SourceSeparator[] = [];
+    let head: Node | undefined;
+    const tail: { gap: RawSourceGap; atom: Node }[] = [];
+    let previous: Node | undefined;
+    let pendingSeparators: RawSeparator[] = [];
     const finish = (gap: RawSourceGap, closed: boolean) => ({
         i: i + (closed ? expected!.length : 0),
         closed,
@@ -1047,12 +1007,12 @@ const readSourceSequence = (
                     );
                 const idop = readId(i, text, config);
                 const angle = angleOpener(i, config, idop?.node, previous);
-                let atom: SourceNode;
+                let atom: Node;
                 if (idop && !angle) {
                     atom = idop.node;
                     i = idop.i;
                 } else if (text[i] === '"' && config.quotes.includes('"')) {
-                    const result = readStringWith<SourceNonEmptySequence | SourceFixedList>(
+                    const result = readStringWith<Node>(
                         i,
                         text,
                         config,

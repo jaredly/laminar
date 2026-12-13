@@ -1,13 +1,4 @@
-import {
-    classifySourceGap,
-    type ListKind,
-    type Node,
-    type SourceContents,
-    type SourceGap,
-    type SourceNode,
-    type SourceNonEmptySequence,
-    type SourceSeparator,
-} from './lexer.ts';
+import type { ListKind, Node, SourceGap, SourceSequence } from './lexer.ts';
 
 export type LayoutKind = '\n' | ' ' | ':' | '';
 export type LayoutLevel = LayoutKind | readonly LayoutKind[];
@@ -58,8 +49,8 @@ export function canonicalKind(layout: CompiledLayout, kind: ListKind): ListKind 
 
 /** Membership uses indices even when every synthetic atom has loc=-1. */
 export type SourceFragment =
-    | { type: 'sequence-fragment'; sequence: SourceNonEmptySequence; start: number; end: number }
-    | { type: 'contents-fragment'; contents: SourceContents }
+    | { type: 'sequence-fragment'; sequence: SourceSequence; start: number; end: number }
+    | { type: 'contents-fragment'; contents: Node }
     | {
           type: 'children-fragment';
           kind: ListKind;
@@ -68,13 +59,13 @@ export type SourceFragment =
           end?: number;
       };
 
-export function sourceFragment(contents: SourceContents): SourceFragment {
+export function sourceFragment(contents: Node): SourceFragment {
     return contents.type === 'sequence'
         ? sequenceFragment(contents, 0, contents.tail.length + 1)
         : { type: 'contents-fragment', contents };
 }
 export function sequenceFragment(
-    sequence: SourceNonEmptySequence,
+    sequence: SourceSequence,
     start = 0,
     end = sequence.tail.length + 1,
 ): SourceFragment & { type: 'sequence-fragment' } {
@@ -95,7 +86,7 @@ export type Projection = {
     fragment: SourceFragment;
     children: Projection[];
     /** Owned structural container when this is an opaque fixed-list atom. */
-    owned?: SourceContents;
+    owned?: Node;
     /** Boundary trivia is diagnostic evidence, never an extra operand. */
     leading?: SourceGap;
     trailing?: SourceGap;
@@ -131,21 +122,24 @@ export function projectFragment(
             },
         };
     }
-    const projectContents = (contents: SourceContents, active = layout) =>
+    const projectContents = (contents: Node, active = layout) =>
         options.project
             ? options.project(sourceFragment(contents), active, depth + 1)
             : projectFragment(sourceFragment(contents), active, options, depth + 1);
-    const atom = (source: SourceNode, original: SourceFragment): Projection => {
+    const atom = (source: Node, original: SourceFragment): Projection => {
         if (source.type === 'wrapper') {
-            const child = projectContents(source.child);
+            const child = projectContents(
+                source.child ?? {
+                    type: 'empty',
+                    loc: source.loc,
+                    end: source.end ?? source.loc,
+                    gap: { loc: source.loc, end: source.end ?? source.loc, text: '', kind: '' },
+                },
+            );
             return {
                 fragment: original,
                 children: [child],
-                node: {
-                    ...source,
-                    child: child.node,
-                    separators: source.separators ?? sourceSeparators(source.child),
-                },
+                node: { ...source, child: child.node },
             };
         }
         if (source.type === 'list' && source.kind === '"') {
@@ -164,7 +158,7 @@ export function projectFragment(
                 node: { ...source, children: children.map((child) => child.node!) },
             };
         }
-        if (source.type === 'list') {
+        if (source.type === 'list' || source.type === 'sequence' || source.type === 'empty') {
             const projected = projectContents(source);
             return { ...projected, fragment: original, owned: source };
         }
@@ -181,6 +175,8 @@ export function projectFragment(
                 leading: contents.gap,
                 trailing: contents.gap,
             };
+        if (contents.type !== 'list')
+            throw new TypeError('source contents must be a sequence, a fixed list or empty');
         const children = contents.children.map((child) => projectContents(child));
         const nodes = children.flatMap((child) => (child.node ? [child.node] : []));
         // Keep historical empty/singleton collapse; the frame retains the fixed container.
@@ -192,7 +188,6 @@ export function projectFragment(
                       children: nodes,
                       loc: nodes[0].loc,
                       end: nodes.at(-1)!.end,
-                      separators: contents.separators,
                   }
                 : nodes[0];
         if (nodes.length === 1)
@@ -221,7 +216,7 @@ export function projectFragment(
         let offset = from;
         for (let i = from; i < to - 1; i++) {
             options.work?.(depth + rank);
-            if (layout.ranks[classifySourceGap(sequence.tail[i].gap)] !== rank) continue;
+            if (layout.ranks[sequence.tail[i].gap.kind] !== rank) continue;
             children.push(group(offset, i + 1, rank + 1));
             offset = i + 1;
         }
@@ -247,32 +242,25 @@ export function projectFragment(
     return group(start, end, 0);
 }
 
-/** Explicit legacy Node adapter. Logical list boundaries need no source offsets. */
-export function sourceFromNode(
-    node: Node,
-    work?: (depth: number) => void,
-    depth = 0,
-): SourceContents {
+/**
+ * Explicit adapter from grouped (ordinary) nodes to source contents. Nodes that are already
+ * source sequences pass through unchanged. Logical list boundaries need no source offsets.
+ */
+export function sourceFromNode(node: Node, work?: (depth: number) => void, depth = 0): Node {
     work?.(depth);
     if (depth > 512) throw new RangeError('ordinary node adaptation recursed too deeply');
+    if (node.type === 'sequence' || node.type === 'empty') return node;
     const end = node.end ?? node.loc;
-    const gap = (kind: LayoutKind, loc: number): SourceGap => ({
-        loc,
-        end: loc,
-        text: kind,
-        separators: kind === ':' ? [{ kind: ':', loc, end: loc }] : [],
-    });
+    const gap = (kind: LayoutKind, loc: number): SourceGap => ({ loc, end: loc, text: kind, kind });
     if (node.type === 'list' && (node.kind === ',' || node.kind === ';'))
         return {
             ...node,
-            kind: node.kind,
             end,
             children: node.children.map((child) => sourceFromNode(child, work, depth + 1)),
-            separators: node.separators ?? [],
         };
     if (node.type === 'list' && node.kind !== '"') {
         const parts = node.children.map((child) => sourceFromNode(child, work, depth + 1));
-        const atoms: SourceNode[] = [];
+        const atoms: Node[] = [];
         const gaps: SourceGap[] = [];
         for (const part of parts) {
             if (part.type === 'empty') continue;
@@ -293,7 +281,7 @@ export function sourceFromNode(
             trailing: gap('', end),
         };
     }
-    let atom: SourceNode;
+    let atom: Node;
     if (node.type === 'wrapper')
         atom = {
             ...node,
@@ -475,48 +463,19 @@ export function layoutLevel(layout: CompiledLayout, kind: ListKind): number {
     return Object.hasOwn(layout.ranks, kind) ? layout.ranks[kind as LayoutKind] * 3 : Infinity;
 }
 
-/** Separator evidence for this container, excluding nested wrappers and strings. */
-export function sourceSeparators(contents: SourceContents): SourceSeparator[] {
-    if (contents.type === 'empty') return contents.gap.separators;
-    if (contents.type === 'list') {
-        // Reader containers already own every punctuation span. Synthetic ordinary
-        // trees can supply evidence only on descendants; retain that evidence too.
-        const known = new Set(
-            contents.separators.map((sep) => `${sep.kind}:${sep.loc}:${sep.end}`),
-        );
-        return [
-            ...contents.separators,
-            ...contents.children
-                .flatMap(sourceSeparators)
-                .filter(
-                    (sep) =>
-                        sep.kind === ':' &&
-                        (sep.loc < 0 || !known.has(`${sep.kind}:${sep.loc}:${sep.end}`)),
-                ),
-        ].sort((a, b) => a.loc - b.loc);
-    }
-    const atoms = [contents.head, ...contents.tail.map(({ atom }) => atom)];
-    return [
-        ...[contents.leading, ...contents.tail.map(({ gap }) => gap), contents.trailing].flatMap(
-            (gap) => gap.separators,
-        ),
-        ...atoms.flatMap((atom) =>
-            atom.type === 'list' && atom.kind !== '"' ? sourceSeparators(atom) : [],
-        ),
-    ].sort((a, b) => a.loc - b.loc);
-}
-
 /** Walk lists, sequences, wrappers and interpolations directly through the tree. */
-export function* sourceContents(contents: SourceContents): Generator<SourceContents> {
+export function* sourceContents(contents: Node): Generator<Node> {
     yield contents;
     if (contents.type === 'empty') return;
     if (contents.type === 'list') {
         for (const child of contents.children) yield* sourceContents(child);
         return;
     }
+    if (contents.type !== 'sequence') return;
     for (const atom of [contents.head, ...contents.tail.map(({ atom }) => atom)]) {
-        if (atom.type === 'wrapper') yield* sourceContents(atom.child);
-        else if (atom.type === 'list' && atom.kind !== '"') yield* sourceContents(atom);
+        if (atom.type === 'wrapper') {
+            if (atom.child) yield* sourceContents(atom.child);
+        } else if (atom.type === 'list' && atom.kind !== '"') yield* sourceContents(atom);
         else if (atom.type === 'list') {
             for (const child of atom.children) {
                 if (child.type !== 'id') yield* sourceContents(child);

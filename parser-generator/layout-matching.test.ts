@@ -370,18 +370,20 @@ test('source wrappers and comment adjacency retain lexical facts through rule ma
     expect(g.parseSource('Strict', source('a/* gap */.b')).type).toBe('failure');
     expect(() => source('(a.b]')).toThrow();
     g.add('TopItem', [
-        option(wrapper('(', list(',', many('values', 'id'))), ({ node }: any) => node.separators),
+        option(wrapper('(', list(',', many('values', 'id'))), ({ values, node }: any) => ({
+            // Redundant punctuation is normalized: no ledger, no empty entries.
+            separators: node.separators,
+            values: values.map((value: any) => value.text),
+        })),
     ]);
-    expect(
-        success<{ kind: string; loc: number; end: number }[]>(
-            g.parseSource('TopItem', source('(,a,,b,)')),
-        ).map((s) => [s.kind, s.loc, s.end]),
-    ).toEqual([
-        [',', 1, 2],
-        [',', 3, 4],
-        [',', 4, 5],
-        [',', 6, 7],
-    ]);
+    expect(success(g.parseSource('TopItem', source('(,a,,b,)')))).toEqual({
+        separators: undefined,
+        values: ['a', 'b'],
+    });
+    expect(success(g.parseSource('TopItem', source('(a,b)')))).toEqual({
+        separators: undefined,
+        values: ['a', 'b'],
+    });
 });
 
 test('successful named actions run again when an enclosing alternative is refused', () => {

@@ -1,5 +1,5 @@
 // Action-free, bounded recognition. Its caches and acceptance policy belong only to coloring.
-import { listLevels, type ListKind, type Node, type SourceContents } from './lexer.ts';
+import { listLevels, type ListKind, type Node } from './lexer.ts';
 import {
     canonicalKind,
     compileLayout,
@@ -34,7 +34,7 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
 /** Color original contents without erasing adjacency or regrouping rule boundaries. */
 export function captureSourceSyntax(
     syntax: SyntaxDescription,
-    contents: SourceContents,
+    contents: Node,
     budget = 50_000,
     entryRule = 'TopItem',
     itemRule?: string,
