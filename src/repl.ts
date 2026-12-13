@@ -16,7 +16,7 @@ import { builtinTypeArity } from './frontend/type-names.ts';
 import { printSchemeSpans } from './frontend/types.ts';
 import { parseSource, type ParsedItem } from './parse.ts';
 import { report } from './runtime-values.ts';
-import { startTypedProgram } from './eval-typed.ts';
+import { startTypedProgram, type Execution } from './eval-typed.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 
 /** One definition every REPL session starts with, as the session header lists it. */
@@ -581,18 +581,6 @@ export function formatReplValue(
     return { text, truncated: display.truncated };
 }
 
-/** Drive a program to its result. A request means no host is available to answer it. */
-function evaluate(program: TypedProgram, maxSteps: number, runtime?: ReplRuntimeOptions) {
-    const execution = startTypedProgram(program, { ...runtime, maxSteps });
-    const step = execution.next();
-    if (!step.done)
-        throw new BackendDiagnostic(
-            'reference-runtime',
-            `The program asked the host for \`${step.value.op}\`, and the REPL has no platform`,
-        );
-    return step.value;
-}
-
 /** A fault while running, placed in a cell when the evaluator says where it happened. */
 function runtimeFault(
     error: unknown,
@@ -791,40 +779,52 @@ function checkCell(
     };
 }
 
-/** Run the expression of a checked cell, if it has one. */
-export function evaluateReplCell(
-    checked: ReplCheckOutcome,
-    options: ReplOptions = {},
-): ReplOutcome {
-    if (checked.kind === 'noop' || checked.kind === 'error') return checked;
-    const limits = { ...defaultReplLimits, ...options.limits };
+/** A checked cell that has nothing to run, or a paused program ready to run to completion. */
+export type ReplCellStart =
+    | { kind: 'done'; outcome: ReplOutcome }
+    | {
+          kind: 'run';
+          /** The program, paused before its first step; drive it with `next`. */
+          execution: Execution;
+          /** Format the program's final value as this cell's outcome. */
+          finish: (value: unknown) => ReplOutcome;
+          /** Format a fault raised while running as this cell's outcome. */
+          fault: (error: unknown) => ReplOutcome;
+      };
+
+/**
+ * Begin a checked cell's expression. A declarations-only or failed cell ends here; an expression
+ * cell returns a paused execution, so a host can stream output and answer `input`/`key` requests
+ * before it finishes. Only the cell's own expression root is executable.
+ */
+function startCheckedCell(
+    checked: Extract<ReplCheckOutcome, { kind: 'checked' }>,
+    limits: ReplLimits,
+    options: ReplOptions,
+): ReplCellStart {
     const { declared, fragment, expression } = checked;
-    if (!expression) return fragment ? { kind: 'declared', declared, fragment } : { kind: 'noop' };
+    if (!expression)
+        return {
+            kind: 'done',
+            outcome: fragment ? { kind: 'declared', declared, fragment } : { kind: 'noop' },
+        };
     try {
         options.onProgram?.(checked.program, checked.source);
     } catch (error) {
-        return failure('internal', [
-            plain(
-                'backend',
-                'repl-internal',
-                error instanceof Error ? error.message : String(error),
-            ),
-        ]);
-    }
-    try {
-        const root = checked.program.units.find((u) => !u.definition)!;
-        const result = evaluate(checked.program, limits.maxSteps, options.runtime);
-        const shown = formatReplValue(result, root.signature.type, limits);
         return {
-            kind: 'value',
-            value: shown.text,
-            truncated: shown.truncated,
-            type: expression.type,
-            declared,
-            ...(fragment ? { fragment } : {}),
+            kind: 'done',
+            outcome: failure('internal', [
+                plain(
+                    'backend',
+                    'repl-internal',
+                    error instanceof Error ? error.message : String(error),
+                ),
+            ]),
         };
-    } catch (error) {
-        return failure('runtime', [
+    }
+    const root = checked.program.units.find((u) => !u.definition)!;
+    const fault = (error: unknown): ReplOutcome =>
+        failure('runtime', [
             runtimeFault(
                 error,
                 checked.program,
@@ -834,7 +834,68 @@ export function evaluateReplCell(
                 checked.placeRuntime,
             ),
         ]);
+    return {
+        kind: 'run',
+        execution: startTypedProgram(checked.program, {
+            ...options.runtime,
+            maxSteps: limits.maxSteps,
+        }),
+        fault,
+        finish: (result) => {
+            try {
+                const shown = formatReplValue(result, root.signature.type, limits);
+                return {
+                    kind: 'value',
+                    value: shown.text,
+                    truncated: shown.truncated,
+                    type: expression.type,
+                    declared,
+                    ...(fragment ? { fragment } : {}),
+                };
+            } catch (error) {
+                return fault(error);
+            }
+        },
+    };
+}
+
+/**
+ * Check a cell and, when it ends in an expression, start it. Unlike {@link runReplCell} the
+ * program is returned paused, so a worker can stream output and answer host requests before it
+ * finishes. A host supplies `runtime` for platform operations and `check` for document scope.
+ */
+export function startReplCell(
+    accepted: readonly ReplFragment[],
+    cell: ReplCell,
+    options: ReplOptions = {},
+): ReplCellStart {
+    const checked = checkReplCell(accepted, cell, options);
+    if (checked.kind !== 'checked') return { kind: 'done', outcome: checked };
+    return startCheckedCell(checked, { ...defaultReplLimits, ...options.limits }, options);
+}
+
+/** Run the expression of a checked cell, if it has one. */
+export function evaluateReplCell(
+    checked: ReplCheckOutcome,
+    options: ReplOptions = {},
+): ReplOutcome {
+    if (checked.kind === 'noop' || checked.kind === 'error') return checked;
+    const start = startCheckedCell(checked, { ...defaultReplLimits, ...options.limits }, options);
+    if (start.kind === 'done') return start.outcome;
+    let step;
+    try {
+        step = start.execution.next();
+    } catch (error) {
+        return start.fault(error);
     }
+    if (!step.done)
+        return start.fault(
+            new BackendDiagnostic(
+                'reference-runtime',
+                `The program asked the host for \`${step.value.op}\`, and the REPL has no platform`,
+            ),
+        );
+    return start.finish(step.value);
 }
 
 /**

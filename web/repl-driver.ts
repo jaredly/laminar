@@ -2,6 +2,7 @@
 // be tested with a fake worker. It owns one in-flight operation and a worker per operation,
 // streams output, answers input and key suspensions, applies completed file writes to the
 // authoritative store, and enforces Stop and the compute watchdog.
+import type { ReplCell, ReplFragment, ReplOutcome } from '../src/repl.ts';
 import type { MemoryFiles } from './demo-io-host.ts';
 import type {
     ReplFileMessage,
@@ -20,6 +21,23 @@ export type ReplDriverWorker = {
 };
 
 export type ReplDriverStatus = 'idle' | 'running' | 'input' | 'key';
+
+/** What a checked prompt cell needs to run; the driver owns the operation and file snapshot. */
+export type ReplCellRun = {
+    accepted: readonly ReplFragment[];
+    cell: ReplCell;
+    /** The active document whose platform, policy and definitions the cell inherits. */
+    document?: string;
+};
+
+/** How an operation ended, reported to its owner exactly once. */
+export type ReplDriverEnd =
+    | { kind: 'document'; result: string; typeErrors: string }
+    | { kind: 'cell'; outcome: ReplOutcome }
+    | { kind: 'stopped'; reason: 'stop' | 'timeout' }
+    | { kind: 'failed'; message: string };
+
+export type ReplDriverSettle = (end: ReplDriverEnd) => void;
 
 export type ReplDriverState = {
     /** The visible screen: streamed output with clear-screen sequences applied. */
@@ -55,6 +73,7 @@ type Suspension = {
 type Active = {
     operation: number;
     worker: ReplDriverWorker;
+    kind: 'document' | 'cell';
     /** The retained screen, with clear-screen applied. */
     screen: string;
     keys: string[];
@@ -63,6 +82,8 @@ type Active = {
     lastRequest: number;
     computeTimer?: ReturnType<typeof setTimeout>;
     keyTimer?: ReturnType<typeof setTimeout>;
+    /** Told once how the operation ended; absent for a caller that only reads the state. */
+    settle?: ReplDriverSettle;
 };
 
 export class ReplDriver {
@@ -99,27 +120,56 @@ export class ReplDriver {
     }
 
     /** Start a document run, replacing any previous one. */
-    startDocument = (source: string) => {
+    startDocument = (source: string, settle?: ReplDriverSettle) => {
+        this.#begin('document', settle, (worker, operation) =>
+            worker.postMessage({
+                kind: 'document',
+                operation,
+                source,
+                files: this.#snapshot(),
+            }),
+        );
+    };
+
+    /** Check and run one prompt cell, inheriting the active document when one is given. */
+    startCell = (request: ReplCellRun, settle?: ReplDriverSettle) => {
+        this.#begin('cell', settle, (worker, operation) =>
+            worker.postMessage({
+                kind: 'cell',
+                operation,
+                accepted: [...request.accepted],
+                cell: request.cell,
+                ...(request.document !== undefined ? { document: request.document } : {}),
+                files: this.#snapshot(),
+            }),
+        );
+    };
+
+    /** Shared operation setup: one fresh worker, one watchdog, one settle callback. */
+    #begin(
+        kind: 'document' | 'cell',
+        settle: ReplDriverSettle | undefined,
+        post: (worker: ReplDriverWorker, operation: number) => void,
+    ) {
         this.#discard();
         const operation = this.#nextOperation++;
         let worker: ReplDriverWorker;
         try {
             worker = this.#options.createWorker();
         } catch (error) {
-            this.#publish({
-                output: '',
-                result: `Could not start the program worker: ${String(error)}`,
-                typeErrors: '',
-                status: 'idle',
-            });
+            const message = `Could not start the program worker: ${String(error)}`;
+            this.#publish({ output: '', result: message, typeErrors: '', status: 'idle' });
+            settle?.({ kind: 'failed', message });
             return;
         }
         const active: Active = {
             operation,
             worker,
+            kind,
             screen: '',
             keys: [],
             lastRequest: 0,
+            settle,
         };
         this.#active = active;
         this.#publish({ output: '', result: '', typeErrors: '', status: 'running' });
@@ -130,16 +180,11 @@ export class ReplDriver {
             this.#fail(active, 'The program worker sent a reply that could not be read');
         this.#arm(active);
         try {
-            worker.postMessage({
-                kind: 'document',
-                operation,
-                source,
-                files: this.#snapshot(),
-            });
+            post(worker, operation);
         } catch (error) {
             this.#fail(active, String(error));
         }
-    };
+    }
 
     /** The authoritative files as a plain snapshot for a fresh worker. */
     #snapshot() {
@@ -189,10 +234,10 @@ export class ReplDriver {
                 this.#suspend(active, message);
                 break;
             case 'document-complete':
-                this.#complete(active, message.result, message.typeErrors);
+                this.#completeDocument(active, message.result, message.typeErrors);
                 break;
             case 'cell-complete':
-                // The driver runs documents; a cell outcome belongs to `ReplSession`.
+                this.#completeCell(active, message.outcome);
                 break;
             case 'failed':
                 this.#fail(active, message.message);
@@ -225,6 +270,7 @@ export class ReplDriver {
             this.#halt(
                 active,
                 `Stopped: the program ran past ${seconds} seconds without pausing for input`,
+                'timeout',
             );
         }, this.#options.timeoutMs);
     }
@@ -299,34 +345,55 @@ export class ReplDriver {
         }
     };
 
-    #complete(active: Active, result: string, typeErrors: string) {
+    #completeDocument(active: Active, result: string, typeErrors: string) {
         if (this.#active !== active) return;
         this.#release(active, false);
         this.#active = undefined;
         this.#retained = undefined;
         this.#publish({ output: active.screen, result, typeErrors, status: 'idle' });
+        active.settle?.({ kind: 'document', result, typeErrors });
+    }
+
+    #completeCell(active: Active, outcome: ReplOutcome) {
+        if (this.#active !== active) return;
+        this.#release(active, false);
+        this.#active = undefined;
+        this.#retained = undefined;
+        this.#publish({ output: active.screen, result: '', typeErrors: '', status: 'idle' });
+        active.settle?.({ kind: 'cell', outcome });
     }
 
     /**
      * End an operation without waiting for it. Its worker is terminated, but already-posted file
      * writes may still arrive, so the handler stays until the next operation starts.
      */
-    #halt(active: Active, result: string) {
+    #halt(active: Active, result: string, reason: 'stop' | 'timeout') {
         if (this.#active !== active) return;
         this.#release(active, true);
         this.#active = undefined;
         this.#retained = active;
         this.#publish({ output: active.screen, result, status: 'idle' });
+        active.settle?.({ kind: 'stopped', reason });
     }
 
     #fail(active: Active, message: string) {
-        this.#complete(active, message, this.#state.typeErrors);
+        if (this.#active !== active) return;
+        this.#release(active, false);
+        this.#active = undefined;
+        this.#retained = undefined;
+        this.#publish({
+            output: active.screen,
+            result: message,
+            typeErrors: this.#state.typeErrors,
+            status: 'idle',
+        });
+        active.settle?.({ kind: 'failed', message });
     }
 
     /** Terminate the running operation. Its completed file writes are kept. */
     stop = () => {
         const active = this.#active;
-        if (active) this.#halt(active, 'Stopped');
+        if (active) this.#halt(active, 'Stopped', 'stop');
     };
 
     /** Forget output and result, and invalidate anything in flight. Files are kept. */

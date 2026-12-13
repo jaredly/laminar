@@ -52,9 +52,12 @@ export function checkPlaygroundSource(
             platform: true,
             sources: project.checked.graph.sources,
             diagnostics: project.checked.diagnostics,
-            items: [],
-            throwProvenance: { definitions: [] },
-            effectProvenance: { definitions: [] },
+            // Authored items only: the injected link and entry are past the document's end.
+            ...describeSourceItems(
+                source,
+                project.checked.root,
+                project.checked.graph.policy.linearTypes,
+            ),
             /** What a host needs to run the program's hosted operations. */
             hosted: { operations: project.operations, hostOperations },
         };

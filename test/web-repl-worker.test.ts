@@ -11,6 +11,8 @@ import type {
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
 import { MemoryFiles } from '../web/demo-io-host.ts';
+// Registers the bundled platforms the main-thread strict document check resolves.
+import '../web/bundled-platform-files.ts';
 
 /** A worker that answers with the real cell runner, or holds its request for the test to answer. */
 class FakeWorker implements ReplWorkerLike {
@@ -563,4 +565,210 @@ it('runs snake through key waits and stops it while suspended', async () => {
     expect(driver.getState().result).toBe('Stopped');
     expect(workers.at(-1)!.terminated()).toBe(true);
     driver.dispose();
+});
+
+// --- Phase 3: the unified session --------------------------------------------------------------
+
+const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
+    const bundle = await workerBundle;
+    const workers: ReturnType<typeof simulatedWorker>[] = [];
+    const session = new ReplSession({
+        createWorker: () => {
+            const made = simulatedWorker(bundle);
+            workers.push(made);
+            return made.worker;
+        },
+        files,
+        timeoutMs,
+    });
+    return { session, files, workers };
+};
+
+/** A default-platform document with an explicit entry, so a Run really executes it once. */
+const defaultDocument = `fn main() {
+    Console.print("editor ran")
+}
+`;
+
+it('Run activates a document and runs its entry once', async () => {
+    const { session, workers } = await sessionFor();
+    const result = session.runDocument(defaultDocument);
+    expect(result).toEqual({ kind: 'activated', entry: true });
+    expect(session.getState().activeSource).toBe(defaultDocument);
+    // Scope is derived from the checked document, not from the transcript.
+    expect(session.getState().scope.document.map((item) => item.name)).toContain('main');
+    await until(() => session.getState().status === 'idle', 'the document run to finish');
+    expect(session.getState().output).toBe('editor ran\n');
+    expect(workers).toHaveLength(1);
+    expect(
+        workers[0]!.messages.filter(
+            (message) => message.kind === 'output' && message.text.includes('editor ran'),
+        ),
+    ).toHaveLength(1);
+    session.dispose();
+});
+
+it('a declarations-only document changes scope without running anything', async () => {
+    const { session, workers } = await sessionFor();
+    const result = session.runDocument('fn helper(n: Int) { n + 1 }\n');
+    expect(result).toEqual({ kind: 'activated', entry: false });
+    // Nothing ran, so no worker was even created.
+    expect(workers).toHaveLength(0);
+    expect(session.getState().status).toBe('idle');
+    expect(session.getState().scope.document).toMatchObject([{ name: 'helper', kind: 'function' }]);
+    expect(session.getState().entries.at(-1)?.kind).toBe('document');
+    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'scope' });
+
+    // The new scope is usable from the prompt.
+    expect(await session.submit('helper(41)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '42' },
+    });
+    session.dispose();
+});
+
+it('a failed strict check keeps the old document, ledger and scope usable', async () => {
+    const { session } = await sessionFor();
+    const good = 'fn helper(n: Int) { n + 1 }\n';
+    expect(session.runDocument(good)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.submit('fn twice(n: Int) { helper(n) * 2 }')).toBe('accepted');
+    expect(session.ledger).toHaveLength(1);
+
+    const bad = 'fn helper(n: Int) { n +\n';
+    const rejected = session.runDocument(bad);
+    expect(rejected.kind).toBe('rejected');
+    expect(session.getState().runError).toBeTruthy();
+    // The snapshot was not activated, and the previous scope and ledger still work.
+    expect(session.getState().activeSource).toBe(good);
+    expect(session.ledger).toHaveLength(1);
+    expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({ kind: 'rejected' });
+    expect(await session.submit('twice(3)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '8' },
+    });
+    session.dispose();
+});
+
+it('rejects a Run all-or-nothing when a retained fragment no longer checks', async () => {
+    const { session } = await sessionFor();
+    const before = 'type Mouse := {name: String}\n';
+    expect(session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
+    expect(
+        await session.submit(
+            'const june = Mouse.{name: "June"}\nfn mouseName(m: Mouse) { m.name }',
+        ),
+    ).toBe('accepted');
+    expect(session.ledger).toHaveLength(1);
+
+    const after = 'type Mouse := {name: String, age: Int}\n';
+    const rejected = session.runDocument(after);
+    expect(rejected.kind).toBe('rejected');
+    if (rejected.kind === 'rejected') expect(rejected.message).toContain('cell 1');
+    // Phase 3 is all-or-nothing: the whole update is rejected and the old scope stays.
+    expect(session.getState().activeSource).toBe(before);
+    expect(session.ledger).toHaveLength(1);
+    expect(session.getState().scope.document).toMatchObject([{ name: 'Mouse', kind: 'type' }]);
+    expect(await session.submit('mouseName(june)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '"June"' },
+    });
+    session.dispose();
+});
+
+it('Reset clears the prompt ledger and history but keeps the document scope', async () => {
+    const { session } = await sessionFor();
+    const document = 'fn helper(n: Int) { n + 1 }\n';
+    expect(session.runDocument(document)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.submit('fn answer() { helper(41) }')).toBe('accepted');
+    expect(session.ledger).toHaveLength(1);
+
+    session.reset();
+    expect(session.ledger).toEqual([]);
+    expect(session.getState().entries).toEqual([]);
+    expect(session.getState().scope.prompt).toEqual([]);
+    // The active document is untouched, and its definitions remain usable.
+    expect(session.getState().activeSource).toBe(document);
+    expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
+    expect(await session.submit('helper(1)')).toBe('accepted');
+    session.dispose();
+});
+
+it('shares one execution slot between document runs and prompt cells', async () => {
+    const { session } = await sessionFor();
+    const waiting = demoDocument('    let key = Console.waitKey(5000)\n    Console.print(key)');
+    expect(session.runDocument(waiting)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'key', 'the document to wait for a key');
+
+    // A document run and a cell are both rejected while the slot is busy.
+    expect(session.runDocument(waiting)).toEqual({ kind: 'busy' });
+    expect(await session.submit('1 + 2')).toBe('rejected');
+    expect(session.getState().status).toBe('key');
+    // Nothing was appended for the rejected submissions.
+    expect(session.getState().entries.filter((entry) => entry.kind === 'cell')).toHaveLength(0);
+
+    session.stop();
+    await until(() => session.getState().status === 'idle', 'the run to stop');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({ kind: 'stopped' });
+    expect(await session.submit('1 + 2')).toBe('accepted');
+    session.dispose();
+});
+
+it('suspends a prompt cell at waitKey and resumes it with a key', async () => {
+    const { session } = await sessionFor();
+    const document = `// laminar: dual
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn main() {
+    ()
+}
+`;
+    // Load the platform scope without running the entry.
+    expect(session.runDocument(document, { execute: false })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'loaded' });
+
+    const pending = session.submit('try { Console.waitKey(5000) } catch { IoError(_) -> "" }');
+    await until(() => session.getState().status === 'key', 'the cell to wait for a key');
+    // The key answers the suspension; keys never reach the prompt draft.
+    session.sendKey('q');
+    expect(await pending).toBe('accepted');
+    await until(() => session.getState().status === 'idle', 'the cell to finish');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '"q"' },
+    });
+    session.dispose();
+});
+
+it('runs snake from the prompt after a document Run', async () => {
+    const snake = readFileSync(new URL('../examples/snake.lm', import.meta.url), 'utf8');
+    const { session } = await sessionFor();
+    expect(session.runDocument(snake)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'key', 'the document to wait for a key');
+    expect(session.getState().output).toContain('score: 0');
+    session.sendKey('q');
+    await until(() => session.getState().status === 'idle', 'the document to finish');
+
+    // The document's definitions are in the prompt's scope, and the cell suspends at waitKey.
+    const pending = session.submit('game()');
+    await until(() => session.getState().status === 'key', 'the prompt game to wait for a key');
+    // A steering key resumes the suspension and the game asks for the next one.
+    session.sendKey('a');
+    await until(() => session.getState().status === 'key', 'the prompt game to wait again');
+    expect(session.getState().output).toContain('score: 0');
+    session.sendKey('q');
+    expect(await pending).toBe('accepted');
+    await until(() => session.getState().status === 'idle', 'the prompt game to finish');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '0', type: 'Int' },
+    });
+    session.dispose();
 });

@@ -7,7 +7,7 @@ import './bundled-platform-files.ts';
 import { CompileError } from '../src/frontend.ts';
 import { startTypedProgram, type Execution } from '../src/eval-typed.ts';
 import type { HostReply } from '../src/eval-tasks.ts';
-import { runReplCell, type ReplRuntimeOptions } from '../src/repl.ts';
+import { startReplCell, type ReplOutcome, type ReplRuntimeOptions } from '../src/repl.ts';
 import { demoIoForeign, MemoryFiles } from './demo-io-host.ts';
 import {
     checkPlaygroundSource,
@@ -48,8 +48,8 @@ class WorkerFiles extends MemoryFiles {
     }
 }
 
-type DocumentState = {
-    kind: 'document';
+type RunState = {
+    kind: 'document' | 'cell';
     operation: number;
     execution?: Execution;
     platform: boolean;
@@ -62,6 +62,8 @@ type DocumentState = {
     /** The request currently waiting for a reply, if any. */
     awaiting?: number;
     done: boolean;
+    /** A cell run's outcome formatters; a document run formats its own value. */
+    cell?: { finish(value: unknown): ReplOutcome; fault(error: unknown): ReplOutcome };
 };
 
 const send = (message: ReplWorkerMessage) => self.postMessage(message);
@@ -71,7 +73,7 @@ function seed(files: WorkerFiles, snapshot: ReplFileSnapshot) {
 }
 
 /** Post output in bounded chunks, keeping any remainder for the next write or a flush. */
-function emit(state: DocumentState, text: string) {
+function emit(state: RunState, text: string) {
     state.buffered += text;
     while (state.buffered.length >= outputChunkChars) {
         send({
@@ -83,27 +85,59 @@ function emit(state: DocumentState, text: string) {
     }
 }
 
-function flush(state: DocumentState) {
+function flush(state: RunState) {
     if (!state.buffered) return;
     send({ kind: 'output', operation: state.operation, text: state.buffered });
     state.buffered = '';
 }
 
-/** Stream a cell's stdout; a cell runs synchronously, so it needs no retained remainder. */
-function emitChunked(operation: number, text: string) {
-    let rest = text;
-    while (rest.length >= outputChunkChars) {
-        send({ kind: 'output', operation, text: rest.slice(0, outputChunkChars) });
-        rest = rest.slice(outputChunkChars);
-    }
-    if (rest) send({ kind: 'output', operation, text: rest });
-}
-
-function complete(state: DocumentState, result: string) {
+/** End the operation and flush its last output, whatever the outcome. */
+function endRun(state: RunState) {
     flush(state);
     state.done = true;
     state.awaiting = undefined;
     active = undefined;
+}
+
+/** A document run's final value, or a cell run's formatted result. */
+function completeValue(state: RunState, value: unknown) {
+    endRun(state);
+    if (state.kind === 'document')
+        send({
+            kind: 'document-complete',
+            operation: state.operation,
+            result: playgroundResult(state.platform, value, JSON.stringify),
+            typeErrors: state.typeErrors,
+        });
+    else
+        send({
+            kind: 'cell-complete',
+            operation: state.operation,
+            outcome: state.cell!.finish(value),
+        });
+}
+
+/** A runtime fault: a document reports it as text, a cell as its own diagnostic outcome. */
+function completeError(state: RunState, error: unknown) {
+    endRun(state);
+    if (state.kind === 'document')
+        send({
+            kind: 'document-complete',
+            operation: state.operation,
+            result: runtimeError(error),
+            typeErrors: state.typeErrors,
+        });
+    else
+        send({
+            kind: 'cell-complete',
+            operation: state.operation,
+            outcome: state.cell!.fault(error),
+        });
+}
+
+/** A document that could not even start, such as a module the playground cannot host. */
+function completeDocument(state: RunState, result: string) {
+    endRun(state);
     send({
         kind: 'document-complete',
         operation: state.operation,
@@ -117,7 +151,7 @@ function complete(state: DocumentState, result: string) {
  * ID; a reply is accepted only while that same request is pending. The client owns key timing:
  * it may answer a `key` request with `""` at the terminal timeout.
  */
-function advance(state: DocumentState, answer?: HostReply) {
+function advance(state: RunState, answer?: HostReply) {
     const execution = state.execution;
     if (!execution || state.done) return;
     state.steps = 0;
@@ -125,11 +159,11 @@ function advance(state: DocumentState, answer?: HostReply) {
     try {
         step = answer === undefined ? execution.next() : execution.next(answer);
     } catch (error) {
-        complete(state, runtimeError(error));
+        completeError(state, error);
         return;
     }
     if (step.done) {
-        complete(state, playgroundResult(state.platform, step.value, JSON.stringify));
+        completeValue(state, step.value);
         return;
     }
     flush(state);
@@ -157,7 +191,7 @@ function startDocument(request: ReplDocumentRequest) {
     seed(files, request.files);
     files.reporting = true;
 
-    const state: DocumentState = {
+    const state: RunState = {
         kind: 'document',
         operation: request.operation,
         platform: false,
@@ -184,7 +218,7 @@ function startDocument(request: ReplDocumentRequest) {
                   : error instanceof Error
                     ? error.message
                     : String(error);
-        complete(state, message);
+        completeDocument(state, message);
         return;
     }
     state.platform = checked.platform;
@@ -202,7 +236,7 @@ function startDocument(request: ReplDocumentRequest) {
             },
         });
     } catch (error) {
-        complete(state, runtimeError(error));
+        completeError(state, error);
         return;
     }
     active = state;
@@ -221,6 +255,17 @@ function startCell(request: ReplCellRequest) {
     seed(files, request.files ?? {});
     files.reporting = true;
 
+    const state: RunState = {
+        kind: 'cell',
+        operation: request.operation,
+        platform: false,
+        typeErrors: '',
+        buffered: '',
+        steps: 0,
+        nextRequest: 0,
+        done: false,
+    };
+
     let runtime: ReplRuntimeOptions | undefined;
     if (request.document !== undefined) {
         let documentCheck;
@@ -232,20 +277,24 @@ function startCell(request: ReplCellRequest) {
             documentCheck = undefined;
         }
         runtime = {
-            stdout: (text) => emitChunked(request.operation, text),
+            stdout: (text) => emit(state, text),
             ...(documentCheck?.hosted && {
                 foreign: demoIoForeign(documentCheck.hosted.operations, files),
             }),
         };
+    } else {
+        runtime = { stdout: (text) => emit(state, text) };
     }
 
-    let outcome;
+    let started;
     try {
-        outcome = runReplCell(request.accepted, request.cell, {
+        started = startReplCell(request.accepted, request.cell, {
+            // Deferred type errors match document execution: an uncaught platform error is a
+            // runtime fault, not a reason to refuse the cell (e.g. calling `game()` in Snake).
             ...(request.document !== undefined && {
-                check: playgroundPromptChecker(request.document),
+                check: playgroundPromptChecker(request.document, { typeErrors: 'defer' }),
             }),
-            ...(runtime && { runtime }),
+            runtime,
         });
     } catch (error) {
         send({
@@ -255,11 +304,20 @@ function startCell(request: ReplCellRequest) {
         });
         return;
     }
-    send({ kind: 'cell-complete', operation: request.operation, outcome });
+    if (started.kind === 'done') {
+        send({ kind: 'cell-complete', operation: request.operation, outcome: started.outcome });
+        return;
+    }
+    // A prompt cell runs through the same advance loop as a document, so it can pause at
+    // `getInput`/`waitKey` and stream output while it does.
+    state.execution = started.execution;
+    state.cell = { finish: started.finish, fault: started.fault };
+    active = state;
+    advance(state);
 }
 
-/** The one document operation this worker is running; a worker is created per operation. */
-let active: DocumentState | undefined;
+/** The one document or cell operation this worker is running; a worker is created per operation. */
+let active: RunState | undefined;
 
 self.onmessage = (event: MessageEvent<ReplWorkerRequest>) => {
     const message = event.data;

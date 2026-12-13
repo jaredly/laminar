@@ -1,55 +1,27 @@
 import React from 'react';
-import {
-    describeReplPrelude,
-    type ReplDiagnostic,
-    type ReplOutcome,
-    type ReplSpan,
-} from '../src/repl.ts';
-import type { ReplEntry } from './repl-session.ts';
+import type { ReplDeclared, ReplDiagnostic, ReplOutcome, ReplSpan } from '../src/repl.ts';
+import type { ReplDriverStatus } from './repl-driver.ts';
+import type {
+    ReplCellEntry,
+    ReplDocumentEntry,
+    ReplDocumentResult,
+    ReplEntry,
+    ReplScope,
+} from './repl-session.ts';
 import type { Repl } from './useRepl.ts';
+import { FilesPanel } from './FilesPanel.tsx';
+import type { MemoryFiles } from './demo-io-host.ts';
 
-const kindLabel = { function: 'fn', constant: 'const', type: 'type' } as const;
+const kindLabel = { function: 'fn', constant: 'const', type: 'type', entry: 'expr' } as const;
 
-/**
- * Every definition the session starts with, pinned above the transcript. Host services are
- * absent: the REPL selects no platform, so they are not in scope.
- */
-function PreludeHeader() {
-    const prelude = React.useMemo(describeReplPrelude, []);
-    const section = (
-        label: string,
-        entries: readonly { name: string; type?: string }[],
-        /** Types show their shape (`Vector(a)`) instead of repeating the bare name. */
-        showShape: boolean,
-    ) => (
-        <div className="repl-prelude-group">
-            <div className="repl-label">{label}</div>
-            <ul className="repl-prelude-list">
-                {entries.map((entry) => (
-                    <li key={`${label}:${entry.name}`}>
-                        <span className="repl-prelude-name">
-                            {showShape && entry.type && entry.type !== entry.name
-                                ? entry.type
-                                : entry.name}
-                        </span>
-                        {!showShape && entry.type && entry.type !== entry.name ? (
-                            <span className="repl-type"> : {entry.type}</span>
-                        ) : null}
-                    </li>
-                ))}
-            </ul>
-        </div>
-    );
-    return (
-        <details className="repl-prelude" open>
-            <summary>
-                Available definitions · {prelude.types.length} types · {prelude.terms.length} terms
-            </summary>
-            {section('Types', prelude.types, true)}
-            {section('Terms', prelude.terms, false)}
-        </details>
-    );
-}
+export type ReplRunnerView = {
+    output: string;
+    result: string;
+    typeErrors: string;
+    status: ReplDriverStatus;
+    sendLine: (line: string) => void;
+    sendKey: (key: string) => void;
+};
 
 const where = (span: ReplSpan) => `cell ${span.cell}:${span.line}:${span.column}`;
 
@@ -131,7 +103,13 @@ function Outcome({ outcome, cell }: { outcome: ReplOutcome; cell: string }) {
     );
 }
 
-function Entry({ entry, onRecall }: { entry: ReplEntry; onRecall: (text: string) => void }) {
+function CellEntry({
+    entry,
+    onRecall,
+}: {
+    entry: ReplCellEntry;
+    onRecall: (text: string) => void;
+}) {
     const { result } = entry;
     return (
         <li className="repl-entry">
@@ -154,7 +132,7 @@ function Entry({ entry, onRecall }: { entry: ReplEntry; onRecall: (text: string)
                 <div className="repl-result repl-error">
                     <div className="repl-label">Stopped</div>
                     {result.reason === 'timeout'
-                        ? 'The cell ran past its time limit and its worker was terminated.'
+                        ? 'The cell ran past its compute limit and its worker was terminated.'
                         : 'The cell was stopped and its worker was terminated.'}{' '}
                     The session is unchanged.
                 </div>
@@ -168,55 +146,281 @@ function Entry({ entry, onRecall }: { entry: ReplEntry; onRecall: (text: string)
     );
 }
 
-export function ReplPanel({ repl, active }: { repl: Repl; active: boolean }) {
+function DocumentResultView({ result }: { result: ReplDocumentResult }) {
+    switch (result.kind) {
+        case 'scope':
+            return (
+                <div className="repl-note">
+                    Declarations only — the scope was updated, and nothing ran.
+                </div>
+            );
+        case 'loaded':
+            return (
+                <div className="repl-note">
+                    Loaded into scope. The compiled TypeScript adapter runs the entry.
+                </div>
+            );
+        case 'done':
+            return (
+                <div className="repl-result">
+                    <div className="repl-label">Finished</div>
+                    {result.result ? (
+                        <pre className="repl-value">{result.result}</pre>
+                    ) : (
+                        <div className="repl-note">No output value.</div>
+                    )}
+                    {result.typeErrors && (
+                        <pre className="repl-diagnostic" role="alert">
+                            {result.typeErrors}
+                        </pre>
+                    )}
+                </div>
+            );
+        case 'rejected':
+            return (
+                <div className="repl-result repl-error">
+                    <div className="repl-label">Not loaded</div>
+                    <pre className="repl-diagnostic">{result.message}</pre>
+                </div>
+            );
+        case 'stopped':
+            return (
+                <div className="repl-result repl-error">
+                    <div className="repl-label">Stopped</div>
+                    {result.reason === 'timeout'
+                        ? 'The run passed its compute limit and was stopped.'
+                        : 'The run was stopped.'}{' '}
+                    The checked scope is unchanged.
+                </div>
+            );
+        case 'failed':
+            return (
+                <div className="repl-result repl-error">
+                    <div className="repl-label">Failed</div>
+                    {result.message}
+                </div>
+            );
+        case 'outcome':
+            return <Outcome outcome={result.outcome} cell="document" />;
+    }
+}
+
+function DocumentEntry({ entry }: { entry: ReplDocumentEntry }) {
+    return (
+        <li className="repl-entry repl-document">
+            <div className="repl-entry-head">
+                <span className="repl-prompt">{entry.ran ? 'document run' : 'document load'}</span>
+                <span className="repl-where">{entry.text}</span>
+            </div>
+            {!entry.result ? (
+                <div className="repl-note">Running…</div>
+            ) : (
+                <DocumentResultView result={entry.result} />
+            )}
+        </li>
+    );
+}
+
+function ScopeList({
+    label,
+    entries,
+}: {
+    label: string;
+    entries: readonly { name: string; kind?: string; type?: string; from?: string }[];
+}) {
+    if (!entries.length) return null;
+    return (
+        <div className="repl-scope-group">
+            <div className="repl-label">{label}</div>
+            <ul className="repl-scope-list">
+                {entries.map((entry) => (
+                    <li key={`${label}:${entry.from ?? ''}:${entry.name}`}>
+                        {entry.kind && (
+                            <span className="repl-kind">
+                                {kindLabel[entry.kind as keyof typeof kindLabel] ?? entry.kind}
+                            </span>
+                        )}{' '}
+                        <span className="repl-scope-name">{entry.name}</span>
+                        {entry.from ? (
+                            <span className="repl-type"> from {entry.from}</span>
+                        ) : entry.type && entry.type !== entry.name ? (
+                            <span className="repl-type"> : {entry.type}</span>
+                        ) : null}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+/** The definitions and imports in scope, pinned above the transcript. */
+function ScopeHeader({ scope, outOfSync }: { scope: ReplScope; outOfSync: boolean }) {
+    const { prelude } = scope;
+    const prompt: readonly ReplDeclared[] = scope.prompt;
+    return (
+        <details className="repl-scope" open>
+            <summary>
+                In scope · {scope.document.length} document · {scope.imports.length} imports ·{' '}
+                {scope.prompt.length} prompt · {prelude.types.length + prelude.terms.length} prelude
+            </summary>
+            <div className="repl-scope-body">
+                {outOfSync && (
+                    <div className="repl-scope-stale" role="status">
+                        The editor differs from the active document. Run to reload the scope.
+                    </div>
+                )}
+                <div className="repl-scope-groups">
+                    <ScopeList label="Document" entries={scope.document} />
+                    <ScopeList label="Imports" entries={scope.imports} />
+                    <ScopeList label="Prompt" entries={prompt} />
+                    <details className="repl-prelude">
+                        <summary>
+                            Prelude · {prelude.types.length} types · {prelude.terms.length} terms
+                        </summary>
+                        <ScopeList
+                            label="Types"
+                            entries={prelude.types.map((one) => ({
+                                name: one.name,
+                                type: one.type,
+                            }))}
+                        />
+                        <ScopeList label="Terms" entries={prelude.terms} />
+                    </details>
+                </div>
+            </div>
+        </details>
+    );
+}
+
+const statusLabel = (status: ReplDriverStatus) =>
+    status === 'key'
+        ? 'Waiting for keys · focus the terminal'
+        : status === 'input'
+          ? 'Waiting for input'
+          : status === 'running'
+            ? 'Running'
+            : 'Idle';
+
+export type ReplPanelProps = {
+    repl: Repl;
+    /** The editor's current source, to compare with the active document. */
+    source: string;
+    /** The runner whose terminal is shown: the reference session or the compiled adapter. */
+    runner: ReplRunnerView;
+    /** Which adapter produced the shown terminal. */
+    runnerKind: 'reference' | 'compiled';
+    /** Whether any document run or prompt cell is in flight. */
+    busy: boolean;
+    runMode: 'reference' | 'compiled';
+    onRunMode: (mode: 'reference' | 'compiled') => void;
+    onRun: () => void;
+    onStop: () => void;
+    /** Clear the prompt ledger and history; the active document stays. */
+    onReset: () => void;
+    /** Run a prompt cell, which always uses the reference worker. */
+    onPromptRun: () => void;
+    files: MemoryFiles;
+};
+
+export function ReplPanel({
+    repl,
+    source,
+    runner,
+    runnerKind,
+    busy,
+    runMode,
+    onRunMode,
+    onRun,
+    onStop,
+    onReset,
+    onPromptRun,
+    files,
+}: ReplPanelProps) {
     const { state, draft } = repl;
+    const [line, setLine] = React.useState('');
     const prompt = React.useRef<HTMLTextAreaElement>(null);
+    const terminal = React.useRef<HTMLPreElement>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
-    const wasRunning = React.useRef(false);
+    const wasBusy = React.useRef(false);
+    const outOfSync = state.activeSource !== undefined && source !== state.activeSource;
 
     React.useEffect(() => {
         const element = transcript.current;
         if (element) element.scrollTop = element.scrollHeight;
     }, [state.entries]);
 
-    // Keep keyboard focus in the prompt when a cell completes, including when the Stop button
-    // that had focus has just become disabled.
+    // While the program waits for a key, the terminal owns the keyboard.
     React.useEffect(() => {
-        if (wasRunning.current && !state.running) {
-            const focus = document.activeElement;
-            if (active && (focus === document.body || panel.current?.contains(focus)))
-                prompt.current?.focus();
-        }
-        wasRunning.current = state.running;
-    }, [state.running, active]);
+        if (runner.status === 'key') terminal.current?.focus();
+    }, [runner.status]);
 
-    // Focus the prompt when the tab opens.
+    // Release input ownership when anything finishes, and put the prompt back in reach.
     React.useEffect(() => {
-        if (active && panel.current?.contains(document.activeElement)) prompt.current?.focus();
-    }, [active]);
+        if (wasBusy.current && !busy) {
+            const focus = document.activeElement;
+            if (focus === document.body || panel.current?.contains(focus)) prompt.current?.focus();
+        }
+        wasBusy.current = busy;
+    }, [busy]);
+
+    const submitPrompt = () => {
+        if (busy) return;
+        onPromptRun();
+        void repl.submit();
+    };
 
     return (
-        <div
-            className="repl-panel"
-            ref={panel}
-            data-repl-panel
-            id="repl-panel"
-            role="tabpanel"
-            aria-labelledby="tab-repl"
-            hidden={!active}
-        >
+        <div className="repl-panel" ref={panel} data-repl-panel id="repl-panel">
             <div className="visually-hidden" role="status" aria-live="polite">
                 {state.announcement}
+            </div>
+            <div className="console-heading session-heading">
+                <h2>
+                    Session{' '}
+                    <span className={`status-dot ${busy ? 'active' : ''}`} aria-hidden="true" />
+                    {busy && <span className="visually-hidden"> (running)</span>}
+                </h2>
+                <label className="select-label">
+                    Document run
+                    <select
+                        value={runMode}
+                        disabled={busy}
+                        onChange={(event) =>
+                            onRunMode(event.target.value as 'reference' | 'compiled')
+                        }
+                    >
+                        <option value="reference">Reference interpreter</option>
+                        <option value="compiled">Compiled TypeScript</option>
+                    </select>
+                </label>
+                <span className="console-status">{statusLabel(runner.status)}</span>
+                <button type="button" onClick={onStop} disabled={!busy}>
+                    Stop
+                </button>
+                <button type="button" className="primary" onClick={onRun} disabled={busy}>
+                    Run
+                </button>
+            </div>
+            {state.runError && (
+                <pre className="diagnostic session-run-error" role="alert">
+                    {state.runError}
+                </pre>
+            )}
+            <ScopeHeader scope={state.scope} outOfSync={outOfSync} />
+            <div className="session-pane-head">
+                <span className="repl-label">Transcript</span>
+                <span className="console-status">
+                    {state.entries.length} {state.entries.length === 1 ? 'entry' : 'entries'}
+                </span>
             </div>
             <div
                 className="repl-transcript"
                 ref={transcript}
                 tabIndex={0}
-                aria-label="REPL transcript"
-                aria-busy={state.running}
+                aria-label="Session transcript"
+                aria-busy={busy}
             >
-                <PreludeHeader />
                 {state.omitted > 0 && (
                     <div className="repl-note">
                         {state.omitted} earlier {state.omitted === 1 ? 'entry was' : 'entries were'}{' '}
@@ -226,22 +430,90 @@ export function ReplPanel({ repl, active }: { repl: Repl; active: boolean }) {
                 )}
                 {state.entries.length === 0 ? (
                     <div className="empty-state">
-                        Declarations (fn, type, const) and one final expression per cell. Submit
-                        with Ctrl/Cmd+Enter. The session is separate from the source editor.
+                        Run the document to load its definitions, then use them here. Declarations
+                        (fn, type, const) and one final expression per cell. Submit with
+                        Ctrl/Cmd+Enter.
                     </div>
                 ) : (
                     <ol className="repl-entries">
-                        {state.entries.map((entry) => (
-                            <Entry key={entry.key} entry={entry} onRecall={repl.recallText} />
-                        ))}
+                        {state.entries.map((entry: ReplEntry) =>
+                            entry.kind === 'cell' ? (
+                                <CellEntry
+                                    key={entry.key}
+                                    entry={entry}
+                                    onRecall={repl.recallText}
+                                />
+                            ) : (
+                                <DocumentEntry key={entry.key} entry={entry} />
+                            ),
+                        )}
                     </ol>
                 )}
             </div>
+            <div className="session-terminal">
+                <div className="session-terminal-head">
+                    <span className="repl-label">
+                        Terminal{runnerKind === 'compiled' ? ' · compiled' : ''}
+                    </span>
+                    <span className="console-status">{statusLabel(runner.status)}</span>
+                </div>
+                <pre
+                    className="console-output"
+                    ref={terminal}
+                    tabIndex={0}
+                    aria-label="Program terminal"
+                    onKeyDown={(event) => {
+                        if (
+                            runner.status !== 'key' ||
+                            event.metaKey ||
+                            event.ctrlKey ||
+                            event.altKey
+                        )
+                            return;
+                        const key = event.key === 'Enter' ? '\n' : event.key;
+                        if (key.length !== 1 || key.charCodeAt(0) > 127) return;
+                        // Keys belong to the program, never to the prompt draft.
+                        event.preventDefault();
+                        event.stopPropagation();
+                        runner.sendKey(key);
+                    }}
+                >
+                    {runner.output ||
+                        (runner.result
+                            ? ''
+                            : 'Run the document or submit a prompt cell to see its output here.')}
+                </pre>
+                {runner.typeErrors && (
+                    <pre className="diagnostic session-type-errors" role="alert">
+                        {runner.typeErrors}
+                    </pre>
+                )}
+                {runner.result && <pre className="run-result">{runner.result}</pre>}
+                <FilesPanel files={files} />
+            </div>
+            {runner.status === 'input' && (
+                <form
+                    className="console-input"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        runner.sendLine(line);
+                        setLine('');
+                    }}
+                >
+                    <input
+                        autoFocus
+                        aria-label="Program input"
+                        value={line}
+                        onChange={(event) => setLine(event.target.value)}
+                    />
+                    <button type="submit">Send ↵</button>
+                </form>
+            )}
             <form
                 className="repl-form"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    if (!state.running) void repl.submit();
+                    submitPrompt();
                 }}
             >
                 <textarea
@@ -254,6 +526,7 @@ export function ReplPanel({ repl, active }: { repl: Repl; active: boolean }) {
                     autoCapitalize="off"
                     autoComplete="off"
                     autoCorrect="off"
+                    disabled={busy}
                     value={draft}
                     onChange={(event) => repl.setDraft(event.target.value)}
                     onKeyDown={(event) => {
@@ -261,10 +534,10 @@ export function ReplPanel({ repl, active }: { repl: Repl; active: boolean }) {
                         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                             event.preventDefault();
                             event.stopPropagation();
-                            if (!state.running) void repl.submit();
-                        } else if (event.key === 'Escape' && state.running) {
+                            submitPrompt();
+                        } else if (event.key === 'Escape' && busy) {
                             event.preventDefault();
-                            repl.stop();
+                            onStop();
                         } else if (event.altKey && event.key === 'ArrowUp') {
                             event.preventDefault();
                             repl.recall(-1);
@@ -281,13 +554,13 @@ export function ReplPanel({ repl, active }: { repl: Repl; active: boolean }) {
                             ? ` · ${state.sessionChars}/${state.sessionLimit} characters retained`
                             : ''}
                     </span>
-                    <button type="button" onClick={repl.stop} disabled={!state.running}>
+                    <button type="button" onClick={onStop} disabled={!busy}>
                         Stop
                     </button>
                     <button
                         type="button"
                         onClick={() => {
-                            repl.reset();
+                            onReset();
                             prompt.current?.focus();
                         }}
                     >
@@ -296,7 +569,7 @@ export function ReplPanel({ repl, active }: { repl: Repl; active: boolean }) {
                     <button
                         type="submit"
                         className="primary"
-                        disabled={state.running || draft.trim() === ''}
+                        disabled={busy || draft.trim() === ''}
                     >
                         Submit
                     </button>
