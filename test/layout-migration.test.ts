@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Grammar } from '../parser-generator/grammar-lexer.ts';
 import {
-    readFile,
+    readLines,
     readSourceLayout,
     readSourceLayoutTolerant,
     readLinesTolerant,
@@ -113,9 +113,7 @@ test('IR source entry uses explicit layouts for both grammars', () => {
             'match x1 {true -> 1; false -> 2}',
             'block{}{42}{}',
         ]) {
-            const node = readFile(source).node;
-            if (node.type !== 'list') throw Error('expected structural file');
-            const expected = ordinary.parse('Expr', node.children[0]);
+            const expected = ordinary.parse('Expr', readLines(source).nodes[0]);
             expect(expected.type).toBe('success');
             expect(parser.parseSource('Expr', readSourceLayout(source).root)).toEqual(expected);
         }

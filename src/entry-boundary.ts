@@ -1,6 +1,15 @@
 import { readSourceLayout } from '../parser-generator/lexer.ts';
+import { LayoutSession } from '../parser-generator/layout-cursor.ts';
+import { itemsOf, locOf } from '../parser-generator/layout-shape.ts';
 import { grammar } from './frontend/laminar-parser.ts';
 import { isTypeDecl, type FileItem } from './frontend/ast.ts';
+
+/** The top-level items of a file: bounded ranges of its source under the entry layout. */
+const fileItems = (source: string) =>
+    itemsOf(
+        { layout: grammar.layoutForRule('File'), session: new LayoutSession() },
+        readSourceLayout(source).root,
+    );
 
 /**
  * A tool runner can explicitly turn its entry into a checked-error boundary. Preserve errors
@@ -8,17 +17,10 @@ import { isTypeDecl, type FileItem } from './frontend/ast.ts';
  * source checking, rejection tests, and production entry points remain unchanged unless their caller requests this adapter.
  */
 export function checkedEntry(source: string): string {
-    const root = grammar.projectSource('File', readSourceLayout(source).root);
-    const frames = !root.node
-        ? []
-        : root.node.type === 'list' && root.node.kind === '\n'
-          ? root.children
-          : [root];
-    const nodes = frames.map((frame) => frame.node!);
+    const items = fileItems(source);
     // The entry is the last expression, which definitions may follow.
-    for (let index = nodes.length - 1; index >= 0; index--) {
-        const node = nodes[index]!;
-        const parsed = grammar.parseFragment<FileItem>('FileItem', frames[index].fragment);
+    for (let index = items.length - 1; index >= 0; index--) {
+        const parsed = grammar.parseInput<FileItem>('FileItem', items[index]!);
         if (parsed.type === 'failure') throw Error('Invalid corpus entry');
         const item = parsed.value;
         if (
@@ -29,8 +31,9 @@ export function checkedEntry(source: string): string {
             (item.type === 'fn' && item.name)
         )
             continue;
-        const end = nodes[index + 1]?.loc ?? source.length;
-        return `${source.slice(0, node.loc)}\ntry {CorpusReturned(${source.slice(node.loc, end)}\n)} catch {error -> CorpusFailed(error)}\n${source.slice(end)}`;
+        const start = locOf(items[index]!);
+        const end = index + 1 < items.length ? locOf(items[index + 1]!) : source.length;
+        return `${source.slice(0, start)}\ntry {CorpusReturned(${source.slice(start, end)}\n)} catch {error -> CorpusFailed(error)}\n${source.slice(end)}`;
     }
     return source; // A definition-only input has no expression to adapt.
 }
@@ -53,11 +56,8 @@ export function successfulValue(result: unknown): unknown {
 
 /** A negative execution fixture succeeds only when its declared pattern catches. */
 export function caughtEntry(source: string, pattern: string): string {
-    const root = grammar.projectSource('File', readSourceLayout(source).root);
-    const node =
-        root.node?.type === 'list' && root.node.kind === '\n'
-            ? root.children.at(-1)?.node
-            : root.node;
-    if (!node) throw Error('Expected a failure fixture entry');
-    return `${source.slice(0, node.loc)}\ntry {let _ = ${source.slice(node.loc)}\n false} catch {${pattern} -> true\n _ -> false}`;
+    const last = fileItems(source).at(-1);
+    if (!last) throw Error('Expected a failure fixture entry');
+    const start = locOf(last);
+    return `${source.slice(0, start)}\ntry {let _ = ${source.slice(start)}\n false} catch {${pattern} -> true\n _ -> false}`;
 }

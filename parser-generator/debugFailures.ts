@@ -1,6 +1,9 @@
 import { Failure, Grammar } from './grammar-lexer.ts';
-import { compact } from './lexer.ts';
+import { compact, type Node } from './lexer.ts';
 import { asSyntax } from './toFile.ts';
+
+/** How much of a node is described: it may be a source slice as large as a whole file. */
+const shown = (node: Node, loc = false) => JSON.stringify(compact(node, loc, { left: 40 }));
 
 export const findDeepest = (
     failure: Failure,
@@ -40,14 +43,14 @@ export const showDeepest = (
         path
             .map((item) => {
                 if (!item) return '- ?\n';
-                return `- ${item.name}\n  -> ${item.option}: ${asSyntax(grammar.rules[item.name][item.option].pat)}\n  -> ${JSON.stringify(compact(item.node)).slice(0, 100)}\n`;
+                return `- ${item.name}\n  -> ${item.option}: ${asSyntax(grammar.rules[item.name][item.option].pat)}\n  -> ${shown(item.node).slice(0, 100)}\n`;
             })
             .join('') +
         `Tried to match:
   pattern: ${asSyntax(option.pat)}
   source:  ${failure.loc}=${locToPos(failure.loc)}  ${JSON.stringify(raw.slice(failure.loc, failure.loc + 20))}
   message: ${failure.reason}
-  node: ${JSON.stringify(compact(failure.rule.node))}`
+  node: ${shown(failure.rule.node)}`
     );
 };
 const showRule = (
@@ -61,7 +64,7 @@ const showRule = (
     return `\
 pattern: ${asSyntax(grammar.rules[rule.name][rule.option].pat)}
    source: (${loc} = ${locToPos(loc)}) ${JSON.stringify(raw.slice(loc, loc + 20))}
-   node: ${JSON.stringify(compact(rule.node, true)).slice(0, 200)}`;
+   node: ${shown(rule.node, true).slice(0, 200)}`;
 };
 
 export const showFull = (

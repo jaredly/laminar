@@ -1,10 +1,9 @@
 // Reproducible old/new comparison. The immutable baseline is loaded from Git
 // into a temporary directory, independently of the current source reader.
 // Run: bun parser-generator/layout-migration-probe.ts [baseline-revision]
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { extractBaseline } from './archived-baseline.ts';
 import {
     readSourceLayout,
     readSourceLayoutTolerant,
@@ -25,10 +24,12 @@ import {
     lexpr as valueLexpr,
     linearToExpr as valueLinearToExpr,
 } from '../src/value-passing/decompose.ts';
-import { ProjectionSession } from './layout.ts';
+import { LayoutSession } from './layout-cursor.ts';
+import { entriesFrom, entryOf, itemsOf, locOf, nodeOfInput, shapeOf } from './layout-shape.ts';
 
 const baseline = process.argv[2] ?? 'e414b2a';
-const directory = mkdtempSync(join(tmpdir(), 'laminar-layout-baseline-'));
+const archived = extractBaseline(baseline);
+const directory = archived.directory;
 const counts: Record<string, number> = {};
 const timings: Record<string, number> = {};
 function timed<T>(name: string, operation: () => T): T {
@@ -58,7 +59,7 @@ const note = (key: string, value: unknown) => (changed[key] ??= []).push(value);
 const require = (ok: boolean, message: string) => {
     if (!ok) throw new Error(message);
 };
-const load = (path: string) => import(pathToFileURL(join(directory, path)).href);
+const load = archived.load;
 const spanChanges: Record<string, readonly number[]> = {
     'examples/platforms/retained-values/platform/Driver.lm': [842, 860],
     'examples/platforms/tea-ui/platform/Driver.lm': [2363, 2399],
@@ -77,12 +78,6 @@ function differences(a: any, b: any, path = ''): { path: string; old: unknown; n
     return [{ path, old: a, next: b }];
 }
 try {
-    const archive = Bun.spawnSync(['git', 'archive', '--format=tar', baseline]);
-    require(archive.exitCode === 0, 'Cannot archive baseline');
-    const extracted = Bun.spawnSync(['tar', '-xf', '-', '-C', directory], {
-        stdin: archive.stdout,
-    });
-    require(extracted.exitCode === 0, 'Cannot extract baseline');
     const oldReader = await load('parser-generator/lexer.ts');
     const oldGrammar = (await load('src/frontend/laminar-parser.ts')).grammar;
     const oldSelf = (await load('parser-generator/self-lexer.ts')).grammar;
@@ -97,7 +92,6 @@ try {
         .stdout.toString()
         .split('\0')
         .filter(Boolean);
-    const views = new ProjectionSession();
     const start = performance.now();
     for (const path of paths) {
         const source = readFileSync(resolve(path), 'utf8');
@@ -244,21 +238,19 @@ try {
         }
         if (!old) continue;
         // Historical IR fixtures are embedded after ir-> markers in .lm files.
-        const frame = grammar.projectSource('File', neutral.root);
-        const frames =
-            frame.node?.type === 'list' && frame.node.kind === '\n' ? frame.children : [frame];
-        for (const item of frames) {
-            const node = item.node;
-            if (
-                node?.type !== 'list' ||
-                node.kind !== ' ' ||
-                !equal(compact(node.children[0]), ['', 'ir', '->'])
-            )
-                continue;
+        const entry = { layout: grammar.layoutForRule('File'), session: new LayoutSession() };
+        for (const item of itemsOf(entry, neutral.root)) {
+            const shape = shapeOf(entry, item);
+            const first =
+                shape.t === 'list' && shape.list.kind === ' '
+                    ? nodeOfInput(entry, entryOf(shape.list, 0))
+                    : undefined;
+            const loc = locOf(item);
+            if (!first || !equal(compact(first), ['seq', 'ir', '', '->'])) continue;
             const legacyLine = oldReader
                 .readLines(source)
-                .nodes.find((line: any) => line.loc === node.loc);
-            require(legacyLine?.type === 'list', `IR marker ${path}:${node.loc}`);
+                .nodes.find((line: any) => line.loc === loc);
+            require(legacyLine?.type === 'list', `IR marker ${path}:${loc}`);
             const tail = {
                 ...legacyLine,
                 children: legacyLine.children.slice(1),
@@ -266,10 +258,10 @@ try {
             };
             for (const [index, parser] of [ir, valueIR].entries()) {
                 const a = oldIR[index].parse('Expr', tail);
-                const b = parser.parseFragment('Expr', views.slice(item, 1));
+                const b = parser.parseInput('Expr', entriesFrom(entry, item, 1)!);
                 require(a.type === b.type &&
                     (a.type !== 'success' ||
-                        equal(a, b)), `IR fixture AST: ${path}:${node.loc}:${index}`);
+                        equal(a, b)), `IR fixture AST: ${path}:${loc}:${index}`);
                 count(`ir:fixture-${index}-${a.type}`);
             }
         }
@@ -329,5 +321,5 @@ try {
         ),
     );
 } finally {
-    rmSync(directory, { recursive: true, force: true });
+    archived.dispose();
 }

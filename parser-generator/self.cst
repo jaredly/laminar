@@ -3,6 +3,8 @@
 
 File {
     ["\n" ...items:FileItem] -> Grammar.validateFile(items)
+    // A file of one line has no line break to split at, and is still a file of one item.
+    item:FileItem -> Grammar.validateFile([item])
 }
 
 FileItem {

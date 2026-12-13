@@ -32,6 +32,10 @@ grammar.add('File', [
         list('\n', many('items', 'FileItem')),
         ({ items, node }: { items: FileItem[]; node: Node }): File => Grammar.validateFile(items),
     ),
+    // File:2
+    option(b('item', 'FileItem'), ({ item, node }: { item: FileItem; node: Node }): File =>
+        Grammar.validateFile([item]),
+    ),
 ]);
 
 grammar.add('FileItem', [

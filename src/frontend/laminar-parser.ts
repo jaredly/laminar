@@ -2778,30 +2778,11 @@ grammar.add('Linear', [
         }): Linear => handleSuffixes(target, suffixes),
     ),
     // Linear:16
-    option(wrapper('{', null), ({ node }: { node: Node }): Linear => ({
-        type: 'record',
-        fields: [],
-        loc: node.loc,
-    })),
+    option(
+        b('block', 'BraceBlock'),
+        ({ block, node }: { block: Linear; node: Node }): Linear => block,
+    ),
     // Linear:17
-    option(
-        wrapper('{', list(',', b('first', 'SoleRecordItem'), many('items', 'RecordItem'))),
-        ({
-            first,
-            items,
-            node,
-        }: {
-            first: SoleRecordItem;
-            items: RecordItem[];
-            node: Node;
-        }): Linear => erecord([first, ...items], node.loc),
-    ),
-    // Linear:18
-    option(
-        wrapper('{', b('one', 'SoleRecordItem')),
-        ({ one, node }: { one: SoleRecordItem; node: Node }): Linear => erecord([one], node.loc),
-    ),
-    // Linear:19
     option(
         wrapper('(', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear => ({
@@ -2810,13 +2791,13 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:20
+    // Linear:18
     option(wrapper('(', null), ({ node }: { node: Node }): Linear => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
-    // Linear:21
+    // Linear:19
     option(
         list('"', b('head', 'chars'), rest('interp', 'LinearInterp', true)),
         ({ head, interp, node }: { head: Id; interp: LinearInterp[]; node: Node }): Linear => ({
@@ -2826,7 +2807,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:22
+    // Linear:20
     option(
         list(
             ' ',
@@ -2841,7 +2822,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:23
+    // Linear:21
     option(
         list(
             ' ',
@@ -2856,7 +2837,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:24
+    // Linear:22
     option(
         list(' ', lit('try'), b('body', 'Linear'), lit('catch'), b('cases', 'CatchArms')),
         ({ body, cases, node }: { body: Linear; cases: CatchArms; node: Node }): Linear => ({
@@ -2866,7 +2847,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:25
+    // Linear:23
     option(
         list(' ', lit('throw'), rest('value', 'Linear', false)),
         ({ value, node }: { value: Linear; node: Node }): Linear => ({
@@ -2875,14 +2856,14 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:26
+    // Linear:24
     option(wrapper('[', null), ({ node }: { node: Node }): Linear => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Linear:27
+    // Linear:25
     option(
         wrapper('[', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear =>
@@ -2899,7 +2880,7 @@ grammar.add('Linear', [
                 node.loc,
             ),
     ),
-    // Linear:28
+    // Linear:26
     option(
         wrapper(
             '[',
@@ -2908,7 +2889,7 @@ grammar.add('Linear', [
         ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): Linear =>
             spread(econs([...items, tail], node.loc)),
     ),
-    // Linear:29
+    // Linear:27
     option(
         wrapper('[:', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear => ({
@@ -2917,7 +2898,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:30
+    // Linear:28
     option(
         list(
             ' ',
@@ -2950,7 +2931,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:31
+    // Linear:29
     option(
         list(
             ' ',
@@ -2976,7 +2957,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:32
+    // Linear:30
     option(
         list(
             ' ',
@@ -2996,7 +2977,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'fn', args, ann, body, loc: node.loc }),
     ),
-    // Linear:33
+    // Linear:31
     option(
         list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
         ({ args, body, node }: { args: FnArg[]; body: Term; node: Node }): Linear => ({
@@ -3006,7 +2987,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:34
+    // Linear:32
     option(
         list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear => ({
@@ -3016,7 +2997,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:35
+    // Linear:33
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({
@@ -3029,34 +3010,149 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => partition(left, right),
     ),
-    // Linear:36
+    // Linear:34
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
-    // Linear:37
+    // Linear:35
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
-    // Linear:38
+    // Linear:36
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:39
+    // Linear:37
     option(
         list(' ', b('one', 'Linear')),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
-    // Linear:40
+    // Linear:38
     option(
         list('\n', b('one', 'Linear')),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
+    // Linear:39
+    option(
+        list(
+            '\n',
+            list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
+            rest('body', 'Linear', false),
+        ),
+        ({
+            name,
+            value,
+            body,
+            node,
+        }: {
+            name: Id;
+            value: Linear;
+            body: Linear;
+            node: Node;
+        }): Linear => ({
+            type: 'inject',
+            name: name.text,
+            value,
+            body,
+            loc: node.loc,
+        }),
+    ),
+    // Linear:40
+    option(
+        list(
+            '\n',
+            list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+            rest('body', 'Linear', false),
+        ),
+        ({
+            pat,
+            value,
+            body,
+            node,
+        }: {
+            pat: Pat;
+            value: Term;
+            body: Linear;
+            node: Node;
+        }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
+    ),
     // Linear:41
+    option(
+        list(
+            '\n',
+            list(
+                ' ',
+                lit('let'),
+                lit('mut'),
+                b('pat', 'Pat'),
+                lit('='),
+                rest('value', 'Term', false),
+            ),
+            rest('body', 'Linear', false),
+        ),
+        ({
+            pat,
+            value,
+            body,
+            node,
+        }: {
+            pat: Pat;
+            value: Term;
+            body: Linear;
+            node: Node;
+        }): Linear => ({
+            type: 'let',
+            pat,
+            value,
+            body,
+            mut: true,
+            loc: node.loc,
+        }),
+    ),
+    // Linear:42
+    option(
+        list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
+        ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
+            type: 'let',
+            pat: { type: 'drop', loc: node.loc },
+            value,
+            body,
+            loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('BraceBlock', [
+    // BraceBlock:1
+    option(wrapper('{', null), ({ node }: { node: Node }): Linear => ({
+        type: 'record',
+        fields: [],
+        loc: node.loc,
+    })),
+    // BraceBlock:2
+    option(
+        wrapper('{', list(',', b('first', 'SoleRecordItem'), many('items', 'RecordItem'))),
+        ({
+            first,
+            items,
+            node,
+        }: {
+            first: SoleRecordItem;
+            items: RecordItem[];
+            node: Node;
+        }): Linear => erecord([first, ...items], node.loc),
+    ),
+    // BraceBlock:3
+    option(
+        wrapper('{', b('one', 'SoleRecordItem')),
+        ({ one, node }: { one: SoleRecordItem; node: Node }): Linear => erecord([one], node.loc),
+    ),
+    // BraceBlock:4
     option(
         wrapper(
             '{',
@@ -3084,32 +3180,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:42
-    option(
-        list(
-            '\n',
-            list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            name,
-            value,
-            body,
-            node,
-        }: {
-            name: Id;
-            value: Linear;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'inject',
-            name: name.text,
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
-    // Linear:43
+    // BraceBlock:5
     option(
         wrapper(
             '{',
@@ -3131,26 +3202,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
     ),
-    // Linear:44
-    option(
-        list(
-            '\n',
-            list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
-    ),
-    // Linear:45
+    // BraceBlock:6
     option(
         wrapper(
             '{',
@@ -3186,63 +3238,19 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:46
-    option(
-        list(
-            '\n',
-            list(
-                ' ',
-                lit('let'),
-                lit('mut'),
-                b('pat', 'Pat'),
-                lit('='),
-                rest('value', 'Term', false),
-            ),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            mut: true,
-            loc: node.loc,
-        }),
-    ),
-    // Linear:47
+    // BraceBlock:7
     option(
         wrapper('{', b('one', 'Linear')),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
-    // Linear:48
+    // BraceBlock:8
     option(
         wrapper('{', list('\n', b('one', 'Linear'))),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
-    // Linear:49
+    // BraceBlock:9
     option(
         wrapper('{', list('\n', b('value', 'Linear'), rest('body', 'Linear', false))),
-        ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
-            type: 'let',
-            pat: { type: 'drop', loc: node.loc },
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
-    // Linear:50
-    option(
-        list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
         ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
             type: 'let',
             pat: { type: 'drop', loc: node.loc },
@@ -3286,18 +3294,23 @@ grammar.add('IfPart', [
         loc: node.loc,
     })),
     // IfPart:7
+    option(
+        list('', b('one', 'BraceBlock')),
+        ({ one, node }: { one: Linear; node: Node }): IfPart => ({
+            kind: 'value',
+            value: one,
+            braced: true,
+            loc: node.loc,
+        }),
+    ),
+    // IfPart:8
     option(list('', b('one', 'Linear')), ({ one, node }: { one: Linear; node: Node }): IfPart => ({
         kind: 'value',
         value: one,
-        braced: isBraced(node),
+        braced: false,
         loc: node.loc,
     })),
 ]);
-
-function isBraced(node: any): boolean {
-    if (node.type === 'list') return node.children.length === 1 && isBraced(node.children[0]);
-    return node.type === 'wrapper' && node.kind === '{';
-}
 
 grammar.add('LinearOps', [
     // LinearOps:1

@@ -20,16 +20,10 @@ import {
     type Pat,
     type File,
 } from './grammar-lexer.ts';
-import {
-    grammarConfig,
-    readFile,
-    compact,
-    dsl,
-    readSourceLayout,
-    type Node,
-    type ListKind,
-} from './lexer.ts';
-import { sequenceFragment, sourceFromNode, type LayoutLevel } from './layout.ts';
+import { grammarConfig, readFile, compact, dsl, readSourceLayout, type Node } from './lexer.ts';
+import { type LayoutLevel, type PatternKind } from './layout.ts';
+import { sourceFromNode } from './legacy-input.ts';
+import { sequenceRange } from './layout-cursor.ts';
 import { captureSourceSyntax, captureSyntax } from './highlight.ts';
 import type { SyntaxDescription } from './highlight-metadata.ts';
 
@@ -39,7 +33,7 @@ const layouts: Record<string, readonly LayoutLevel[]> = {
     loose: ['\n', ':', [' ', '']],
     reverseAlias: ['\n', ':', ['', ' ']],
 };
-const nodes = (kind: ListKind, ...children: Node[]) => dsl.list(kind, children);
+const nodes = (kind: PatternKind, ...children: Node[]) => dsl.list(kind, children);
 const source = (text: string) => readSourceLayout(text).root;
 const path = () => list('', b('left', 'id'), lit('.'), b('right', 'id'));
 const pathAction = ({ left, right }: any) => left.text + '.' + right.text;
@@ -107,16 +101,25 @@ test('named expression receives the original [1,4) fragment and bounded action s
     );
     const contents = source('x: 2 + 3');
     const node = success<Node>(g.parseSource('TopItem', contents));
-    expect(compact(node)).toEqual([' ', '2', '+', '3']);
+    // The action's node is a shallow slice of the original sequence, not a grouped list.
+    expect(compact(node)).toEqual(['seq', '2', ' ', '+', ' ', '3']);
+    expect(node.type).toBe('sequence');
     expect([node.loc, node.end]).toEqual([3, 8]);
+    // The trace is evidence about source ranges under the layout they were matched with.
     const trace = g.traceSource('TopItem', contents);
-    const expr = [...trace.matched].find((n) => n.type === 'list' && n.kind === ' ');
-    expect(trace.fragments!.get(expr!)).toEqual(
-        contents.type === 'sequence' ? sequenceFragment(contents, 1, 4) : undefined,
-    );
-    expect([...g.traceSource('TopItem', contents).matched].map((n) => [n.loc, n.end])).toEqual(
-        [...trace.matched].map((n) => [n.loc, n.end]),
-    );
+    const owner = contents as Extract<Node, { type: 'sequence' }>;
+    // `Expr` matched `2 + 3` under its own layout, not under `TopItem`'s.
+    const value = g.layoutForRule('TopItem');
+    const expr = g.layoutForRule('Expr');
+    expect(trace.layout).toBe(value);
+    expect(value).not.toBe(expr);
+    expect(trace.evidence.matched(sequenceRange(owner, 1, 4), expr)).toBe(true);
+    expect(trace.evidence.matched(sequenceRange(owner, 0, 1), expr)).toBe(false);
+    // Evidence is asked under a layout: the same range under another has none.
+    expect(trace.evidence.matched(sequenceRange(owner, 1, 4), value)).toBe(false);
+    // Tracing is repeatable: the same ranges are matched the second time.
+    const again = g.traceSource('TopItem', contents);
+    expect(again.evidence.matched(sequenceRange(owner, 1, 4), expr)).toBe(true);
 });
 
 test('rest forwards the original suffix after loose aliasing', () => {
@@ -229,20 +232,30 @@ test('strings enter interpolation originals, preserve literal IDs, and keep fixe
     expect(success(g.parseSource('TopItem', source('(a.b,)')))).toEqual(['a.b']);
 });
 
-test('ordinary synthetic trees adapt logical boundaries; legacy grammars keep their exact trees', () => {
+test('ordinary synthetic trees adapt logical boundaries through the legacy-input adapter', () => {
     const tree = nodes('', dsl.i('a'), dsl.o('.'), dsl.i('b'));
     const g = grammar();
     expect(success(g.parse('Loose', tree))).toBe('a.b');
     expect(success(g.parse('Strict', tree))).toBe('a.b');
     expect(g.parse('Strict', nodes(' ', dsl.i('a'), dsl.o('.'), dsl.i('b'))).type).toBe('failure');
-    // Ordinary Node entry without declarations explicitly preserves supplied grouping.
+    // Grammars without declarations use the fixed default layout: grouped input is adapted to
+    // sequence boundaries once and matched like source, so the action sees a source node.
     const legacy = new Grammar();
-    const grouped = nodes(':', dsl.i('x'), nodes(' ', dsl.i('a'), dsl.i('b')));
     const pattern = list(':', b('name', 'id'), b('value', 'any'));
     legacy.add('TopItem', [option(pattern, ({ node }: any) => node)]);
-    expect(success(legacy.parse('TopItem', grouped))).toBe(grouped);
-    expect(legacy.parsePat(pattern, grouped).type).toBe('success');
+    const colon = nodes(':', dsl.i('x'), dsl.i('a'));
+    expect(compact(success<Node>(legacy.parse('TopItem', colon)))).toEqual(['seq', 'x', ':', 'a']);
+    expect(legacy.parsePat(pattern, colon).type).toBe('success');
+    // A grouping that disagrees with the layout is reinterpreted, exactly as the source is.
+    const grouped = nodes(':', dsl.i('x'), nodes(' ', dsl.i('a'), dsl.i('b')));
+    expect(legacy.parse('TopItem', grouped).type).toBe('failure');
     expect(legacy.parseSource('TopItem', source('x: a b')).type).toBe('failure');
+    // An explicit single-entry or empty grouping keeps its boundary.
+    legacy.add('Lines', [
+        option(list('\n', many('items', 'any')), ({ items }: any) => items.length),
+    ]);
+    expect(success(legacy.parse('Lines', nodes('\n', nodes(' ', dsl.i('a'), dsl.i('b')))))).toBe(1);
+    expect(success(legacy.parse('Lines', nodes('\n')))).toBe(0);
     expect(g.parsePatSource(path(), source('a.b')).type).toBe('success');
     const looseView = nodes(' ', dsl.i('a'), dsl.o('.'), dsl.i('b'));
     expect(g.parse('Strict', looseView).type).toBe('failure');
@@ -278,8 +291,15 @@ test('source matching budgets include projection, malformed input, empty repetit
     g.add('TopItem', [option(b('value', 'Loose'), ({ value }: any) => value)]);
     const large = source(Array.from({ length: 4000 }, () => 'x').join(' '));
     expect(() => g.parseSource('TopItem', large, { maxSteps: 10 })).toThrow(MatchLimit);
+    // Depth is the matcher's own recursion: a rule that descends through wrappers counts it.
+    const nest = new Grammar();
+    nest.add('Deep', [
+        option(wrapper('(', b('inner', 'Deep')), ({ inner }: any) => inner + 1),
+        option(b('leaf', 'id'), () => 0),
+    ]);
     const deep = source('('.repeat(80) + 'x' + ')'.repeat(80));
-    expect(() => g.parseSource('TopItem', deep, { maxDepth: 20 })).toThrow(MatchLimit);
+    expect(success(nest.parseSource('Deep', deep))).toBe(80);
+    expect(() => nest.parseSource('Deep', deep, { maxDepth: 20 })).toThrow(MatchLimit);
     const syntheticDeep = Array.from({ length: 100 }).reduce<Node>(
         (node) => dsl.w('(', node),
         dsl.i('x'),
@@ -341,20 +361,26 @@ test('default source policy is fixed, with an explicit fragment entry and synthe
     ]);
     g.add('Ann', [option(list(':', b('name', 'id'), b('value', 'id')), ({ node }: any) => node)]);
     expect(compact(success<Node>(g.parseSource('TopItem', source('x: a b'))))).toEqual([
+        'seq',
+        'x',
+        ':',
+        'a',
         ' ',
-        [':', 'x', 'a'],
         'b',
     ]);
     const contents = source('x: a b');
     if (contents.type !== 'sequence') throw new Error('expected sequence');
-    expect(
-        compact(success<Node>(g.parseFragment('Ann', sequenceFragment(contents, 0, 2)))),
-    ).toEqual([':', 'x', 'a']);
+    expect(compact(success<Node>(g.parseInput('Ann', sequenceRange(contents, 0, 2))))).toEqual([
+        'seq',
+        'x',
+        ':',
+        'a',
+    ]);
     const declared = grammar('loose');
     declared.add('Empty', [option(list(' ', many('items', 'id')), ({ items }: any) => items)]);
     expect(success(declared.parse('Empty', nodes(' ')))).toEqual([]);
     expect(declared.parsePat(list(' ', many('items', 'id')), nodes(' ')).type).toBe('success');
-    expect(declared.parseSource('Empty', source(''))).toEqual({
+    expect(declared.parseSource('Empty', source(''))).toMatchObject({
         type: 'failure',
         failure: { loc: 0, end: 0, reason: 'source fragment is empty' },
     });
@@ -370,18 +396,20 @@ test('source wrappers and comment adjacency retain lexical facts through rule ma
     expect(g.parseSource('Strict', source('a/* gap */.b')).type).toBe('failure');
     expect(() => source('(a.b]')).toThrow();
     g.add('TopItem', [
-        option(wrapper('(', list(',', many('values', 'id'))), ({ node }: any) => node.separators),
+        option(wrapper('(', list(',', many('values', 'id'))), ({ values, node }: any) => ({
+            // Redundant punctuation is normalized: no ledger, no empty entries.
+            separators: node.separators,
+            values: values.map((value: any) => value.text),
+        })),
     ]);
-    expect(
-        success<{ kind: string; loc: number; end: number }[]>(
-            g.parseSource('TopItem', source('(,a,,b,)')),
-        ).map((s) => [s.kind, s.loc, s.end]),
-    ).toEqual([
-        [',', 1, 2],
-        [',', 3, 4],
-        [',', 4, 5],
-        [',', 6, 7],
-    ]);
+    expect(success(g.parseSource('TopItem', source('(,a,,b,)')))).toEqual({
+        separators: undefined,
+        values: ['a', 'b'],
+    });
+    expect(success(g.parseSource('TopItem', source('(a,b)')))).toEqual({
+        separators: undefined,
+        values: ['a', 'b'],
+    });
 });
 
 test('successful named actions run again when an enclosing alternative is refused', () => {
@@ -450,14 +478,18 @@ test('action-free rest, multi-rest, many-items, strings and wrapper aliases shar
         layout: 'reverseAlias',
     });
     expect(captureSourceSyntax(syntax(g), source('(a b)')).complete).toBe(true);
-    expect(
-        captureSourceSyntax(
-            syntax(g),
-            sourceFromNode(
-                Array.from({ length: 200 }).reduce<Node>((node) => dsl.w('(', node), dsl.i('x')),
-            ),
-        ).complete,
-    ).toBe(false);
+    // Nesting is entered only as far as a pattern asks for it: recursion depth is the grammar's own.
+    const deep = grammar();
+    deep.add('Nested', [option(wrapper('(', b('inner', 'Nested'))), option(b('leaf', 'id'))]);
+    deep.add('TopItem', [option(b('nested', 'Nested'))]);
+    const nested = (levels: number) =>
+        sourceFromNode(
+            Array.from({ length: levels }).reduce<Node>((node) => dsl.w('(', node), dsl.i('x')),
+        );
+    expect(captureSourceSyntax(syntax(deep), nested(3)).complete).toBe(true);
+    expect(captureSourceSyntax(syntax(deep), nested(200)).complete).toBe(false);
+    // A wrapper pattern that never asks for its contents does not walk them.
+    expect(captureSourceSyntax(syntax(g), nested(200)).complete).toBe(true);
 });
 
 test('generated executable and action-free metadata apply rule-local declarations end to end', async () => {

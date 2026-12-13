@@ -8,7 +8,7 @@ import { File } from './grammar-lexer.ts';
 import { toFile, toHighlightFile } from './toFile.ts';
 import { findDeepest, showDeepest, showFailure } from './debugFailures.ts';
 import { grammar as self } from './self-lexer.ts';
-import { grammarConfig, readFile } from './lexer.ts';
+import { grammarConfig, locLines, readSourceLayout } from './lexer.ts';
 
 const [_, __, infile, outfile, types, lib = './grammar.ts', highlightOut] = process.argv;
 
@@ -18,9 +18,12 @@ if (!infile || !outfile || !types) {
 }
 
 const text = readFileSync(infile, 'utf-8');
-const { node, pos } = readFile(text, grammarConfig);
+// The grammar is matched where it was written: as the sequences of the source, with the raw
+// code of functions, constants and actions captured as slices of them and printed directly.
+const { root } = readSourceLayout(text, grammarConfig);
+const pos = locLines(text.split('\n'));
 
-const file = self.parse<File>('File', node);
+const file = self.parseSource<File>('File', root);
 if (file.type === 'failure') {
     const locToPos = (loc: number) => {
         const { line, char } = pos(loc);
