@@ -7,6 +7,14 @@ still have open validation gates or unnumbered follow-ups, as noted below. Depen
 specific prerequisites, rather than requiring every part of the prerequisite plan to finish.
 Completed and superseded plans, research notes, and duplicate logs/handoffs are not separate tasks.
 
+## General direction
+
+- [ ] the 'retained values' work should be extended to C and Go (and maybe wasm)
+- the repl is something I want to lean into more maybe
+- I'm really interested in hot reloading ... maybe we maintain a deep hash of all definitions so we know what to rebuild / update? and given that we know types, we can be smart about when to throw away state. even cooler would be to have like a way to indicate that 'in order to hot reload, state will be blown away, and do you want to do that'
+- lettttts see if we can get some games going y'all. Like give me a little reprocessing style goodness, and a Platform that can build to SDL or WebGL or Android/iOS native app pleeeeease
+- the web editor platform needs an image out
+
 ## Partially completed
 
 - [ ] [Algorithms and data structures benchmarks](plans/algorithms-and-data-structures-benchmark-plan.md) (2/5) — The initial capability audit and end-to-end sort/queue experiment are complete. Phases 3–5 have useful initial deliveries, but resource instrumentation, additional scaling axes, workload variants and full compression remain. Per-family capability audits continue. **Depends on:** the shared measurement helpers from [optimization reports and costs](plans/optimization-reports-and-costs-plan.md), phase 3, for the remaining resource measurements; workload expansion also needs its recorded capability prerequisites.
