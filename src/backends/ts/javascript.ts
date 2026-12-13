@@ -13,12 +13,19 @@ export type CompiledProgram = {
  * host supplies every runtime and numeric export as a free variable, so no transpiler is
  * needed at run time.
  */
-export function compileTsJavaScript(program: TypedProgram, options: TsOptions = {}) {
+export function compileTsJavaScript(
+    program: TypedProgram,
+    options: TsOptions = {},
+    /** Operations a platform's hosted calls resolve to, by the symbols in `options.hostOperations`. */
+    hostOperations: Record<string, unknown> = {},
+) {
     const lowered = lowerTs(program, { ...options, javascript: true });
     const values: Record<string, unknown> = { ...runtime, ...numeric };
     const names = Object.keys(values);
-    const factory = new Function(...names, `${lowered.code}\nreturn {main, startProgram};`) as (
-        ...args: unknown[]
-    ) => CompiledProgram;
-    return { ...lowered, program: factory(...names.map((name) => values[name])) };
+    const factory = new Function(
+        ...names,
+        '__laminar_host',
+        `${lowered.code}\nreturn {main, startProgram};`,
+    ) as (...args: unknown[]) => CompiledProgram;
+    return { ...lowered, program: factory(...names.map((name) => values[name]), hostOperations) };
 }

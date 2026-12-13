@@ -17,6 +17,8 @@ import { declaredOnlyLabel, leafLabel, siteLabel, type CaseKind } from './throw-
 import { formatSource } from './format-source.ts';
 import { useRepl } from './useRepl.ts';
 import { ReplPanel } from './ReplPanel.tsx';
+import { FilesPanel } from './FilesPanel.tsx';
+import { MemoryFiles } from './demo-io-host.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
 const views: { id: View; label: string }[] = [
@@ -52,8 +54,10 @@ export function App() {
         }
     };
     const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
-    const reference = useProgram();
-    const compiled = useCompiledProgram();
+    // The platform's files outlive a run, so a program can read what an earlier one wrote.
+    const files = React.useMemo(() => new MemoryFiles(), []);
+    const reference = useProgram(files);
+    const compiled = useCompiledProgram(files);
     const runner = runMode === 'compiled' ? compiled : reference;
     const { output, result, typeErrors, status, start, sendLine, sendKey } = runner;
     const repl = useRepl();
@@ -314,6 +318,7 @@ export function App() {
                             </pre>
                         )}
                         {result && <pre className="run-result">{result}</pre>}
+                        <FilesPanel files={files} />
                     </div>
                     <ReplPanel repl={repl} active={lowerTab === 'repl'} />
                 </section>

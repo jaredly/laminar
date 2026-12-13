@@ -7,6 +7,7 @@ import { platformOnlyMessage } from '../web/platform.ts';
 import { checkBenchmarkSource } from '../bench/algorithms/platform-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { starterExamples } from '../web/starter-examples.ts';
+import '../web/bundled-platform-files.ts';
 
 const sources = (root: string) =>
     Object.fromEntries(
@@ -30,9 +31,8 @@ it('includes every repository .lm example verbatim and excludes generated files'
 });
 
 it('explains why platform applications and modules cannot run in the playground', () => {
-    expect(platformOnlyMessage(catalog['examples/guess-my-number.lm'].source)).toContain(
-        'needs a platform',
-    );
+    // `demo-io` is hosted by the playground; other platforms still are not.
+    expect(platformOnlyMessage(catalog['examples/guess-my-number.lm'].source)).toBeUndefined();
     expect(platformOnlyMessage(catalog['examples/server.lm'].source)).toContain('needs a platform');
     expect(platformOnlyMessage(catalog['examples/platforms/demo-io/platform.lm'].source)).toContain(
         'platform definition',
@@ -41,7 +41,7 @@ it('explains why platform applications and modules cannot run in the playground'
         'module host',
     );
     expect(platformOnlyMessage(catalog['examples/unions.lm'].source)).toBeUndefined();
-    expect(inspectSource(catalog['examples/guess-my-number.lm'].source, 'c').error).toContain(
+    expect(inspectSource(catalog['examples/server.lm'].source, 'c').error).toContain(
         'needs a platform',
     );
 });
