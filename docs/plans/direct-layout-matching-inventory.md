@@ -151,9 +151,9 @@ original did not (1.4x to 1.7x now). Wall-clock numbers vary across machines; on
 zero-allocation counters are gates. Report remaining misses honestly at stage 6 instead of adjusting
 the budget silently: change it only in this file and the bench together, with a reason.
 
-Not gated but recorded each run: cache hits/misses, `sequenceSlices`, and (once reported) boundary
-scans/classifications and prefix attempts. Stage 3 should set a numeric ceiling for prefix attempts
-on `repetition-ambiguity` from its first measurement.
+Not gated but recorded each run: cache hits/misses, `sequenceSlices`, boundary scans/classifications
+and prefix attempts. Prefix attempts on `repetition-ambiguity` have a deterministic ceiling (set at
+stage 3, see section 8): the counter is exact, so it is checked even when timing is noisy.
 
 ## 4. Consumer inventory
 
@@ -347,3 +347,97 @@ Deferred: grammar matching still goes through projection (stage 3); `isBraced`, 
 `syntax-errors.ts`, formatter and `src/parse.ts` partitioning (stages 4 and 5); narrowing `ListKind`
 to `,`/`;`/`"` and deleting projection (stage 6). `EmptySource` gap trivia and the optional
 `SequenceRange.boundary` are the only parts of the model stage 3 may still simplify.
+
+## 8. Stage 3 record: direct matching of all patterns and repetitions
+
+What landed (`parser-generator/grammar-lexer.ts`, `layout-cursor.ts`, new `trace-projection.ts`):
+
+- The matcher (`parsePatInput`/`parseInput`) takes a `MatchInput`: a `SequenceRange` (owner plus atom
+  range, optionally an explicit one-item `boundary`), an `ItemsRange` (a window `[from, to)` over a
+  fixed list's, string's or caller's children, with the list kind it must match as; nothing is copied)
+  or a non-sequence `Node` (fixed-list contents, string text). A `Shape` (`none`, `leaf`, `wrapper`
+  or `list`) is read under the current layout through `LayoutSession.partition`; `ctx.layout` is the
+  layout of the rule being matched, and a named callee reads the same original input under its own
+  layout (no reprojection). Singleton and empty fixed lists collapse onto their entry exactly as the
+  projected view did. No grouping node, projection frame or `ProjectionSession` exists while matching.
+- Repetition forms keep their old consumption, priority and progress behaviour: `many`, `many-items`,
+  `rest` (the remaining entries as one merged range, or a window over fixed-list entries) and `**`
+  multi-rest (shortest prefix first, per option in order; a single entry is a one-item boundary, a
+  longer prefix is the merged range). The wrapper "singleton coercion" and the empty-content list are
+  explicit one-item/empty `ItemsRange`s made once per wrapper. Alternative order, `ActionFault`,
+  `selectedOption` calls and fresh successful actions are unchanged.
+- Caches are per operation and keyed by owner, range or boundary, layout, rule and selected option
+  (`Slot`: remembered failures and the rules being matched). Successes are never cached. The
+  document-local `LayoutSession` (partitions, shallow slices) can be shared across operations through
+  `MatchLimits.session`; `forOperation` gives each operation its own budget. Budgets charge every
+  gap scan, cache lookup, pattern step, prefix attempt and the entry adapter's traversal.
+- Actions and raw captures receive source nodes: the atom itself for a single atom, a cached shallow
+  `SourceSequence` slice for a range (spans are those of its atoms), and a span-adjusted shallow copy
+  for a fixed list (its own span includes boundary trivia). `any`/`*` values and raw captures are the
+  same. `node.loc`/`node.end` are unchanged for every position-only action.
+- Counters: `prefixAttempts` is reported next to the stage 2 counters. First measurement on
+  `repetition-ambiguity` at scale 1 is 1,201 attempts (every counted phase); `budget.prefixAttempts`
+  in the benchmark sets the ceiling at 2,000 (about 1.7x headroom), checked at scale 1. The direct
+  matcher reports `groupingNodes = 0` and `projectionFrames = 0`.
+- The old verbatim matching of ordinary grouped trees for grammars without layout declarations is gone:
+  `Grammar.parse`/`parsePat`/`trace` and the exported rule-set `parse`/`parsePat` (used by the IR
+  fixtures) adapt grouped `Node` input once (`sourceFromNode`; an explicit empty or single-entry
+  grouping stays a boundary) and match it like source under the default layout. A grouping that
+  disagrees with the layout is reinterpreted exactly as the source is.
+
+Deferred or adapted minimally (kept compatible until the stage noted):
+
+- `Grammar.projectSource` and `src/parse.ts`, `src/entry-boundary.ts`, `test/fixtures.ts`,
+  `src/value-passing/fixtures.ts`, `web/format-source.ts` still partition and display with projection
+  (stage 5; `parseFragment` accepts the `SourceFragment` they hold and reads it as a range).
+- `Trace` is still a set of projected nodes for `syntax-errors.ts`. The matcher records evidence
+  (matched, shaped, rejected, refused, with input and layout; faults directly) and
+  `trace-projection.ts` looks the matching projected nodes up afterwards, in a session that also
+  projects the trace root. Only the diagnostic trace entry points project, never the matcher. Evidence
+  on repeated-prefix chunks and one-item boundaries is not recorded (those are not in the tree
+  consumers walk), so `refused`/`matched` sets are smaller than before while every node on the root
+  tree is identical. Stage 4 replaces this with range/layout evidence.
+- `isBraced` in `src/frontend/laminar.cst` was the only grouping-sensitive action; it now recognizes a
+  one-atom sequence slice (`laminar-parser.ts` regenerated, one added line). Stage 4 replaces it with
+  an explicit capture. `debugFailures.ts` still prints `compact` of the source node/slice stored in
+  `Failure.rule.node`.
+- `highlight.ts` keeps its own projection-based, action-free matcher (stage 5).
+- Failure messages are still built eagerly per attempt, and `partition` rescans a range per distinct
+  range (right recursion through `rest` over a long sequence is quadratic in boundary
+  classifications: 1.1M for the 1,381 scans of the scale 1 ambiguity workload). Both are candidates
+  for sound pruning/indexing once profiled at stage 6; no budget change.
+
+Tests: `parser-generator/direct-matching.test.ts` differentially compares acceptance, action values
+and action spans with the archived 5589c38 matcher (every layout default, handwritten and seeded
+generated sources, damaged tolerant reads, all repetition forms and callee layouts), and tests that no
+projection runs, counters, `rest`/`**`/`many`/`many-items` behaviour including singleton operands,
+aliases, recursion, synthetic singleton boundaries, shared-session isolation, budgets, fresh actions
+and the prefix-attempt ceiling. `layout-matching.test.ts` was updated for the intended changes: action
+`node` is a source sequence (`['seq', ...]`), grouped input is adapted rather than preserved verbatim,
+and depth is the matcher's own recursion, no longer the depth of the whole input's projection.
+
+Measured (`bun bench/layout-matching.ts --quick`: every 8th corpus file, scale 0.2, 3 samples, so
+conclusive only for ranking; Apple M5 Pro, ratios of same-run medians; `current` is the working
+tree; `report` still projects to partition items):
+
+| workload/phase | projected/original | current/original (direct matcher) |
+| --- | --- | --- |
+| corpus-valid/matcher | 2.64x | 1.58x |
+| corpus-valid/strict | 2.30x | 1.37x |
+| corpus-valid/report | 3.14x | 1.65x |
+| many-small-items/matcher | 2.08x | 1.18x |
+| many-small-items/strict | 2.12x | 1.43x |
+| large-sequences/matcher | 7.32x | 2.66x |
+| deep-nesting/matcher | 5.82x | 2.42x |
+| malformed/matcher | 5.00x | 2.04x |
+| repetition-ambiguity/matcher | 51.2x | 3.46x |
+| repetition-ambiguity/strict | 13.7x | 1.51x |
+
+Outcome agreement (acceptance, semantic AST, report, colors, format) is identical to the projected arm
+in every row, with the same pre-existing drift as the baseline. The direct path is faster than the
+projected one everywhere. It does not yet meet the typical-source budget (1.25x of the original) for
+the matcher/strict/report phases or the stress budget (2.0x) for `large-sequences`, `deep-nesting`,
+`malformed` and `repetition-ambiguity/matcher`; those are stage 6 measurements, after the remaining
+projection users and eager message building go away. `--check` reports them as failing/inconclusive
+for the same reason.
+

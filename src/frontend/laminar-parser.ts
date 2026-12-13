@@ -3295,6 +3295,7 @@ grammar.add('IfPart', [
 ]);
 
 function isBraced(node: any): boolean {
+    if (node.type === 'sequence') return node.tail.length === 0 && isBraced(node.head);
     if (node.type === 'list') return node.children.length === 1 && isBraced(node.children[0]);
     return node.type === 'wrapper' && node.kind === '{';
 }

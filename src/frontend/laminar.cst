@@ -679,6 +679,8 @@ IfPart {
 
 // A token on its own arrives as a list holding just it.
 function isBraced(node: any): boolean {
+    // A sequence slice of one atom is that atom; longer ones are not a lone brace block.
+    if (node.type === "sequence") return node.tail.length === 0 && isBraced(node.head)
     if (node.type === "list") return node.children.length === 1 && isBraced(node.children[0])
     return node.type === "wrapper" && node.kind === "{"
 }

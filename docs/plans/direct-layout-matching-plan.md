@@ -1,7 +1,8 @@
 # Plan: direct layout matching with sequences in Node
 
-Status: in progress (2026-12-13). Stages 1 (baselines and inventory) and 2 (unified `Node` and direct
-cursor operations) are done; later stages have not started. This supersedes the
+Status: in progress (2026-12-13). Stages 1 (baselines and inventory), 2 (unified `Node` and direct
+cursor operations) and 3 (direct matching of all patterns and repetitions) are done; later stages have
+not started. This supersedes the
 previous lazy-node-view design in this plan. The selected design makes source
 sequences part of `Node`, matches them directly, and adapts consumers to that model.
 It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
@@ -303,6 +304,14 @@ Benchmark a small grammar first. Keep projected matching as an external/test ora
 not a production fallback or a second engine run on each input. Exit: matching has
 no dependency on recursively grouped Node trees or Projection frames.
 
+Status: done. `Grammar.parse*`/`parsePat*`/`trace*` match original `SequenceRange`s, fixed lists, strings
+and `ItemsRange` windows through `LayoutSession` in `grammar-lexer.ts`; no projection session or frame
+is created or read while matching (a test makes `ProjectionSession.project` throw). Grouped `Node`
+input is adapted once at the entry, by the legacy-input adapter. `src/parse.ts` item partitioning,
+`projectSource` and the diagnostic `Trace` node sets still use projection (`trace-projection.ts`),
+to be removed in stages 4 and 5. Details, measurements and what is deferred are in "Stage 3 record" of
+[direct-layout-matching-inventory.md](direct-layout-matching-inventory.md).
+
 ### 4. Adapt actions, generation and tree consumers
 
 Update the consumer inventory above to accept sequence nodes. Port shape helpers,
@@ -356,15 +365,18 @@ new syntax and lossless source editing remain separate work.
 ## Completion checklist
 
 - [x] `SourceSequence` is a case of `Node`; owned contents use the same node model (stage 2).
-- [ ] Matching and action-free recognition operate directly on bounded source ranges.
-- [ ] No eager/lazy projected grouping trees or recursive Projection frames are needed.
+- [ ] Matching and action-free recognition operate directly on bounded source ranges (matching: stage 3;
+  action-free recognition in `highlight.ts`: stage 5).
+- [ ] No eager/lazy projected grouping trees or recursive Projection frames are needed (the matcher needs
+  none, stage 3; partitioning, diagnostics traces and highlighting still project until stages 4 and 5).
 - [x] Wrapper/list `separators` metadata and redundant evidence ledgers are removed (stage 2).
 - [ ] Redundant comma/semicolon spelling intentionally normalizes; `[a,,b,]` prints
   like `[a,b]`, without adding empty entries to preserve punctuation.
 - [ ] Defaults, overrides, aliases, patterns, strings and fixed-list scope are unchanged.
 - [ ] Actions/raw captures, helpers, generation, diagnostics and formatting handle
   sequences directly, with documented input-node API changes.
-- [ ] Cache isolation, fresh actions, spans, recursion and resource limits are tested.
+- [x] Cache isolation, fresh actions, spans, recursion and resource limits are tested (stage 3,
+  `direct-matching.test.ts`).
 - [ ] Corpus/IR/diagnostic/format checks and targeted tests pass, accounting narrowly
   for intended node-shape/normalization changes.
 - [ ] Typecheck, scoped formatting and deterministic generation pass.

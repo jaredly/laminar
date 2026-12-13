@@ -107,7 +107,9 @@ test('named expression receives the original [1,4) fragment and bounded action s
     );
     const contents = source('x: 2 + 3');
     const node = success<Node>(g.parseSource('TopItem', contents));
-    expect(compact(node)).toEqual([' ', '2', '+', '3']);
+    // The action's node is a shallow slice of the original sequence, not a grouped list.
+    expect(compact(node)).toEqual(['seq', '2', ' ', '+', ' ', '3']);
+    expect(node.type).toBe('sequence');
     expect([node.loc, node.end]).toEqual([3, 8]);
     const trace = g.traceSource('TopItem', contents);
     const expr = [...trace.matched].find((n) => n.type === 'list' && n.kind === ' ');
@@ -229,20 +231,30 @@ test('strings enter interpolation originals, preserve literal IDs, and keep fixe
     expect(success(g.parseSource('TopItem', source('(a.b,)')))).toEqual(['a.b']);
 });
 
-test('ordinary synthetic trees adapt logical boundaries; legacy grammars keep their exact trees', () => {
+test('ordinary synthetic trees adapt logical boundaries through the legacy-input adapter', () => {
     const tree = nodes('', dsl.i('a'), dsl.o('.'), dsl.i('b'));
     const g = grammar();
     expect(success(g.parse('Loose', tree))).toBe('a.b');
     expect(success(g.parse('Strict', tree))).toBe('a.b');
     expect(g.parse('Strict', nodes(' ', dsl.i('a'), dsl.o('.'), dsl.i('b'))).type).toBe('failure');
-    // Ordinary Node entry without declarations explicitly preserves supplied grouping.
+    // Grammars without declarations use the fixed default layout: grouped input is adapted to
+    // sequence boundaries once and matched like source, so the action sees a source node.
     const legacy = new Grammar();
-    const grouped = nodes(':', dsl.i('x'), nodes(' ', dsl.i('a'), dsl.i('b')));
     const pattern = list(':', b('name', 'id'), b('value', 'any'));
     legacy.add('TopItem', [option(pattern, ({ node }: any) => node)]);
-    expect(success(legacy.parse('TopItem', grouped))).toBe(grouped);
-    expect(legacy.parsePat(pattern, grouped).type).toBe('success');
+    const colon = nodes(':', dsl.i('x'), dsl.i('a'));
+    expect(compact(success<Node>(legacy.parse('TopItem', colon)))).toEqual(['seq', 'x', ':', 'a']);
+    expect(legacy.parsePat(pattern, colon).type).toBe('success');
+    // A grouping that disagrees with the layout is reinterpreted, exactly as the source is.
+    const grouped = nodes(':', dsl.i('x'), nodes(' ', dsl.i('a'), dsl.i('b')));
+    expect(legacy.parse('TopItem', grouped).type).toBe('failure');
     expect(legacy.parseSource('TopItem', source('x: a b')).type).toBe('failure');
+    // An explicit single-entry or empty grouping keeps its boundary.
+    legacy.add('Lines', [
+        option(list('\n', many('items', 'any')), ({ items }: any) => items.length),
+    ]);
+    expect(success(legacy.parse('Lines', nodes('\n', nodes(' ', dsl.i('a'), dsl.i('b')))))).toBe(1);
+    expect(success(legacy.parse('Lines', nodes('\n')))).toBe(0);
     expect(g.parsePatSource(path(), source('a.b')).type).toBe('success');
     const looseView = nodes(' ', dsl.i('a'), dsl.o('.'), dsl.i('b'));
     expect(g.parse('Strict', looseView).type).toBe('failure');
@@ -278,8 +290,15 @@ test('source matching budgets include projection, malformed input, empty repetit
     g.add('TopItem', [option(b('value', 'Loose'), ({ value }: any) => value)]);
     const large = source(Array.from({ length: 4000 }, () => 'x').join(' '));
     expect(() => g.parseSource('TopItem', large, { maxSteps: 10 })).toThrow(MatchLimit);
+    // Depth is the matcher's own recursion: a rule that descends through wrappers counts it.
+    const nest = new Grammar();
+    nest.add('Deep', [
+        option(wrapper('(', b('inner', 'Deep')), ({ inner }: any) => inner + 1),
+        option(b('leaf', 'id'), () => 0),
+    ]);
     const deep = source('('.repeat(80) + 'x' + ')'.repeat(80));
-    expect(() => g.parseSource('TopItem', deep, { maxDepth: 20 })).toThrow(MatchLimit);
+    expect(success(nest.parseSource('Deep', deep))).toBe(80);
+    expect(() => nest.parseSource('Deep', deep, { maxDepth: 20 })).toThrow(MatchLimit);
     const syntheticDeep = Array.from({ length: 100 }).reduce<Node>(
         (node) => dsl.w('(', node),
         dsl.i('x'),
@@ -341,15 +360,18 @@ test('default source policy is fixed, with an explicit fragment entry and synthe
     ]);
     g.add('Ann', [option(list(':', b('name', 'id'), b('value', 'id')), ({ node }: any) => node)]);
     expect(compact(success<Node>(g.parseSource('TopItem', source('x: a b'))))).toEqual([
+        'seq',
+        'x',
+        ':',
+        'a',
         ' ',
-        [':', 'x', 'a'],
         'b',
     ]);
     const contents = source('x: a b');
     if (contents.type !== 'sequence') throw new Error('expected sequence');
     expect(
         compact(success<Node>(g.parseFragment('Ann', sequenceFragment(contents, 0, 2)))),
-    ).toEqual([':', 'x', 'a']);
+    ).toEqual(['seq', 'x', ':', 'a']);
     const declared = grammar('loose');
     declared.add('Empty', [option(list(' ', many('items', 'id')), ({ items }: any) => items)]);
     expect(success(declared.parse('Empty', nodes(' ')))).toEqual([]);

@@ -797,6 +797,13 @@ export const budget = {
     maxMadPct: 15,
     /** Counters that must be reported, and exactly zero, by the direct path in every counted phase. */
     zero: ['groupingNodes', 'projectionFrames'] as const,
+    /**
+     * Deterministic ceilings on the direct matcher's repeated-prefix attempts per workload (the
+     * counter is exact, so it is checked even in noisy runs). First measured at stage 3: 1,201 on
+     * `repetition-ambiguity` at scale 1 for every counted phase; the ceiling leaves about 1.7x
+     * headroom. It applies only at scale 1: smaller runs use shorter inputs.
+     */
+    prefixAttempts: { 'repetition-ambiguity': 2000 } as Record<string, number>,
     minSamples: 7,
 };
 const workloadClass = (name: string) =>
@@ -841,6 +848,10 @@ function check(rows: Row[], arms: Arm[]): Violation[] {
             add(
                 `current/projected ${(cur.medianMs / projected.medianMs).toFixed(2)}x exceeds ${budget.versusProjected}x`,
             );
+        const ceiling = budget.prefixAttempts[row.workload];
+        const attempts = row.counters.current?.prefixAttempts;
+        if (ceiling !== undefined && scale >= 1 && attempts !== undefined && attempts > ceiling)
+            add(`prefixAttempts=${attempts} exceeds the ceiling ${ceiling}`, true);
         if (row.counters.current)
             for (const name of budget.zero) {
                 const value = row.counters.current[name];

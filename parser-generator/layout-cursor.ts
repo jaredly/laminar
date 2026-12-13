@@ -19,6 +19,42 @@ export type SequenceRange = {
 };
 /** What layout operations accept: a node (a sequence stands for its whole range) or a range. */
 export type LayoutInput = Node | SequenceRange;
+/**
+ * Consecutive entries of a fixed list, a string or a repeated prefix of one, with the list
+ * kind they must match as. A descriptor over the owner's children: nothing is copied and no
+ * node is made. `children` entries are fixed-list/string children or already-bounded ranges.
+ */
+export type ItemsRange = {
+    readonly type: 'items';
+    readonly kind: ListKind;
+    readonly children: readonly (Node | SequenceRange)[];
+    readonly from: number;
+    readonly to: number;
+    /** Source span for an empty range, where no child can report one. */
+    readonly loc: number;
+    readonly end?: number;
+};
+/**
+ * What the direct matcher reads: a bounded sequence range, a node that is not a sequence (a
+ * fixed list, string text, wrapper or token) or a range of list entries.
+ */
+export type MatchInput = SequenceRange | ItemsRange | Node;
+
+export const isItems = (input: MatchInput): input is ItemsRange =>
+    !('owner' in input) && input.type === 'items';
+export function itemsRange(
+    kind: ListKind,
+    children: readonly (Node | SequenceRange)[],
+    from = 0,
+    to = children.length,
+    loc = -1,
+    end?: number,
+): ItemsRange {
+    return { type: 'items', kind, children, from, to, loc, end };
+}
+/** A child as an input: a sequence stands for its whole range, anything else for itself. */
+export const inputOf = (value: Node | SequenceRange | ItemsRange): MatchInput =>
+    'owner' in value ? value : value.type === 'sequence' ? sequenceRange(value) : value;
 
 export const isRange = (input: LayoutInput): input is SequenceRange => 'owner' in input;
 export const atomCount = (owner: SourceSequence) => owner.tail.length + 1;
@@ -117,28 +153,55 @@ export type Partition = {
 };
 
 type Counters = Record<string, number>;
+type Shared = {
+    readonly cache: WeakMap<SourceSequence, Map<CompiledLayout, Map<number, Partition>>>;
+    readonly slices: WeakMap<SourceSequence, Map<number, SourceSequence>>;
+    readonly counters: Counters | undefined;
+};
 
-/** Document-local acceleration: boundary partitions cached by owner, layout and range. */
+/**
+ * Document-local acceleration: boundary partitions and shallow slices cached by owner, layout
+ * and range. It holds structure only, never match results, so one session may serve many
+ * independent operations; `forOperation` gives each its own budget over the same structure.
+ */
 export class LayoutSession {
-    private readonly counters: Counters | undefined;
-    private readonly cache = new WeakMap<
-        SourceSequence,
-        Map<CompiledLayout, Map<number, Partition>>
-    >();
+    private readonly shared: Shared;
     /** `charge` is called with the number of gaps scanned or cache lookups made. */
-    constructor(private readonly charge?: (units: number) => void) {
-        // One global lookup per session; see bench/layout-matching.ts for the protocol.
-        const found = (globalThis as { __laminarLayoutCounters?: unknown }).__laminarLayoutCounters;
-        this.counters = found && typeof found === 'object' ? (found as Counters) : undefined;
+    constructor(
+        private readonly charge?: (units: number) => void,
+        shared?: Shared,
+    ) {
+        if (shared) this.shared = shared;
+        else {
+            // One global lookup per session; see bench/layout-matching.ts for the protocol.
+            const found = (globalThis as { __laminarLayoutCounters?: unknown })
+                .__laminarLayoutCounters;
+            const counters = found && typeof found === 'object' ? (found as Counters) : undefined;
+            this.shared = { cache: new WeakMap(), slices: new WeakMap(), counters };
+        }
+        const { counters } = this.shared;
         // This path builds no grouping nodes and no projection frames: report that explicitly,
         // since the benchmark's allocation gate treats an unreported count as a failure.
-        if (this.counters) {
-            this.counters.groupingNodes ??= 0;
-            this.counters.projectionFrames ??= 0;
+        if (counters) {
+            counters.groupingNodes ??= 0;
+            counters.projectionFrames ??= 0;
         }
     }
+    /** The same cached structure with a different (or no) budget for one operation. */
+    forOperation(charge?: (units: number) => void): LayoutSession {
+        return new LayoutSession(charge, this.shared);
+    }
+    /** Count a named event for the benchmark protocol. */
+    note(name: string, by = 1) {
+        const { counters } = this.shared;
+        if (counters) counters[name] = (counters[name] ?? 0) + by;
+    }
     private count(name: string, by = 1) {
-        if (this.counters) this.counters[name] = (this.counters[name] ?? 0) + by;
+        this.note(name, by);
+    }
+    /** Charge matcher work (prefix attempts, traversal) to this operation's budget. */
+    spend(units = 1) {
+        this.charge?.(units);
     }
     /** `min` over the ranks of the gaps strictly inside the range; `undefined` when none. */
     weakestRank(range: SequenceRange, layout: CompiledLayout): number | undefined {
@@ -156,23 +219,10 @@ export class LayoutSession {
     /** Child ranges of the weakest gap class; a bare atom or an explicit boundary is one child. */
     partition(range: SequenceRange, layout: CompiledLayout): Partition {
         const { owner, start, end } = range;
-        let layouts = this.cache.get(owner);
-        if (!layouts) this.cache.set(owner, (layouts = new Map()));
-        let ranges = layouts.get(layout);
-        if (!ranges) layouts.set(layout, (ranges = new Map()));
-        // The explicit boundary is part of the key through its (rare) own cache slot.
-        const key =
-            (start * (atomCount(owner) + 1) + end) * 2 + (range.boundary === undefined ? 0 : 1);
-        const known = ranges.get(key);
-        this.charge?.(1);
-        if (known && known.range.boundary === range.boundary) {
-            this.count('cacheHits');
-            return known;
-        }
-        this.count('cacheMisses');
-        let result: Partition;
         if (range.boundary !== undefined || end - start <= 1) {
-            result = makePartition(
+            // Trivial partitions cost nothing to rebuild, so they are not cached.
+            this.charge?.(1);
+            return makePartition(
                 range,
                 range.boundary !== undefined
                     ? canonicalKind(layout, range.boundary)
@@ -181,14 +231,25 @@ export class LayoutSession {
                       : undefined,
                 end === start ? [start] : [start, end],
             );
-        } else {
-            const weakest = this.weakestRank(range, layout)!;
-            const bounds = [start];
-            for (let i = start; i < end - 1; i++)
-                if (layout.ranks[owner.tail[i].gap.kind] === weakest) bounds.push(i + 1);
-            bounds.push(end);
-            result = makePartition(range, layout.classes[weakest][0], bounds);
         }
+        let layouts = this.shared.cache.get(owner);
+        if (!layouts) this.shared.cache.set(owner, (layouts = new Map()));
+        let ranges = layouts.get(layout);
+        if (!ranges) layouts.set(layout, (ranges = new Map()));
+        const key = start * (atomCount(owner) + 1) + end;
+        const known = ranges.get(key);
+        this.charge?.(1);
+        if (known) {
+            this.count('cacheHits');
+            return known;
+        }
+        this.count('cacheMisses');
+        const weakest = this.weakestRank(range, layout)!;
+        const bounds = [start];
+        for (let i = start; i < end - 1; i++)
+            if (layout.ranks[owner.tail[i].gap.kind] === weakest) bounds.push(i + 1);
+        bounds.push(end);
+        const result = makePartition(range, layout.classes[weakest][0], bounds);
         ranges.set(key, result);
         return result;
     }
@@ -240,10 +301,21 @@ export class LayoutSession {
                 return [];
         }
     }
-    /** A shallow sequence for a sub-range (counted by the benchmark protocol). */
+    /**
+     * A shallow sequence for a sub-range (counted by the benchmark protocol). Slices are
+     * structure, not match results, so each distinct range is made once per document.
+     */
     slice(range: SequenceRange): SourceSequence {
-        this.count('sequenceSlices');
-        return sliceRange(range);
+        const { owner, start, end } = range;
+        let known = this.shared.slices.get(owner);
+        if (!known) this.shared.slices.set(owner, (known = new Map()));
+        const key = start * (atomCount(owner) + 1) + end;
+        let found = known.get(key);
+        if (!found) {
+            this.count('sequenceSlices');
+            known.set(key, (found = sliceRange(range)));
+        }
+        return found;
     }
     /** The range covering consecutive children `from..to-1` of a partition. */
     chunk(part: Partition, from: number, to: number): SequenceRange {
