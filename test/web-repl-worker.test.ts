@@ -1,7 +1,18 @@
-import { expect, it } from 'bun:test';
+import { expect, it, jest } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { runReplCell } from '../src/repl.ts';
-import type { ReplRequest, ReplResponse } from '../web/repl-protocol.ts';
+import type {
+    ReplCellCompleteMessage,
+    ReplCellRequest,
+    ReplDocumentRequest,
+    ReplWorkerMessage,
+    ReplWorkerRequest,
+} from '../web/repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
+import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
+import { MemoryFiles } from '../web/demo-io-host.ts';
+// Registers the bundled platforms the main-thread strict document check resolves.
+import '../web/bundled-platform-files.ts';
 
 /** A worker that answers with the real cell runner, or holds its request for the test to answer. */
 class FakeWorker implements ReplWorkerLike {
@@ -9,16 +20,18 @@ class FakeWorker implements ReplWorkerLike {
     onerror: ReplWorkerLike['onerror'] = null;
     onmessageerror: ReplWorkerLike['onmessageerror'] = null;
     terminated = false;
-    requests: ReplRequest[] = [];
+    requests: ReplCellRequest[] = [];
     constructor(readonly answers: boolean) {}
-    postMessage(request: ReplRequest) {
+    postMessage(request: ReplWorkerRequest) {
+        if (request.kind !== 'cell') return;
         this.requests.push(request);
         if (this.answers) this.reply(request);
     }
-    reply(request: ReplRequest, patch: Partial<ReplResponse> = {}) {
-        const { generation, id } = request;
+    reply(request: ReplCellRequest, patch: Partial<ReplCellCompleteMessage> = {}) {
         const outcome = runReplCell(request.accepted, request.cell);
-        this.onmessage?.({ data: { generation, id, outcome, ...patch } });
+        this.onmessage?.({
+            data: { kind: 'cell-complete', operation: request.operation, outcome, ...patch },
+        });
     }
     terminate() {
         this.terminated = true;
@@ -38,26 +51,107 @@ const sessionWith = (answers: boolean, timeoutMs?: number) => {
     return { session, workers };
 };
 
-it('starts the REPL worker bundle and runs a cell without native dependencies', async () => {
-    const build = await Bun.build({
-        entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
-        target: 'browser',
-        format: 'iife',
-    });
-    expect(build.success).toBe(true);
-    const responses: ReplResponse[] = [];
-    const worker = {
-        onmessage: undefined as undefined | ((event: { data: ReplRequest }) => void),
-        postMessage: (response: ReplResponse) => responses.push(response),
+/** The worker bundle, built once: importing `bundled-platform-files.ts` registers demo-io. */
+const workerBundle = Bun.build({
+    entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
+    target: 'browser',
+    format: 'iife',
+}).then((build) => {
+    if (!build.success) throw new Error('the REPL worker bundle failed to build');
+    return build.outputs[0]!.text();
+});
+
+/** A worker executed in-process: its replies are delivered as microtasks, like a real one's. */
+function simulatedWorker(bundle: string) {
+    let stopped = false;
+    const messages: ReplWorkerMessage[] = [];
+    /** Requests the client posted, so a test can see which snapshot was prepared. */
+    const requests: ReplWorkerRequest[] = [];
+    const worker: ReplDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(request) {
+            requests.push(request);
+            if (!stopped) self.onmessage?.({ data: request });
+        },
+        terminate() {
+            stopped = true;
+        },
     };
-    new Function('self', await build.outputs[0].text())(worker);
+    const self = {
+        onmessage: null as ((event: { data: ReplWorkerRequest }) => void) | null,
+        postMessage(message: ReplWorkerMessage) {
+            messages.push(message);
+            // Messages already posted are delivered even if the worker is then terminated.
+            queueMicrotask(() => worker.onmessage?.({ data: message }));
+        },
+    };
+    new Function('self', bundle)(self);
+    return { worker, messages, requests, terminated: () => stopped };
+}
+
+/** A raw worker for driving the protocol directly, without a client. */
+function rawWorker(bundle: string) {
+    const messages: ReplWorkerMessage[] = [];
+    const self = {
+        onmessage: null as ((event: { data: ReplWorkerRequest }) => void) | null,
+        postMessage: (message: ReplWorkerMessage) => messages.push(message),
+    };
+    new Function('self', bundle)(self);
+    const send = (request: ReplWorkerRequest) => self.onmessage?.({ data: request });
+    return { send, messages };
+}
+
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Wait for a driver condition, allowing worker messages and timers to run. */
+async function until(condition: () => boolean, message = 'condition') {
+    for (let attempts = 0; attempts < 200; attempts++) {
+        if (condition()) return;
+        await tick();
+    }
+    throw new Error(`timed out waiting for ${message}`);
+}
+
+const driverFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
+    const bundle = await workerBundle;
+    const workers: ReturnType<typeof simulatedWorker>[] = [];
+    const driver = new ReplDriver({
+        createWorker: () => {
+            const made = simulatedWorker(bundle);
+            workers.push(made);
+            return made.worker;
+        },
+        files,
+        timeoutMs,
+    });
+    return { driver, files, workers };
+};
+
+// --- Phase 1: the cell session on the shared protocol -----------------------------------------
+
+it('starts the REPL worker bundle and runs a cell without native dependencies', async () => {
+    const responses: ReplWorkerMessage[] = [];
+    const worker = {
+        onmessage: undefined as undefined | ((event: { data: ReplWorkerRequest }) => void),
+        postMessage: (response: ReplWorkerMessage) => responses.push(response),
+    };
+    new Function('self', await workerBundle)(worker);
     worker.onmessage!({
-        data: { generation: 3, id: 7, accepted: [], cell: { id: '1', text: '1 + 2' } },
+        data: {
+            kind: 'cell',
+            operation: 7,
+            accepted: [],
+            cell: { id: '1', text: '1 + 2' },
+        },
     });
     expect(responses).toHaveLength(1);
-    expect(responses[0].generation).toBe(3);
-    expect(responses[0].id).toBe(7);
-    expect(responses[0].outcome).toMatchObject({ kind: 'value', value: '3' });
+    const response = responses[0]!;
+    expect(response.kind).toBe('cell-complete');
+    if (response.kind !== 'cell-complete') return;
+    expect(response.operation).toBe(7);
+    expect(response.outcome).toMatchObject({ kind: 'value', value: '3' });
 });
 
 it('commits declarations from a matching success and reuses them in later cells', async () => {
@@ -87,33 +181,33 @@ it('terminates the worker on Stop, and the next cell sees the old declarations o
     expect(held.ledger).toHaveLength(0);
     expect(held.getState().entries[0].result).toEqual({ kind: 'stopped', reason: 'stop' });
     // A late reply from the terminated worker is ignored.
-    heldWorkers[0].reply(heldWorkers[0].requests[0]);
+    heldWorkers[0].reply(heldWorkers[0].requests[0]!);
     expect(held.ledger).toHaveLength(0);
     // A fresh worker serves the next submission with the same ledger.
     expect(workers).toHaveLength(1);
     expect(await session.submit('base + 2')).toBe('accepted');
     expect(workers).toHaveLength(2);
-    expect(workers[1].requests[0].accepted).toHaveLength(1);
+    expect(workers[1]!.requests[0]!.accepted).toHaveLength(1);
 });
 
-it('drops stale replies after Reset and mismatched submission IDs', async () => {
+it('drops stale replies after Reset and mismatched operation IDs', async () => {
     const { session, workers } = sessionWith(false);
     const first = session.submit('const a = 1');
-    const request = workers[0].requests[0];
-    // A reply with the wrong submission ID or generation does not settle or commit anything.
-    workers[0].reply(request, { id: request.id + 1 });
-    workers[0].reply(request, { generation: request.generation + 1 });
+    const request = workers[0]!.requests[0]!;
+    // A reply with the wrong operation ID does not settle or commit anything.
+    workers[0]!.reply(request, { operation: request.operation + 1 });
+    workers[0]!.onmessage?.({ data: { kind: 'output', operation: request.operation, text: 'x' } });
     expect(session.getState().running).toBe(true);
     expect(session.ledger).toHaveLength(0);
     session.reset();
     expect(await first).toBe('rejected');
-    workers[0].reply(request);
+    workers[0]!.reply(request);
     expect(session.ledger).toHaveLength(0);
     expect(session.getState().entries).toHaveLength(0);
     expect(session.generation).toBe(1);
     // The new session accepts a cell under the new generation.
     const second = session.submit('const a = 1');
-    workers[1].reply(workers[1].requests[0]);
+    workers[1]!.reply(workers[1]!.requests[0]!);
     expect(await second).toBe('accepted');
     expect(session.ledger).toHaveLength(1);
 });
@@ -121,16 +215,16 @@ it('drops stale replies after Reset and mismatched submission IDs', async () => 
 it('does not commit when the worker crashes or the wall-clock limit passes', async () => {
     const crash = sessionWith(false);
     const crashed = crash.session.submit('const a = 1');
-    crash.workers[0].onerror?.({ message: 'boom' });
+    crash.workers[0]!.onerror?.({ message: 'boom' });
     expect(await crashed).toBe('rejected');
-    expect(crash.workers[0].terminated).toBe(true);
+    expect(crash.workers[0]!.terminated).toBe(true);
     expect(crash.session.ledger).toHaveLength(0);
-    expect(crash.session.getState().entries[0].result).toMatchObject({ kind: 'failed' });
+    expect(crash.session.getState().entries[0]!.result).toMatchObject({ kind: 'failed' });
 
     const slow = sessionWith(false, 10);
     expect(await slow.session.submit('const a = 1')).toBe('rejected');
-    expect(slow.workers[0].terminated).toBe(true);
-    expect(slow.session.getState().entries[0].result).toEqual({
+    expect(slow.workers[0]!.terminated).toBe(true);
+    expect(slow.session.getState().entries[0]!.result).toEqual({
         kind: 'stopped',
         reason: 'timeout',
     });
@@ -142,7 +236,7 @@ it('disposes the worker on unmount and bounds the transcript', async () => {
     const pending = session.submit('1');
     session.dispose();
     expect(await pending).toBe('rejected');
-    expect(workers[0].terminated).toBe(true);
+    expect(workers[0]!.terminated).toBe(true);
 
     const small = new ReplSession({
         createWorker: () => new FakeWorker(true),
@@ -151,4 +245,1045 @@ it('disposes the worker on unmount and bounds the transcript', async () => {
     for (const text of ['1', '2', '3']) await small.submit(text);
     expect(small.getState().entries.map((e) => e.text)).toEqual(['2', '3']);
     expect(small.getState().omitted).toBe(1);
+});
+
+// --- Phase 2: the document driver on the shared worker ----------------------------------------
+
+const demoDocument = (body: string) => `// laminar: dual
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+import pf.File
+
+fn main() {
+${body}
+}
+`;
+
+it('streams stdout from the document and finishes with an idle console', async () => {
+    const { driver } = await driverFor();
+    driver.startDocument(demoDocument('    Console.print("hello")'));
+    expect(driver.getState().status).toBe('running');
+    await until(() => driver.getState().status === 'idle', 'the run to finish');
+    expect(driver.getState().output).toBe('hello\n');
+    expect(driver.getState().result).toBe('');
+    driver.dispose();
+});
+
+it('applies clear-screen output and keeps the visible screen', async () => {
+    const { driver } = await driverFor();
+    driver.startDocument(
+        demoDocument(
+            '    Console.write("old")\n    Console.write("\\e[H\\e[2J")\n    Console.print("new")',
+        ),
+    );
+    await until(() => driver.getState().status === 'idle', 'the run to finish');
+    expect(driver.getState().output).toBe('new\n');
+    driver.dispose();
+});
+
+it('keeps completed writes and seeds the next run with them', async () => {
+    const { driver, files } = await driverFor();
+    driver.startDocument(
+        demoDocument('    File.writeBytes("note.txt", [:104, 105:])\n    Console.print("written")'),
+    );
+    await until(() => driver.getState().status === 'idle', 'the write to finish');
+    expect(driver.getState().output).toBe('written\n');
+    expect(new TextDecoder().decode(files.read('note.txt'))).toBe('hi');
+
+    driver.startDocument(
+        demoDocument(
+            '    let mut bytes = dup(File.readBytes("note.txt"))\n    Console.print("${Vector.size(~bytes)}")',
+        ),
+    );
+    await until(() => driver.getState().status === 'idle', 'the read to finish');
+    expect(driver.getState().output).toBe('2\n');
+    driver.dispose();
+});
+
+it('answers getInput and echoes the submitted line', async () => {
+    const { driver } = await driverFor();
+    driver.startDocument(
+        demoDocument(
+            '    let name = Console.getInput("name? ")\n    Console.print("hello ${name}")',
+        ),
+    );
+    await until(() => driver.getState().status === 'input', 'the input request');
+    expect(driver.getState().output).toBe('name? ');
+    driver.sendLine('ada');
+    await until(() => driver.getState().status === 'idle', 'the run to finish');
+    expect(driver.getState().output).toBe('name? ada\nhello ada\n');
+    driver.dispose();
+});
+
+it('resumes waitKey with "" at the timeout', async () => {
+    const { driver } = await driverFor();
+    driver.startDocument(
+        demoDocument('    let key = Console.waitKey(5)\n    Console.print("key:[${key}]")'),
+    );
+    await until(() => driver.getState().status === 'key', 'the key request');
+    await until(() => driver.getState().status === 'idle', 'the timeout');
+    expect(driver.getState().output).toBe('key:[]\n');
+    driver.dispose();
+});
+
+it('buffers keys pressed before waitKey and delivers them on demand', async () => {
+    const { driver } = await driverFor();
+    driver.startDocument(
+        demoDocument('    let key = Console.waitKey(5)\n    Console.print("key:[${key}]")'),
+    );
+    // A key pressed while still computing is buffered, as a terminal would.
+    driver.sendKey('x');
+    await until(() => driver.getState().status === 'idle', 'the run to finish');
+    expect(driver.getState().output).toBe('key:[x]\n');
+    driver.dispose();
+});
+
+it('stops a run suspended at input, releasing the console', async () => {
+    const { driver, workers } = await driverFor();
+    driver.startDocument(
+        demoDocument('    let name = Console.getInput("name? ")\n    Console.print(name)'),
+    );
+    await until(() => driver.getState().status === 'input', 'the input request');
+    driver.stop();
+    expect(driver.getState().status).toBe('idle');
+    expect(driver.getState().result).toBe('Stopped');
+    expect(workers[0]!.terminated()).toBe(true);
+    // The console owns input again; sending a line does nothing.
+    driver.sendLine('ignored');
+    await tick();
+    expect(driver.getState().result).toBe('Stopped');
+    expect(driver.getState().output).toBe('name? ');
+    driver.dispose();
+});
+
+it('clears a pending key timer on Stop', async () => {
+    const replies: ReplWorkerRequest[] = [];
+    const worker: ReplDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(request) {
+            replies.push(request);
+            if (request.kind === 'document') {
+                queueMicrotask(() =>
+                    worker.onmessage?.({
+                        data: {
+                            kind: 'suspended',
+                            operation: request.operation,
+                            request: 1,
+                            suspension: 'key',
+                            milliseconds: 30,
+                        },
+                    }),
+                );
+            }
+        },
+        terminate() {},
+    };
+    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
+    driver.startDocument('fn main() { () }');
+    await until(() => driver.getState().status === 'key', 'the key request');
+    driver.stop();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // The 30ms terminal timer was cleared: no reply resumed the stopped operation.
+    expect(replies.filter((request) => request.kind === 'reply')).toEqual([]);
+    expect(driver.getState().result).toBe('Stopped');
+    driver.dispose();
+});
+
+it('ignores duplicate suspensions and late replies in the driver', async () => {
+    const replies: ReplWorkerRequest[] = [];
+    const worker: ReplDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(request) {
+            replies.push(request);
+        },
+        terminate() {},
+    };
+    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
+    driver.startDocument('fn main() { () }');
+    const operation = 1;
+    const suspension = {
+        kind: 'suspended' as const,
+        operation,
+        request: 1,
+        suspension: 'input' as const,
+    };
+    worker.onmessage?.({ data: suspension });
+    // A duplicate suspension for the same request is ignored, not shown twice.
+    worker.onmessage?.({ data: suspension });
+    expect(driver.getState().status).toBe('input');
+    driver.sendLine('first');
+    expect(replies.filter((request) => request.kind === 'reply')).toHaveLength(1);
+    // A stale suspension for the request already answered is ignored too.
+    worker.onmessage?.({ data: suspension });
+    expect(driver.getState().status).toBe('running');
+    expect(replies.filter((request) => request.kind === 'reply')).toHaveLength(1);
+    // A completion for a previous operation is ignored.
+    worker.onmessage?.({
+        data: { kind: 'document-complete', operation: 2, result: 'x', typeErrors: '' },
+    });
+    expect(driver.getState().status).toBe('running');
+    worker.onmessage?.({
+        data: { kind: 'document-complete', operation, result: 'done', typeErrors: '' },
+    });
+    expect(driver.getState().status).toBe('idle');
+    expect(driver.getState().result).toBe('done');
+    driver.dispose();
+});
+
+it('pauses the compute watchdog while waiting for input, then re-arms it', async () => {
+    let stopped = false;
+    const worker: ReplDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage() {},
+        terminate() {
+            stopped = true;
+        },
+    };
+    // A 10ms compute limit: waiting for the user must not count against it.
+    const driver = new ReplDriver({
+        createWorker: () => worker,
+        files: new MemoryFiles(),
+        timeoutMs: 10,
+    });
+    driver.startDocument('fn main() { () }');
+    worker.onmessage?.({
+        data: { kind: 'suspended', operation: 1, request: 1, suspension: 'input' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(driver.getState().status).toBe('input');
+    driver.sendLine('ada');
+    // Resumed, the watchdog runs again and ends a worker that never replies.
+    await until(() => driver.getState().status === 'idle', 'the compute timeout');
+    expect(driver.getState().result).toContain('ran past');
+    expect(stopped).toBe(true);
+    driver.dispose();
+});
+
+it('runs a prompt cell against a document in the worker', async () => {
+    const { send, messages } = rawWorker(await workerBundle);
+    const document = `// laminar: dual
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn helper(n: Int) { n + 1 }
+
+fn main() {
+    Console.print("EDITOR")
+}
+`;
+    send({
+        kind: 'cell',
+        operation: 21,
+        accepted: [],
+        cell: { id: '1', text: 'helper(41)' },
+        document,
+    });
+    const value = messages.find((message) => message.kind === 'cell-complete');
+    expect(value?.kind === 'cell-complete' && value.outcome).toMatchObject({
+        kind: 'value',
+        value: '42',
+    });
+
+    send({
+        kind: 'cell',
+        operation: 22,
+        accepted: [],
+        // The platform driver catches errors in the document; a prompt cell handles its own.
+        cell: { id: '2', text: 'try { Console.print("PROMPT") } catch { IoError(_) -> () }' },
+        document,
+    });
+    expect(
+        messages.filter((message) => message.operation === 22).map((message) => message.kind),
+    ).toEqual(['output', 'cell-complete']);
+    const printed = messages.find(
+        (message) => message.operation === 22 && message.kind === 'output',
+    );
+    expect(printed?.kind === 'output' && printed.text).toBe('PROMPT\n');
+    // The document entry never ran.
+    expect(
+        messages.some((message) => message.kind === 'output' && message.text.includes('EDITOR')),
+    ).toBe(false);
+});
+
+it('accepts exactly one reply for a pending input request in the worker', async () => {
+    const { send, messages } = rawWorker(await workerBundle);
+    const request: ReplDocumentRequest = {
+        kind: 'document',
+        operation: 11,
+        source: demoDocument(
+            '    let name = Console.getInput("name? ")\n    Console.print("hi ${name}")',
+        ),
+        files: {},
+    };
+    send(request);
+    expect(messages.map((message) => message.kind)).toEqual(['output', 'suspended']);
+    const suspended = messages[1]!;
+    if (suspended.kind !== 'suspended') return;
+    expect(suspended.operation).toBe(11);
+    expect(suspended.suspension).toBe('input');
+    expect(suspended.request).toBe(1);
+
+    // A wrong operation, a wrong request, and a duplicate answer change nothing.
+    const before = messages.length;
+    send({ kind: 'reply', operation: 12, request: suspended.request, value: 'no' });
+    send({ kind: 'reply', operation: 11, request: suspended.request + 1, value: 'no' });
+    expect(messages).toHaveLength(before);
+    send({ kind: 'reply', operation: 11, request: suspended.request, value: 'ada' });
+    send({ kind: 'reply', operation: 11, request: suspended.request, value: 'again' });
+    expect(messages.slice(before).map((message) => message.kind)).toEqual([
+        'output',
+        'document-complete',
+    ]);
+    const output = messages
+        .slice(before)
+        .flatMap((message) => (message.kind === 'output' ? [message.text] : []))
+        .join('');
+    expect(output).toBe('hi ada\n');
+});
+
+// The manual browser check: snake repaints while waiting for keys, and Stop releases the console.
+it('runs snake through key waits and stops it while suspended', async () => {
+    const snake = readFileSync(new URL('../examples/snake.lm', import.meta.url), 'utf8');
+    const { driver, workers } = await driverFor();
+    driver.startDocument(snake);
+    await until(() => driver.getState().status === 'key', 'snake to wait for a key');
+    // The board and score are visible while the key request is pending.
+    expect(driver.getState().output).toContain('score: 0');
+    expect(driver.getState().output).toContain('(w/a/s/d to steer, q to quit)');
+    driver.sendKey('q');
+    await until(() => driver.getState().status === 'idle', 'snake to quit');
+    expect(driver.getState().output).toContain('game over, score 0');
+
+    // A later run stops while suspended at a key; the console is released.
+    driver.startDocument(snake);
+    await until(() => driver.getState().status === 'key', 'snake to wait for a key');
+    driver.stop();
+    expect(driver.getState().status).toBe('idle');
+    expect(driver.getState().result).toBe('Stopped');
+    expect(workers.at(-1)!.terminated()).toBe(true);
+    driver.dispose();
+});
+
+// --- Phase 3: the unified session --------------------------------------------------------------
+
+const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000, debounceMs = 500) => {
+    const bundle = await workerBundle;
+    const workers: ReturnType<typeof simulatedWorker>[] = [];
+    const session = new ReplSession({
+        createWorker: () => {
+            const made = simulatedWorker(bundle);
+            workers.push(made);
+            return made.worker;
+        },
+        files,
+        timeoutMs,
+        debounceMs,
+    });
+    return { session, files, workers };
+};
+
+/** A default-platform document with an explicit entry, so a Run really executes it once. */
+const defaultDocument = `fn main() {
+    Console.print("editor ran")
+}
+`;
+
+it('Run activates a document and runs its entry once', async () => {
+    const { session, workers } = await sessionFor();
+    const result = await session.runDocument(defaultDocument);
+    expect(result).toEqual({ kind: 'activated', entry: true });
+    expect(session.getState().activeSource).toBe(defaultDocument);
+    // Scope is derived from the checked document, not from the transcript.
+    expect(session.getState().scope.document.map((item) => item.name)).toContain('main');
+    await until(() => session.getState().status === 'idle', 'the document run to finish');
+    expect(session.getState().output).toBe('editor ran\n');
+    // One worker prepared the reload (check-only) and one ran the entry exactly once.
+    expect(workers).toHaveLength(2);
+    expect(
+        workers
+            .flatMap((worker) => worker.messages)
+            .filter((message) => message.kind === 'output' && message.text.includes('editor ran')),
+    ).toHaveLength(1);
+    session.dispose();
+});
+
+it('a declarations-only document changes scope without running anything', async () => {
+    const { session, workers } = await sessionFor();
+    const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n');
+    expect(result).toEqual({ kind: 'activated', entry: false });
+    // Only the check-only preparation ran; there was no entry for a document worker.
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.messages.every((message) => message.kind === 'prepared')).toBe(true);
+    expect(session.getState().status).toBe('idle');
+    expect(session.getState().scope.document).toMatchObject([{ name: 'helper', kind: 'function' }]);
+    expect(session.getState().entries.at(-1)?.kind).toBe('document');
+    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'scope' });
+
+    // The new scope is usable from the prompt.
+    expect(await session.submit('helper(41)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '42' },
+    });
+    session.dispose();
+});
+
+it('a failed strict check keeps the old document, ledger and scope usable', async () => {
+    const { session } = await sessionFor();
+    const good = 'fn helper(n: Int) { n + 1 }\n';
+    expect(await session.runDocument(good)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.submit('fn twice(n: Int) { helper(n) * 2 }')).toBe('accepted');
+    expect(session.ledger).toHaveLength(1);
+
+    const bad = 'fn helper(n: Int) { n +\n';
+    const rejected = await session.runDocument(bad);
+    expect(rejected.kind).toBe('rejected');
+    expect(session.getState().runError).toBeTruthy();
+    // The snapshot was not activated, and the previous scope and ledger still work.
+    expect(session.getState().activeSource).toBe(good);
+    expect(session.ledger).toHaveLength(1);
+    expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({ kind: 'rejected' });
+    expect(await session.submit('twice(3)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '8' },
+    });
+    session.dispose();
+});
+
+it('a Run drops only the prompt cells the new document breaks', async () => {
+    const { session } = await sessionFor();
+    const before = 'type Mouse := {name: String}\n';
+    expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.submit('const june = Mouse.{name: "June"}')).toBe('accepted');
+    expect(await session.submit('fn mouseName(m: Mouse) { m.name }')).toBe('accepted');
+    expect(session.ledger).toHaveLength(2);
+
+    const after = 'type Mouse := {name: String, age: Int}\n';
+    expect(await session.runDocument(after)).toEqual({ kind: 'proposed' });
+    const proposal = session.getState().proposal!;
+    expect(proposal.drops.map((drop) => drop.cell)).toEqual(['1']);
+    expect(proposal.drops[0]!.names).toEqual(['june']);
+    // Until Continue, the old document and both cells are still active.
+    expect(session.getState().activeSource).toBe(before);
+    expect(session.ledger).toHaveLength(2);
+
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: false });
+    expect(session.getState().activeSource).toBe(after);
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['2']);
+    expect(session.getState().scope.prompt.map((item) => item.name)).toEqual(['mouseName']);
+    expect(session.getState().entries.find((entry) => entry.kind === 'cell')?.removed).toEqual([
+        'june',
+    ]);
+    // The removed name is gone, while the compatible cell still works.
+    expect(await session.submit('june')).toBe('rejected');
+    expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '"Ada"' },
+    });
+    session.dispose();
+});
+
+it('Reset clears the prompt ledger and history but keeps the document scope', async () => {
+    const { session } = await sessionFor();
+    const document = 'fn helper(n: Int) { n + 1 }\n';
+    expect(await session.runDocument(document)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.submit('fn answer() { helper(41) }')).toBe('accepted');
+    expect(session.ledger).toHaveLength(1);
+
+    session.reset();
+    expect(session.ledger).toEqual([]);
+    expect(session.getState().entries).toEqual([]);
+    expect(session.getState().scope.prompt).toEqual([]);
+    // The active document is untouched, and its definitions remain usable.
+    expect(session.getState().activeSource).toBe(document);
+    expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
+    expect(await session.submit('helper(1)')).toBe('accepted');
+    session.dispose();
+});
+
+it('shares one execution slot between document runs and prompt cells', async () => {
+    const { session } = await sessionFor();
+    const waiting = demoDocument('    let key = Console.waitKey(5000)\n    Console.print(key)');
+    expect(await session.runDocument(waiting)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'key', 'the document to wait for a key');
+
+    // A document run and a cell are both rejected while the slot is busy.
+    expect(await session.runDocument(waiting)).toEqual({ kind: 'busy' });
+    expect(await session.submit('1 + 2')).toBe('rejected');
+    expect(session.getState().status).toBe('key');
+    // Nothing was appended for the rejected submissions.
+    expect(session.getState().entries.filter((entry) => entry.kind === 'cell')).toHaveLength(0);
+
+    session.stop();
+    await until(() => session.getState().status === 'idle', 'the run to stop');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({ kind: 'stopped' });
+    expect(await session.submit('1 + 2')).toBe('accepted');
+    session.dispose();
+});
+
+it('suspends a prompt cell at waitKey and resumes it with a key', async () => {
+    const { session } = await sessionFor();
+    const document = `// laminar: dual
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn main() {
+    ()
+}
+`;
+    // Load the platform scope without running the entry.
+    expect(await session.runDocument(document, { execute: false })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'loaded' });
+
+    const pending = session.submit('try { Console.waitKey(5000) } catch { IoError(_) -> "" }');
+    await until(() => session.getState().status === 'key', 'the cell to wait for a key');
+    // The key answers the suspension; keys never reach the prompt draft.
+    session.sendKey('q');
+    expect(await pending).toBe('accepted');
+    await until(() => session.getState().status === 'idle', 'the cell to finish');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '"q"' },
+    });
+    session.dispose();
+});
+
+it('runs snake from the prompt after a document Run', async () => {
+    const snake = readFileSync(new URL('../examples/snake.lm', import.meta.url), 'utf8');
+    const { session } = await sessionFor();
+    expect(await session.runDocument(snake)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'key', 'the document to wait for a key');
+    expect(session.getState().output).toContain('score: 0');
+    session.sendKey('q');
+    await until(() => session.getState().status === 'idle', 'the document to finish');
+
+    // The document's definitions are in the prompt's scope, and the cell suspends at waitKey.
+    const pending = session.submit('game()');
+    await until(() => session.getState().status === 'key', 'the prompt game to wait for a key');
+    // A steering key resumes the suspension and the game asks for the next one.
+    session.sendKey('a');
+    await until(() => session.getState().status === 'key', 'the prompt game to wait again');
+    expect(session.getState().output).toContain('score: 0');
+    session.sendKey('q');
+    expect(await pending).toBe('accepted');
+    await until(() => session.getState().status === 'idle', 'the prompt game to finish');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '0', type: 'Int' },
+    });
+    session.dispose();
+});
+
+// --- Phase 4: transactional reload with Continue / Cancel --------------------------------------
+
+/** The plan's reload fixture, with an observable document entry and a one-shot prompt print. */
+const reloadBefore = `fn bigger(n: Int) { n + 2 }
+type Mouse := {name: String}
+
+fn main() {
+    Console.print("RELOAD-ENTRY")
+}
+`;
+const reloadAfter = `fn bigger(n: Int) { {value: n + 2, amount: 2} }
+type Mouse := {name: String, age: Int}
+
+fn main() {
+    Console.print("RELOAD-ENTRY")
+}
+`;
+const reloadCells = [
+    'fn bigtwo(n: Int) { bigger(n + 5) }',
+    'fn mouseName(m: Mouse) { m.name }',
+    'fn veryBig(n: Int) { bigger(bigger(n)) }',
+    'const june = Mouse.{name: "June"}',
+    'fn marker() { () }\ntry { Console.print("PROMPT-ONCE") } catch { IoError(_) -> () }',
+];
+
+/** Load the fixture document and submit each cell as its own accepted submission. */
+async function loadReloadFixture(session: ReplSession) {
+    expect(await session.runDocument(reloadBefore)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'idle', 'the initial document run');
+    for (const text of reloadCells) expect(await session.submit(text)).toBe('accepted');
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4', '5']);
+}
+
+/** How many times output containing `text` was posted across every worker this session made. */
+const outputCount = (workers: ReturnType<typeof simulatedWorker>[], text: string) =>
+    workers
+        .flatMap((worker) => worker.messages)
+        .filter((message) => message.kind === 'output' && message.text.includes(text)).length;
+
+it('prepares a proposal without running the candidate, then Continue applies it once', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    expect(outputCount(workers, 'PROMPT-ONCE')).toBe(1);
+    const beforeWorkers = workers.length;
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    const proposal = session.getState().proposal!;
+    expect(proposal.drops.map((drop) => [drop.cell, drop.names])).toEqual([
+        ['3', ['veryBig']],
+        ['4', ['june']],
+    ]);
+    expect(proposal.survivors.map((fragment) => fragment.id)).toEqual(['1', '2', '5']);
+    expect(new Set(proposal.declared.map((entry) => entry.name))).toEqual(
+        new Set(['bigtwo', 'mouseName', 'marker']),
+    );
+    // Preparation ran no candidate code: the entry and no prompt expression re-ran.
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    expect(outputCount(workers, 'PROMPT-ONCE')).toBe(1);
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+    // The preparation worker only ever reported a proposal.
+    expect(
+        workers
+            .slice(beforeWorkers)
+            .flatMap((worker) => worker.messages)
+            .every((message) => message.kind === 'prepared'),
+    ).toBe(true);
+
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadAfter);
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '5']);
+    expect(session.getState().scope.prompt.map((item) => item.name)).toEqual([
+        'bigtwo',
+        'mouseName',
+        'marker',
+    ]);
+    // Each removed cell shows every name it declared.
+    expect(
+        session
+            .getState()
+            .entries.flatMap((entry) =>
+                entry.kind === 'cell' && entry.removed ? [[entry.cell, entry.removed]] : [],
+            ),
+    ).toEqual([
+        ['3', ['veryBig']],
+        ['4', ['june']],
+    ]);
+
+    await until(() => session.getState().status === 'idle', 'the reloaded document run');
+    // The candidate entry ran exactly once, and no old prompt expression re-ran.
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(2);
+    expect(outputCount(workers, 'PROMPT-ONCE')).toBe(1);
+
+    // Survivors were refreshed from the new check: bigtwo returns a record, mouseName fits.
+    expect(await session.submit('bigtwo(1)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', type: '{amount: Int, value: Int}' },
+    });
+    expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '"Ada"', type: 'String' },
+    });
+    session.dispose();
+});
+
+it('Cancel leaves the scope, transcript and draft untouched and never runs the candidate', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+    session.setDraft('// not submitted yet');
+    const entries = session.getState().entries;
+    const ledger = [...session.ledger];
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    expect(session.getState().proposal).toBeDefined();
+    session.cancelProposal();
+    await tick();
+
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().draft).toBe('// not submitted yet');
+    expect(session.getState().entries).toBe(entries);
+    expect(session.ledger).toEqual(ledger);
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+
+    // The old document and its cells still work.
+    expect(await session.submit('bigtwo(1)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '8', type: 'Int' },
+    });
+    session.dispose();
+});
+
+it('rejects a proposal whose editor revision changed before confirmation', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    session.noteEditorChange();
+    const rejected = session.continueProposal();
+    expect(rejected.kind).toBe('rejected');
+    if (rejected.kind === 'rejected') expect(rejected.message).toContain('editor changed');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    session.dispose();
+});
+
+it('discards a preparation that a newer edit invalidated before its reply', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    // The simulated worker queues its reply, so this edit lands while preparation is in flight.
+    const pending = session.runDocument(reloadAfter);
+    session.noteEditorChange();
+    const result = await pending;
+    expect(result.kind).toBe('rejected');
+    if (result.kind === 'rejected') expect(result.message).toContain('editor changed');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    session.dispose();
+});
+
+it('rejects confirmation after the ledger changed, so stale survivors never apply', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    // A new accepted cell changes the ledger underneath the proposal.
+    expect(await session.submit('fn extra(n: Int) { bigger(n) }')).toBe('accepted');
+    const rejected = session.continueProposal();
+    expect(rejected.kind).toBe('rejected');
+    if (rejected.kind === 'rejected') expect(rejected.message).toContain('session changed');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    // The new cell is retained, and nothing was removed.
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    session.dispose();
+});
+
+it('Stop and Reset invalidate a pending proposal and preparation', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    // Stop while a proposal waits for confirmation dismisses it.
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    session.stop();
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+
+    // Stop while preparation is in flight rejects it, leaving the old scope intact.
+    const stopped = session.runDocument(reloadAfter);
+    session.stop();
+    expect((await stopped).kind).toBe('rejected');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+
+    // Reset while a proposal is pending clears the ledger, not the active document.
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    session.reset();
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.ledger).toEqual([]);
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.continueProposal().kind).toBe('rejected');
+    session.dispose();
+});
+
+it('aborts the whole proposal when preparation passes its compute limit', async () => {
+    // A worker that accepts the request but never answers: only the watchdog can end it.
+    const hung: ReplWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage() {},
+        terminate() {},
+    };
+    const session = new ReplSession({ createWorker: () => hung, timeoutMs: 10 });
+    const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n');
+    expect(result.kind).toBe('rejected');
+    if (result.kind === 'rejected') expect(result.message).toContain('timed out');
+    // Nothing was activated or proposed, so the previous scope is untouched.
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBeUndefined();
+    expect(session.ledger).toEqual([]);
+    session.dispose();
+});
+
+it('a same-type edit applies directly and the next prompt call sees the new behavior', async () => {
+    const { session, workers } = await sessionFor();
+    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse := {name: String}\n';
+    expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
+    for (const text of reloadCells.slice(0, 4)) expect(await session.submit(text)).toBe('accepted');
+
+    const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse := {name: String}\n';
+    expect(await session.runDocument(sameType)).toEqual({ kind: 'activated', entry: false });
+    // No warning: everything checked, so there was no proposal and no rejection.
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().runError).toBeUndefined();
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4']);
+    expect(session.getState().activeSource).toBe(sameType);
+
+    expect(await session.submit('bigger(1)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '4', type: 'Int' },
+    });
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(0);
+    session.dispose();
+});
+
+// --- Phase 5: debounced auto-reload ------------------------------------------------------------
+
+/** Deliver queued worker messages and the replies they cause, without advancing fake timers. */
+async function flushMicrotasks(rounds = 64) {
+    for (let i = 0; i < rounds; i++) await Promise.resolve();
+}
+
+/** Wait for a condition while only microtasks run; fake timers never advance. */
+async function flushUntil(condition: () => boolean, message = 'condition') {
+    for (let i = 0; i < 256; i++) {
+        if (condition()) return;
+        await Promise.resolve();
+    }
+    throw new Error(`timed out waiting for ${message}`);
+}
+
+/** A demo-io entry that prints a label, then waits for a key. */
+const keyDocument = (label: string) =>
+    demoDocument(
+        '    Console.print("' +
+            label +
+            '")\n    let key = Console.waitKey(60000)\n    Console.print(key)',
+    );
+
+/** The sources posted in prepare requests across every worker a session made. */
+const preparedSources = (workers: ReturnType<typeof simulatedWorker>[]) =>
+    workers.flatMap((worker) =>
+        worker.requests.flatMap((request) => (request.kind === 'prepare' ? [request.source] : [])),
+    );
+
+it('debounces rapid edits and prepares only the newest snapshot', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const first = 'fn first(n: Int) { n + 1 }\n';
+        const second = 'fn second(n: Int) { n + 2 }\n';
+        const third = 'fn third(n: Int) { n + 3 }\n';
+        session.setEditorSource(first);
+        jest.advanceTimersByTime(200);
+        session.setEditorSource(second);
+        jest.advanceTimersByTime(200);
+        session.setEditorSource(third);
+        // Nothing is prepared while the edits keep resetting the timer.
+        expect(workers).toHaveLength(0);
+        jest.advanceTimersByTime(399);
+        expect(workers).toHaveLength(0);
+        jest.advanceTimersByTime(1);
+        // Exactly one snapshot reached the worker: the newest.
+        expect(workers).toHaveLength(1);
+        expect(preparedSources(workers)).toEqual([third]);
+        await flushMicrotasks();
+        expect(session.getState().activeSource).toBe(third);
+        expect(session.getState().scope.document.map((item) => item.name)).toEqual(['third']);
+        expect(workers).toHaveLength(1);
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('an invalid edit leaves the last good document active and runs nothing', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const good = 'fn helper(n: Int) { n + 1 }\n';
+        expect(await session.runDocument(good)).toEqual({ kind: 'activated', entry: false });
+        await flushMicrotasks();
+        const entries = session.getState().entries.length;
+        const before = workers.length;
+
+        session.setEditorSource('fn helper(n: Int) { n +\n');
+        jest.advanceTimersByTime(400);
+        await flushMicrotasks();
+
+        // The last good document, scope and transcript are untouched; no run was attempted.
+        expect(session.getState().activeSource).toBe(good);
+        expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
+        expect(session.getState().entries).toHaveLength(entries);
+        expect(session.getState().runError).toBeUndefined();
+        expect(session.getState().status).toBe('idle');
+        // Only a check-only preparation ran against the invalid candidate.
+        expect(
+            workers
+                .slice(before)
+                .flatMap((worker) => worker.requests)
+                .every((request) => request.kind === 'prepare'),
+        ).toBe(true);
+        // The panel's out-of-sync hint compares these two.
+        expect(session.getState().activeSource).not.toBe('fn helper(n: Int) { n +\n');
+        // The old scope is still usable.
+        expect(await session.submit('helper(1)')).toBe('accepted');
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('holds an edit made during waitKey until Stop, then prepares the newest revision', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const waiting = keyDocument('WAITING');
+        expect(await session.runDocument(waiting)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'key', 'the explicit key wait');
+        const before = workers.length;
+
+        // Several edits arrive during the wait; only the newest may be kept.
+        session.setEditorSource(keyDocument('FIRST-EDIT'));
+        jest.advanceTimersByTime(400);
+        const edited = keyDocument('EDITED');
+        session.setEditorSource(edited);
+        jest.advanceTimersByTime(400);
+        await flushMicrotasks();
+
+        // The debounced edits neither interrupted the key wait nor started a preparation.
+        expect(session.getState().status).toBe('key');
+        expect(session.getState().activeSource).toBe(waiting);
+        expect(workers).toHaveLength(before);
+
+        // Stop ends the run; only then is the newest held revision prepared and run.
+        session.stop();
+        await flushUntil(() => session.getState().activeSource === edited, 'the held revision');
+        await flushUntil(() => session.getState().status === 'key', 'the automatic key wait');
+        expect(session.getState().output).toContain('EDITED');
+        expect(session.getState().runAutomatic).toBe(true);
+        expect(preparedSources(workers.slice(before))).toEqual([edited]);
+
+        session.stop();
+        expect(session.getState().status).toBe('idle');
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('does not reopen a cancelled revision until another edit or an explicit Run', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const before = 'type Mouse := {name: String}\n';
+        expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
+        await flushMicrotasks();
+        expect(await session.submit('const june = Mouse.{name: "June"}')).toBe('accepted');
+
+        const after = 'type Mouse := {name: String, age: Int}\n';
+        session.setEditorSource(after);
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().proposal !== undefined, 'the automatic proposal');
+        expect(session.getState().proposal!.automatic).toBe(true);
+
+        session.cancelProposal();
+        expect(session.getState().proposal).toBeUndefined();
+        expect(session.getState().activeSource).toBe(before);
+        const cancelled = workers.length;
+        // Re-reporting the same text is not a new edit, and nothing else reopens the popover.
+        session.setEditorSource(after);
+        jest.advanceTimersByTime(1_000);
+        session.notifyExternalIdle();
+        await flushMicrotasks();
+        expect(session.getState().proposal).toBeUndefined();
+        expect(workers).toHaveLength(cancelled);
+
+        // An explicit Run clears the cancelled record and proposes the same revision again.
+        expect(await session.runDocument(after)).toEqual({ kind: 'proposed' });
+        expect(session.getState().proposal!.automatic).toBe(false);
+        session.cancelProposal();
+
+        // A genuinely new edit (a new revision) is offered automatically once more.
+        session.setEditorSource('type Mouse := {name: String, age: Int, color: String}\n');
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().proposal !== undefined, 'the new proposal');
+        expect(session.getState().proposal!.automatic).toBe(true);
+        session.cancelProposal();
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('an explicit Run bypasses the debounce and reruns the active document', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const document = 'fn main() {\n    Console.print("RUN")\n}\n';
+        session.setEditorSource(document);
+        expect(workers).toHaveLength(0);
+
+        expect(await session.runDocument(document)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'idle', 'the entry run');
+        expect(outputCount(workers, 'RUN')).toBe(1);
+
+        // The pending debounce was cancelled, so no second preparation or run appears later.
+        const afterRun = workers.length;
+        jest.advanceTimersByTime(2_000);
+        await flushMicrotasks();
+        expect(workers).toHaveLength(afterRun);
+        expect(outputCount(workers, 'RUN')).toBe(1);
+
+        // The editor is unchanged, yet Run reruns the active document entry.
+        expect(await session.runDocument(document)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'idle', 'the second entry run');
+        expect(outputCount(workers, 'RUN')).toBe(2);
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('marks automatic runs so the panel can avoid stealing focus', async () => {
+    const { session } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const explicit = keyDocument('EXPLICIT');
+        expect(await session.runDocument(explicit)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'key', 'the explicit key wait');
+        expect(session.getState().runAutomatic).toBe(false);
+        const explicitEntry = session.getState().entries.at(-1)!;
+        expect(explicitEntry.kind === 'document' && explicitEntry.automatic).toBe(false);
+        session.stop();
+        expect(session.getState().status).toBe('idle');
+        expect(session.getState().runAutomatic).toBe(false);
+
+        // An edit starts the new document entry in the background, with automatic metadata.
+        const automatic = keyDocument('AUTOMATIC');
+        session.setEditorSource(automatic);
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().status === 'key', 'the automatic key wait');
+        expect(session.getState().runAutomatic).toBe(true);
+        expect(session.getState().output).toContain('AUTOMATIC');
+        const automaticEntry = session.getState().entries.at(-1)!;
+        expect(automaticEntry.kind === 'document' && automaticEntry.automatic).toBe(true);
+
+        // Stop uses the same ownership path and releases the automatic run.
+        session.stop();
+        expect(session.getState().status).toBe('idle');
+        expect(session.getState().runAutomatic).toBe(false);
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
 });

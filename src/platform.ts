@@ -659,6 +659,33 @@ export function checkPlatformApplication(
 // Source-level package coordinator. Contract semantics live in platform.lm; JSON only selects
 // the local source inventory and adapters. Foreign bindings remain the boundary API's concern.
 
+/**
+ * Where an app root receives compiler-injected imports: after its headers, before its own
+ * imports and definitions. Without a header it is after any leading policy pragma, so a
+ * `// laminar:` line still selects the file's mode and integer representation.
+ */
+export function importInsertionPoint(source: SourceUnit): {
+    at: number;
+    needsNewline: boolean;
+} {
+    const items = parseSource(source.text).items.flatMap((item) =>
+        item.kind === 'valid' ? [item.value] : [],
+    );
+    const app = items.find((item) => item.type === 'app-header');
+    if (app) {
+        const line = /^[^\n]*\n?/.exec(source.text.slice(app.loc))![0];
+        return { at: app.loc + line.length, needsNewline: !line.endsWith('\n') };
+    }
+    let at = 0;
+    for (const line of source.text.split('\n')) {
+        const trimmed = line.trim();
+        if (trimmed && !/^\/\/\s*laminar:/.test(trimmed)) break;
+        at += line.length + 1;
+    }
+    at = Math.min(at, source.text.length);
+    return { at, needsNewline: at > 0 && source.text[at - 1] !== '\n' };
+}
+
 export function headerItems(source: SourceUnit): HeaderItem[] {
     const parsed = parseSource(source.text);
     if (parsed.diagnostics.length)

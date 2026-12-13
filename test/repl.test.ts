@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'bun:test';
 import {
+    checkReplCell,
     describeReplPrelude,
+    evaluateReplCell,
     formatReplValue,
+    replayReplLedger,
     runReplCell,
     type ReplFragment,
     type ReplOptions,
     type ReplOutcome,
 } from '../src/repl.ts';
+import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 
@@ -455,6 +459,294 @@ describe('playground help example', () => {
         expect(value(s.submit('inc(base)'))).toBe('41 : Int');
         expect(codes(s.submit('doubled'))).not.toEqual([]);
         expect(codes(s.submit('const base = 1'))).not.toEqual([]);
+    });
+});
+
+describe('prompt on a playground document', () => {
+    /** A client that keeps the prompt ledger and checks against one document revision. */
+    class DocumentSession {
+        ledger: ReplFragment[] = [];
+        count = 0;
+        runs = 0;
+        readonly checker: ReturnType<typeof playgroundPromptChecker>;
+        constructor(
+            readonly document: string,
+            private options: ReplOptions = {},
+            defaultPlatform = true,
+        ) {
+            this.checker = playgroundPromptChecker(document, {}, defaultPlatform);
+        }
+        submit(text: string): ReplOutcome & { id: string } {
+            const id = `cell-${++this.count}`;
+            const outcome = runReplCell(
+                this.ledger,
+                { id, text },
+                {
+                    ...this.options,
+                    check: this.checker,
+                    onProgram: (program, source) => {
+                        this.runs++;
+                        this.options.onProgram?.(program, source);
+                    },
+                },
+            );
+            if (outcome.kind === 'declared' || (outcome.kind === 'value' && outcome.fragment))
+                this.ledger.push((outcome as { fragment: ReplFragment }).fragment);
+            return { ...outcome, id };
+        }
+    }
+
+    for (const [entry, implicit] of [
+        ['fn main() { Console.print("EDITOR") }', false],
+        ['Console.print("EDITOR")', true],
+    ] as const)
+        it(`keeps document names and never calls the ${implicit ? 'implicit' : 'explicit'} main`, () => {
+            const document = [
+                'fn greet(name) { "Hello, ${name}!" }',
+                'fn hidden(n: Int): Int { n + 1 }',
+                entry,
+            ].join('\n');
+            const checker = playgroundPromptChecker(document);
+            let runs = 0;
+            const checked = checkReplCell(
+                [],
+                { id: 'probe', text: '(greet("prompt"), hidden(41))' },
+                { check: checker, onProgram: () => runs++ },
+            );
+            expect(checked.kind).toBe('checked');
+            if (checked.kind !== 'checked') return;
+            expect(checked.expression).toEqual({ type: '(String, Int)' });
+            // Checking is not running: no program was started.
+            expect(runs).toBe(0);
+
+            let output = '';
+            const outcome = evaluateReplCell(checked, {
+                onProgram: () => runs++,
+                runtime: { stdout: (text) => void (output += text) },
+            });
+            expect(value(outcome)).toBe('("Hello, prompt!", 42) : (String, Int)');
+            expect(runs).toBe(1);
+            // The document's entry writes when run; this program never calls it.
+            expect(output).toBe('');
+
+            // The platform's Console alias reaches the prompt under its own name, and only the
+            // prompt writes.
+            const printed = runReplCell(
+                [],
+                {
+                    id: 'print',
+                    // The platform driver would catch this; a prompt expression must catch it.
+                    text: 'try { Console.print("PROMPT") } catch { IoError(_) -> () }',
+                },
+                {
+                    check: checker,
+                    runtime: { stdout: (text) => void (output += text) },
+                },
+            );
+            expect(value(printed)).toBe('() : ()');
+            expect(output).toBe('PROMPT\n');
+        });
+
+    it('isolates a plain document entry and keeps its definitions', () => {
+        const document = [
+            'fn helper(n: Int): Int { n * 2 }',
+            'fn spin(n: Int): Int { spin(n) }',
+            'spin(0)',
+        ].join('\n');
+        expect(checkPlaygroundSource(document, {}, false).platform).toBe(false);
+        const checker = playgroundPromptChecker(document, {}, false);
+        let runs = 0;
+        const checked = checkReplCell(
+            [],
+            { id: 'p', text: 'helper(21)' },
+            {
+                check: checker,
+                limits: { maxSteps: 1_000 },
+                onProgram: () => runs++,
+            },
+        );
+        expect(checked.kind).toBe('checked');
+        if (checked.kind !== 'checked') return;
+        expect(checked.expression).toEqual({ type: 'Int' });
+        expect(runs).toBe(0);
+        // The document's top-level expression loops forever; running the prompt must not run it.
+        expect(
+            value(
+                evaluateReplCell(checked, {
+                    limits: { maxSteps: 1_000 },
+                    onProgram: () => runs++,
+                }),
+            ),
+        ).toBe('42 : Int');
+        expect(runs).toBe(1);
+    });
+
+    it('checks retained prompt declarations before the new expression', () => {
+        const document = 'fn helper(n: Int): Int { n * 2 }';
+        const session = new DocumentSession(document, {}, false);
+        const declared = session.submit('fn twice(n: Int): Int { helper(n) * 2 }');
+        expect(declared.kind).toBe('declared');
+        expect(session.runs).toBe(0);
+        expect(value(session.submit('twice(21)'))).toBe('84 : Int');
+        expect(session.runs).toBe(1);
+        expect(session.ledger.map((f) => f.id)).toEqual(['cell-1']);
+    });
+
+    it('never lets the editor see prompt declarations', () => {
+        const document = 'fn helper(n: Int): Int { n * 2 }';
+        const session = new DocumentSession(document, {}, false);
+        expect(value(session.submit('fn secret(n: Int): Int { helper(n) + 1 }\nsecret(1)'))).toBe(
+            '3 : Int',
+        );
+        // The document is unchanged, and its own check does not list the prompt's definitions.
+        const editor = checkPlaygroundSource(document, {}, false);
+        expect(editor.items.map((item) => item.name)).toEqual(['helper']);
+    });
+
+    it('places a prompt runtime fault in its cell', () => {
+        const checker = playgroundPromptChecker('fn helper(n: Int): Int { n * 2 }', {}, false);
+        const outcome = runReplCell(
+            [],
+            {
+                id: 'spin',
+                text: 'fn spin(n: Int): Int { spin(n) }\nspin(0)',
+            },
+            { check: checker, limits: { maxSteps: 1_000 } },
+        );
+        expect(outcome.kind).toBe('error');
+        if (outcome.kind !== 'error') return;
+        expect(outcome.phase).toBe('runtime');
+        expect(outcome.diagnostics[0]).toMatchObject({
+            code: 'reference-step-limit',
+            primary: { cell: 'spin' },
+        });
+    });
+
+    it('keeps diagnostic origins: the editor document and the prompt cell', () => {
+        const broken = 'fn helper(n: Int): Int { n + "x" }';
+        const documentError = checkReplCell(
+            [],
+            { id: 'probe', text: '1' },
+            {
+                check: playgroundPromptChecker(broken, {}, false),
+            },
+        );
+        expect(documentError.kind).toBe('error');
+        if (documentError.kind === 'error')
+            expect(documentError.diagnostics[0]!.primary?.source?.kind).toBe('document');
+
+        const valid = 'fn helper(n: Int): Int { n + 1 }';
+        const cellError = checkReplCell(
+            [],
+            { id: 'bad', text: 'helper("x")' },
+            {
+                check: playgroundPromptChecker(valid, {}, false),
+            },
+        );
+        expect(cellError.kind).toBe('error');
+        if (cellError.kind === 'error')
+            expect(cellError.diagnostics[0]!.primary).toMatchObject({
+                cell: 'bad',
+                line: 1,
+                column: 8,
+            });
+    });
+});
+
+describe('reload replay', () => {
+    // The plan's reload fixture: each cell is its own submission.
+    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse := {name: String}\n';
+    const after =
+        'fn bigger(n: Int) { {value: n + 2, amount: 2} }\ntype Mouse := {name: String, age: Int}\n';
+    const cells: ReplFragment[] = [
+        { id: '1', text: 'fn bigtwo(n: Int) { bigger(n + 5) }' },
+        { id: '2', text: 'fn mouseName(m: Mouse) { m.name }' },
+        { id: '3', text: 'fn veryBig(n: Int) { bigger(bigger(n)) }' },
+        { id: '4', text: 'const june = Mouse.{name: "June"}' },
+    ];
+    const checker = (document: string) =>
+        playgroundPromptChecker(document, { typeErrors: 'defer' });
+    const replayed = (ledger: readonly ReplFragment[], document: string) => {
+        const result = replayReplLedger(ledger, checker(document));
+        if (result.kind !== 'replayed')
+            throw new Error(`expected a replay, got ${JSON.stringify(result)}`);
+        return result;
+    };
+    const typeOf = (result: ReturnType<typeof replayed>, name: string) =>
+        result.declared.find((entry) => entry.name === name)?.type;
+
+    it('drops exactly the fixture cells the new document breaks', () => {
+        const result = replayed(cells, after);
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['1', '2']);
+        expect(result.drops.map((drop) => ({ cell: drop.cell, names: drop.names }))).toEqual([
+            { cell: '3', names: ['veryBig'] },
+            { cell: '4', names: ['june'] },
+        ]);
+        expect(result.drops.every((drop) => drop.diagnostics.length > 0)).toBe(true);
+        expect(result.declared.map((entry) => entry.name)).toEqual(['bigtwo', 'mouseName']);
+    });
+
+    it('refreshes survivor types from the new check instead of comparing signatures', () => {
+        const old = replayed(cells, before);
+        const fresh = replayed(cells, after);
+        // `bigger` keeps its `(Int)` parameter but now returns a record, so `bigtwo` does too.
+        expect(typeOf(fresh, 'bigtwo')).not.toBe(typeOf(old, 'bigtwo'));
+        expect(typeOf(fresh, 'bigtwo')).toContain('amount');
+        expect(typeOf(fresh, 'mouseName')).toBe(typeOf(old, 'mouseName'));
+    });
+
+    it('keeps an independent later cell and drops a dependent one', () => {
+        const ledger: ReplFragment[] = [
+            ...cells,
+            { id: '5', text: 'fn juneName() { june.name }' },
+            { id: '6', text: 'fn independent(n: Int) { n * 2 }' },
+            { id: '7', text: 'fn usesIndependent(n: Int) { independent(n) + 1 }' },
+        ];
+        const result = replayed(ledger, after);
+        // `juneName` depends on the dropped `june`; the independent pair after it survives.
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['1', '2', '6', '7']);
+        expect(result.drops.map((drop) => [drop.cell, drop.names])).toEqual([
+            ['3', ['veryBig']],
+            ['4', ['june']],
+            ['5', ['juneName']],
+        ]);
+        expect(
+            result.drops.find((drop) => drop.cell === '5')!.diagnostics.map((one) => one.code),
+        ).toContain('unbound-name');
+    });
+
+    it('removes a whole multi-declaration cell, including its compatible names', () => {
+        const ledger: ReplFragment[] = [
+            { id: '1', text: 'const june = Mouse.{name: "June"}\nconst answer = 42' },
+            { id: '2', text: 'const doubled = answer * 2' },
+            { id: '3', text: 'fn fine(n: Int) { n + 1 }' },
+        ];
+        const result = replayed(ledger, after);
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['3']);
+        // `answer` alone would fit, but it leaves with its failing cell, so `doubled` goes too.
+        expect(result.drops.map((drop) => [drop.cell, drop.names])).toEqual([
+            ['1', ['june', 'answer']],
+            ['2', ['doubled']],
+        ]);
+    });
+
+    it('keeps everything on a same-type edit and observes the new behavior', () => {
+        const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse := {name: String}\n';
+        const result = replayed(cells, sameType);
+        expect(result.drops).toEqual([]);
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4']);
+        // The next prompt call runs against the new definition, with no warning.
+        expect(
+            value(
+                runReplCell(
+                    result.survivors,
+                    { id: 'probe', text: 'bigger(1)' },
+                    {
+                        check: checker(sameType),
+                    },
+                ),
+            ),
+        ).toBe('4 : Int');
     });
 });
 

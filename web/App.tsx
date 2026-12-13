@@ -1,6 +1,5 @@
 import React from 'react';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
-import { useProgram } from './useProgram.ts';
 import { useCompiledProgram } from './useCompiledProgram.ts';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
 import { backends, type Backend } from './backends.ts';
@@ -16,8 +15,7 @@ import {
 import { declaredOnlyLabel, leafLabel, siteLabel, type CaseKind } from './throw-labels.ts';
 import { formatSource } from './format-source.ts';
 import { useRepl } from './useRepl.ts';
-import { ReplPanel } from './ReplPanel.tsx';
-import { FilesPanel } from './FilesPanel.tsx';
+import { ReplPanel, type ReplRunnerView } from './ReplPanel.tsx';
 import { MemoryFiles } from './demo-io-host.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
@@ -30,58 +28,106 @@ const views: { id: View; label: string }[] = [
     { id: 'typed', label: 'Typed IR' },
 ];
 
-const lowerTabs: { id: 'console' | 'repl'; label: string }[] = [
-    { id: 'console', label: 'Console' },
-    { id: 'repl', label: 'REPL' },
-];
-
 export function App() {
     const [code, setCode] = React.useState(samples.hello.source);
     const [sample, setSample] = React.useState('hello');
-    const [line, setLine] = React.useState('');
     const [backend, setBackend] = React.useState<Backend>('c');
     const [view, setView] = React.useState<View>('types');
     const [copied, setCopied] = React.useState(false);
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
+    const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
+    // The platform's files outlive a run, so a program can read what an earlier one wrote.
+    const files = React.useMemo(() => new MemoryFiles(), []);
+    const compiled = useCompiledProgram(files);
+    /** The compiled adapter has its own runner; auto-reload must wait for it. */
+    const compiledBusy = React.useRef(false);
+    compiledBusy.current = compiled.status !== 'idle';
+    const repl = useRepl(files, { externalBusy: () => compiledBusy.current });
+    /**
+     * Every editor source change is fed to the session, which debounces and prepares only the
+     * newest snapshot. Autoformat and example selection take the same path as typing.
+     */
+    const changeCode = (source: string) => {
+        setCode(source);
+        repl.setEditorSource(source);
+    };
     const autoformat = () => {
         try {
-            setCode(formatSource(code));
+            changeCode(formatSource(code));
             setFormatError('');
         } catch (error) {
             setFormatError(error instanceof Error ? error.message : String(error));
         }
     };
-    const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
-    // The platform's files outlive a run, so a program can read what an earlier one wrote.
-    const files = React.useMemo(() => new MemoryFiles(), []);
-    const reference = useProgram(files);
-    const compiled = useCompiledProgram(files);
-    const runner = runMode === 'compiled' ? compiled : reference;
-    const { output, result, typeErrors, status, start, sendLine, sendKey } = runner;
-    const repl = useRepl();
-    const [lowerTab, setLowerTab] = React.useState<'console' | 'repl'>('console');
-    // Stop belongs to the panel the user is looking at: the REPL never shares it with the editor.
+    /** Which runner's terminal is shown: prompt cells always use the reference worker. */
+    const [execution, setExecution] = React.useState<'reference' | 'compiled'>('reference');
+    // An automatic run always uses the reference worker, so show that terminal while it runs.
+    React.useEffect(() => {
+        if (repl.state.runAutomatic && repl.state.status !== 'idle') setExecution('reference');
+    }, [repl.state.runAutomatic, repl.state.status]);
+    // The compiled adapter released the slot: prepare the newest edit held during its run.
+    React.useEffect(() => {
+        if (compiled.status === 'idle') repl.notifyExternalIdle();
+    }, [compiled.status]);
+    const busy = repl.state.running || compiled.status !== 'idle';
     const stop = () => {
-        if (lowerTab === 'repl') repl.stop();
-        else {
-            reference.stop();
-            compiled.stop();
+        if (compiled.status !== 'idle') compiled.stop();
+        else repl.stop();
+    };
+    const run = async () => {
+        if (busy) return;
+        setExecution(runMode);
+        if (runMode === 'reference') {
+            await repl.runDocument(code);
+        } else {
+            // Activate the same checked scope, then run the entry through the compiled adapter.
+            const activated = await repl.runDocument(code, { execute: false });
+            if (activated.kind === 'activated' && activated.entry) compiled.start(code);
+            else if (activated.kind !== 'proposed') compiled.reset();
+            // A proposal defers activation; Continue starts the compiled entry.
         }
     };
-    const stoppable = lowerTab === 'repl' ? repl.state.running : status !== 'idle';
-    const run = () => {
-        setLowerTab('console');
-        start(code);
+    /** Confirm the pending reload; the compiled adapter starts after its scope is applied. */
+    const continueReload = () => {
+        // An automatic reload always runs on the reference worker, which the session starts.
+        // Only an explicit compiled Run leaves the entry for `compiled.start` below.
+        if (repl.state.proposal?.automatic) {
+            repl.continueProposal();
+            return;
+        }
+        const result = repl.continueProposal();
+        if (result.kind !== 'activated' || execution !== 'compiled') return;
+        if (result.entry) compiled.start(code);
+        else compiled.reset();
     };
     const reset = () => {
-        reference.reset();
+        repl.reset();
         compiled.reset();
     };
+    const runner: ReplRunnerView =
+        execution === 'compiled'
+            ? {
+                  output: compiled.output,
+                  result: compiled.result,
+                  typeErrors: compiled.typeErrors,
+                  status: compiled.status,
+                  automatic: false,
+                  sendLine: compiled.sendLine,
+                  sendKey: compiled.sendKey,
+              }
+            : {
+                  output: repl.state.output,
+                  result: repl.state.result,
+                  typeErrors: repl.state.typeErrors,
+                  status: repl.state.status,
+                  automatic: repl.state.runAutomatic,
+                  sendLine: repl.sendLine,
+                  sendKey: repl.sendKey,
+              };
     const inspection = useInspection(code, backend);
     const editor = React.useRef<SourceEditorHandle>(null);
-    const screen = React.useRef<HTMLPreElement>(null);
     const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set());
     const text =
         view === 'types'
@@ -96,9 +142,6 @@ export function App() {
                   .filter(Boolean)
                   .join('\n\n') || undefined
             : inspection.result?.error;
-    React.useEffect(() => {
-        if (status === 'key') screen.current?.focus();
-    }, [status]);
     React.useEffect(() => {
         setCopied(false);
     }, [text]);
@@ -134,15 +177,15 @@ export function App() {
                 </div>
                 <div className="header-actions">
                     <span className="shortcut">⌘ / Ctrl + Enter to run</span>
-                    <button onClick={stop} disabled={!stoppable}>
+                    <button onClick={stop} disabled={!busy}>
                         Stop
                     </button>
-                    <button className="primary" onClick={run}>
+                    <button className="primary" onClick={run} disabled={busy}>
                         ▶ Run
                     </button>
                 </div>
             </header>
-            <div className={`editor-grid ${lowerTab === 'repl' ? 'repl-open' : ''}`}>
+            <div className="editor-grid session-open">
                 <section className="panel source-panel" aria-label="Source editor">
                     <div className="panel-toolbar">
                         <div>
@@ -156,9 +199,8 @@ export function App() {
                                 onChange={(event) => {
                                     const key = event.target.value as keyof typeof samples;
                                     reset();
-                                    setLine('');
                                     setSample(key);
-                                    setCode(samples[key].source);
+                                    changeCode(samples[key].source);
                                 }}
                             >
                                 <option value="custom" disabled>
@@ -190,7 +232,7 @@ export function App() {
                         ref={editor}
                         value={code}
                         onChange={(source) => {
-                            setCode(source);
+                            changeCode(source);
                             setSample('custom');
                         }}
                     />
@@ -201,126 +243,27 @@ export function App() {
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>
-                <section className="panel console-panel" aria-label="Console and REPL">
-                    <div className="tabs lower-tabs" role="tablist" aria-label="Console views">
-                        {lowerTabs.map((tab, index) => {
-                            const busy = tab.id === 'repl' ? repl.state.running : status !== 'idle';
-                            return (
-                                <button
-                                    key={tab.id}
-                                    id={`tab-${tab.id}`}
-                                    role="tab"
-                                    aria-selected={lowerTab === tab.id}
-                                    aria-controls={`${tab.id}-panel`}
-                                    tabIndex={lowerTab === tab.id ? 0 : -1}
-                                    onClick={() => setLowerTab(tab.id)}
-                                    onKeyDown={(event) => {
-                                        const next =
-                                            event.key === 'ArrowRight' || event.key === 'ArrowLeft'
-                                                ? (index + 1) % lowerTabs.length
-                                                : event.key === 'Home'
-                                                  ? 0
-                                                  : event.key === 'End'
-                                                    ? lowerTabs.length - 1
-                                                    : -1;
-                                        if (next >= 0) {
-                                            event.preventDefault();
-                                            setLowerTab(lowerTabs[next].id);
-                                            document
-                                                .getElementById(`tab-${lowerTabs[next].id}`)
-                                                ?.focus();
-                                        }
-                                    }}
-                                >
-                                    <span className={`status-dot ${busy ? 'active' : ''}`} />{' '}
-                                    {tab.label}
-                                    {busy && <span className="visually-hidden"> (running)</span>}
-                                </button>
-                            );
-                        })}
-                    </div>
-                    <div
-                        className="console-view"
-                        id="console-panel"
-                        role="tabpanel"
-                        aria-labelledby="tab-console"
-                        hidden={lowerTab !== 'console'}
-                    >
-                        <div className="console-heading">
-                            <h2>Console</h2>
-                            <label className="select-label">
-                                Run
-                                <select
-                                    value={runMode}
-                                    onChange={(event) => {
-                                        reset();
-                                        setRunMode(event.target.value as 'reference' | 'compiled');
-                                    }}
-                                >
-                                    <option value="reference">Reference interpreter</option>
-                                    <option value="compiled">Compiled TypeScript</option>
-                                </select>
-                            </label>
-                            <span className="console-status">
-                                {status === 'key'
-                                    ? 'Waiting for keys · focus console'
-                                    : status === 'input'
-                                      ? 'Waiting for input'
-                                      : status === 'running'
-                                        ? 'Running'
-                                        : runMode === 'compiled'
-                                          ? 'Compiled TypeScript'
-                                          : 'Reference interpreter'}
-                            </span>
-                        </div>
-                        <pre
-                            className="console-output"
-                            ref={screen}
-                            tabIndex={0}
-                            aria-label="Program output"
-                            onKeyDown={(event) => {
-                                if (
-                                    status === 'idle' ||
-                                    event.metaKey ||
-                                    event.ctrlKey ||
-                                    event.altKey
-                                )
-                                    return;
-                                const key = event.key === 'Enter' ? '\n' : event.key;
-                                if (key.length !== 1 || key.charCodeAt(0) > 127) return;
-                                event.preventDefault();
-                                sendKey(key);
-                            }}
-                        >
-                            {output || (!result ? 'Run your code to see its output here.' : '')}
-                        </pre>
-                        {status === 'input' && (
-                            <form
-                                className="console-input"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    sendLine(line);
-                                    setLine('');
-                                }}
-                            >
-                                <input
-                                    autoFocus
-                                    aria-label="Program input"
-                                    value={line}
-                                    onChange={(event) => setLine(event.target.value)}
-                                />
-                                <button type="submit">Send ↵</button>
-                            </form>
-                        )}
-                        {typeErrors && (
-                            <pre className="diagnostic" role="alert">
-                                {typeErrors}
-                            </pre>
-                        )}
-                        {result && <pre className="run-result">{result}</pre>}
-                        <FilesPanel files={files} />
-                    </div>
-                    <ReplPanel repl={repl} active={lowerTab === 'repl'} />
+                <section className="panel console-panel" aria-label="Session">
+                    <ReplPanel
+                        repl={repl}
+                        source={code}
+                        runner={runner}
+                        runnerKind={execution}
+                        busy={busy}
+                        runMode={runMode}
+                        onRunMode={(mode) => {
+                            if (mode === runMode) return;
+                            compiled.reset();
+                            setRunMode(mode);
+                        }}
+                        onRun={run}
+                        onStop={stop}
+                        onReset={reset}
+                        onPromptRun={() => setExecution('reference')}
+                        onReloadContinue={continueReload}
+                        onReloadCancel={() => repl.cancelProposal()}
+                        files={files}
+                    />
                 </section>
                 <section className="panel compiler-panel" aria-label="Compiler output">
                     <div className="panel-toolbar">
