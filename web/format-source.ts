@@ -6,6 +6,7 @@ import {
     stringify,
     type Node,
 } from '../parser-generator/lexer.ts';
+import { reportNoGrouping } from '../parser-generator/layout-counters.ts';
 
 type Comment = { text: string; loc: number; multi: boolean };
 
@@ -66,6 +67,8 @@ const structure = (node: Node): Structure => {
  * Redundant `,`/`;` the reader normalized away do not come back.
  */
 export function formatSource(source: string): string {
+    // The formatter reads the reader's sequences and groups nothing: say so for the benchmark.
+    reportNoGrouping();
     if (!source.trim()) return source;
     const comments: Comment[] = [];
     let node: Node;

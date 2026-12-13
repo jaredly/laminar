@@ -636,3 +636,126 @@ narrow `ListKind`; report explicit zero counters for the formatter bench rows; t
 profiling (sound prefix pruning, lazy failure messages, indexing of partitions for right recursion);
 `src/value-passing/fixtures.ts` has no caller (it was ported, not removed). Evidence for repeated-prefix
 chunks is still not recorded (stage 3).
+
+## 11. Stage 6 record: validation, benchmark and removal of the projection machinery
+
+What was removed. `layout.ts` is now only the layout vocabulary (`compileLayout`, `canonicalKind`,
+`layoutLevel`, `LayoutKind`, `PatternKind`). `ProjectionSession` (`project`/`intern`/`slice`/`listSlice`),
+`projectFragment`, `Projection`, `SourceFragment`, `sourceFragment`/`sequenceFragment`, `fragmentFromNode`,
+`emptyFragmentFailure`, `sourceContents` and the lazy-facade helpers are gone. The archived 5589c38 is the
+only projection left, loaded from git by `archived-baseline.ts` in tests (`layout-cursor.test.ts`,
+`direct-matching.test.ts`) and the benchmark.
+
+- `ListKind` is `'"' | ',' | ';'`, the lists a reader makes. Pattern and layout operations use
+  `PatternKind = LayoutKind | ListKind`. `GroupedList` (a `dsl.list` with a layout kind) stays a member of
+  `Node` only as printing input and as legacy input. The one place that turns it into sequence boundaries is
+  `parser-generator/legacy-input.ts` (`sourceFromNode`, `adaptInput`), used once at the entry of
+  `Grammar.parse`/`parsePat`/`trace`, the rule-set `parse`/`parsePat`, `highlight.captureSyntax` and
+  `syntaxDiagnostic(s)` given a node. No reader, no production partitioning and no printer calls it, and it
+  builds no grouped tree: it builds the same shallow sequence the reader would.
+- Reader-internal punctuation tracking (`RawSeparator`, used inside `structureSourceSequence` to decide where a
+  fixed list begins and ends) is kept: it is structure, nothing is stored from it. No separator metadata is
+  left on a node.
+- Oracle tests no longer touch a live projection. `layout.test.ts` and `source-layout.test.ts` state the
+  hand-written contracts through `LayoutSession`; `layout-oracle.ts` (test support) holds the grouping-shape
+  helpers shared with the oracle comparison in `layout-cursor.test.ts`. The "no projection runs" tests now
+  assert that the module exports none (`direct-matching.test.ts`) instead of patching a class.
+- `layout-counters.ts` holds the benchmark counter protocol. `LayoutSession` and `formatSource` both call
+  `reportNoGrouping()`, so the formatter rows report explicit zeros for `groupingNodes` and
+  `projectionFrames` (the allocation gate passes on every counted phase).
+
+What was done for speed. Profiling the stage 5 tree (`--cpu-prof`) put about a fifth of the matcher in
+building failure messages and the quadratic cost in repeated `**` prefixes and `partition` scans:
+
+- Failures are lazy (`Refusal` in `grammar-lexer.ts`). A refusal is its own match result (`type`,
+  `failure`), records a position (or the input whose position is looked up on first read) and a message
+  function with two arguments, and builds the words, the per-option `children` and the `rule.node` of those
+  children only when read (`debugFailures`, tests). Nothing stringifies a source tree for a failure that
+  nobody reads. `RuleRefusal` keeps the options' results and an uncharged operation session for the node.
+- `**` prefix attempts are pruned, soundly: a one-entry chunk is refused at once when the option's list
+  cannot take one item or its only item is a literal or wrapper the entry is not; a longer prefix is not tried
+  when its kind under the callee's layout (the weakest class inside it, `PrefixKinds` in `layout-shape.ts`) is
+  not the option's kind, and the search stops when longer prefixes can only get weaker than that kind; when
+  the callee reads as the caller did, a fixed-arity option stops at its arity. `highlight.ts` applies the kind
+  and arity cuts that cannot change a chosen match (a blank or an equal-but-incomplete match never beats the
+  one already chosen).
+- `LayoutSession` indexes the gaps of a sequence once per layout (`RankIndex`, ranges with at least 24 inner
+  gaps) so the weakest class, the child count and each boundary of any long range are found without scanning
+  it: right recursion through `rest` and repeated prefixes no longer rescan. `Partition` is a class with a
+  lazy `bounds`, and a boundary range has a numeric identity key.
+- Smaller: failure-cache option keys are made once, leaf tokens use a stack instead of a slot, the last slot is
+  remembered, plain regexps use `test`, the reader tests for `/*` before comparing the comment pattern
+  (`get source`/`get flags` were a quarter of reader time, in the original reader too) and `highlight.ts`
+  looks capture specifications up by rule once.
+
+Validation (Apple M5 Pro, Bun 1.4.2, `bun bench/layout-matching.ts --check`, full corpus, 7 samples, three
+arms, one run; ratios of same-run medians). Current over original and projected over original:
+
+| workload/phase               | original ms | current ms | current/orig | budget | projected/orig |
+| ---------------------------- | ----------- | ---------- | ------------ | ------ | -------------- |
+| corpus-valid/reader          | 21.1        | 19.6       | 0.93x        | 1.5x   | 1.51x          |
+| corpus-valid/matcher         | 89.7        | 56.6       | 0.63x        | 1.25x  | 3.16x          |
+| corpus-valid/strict          | 118.0       | 78.9       | 0.67x        | 1.25x  | 2.93x          |
+| corpus-valid/report          | 132.2       | 83.9       | 0.63x        | 1.25x  | 2.63x          |
+| corpus-valid/color           | 186.2       | 213.8      | 1.15x        | 1.25x  | 2.17x          |
+| corpus-valid/format          | 39.6        | 37.6       | 0.95x        | 1.25x  | 2.22x          |
+| corpus-invalid/strict        | 6.0         | 6.5        | 1.08x        | 1.25x  | 2.88x          |
+| corpus-invalid/color         | 20.0        | 22.9       | 1.14x        | 1.25x  | 1.78x          |
+| many-small-items/reader      | 7.2         | 9.3        | 1.29x        | 1.5x   | 1.70x          |
+| many-small-items/strict      | 48.2        | 31.9       | 0.66x        | 1.25x  | 2.14x          |
+| many-small-items/color       | 27.4        | 67.7       | 2.48x        | 1.25x  | 3.99x          |
+| large-sequences/matcher      | 4.5         | 4.2        | 0.95x        | 2.0x   | 79.8x          |
+| large-sequences/color        | 14.0        | 12.8       | 0.92x        | 2.0x   | 3.11x          |
+| deep-nesting/matcher         | 2.0         | 1.5        | 0.72x        | 2.0x   | 66.0x          |
+| deep-nesting/color           | 4.2         | 4.5        | 1.08x        | 2.0x   | 16.6x          |
+| malformed/matcher            | 4.4         | 2.9        | 0.66x        | 2.0x   | 89.2x          |
+| malformed/color              | 25.8        | 35.6       | 1.38x        | 2.0x   | 3.28x          |
+| repetition-ambiguity/matcher | 1.0         | 1.0        | 0.96x        | 2.0x   | 227x           |
+| repetition-ambiguity/strict  | 4.0         | 3.8        | 0.95x        | 2.0x   | 59.2x          |
+
+(Other rows are in the same range; the run's complete table is reproduced by the command.) Every phase is
+within its budget against the original except `many-small-items/color`; no phase is slower than the
+projected arm; `groupingNodes` and `projectionFrames` are explicitly 0 in every counted phase, formatter
+included. Budget gates that still fail in that run:
+
+1. `many-small-items/color` 2.48x (budget 1.25x) and its worst input `items-large` 3.27x. Both arms
+   exhaust the 500,000-step highlighting budget on the 1,200-function file, and they stop at different places:
+   the original charged its projection work to the same budget, so it stops after about 30 ms of matching,
+   while the direct matcher spends the same steps on 70 ms to 110 ms of cheaper-per-step work. `items-small`
+   (no exhaustion) is 1.2x. Not changed: lowering the default budget would change colors; the original's outcome
+   already differs from both later arms on this input.
+2. Worst single input, which the gate takes from one call of a (sub-)millisecond input: `corpus-valid/strict`
+   (`sqlite/platform/Driver.lm` 2.08x), `corpus-valid/format` (`server-pool.lm` 2.06x) and `malformed/color`
+   (`bad-tail` 2.08x). Which input is worst changes from run to run (earlier runs named `zlib-stored.lm`,
+   `server.lm`, `report.lm`), and a steady-state loop on those files measures the current reader equal to or faster
+   than the original (zlib-stored 0.33 ms against 0.40 ms), so they look like a pause landing in one call.
+   They are reported as failures, not excluded. `bad-tail` (a 100-term sum with a trailing operator, refused)
+   is real: matcher 1.6x of the original (0.8 ms against 0.5 ms) and in the color phase 2.0x.
+
+Differentials against f7c9d6f (extracted next to the working tree, same inputs through both): `parseSource`
+(items with spans and values, diagnostics with codes, messages, primary spans and help, recoveries,
+completeness), `highlightSource` (spans and completeness), `formatSource`, `checkedEntry` and `caughtEntry` over
+all 498 repository `.lm` files and 7,470 seeded mutations (character deleted or duplicated, or one of
+`=> { ( , ; -> = let : } ) \n " [ .` inserted): 7,968 inputs, 0 differences in every output. The corpus
+counts: 498 `.lm` files, seven grammars (self, laminar, laminar-hs, json, self-back, both IR). Generated
+parsers (`bun run self`, `irp`, `laminar-parser`, and `src/value-passing/ir-parser.ts` from `ir.cst`) are
+byte-identical to the committed ones, and a second formatted self-generation pass agrees.
+
+Tests run: all of `parser-generator/` (177), and `test/` layout-migration, highlight, parser-recovery,
+diagnostics, diagnostics-coverage, diagnostics-mutations, web-format, doc-comments, source-consumers,
+production-partition (453 together with `parser-generator/`, 0 failures); each file of examples, compiler,
+typed-ir, typed-ir-throws, owned-lenses, records, method-calls, nominal-union, strings, pointers, infer,
+union, constructor-lens(-syntax), aslens(-patterns), lens-branches, elaborated, di, function-type-syntax,
+throws, legacy-lens-cleanup, opaque-syntax, mutual-recursion and deferred-type-errors: 0 failures except
+`deferred-type-errors` "rejects an effect the parameter does not allow", which fails identically at f7c9d6f.
+Failures already present at the plan's start and not touched (`boundary.test.ts` external-runtime artifacts,
+the `print-concrete` snapshot, `throws-execution` fixtures and the `json.cst` check of
+`layout-migration-probe.ts`) were not re-run as a gate and not masked. New tests: refusal laziness and
+rewording (`direct-matching.test.ts`), the shared `layout-oracle.ts` helpers.
+
+Intentional changes of this stage beyond section 5: `ListKind` is narrowed; `adaptInput`/`sourceFromNode`
+moved to `legacy-input.ts` (and `adaptInput` is no longer exported from `grammar-lexer.ts`); `Failure`
+objects the matcher makes are `Refusal`s (own `reason`, `loc`, `children`, `rule` are lazily computed
+accessors, so spreading one copies no words); highlighting and matching charge long ranges to their budgets
+once per sequence and layout instead of once per scanned range, so budget-bound results can differ at small
+explicit budgets (default-budget results over the corpus and mutations did not change).

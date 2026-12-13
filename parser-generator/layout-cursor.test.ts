@@ -4,14 +4,10 @@
 // design produced, without comparing the intentionally different node unions.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { extractBaseline, type ArchivedBaseline } from './archived-baseline.ts';
+import { directShape, oracleShape } from './layout-oracle.ts';
+import { sourceFromNode } from './legacy-input.ts';
 import { dsl, readSourceLayout, readSourceLayoutTolerant, type Node } from './lexer.ts';
-import {
-    compileLayout,
-    defaultLayout,
-    sourceFromNode,
-    type CompiledLayout,
-    type LayoutLevel,
-} from './layout.ts';
+import { compileLayout, defaultLayout, type CompiledLayout, type LayoutLevel } from './layout.ts';
 import {
     LayoutSession,
     atomAt,
@@ -178,67 +174,6 @@ function* sequencesOf(node: any): Generator<any> {
             yield* sequencesOf(atom);
     } else if (node.type === 'wrapper') yield* sequencesOf(node.child);
     else if (node.type === 'list') for (const child of node.children) yield* sequencesOf(child);
-}
-
-type Shape = string | { list: string; items: Shape[] } | { wrapper: string; child?: Shape };
-
-/** The logical grouping an oracle projection produced, as a neutral shape. */
-function oracleShape(node: any): Shape | undefined {
-    if (!node) return undefined;
-    if (node.type === 'id' || node.type === 'op') return node.text;
-    if (node.type === 'wrapper') return { wrapper: node.kind, child: oracleShape(node.child) };
-    return {
-        list: node.kind,
-        items: node.children.map((child: any) => oracleShape(child) as Shape),
-    };
-}
-
-/** The same logical grouping, derived only from the direct cursor operations. */
-function directShape(
-    session: LayoutSession,
-    layout: CompiledLayout,
-    input: LayoutInput,
-): Shape | undefined {
-    if (isRange(input)) {
-        if (input.start === input.end) return undefined;
-        if (input.end - input.start === 1 && input.boundary === undefined)
-            return directShape(session, layout, atomAt(input.owner, input.start));
-        const kind = session.outerKind(input, layout)!;
-        return {
-            list: kind,
-            items: session
-                .children(input, layout)
-                .map((child) => directShape(session, layout, child) as Shape),
-        };
-    }
-    switch (input.type) {
-        case 'id':
-        case 'op':
-            return input.text;
-        case 'empty':
-            return undefined;
-        case 'sequence':
-            return directShape(session, layout, sequenceRange(input));
-        case 'wrapper':
-            return {
-                wrapper: input.kind,
-                child: input.child ? directShape(session, layout, input.child) : undefined,
-            };
-        case 'list': {
-            if (input.kind === '"')
-                return {
-                    list: '"',
-                    items: input.children.map(
-                        (child) => directShape(session, layout, child) as Shape,
-                    ),
-                };
-            const items = input.children.flatMap((child) => {
-                const shape = directShape(session, layout, child);
-                return shape === undefined ? [] : [shape];
-            });
-            return items.length > 1 ? { list: input.kind, items } : items[0];
-        }
-    }
 }
 
 const rangesOf = (rng: Rng, length: number): [number, number][] => {

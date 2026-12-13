@@ -1,7 +1,30 @@
 import { expect, test } from 'bun:test';
 import { compact, LexError, readFile, readLines, readSourceLayout } from './lexer.ts';
-import { compileLayout, projectFragment, sourceFragment, sourceContents } from './layout.ts';
+import { compileLayout } from './layout.ts';
+import { LayoutSession, sequenceRange } from './layout-cursor.ts';
+import type { Node, SourceSequence } from './lexer.ts';
 const value = compileLayout(['\n', ':', ' ']);
+
+/** Walk lists, sequences, wrappers and interpolations directly through the tree. */
+function* sourceContents(contents: Node): Generator<Node> {
+    yield contents;
+    if (contents.type === 'empty') return;
+    if (contents.type === 'list') {
+        for (const child of contents.children) yield* sourceContents(child);
+        return;
+    }
+    if (contents.type !== 'sequence') return;
+    for (const atom of [contents.head, ...contents.tail.map(({ atom }) => atom)]) {
+        if (atom.type === 'wrapper') {
+            if (atom.child) yield* sourceContents(atom.child);
+        } else if (atom.type === 'list' && atom.kind !== '"') yield* sourceContents(atom);
+        else if (atom.type === 'list') {
+            for (const child of atom.children) {
+                if (child.type !== 'id') yield* sourceContents(child);
+            }
+        }
+    }
+}
 
 test('gaps keep exact source coverage and normalize leading, repeated, trailing punctuation', () => {
     const text = ' /*lead*/ {,x: 2,, y: 3,} //tail\n';
@@ -51,8 +74,10 @@ test('head/tail trees own nested contents and survive serialization', () => {
     expect(source.root.trailing.text).toBe(' //tail');
     expect(source.root.tail[0].gap.text).toBe(''); // f(...) adjacency
     const roundtrip = JSON.parse(JSON.stringify(source));
-    const project = (tree: typeof source) => projectFragment(sourceFragment(tree.root), value).node;
-    expect(project(roundtrip)).toEqual(project(source));
+    expect(roundtrip).toEqual(source);
+    const outer = (tree: typeof source) =>
+        new LayoutSession().outerKind(sequenceRange(tree.root as SourceSequence), value);
+    expect(outer(roundtrip)).toBe(outer(source));
     const call = source.root.tail[0].atom;
     if (call.type !== 'wrapper' || call.child?.type !== 'list') throw new Error('expected call');
     const first = call.child.children[0];
@@ -118,10 +143,7 @@ test('commas and semicolons are list nodes, never sequence gaps', () => {
     const colon = readSourceLayout('a,:\nb').root;
     if (colon.type !== 'list') throw new Error('expected a list');
     expect(colon.children[1]).toMatchObject({ type: 'sequence', leading: { kind: ':' } });
-    expect(projectFragment(sourceFragment(source.root), value).node).toMatchObject({
-        type: 'list',
-        kind: ';',
-    });
+    expect(new LayoutSession().outerKind(source.root, value)).toBe(';');
 });
 
 test('fixed lists keep newline scope and explicit continuation', () => {
@@ -155,8 +177,6 @@ test('redundant fixed punctuation normalizes to real children and keeps no ledge
             throw Error('expected wrapper');
         const contents = root.head.child;
         expect(JSON.stringify(root)).not.toContain('separators');
-        const projected = projectFragment(sourceFragment(root), value).node;
-        expect(projected?.type === 'wrapper' && 'separators' in projected).toBe(false);
         return contents?.type === 'list' ? contents.children.length : contents?.type;
     };
     expect(entries('[,a,,b,]')).toBe(entries('[a,b]'));

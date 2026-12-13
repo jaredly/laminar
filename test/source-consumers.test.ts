@@ -7,7 +7,6 @@ import { Failed } from '../src/frontend/recovery.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { syntaxDiagnostic, syntaxDiagnostics } from '../src/frontend/syntax-errors.ts';
 import { parseSource } from '../src/parse.ts';
-import { ProjectionSession } from '../parser-generator/layout.ts';
 import { bounded, sequenceRange } from '../parser-generator/layout-cursor.ts';
 import {
     readLines,
@@ -21,19 +20,6 @@ const sequence = (source: string) => {
     const root = readSourceLayout(source).root;
     if (root.type !== 'sequence') throw new Error(`expected a sequence for ${source}`);
     return root;
-};
-
-/** Run `work` where building a projected tree is an error. */
-const withoutProjection = <T>(work: () => T): T => {
-    const project = ProjectionSession.prototype.project;
-    ProjectionSession.prototype.project = () => {
-        throw new Error('this consumer must not project a grouped tree');
-    };
-    try {
-        return work();
-    } finally {
-        ProjectionSession.prototype.project = project;
-    }
 };
 
 // -- `braced` on an `if` part: an explicit capture, not a look at the node's shape ------------
@@ -72,7 +58,7 @@ it('takes braced blocks as the branches of an `if` without `then`', () => {
 
 const messages = (source: string) => {
     const root = sequence(source);
-    return withoutProjection(() => syntaxDiagnostic(sequenceRange(root)).message);
+    return syntaxDiagnostic(sequenceRange(root)).message;
 };
 
 it('explains an item from its source range without building grouped nodes', () => {
@@ -93,7 +79,7 @@ it('explains an item from its source range without building grouped nodes', () =
 it('finds the arms of a match that are wrong one by one', () => {
     const source = 'fn f(x) { match x { 1 -> 2\n 2 3\n 4 => 5 } }';
     const root = sequence(source);
-    const found = withoutProjection(() => syntaxDiagnostics(sequenceRange(root)));
+    const found = syntaxDiagnostics(sequenceRange(root));
     expect(found.map((d) => d.message)).toEqual([
         'expected `->` after the pattern of this arm',
         'a `match` arm uses `->`',
@@ -110,9 +96,7 @@ it('explains a `;` island among the atoms of a source sequence, as the item it i
     const root = sequence(source);
     const island = root.tail.findIndex(({ atom }) => atom.type === 'list') + 1;
     expect(island).toBeGreaterThan(0);
-    const diagnostic = withoutProjection(() =>
-        syntaxDiagnostic(sequenceRange(root, island, island + 1)),
-    );
+    const diagnostic = syntaxDiagnostic(sequenceRange(root, island, island + 1));
     expect(diagnostic.message).toBe('items go on lines of their own, with no `;`');
     // It points just after the first item, where the `;` is written.
     expect(diagnostic.primary!.span.start).toBe(source.indexOf('type X') + 'type X'.length);
@@ -125,9 +109,7 @@ it('explains a grouped legacy node and the source range it stands for alike', ()
     for (const source of ['let x', 'fn f(x) { match x { a => 1 } }', 'fn f() { if c 1 else 2 }']) {
         const legacy = syntaxDiagnostic(readLines(source).nodes[0] as Node);
         expect(legacy.message).toBe(messages(source));
-        expect(legacy.primary).toEqual(
-            withoutProjection(() => syntaxDiagnostic(sequenceRange(sequence(source)))).primary,
-        );
+        expect(legacy.primary).toEqual(syntaxDiagnostic(sequenceRange(sequence(source))).primary);
     }
 });
 
@@ -160,9 +142,7 @@ it('prints redundant commas and semicolons as the normalized list', () => {
 });
 
 it('formats without projecting, keeping comments and refusing broken input', () => {
-    withoutProjection(() => {
-        expect(formatSource('fn  id(x)   {x}\n id(  2 )')).toBe('fn id(x) {x}\nid(2)\n');
-        expect(formatSource('a: b c // note\n/* x */ d')).toBe('a: b c\n// note\n/* x */ d\n');
-        expect(() => formatSource('fn f(x) {')).toThrow();
-    });
+    expect(formatSource('fn  id(x)   {x}\n id(  2 )')).toBe('fn id(x) {x}\nid(2)\n');
+    expect(formatSource('a: b c // note\n/* x */ d')).toBe('a: b c\n// note\n/* x */ d\n');
+    expect(() => formatSource('fn f(x) {')).toThrow();
 });

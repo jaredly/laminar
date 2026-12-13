@@ -1,9 +1,10 @@
-import { defaultLayout, type LayoutKind } from './layout.ts';
+import { defaultLayout, type LayoutKind, type PatternKind } from './layout.ts';
 import { LayoutSession } from './layout-cursor.ts';
 import { itemsOf, nodeOfInput } from './layout-shape.ts';
 
 export type WrapperKind = '{' | '[' | '(' | '<' | '[:' | '{:' | '(:';
-export type ListKind = ' ' | ':' | '' | '\n' | '"' | ',' | ';';
+/** The lists a reader makes: fixed lists (`,` and `;`) and strings. Layout kinds are gaps, not lists. */
+export type ListKind = '"' | ',' | ';';
 const closer = {
     '(': ')',
     '{': '}',
@@ -55,14 +56,27 @@ export type Node =
     | { type: 'op'; text: string; loc: Loc; end?: Loc }
     | Wrapper
     | { type: 'list'; kind: ListKind; children: Node[]; loc: Loc; end?: Loc }
+    | GroupedList
     | SourceSequence
     | EmptySource;
+/**
+ * The grouped form of a layout separator, as `dsl.list(' ', ...)` builds it. It prints
+ * (`stringify`) and the matcher reads it only through the legacy-input adapter
+ * (`legacy-input.ts`); the reader and production consumers never make one.
+ */
+export type GroupedList = {
+    type: 'list';
+    kind: LayoutKind;
+    children: Node[];
+    loc: Loc;
+    end?: Loc;
+};
 export type Id = Node & { type: 'id' };
 export type List = Node & { type: 'list' };
 export type Op = Node & { type: 'op' };
 
-const listKinds: readonly ListKind[] = [' ', ':', '', '\n', '"', ',', ';'];
-const makeList = (kind: ListKind, children: (Node | string)[]): List => {
+const listKinds: readonly PatternKind[] = [' ', ':', '', '\n', '"', ',', ';'];
+const makeList = (kind: PatternKind, children: (Node | string)[]): List => {
     if (!listKinds.includes(kind))
         throw new TypeError(`unknown list kind: ${JSON.stringify(kind)}`);
     return {
@@ -70,16 +84,16 @@ const makeList = (kind: ListKind, children: (Node | string)[]): List => {
         kind,
         loc: -1,
         children: children.map((child) => (typeof child === 'string' ? dsl.i(child) : child)),
-    };
+    } as List;
 };
 
 export const dsl = {
     /** Legacy wrapper+list shorthand. Use w/list when a spelling such as `[:` is ambiguous. */
     l: (kind: string, children: (Node | string)[]): Node => {
-        if (listKinds.includes(kind as ListKind)) return makeList(kind as ListKind, children);
+        if (listKinds.includes(kind as PatternKind)) return makeList(kind as PatternKind, children);
         // A three-character spelling can include a two-character opener, e.g. `[:,`.
         const opener = kind.slice(0, -1) as WrapperKind;
-        const listKind = kind.slice(-1) as ListKind;
+        const listKind = kind.slice(-1) as PatternKind;
         if (!Object.hasOwn(closer, opener) || !listKinds.includes(listKind))
             throw new TypeError(`unknown wrapper/list shorthand: ${JSON.stringify(kind)}`);
         return dsl.w(opener, makeList(listKind, children));
@@ -506,8 +520,9 @@ const validateConfig = (config: Config) => {
 };
 
 const defaultBlockComment = (config: Config) =>
-    config.multiComment?.source === multiCommentrx.source &&
-    config.multiComment.flags === multiCommentrx.flags;
+    config.multiComment === multiCommentrx ||
+    (config.multiComment?.source === multiCommentrx.source &&
+        config.multiComment.flags === multiCommentrx.flags);
 
 /** Shared by structural reading and lossless scanning; never consumes preceding whitespace. */
 const readComment = (i: number, text: string, config: Config) => {
@@ -536,7 +551,7 @@ const readId = (i: number, text: string, config: Config): void | { i: number; no
             if (
                 (text.startsWith('//', at) || text.startsWith('/*', at)) &&
                 (readComment(at, text, config) ||
-                    (defaultBlockComment(config) && text.startsWith('/*', at)))
+                    (text.startsWith('/*', at) && defaultBlockComment(config)))
             ) {
                 end = at;
                 break;
@@ -572,7 +587,7 @@ const angleOpener = (
     angleOperator(token.text, config);
 
 /** Fixed ordinary-node compatibility ordering; source rules use compiled layouts. */
-export const listLevels: ListKind[] = ['\n', ';', ',', ' ', ':', ''];
+export const listLevels: PatternKind[] = ['\n', ';', ',', ' ', ':', ''];
 
 /** Reader repairs are side metadata; strict nodes and grammar acceptance stay unchanged. */
 export type ReaderRecovery =
@@ -829,7 +844,15 @@ type RawSourceSequence =
 
 /** Classify trivia text once. A colon outranks everything; comments separate like whitespace. */
 const gapKind = (text: string, colon: boolean): SourceGap['kind'] =>
-    colon ? ':' : text.includes('\n') ? '\n' : text.replace(/\r/g, '').length ? ' ' : '';
+    colon
+        ? ':'
+        : text.length === 0
+          ? ''
+          : text.includes('\n')
+            ? '\n'
+            : !text.includes('\r') || text.replace(/\r/g, '').length
+              ? ' '
+              : '';
 
 /** Build the fixed list islands, keeping only classified gaps in sequences. */
 const structureSourceSequence = (raw: RawSourceSequence, text: string): Node => {
@@ -1000,7 +1023,7 @@ const readSourceSequence = (
                         }
                         continue;
                     }
-                    if (defaultBlockComment(config) && text.startsWith('/*', i))
+                    if (text.startsWith('/*', i) && defaultBlockComment(config))
                         throw new LexError(
                             i,
                             'this block comment is never closed',
@@ -1225,7 +1248,7 @@ export function scanSource(text: string, config = defaultConfig): SourceToken[] 
             i = emit(i, comment.end, 'comment');
             continue;
         }
-        if (defaultBlockComment(config) && text.startsWith('/*', i)) {
+        if (text.startsWith('/*', i) && defaultBlockComment(config)) {
             i = emit(i, text.length, 'comment');
             continue;
         }

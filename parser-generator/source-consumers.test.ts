@@ -20,7 +20,7 @@ import { compact, dsl, grammarConfig, readFile, readSourceLayout, stringify } fr
 import { toFile, toSyntax } from './toFile.ts';
 import { findDeepest, showDeepest, showFull } from './debugFailures.ts';
 import { sequenceRange } from './layout-cursor.ts';
-import { ProjectionSession, compileLayout } from './layout.ts';
+import { compileLayout } from './layout.ts';
 import { evidenceKey, TraceEvidence } from './trace-evidence.ts';
 
 const sequence = (node: Node) => {
@@ -165,24 +165,16 @@ it('records evidence by source range and layout, with no projected nodes', () =>
     const root = sequence(readSourceLayout('let x\nlet y z').root);
     const first = sequenceRange(root, 0, 2);
     const second = sequenceRange(root, 2, 5);
-    const project = ProjectionSession.prototype.project;
-    ProjectionSession.prototype.project = () => {
-        throw new Error('tracing must not project');
-    };
-    try {
-        const layout = g.layoutForRule('Item');
-        const accepted = g.traceInput('Item', first);
-        expect(accepted.layout).toBe(layout);
-        expect(accepted.evidence.matched(first, layout)).toBe(true);
-        const refused = g.traceInput('Item', second);
-        expect(refused.evidence.matched(second, layout)).toBe(false);
-        expect(refused.evidence.refused(second, layout)?.has('Pair')).toBe(true);
-        // Another range, or the same range under another layout, has no evidence.
-        expect(refused.evidence.refused(first, layout)).toBeUndefined();
-        expect(refused.evidence.refused(second, compileLayout([':', ' ', '\n']))).toBeUndefined();
-    } finally {
-        ProjectionSession.prototype.project = project;
-    }
+    const layout = g.layoutForRule('Item');
+    const accepted = g.traceInput('Item', first);
+    expect(accepted.layout).toBe(layout);
+    expect(accepted.evidence.matched(first, layout)).toBe(true);
+    const refused = g.traceInput('Item', second);
+    expect(refused.evidence.matched(second, layout)).toBe(false);
+    expect(refused.evidence.refused(second, layout)?.has('Pair')).toBe(true);
+    // Another range, or the same range under another layout, has no evidence.
+    expect(refused.evidence.refused(first, layout)).toBeUndefined();
+    expect(refused.evidence.refused(second, compileLayout([':', ' ', '\n']))).toBeUndefined();
 });
 
 it('gives a fixed list of one entry, or standing alone among atoms, the identity of its entry', () => {

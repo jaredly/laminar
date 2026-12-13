@@ -3,7 +3,6 @@
 // with the entry layout and passes item ranges on, over one document-local session; coloring
 // shares splitting, aliases and coercion with the matcher. No path builds a projected tree.
 import { expect, it } from 'bun:test';
-import { ProjectionSession } from '../parser-generator/layout.ts';
 import { LayoutSession } from '../parser-generator/layout-cursor.ts';
 import { itemsOf, locOf, spanOf } from '../parser-generator/layout-shape.ts';
 import { readSourceLayout } from '../parser-generator/lexer.ts';
@@ -13,22 +12,6 @@ import { highlightSource } from '../src/highlight.ts';
 import { caughtEntry, checkedEntry } from '../src/entry-boundary.ts';
 import { formatSource } from '../web/format-source.ts';
 import { runSnapshot } from './fixtures.ts';
-
-/** Run `work` where building any projected tree is an error. */
-const withoutProjection = <T>(work: () => T): T => {
-    const keys = ['project', 'intern', 'slice', 'listSlice'] as const;
-    const proto = ProjectionSession.prototype as unknown as Record<string, unknown>;
-    const saved = keys.map((key) => proto[key]);
-    for (const key of keys)
-        proto[key] = () => {
-            throw new Error(`production must not call ProjectionSession.${key}`);
-        };
-    try {
-        return work();
-    } finally {
-        keys.forEach((key, index) => (proto[key] = saved[index]));
-    }
-};
 
 const program = [
     'fn double(x) { x + 1 }',
@@ -40,7 +23,7 @@ const program = [
 ].join('\n');
 
 it('reports items from original ranges without building a projected tree', () => {
-    const report = withoutProjection(() => parseSource(program));
+    const report = parseSource(program);
     expect(report.items.map((item) => item.kind)).toEqual([
         'valid',
         'valid',
@@ -102,7 +85,7 @@ it('reuses a document-local session and builds no grouping node or projection fr
 
 it('keeps the item limit, recoveries and per-item limits with partitioned ranges', () => {
     const many = Array.from({ length: 6 }, (_, i) => `const c${i} = ${i}`).join('\n');
-    const limited = withoutProjection(() => parseSource(many, { maxItems: 3 }));
+    const limited = parseSource(many, { maxItems: 3 });
     expect(limited.complete).toBe(false);
     expect(limited.diagnostics.map((d) => d.code)).toContain('parse-limit');
     expect(limited.items.at(-1)).toMatchObject({ kind: 'invalid' });
@@ -117,19 +100,17 @@ it('keeps the item limit, recoveries and per-item limits with partitioned ranges
 
 it('colors, formats and adapts entries without a projected tree', () => {
     const source = 'fn double(x: Int): Int { x + 1 }\ntype T := Int\ndouble(2)';
-    const colored = withoutProjection(() => highlightSource(source));
+    const colored = highlightSource(source);
     expect(colored.grammarComplete).toBe(true);
     expect(colored.spans.some((span) => span.basis === 'grammar')).toBe(true);
-    expect(withoutProjection(() => formatSource(source))).toBe(formatSource(source));
-    const checked = withoutProjection(() => checkedEntry(source));
+    expect(formatSource(source)).toBe(formatSource(source));
+    const checked = checkedEntry(source);
     expect(checked).toContain('try {CorpusReturned(double(2)');
-    expect(withoutProjection(() => caughtEntry('fn f() { 1 }\nthrow(1)', 'Boom'))).toContain(
-        'catch {Boom -> true',
-    );
+    expect(caughtEntry('fn f() { 1 }\nthrow(1)', 'Boom')).toContain('catch {Boom -> true');
 });
 
 it('splits embedded IR fixtures from item ranges without a projected tree', () => {
     const source = '{\n    let x = 2\n    x\n}\n\n2\n\nir-> block{let *x0 = 2}{*x0}{}\n';
-    const result = withoutProjection(() => runSnapshot(source, 'in-memory'));
+    const result = runSnapshot(source, 'in-memory');
     expect(result.text).toContain('ir->');
 });

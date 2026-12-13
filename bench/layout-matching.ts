@@ -10,9 +10,8 @@
 // Arms (always run sequentially, never concurrently):
 //   original   git revision e414b2a, tree path: readFile -> grammar.parse (eager list-tree reader)
 //   projected  git revision 5589c38, source path: readSourceLayout -> grammar.parseSource (projection)
-//   current    this working tree, loaded through the same source-path adapter. Today it still is the
-//              projected design; it becomes the direct path as stages 2-5 land. If the entry points
-//              are renamed, adapt `sourceArm` below, nothing else here needs to change.
+//   current    this working tree, loaded through the same source-path adapter: the direct path since
+//              the plan's stage 5. If the entry points are renamed, adapt `sourceArm` below.
 // Archived arms come from `git archive` (parser-generator/archived-baseline.ts, shared with
 // layout-migration-probe.ts). Archive extraction, imports, file reads, input generation and
 // reader output used as matcher input are all outside the timed regions.

@@ -1,9 +1,10 @@
 # Plan: direct layout matching with sequences in Node
 
-Status: in progress (2026-12-13). Stages 1 (baselines and inventory), 2 (unified `Node` and direct
-cursor operations), 3 (direct matching of all patterns and repetitions), 4 (actions, generation and
-tree consumers) and 5 (production parsing and action-free tooling) are done; only stage 6
-(validation, benchmarking and removing the obsolete projection machinery) has not started. This supersedes the
+Status: stages 1 to 6 are implemented (2026-12-13) and the plan stays here because one benchmark gate is
+unmet: highlighting a very large file whose step budget runs out (`many-small-items/color`, 2.48x of the
+original against 1.25x) and, in one run, three worst-single-input measurements of 2.06x to 2.08x against
+2.0x; see "Stage 6 record" in the inventory. The projection machinery is deleted, the language-level and
+differential checks pass and the typical-source phases are at or below the original. This supersedes the
 previous lazy-node-view design in this plan. The selected design makes source
 sequences part of `Node`, matches them directly, and adapts consumers to that model.
 It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
@@ -363,6 +364,15 @@ Details and the deferred items are in "Stage 5 record" of
 
 ### 6. Validate, benchmark and remove obsolete projection machinery
 
+Status: implemented, with the benchmark gates listed above not all met. `ProjectionSession`, recursive
+projection, `SourceFragment`, `fragmentFromNode` and the facade helpers are deleted; `ListKind` is
+`'"' | ',' | ';'` with a documented legacy-input adapter (`legacy-input.ts`) for `dsl.list` layout kinds;
+oracle tests load the archived 5589c38 from git. Profiling led to lazy failure messages, sound `**` prefix
+pruning and an index for long ranges. Differential runs against f7c9d6f over 7,968 inputs show no
+difference, generation is byte-identical, targeted tests pass apart from failures that exist at the
+starting commit. Measurements, unmet gates and their causes are in "Stage 6 record" of
+[direct-layout-matching-inventory.md](direct-layout-matching-inventory.md).
+
 Run explicit targeted reader/layout/declaration/matching/reconciliation/bootstrap,
 recovery, diagnostic, highlighting, formatter and affected language/IR tests. Follow
 AGENTS/CLAUDE: preview change-aware selection, do not run full/core without explicit
@@ -393,20 +403,24 @@ new syntax and lossless source editing remain separate work.
       action-free recognition in `highlight.ts`: stage 5).
 - [x] No eager/lazy projected grouping trees or recursive Projection frames are needed on any production
       path (matcher, stage 3; diagnostics traces and formatter, stage 4; item partitioning, fixtures,
-      entry adapters, reporting and highlighting, stage 5). The archived `ProjectionSession` remains only as
-      a test oracle until stage 6 deletes it.
+      entry adapters, reporting and highlighting, stage 5). The projection code is deleted (stage 6); the
+      archived 5589c38 is loaded from git as the test oracle.
 - [x] Wrapper/list `separators` metadata and redundant evidence ledgers are removed (stage 2).
 - [x] Redundant comma/semicolon spelling intentionally normalizes; `[a,,b,]` prints
       like `[a,b]`, without adding empty entries to preserve punctuation (reader: stage 2; formatter
       test: stage 4).
-- [ ] Defaults, overrides, aliases, patterns, strings and fixed-list scope are unchanged.
+- [x] Defaults, overrides, aliases, patterns, strings and fixed-list scope are unchanged (differential
+      against the archived matcher, direct-matching tests, 7,968-input corpus differential; stage 6).
 - [x] Actions/raw captures, helpers, generation, diagnostics and formatting handle
       sequences directly, with documented input-node API changes (stage 4; item partitioning in
       `src/parse.ts` and highlighting are stage 5).
 - [x] Cache isolation, fresh actions, spans, recursion and resource limits are tested (stage 3,
       `direct-matching.test.ts`).
-- [ ] Corpus/IR/diagnostic/format checks and targeted tests pass, accounting narrowly
-      for intended node-shape/normalization changes.
-- [ ] Typecheck, scoped formatting and deterministic generation pass.
+- [x] Corpus/IR/diagnostic/format checks and targeted tests pass, accounting narrowly
+      for intended node-shape/normalization changes (stage 6; only failures already present at the
+      starting commit remain).
+- [x] Typecheck, scoped formatting and deterministic generation pass (stage 6).
 - [ ] Warm end-to-end performance and allocation measurements meet the agreed budget,
-      with remaining costs and long-tail behavior reported honestly.
+      with remaining costs and long-tail behavior reported honestly. Allocation gate and every typical
+      phase except `many-small-items/color` meet it; that phase and a few worst-single-input
+      readings do not (inventory section 11).

@@ -20,16 +20,9 @@ import {
     type Pat,
     type File,
 } from './grammar-lexer.ts';
-import {
-    grammarConfig,
-    readFile,
-    compact,
-    dsl,
-    readSourceLayout,
-    type Node,
-    type ListKind,
-} from './lexer.ts';
-import { sourceFromNode, type LayoutLevel } from './layout.ts';
+import { grammarConfig, readFile, compact, dsl, readSourceLayout, type Node } from './lexer.ts';
+import { type LayoutLevel, type PatternKind } from './layout.ts';
+import { sourceFromNode } from './legacy-input.ts';
 import { sequenceRange } from './layout-cursor.ts';
 import { captureSourceSyntax, captureSyntax } from './highlight.ts';
 import type { SyntaxDescription } from './highlight-metadata.ts';
@@ -40,7 +33,7 @@ const layouts: Record<string, readonly LayoutLevel[]> = {
     loose: ['\n', ':', [' ', '']],
     reverseAlias: ['\n', ':', ['', ' ']],
 };
-const nodes = (kind: ListKind, ...children: Node[]) => dsl.list(kind, children);
+const nodes = (kind: PatternKind, ...children: Node[]) => dsl.list(kind, children);
 const source = (text: string) => readSourceLayout(text).root;
 const path = () => list('', b('left', 'id'), lit('.'), b('right', 'id'));
 const pathAction = ({ left, right }: any) => left.text + '.' + right.text;
@@ -387,7 +380,7 @@ test('default source policy is fixed, with an explicit fragment entry and synthe
     declared.add('Empty', [option(list(' ', many('items', 'id')), ({ items }: any) => items)]);
     expect(success(declared.parse('Empty', nodes(' ')))).toEqual([]);
     expect(declared.parsePat(list(' ', many('items', 'id')), nodes(' ')).type).toBe('success');
-    expect(declared.parseSource('Empty', source(''))).toEqual({
+    expect(declared.parseSource('Empty', source(''))).toMatchObject({
         type: 'failure',
         failure: { loc: 0, end: 0, reason: 'source fragment is empty' },
     });

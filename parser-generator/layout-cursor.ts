@@ -3,8 +3,9 @@
 // Layout precedence and aliases are applied here, when asked, by comparing the ranks of the
 // already-classified gaps: no grouping node, projection frame or shadow tree is ever built.
 // Membership is by index, so synthetic nodes whose offsets are all -1 behave like source.
-import type { ListKind, Node, SourceGap, SourceSequence } from './lexer.ts';
-import { canonicalKind, type CompiledLayout } from './layout.ts';
+import type { Node, SourceGap, SourceSequence } from './lexer.ts';
+import { layoutCounters, reportNoGrouping } from './layout-counters.ts';
+import { canonicalKind, type CompiledLayout, type PatternKind } from './layout.ts';
 
 /**
  * `owner` atoms `start..end-1`. `boundary` is set only for an explicitly required list boundary
@@ -15,7 +16,7 @@ export type SequenceRange = {
     readonly owner: SourceSequence;
     readonly start: number;
     readonly end: number;
-    readonly boundary?: ListKind;
+    readonly boundary?: PatternKind;
 };
 /** What layout operations accept: a node (a sequence stands for its whole range) or a range. */
 export type LayoutInput = Node | SequenceRange;
@@ -26,7 +27,7 @@ export type LayoutInput = Node | SequenceRange;
  */
 export type ItemsRange = {
     readonly type: 'items';
-    readonly kind: ListKind;
+    readonly kind: PatternKind;
     readonly children: readonly (Node | SequenceRange)[];
     readonly from: number;
     readonly to: number;
@@ -43,7 +44,7 @@ export type MatchInput = SequenceRange | ItemsRange | Node;
 export const isItems = (input: MatchInput): input is ItemsRange =>
     !('owner' in input) && input.type === 'items';
 export function itemsRange(
-    kind: ListKind,
+    kind: PatternKind,
     children: readonly (Node | SequenceRange)[],
     from = 0,
     to = children.length,
@@ -63,7 +64,7 @@ export function sequenceRange(
     owner: SourceSequence,
     start = 0,
     end = atomCount(owner),
-    boundary?: ListKind,
+    boundary?: PatternKind,
 ): SequenceRange {
     if (
         !Number.isInteger(start) ||
@@ -76,7 +77,7 @@ export function sequenceRange(
     return boundary === undefined ? { owner, start, end } : { owner, start, end, boundary };
 }
 /** The same atoms with an explicit list boundary required around them. */
-export const bounded = (range: SequenceRange, boundary: ListKind): SequenceRange =>
+export const bounded = (range: SequenceRange, boundary: PatternKind): SequenceRange =>
     sequenceRange(range.owner, range.start, range.end, boundary);
 
 export const atomAt = (owner: SourceSequence, index: number): Node =>
@@ -141,21 +142,88 @@ export function sliceRange(range: SequenceRange): SourceSequence {
     };
 }
 
-/** The layout partition of one range: its outer kind and the child boundaries it splits at. */
-export type Partition = {
-    readonly range: SequenceRange;
-    /** Effective outer kind, or `undefined` for an empty range or a lone non-list atom. */
-    readonly kind: ListKind | undefined;
-    /** Atom indices `start, b1, ..., end`; each consecutive pair is one child range. */
-    readonly bounds: readonly number[];
-    readonly count: number;
-    child(index: number): SequenceRange;
+/**
+ * Where the gaps of one class are, for one sequence under one layout, so that the weakest class
+ * inside any range, how many children it has and where it splits are found without scanning the
+ * range: `prefix[r][k]` counts the gaps before gap `k` that have rank `r`, and `positions[r]`
+ * lists the gaps of rank `r`. Built once per (sequence, layout), when a range is long enough
+ * that scanning it again and again (a repeated prefix, right recursion) would add up.
+ */
+type RankIndex = {
+    readonly prefix: readonly Int32Array[];
+    readonly positions: readonly Int32Array[];
 };
+/** Ranges with at least this many inner gaps use the index instead of scanning. */
+const INDEXED_GAPS = 24;
+
+function buildRankIndex(owner: SourceSequence, layout: CompiledLayout): RankIndex {
+    const gaps = owner.tail.length;
+    const classes = layout.classes.length;
+    const prefix = Array.from({ length: classes }, () => new Int32Array(gaps + 1));
+    const total = new Int32Array(classes);
+    const ranks = new Int32Array(gaps);
+    for (let k = 0; k < gaps; k++) {
+        const rank = layout.ranks[owner.tail[k].gap.kind];
+        ranks[k] = rank;
+        total[rank]++;
+    }
+    const positions = Array.from({ length: classes }, (_, r) => new Int32Array(total[r]));
+    const seen = new Int32Array(classes);
+    for (let k = 0; k < gaps; k++) {
+        for (let r = 0; r < classes; r++) prefix[r][k + 1] = prefix[r][k];
+        prefix[ranks[k]][k + 1]++;
+        positions[ranks[k]][seen[ranks[k]]++] = k;
+    }
+    return { prefix, positions };
+}
+
+/** The layout partition of one range: its outer kind and the child boundaries it splits at. */
+export class Partition {
+    readonly count: number;
+    private explicit: readonly number[] | undefined;
+    constructor(
+        readonly range: SequenceRange,
+        /** Effective outer kind, or `undefined` for an empty range or a lone non-list atom. */
+        readonly kind: PatternKind | undefined,
+        /**
+         * Atom indices `start, b1, ..., end`; each consecutive pair is one child range. Or, for a
+         * long range, the number of children and where the splitting gaps are (see `RankIndex`).
+         */
+        bounds: readonly number[] | { count: number; positions: Int32Array; from: number },
+    ) {
+        if ('count' in bounds) {
+            this.count = bounds.count;
+            this.positions = bounds.positions;
+            this.from = bounds.from;
+        } else {
+            this.count = Math.max(bounds.length - 1, 0);
+            this.explicit = bounds;
+        }
+    }
+    private positions: Int32Array | undefined;
+    private from = 0;
+    /** The atom index where child `index` starts (`count` is where the range ends). */
+    bound(index: number): number {
+        if (this.explicit) return this.explicit[index];
+        if (index === 0) return this.range.start;
+        if (index === this.count) return this.range.end;
+        return this.positions![this.from + index - 1] + 1;
+    }
+    /** All boundaries, `start, ..., end`; made on first use for indexed partitions. */
+    get bounds(): readonly number[] {
+        return (this.explicit ??= Array.from({ length: this.count + 1 }, (_, i) => this.bound(i)));
+    }
+    child(index: number): SequenceRange {
+        if (!(index >= 0 && index < this.count)) throw new RangeError('no such child');
+        return sequenceRange(this.range.owner, this.bound(index), this.bound(index + 1));
+    }
+}
 
 type Counters = Record<string, number>;
 type Shared = {
     readonly cache: WeakMap<SourceSequence, Map<CompiledLayout, Map<number, Partition>>>;
     readonly slices: WeakMap<SourceSequence, Map<number, SourceSequence>>;
+    readonly indexes: WeakMap<SourceSequence, Map<CompiledLayout, RankIndex>>;
     readonly counters: Counters | undefined;
 };
 
@@ -174,18 +242,17 @@ export class LayoutSession {
         if (shared) this.shared = shared;
         else {
             // One global lookup per session; see bench/layout-matching.ts for the protocol.
-            const found = (globalThis as { __laminarLayoutCounters?: unknown })
-                .__laminarLayoutCounters;
-            const counters = found && typeof found === 'object' ? (found as Counters) : undefined;
-            this.shared = { cache: new WeakMap(), slices: new WeakMap(), counters };
+            this.shared = {
+                cache: new WeakMap(),
+                slices: new WeakMap(),
+                indexes: new WeakMap(),
+                counters: layoutCounters(),
+            };
         }
         const { counters } = this.shared;
         // This path builds no grouping nodes and no projection frames: report that explicitly,
         // since the benchmark's allocation gate treats an unreported count as a failure.
-        if (counters) {
-            counters.groupingNodes ??= 0;
-            counters.projectionFrames ??= 0;
-        }
+        reportNoGrouping(counters);
     }
     /** The same cached structure with a different (or no) budget for one operation. */
     forOperation(charge?: (units: number) => void): LayoutSession {
@@ -203,17 +270,38 @@ export class LayoutSession {
     spend(units = 1) {
         this.charge?.(units);
     }
+    /** The index of a sequence's gaps under a layout, built (and charged) once per document. */
+    private indexOf(owner: SourceSequence, layout: CompiledLayout): RankIndex {
+        let layouts = this.shared.indexes.get(owner);
+        if (!layouts) this.shared.indexes.set(owner, (layouts = new Map()));
+        let index = layouts.get(layout);
+        if (!index) {
+            this.count('boundaryScans');
+            this.count('boundaryClassifications', owner.tail.length);
+            this.charge?.(owner.tail.length + 1);
+            layouts.set(layout, (index = buildRankIndex(owner, layout)));
+        }
+        return index;
+    }
     /** `min` over the ranks of the gaps strictly inside the range; `undefined` when none. */
     weakestRank(range: SequenceRange, layout: CompiledLayout): number | undefined {
         const { owner, start, end } = range;
+        const gaps = Math.max(0, end - start - 1);
+        if (gaps >= INDEXED_GAPS) {
+            const { prefix } = this.indexOf(owner, layout);
+            this.charge?.(1);
+            for (let r = 0; r < prefix.length; r++)
+                if (prefix[r][end - 1] - prefix[r][start] > 0) return r;
+            return undefined;
+        }
         let weakest: number | undefined;
         this.count('boundaryScans');
-        this.charge?.(Math.max(0, end - start - 1) + 1);
+        this.charge?.(gaps + 1);
         for (let i = start; i < end - 1; i++) {
             const rank = layout.ranks[owner.tail[i].gap.kind];
             if (weakest === undefined || rank < weakest) weakest = rank;
         }
-        this.count('boundaryClassifications', Math.max(0, end - start - 1));
+        this.count('boundaryClassifications', gaps);
         return weakest;
     }
     /** Child ranges of the weakest gap class; a bare atom or an explicit boundary is one child. */
@@ -222,7 +310,7 @@ export class LayoutSession {
         if (range.boundary !== undefined || end - start <= 1) {
             // Trivial partitions cost nothing to rebuild, so they are not cached.
             this.charge?.(1);
-            return makePartition(
+            return new Partition(
                 range,
                 range.boundary !== undefined
                     ? canonicalKind(layout, range.boundary)
@@ -244,17 +332,32 @@ export class LayoutSession {
             return known;
         }
         this.count('cacheMisses');
+        if (end - start - 1 >= INDEXED_GAPS) {
+            const { prefix, positions } = this.indexOf(owner, layout);
+            this.charge?.(1);
+            for (let r = 0; r < prefix.length; r++) {
+                const inside = prefix[r][end - 1] - prefix[r][start];
+                if (inside === 0) continue;
+                const result = new Partition(range, layout.classes[r][0], {
+                    count: inside + 1,
+                    positions: positions[r],
+                    from: prefix[r][start],
+                });
+                ranges.set(key, result);
+                return result;
+            }
+        }
         const weakest = this.weakestRank(range, layout)!;
         const bounds = [start];
         for (let i = start; i < end - 1; i++)
             if (layout.ranks[owner.tail[i].gap.kind] === weakest) bounds.push(i + 1);
         bounds.push(end);
-        const result = makePartition(range, layout.classes[weakest][0], bounds);
+        const result = new Partition(range, layout.classes[weakest][0], bounds);
         ranges.set(key, result);
         return result;
     }
     /** The kind a lone atom contributes: fixed lists and strings keep theirs. */
-    private atomKind(atom: Node, layout: CompiledLayout): ListKind | undefined {
+    private atomKind(atom: Node, layout: CompiledLayout): PatternKind | undefined {
         return this.outerKind(atom, layout);
     }
     /**
@@ -262,7 +365,7 @@ export class LayoutSession {
      * multi-atom range, the list kind of a lone fixed list or string, and `undefined` otherwise.
      * Singleton and empty fixed lists collapse as the grouped view historically did.
      */
-    outerKind(input: LayoutInput, layout: CompiledLayout): ListKind | undefined {
+    outerKind(input: LayoutInput, layout: CompiledLayout): PatternKind | undefined {
         if (isRange(input)) return this.partition(input, layout).kind;
         switch (input.type) {
             case 'sequence':
@@ -321,24 +424,6 @@ export class LayoutSession {
     chunk(part: Partition, from: number, to: number): SequenceRange {
         if (!(from >= 0 && from < to && to <= part.count))
             throw new RangeError('chunk must select consecutive children of the partition');
-        return sequenceRange(part.range.owner, part.bounds[from], part.bounds[to]);
+        return sequenceRange(part.range.owner, part.bound(from), part.bound(to));
     }
-}
-
-function makePartition(
-    range: SequenceRange,
-    kind: ListKind | undefined,
-    bounds: number[],
-): Partition {
-    const count = bounds.length - 1;
-    return {
-        range,
-        kind,
-        bounds,
-        count: Math.max(count, 0),
-        child: (index) => {
-            if (!(index >= 0 && index < count)) throw new RangeError('no such child');
-            return sequenceRange(range.owner, bounds[index], bounds[index + 1]);
-        },
-    };
 }

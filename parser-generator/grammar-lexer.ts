@@ -1,12 +1,14 @@
 import {
     canonicalKind,
     layoutLevel,
-    sourceFromNode,
     compileLayout,
     defaultLayout as fallbackLayout,
     type CompiledLayout,
+    type LayoutKind,
     type LayoutLevel,
+    type PatternKind,
 } from './layout.ts';
+import { adaptInput } from './legacy-input.ts';
 import {
     LayoutSession,
     inputOf,
@@ -26,13 +28,15 @@ import {
     memoItems,
     nodeOfShape,
     NONE,
+    PrefixKinds,
     shapeOf,
     spanOf,
+    type ListView,
     type Shape,
 } from './layout-shape.ts';
 import { TraceEvidence, type EvidenceKind } from './trace-evidence.ts';
 import { JSONValue } from './json.ts';
-import { Id, Op, Node, stringify, ListKind, WrapperKind } from './lexer.ts';
+import { Id, Op, Node, stringify, WrapperKind } from './lexer.ts';
 
 export type { Id, Op, Node };
 
@@ -173,7 +177,7 @@ export const collectBindings = (
     }
 };
 
-export const list = (kind: ListKind, ...items: Pat[]): Pat => ({
+export const list = (kind: PatternKind, ...items: Pat[]): Pat => ({
     type: 'list',
     kind: id(kind),
     items,
@@ -265,6 +269,135 @@ export type Failure = {
     children?: Failure[];
 };
 
+/**
+ * A refusal: a failure whose words, per-option children and source node are made only when
+ * somebody reads them, and which is its own match result (`type` and `failure`). Most failures
+ * are speculative (an alternative that did not apply) and are never looked at, so matching
+ * records where and what was refused, without building text or a second object.
+ */
+type Rarely = { fault?: boolean; rule?: Failure['rule'] };
+export class Refusal implements Failure {
+    readonly type = 'failure' as const;
+    protected at: number | MatchInput;
+    private message: string | ((a: any, b: any) => string);
+    private a: unknown;
+    private b: unknown;
+    protected rarely: Rarely | undefined;
+    /**
+     * `message` is the words, or a function of `a` and `b` that makes them when first read; `at`
+     * is the position, or the input whose position is looked up when first asked.
+     */
+    constructor(
+        message: string | ((a: any, b: any) => string),
+        at: number | MatchInput,
+        readonly end?: number,
+        a?: unknown,
+        b?: unknown,
+    ) {
+        this.message = message;
+        this.at = at;
+        this.a = a;
+        this.b = b;
+    }
+    get failure(): Failure {
+        return this;
+    }
+    get loc(): number {
+        return typeof this.at === 'number' ? this.at : (this.at = locOf(this.at));
+    }
+    get reason(): string {
+        if (typeof this.message !== 'string') {
+            this.message = this.message(this.a, this.b);
+            this.a = this.b = undefined;
+        }
+        return this.message;
+    }
+    get fault(): boolean | undefined {
+        return this.rarely?.fault;
+    }
+    get rule(): Failure['rule'] {
+        return this.rarely?.rule;
+    }
+    get children(): Failure[] | undefined {
+        return undefined;
+    }
+    /** An action said what was wrong. */
+    static fault(message: string, loc: number, end: number | undefined) {
+        const refusal = new Refusal(message, loc, end);
+        refusal.rarely = { fault: true };
+        return refusal;
+    }
+    protected copy(): Refusal {
+        const copy = new Refusal(this.message, this.at, this.end, this.a, this.b);
+        if (this.rarely) copy.rarely = { ...this.rarely };
+        return copy;
+    }
+    /** The same failure with different words. */
+    reworded(message: (a: any, b: any) => string, a?: unknown, b?: unknown): Refusal {
+        const copy = this.copy();
+        copy.message = message;
+        copy.a = a;
+        copy.b = b;
+        return copy;
+    }
+    withRule(rule: NonNullable<Failure['rule']>): Refusal {
+        const copy = this.copy();
+        (copy.rarely ??= {}).rule = rule;
+        return copy;
+    }
+}
+/** The failure of a rule that tried each of its options on one input and refused all of them. */
+class RuleRefusal extends Refusal {
+    private derived: Failure[] | undefined;
+    constructor(
+        private readonly name: string,
+        input: MatchInput,
+        private readonly failures: { failure: Failure }[],
+        private readonly ctx: Context,
+        private readonly layout: CompiledLayout,
+        private readonly shape: Shape,
+    ) {
+        super(why.noOption, input, undefined, name);
+    }
+    get children(): Failure[] | undefined {
+        if (!this.derived) {
+            // The node each option was about is made now, uncharged, as the matcher saw it.
+            let shared: Node | undefined;
+            const node = () =>
+                (shared ??= nodeOfShape(
+                    {
+                        layout: this.layout,
+                        session: this.ctx.session.forOperation(),
+                        views: this.ctx.views,
+                    },
+                    this.shape,
+                )!);
+            this.derived = this.failures.map(({ failure }, option) =>
+                tagged(failure, {
+                    name: this.name,
+                    option,
+                    node: failure.rule?.node ?? node(),
+                }),
+            );
+        }
+        return this.derived;
+    }
+    protected copy(): Refusal {
+        const copy = new RuleRefusal(
+            this.name,
+            this.at as MatchInput,
+            this.failures,
+            this.ctx,
+            this.layout,
+            this.shape,
+        );
+        if (this.rarely) copy.rarely = { ...this.rarely };
+        return copy;
+    }
+}
+const tagged = (failure: Failure, rule: NonNullable<Failure['rule']>): Failure =>
+    failure instanceof Refusal ? failure.withRule(rule) : { ...failure, rule };
+
 /** Run an action, noting on what it builds with a position where the matched source ends. */
 const act = (action: Function, bindings: Record<string, unknown>, end: number | undefined): any => {
     const value = action(bindings);
@@ -275,7 +408,7 @@ const act = (action: Function, bindings: Record<string, unknown>, end: number | 
 const faulted = (error: unknown, span: Span): Failure => {
     if (!(error instanceof ActionFault)) throw error;
     const at = error.at ?? span;
-    return { reason: error.message, loc: at.loc, end: at.end, fault: true };
+    return Refusal.fault(error.message, at.loc, at.end);
 };
 
 export type ParseResult<T> =
@@ -335,34 +468,6 @@ export class MatchLimit extends Error {
         this.name = 'MatchLimit';
     }
 }
-
-/**
- * Ordinary grouped nodes are external input: they are adapted once, at the entry, to sequence
- * boundaries (the documented legacy-input adapter) and matched like source. An explicitly empty
- * list stays an empty list of its kind.
- */
-const adaptNode = (node: Node, work?: (depth: number) => void): MatchInput => {
-    if (node.type === 'list' && node.kind !== '"' && node.kind !== ',' && node.kind !== ';') {
-        // An explicit grouping with no boundary of its own to keep (nothing, or one entry) is a
-        // synthetic singleton boundary: it stays a list of that kind, as the caller built it.
-        if (node.children.length === 0) return itemsRange(node.kind, [], 0, 0, node.loc, node.end);
-        if (node.children.length === 1)
-            return itemsRange(
-                node.kind,
-                [inputOf(sourceFromNode(node.children[0], work)) as Node | SequenceRange],
-                0,
-                1,
-                node.loc,
-                node.end,
-            );
-    }
-    if (node.type === 'list' && !node.children.length)
-        return itemsRange(node.kind, [], 0, 0, node.loc, node.end);
-    return inputOf(sourceFromNode(node, work));
-};
-
-/** The legacy-input adapter: an ordinary grouped node (or a source node) as the matcher reads it. */
-export const adaptInput = adaptNode;
 
 export class Grammar {
     static validateFile = validateGrammarFile;
@@ -438,16 +543,16 @@ export class Grammar {
     }
     /**
      * Ordinary grouped nodes are adapted to sequence boundaries and matched under the default
-     * layout, whether or not layouts are declared; see `adaptNode`.
+     * layout, whether or not layouts are declared; see `adaptInput`.
      */
     parsePat(pat: Pat, node: Node): PatResult {
         const ctx = this.context();
-        return this.matchEntry(pat, adaptNode(node, ctx.work), ctx);
+        return this.matchEntry(pat, adaptInput(node, ctx.work), ctx);
     }
     /** Match a grouped Node through the legacy-input adapter. */
     parse<T>(rule: string, node: Node, limits?: MatchLimits): ParseResult<T> {
         const ctx = this.context(limits);
-        return parseInput<T>(rule, adaptNode(node, ctx.work), ctx);
+        return parseInput<T>(rule, adaptInput(node, ctx.work), ctx);
     }
     parseSource<T>(rule: string, contents: Node, limits?: MatchLimits): ParseResult<T> {
         return parseInput<T>(rule, inputOf(contents), this.context(limits));
@@ -472,7 +577,7 @@ export class Grammar {
     }
     /** Parse again, noting what the rules made of each part. */
     trace(rule: string, node: Node, limits?: MatchLimits): Trace {
-        return this.traceInput(rule, adaptNode(node, this.context(limits).work), limits);
+        return this.traceInput(rule, adaptInput(node, this.context(limits).work), limits);
     }
     traceSource(rule: string, contents: Node, limits?: MatchLimits): Trace {
         return this.traceInput(rule, inputOf(contents), limits);
@@ -540,12 +645,12 @@ const ruleSetContext = (set: RuleSet) =>
 /** Match a grouped Node against `rule` of a caller-supplied rule set (legacy-input adapter). */
 export const parse = <T>(rule: string, node: Node, set: RuleSet): ParseResult<T> => {
     const ctx = ruleSetContext(set);
-    return parseInput<T>(rule, adaptNode(node, ctx.work), ctx);
+    return parseInput<T>(rule, adaptInput(node, ctx.work), ctx);
 };
 /** Match a grouped Node against a pattern of a caller-supplied rule set. */
 export const parsePat = (pat: Pat, node: Node, set: RuleSet): PatResult => {
     const ctx = ruleSetContext(set);
-    const input = adaptNode(node, ctx.work);
+    const input = adaptInput(node, ctx.work);
     return hasMatchable(ctx, input) ? parsePatInput(pat, input, ctx) : emptyFailure(ctx, input);
 };
 
@@ -579,6 +684,9 @@ type Context = {
     /** Stable one-item and empty lists made up while matching, so that each is made up once. */
     views?: WeakMap<object, Map<string, ItemsRange>>;
     trace?: { faults: Failure[]; evidence: TraceEvidence };
+    lastSlot?: { owner: object; key: number | string; layout: CompiledLayout; slot: Slot };
+    /** (token, rule, layout) triples of the rules being matched against a single token. */
+    tokens?: unknown[];
 };
 
 /** Charge `units` of work; true when the budget is exhausted. */
@@ -587,6 +695,10 @@ const spend = (ctx: Context, units: number) =>
 
 const slotOf = (ctx: Context, input: MatchInput): Slot => {
     const { owner, key } = identityOf(input);
+    // Alternatives and callees ask about the same input one after another: remember the last.
+    const last = ctx.lastSlot;
+    if (last && last.owner === owner && last.key === key && last.layout === ctx.layout)
+        return last.slot;
     ctx.slots ??= new WeakMap();
     let layouts = ctx.slots.get(owner);
     if (!layouts) ctx.slots.set(owner, (layouts = new Map()));
@@ -594,15 +706,16 @@ const slotOf = (ctx: Context, input: MatchInput): Slot => {
     if (!keys) layouts.set(ctx.layout, (keys = new Map()));
     let slot = keys.get(key);
     if (!slot) keys.set(key, (slot = {}));
+    ctx.lastSlot = { owner, key, layout: ctx.layout, slot };
     return slot;
 };
 
-const emptyFailure = (ctx: Context, input: MatchInput): { type: 'failure'; failure: Failure } => {
+const emptyFailure = (ctx: Context, input: MatchInput): Refusal => {
     let loc: number, end: number;
     if ('owner' in input) ({ loc, end } = rangeSpan(input));
     else if (input.type === 'empty') ({ loc, end } = { loc: input.gap.loc, end: input.gap.end });
     else loc = end = input.loc;
-    return { type: 'failure', failure: { loc, end, reason: 'source fragment is empty' } };
+    return new Refusal('source fragment is empty', loc, end);
 };
 
 /** Quote text for a failure message; plain text needs no escaping, so skip the JSON round trip. */
@@ -622,10 +735,62 @@ const brief = (shape: Shape) => {
     }
 };
 
-const fail = (input: MatchInput, reason: string, at?: { loc: number }): PatResult => ({
-    type: 'failure',
-    failure: { reason, loc: at ? at.loc : locOf(input) },
-});
+const fail = (
+    input: MatchInput,
+    reason: string | ((a: any, b: any) => string),
+    a?: unknown,
+    b?: unknown,
+    at?: { loc: number },
+): Refusal => new Refusal(reason, at ? at.loc : input, undefined, a, b);
+
+/** Whether an entry can be what a literal or wrapper pattern asks for: what it checks first. */
+const entryIs = (pat: Pat & { type: 'literal' | 'wrapper' }, shape: Shape) =>
+    pat.type === 'literal'
+        ? shape.t === 'leaf' && shape.node.text === pat.text.text
+        : shape.t === 'wrapper' && shape.node.kind === pat.kind.text;
+
+/** Whether `text` matches; a plain regular expression needs no match array. */
+const matches = (rx: RegExp, text: string) =>
+    rx.global || rx.sticky ? text.match(rx) !== null : rx.test(text);
+
+/** The failure-cache key of one option of a rule, made once. */
+const optionKeys = new Map<string, string[]>();
+const optionKey = (rule: string, option: number): string => {
+    let keys = optionKeys.get(rule);
+    if (!keys) optionKeys.set(rule, (keys = []));
+    return (keys[option] ??= `${rule}#${option}`);
+};
+
+/** What each refusal says, made only when somebody reads it (see `Refusal`). */
+const why = {
+    regexp: (text: string, regexp: RegExp) =>
+        `regexp mismatch, found ${quote(text)}, expected ${regexp}`,
+    literal: (text: string, expected: string) =>
+        `literal mismatch, found ${quote(text)}, expected ${quote(expected)}`,
+    notToken: (shape: Shape) => 'not an id/op: ' + brief(shape),
+    regex: (rx: RegExp, text: string) => `regex failed to match ${rx} vs ${text}`,
+    notId: (shape: Shape) => `not an id, found a ${brief(shape)}`,
+    reserved: (text: string) => text + ' is a reserved word',
+    notText: (shape: Shape) => `not string text, found a ${brief(shape)}`,
+    notOp: (shape: Shape) => `not an op, found a ${brief(shape)}`,
+    notWrapper: (shape: Shape) => 'not a wrapper, found a ' + brief(shape),
+    wrapperKind: (expected: string, found: string) =>
+        `expected ${quote(expected)} wrapper, found ${quote(found)}`,
+    notList: (shape: Shape) => 'not a list, found a ' + brief(shape),
+    listKind: (expected: string, found: string) =>
+        `expected ${quote(expected)} list, found ${quote(found)}`,
+    notEnough: (view: ListView, minCount: Pat[]) =>
+        `not enough items ${view.kind}. ${view.count} total items; ${minCount} required pattern items`,
+    wrongCount: (view: ListView, pat: Pat & { type: 'list' }) =>
+        `wrong number of items while processing ${view.kind}. ${view.count} total items; ${pat.items.length} pattern items. ${pat.items.map((i) => i.type)}`,
+    ranOut: (view: ListView, pat: Pat & { type: 'list' }) =>
+        `ran out of items while processing ${view.kind}. ${view.count} total items; ${pat.items.length} pattern items. ${pat.items.map((i) => i.type)}`,
+    leftOver: (index: number) => `Didn't parse all children ${index}`,
+    noOption: (rule: string) => `no option of rule ${rule} matched.`,
+    misplaced: (type: string) => `Cant have a ${type} outside of a list`,
+    listItem: (n: number, inner: Refusal) => `list item ${n}: ` + inner.reason,
+    noId: (shape: Shape) => 'not an id, found ' + (shape.t === 'leaf' ? shape.node.type : shape.t),
+};
 
 const record = (ctx: Context, kind: EvidenceKind, input: MatchInput, rule?: string) => {
     ctx.trace?.evidence.record(kind, input, ctx.layout, rule);
@@ -659,16 +824,13 @@ const matchPat = (
     switch (pat.type) {
         case 'regexp': {
             if (shape.t === 'leaf') {
-                if (shape.node.text.match(pat.regexp)) {
+                if (matches(pat.regexp, shape.node.text)) {
                     return { type: 'success', value: shape.node };
                 } else {
-                    return fail(
-                        input,
-                        `regexp mismatch, found ${quote(shape.node.text)}, expected ${pat.regexp}`,
-                    );
+                    return fail(input, why.regexp, shape.node.text, pat.regexp);
                 }
             } else {
-                return fail(input, 'not an id/op: ' + brief(shape));
+                return fail(input, why.notToken, shape);
             }
         }
         case 'literal':
@@ -676,44 +838,42 @@ const matchPat = (
                 if (shape.node.text === pat.text.text) {
                     return { type: 'success', value: shape.node };
                 } else {
-                    return fail(
-                        input,
-                        `literal mismatch, found ${quote(shape.node.text)}, expected ${quote(pat.text.text)}`,
-                    );
+                    return fail(input, why.literal, shape.node.text, pat.text.text);
                 }
             } else {
-                return fail(input, 'not an id/op: ' + brief(shape));
+                return fail(input, why.notToken, shape);
             }
         case 'rule': {
             const node = shape.t === 'leaf' ? shape.node : undefined;
             if (pat.rule.type === 'regex') {
                 if (node?.type === 'id') {
-                    if (node.text.match(pat.rule.rx)) {
+                    const rx = pat.rule.rx;
+                    if (matches(rx, node.text)) {
                         return { type: 'success', bindings: { [pat.name.text]: node } };
                     } else {
-                        return fail(input, `regex failed to match ${pat.rule.rx} vs ${node.text}`);
+                        return fail(input, why.regex, rx, node.text);
                     }
                 }
-                return fail(input, `not an id, found a ${brief(shape)}`);
+                return fail(input, why.notId, shape);
             }
             const name = pat.rule.text;
             if (name === 'id') {
                 if (node?.type === 'id') {
                     if (ctx.config.reserved?.includes(node.text)) {
-                        return fail(input, node.text + ' is a reserved word');
+                        return fail(input, why.reserved, node.text);
                     }
                     return {
                         type: 'success',
                         bindings: { [pat.name.text]: node },
                     };
                 }
-                return fail(input, `not an id, found a ${brief(shape)}`);
+                return fail(input, why.notId, shape);
             } else if (name === 'chars') {
                 // The text of a string, where a reserved word is only its letters.
                 if (node?.type === 'id') {
                     return { type: 'success', bindings: { [pat.name.text]: node } };
                 }
-                return fail(input, `not string text, found a ${brief(shape)}`);
+                return fail(input, why.notText, shape);
             } else if (name === 'op') {
                 if (node?.type === 'op') {
                     return {
@@ -721,7 +881,7 @@ const matchPat = (
                         bindings: { [pat.name.text]: node },
                     };
                 }
-                return fail(input, `not an op, found a ${brief(shape)}`);
+                return fail(input, why.notOp, shape);
             } else if (name === '*') {
                 return { type: 'success', value: nodeOfShape(ctx, shape) };
             } else {
@@ -736,13 +896,10 @@ const matchPat = (
             }
         }
         case 'wrapper': {
-            if (shape.t !== 'wrapper') return fail(input, 'not a wrapper, found a ' + brief(shape));
+            if (shape.t !== 'wrapper') return fail(input, why.notWrapper, shape);
             const wrapped = shape.node;
             if (wrapped.kind !== pat.kind.text) {
-                return fail(
-                    input,
-                    `expected ${quote(pat.kind.text)} wrapper, found ${quote(wrapped.kind)}`,
-                );
+                return fail(input, why.wrapperKind, pat.kind.text, wrapped.kind);
             }
             const contents =
                 wrapped.child && wrapped.child.type !== 'empty'
@@ -752,7 +909,7 @@ const matchPat = (
             if (!contents || inside.t === 'none') {
                 if (!pat.child) return { type: 'success' };
                 if (pat.child.type === 'list') {
-                    const kind = canonicalKind(ctx.layout, pat.child.kind.text as ListKind);
+                    const kind = canonicalKind(ctx.layout, pat.child.kind.text as PatternKind);
                     const empty = memoItems(ctx, wrapped, 'empty ' + kind, () =>
                         itemsRange(kind, [], 0, 0, wrapped.loc, wrapped.end),
                     );
@@ -766,7 +923,7 @@ const matchPat = (
                 pat.child.items.length === 1 &&
                 isSpread(pat.child.items[0])
             ) {
-                const patLevel = layoutLevel(ctx.layout, pat.child.kind.text as ListKind);
+                const patLevel = layoutLevel(ctx.layout, pat.child.kind.text as PatternKind);
                 const childLevel =
                     inside.t === 'list' ? layoutLevel(ctx.layout, inside.list.kind) : null;
                 // don't ignore strings
@@ -775,7 +932,7 @@ const matchPat = (
                     Number.isFinite(patLevel) &&
                     (childLevel == null || childLevel === -1 || childLevel > patLevel)
                 ) {
-                    const kind = canonicalKind(ctx.layout, pat.child.kind.text as ListKind);
+                    const kind = canonicalKind(ctx.layout, pat.child.kind.text as PatternKind);
                     const alone = memoItems(ctx, wrapped, 'alone ' + kind, () =>
                         itemsRange(
                             kind,
@@ -792,28 +949,19 @@ const matchPat = (
             return parsePatInput(pat.child, contents, ctx, depth + 1, inside);
         }
         case 'list': {
-            if (shape.t !== 'list') return fail(input, 'not a list, found a ' + brief(shape));
+            if (shape.t !== 'list') return fail(input, why.notList, shape);
             const view = shape.list;
-            if (view.kind !== canonicalKind(ctx.layout, pat.kind.text as ListKind)) {
-                return fail(
-                    input,
-                    `expected ${quote(pat.kind.text)} list, found ${quote(view.kind)}`,
-                );
+            if (view.kind !== canonicalKind(ctx.layout, pat.kind.text as PatternKind)) {
+                return fail(input, why.listKind, pat.kind.text, view.kind);
             }
             const count = view.count;
             const { hasSpread, minCount } = listInfo(pat);
             if (hasSpread) {
                 if (minCount.length > count) {
-                    return fail(
-                        input,
-                        `not enough items ${view.kind}. ${count} total items; ${minCount} required pattern items`,
-                    );
+                    return fail(input, why.notEnough, view, minCount);
                 }
             } else if (pat.items.length !== count) {
-                return fail(
-                    input,
-                    `wrong number of items while processing ${view.kind}. ${count} total items; ${pat.items.length} pattern items. ${pat.items.map((i) => i.type)}`,
-                );
+                return fail(input, why.wrongCount, view, pat);
             }
             const bindings: Record<string, any> = {};
             let i = 0;
@@ -822,10 +970,7 @@ const matchPat = (
             for (let item of pat.items) {
                 n++;
                 if (i >= count && !isSpread(item)) {
-                    return fail(
-                        input,
-                        `ran out of items while processing ${view.kind}. ${count} total items; ${pat.items.length} pattern items. ${pat.items.map((i) => i.type)}`,
-                    );
+                    return fail(input, why.ranOut, view, pat);
                 }
                 switch (item.type) {
                     case 'rest': {
@@ -834,20 +979,75 @@ const matchPat = (
                             const options = ctx.rules[item.rule.text];
                             if (!options) throw new Error(`Unknown rule ${item.rule.text}`);
 
+                            const callee = ctx.layoutForRule(item.rule.text) ?? fallbackLayout;
                             while (i < count) {
                                 let chosen: ParseResult<any> | undefined;
                                 let used = 0;
                                 for (let option = 0; option < options.length; option++) {
                                     const optionPat = options[option].pat;
                                     if (optionPat.type !== 'list') continue;
+                                    // A longer prefix reads under the callee's layout as the weakest
+                                    // class of the gaps inside it; an option for another kind
+                                    // cannot match it, so it is not tried (see `PrefixKinds`).
+                                    let kinds: PrefixKinds | undefined;
                                     for (let end = i + 1; end <= count; end++) {
+                                        const judged =
+                                            end === i + 1
+                                                ? 'try'
+                                                : (kinds ??= new PrefixKinds(
+                                                      view,
+                                                      i,
+                                                      callee,
+                                                      optionPat.kind.text as PatternKind,
+                                                  )).step(end, ctx.session);
+                                        if (judged === 'stop') break;
+                                        if (judged === 'skip') continue;
+                                        // A chunk with a count of items the option's list
+                                        // pattern cannot take is refused at once, so it is not
+                                        // tried. A single entry is always a one-item boundary;
+                                        // a longer prefix has as many items as entries only
+                                        // when the callee reads it as the caller did.
+                                        const size = end - i;
+                                        if (size === 1 || callee === ctx.layout) {
+                                            const arity = listInfo(optionPat);
+                                            const fits = arity.hasSpread
+                                                ? arity.minCount.length <= size
+                                                : optionPat.items.length === size;
+                                            if (!fits) {
+                                                if (
+                                                    !arity.hasSpread &&
+                                                    size >= optionPat.items.length
+                                                )
+                                                    break;
+                                                continue;
+                                            }
+                                        }
+                                        // A one-entry chunk whose only item wants a given token
+                                        // or wrapper is refused at once when the entry is not one.
+                                        if (
+                                            size === 1 &&
+                                            view.part &&
+                                            optionPat.items.length === 1
+                                        ) {
+                                            const only = optionPat.items[0];
+                                            if (
+                                                (only.type === 'literal' ||
+                                                    only.type === 'wrapper') &&
+                                                !entryIs(only, shapeOf(ctx, entryOf(view, i)))
+                                            )
+                                                continue;
+                                        }
                                         // ** consumes a list-shaped chunk of the caller's
                                         // entries. Its outer list is a matching boundary, even
                                         // for a single entry already shaped as a list. Each
                                         // operand still owns its original source.
                                         const chunk =
                                             end === i + 1
-                                                ? aloneOf(view, i, optionPat.kind.text as ListKind)
+                                                ? aloneOf(
+                                                      view,
+                                                      i,
+                                                      optionPat.kind.text as PatternKind,
+                                                  )
                                                 : entriesOf(view, i, end);
                                         ctx.session.note('prefixAttempts');
                                         ctx.session.spend(1);
@@ -869,10 +1069,10 @@ const matchPat = (
                                 if (!chosen || chosen.type === 'failure')
                                     return {
                                         type: 'failure',
-                                        failure: {
-                                            loc: entryLoc(i),
-                                            reason: `No option consumed children in **${item.rule.text}`,
-                                        },
+                                        failure: new Refusal(
+                                            `No option consumed children in **${item.rule.text}`,
+                                            entryLoc(i),
+                                        ),
                                     };
                                 got.push(chosen.value);
                                 i += used;
@@ -950,13 +1150,17 @@ const matchPat = (
                     default: {
                         const parsed = parsePatInput(item, entryOf(view, i), ctx, depth + 1);
                         if (parsed.type === 'failure') {
-                            return {
-                                ...parsed,
-                                failure: {
-                                    ...parsed.failure,
-                                    reason: `list item ${n}: ` + parsed.failure.reason,
-                                },
-                            };
+                            const at = n;
+                            const inner = parsed.failure;
+                            return inner instanceof Refusal
+                                ? inner.reworded(why.listItem, at, inner)
+                                : {
+                                      type: 'failure',
+                                      failure: {
+                                          ...inner,
+                                          reason: `list item ${at}: ` + inner.reason,
+                                      },
+                                  };
                         }
                         Object.assign(bindings, parsed.bindings);
                         i++;
@@ -964,8 +1168,7 @@ const matchPat = (
                     }
                 }
             }
-            if (i < count)
-                return fail(input, `Didn't parse all children ${i}`, { loc: entryLoc(i) });
+            if (i < count) return fail(input, why.leftOver, i, undefined, { loc: entryLoc(i) });
             if (Object.keys(bindings).length === 0) {
                 return { type: 'success', value: nodeOfShape(ctx, shape) };
             }
@@ -974,7 +1177,7 @@ const matchPat = (
         case 'rest':
         case 'many':
         case 'many-items':
-            return fail(input, `Cant have a ${pat.type} outside of a list`);
+            return fail(input, why.misplaced, pat.type);
         // throw new Error(`Invalid rule; cant have ${pat.type} outside of a list literal`);
     }
 };
@@ -1009,13 +1212,7 @@ const parseRule = <T>(
         if (shape.t === 'leaf' && shape.node.type === 'id') {
             return { type: 'success', value: shape.node as T };
         } else {
-            return {
-                type: 'failure',
-                failure: {
-                    reason: 'not an id, found ' + (shape.t === 'leaf' ? shape.node.type : shape.t),
-                    loc: locOf(input),
-                },
-            };
+            return new Refusal(why.noId, input, undefined, shape);
         }
     }
     if (rule === 'any') {
@@ -1028,23 +1225,26 @@ const parseRule = <T>(
     if (shape.t === 'none') return emptyFailure(ctx, input);
     // A single token is cheap to try again.
     const keeps = shape.t === 'list' || shape.t === 'wrapper';
-    const cacheKey = selectedOption === undefined ? rule : `${rule}#${selectedOption}`;
-    const slot = slotOf(ctx, input);
-    const known = keeps ? slot.failures?.get(cacheKey) : undefined;
+    const cacheKey = selectedOption === undefined ? rule : optionKey(rule, selectedOption);
+    // Rules being matched against this input, to refuse a rule that would only call itself. A
+    // token has no slot: the few rules active on one are kept on a stack of (token, rule, layout).
+    const slot = keeps ? slotOf(ctx, input) : undefined;
+    const known = slot?.failures?.get(cacheKey);
     if (known) return known;
-    const active = (slot.active ??= []);
-    if (active.includes(cacheKey)) {
+    const active = slot ? (slot.active ??= []) : undefined;
+    const token = keeps ? undefined : (shape as { node: Node }).node;
+    const tokens = token ? (ctx.tokens ??= []) : undefined;
+    let recursive = active ? active.includes(cacheKey) : false;
+    if (tokens)
+        for (let k = 0; k < tokens.length && !recursive; k += 3)
+            recursive =
+                tokens[k] === token && tokens[k + 1] === cacheKey && tokens[k + 2] === ctx.layout;
+    if (recursive) {
         const span = spanOf(input);
-        return {
-            type: 'failure',
-            failure: {
-                loc: span.loc,
-                end: span.end,
-                reason: `recursive rule ${rule} made no progress`,
-            },
-        };
+        return new Refusal(`recursive rule ${rule} made no progress`, span.loc, span.end);
     }
-    active.push(cacheKey);
+    if (active) active.push(cacheKey);
+    else tokens!.push(token, cacheKey, ctx.layout);
     try {
         const failures = [];
         for (const { pat, res } of selectedOption === undefined
@@ -1076,22 +1276,13 @@ const parseRule = <T>(
             failures.push(result);
         }
         record(ctx, 'refused', input, rule);
-        const node = nodeOfShape(ctx, shape)!;
-        const failed: ParseResult<never> = {
-            type: 'failure',
-            failure: {
-                reason: `no option of rule ${rule} matched.`,
-                loc: locOf(input),
-                children: failures.map((f, option): Failure => ({
-                    ...f.failure,
-                    rule: { name: rule, option, node: f.failure.rule?.node ?? node },
-                })),
-            },
-        };
-        if (keeps) (slot.failures ??= new Map()).set(cacheKey, failed);
+        // Words, per-option children and the node they are about are made when asked for.
+        const failed = new RuleRefusal(rule, input, failures, ctx, ctx.layout, shape);
+        if (slot) (slot.failures ??= new Map()).set(cacheKey, failed);
         return failed;
     } finally {
-        active.pop();
+        if (active) active.pop();
+        else tokens!.length -= 3;
     }
 };
 
@@ -1132,7 +1323,7 @@ export const unParse = (
         case 'list':
             return {
                 type: 'list',
-                kind: pat.kind.text as ListKind,
+                kind: pat.kind.text as PatternKind,
                 loc: -1,
                 children: pat.items.flatMap((item) => unParse(item, named)),
             };

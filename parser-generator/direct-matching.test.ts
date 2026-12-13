@@ -8,7 +8,7 @@ import { extractBaseline, type ArchivedBaseline } from './archived-baseline.ts';
 import * as current from './grammar-lexer.ts';
 import { ActionFault, MatchLimit, type Grammar } from './grammar-lexer.ts';
 import { dsl, readSourceLayout, readSourceLayoutTolerant, type Node } from './lexer.ts';
-import { ProjectionSession, type LayoutLevel } from './layout.ts';
+import type { LayoutLevel } from './layout.ts';
 import { LayoutSession } from './layout-cursor.ts';
 
 const ORACLE = '5589c38';
@@ -305,24 +305,26 @@ describe('direct matching agrees with the projected oracle', () => {
 });
 
 describe('matching builds no projection', () => {
-    test('no projection session is used by any entry point', () => {
-        const original = ProjectionSession.prototype.project;
-        ProjectionSession.prototype.project = () => {
-            throw new Error('the matcher must not project');
-        };
-        try {
-            for (const layout of defaults) {
-                const g = build(current, layout);
-                for (const source of handwritten) {
-                    const read = readSourceLayoutTolerant(source).root;
-                    for (const rule of rules) g.parseSource(rule, read);
-                }
+    test('there is no projection machinery to call, and every entry point matches directly', async () => {
+        const layoutModule = await import('./layout.ts');
+        for (const name of [
+            'ProjectionSession',
+            'projectFragment',
+            'sourceFragment',
+            'sequenceFragment',
+            'fragmentFromNode',
+            'emptyFragmentFailure',
+        ])
+            expect(name in layoutModule).toBe(false);
+        for (const layout of defaults) {
+            const g = build(current, layout);
+            for (const source of handwritten) {
+                const read = readSourceLayoutTolerant(source).root;
+                for (const rule of rules) g.parseSource(rule, read);
             }
-            const g = build(current, 'strict');
-            g.parse('Strict', dsl.list('', [dsl.i('a'), dsl.o('.'), dsl.i('b')]));
-        } finally {
-            ProjectionSession.prototype.project = original;
         }
+        const g = build(current, 'strict');
+        g.parse('Strict', dsl.list('', [dsl.i('a'), dsl.o('.'), dsl.i('b')]));
     });
     test('the counters report zero grouping nodes and frames, and count prefix attempts', () => {
         const counters: Record<string, number> = {};
@@ -545,3 +547,47 @@ describe('sessions, caches and limits', () => {
 
 /** From the first measurement (72 and 77; inventory, stage 3 record): a regression guard, not a target. */
 const prefixCeiling = { accepted: 150, refused: 160 };
+
+describe('refusals build their words only when read', () => {
+    const grammar = () => {
+        const g = new current.Grammar({});
+        g.add('Pair', [
+            current.option(current.list(' ', current.b('a', 'id'), current.lit('x')), () => 1),
+            current.option(current.list(':', current.b('a', 'id'), current.b('c', 'id')), () => 2),
+        ]);
+        return g;
+    };
+    test('a refused rule gives the same reason, options and node as an eager message would', () => {
+        const result = grammar().parseSource('Pair', readSourceLayout('a y').root);
+        if (result.type !== 'failure') throw new Error('expected a refusal');
+        const failure = result.failure;
+        expect(failure.reason).toBe('no option of rule Pair matched.');
+        expect(failure.loc).toBe(0);
+        const options = failure.children!;
+        expect(options.map((child) => child.rule?.option)).toEqual([0, 1]);
+        expect(options[0].reason).toBe('list item 1: literal mismatch, found "y", expected "x"');
+        expect(options[1].reason).toBe('expected ":" list, found " "');
+        // The node each option was about is the source as matched: a shallow sequence of the item.
+        for (const option of options) expect(option.rule?.node).toMatchObject({ type: 'sequence' });
+        expect(options[0].rule?.node).toBe(options[1].rule?.node);
+        // Reading again returns the same things: nothing is rebuilt.
+        expect(failure.children).toBe(options);
+    });
+    test('a refusal is its own result and stays one through rewording', () => {
+        const g = grammar();
+        const result = g.parseSource('Pair', readSourceLayout('a y').root);
+        expect(result.type).toBe('failure');
+        if (result.type !== 'failure') return;
+        expect(Object.is(result.failure, result)).toBe(true);
+        const wrapped = new current.Refusal('plain', 3, 5);
+        expect(wrapped).toMatchObject({ type: 'failure', reason: 'plain', loc: 3, end: 5 });
+        expect(wrapped.reworded((n: number) => `n=${n}`, 7).reason).toBe('n=7');
+        expect(wrapped.withRule({ name: 'R', option: 0, node: dsl.i('x') }).rule?.name).toBe('R');
+    });
+    test('reading a refusal after its operation ran out of budget does not throw', () => {
+        const g = grammar();
+        const result = g.parseSource('Pair', readSourceLayout('a y').root, { maxSteps: 40 });
+        if (result.type !== 'failure') throw new Error('expected a refusal');
+        expect(() => result.failure.children).not.toThrow();
+    });
+});

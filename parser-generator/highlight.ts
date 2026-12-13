@@ -2,12 +2,13 @@
 // coloring; the splitting, aliases, singleton coercion and rule layouts it reads are the ones
 // the matcher reads (layout-shape.ts, layout-cursor.ts), over bounded ranges of the original
 // source. No grouping node or projection frame is built and no action runs.
-import type { ListKind, Node } from './lexer.ts';
+import type { Node } from './lexer.ts';
 import {
     canonicalKind,
     compileLayout,
     defaultLayout,
     layoutLevel,
+    type PatternKind,
     type CompiledLayout,
 } from './layout.ts';
 import { LayoutSession, inputOf, itemsRange, type MatchInput } from './layout-cursor.ts';
@@ -17,6 +18,7 @@ import {
     identityOf,
     itemsOf,
     locOf,
+    PrefixKinds,
     memoItems,
     shapeOf,
     aloneOf,
@@ -25,7 +27,8 @@ import {
     type Shape,
     type ShapeContext,
 } from './layout-shape.ts';
-import { adaptInput, type Pat } from './grammar-lexer.ts';
+import type { Pat } from './grammar-lexer.ts';
+import { adaptInput } from './legacy-input.ts';
 import type { HighlightRole, SyntaxDescription } from './highlight-metadata.ts';
 
 export type Capture = { start: number; end: number; role: HighlightRole };
@@ -123,9 +126,30 @@ function capture(
         into.evidence += child.evidence;
         if (bindings) Object.assign(into.value.bindings, child.value.bindings);
     };
-    const selected = (value: Value, path: string[]): MatchInput[] => {
-        if (!path.length) return [value.input];
-        return (value.bindings[path[0]] ?? []).flatMap((v) => selected(v, path.slice(1)));
+    const selected = (value: Value, path: readonly string[], from = 0): MatchInput[] => {
+        if (from === path.length) return [value.input];
+        return (value.bindings[path[from]] ?? []).flatMap((v) => selected(v, path, from + 1));
+    };
+    // The capture specifications of a rule, and the paths of one, are fixed by the grammar.
+    const specsByRule = new Map<string, SyntaxDescription['captures']>();
+    const specsOf = (name: string) => {
+        let known = specsByRule.get(name);
+        if (!known)
+            specsByRule.set(name, (known = syntax.captures.filter((spec) => spec.rule === name)));
+        return known;
+    };
+    const paths = new WeakMap<object, [string[], HighlightRole][]>();
+    const bindingsOf = (spec: SyntaxDescription['captures'][number]) => {
+        let known = paths.get(spec);
+        if (!known)
+            paths.set(
+                spec,
+                (known = Object.entries(spec.bindings).map(([path, role]) => [
+                    path.split('.'),
+                    role as HighlightRole,
+                ])),
+            );
+        return known;
     };
     const containsLiteral = (pat: Pat, literal: string): boolean => {
         if (pat.type === 'literal') return pat.text.text === literal;
@@ -212,8 +236,8 @@ function capture(
             const result = pattern(pat, input, depth + 1);
             result.value = { ...result.value, input };
             // Named paths are evaluated only against this alternative's actual bindings.
-            for (const spec of syntax.captures) {
-                if (spec.rule !== name || (spec.when && !containsLiteral(pat, spec.when))) continue;
+            for (const spec of specsOf(name)) {
+                if (spec.when && !containsLiteral(pat, spec.when)) continue;
                 // A distinctive declaration prefix beats broad expression shapes whose
                 // semantic actions would reject adjacent values (e.g. `fn greet(na`).
                 if (
@@ -221,8 +245,8 @@ function capture(
                     result.captures.some((c) => c.role === 'keyword' && c.start === locOf(input))
                 )
                     result.anchored = true;
-                for (const [path, role] of Object.entries(spec.bindings)) {
-                    for (const captured of selected(result.value, path.split('.'))) {
+                for (const [path, role] of bindingsOf(spec)) {
+                    for (const captured of selected(result.value, path)) {
                         const span = spanOf(captured);
                         if (span.end !== undefined && span.end > span.loc)
                             result.captures.push({ start: span.loc, end: span.end, role });
@@ -303,10 +327,36 @@ function capture(
                         for (let option = 0; option < options.length && remaining >= 0; option++) {
                             const optionPat = options[option];
                             if (optionPat.type !== 'list') continue;
+                            // A prefix that reads under the callee's layout as another kind than
+                            // the option's is a blank match, which never beats a chosen one.
+                            let kinds: PrefixKinds | undefined;
+                            // Read as the caller read its entries, a prefix of more entries than a
+                            // fixed-arity option has items matches the same items as the prefix of
+                            // that many (and is incomplete), so it never beats the one chosen.
+                            const fixed =
+                                layoutForRule(pat.rule.text) === ctx.layout &&
+                                !optionPat.items.some(
+                                    (item) =>
+                                        item.type === 'rest' ||
+                                        item.type === 'many' ||
+                                        item.type === 'many-items',
+                                );
                             for (let end = i + 1; end <= hi && remaining >= 0; end++) {
+                                if (fixed && end - i > optionPat.items.length) break;
+                                const judged =
+                                    end === i + 1
+                                        ? 'try'
+                                        : (kinds ??= new PrefixKinds(
+                                              view,
+                                              i,
+                                              layoutForRule(pat.rule.text),
+                                              optionPat.kind.text as PatternKind,
+                                          )).step(end, ctx.session);
+                                if (judged === 'stop') break;
+                                if (judged === 'skip') continue;
                                 const chunk =
                                     end === i + 1
-                                        ? aloneOf(view, i, optionPat.kind.text as ListKind)
+                                        ? aloneOf(view, i, optionPat.kind.text as PatternKind)
                                         : entriesOf(view, i, end);
                                 const child = rule(pat.rule.text, chunk, depth + 1, option);
                                 if (!chosen || better(child, chosen) > 0) {
@@ -396,7 +446,7 @@ function capture(
             if (!contents || inside!.t === 'none') {
                 if (!pat.child) result = blank(input, true);
                 else if (pat.child.type === 'list') {
-                    const kind = canonicalKind(ctx.layout, pat.child.kind.text as ListKind);
+                    const kind = canonicalKind(ctx.layout, pat.child.kind.text as PatternKind);
                     const empty = memoItems(ctx, wrapped, 'empty ' + kind, () =>
                         itemsRange(kind, [], 0, 0, wrapped.loc, wrapped.end),
                     );
@@ -410,7 +460,7 @@ function capture(
                     pat.child.items.length === 1 &&
                     ['many', 'rest', 'many-items'].includes(pat.child.items[0].type)
                 ) {
-                    const level = layoutLevel(ctx.layout, pat.child.kind.text as ListKind);
+                    const level = layoutLevel(ctx.layout, pat.child.kind.text as PatternKind);
                     const childLevel =
                         inside!.t === 'list' ? layoutLevel(ctx.layout, inside!.list.kind) : null;
                     // Strings keep their own boundary; anything weaker than the pattern is one entry.
@@ -419,7 +469,7 @@ function capture(
                         Number.isFinite(level) &&
                         (childLevel == null || childLevel === -1 || childLevel > level)
                     ) {
-                        const kind = canonicalKind(ctx.layout, pat.child.kind.text as ListKind);
+                        const kind = canonicalKind(ctx.layout, pat.child.kind.text as PatternKind);
                         const span = spanOf(contents);
                         child = memoItems(ctx, wrapped, 'alone ' + kind, () =>
                             itemsRange(kind, [contents as Node], 0, 1, span.loc, span.end),
@@ -433,7 +483,7 @@ function capture(
         if (pat.type === 'list') {
             if (
                 shape.t !== 'list' ||
-                shape.list.kind !== canonicalKind(ctx.layout, pat.kind.text as ListKind)
+                shape.list.kind !== canonicalKind(ctx.layout, pat.kind.text as PatternKind)
             )
                 return blank(input);
             return sequence(pat.items, shape.list, 0, shape.list.count, depth + 1, input);

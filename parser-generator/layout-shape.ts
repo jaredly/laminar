@@ -2,7 +2,7 @@
 // directly: the grammar matcher (grammar-lexer.ts), action-free highlighting (highlight.ts) and
 // item partitioning (src/parse.ts, fixtures). Splitting, aliases, singleton collapse and rule
 // layouts come from `LayoutSession`; nothing here builds a grouping node or a projection frame.
-import { canonicalKind, type CompiledLayout } from './layout.ts';
+import { canonicalKind, type CompiledLayout, type LayoutKind, type PatternKind } from './layout.ts';
 import {
     atomAt,
     inputOf,
@@ -18,7 +18,7 @@ import {
     type Partition,
     type SequenceRange,
 } from './layout-cursor.ts';
-import type { Id, ListKind, Node, Op } from './lexer.ts';
+import type { Id, Node, Op } from './lexer.ts';
 
 /** What reading an input needs: the layout in force and the document's boundary structure. */
 export type ShapeContext = {
@@ -32,15 +32,20 @@ export type ShapeContext = {
  * Where failures and results about one input are remembered: its owner, and a key for the
  * range or boundary within it. A caller adds the layout and whatever else it keys by.
  */
+const boundaryKinds = [' ', ':', '', '\n', ',', ';', '"'];
 export function identityOf(input: MatchInput): { owner: object; key: number | string } {
-    if ('owner' in input)
+    if ('owner' in input) {
+        const range = input.start * (atomCount(input.owner) + 1) + input.end;
+        // A range with an explicit boundary is a different input from the bare range: its key is
+        // negative, so both can be numbers.
         return {
             owner: input.owner,
             key:
                 input.boundary === undefined
-                    ? input.start * (atomCount(input.owner) + 1) + input.end
-                    : `${input.boundary}:${input.start}:${input.end}`,
+                    ? range
+                    : -(1 + range * boundaryKinds.length + boundaryKinds.indexOf(input.boundary)),
         };
+    }
     if (input.type === 'items')
         return { owner: input.children, key: `${input.kind}/${input.from}:${input.to}` };
     return { owner: input, key: 0 };
@@ -91,7 +96,7 @@ export const memoItems = (
 
 /** A list as seen under a layout: its kind and children, read in place. */
 export type ListView = {
-    readonly kind: ListKind;
+    readonly kind: PatternKind;
     readonly count: number;
     /** The input that is the list, after singleton fixed lists collapse onto their child. */
     readonly input: MatchInput;
@@ -172,7 +177,7 @@ export const entryOf = (view: ListView, index: number): MatchInput =>
  */
 export const entriesOf = (view: ListView, from: number, to: number): MatchInput => {
     if (view.part)
-        return sequenceRange(view.part.range.owner, view.part.bounds[from], view.part.bounds[to]);
+        return sequenceRange(view.part.range.owner, view.part.bound(from), view.part.bound(to));
     const children = view.children!;
     const first = children[view.from + from];
     // A fixed list that is an entry stays a one-item list: it is not a bare entry.
@@ -187,7 +192,7 @@ export const nodeSpanOf = (
     'owner' in entry ? rangeSpan(entry) : nodeSpan(entry);
 
 /** A single entry matched as a list of exactly one item of the kind a pattern asked for. */
-export const aloneOf = (view: ListView, index: number, kind: ListKind): MatchInput =>
+export const aloneOf = (view: ListView, index: number, kind: PatternKind): MatchInput =>
     view.part
         ? bounded(view.part.child(index), kind)
         : itemsRange(kind, view.children!, view.from + index, view.from + index + 1);
@@ -293,4 +298,37 @@ export function entriesFrom(
     return shape.t === 'list' && shape.list.count > from
         ? entriesOf(shape.list, from, shape.list.count)
         : undefined;
+}
+
+/**
+ * Which prefixes of the entries from `from` on can be read as a list of one kind by a callee.
+ * A prefix of two or more entries of a partitioned range reads, under the callee's layout, as
+ * the weakest class of the gaps inside it (found through the session, which indexes long
+ * sequences). Longer prefixes only get weaker. A prefix whose class is not `wanted` cannot be
+ * matched by a list pattern of that kind, so a consumer need not try it (`skip`), and once the
+ * class is weaker than `wanted` (or `wanted` is no layout class) no longer prefix can match
+ * (`stop`). Prefixes of a fixed list or of one entry are not judged here (`try`).
+ */
+export class PrefixKinds {
+    private readonly wantedRank: number | undefined;
+    private readonly wanted: PatternKind;
+    constructor(
+        private readonly view: ListView,
+        private readonly from: number,
+        private readonly callee: CompiledLayout,
+        wanted: PatternKind,
+    ) {
+        this.wanted = canonicalKind(callee, wanted);
+        this.wantedRank = Object.hasOwn(callee.ranks, this.wanted)
+            ? callee.ranks[this.wanted as LayoutKind]
+            : undefined;
+    }
+    step(end: number, session: LayoutSession): 'try' | 'skip' | 'stop' {
+        const part = this.view.part;
+        if (!part || end <= this.from + 1) return 'try';
+        const prefix = sequenceRange(part.range.owner, part.bound(this.from), part.bound(end));
+        const weakest = session.weakestRank(prefix, this.callee)!;
+        if (this.callee.classes[weakest][0] === this.wanted) return 'try';
+        return this.wantedRank === undefined || weakest < this.wantedRank ? 'stop' : 'skip';
+    }
 }

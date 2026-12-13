@@ -18,10 +18,11 @@ import {
     sequenceRange,
     type SequenceRange,
 } from '../../parser-generator/layout-cursor.ts';
-import type { ListKind, Node } from '../../parser-generator/lexer.ts';
+import type { PatternKind } from '../../parser-generator/layout.ts';
+import { adaptInput } from '../../parser-generator/legacy-input.ts';
+import type { Node } from '../../parser-generator/lexer.ts';
 import {
     MatchLimit,
-    adaptInput,
     type Failure,
     type Trace,
     type MatchLimits,
@@ -88,7 +89,7 @@ class Source {
         return one?.type === 'wrapper' && one.kind === kind;
     }
     /** The kind of list a part is written as, under the layout; `"` for a string. */
-    kind(part: Part): ListKind | undefined {
+    kind(part: Part): PatternKind | undefined {
         if (!('owner' in part)) return part.type === 'list' ? part.kind : undefined;
         const atom = this.single(part);
         if (atom) return atom.type === 'list' && atom.kind === '"' ? '"' : undefined;
