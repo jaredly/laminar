@@ -10,9 +10,19 @@ import {
     lit,
     rest,
     wrapper,
+    manyItems,
     re,
 } from './grammar-lexer.ts';
-import { File, FileItem, ConfigValue, RawRule, RawOption, Pat } from './grammar-lexer.ts';
+import {
+    File,
+    FileItem,
+    ConfigValue,
+    LayoutDeclaration,
+    RawLayoutLevel,
+    RawRule,
+    RawOption,
+    Pat,
+} from './grammar-lexer.ts';
 
 export const grammar = new Grammar({});
 
@@ -20,32 +30,40 @@ grammar.add('File', [
     // File:1
     option(
         list('\n', many('items', 'FileItem')),
-        ({ items, node }: { items: FileItem[]; node: Node }): File => items,
+        ({ items, node }: { items: FileItem[]; node: Node }): File => Grammar.validateFile(items),
     ),
 ]);
 
 grammar.add('FileItem', [
     // FileItem:1
+    option(
+        b('declaration', 'LayoutDeclaration'),
+        ({ declaration, node }: { declaration: LayoutDeclaration; node: Node }): FileItem => ({
+            type: 'layout',
+            declaration,
+        }),
+    ),
+    // FileItem:2
     option(b('rule', 'RawRule'), ({ rule, node }: { rule: RawRule; node: Node }): FileItem => ({
         type: 'rule',
         rule,
     })),
-    // FileItem:2
+    // FileItem:3
     option(
         list(' ', lit('function'), rest('rest', 'any', false)),
         ({ rest, node }: { rest: Node; node: Node }): FileItem => ({ type: 'function', rest }),
     ),
-    // FileItem:3
+    // FileItem:4
     option(
         list(' ', lit('const'), rest('rest', 'any', false)),
         ({ rest, node }: { rest: Node; node: Node }): FileItem => ({ type: 'const', rest }),
     ),
-    // FileItem:4
+    // FileItem:5
     option(
         list(' ', lit('import'), rest('rest', 'any', false)),
         ({ rest, node }: { rest: Node; node: Node }): FileItem => ({ type: 'import', rest }),
     ),
-    // FileItem:5
+    // FileItem:6
     option(
         list(
             ' ',
@@ -55,12 +73,19 @@ grammar.add('FileItem', [
         ({ config, node }: { config: [string, ConfigValue][]; node: Node }): FileItem => ({
             type: 'config',
             values: Object.fromEntries(config),
+            loc: node.loc,
+            end: node.end,
         }),
     ),
-    // FileItem:6
+    // FileItem:7
     option(
         list(' ', list('', lit('@'), lit('config')), wrapper('{', null)),
-        ({ node }: { node: Node }): FileItem => ({ type: 'config', values: {} }),
+        ({ node }: { node: Node }): FileItem => ({
+            type: 'config',
+            values: {},
+            loc: node.loc,
+            end: node.end,
+        }),
     ),
 ]);
 
@@ -102,8 +127,149 @@ grammar.add('ConfigValue', [
     ),
 ]);
 
+grammar.add('LayoutDeclaration', [
+    // LayoutDeclaration:1
+    option(
+        list(
+            ' ',
+            list('', lit('@'), lit('layout')),
+            b('name', 'id'),
+            lit('='),
+            b('first', 'RawLayoutLevel'),
+            manyItems('rest', [lit('<'), b('level', 'RawLayoutLevel')]),
+        ),
+        ({
+            name,
+            first,
+            rest,
+            node,
+        }: {
+            name: Id;
+            first: RawLayoutLevel;
+            rest: { level: RawLayoutLevel }[];
+            node: Node;
+        }): LayoutDeclaration => ({
+            name,
+            levels: [first, ...rest.map((item) => item.level)],
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LayoutDeclaration:2
+    option(
+        list(' ', list('', lit('@'), lit('layout')), rest('rest', 'any', false)),
+        ({ rest, node }: { rest: Node; node: Node }): LayoutDeclaration =>
+            Grammar.malformedLayout(node),
+    ),
+]);
+
+grammar.add('RawLayoutLevel', [
+    // RawLayoutLevel:1
+    option(
+        list('"', b('kind', 'id')),
+        ({ kind, node }: { kind: Id; node: Node }): RawLayoutLevel => ({
+            kinds: [kind],
+            alias: !1,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // RawLayoutLevel:2
+    option(
+        wrapper(
+            '(',
+            list(
+                ' ',
+                b('first', 'LayoutSeparator'),
+                manyItems('rest', [lit('|'), b('kind', 'LayoutSeparator')]),
+            ),
+        ),
+        ({
+            first,
+            rest,
+            node,
+        }: {
+            first: Id;
+            rest: { kind: Id }[];
+            node: Node;
+        }): RawLayoutLevel => ({
+            kinds: [first, ...rest.map((item) => item.kind)],
+            alias: !0,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // RawLayoutLevel:3
+    option(
+        wrapper('(', b('kind', 'LayoutSeparator')),
+        ({ kind, node }: { kind: Id; node: Node }): RawLayoutLevel => ({
+            kinds: [kind],
+            alias: !0,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // RawLayoutLevel:4
+    option(b('bad', 'any'), ({ bad, node }: { bad: Node; node: Node }): RawLayoutLevel =>
+        Grammar.malformedLayout(bad),
+    ),
+]);
+
+grammar.add('LayoutSeparator', [
+    // LayoutSeparator:1
+    option(list('"', b('kind', 'id')), ({ kind, node }: { kind: Id; node: Node }): Id => kind),
+]);
+
+grammar.add('LayoutAnnotation', [
+    // LayoutAnnotation:1
+    option(
+        list('', lit('@'), lit('layout'), wrapper('(', b('name', 'id'))),
+        ({ name, node }: { name: Id; node: Node }): Id => name,
+    ),
+]);
+
 grammar.add('RawRule', [
     // RawRule:1
+    option(
+        list(
+            ' ',
+            b('name', 'RuleName'),
+            b('layout', 'LayoutAnnotation'),
+            wrapper('{', list('\n', many('options', 'RawOption'))),
+        ),
+        ({
+            name,
+            layout,
+            options,
+            node,
+        }: {
+            name: { name: Id; ann?: Node };
+            layout: Id;
+            options: RawOption[];
+            node: Node;
+        }): RawRule => ({ name, layout, options }),
+    ),
+    // RawRule:2
+    option(
+        list(
+            ' ',
+            b('name', 'RuleName'),
+            b('layout', 'LayoutAnnotation'),
+            wrapper('{', b('option', 'RawOption')),
+        ),
+        ({
+            name,
+            layout,
+            option,
+            node,
+        }: {
+            name: { name: Id; ann?: Node };
+            layout: Id;
+            option: RawOption;
+            node: Node;
+        }): RawRule => ({ name, layout, options: [option] }),
+    ),
+    // RawRule:3
     option(
         list(' ', b('name', 'RuleName'), wrapper('{', list('\n', many('options', 'RawOption')))),
         ({
@@ -116,7 +282,7 @@ grammar.add('RawRule', [
             node: Node;
         }): RawRule => ({ name, options }),
     ),
-    // RawRule:2
+    // RawRule:4
     option(
         list(' ', b('name', 'RuleName'), wrapper('{', b('option', 'RawOption'))),
         ({

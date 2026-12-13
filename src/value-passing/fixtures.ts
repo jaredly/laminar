@@ -1,3 +1,4 @@
+import { ProjectionSession } from '../../parser-generator/layout.ts';
 import { isTypeDecl } from '../frontend/ast.ts';
 import { readFileSync, openSync, writeFileSync, readSync, closeSync, existsSync } from 'fs';
 import {
@@ -5,7 +6,7 @@ import {
     defaultConfig,
     locLines,
     readFile,
-    readLines,
+    readSourceLayout,
     stringify,
 } from '../../parser-generator/lexer.ts';
 import { grammar } from '../frontend/laminar-parser.ts';
@@ -44,7 +45,7 @@ const runSnapshot = (raw: string) => {
         multi: boolean;
     }[] = [];
     const pos = locLines(raw.split('\n'));
-    const lexed = readLines(raw, {
+    const lexed = readSourceLayout(raw, {
         ...defaultConfig,
         onComment(text, loc, multi) {
             const at = pos(loc);
@@ -58,7 +59,15 @@ const runSnapshot = (raw: string) => {
     let decl: null | N<Decl> = null;
     let body: null | N<Linear> = null;
 
-    for (let lnode of lexed.nodes) {
+    const projection = grammar.projectSource('File', lexed.root);
+    const frames = !projection.node
+        ? []
+        : projection.node.type === 'list' && projection.node.kind === '\n'
+          ? projection.children
+          : [projection];
+    const sourceViews = new ProjectionSession();
+    for (const frame of frames) {
+        const lnode = frame.node!;
         while (comments.length && comments[0].loc < lnode.loc) {
             items.push({ ...comments.shift()!, type: 'comment' });
         }
@@ -71,7 +80,7 @@ const runSnapshot = (raw: string) => {
             if (v.type === 'list' && v.children.length === 1) {
                 v = v.children[0];
             }
-            const expr = ir.parse<Expr>('Expr', results.value);
+            const expr = ir.parseFragment<Expr>('Expr', sourceViews.slice(frame, 1));
             if (expr.type === 'failure') {
                 console.log(pos(lnode.loc));
                 // throw new Error('failed to parse ir');
@@ -96,7 +105,7 @@ const runSnapshot = (raw: string) => {
             continue;
         }
 
-        const itemResult = grammar.parse<FlatItem>('FileItem', lnode);
+        const itemResult = grammar.parseFragment<FlatItem>('FileItem', frame.fragment);
         if (itemResult.type === 'failure') {
             const locToPos = (loc: number) => {
                 const { line, char } = pos(loc);

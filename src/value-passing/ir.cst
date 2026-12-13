@@ -1,3 +1,6 @@
+@layout statement = "\n" < " " < ":"
+@config { defaultLayout: statement }
+
 Expr {
     id:Idd -> id
     id:id -> ({type: "idd", text: id.text, id: -1, loc: id.loc})

@@ -1,14 +1,37 @@
+import {
+    canonicalKind,
+    layoutLevel,
+    ProjectionSession,
+    sourceFragment,
+    emptyFragmentFailure,
+    type SourceFragment,
+    type Projection,
+    compileLayout,
+    defaultLayout as fallbackLayout,
+    type CompiledLayout,
+    type LayoutLevel,
+} from './layout.ts';
 import { JSONValue } from './json.ts';
-import { Id, Op, Node, stringify, ListKind, WrapperKind, listLevels } from './lexer.ts';
+import {
+    Id,
+    Op,
+    Node,
+    stringify,
+    ListKind,
+    WrapperKind,
+    listLevels,
+    type SourceContents,
+} from './lexer.ts';
 
 export type { Id, Op, Node };
 
 export type File = FileItem[];
 export type FileItem =
+    | { type: 'layout'; declaration: LayoutDeclaration }
     | { type: 'rule'; rule: RawRule }
     | { type: 'function'; rest: Node }
     | { type: 'import'; rest: Node }
-    | { type: 'config'; values: Record<string, ConfigValue> }
+    | { type: 'config'; values: Record<string, ConfigValue>; loc?: number; end?: number }
     | { type: 'const'; rest: Node };
 
 export type ConfigItem = [string, ConfigValue];
@@ -27,7 +50,83 @@ export type Pat =
     | { type: 'many-items'; name: Id; items: Pat[] };
 
 export type Option = { pat: Pat; res?: Function };
-export type RawRule = { name: { name: Id; ann?: Node }; options: RawOption[] };
+export type RawRule = { name: { name: Id; ann?: Node }; options: RawOption[]; layout?: Id };
+export type RawLayoutLevel = { kinds: Id[]; alias: boolean; loc: number; end?: number };
+export type LayoutDeclaration = { name: Id; levels: RawLayoutLevel[]; loc: number; end?: number };
+export type RuleOptions = { layout?: string; loc?: number; end?: number };
+export type LayoutMetadata = {
+    layouts?: Record<string, readonly LayoutLevel[]>;
+    defaultLayout?: string;
+    ruleLayouts?: Record<string, string>;
+};
+
+/** Resolve the complete file, allowing declarations after their users. */
+export function resolveLayoutMetadata(items: File): LayoutMetadata {
+    const layouts: Record<string, readonly LayoutLevel[]> = Object.create(null);
+    const ruleLayouts: Record<string, string> = Object.create(null);
+    let selected: string | undefined;
+    let selectedAt: { loc: number; end?: number } = { loc: -1 };
+    const fail = (message: string, at: { loc: number; end?: number }): never => {
+        throw new LayoutDeclarationError(message, at);
+    };
+    for (const item of items) {
+        if (item.type === 'layout') {
+            const declaration = item.declaration;
+            const name = declaration.name.text;
+            if (Object.hasOwn(layouts, name)) fail(`duplicate layout name: ${name}`, declaration);
+            const levels = declaration.levels.map((level) => {
+                const kinds = level.kinds.map((kind) => kind.text);
+                return (level.alias ? kinds : kinds[0]) as LayoutLevel;
+            });
+            try {
+                compileLayout(levels);
+            } catch (error) {
+                fail(`layout ${name}: ${(error as Error).message}`, declaration);
+            }
+            layouts[name] = levels;
+        }
+        if (item.type === 'config' && Object.hasOwn(item.values, 'defaultLayout')) {
+            const value = item.values.defaultLayout;
+            if (typeof value !== 'string')
+                fail('defaultLayout must name a declared layout', {
+                    loc: item.loc ?? -1,
+                    end: item.end,
+                });
+            selected = value as string;
+            selectedAt = { loc: item.loc ?? -1, end: item.end };
+        }
+        if (item.type === 'rule' && item.rule.layout)
+            ruleLayouts[item.rule.name.name.text] = item.rule.layout.text;
+    }
+    if (selected !== undefined && !Object.hasOwn(layouts, selected))
+        fail(`unknown default layout: ${selected}`, selectedAt);
+    for (const item of items)
+        if (
+            item.type === 'rule' &&
+            item.rule.layout &&
+            !Object.hasOwn(layouts, item.rule.layout.text)
+        )
+            fail(`unknown layout: ${item.rule.layout.text}`, item.rule.layout);
+    return { layouts, defaultLayout: selected, ruleLayouts };
+}
+
+export class LayoutDeclarationError extends Error {
+    readonly loc: number;
+    readonly end?: number;
+    constructor(message: string, at: { loc: number; end?: number }) {
+        super(`${message} at ${at.loc}${at.end === undefined ? '' : `..${at.end}`}`);
+        this.name = 'LayoutDeclarationError';
+        this.loc = at.loc;
+        this.end = at.end;
+    }
+}
+export function validateGrammarFile(items: File): File {
+    resolveLayoutMetadata(items);
+    return items;
+}
+export function malformedLayout(node: Node): never {
+    throw new LayoutDeclarationError('malformed layout declaration or alias group', node);
+}
 export type RawOption = { pat: Pat; res?: Node };
 
 export const collectBindings = (
@@ -191,10 +290,12 @@ export type PatResult =
 
 export type GrammarConfig = {
     reserved?: string[];
+    defaultLayout?: string;
 };
 
 /** What the rules made of each part of a tree they were tried on, for explaining a failure. */
 export type Trace = {
+    root?: Node;
     /** The parts some rule matched. */
     matched: Set<Node>;
     /** The parts with the shape that a pattern inside a rule wanted. */
@@ -205,6 +306,8 @@ export type Trace = {
     refused: Map<Node, Set<string>>;
     /** What actions found wrong, wherever they were tried. */
     faults: Failure[];
+    /** Direct provenance for interpreted views, including refused alternatives. */
+    fragments?: Map<Node, SourceFragment>;
 };
 
 export type MatchLimits = { maxSteps?: number; maxDepth?: number };
@@ -216,17 +319,55 @@ export class MatchLimit extends Error {
 }
 
 export class Grammar {
+    static validateFile = validateGrammarFile;
+    static malformedLayout = malformedLayout;
     rules: Record<string, Option[]> = {};
     fns: Record<string, Pat[]> = {};
     config: GrammarConfig;
-    constructor(grammarConfig: GrammarConfig = {}) {
+    readonly layouts: Record<string, CompiledLayout> = Object.create(null);
+    readonly layoutDefinitions: Record<string, readonly LayoutLevel[]>;
+    readonly ruleOptions: Record<string, RuleOptions> = Object.create(null);
+    readonly defaultLayout: CompiledLayout;
+    constructor(
+        grammarConfig: GrammarConfig = {},
+        layouts: Record<string, readonly LayoutLevel[]> = {},
+    ) {
         this.config = grammarConfig;
+        this.layoutDefinitions = structuredClone(layouts);
+        for (const [name, levels] of Object.entries(layouts))
+            this.layouts[name] = compileLayout(levels);
+        if (
+            grammarConfig.defaultLayout !== undefined &&
+            !Object.hasOwn(this.layouts, grammarConfig.defaultLayout)
+        )
+            throw new LayoutDeclarationError(
+                `unknown default layout: ${grammarConfig.defaultLayout}`,
+                { loc: -1 },
+            );
+        this.defaultLayout =
+            grammarConfig.defaultLayout === undefined
+                ? fallbackLayout
+                : this.layouts[grammarConfig.defaultLayout];
     }
-    add(name: string, rule: Option[]) {
+    layoutForRule(name: string): CompiledLayout {
+        const selected = this.ruleOptions[name]?.layout;
+        return selected === undefined ? this.defaultLayout : this.layouts[selected];
+    }
+    private setRuleOptions(name: string, options: RuleOptions) {
+        if (options.layout !== undefined && !Object.hasOwn(this.layouts, options.layout))
+            throw new LayoutDeclarationError(`unknown layout: ${options.layout}`, {
+                loc: options.loc ?? -1,
+                end: options.end,
+            });
+        this.ruleOptions[name] = { ...options };
+    }
+    add(name: string, rule: Option[], options: RuleOptions = {}) {
         if (!name) throw new Error(`no name given`);
+        this.setRuleOptions(name, options);
         this.rules[name] = rule;
     }
-    addRaw(name: string, rule: RawOption[]) {
+    addRaw(name: string, rule: RawOption[], options: RuleOptions = {}) {
+        this.setRuleOptions(name, options);
         if (!name) throw new Error(`no name given`);
         this.rules[name] = rule.map((option: RawOption): Option => {
             if (!option.res) return { pat: option.pat };
@@ -249,11 +390,57 @@ export class Grammar {
     addFn(name: string, pats: Pat[]) {
         this.fns[name] = pats;
     }
+    /** Node compatibility: without declarations preserve the supplied grouping verbatim.
+     * Declaring layouts opts Node callers into the logical-boundary adapter. Source
+     * entry points always project, including the fixed built-in default.
+     */
     parsePat(pat: Pat, node: Node): PatResult {
-        return parsePat(pat, node, this.context());
+        const ctx = this.context();
+        if (!Object.keys(this.layouts).length) return parsePat(pat, node, ctx);
+        const frame = ctx.projections!.project(ctx.projections!.fragment(node), this.defaultLayout);
+        if (!frame.node) return emptyFragmentFailure(frame);
+        return parsePat(pat, frame.node, ctx, 0, frame);
     }
+    /** Uses the same explicit Node compatibility policy as parsePat. */
     parse<T>(rule: string, node: Node, limits?: MatchLimits): ParseResult<T> {
-        return parse<T>(rule, node, this.context(limits));
+        const ctx = this.context(limits);
+        const fragment = Object.keys(this.layouts).length
+            ? ctx.projections!.fragment(node)
+            : undefined;
+        return parse<T>(
+            rule,
+            node,
+            ctx,
+            0,
+            fragment ? ctx.projections!.project(fragment, this.layoutForRule(rule)) : undefined,
+        );
+    }
+    /** Original source is required to reinterpret distinctions erased by an aliased view. */
+    /** Project complete original input with the entry rule's declared layout. */
+    projectSource(rule: string, contents: SourceContents, limits?: MatchLimits): Projection {
+        return this.context(limits).projections!.project(
+            sourceFragment(contents),
+            this.layoutForRule(rule),
+        );
+    }
+    parseSource<T>(rule: string, contents: SourceContents, limits?: MatchLimits): ParseResult<T> {
+        return this.parseFragment<T>(rule, sourceFragment(contents), limits);
+    }
+    parseFragment<T>(rule: string, fragment: SourceFragment, limits?: MatchLimits): ParseResult<T> {
+        const ctx = this.context(limits);
+        const frame = ctx.projections!.project(fragment, this.layoutForRule(rule));
+        if (!frame.node) return emptyFragmentFailure(frame);
+        return parse<T>(rule, frame.node, ctx, 0, frame);
+    }
+    parsePatSource(pat: Pat, contents: SourceContents, limits?: MatchLimits): PatResult {
+        const ctx = this.context(limits);
+        const frame = ctx.projections!.project(sourceFragment(contents), this.defaultLayout);
+        if (!frame.node)
+            return {
+                type: 'failure',
+                failure: { loc: contents.loc, reason: 'source fragment is empty' },
+            };
+        return parsePat(pat, frame.node, ctx, 0, frame);
     }
     /** Parse again, noting what the rules made of each part. */
     trace(rule: string, node: Node, limits?: MatchLimits): Trace {
@@ -263,17 +450,58 @@ export class Grammar {
             rejected: new Set(),
             refused: new Map(),
             faults: [],
+            fragments: new Map(),
         };
-        parse(rule, node, { ...this.context(limits), trace });
+        const ctx = this.context(limits);
+        ctx.trace = trace;
+        const frame = Object.keys(this.layouts).length
+            ? ctx.projections!.project(ctx.projections!.fragment(node), this.layoutForRule(rule))
+            : undefined;
+        trace.root = frame?.node ?? node;
+        parse(rule, trace.root, ctx, 0, frame);
+        return trace;
+    }
+    traceSource(rule: string, contents: SourceContents, limits?: MatchLimits): Trace {
+        return this.traceFragment(rule, sourceFragment(contents), limits);
+    }
+    traceFragment(rule: string, fragment: SourceFragment, limits?: MatchLimits): Trace {
+        const trace: Trace = {
+            matched: new Set(),
+            shaped: new Set(),
+            rejected: new Set(),
+            refused: new Map(),
+            faults: [],
+            fragments: new Map(),
+        };
+        const ctx = this.context(limits);
+        ctx.trace = trace;
+        const frame = ctx.projections!.project(fragment, this.layoutForRule(rule));
+        trace.root = frame.node;
+        const retain = (view: Projection) => {
+            if (view.node) trace.fragments!.set(view.node, view.fragment);
+            view.children.forEach(retain);
+        };
+        retain(frame);
+        if (frame.node) parse(rule, frame.node, ctx, 0, frame);
         return trace;
     }
     private context(limits?: MatchLimits): Context {
-        return {
+        const ctx: Context = {
             rules: this.rules,
             config: this.config,
             remaining: limits?.maxSteps,
             maxDepth: limits?.maxDepth,
+            layout: this.defaultLayout,
+            layoutForRule: (name) => this.layoutForRule(name),
         };
+        ctx.projections = new ProjectionSession((depth) => {
+            if (
+                (ctx.remaining !== undefined && --ctx.remaining < 0) ||
+                depth > (ctx.maxDepth ?? 512)
+            )
+                throw new MatchLimit();
+        });
+        return ctx;
     }
 }
 
@@ -281,6 +509,10 @@ type Rules = Record<string, Option[]>;
 
 /** What one `parse` of one tree knows. */
 type Context = {
+    layout?: CompiledLayout;
+    layoutForRule?: (name: string) => CompiledLayout;
+    projections?: ProjectionSession;
+    active?: WeakMap<Node, Set<string>>;
     remaining?: number;
     maxDepth?: number;
     rules: Rules;
@@ -307,13 +539,26 @@ const view = (ctx: Context, source: object, key: string, make: () => Node): Node
     return found;
 };
 
-export const parsePat = (pat: Pat, node: Node, ctx: Context, depth = 0): PatResult => {
-    const result = matchPat(pat, node, ctx, depth);
+export const parsePat = (
+    pat: Pat,
+    node: Node,
+    ctx: Context,
+    depth = 0,
+    frame?: Projection,
+): PatResult => {
+    if (frame) ctx.trace?.fragments?.set(node, frame.fragment);
+    const result = matchPat(pat, node, ctx, depth, frame);
     if (result.type === 'success' && pat.type === 'list') ctx.trace?.shaped.add(node);
     return result;
 };
 
-const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult => {
+const matchPat = (
+    pat: Pat,
+    node: Node,
+    ctx: Context,
+    depth: number,
+    frame?: Projection,
+): PatResult => {
     if (
         (ctx.remaining !== undefined && --ctx.remaining < 0) ||
         (ctx.maxDepth !== undefined && depth > ctx.maxDepth)
@@ -442,7 +687,7 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
             } else if (name === '*') {
                 return { type: 'success', value: node };
             } else {
-                const inner = parse(name, node, ctx, depth + 1);
+                const inner = parse(name, node, ctx, depth + 1, frame);
                 if (inner.type === 'failure') {
                     return inner;
                 }
@@ -474,7 +719,9 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
             if (!node.child) {
                 if (!pat.child) return { type: 'success' };
                 if (pat.child.type === 'list') {
-                    const kind = pat.child.kind.text as ListKind;
+                    const kind = frame
+                        ? canonicalKind(ctx.layout!, pat.child.kind.text as ListKind)
+                        : (pat.child.kind.text as ListKind);
                     const empty = view(ctx, node, 'empty ' + kind, () => ({
                         type: 'list',
                         kind,
@@ -482,7 +729,13 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                         loc: node.loc,
                         end: node.end,
                     }));
-                    return parsePat(pat.child, empty, ctx, depth + 1);
+                    return parsePat(
+                        pat.child,
+                        empty,
+                        ctx,
+                        depth + 1,
+                        frame ? { ...frame.children[0], node: empty, children: [] } : undefined,
+                    );
                 }
                 return {
                     type: 'failure',
@@ -507,16 +760,25 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                 pat.child.items.length === 1 &&
                 isSpread(pat.child.items[0])
             ) {
-                const levels = node.listPrecedence ?? listLevels;
-                const patLevel = levels.indexOf(pat.child.kind.text as '');
+                const levels = listLevels;
+                const patLevel = frame
+                    ? layoutLevel(ctx.layout!, pat.child.kind.text as ListKind)
+                    : levels.indexOf(pat.child.kind.text as '');
                 const childLevel =
-                    node.child.type === 'list' ? levels.indexOf(node.child.kind) : null;
+                    node.child.type === 'list'
+                        ? frame
+                            ? layoutLevel(ctx.layout!, node.child.kind)
+                            : levels.indexOf(node.child.kind)
+                        : null;
                 // don't ignore strings
                 if (
                     patLevel !== -1 &&
+                    Number.isFinite(patLevel) &&
                     (childLevel == null || childLevel === -1 || childLevel > patLevel)
                 ) {
-                    const kind = pat.child.kind.text as ListKind,
+                    const kind = frame
+                            ? canonicalKind(ctx.layout!, pat.child.kind.text as ListKind)
+                            : (pat.child.kind.text as ListKind),
                         only = node.child;
                     const alone = view(ctx, only, 'alone ' + kind, () => ({
                         type: 'list',
@@ -525,10 +787,18 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                         loc: only.loc,
                         end: only.end,
                     }));
-                    return parsePat(pat.child, alone, ctx, depth + 1);
+                    return parsePat(
+                        pat.child,
+                        alone,
+                        ctx,
+                        depth + 1,
+                        frame
+                            ? { ...frame.children[0], node: alone, children: [frame.children[0]] }
+                            : undefined,
+                    );
                 }
             }
-            return parsePat(pat.child, node.child, ctx, depth + 1);
+            return parsePat(pat.child, node.child, ctx, depth + 1, frame?.children[0]);
         }
         case 'list': {
             if (node.type !== 'list') {
@@ -540,7 +810,14 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                     },
                 };
             }
-            if (node.kind !== pat.kind.text) {
+            if (
+                (frame && node.type === 'list'
+                    ? canonicalKind(ctx.layout!, node.kind)
+                    : node.kind) !==
+                (frame && node.type === 'list'
+                    ? canonicalKind(ctx.layout!, pat.kind.text as ListKind)
+                    : pat.kind.text)
+            ) {
                 return {
                     type: 'failure',
                     failure: {
@@ -595,6 +872,60 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                             if (!options) throw new Error(`Unknown rule ${item.rule.text}`);
 
                             while (i < node.children.length) {
+                                if (frame) {
+                                    let chosen: ParseResult<any> | undefined;
+                                    let count = 0;
+                                    for (let option = 0; option < options.length; option++) {
+                                        if (options[option].pat.type !== 'list') continue;
+                                        for (let end = i + 1; end <= node.children.length; end++) {
+                                            // ** consumes a list-shaped chunk of the caller's
+                                            // items. Its outer list is a matching boundary, even
+                                            // for a single child already shaped as a list. Each
+                                            // operand still owns its original source fragment.
+                                            const projected = ctx.projections!.project(
+                                                end === i + 1
+                                                    ? ctx.projections!.listSlice(
+                                                          frame,
+                                                          i,
+                                                          end,
+                                                          (
+                                                              options[option].pat as Extract<
+                                                                  Pat,
+                                                                  { type: 'list' }
+                                                              >
+                                                          ).kind.text as ListKind,
+                                                      )
+                                                    : ctx.projections!.slice(frame, i, end),
+                                                ctx.layoutForRule!(item.rule.text),
+                                            );
+                                            const result = parse(
+                                                item.rule.text,
+                                                projected.node!,
+                                                ctx,
+                                                depth + 1,
+                                                projected,
+                                                option,
+                                            );
+                                            if (result.type === 'success') {
+                                                chosen = result;
+                                                count = end - i;
+                                                break;
+                                            }
+                                        }
+                                        if (chosen) break;
+                                    }
+                                    if (!chosen || chosen.type === 'failure')
+                                        return {
+                                            type: 'failure',
+                                            failure: {
+                                                loc: node.children[i].loc,
+                                                reason: `No option consumed children in **${item.rule.text}`,
+                                            },
+                                        };
+                                    got.push(chosen.value);
+                                    i += count;
+                                    continue;
+                                }
                                 let failures: Failure[] = [];
                                 let advanced = i;
                                 for (let option of options) {
@@ -684,10 +1015,22 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                         const from = i;
                         const tail = view(ctx, node.children, `${node.kind} ${from}`, () => ({
                             ...node,
-                            loc: node.children[from].loc,
+                            loc: node.children[from]?.loc ?? node.end ?? node.loc,
+                            end: node.children.at(-1)?.end ?? node.end,
                             children: node.children.slice(from),
                         }));
-                        const parsed = parse(item.rule.text, tail, ctx, depth + 1);
+                        const parsed = parse(
+                            item.rule.text,
+                            tail,
+                            ctx,
+                            depth + 1,
+                            frame
+                                ? ctx.projections!.project(
+                                      ctx.projections!.slice(frame, from),
+                                      ctx.layout!,
+                                  )
+                                : undefined,
+                        );
                         if (parsed.type === 'failure') return parsed;
                         bindings[item.name.text] = parsed.value;
                         return { type: 'success', bindings };
@@ -695,7 +1038,13 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                     case 'many': {
                         const got: any[] = [];
                         for (; i < node.children.length; i++) {
-                            const parsed = parse(item.rule.text, node.children[i], ctx, depth + 1);
+                            const parsed = parse(
+                                item.rule.text,
+                                node.children[i],
+                                ctx,
+                                depth + 1,
+                                frame?.children[i],
+                            );
                             if (parsed.type === 'failure') {
                                 // Nothing left to consume the rest of this list
                                 if (n === pat.items.length - 1) {
@@ -713,6 +1062,11 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                         continue;
                     }
                     case 'many-items': {
+                        if (!item.items.length && i < node.children.length)
+                            return {
+                                type: 'failure',
+                                failure: { loc: node.loc, reason: 'empty repeated pattern' },
+                            };
                         const got: Record<string, any>[] = [];
                         while (i < node.children.length) {
                             const inner: Record<string, any> = {};
@@ -726,7 +1080,13 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                                         },
                                     };
                                 }
-                                const result = parsePat(child, node.children[i], ctx, depth + 1);
+                                const result = parsePat(
+                                    child,
+                                    node.children[i],
+                                    ctx,
+                                    depth + 1,
+                                    frame?.children[i],
+                                );
                                 if (result.type === 'failure') return result;
                                 Object.assign(inner, result.bindings);
                                 i++;
@@ -737,7 +1097,13 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                         return { type: 'success', bindings };
                     }
                     default: {
-                        const parsed = parsePat(item, node.children[i], ctx, depth + 1);
+                        const parsed = parsePat(
+                            item,
+                            node.children[i],
+                            ctx,
+                            depth + 1,
+                            frame?.children[i],
+                        );
                         if (parsed.type === 'failure') {
                             return {
                                 ...parsed,
@@ -781,7 +1147,39 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
     }
 };
 
-export const parse = <T>(rule: string, node: Node, ctx: Context, depth = 0): ParseResult<T> => {
+export const parse = <T>(
+    rule: string,
+    node: Node,
+    ctx: Context,
+    depth = 0,
+    frame?: Projection,
+    selectedOption?: number,
+): ParseResult<T> => {
+    const previous = ctx.layout;
+    if (frame && !['id', 'chars', 'op', 'any', '*'].includes(rule)) {
+        ctx.layout = ctx.layoutForRule?.(rule) ?? fallbackLayout;
+        frame = ctx.projections!.project(frame.fragment, ctx.layout);
+        if (!frame.node) {
+            ctx.layout = previous;
+            return emptyFragmentFailure(frame);
+        }
+        node = frame.node;
+    }
+    if (frame) ctx.trace?.fragments?.set(node, frame.fragment);
+    try {
+        return parseRule<T>(rule, node, ctx, depth, frame, selectedOption);
+    } finally {
+        ctx.layout = previous;
+    }
+};
+const parseRule = <T>(
+    rule: string,
+    node: Node,
+    ctx: Context,
+    depth: number,
+    frame?: Projection,
+    selectedOption?: number,
+): ParseResult<T> => {
     if (rule === 'id') {
         if (node.type === 'id') {
             return { type: 'success', value: node as T };
@@ -804,57 +1202,77 @@ export const parse = <T>(rule: string, node: Node, ctx: Context, depth = 0): Par
     }
     // A single token is cheap to try again.
     const keeps = node.type === 'list' || node.type === 'wrapper';
-    const known = keeps ? ctx.failures?.get(node)?.get(rule) : undefined;
+    const cacheKey = selectedOption === undefined ? rule : `${rule}#${selectedOption}`;
+    const known = keeps ? ctx.failures?.get(node)?.get(cacheKey) : undefined;
     if (known) return known;
-    const failures = [];
-    for (const { pat, res } of ctx.rules[rule]) {
-        const result = parsePat(pat, node, ctx, depth + 1);
-        if (result.type === 'success') {
-            if (!res) {
-                ctx.trace?.matched.add(node);
-                return { type: 'success', value: result.value };
+    ctx.active ??= new WeakMap();
+    let active = ctx.active.get(node);
+    if (!active) ctx.active.set(node, (active = new Set()));
+    if (active.has(cacheKey))
+        return {
+            type: 'failure',
+            failure: {
+                loc: node.loc,
+                end: node.end,
+                reason: `recursive rule ${rule} made no progress`,
+            },
+        };
+    active.add(cacheKey);
+    try {
+        const failures = [];
+        for (const { pat, res } of selectedOption === undefined
+            ? ctx.rules[rule]
+            : [ctx.rules[rule][selectedOption]]) {
+            const result = parsePat(pat, node, ctx, depth + 1, frame);
+            if (result.type === 'success') {
+                if (!res) {
+                    ctx.trace?.matched.add(node);
+                    return { type: 'success', value: result.value };
+                }
+                const bindings = Object.keys(result.bindings ?? {}).length
+                    ? { ...result.bindings, node }
+                    : { node };
+                try {
+                    const value = act(res, bindings, node);
+                    ctx.trace?.matched.add(node);
+                    return { type: 'success', value };
+                } catch (error) {
+                    const failure = faulted(error, node);
+                    ctx.trace?.faults.push(failure);
+                    ctx.trace?.rejected.add(node);
+                    failures.push({ type: 'failure' as const, failure });
+                    continue;
+                }
             }
-            const bindings = Object.keys(result.bindings ?? {}).length
-                ? { ...result.bindings, node }
-                : { node };
-            try {
-                const value = act(res, bindings, node);
-                ctx.trace?.matched.add(node);
-                return { type: 'success', value };
-            } catch (error) {
-                const failure = faulted(error, node);
-                ctx.trace?.faults.push(failure);
-                ctx.trace?.rejected.add(node);
-                failures.push({ type: 'failure' as const, failure });
-                continue;
-            }
+            failures.push(result);
         }
-        failures.push(result);
+        if (ctx.trace) {
+            let rules = ctx.trace.refused.get(node);
+            if (!rules) ctx.trace.refused.set(node, (rules = new Set()));
+            rules.add(rule);
+        }
+        const failed: ParseResult<never> = {
+            type: 'failure',
+            failure: {
+                reason: `no option of rule ${rule} matched.`,
+                loc: node.loc,
+                // rule: { name: rule, option: 0, node },
+                children: failures.map((f, option): Failure => ({
+                    ...f.failure,
+                    rule: { name: rule, option, node: f.failure.rule?.node ?? node },
+                })),
+            },
+        };
+        if (keeps) {
+            ctx.failures ??= new WeakMap();
+            let at = ctx.failures.get(node);
+            if (!at) ctx.failures.set(node, (at = new Map()));
+            at.set(cacheKey, failed);
+        }
+        return failed;
+    } finally {
+        active.delete(cacheKey);
     }
-    if (ctx.trace) {
-        let rules = ctx.trace.refused.get(node);
-        if (!rules) ctx.trace.refused.set(node, (rules = new Set()));
-        rules.add(rule);
-    }
-    const failed: ParseResult<never> = {
-        type: 'failure',
-        failure: {
-            reason: `no option of rule ${rule} matched.`,
-            loc: node.loc,
-            // rule: { name: rule, option: 0, node },
-            children: failures.map((f, option): Failure => ({
-                ...f.failure,
-                rule: { name: rule, option, node: f.failure.rule?.node ?? node },
-            })),
-        },
-    };
-    if (keeps) {
-        ctx.failures ??= new WeakMap();
-        let at = ctx.failures.get(node);
-        if (!at) ctx.failures.set(node, (at = new Map()));
-        at.set(rule, failed);
-    }
-    return failed;
 };
 const isSpread = (s: Pat) => s.type === 'rest' || s.type === 'many' || s.type === 'many-items';
 

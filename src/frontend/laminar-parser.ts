@@ -56,29 +56,33 @@ import {
     Derivation,
 } from './ast.ts';
 
-export const grammar = new Grammar({
-    reserved: [
-        'import',
-        'inject',
-        'let',
-        'lens',
-        'mut',
-        'linear',
-        'not',
-        'if',
-        'then',
-        'else',
-        '~',
-        '<-',
-        '=',
-        ':=',
-        'case',
-        '::',
-        '=>',
-        '_',
-        '@',
-    ],
-});
+export const grammar = new Grammar(
+    {
+        defaultLayout: 'statement',
+        reserved: [
+            'import',
+            'inject',
+            'let',
+            'lens',
+            'mut',
+            'linear',
+            'not',
+            'if',
+            'then',
+            'else',
+            '~',
+            '<-',
+            '=',
+            ':=',
+            'case',
+            '::',
+            '=>',
+            '_',
+            '@',
+        ],
+    },
+    { statement: ['\n', ' ', ':'], value: ['\n', ':', ' '] },
+);
 
 grammar.add('File', [
     // File:1
@@ -1277,76 +1281,80 @@ grammar.add('LensPart', [
     ),
 ]);
 
-grammar.add('TypeField', [
-    // TypeField:1
-    option(list('', lit('...'), lit('_')), ({ node }: { node: Node }): TypeField => ({
-        rest: { type: 'id', text: '_', loc: node.loc } as Id,
-        loc: node.loc,
-    })),
-    // TypeField:2
-    option(
-        list('', lit('...'), b('rest', 'id')),
-        ({ rest, node }: { rest: Id; node: Node }): TypeField => ({ rest, loc: node.loc }),
-    ),
-    // TypeField:3
-    option(
-        list(
-            '',
-            lit('...'),
-            b('first', /^[A-Z]/),
-            lit('.'),
-            b('second', /^[A-Z]/),
-            rest('more', 'PathPart', true),
+grammar.add(
+    'TypeField',
+    [
+        // TypeField:1
+        option(list('', lit('...'), lit('_')), ({ node }: { node: Node }): TypeField => ({
+            rest: { type: 'id', text: '_', loc: node.loc } as Id,
+            loc: node.loc,
+        })),
+        // TypeField:2
+        option(
+            list('', lit('...'), b('rest', 'id')),
+            ({ rest, node }: { rest: Id; node: Node }): TypeField => ({ rest, loc: node.loc }),
         ),
-        ({
-            first,
-            second,
-            more,
-            node,
-        }: {
-            first: Id;
-            second: Id;
-            more: PathPart[];
-            node: Node;
-        }): TypeField => ({
-            rest: dottedName([first, second, ...more]),
-            loc: node.loc,
-        }),
-    ),
-    // TypeField:4
-    option(
-        list(
-            ':',
-            b('name', 'id'),
-            list(' ', b('type', 'Type'), lit('='), rest('value', 'Linear', false)),
+        // TypeField:3
+        option(
+            list(
+                '',
+                lit('...'),
+                b('first', /^[A-Z]/),
+                lit('.'),
+                b('second', /^[A-Z]/),
+                rest('more', 'PathPart', true),
+            ),
+            ({
+                first,
+                second,
+                more,
+                node,
+            }: {
+                first: Id;
+                second: Id;
+                more: PathPart[];
+                node: Node;
+            }): TypeField => ({
+                rest: dottedName([first, second, ...more]),
+                loc: node.loc,
+            }),
         ),
-        ({
-            name,
-            type,
-            value,
-            node,
-        }: {
-            name: Id;
-            type: Type;
-            value: Linear;
-            node: Node;
-        }): TypeField => ({
-            name: name.text,
-            type,
-            default: value,
-            loc: node.loc,
-        }),
-    ),
-    // TypeField:5
-    option(
-        list(':', b('name', 'id'), b('type', 'Type')),
-        ({ name, type, node }: { name: Id; type: Type; node: Node }): TypeField => ({
-            name: name.text,
-            type,
-            loc: node.loc,
-        }),
-    ),
-]);
+        // TypeField:4
+        option(
+            list(
+                ':',
+                b('name', 'id'),
+                list(' ', b('type', 'Type'), lit('='), rest('value', 'Linear', false)),
+            ),
+            ({
+                name,
+                type,
+                value,
+                node,
+            }: {
+                name: Id;
+                type: Type;
+                value: Linear;
+                node: Node;
+            }): TypeField => ({
+                name: name.text,
+                type,
+                default: value,
+                loc: node.loc,
+            }),
+        ),
+        // TypeField:5
+        option(
+            list(':', b('name', 'id'), b('type', 'Type')),
+            ({ name, type, node }: { name: Id; type: Type; node: Node }): TypeField => ({
+                name: name.text,
+                type,
+                loc: node.loc,
+            }),
+        ),
+    ],
+    { layout: 'value' },
+);
 
 grammar.add('Needs', [
     // Needs:1
@@ -1589,42 +1597,50 @@ function precord(items: PatField[], loc: number): Pat {
     };
 }
 
-grammar.add('PatField', [
-    // PatField:1
-    option(
-        list('', lit('...'), b('rest', 'Pat')),
-        ({ rest, node }: { rest: Pat; node: Node }): PatField => ({ rest, loc: node.loc }),
-    ),
-    // PatField:2
-    option(
-        list(':', b('name', 'id'), b('pat', 'Pat')),
-        ({ name, pat, node }: { name: Id; pat: Pat; node: Node }): PatField => ({
+grammar.add(
+    'PatField',
+    [
+        // PatField:1
+        option(
+            list('', lit('...'), b('rest', 'Pat')),
+            ({ rest, node }: { rest: Pat; node: Node }): PatField => ({ rest, loc: node.loc }),
+        ),
+        // PatField:2
+        option(
+            list(':', b('name', 'id'), b('pat', 'Pat')),
+            ({ name, pat, node }: { name: Id; pat: Pat; node: Node }): PatField => ({
+                name: name.text,
+                pat,
+                loc: node.loc,
+            }),
+        ),
+        // PatField:3
+        option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): PatField => ({
             name: name.text,
-            pat,
+            pat: { type: 'id', text: name.text, loc: node.loc } as Pat,
             loc: node.loc,
-        }),
-    ),
-    // PatField:3
-    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): PatField => ({
-        name: name.text,
-        pat: { type: 'id', text: name.text, loc: node.loc } as Pat,
-        loc: node.loc,
-    })),
-]);
+        })),
+    ],
+    { layout: 'value' },
+);
 
-grammar.add('RecordField', [
-    // RecordField:1
-    option(
-        list(':', b('name', 'id'), b('value', 'Linear')),
-        ({ name, value, node }: { name: Id; value: Linear; node: Node }): RecordField => ({
-            kind: 'field',
-            op: 'extend',
-            name: name.text,
-            value,
-            loc: node.loc,
-        }),
-    ),
-]);
+grammar.add(
+    'RecordField',
+    [
+        // RecordField:1
+        option(
+            list(':', b('name', 'id'), b('value', 'Linear')),
+            ({ name, value, node }: { name: Id; value: Linear; node: Node }): RecordField => ({
+                kind: 'field',
+                op: 'extend',
+                name: name.text,
+                value,
+                loc: node.loc,
+            }),
+        ),
+    ],
+    { layout: 'value' },
+);
 
 grammar.add('RecordItem', [
     // RecordItem:1
@@ -3487,110 +3503,131 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
     return head;
 }
 
-grammar.add('FnArg', [
-    // FnArg:1
-    option(b('pat', 'Pat'), ({ pat, node }: { pat: Pat; node: Node }): FnArg => ({ pat })),
-    // FnArg:2
-    option(
-        list(':', b('pat', 'Pat'), b('typ', 'Type')),
-        ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({
-            pat,
-            typ,
-            ...(typ.type === 'fn' && typ.kind ? { mut: true } : {}),
-        }),
-    ),
-    // FnArg:3
-    option(
-        list(' ', lit('mut'), b('pat', 'Pat')),
-        ({ pat, node }: { pat: Pat; node: Node }): FnArg => ({ pat, mut: true }),
-    ),
-    // FnArg:4
-    option(
-        list(':', list(' ', lit('mut'), b('pat', 'Pat')), b('typ', 'Type')),
-        ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({
-            pat,
-            typ,
-            mut: true,
-        }),
-    ),
-    // FnArg:5
-    option(
-        list(
-            ' ',
-            list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
-            lit('=>'),
-            rest('body', 'Type', false),
+grammar.add(
+    'FnArg',
+    [
+        // FnArg:1
+        option(b('pat', 'Pat'), ({ pat, node }: { pat: Pat; node: Node }): FnArg => ({ pat })),
+        // FnArg:2
+        option(
+            list(':', b('pat', 'Pat'), b('typ', 'Type')),
+            ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({
+                pat,
+                typ,
+                ...(typ.type === 'fn' && typ.kind ? { mut: true } : {}),
+            }),
         ),
-        ({ pat, args, body, node }: { pat: Pat; args: Type[]; body: Type; node: Node }): FnArg => ({
-            pat,
-            typ: { type: 'fn', args, body } as Type,
-        }),
-    ),
-    // FnArg:6
-    option(
-        list(
-            ' ',
-            list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
-            list('', lit('='), b('needs', 'Needs'), lit('>')),
-            rest('body', 'Type', false),
+        // FnArg:3
+        option(
+            list(' ', lit('mut'), b('pat', 'Pat')),
+            ({ pat, node }: { pat: Pat; node: Node }): FnArg => ({ pat, mut: true }),
         ),
-        ({
-            pat,
-            args,
-            needs,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            args: Type[];
-            needs: Needs;
-            body: Type;
-            node: Node;
-        }): FnArg => ({ pat, typ: { type: 'fn', args, needs, body } as Type }),
-    ),
-    // FnArg:7
-    option(
-        list(
-            ' ',
-            lit('mut'),
-            list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
-            lit('=>'),
-            rest('body', 'Type', false),
+        // FnArg:4
+        option(
+            list(':', list(' ', lit('mut'), b('pat', 'Pat')), b('typ', 'Type')),
+            ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({
+                pat,
+                typ,
+                mut: true,
+            }),
         ),
-        ({ pat, args, body, node }: { pat: Pat; args: Type[]; body: Type; node: Node }): FnArg => ({
-            pat,
-            typ: { type: 'fn', args, body } as Type,
-            mut: true,
-        }),
-    ),
-    // FnArg:8
-    option(
-        list(
-            ' ',
-            lit('mut'),
-            list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
-            list('', lit('='), b('needs', 'Needs'), lit('>')),
-            rest('body', 'Type', false),
+        // FnArg:5
+        option(
+            list(
+                ' ',
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                lit('=>'),
+                rest('body', 'Type', false),
+            ),
+            ({
+                pat,
+                args,
+                body,
+                node,
+            }: {
+                pat: Pat;
+                args: Type[];
+                body: Type;
+                node: Node;
+            }): FnArg => ({ pat, typ: { type: 'fn', args, body } as Type }),
         ),
-        ({
-            pat,
-            args,
-            needs,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            args: Type[];
-            needs: Needs;
-            body: Type;
-            node: Node;
-        }): FnArg => ({
-            pat,
-            typ: { type: 'fn', args, needs, body } as Type,
-            mut: true,
-        }),
-    ),
-]);
+        // FnArg:6
+        option(
+            list(
+                ' ',
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                list('', lit('='), b('needs', 'Needs'), lit('>')),
+                rest('body', 'Type', false),
+            ),
+            ({
+                pat,
+                args,
+                needs,
+                body,
+                node,
+            }: {
+                pat: Pat;
+                args: Type[];
+                needs: Needs;
+                body: Type;
+                node: Node;
+            }): FnArg => ({ pat, typ: { type: 'fn', args, needs, body } as Type }),
+        ),
+        // FnArg:7
+        option(
+            list(
+                ' ',
+                lit('mut'),
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                lit('=>'),
+                rest('body', 'Type', false),
+            ),
+            ({
+                pat,
+                args,
+                body,
+                node,
+            }: {
+                pat: Pat;
+                args: Type[];
+                body: Type;
+                node: Node;
+            }): FnArg => ({
+                pat,
+                typ: { type: 'fn', args, body } as Type,
+                mut: true,
+            }),
+        ),
+        // FnArg:8
+        option(
+            list(
+                ' ',
+                lit('mut'),
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                list('', lit('='), b('needs', 'Needs'), lit('>')),
+                rest('body', 'Type', false),
+            ),
+            ({
+                pat,
+                args,
+                needs,
+                body,
+                node,
+            }: {
+                pat: Pat;
+                args: Type[];
+                needs: Needs;
+                body: Type;
+                node: Node;
+            }): FnArg => ({
+                pat,
+                typ: { type: 'fn', args, needs, body } as Type,
+                mut: true,
+            }),
+        ),
+    ],
+    { layout: 'value' },
+);
 
 grammar.add('LinearCase', [
     // LinearCase:1
@@ -3677,22 +3714,10 @@ grammar.add('LinearInterp', [
 grammar.add('HeaderItem', [
     // HeaderItem:1
     option(
-        list(
-            ' ',
-            lit('app'),
-            wrapper(
-                '{',
-                list(
-                    ':',
-                    b('alias', 'id'),
-                    list(' ', lit('platform'), list('"', b('path', 'chars'))),
-                ),
-            ),
-        ),
-        ({ alias, path, node }: { alias: Id; path: Id; node: Node }): HeaderItem => ({
+        list(' ', lit('app'), b('app', 'AppPlatform')),
+        ({ app, node }: { app: { alias: Id; path: string }; node: Node }): HeaderItem => ({
             type: 'app-header',
-            alias,
-            path: path.text,
+            ...app,
             loc: node.loc,
         }),
     ),
@@ -3746,13 +3771,8 @@ grammar.add('HeaderItem', [
 grammar.add('Requirement', [
     // Requirement:1
     option(
-        list(':', b('name', 'id'), b('ann', 'Type')),
-        ({ name, ann, node }: { name: Id; ann: Type; node: Node }): Requirement => ({
-            kind: 'value',
-            name,
-            ann,
-            loc: node.loc,
-        }),
+        b('value', 'ValueRequirement'),
+        ({ value, node }: { value: Requirement; node: Node }): Requirement => value,
     ),
     // Requirement:2
     option(
@@ -3803,3 +3823,47 @@ grammar.add('Derivation', [
     // Derivation:2
     option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): Derivation => [name]),
 ]);
+
+grammar.add(
+    'AppPlatform',
+    [
+        // AppPlatform:1
+        option(
+            wrapper(
+                '{',
+                list(
+                    ':',
+                    b('alias', 'id'),
+                    list(' ', lit('platform'), list('"', b('path', 'chars'))),
+                ),
+            ),
+            ({
+                alias,
+                path,
+                node,
+            }: {
+                alias: Id;
+                path: Id;
+                node: Node;
+            }): { alias: Id; path: string } => ({ alias, path: path.text }),
+        ),
+    ],
+    { layout: 'value' },
+);
+
+grammar.add(
+    'ValueRequirement',
+    [
+        // ValueRequirement:1
+        option(
+            list(':', b('name', 'id'), b('ann', 'Type')),
+            ({ name, ann, node }: { name: Id; ann: Type; node: Node }): Requirement => ({
+                kind: 'value',
+                name,
+                ann,
+                loc: node.loc,
+            }),
+        ),
+    ],
+    { layout: 'value' },
+);

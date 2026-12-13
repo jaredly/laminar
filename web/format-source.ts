@@ -1,8 +1,9 @@
+import { grammar } from '../src/frontend/laminar-parser.ts';
 import {
     compact,
     defaultConfig,
     dsl,
-    readFile,
+    readSourceLayout,
     LexError,
     stringify,
     type Node,
@@ -16,10 +17,13 @@ export function formatSource(source: string): string {
     const comments: Comment[] = [];
     let node: Node;
     try {
-        ({ node } = readFile(source, {
+        const contents = readSourceLayout(source, {
             ...defaultConfig,
             onComment: (text, loc, multi) => comments.push({ text, loc, multi }),
-        }));
+        });
+        const projected = grammar.projectSource('File', contents.root).node;
+        if (!projected) return source.trimEnd() + '\n';
+        node = projected;
     } catch (error) {
         // Comment-only files have no tree to format.
         if (error instanceof LexError && error.message === 'there is nothing here to compile')
@@ -86,7 +90,12 @@ export function formatSource(source: string): string {
     const trailing = before(Infinity);
     const formatted = (stringify(tree) + (trailing ? '\n' + trailing : '')).trimEnd() + '\n';
     // Refuse an edit if whitespace or a comment would change the lexical structure.
-    if (JSON.stringify(compact(node)) !== JSON.stringify(compact(readFile(formatted).node))) {
+    if (
+        JSON.stringify(compact(node)) !==
+        JSON.stringify(
+            compact(grammar.projectSource('File', readSourceLayout(formatted).root).node!),
+        )
+    ) {
         throw new Error('Could not format this source without changing its structure.');
     }
     return formatted;

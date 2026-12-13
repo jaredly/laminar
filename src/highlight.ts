@@ -1,5 +1,5 @@
-import { readLinesTolerant, scanSource } from '../parser-generator/lexer.ts';
-import { captureSyntax } from '../parser-generator/highlight.ts';
+import { readSourceLayoutTolerant, scanSource } from '../parser-generator/lexer.ts';
+import { captureSourceSyntax } from '../parser-generator/highlight.ts';
 import type { HighlightRole } from '../parser-generator/highlight-metadata.ts';
 import { syntax } from './frontend/laminar-syntax.ts';
 import { isDocLine } from './frontend/doc-comments.ts';
@@ -19,8 +19,14 @@ export function highlightSource(
     options: { grammarBudget?: number } = {},
 ): HighlightReport {
     const tokens = scanSource(source);
-    const read = readLinesTolerant(source);
-    const result = captureSyntax(syntax, read.nodes, options.grammarBudget);
+    const read = readSourceLayoutTolerant(source);
+    const result = captureSourceSyntax(
+        syntax,
+        read.root,
+        options.grammarBudget ?? 500_000,
+        'File',
+        'TopItem',
+    );
     const captures = result.captures.filter(
         (c) => c.start >= 0 && c.end <= source.length && c.end > c.start,
     );

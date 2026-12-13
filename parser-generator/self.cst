@@ -2,16 +2,17 @@
 }
 
 File {
-    ["\n" ...items:FileItem] -> items
+    ["\n" ...items:FileItem] -> Grammar.validateFile(items)
 }
 
 FileItem {
+    declaration:LayoutDeclaration -> ({type: "layout", declaration})
     rule:RawRule -> ({ type: "rule", rule })
     [" " "function" ...rest:*any] -> ({ type: "function", rest })
     [" " "const" ...rest:*any] -> ({ type: "const", rest })
     [" " "import" ...rest:*any] -> ({ type: "import", rest })
-    [" " ["" "@" "config"] ["{\n" ...config:ConfigItem]] -> ({type: "config", values: Object.fromEntries(config)})
-    [" " ["" "@" "config"] ["{"]] -> ({type: "config", values: {}})
+    [" " ["" "@" "config"] ["{\n" ...config:ConfigItem]] -> ({type: "config", values: Object.fromEntries(config), loc: node.loc, end: node.end})
+    [" " ["" "@" "config"] ["{"]] -> ({type: "config", values: {}, loc: node.loc, end: node.end})
 }
 
 ConfigItem:[string, ConfigValue] {
@@ -26,7 +27,29 @@ ConfigValue {
     ["\"" text:id] -> text.text
 }
 
+LayoutDeclaration {
+    [" " ["" "@" "layout"] name:id "=" first:RawLayoutLevel ...rest:("<" level:RawLayoutLevel)] -> ({name, levels: [first, ...rest.map(item => item.level)], loc: node.loc, end: node.end})
+    [" " ["" "@" "layout"] ...rest:*any] -> Grammar.malformedLayout(node)
+}
+
+RawLayoutLevel {
+    ["\"" kind:id] -> ({kinds: [kind], alias: !1, loc: node.loc, end: node.end})
+    ["(" [" " first:LayoutSeparator ...rest:("|" kind:LayoutSeparator)]] -> ({kinds: [first, ...rest.map(item => item.kind)], alias: !0, loc: node.loc, end: node.end})
+    ["(" kind:LayoutSeparator] -> ({kinds: [kind], alias: !0, loc: node.loc, end: node.end})
+    bad:any -> Grammar.malformedLayout(bad)
+}
+
+LayoutSeparator:Id {
+    ["\"" kind:id] -> kind
+}
+
+LayoutAnnotation:Id {
+    ["" "@" "layout" ["(" name:id]] -> name
+}
+
 RawRule {
+    [" " name:RuleName layout:LayoutAnnotation ["{" ["\n" ...options:RawOption]]] -> ({ name, layout, options })
+    [" " name:RuleName layout:LayoutAnnotation ["{" option:RawOption]] -> ({ name, layout, options: [option] })
     [" " name:RuleName ["{" ["\n" ...options:RawOption]]] -> ({ name, options })
     [" " name:RuleName ["{" option:RawOption]] -> ({ name, options: [option] })
 }

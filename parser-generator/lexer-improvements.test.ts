@@ -11,6 +11,8 @@ import {
     readLine,
     readLines,
     readLinesTolerant,
+    readSourceLayout,
+    readSourceLayoutTolerant,
     scanSource,
     stringify,
     type Config,
@@ -168,7 +170,7 @@ test('strict recursion fails with a lexical limit rather than overflowing the st
 test('existing source syntax and grammar bootstrap conventions stay intact', () => {
     expect(grammar.parse('Linear', readLines('1 + 2').nodes[0]).type).toBe('success');
     expect(grammar.parse('Linear', readLines('1+2').nodes[0]).type).toBe('failure');
-    expect(compact(read('{x: 2 + 3}'))).toEqual(['{:', 'x', [' ', '2', '+', '3']]);
+    expect(compact(read('{x: 2 + 3}'))).toEqual(['{ ', [':', 'x', '2'], '+', '3']);
     expect(compact(readLine('let x: T = y'))).toEqual([' ', 'let', [':', 'x', 'T'], '=', 'y']);
     expect(compact(readLine('name:Rule', grammarConfig))).toEqual([':', 'name', 'Rule']);
 });
@@ -181,4 +183,78 @@ test('explicit DSL builders distinguish colon wrappers from colon lists', () => 
     expect(dsl.l('[:,', ['a', 'b'])).toEqual(colonWrapper);
     expect(stringify(colonWrapper)).toBe('[:a, b:]');
     expect(() => dsl.l('bogus', [])).toThrow(TypeError);
+});
+
+test('structural APIs preserve atom and line contracts with one context-free layout', () => {
+    expect(compact(read(':'))).toBe(':');
+    expect(compact(read('<'))).toBe('<');
+    for (const text of ['a b', 'a,b', ' a', 'a ', 'a\n'])
+        expect(() => read(text)).toThrow(LexError);
+    for (const text of ['{x: 2 + 3}', '{\nx: 2 + 3}', '[x: 2 + 3]', '(x: 2 + 3)']) {
+        const node = read(text);
+        expect(node.type === 'wrapper' && node.child && compact(node.child)).toEqual([
+            ' ',
+            [':', 'x', '2'],
+            '+',
+            '3',
+        ]);
+        expect(readLine(text + '\n')).toEqual(node);
+        expect(readLines(text).nodes).toEqual([node]);
+        expect(readLinesTolerant(text).nodes).toEqual([node]);
+    }
+});
+
+test('shared source reading preserves valid contents and scanner coverage across delimiter edits', () => {
+    let seed = 1729;
+    const alphabet = [
+        'a',
+        ' ',
+        '\n',
+        ':',
+        ',',
+        ';',
+        '(',
+        ')',
+        '[',
+        ']',
+        '{',
+        '}',
+        '/*c*/',
+        '//c\n',
+        '\"x\"',
+        '\"${a}\"',
+        '\"\\q\"',
+    ];
+    let accepted = 0;
+    for (let sample = 0; sample < 500; sample++) {
+        let text = '';
+        for (let i = 0; i < 12; i++) {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            text += alphabet[seed % alphabet.length];
+        }
+        const tolerant = readSourceLayoutTolerant(text);
+        const { pos, ...evidence } = tolerant;
+        const { pos: repeatedPos, ...repeated } = readSourceLayoutTolerant(text);
+        expect(evidence).toEqual(repeated);
+        expect(pos(text.length)).toEqual(repeatedPos(text.length));
+        expect(tolerant.recoveries.length).toBeLessThan(200);
+        const events = scanSource(text);
+        expect(events.map((event) => text.slice(event.start, event.end)).join('')).toBe(text);
+        for (let i = 0; i < events.length; i++) {
+            expect(events[i].start).toBe(i ? events[i - 1].end : 0);
+            expect(events[i].end).toBeGreaterThan(events[i].start);
+        }
+        let strict;
+        try {
+            strict = readSourceLayout(text);
+        } catch (error) {
+            expect(error).toBeInstanceOf(LexError);
+            continue;
+        }
+        accepted++;
+        expect(tolerant.root).toEqual(strict.root);
+        expect(tolerant.errors).toEqual([]);
+        expect(tolerant.complete).toBe(true);
+    }
+    expect(accepted).toBeGreaterThan(0);
 });

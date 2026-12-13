@@ -1,3 +1,5 @@
+import { defaultLayout, projectFragment, sourceFragment, sourceSeparators } from './layout.ts';
+
 export type WrapperKind = '{' | '[' | '(' | '<' | '[:' | '{:' | '(:';
 export type ListKind = ' ' | ':' | '' | '\n' | '"' | ',' | ';';
 const closer = {
@@ -21,8 +23,6 @@ export type Wrapper = {
     loc: Loc;
     end?: Loc;
     separators?: SourceSeparator[];
-    /** Grammar-selected precedence for this projected wrapper. */
-    listPrecedence?: readonly ListKind[];
 };
 export type Node =
     | { type: 'id'; text: string; loc: Loc; end?: Loc }
@@ -165,12 +165,6 @@ export type Config = {
     lineComment?: RegExp;
     multiComment?: RegExp;
     /**
-     * How far a `:` outranks a space. `contextual` (language source) lets a colon
-     * bind tighter than a space only on a statement line. `tight` keeps the grammar
-     * DSL reading, where `name:Rule` must always be a colon list.
-     */
-    colonPrecedence?: 'contextual' | 'tight';
-    /**
      * An attached `<` opens an angle wrapper after a name: `Box<a>`.
      * Comparisons use `a < b`; compound operators such as `<=` keep maximal munch.
      * Configured prefixes can attach too (`Box<~a>`); others need a gap.
@@ -198,11 +192,10 @@ export const defaultConfig: Config = {
 };
 
 // Grammar actions contain JavaScript single-quoted strings, which are not Laminar Char literals.
-// Patterns bind with `name:Rule`, so they keep the tight colon reading.
+// Structural DSL reading uses the fixed default layout; lexical settings stay separate.
 export const grammarConfig: Config = {
     ...defaultConfig,
     id: /[0-9a-zA-Z_']+/y,
-    colonPrecedence: 'tight',
     attachedAngles: false,
     escapePolicy: 'permissive',
 };
@@ -214,6 +207,13 @@ export type SourceGap = {
     text: string;
     separators: (SourceSeparator & { kind: ':' })[];
 };
+/** Lexical classification shared by source structuring and all layout projections. */
+export function classifySourceGap(gap: SourceGap): '\n' | ' ' | ':' | '' {
+    if (gap.separators.length) return ':';
+    if (gap.text.includes('\n')) return '\n';
+    // Comments have already been recognized by the reader and separate atoms.
+    return gap.text.replace(/\r/g, '').length ? ' ' : '';
+}
 export type SourceNonEmptySequence = {
     type: 'sequence';
     loc: Loc;
@@ -231,7 +231,7 @@ export type SourceSequence =
           end: Loc;
           gap: SourceGap;
       };
-export type SourceWrapper = Omit<Wrapper, 'child' | 'listPrecedence'> & {
+export type SourceWrapper = Omit<Wrapper, 'child'> & {
     child: SourceContents;
 };
 /** Commas and semicolons have fixed structure before ambiguous layout is projected. */
@@ -241,9 +241,8 @@ export type SourceFixedList = {
     children: SourceContents[];
     loc: Loc;
     end: Loc;
+    /** All explicit punctuation on this container, including discarded colon runs. */
     separators: SourceSeparator[];
-    /** Exact spelling, including punctuation/trivia discarded by normalized printing. */
-    raw: string;
 };
 export type SourceContents = SourceSequence | SourceFixedList;
 /** Strings keep the existing list/text-id alternation; only embedded code is neutral. */
@@ -265,6 +264,32 @@ export type SourceLayout = { root: SourceContents };
 export function readSourceLayout(text: string, config = defaultConfig): SourceLayout {
     validateConfig(config);
     return { root: readSourceSequence(0, text, config).sequence };
+}
+
+/** Neutral recovery uses the same delimiter, literal and gap traversal as strict reading. */
+export function readSourceLayoutTolerant(
+    text: string,
+    config = defaultConfig,
+    options: ReaderOptions = {},
+) {
+    validateConfig(config);
+    const state: ReaderState = {
+        stack: [],
+        errors: [],
+        recoveries: [],
+        complete: true,
+        steps: 0,
+        damagedOpeners: new Map(),
+        options: { maxDepth: 128, maxSteps: 100_000, maxRepairs: 200, ...options },
+    };
+    const { sequence: root } = readSourceSequence(0, text, config, undefined, 0, 0, state);
+    return {
+        root,
+        errors: state.errors,
+        recoveries: state.recoveries,
+        complete: state.complete,
+        pos: locLines(text.split('\n')),
+    };
 }
 
 /** A mistake the lexer found, with the source it is about. */
@@ -339,35 +364,54 @@ const unexpected = (text: string, at: number, closer: string | undefined, opener
     return error;
 };
 
-/** A list ends where the last thing in it does, which is known once it is all read. */
-const closeLists = (node: Node): number | undefined => {
-    if (node.type !== 'list' || node.kind === '"') return node.end;
-    let end: number | undefined = node.loc;
-    for (const child of node.children) end = closeLists(child) ?? end;
-    return (node.end = end);
+/** Ordinary-node readers use one fixed layout. Source grammar callers retain contents instead. */
+const structuralView = (contents: SourceContents): Node | undefined => {
+    // Separator evidence belongs to the owning wrapper/file in the ordinary API.
+    // Matching frames keep the richer evidence on every original source container.
+    const ordinary = (node: Node): Node => {
+        if (node.type === 'list') {
+            const { separators, ...list } = node;
+            return { ...list, children: list.children.map(ordinary) };
+        }
+        if (node.type === 'wrapper') {
+            const { separators, ...wrapper } = node;
+            return {
+                ...wrapper,
+                child: wrapper.child && ordinary(wrapper.child),
+                ...(separators?.length ? { separators } : {}),
+            };
+        }
+        return node;
+    };
+    const node = projectFragment(sourceFragment(contents), defaultLayout).node;
+    return node && ordinary(node);
 };
 
 /** Read exactly one atom or delimited wrapper, without surrounding trivia. */
-export const read = (text: string, config = defaultConfig) => {
+export const read = (text: string, config = defaultConfig): Node => {
     validateConfig(config);
-    const result = read_(0, text, config);
-    if (!result) throw new LexError(0, `failed to lex`);
-    if (result.i !== text.length)
-        throw new LexError(result.i, `unexpected text after the end`, text.length);
-    return result.node;
+    // In the atom API a standalone colon/angle is an operator, as before.
+    const token = readId(0, text, config);
+    if (token) {
+        if (token.i !== text.length)
+            throw new LexError(token.i, 'unexpected text after the end', text.length);
+        return token.node;
+    }
+    const root = readSourceLayout(text, config).root;
+    if (root.type !== 'sequence' || root.tail.length || root.leading.text || root.trailing.text)
+        throw new LexError(0, 'expected exactly one atom without surrounding trivia', text.length);
+    return structuralView(root)!;
 };
 
-/** Read one structural line, terminated by a newline or EOF. */
+/** Read one structural line, terminated by a newline or EOF, including nested wrappers. */
 export const readLine = (text: string, config = defaultConfig): Node => {
     validateConfig(config);
-    const result = readUntilCloser(0, text, config, '\n', 0, undefined, '\n');
-    if (result.i < text.length - 1) {
-        throw new LexError(result.i + 1, `unexpected text after the end of the line`, text.length);
-    }
-    if (!result.node) {
-        throw new LexError(0, `nothing to lex`);
-    }
-    return result.node;
+    const result = readSourceSequence(0, text, config, '\n');
+    if (result.i < text.length)
+        throw new LexError(result.i, 'unexpected text after the end of the line', text.length);
+    const node = structuralView(result.sequence);
+    if (!node) throw new LexError(0, 'nothing to lex');
+    return node;
 };
 
 export const locLines =
@@ -393,15 +437,13 @@ export const readLines = (
     separators: SourceSeparator[];
     pos: (loc: number) => { line: number; char: number };
 } => {
-    validateConfig(config);
-    const pos = locLines(text.split('\n'));
-    const { node, i, separators } = readUntilCloser(0, text, config, undefined, 0, undefined, '\n');
-    if (i !== text.length) throw new LexError(i, `unexpected text`);
-    if (!node) throw new LexError(0, `there is nothing here to compile`, text.length);
+    const root = readSourceLayout(text, config).root;
+    const node = structuralView(root);
+    if (!node) throw new LexError(0, 'there is nothing here to compile', text.length);
     return {
         nodes: node.type === 'list' && node.kind === '\n' ? node.children : [node],
-        pos,
-        separators,
+        pos: locLines(text.split('\n')),
+        separators: sourceSeparators(root),
     };
 };
 
@@ -426,58 +468,6 @@ export const readFile = (
         pos: lines.pos,
         raw: text,
     };
-};
-
-const addToWrapper = (wrapper: { child?: Node }, sep: ListKind, next: Node, levels: ListKind[]) => {
-    const level = levels.indexOf(sep);
-    if (
-        !wrapper.child ||
-        wrapper.child.type !== 'list' ||
-        wrapper.child.kind === '"' ||
-        levels.indexOf(wrapper.child.kind) > level
-    ) {
-        wrapper.child = wrapper.child
-            ? {
-                  type: 'list',
-                  kind: sep,
-                  children: [wrapper.child, next],
-                  loc: wrapper.child.loc,
-              }
-            : next; // ???
-        return;
-    }
-    let parent = wrapper.child;
-    while (parent.type === 'list') {
-        if (parent.kind === sep) {
-            parent.children.push(next);
-            return;
-        }
-        if (!parent.children.length) {
-            parent.children.push({
-                type: 'list',
-                kind: sep,
-                children: [next],
-                loc: next.loc,
-            });
-            return;
-        }
-        const lastChild = parent.children[parent.children.length - 1];
-        if (
-            lastChild.type !== 'list' ||
-            lastChild.kind === '"' ||
-            levels.indexOf(lastChild.kind) > level
-        ) {
-            parent.children[parent.children.length - 1] = {
-                type: 'list',
-                kind: sep,
-                children: [lastChild, next],
-                loc: lastChild.loc,
-            };
-            return;
-        }
-        parent = lastChild;
-    }
-    throw new Error(`Logic error; this should be unreachable.`);
 };
 
 /** Config patterns must match exactly at the cursor and always advance. */
@@ -570,82 +560,8 @@ const angleOpener = (
     token?.type === 'op' &&
     angleOperator(token.text, config);
 
-const read_ = (
-    i: number,
-    text: string,
-    config: Config,
-    state?: ReaderState,
-    previous?: Node,
-    depth = 0,
-): void | { i: number; node: Node } => {
-    if (!state && depth > 128)
-        throw new LexError(
-            i,
-            'structural reading stopped at its depth limit',
-            text.length,
-            'limit',
-        );
-    const idop = readId(i, text, config);
-    const angle = angleOpener(i, config, idop?.node, previous);
-    if (idop && !angle) return idop;
-
-    switch (text[i]) {
-        case '"':
-            if (!config.quotes.includes('"')) return;
-            return readString(i, text, config, state, depth);
-        case "'":
-            if (!config.quotes.includes("'")) return;
-            return readChar(i, text, config);
-        case '<':
-        case '(':
-        case '[':
-        case '{': {
-            if (text[i] === '<' && !angle) return;
-            const paired = text[i] !== '<' && text[i + 1] === ':';
-            const result = paired
-                ? readUntilCloser(
-                      i + 2,
-                      text,
-                      config,
-                      closer[(text[i] + ':') as '[:'],
-                      i,
-                      state,
-                      undefined,
-                      depth + 1,
-                  )
-                : readUntilCloser(
-                      i + 1,
-                      text,
-                      config,
-                      closer[text[i]],
-                      i,
-                      state,
-                      undefined,
-                      depth + 1,
-                  );
-            if (!result) throw new LexError(i, 'could not read what is inside ' + text[i]);
-            return {
-                i: result.i + (result.closed === false ? 0 : 1),
-                node: {
-                    type: 'wrapper',
-                    kind: (text[i] + (paired ? ':' : '')) as WrapperKind,
-                    child: result.node,
-                    loc: i,
-                    end: result.i + (result.closed === false ? 0 : 1),
-                    ...(result.separators.length ? { separators: result.separators } : {}),
-                },
-            };
-        }
-    }
-};
-
+/** Fixed ordinary-node compatibility ordering; source rules use compiled layouts. */
 export const listLevels: ListKind[] = ['\n', ';', ',', ' ', ':', ''];
-
-/**
- * Records, argument lists and interpolations, where a space binds tighter than a
- * colon so that `x: 2 + 3` is a field `x` with the spaced value `2 + 3`.
- */
-const looseLevels: ListKind[] = ['\n', ';', ',', ':', ' ', ''];
 
 /** Reader repairs are side metadata; strict nodes and grammar acceptance stay unchanged. */
 export type ReaderRecovery =
@@ -717,224 +633,17 @@ export function readLinesTolerant(
     config = defaultConfig,
     options: ReaderOptions = {},
 ) {
-    validateConfig(config);
-    const state: ReaderState = {
-        stack: [],
-        errors: [],
-        recoveries: [],
-        complete: true,
-        steps: 0,
-        damagedOpeners: new Map(),
-        options: { maxDepth: 128, maxSteps: 100_000, maxRepairs: 200, ...options },
-    };
-    const { node, separators } = readUntilCloser(0, text, config, undefined, 0, state, '\n');
+    const result = readSourceLayoutTolerant(text, config, options);
+    const node = structuralView(result.root);
     return {
         nodes: !node ? [] : node.type === 'list' && node.kind === '\n' ? node.children : [node],
-        separators,
-        errors: state.errors,
-        recoveries: state.recoveries,
-        complete: state.complete,
-        pos: locLines(text.split('\n')),
+        separators: sourceSeparators(result.root),
+        errors: result.errors,
+        recoveries: result.recoveries,
+        complete: result.complete,
+        pos: result.pos,
     };
 }
-
-const readUntilCloser = (
-    i: number,
-    text: string,
-    config: Config,
-    expected?: string,
-    opener = 0,
-    state?: ReaderState,
-    parentKind?: ListKind,
-    depth = 0,
-): {
-    i: number;
-    node?: Node;
-    closed?: boolean;
-    separators: SourceSeparator[];
-} => {
-    const separators: SourceSeparator[] = [];
-    const node: { child?: Node } = {};
-    const contextual = config.colonPrecedence !== 'tight';
-    // A plain `{` is a record when its first field is `name: value`, and a block of
-    // statements otherwise. Interpolations and `{:` wrappers stay loose.
-    const braceBlock =
-        expected !== undefined &&
-        text[opener] === '{' &&
-        text[opener + 1] !== ':' &&
-        text[opener - 1] !== '$';
-    // A colon is tighter than a space only on a statement line. A wrapper is not one,
-    // unless what it holds starts after a newline (a block).
-    let statementTight = !contextual || parentKind === '\n';
-    let firstJoin = true;
-    let previous: Node | undefined;
-    const finish = (closed: boolean) => {
-        if (node.child) closeLists(node.child);
-        return { i, node: node.child, closed, separators };
-    };
-    if (expected) state?.stack.push(expected);
-    try {
-        let pendingLevel: ListKind = '';
-        while (i < text.length) {
-            if (expected && text.startsWith(expected, i)) {
-                i += expected.length - 1;
-                return finish(true);
-            }
-            const from = i;
-            const levels = statementTight ? listLevels : looseLevels;
-            let level = levels.indexOf(pendingLevel);
-            try {
-                if (
-                    state &&
-                    (++state.steps > state.options.maxSteps ||
-                        state.stack.length > state.options.maxDepth ||
-                        state.recoveries.length >= state.options.maxRepairs)
-                ) {
-                    state.complete = false;
-                    throw new LexError(
-                        i,
-                        'structural reading stopped at its work limit',
-                        text.length,
-                        'limit',
-                    );
-                }
-                pendingLevel = '';
-                while (i < text.length) {
-                    if (expected && text.startsWith(expected, i)) break;
-                    const comment = readComment(i, text, config);
-                    let separator = text[i];
-                    let end = i + 1;
-                    if (comment) {
-                        config.onComment?.(comment.text, i, comment.multi);
-                        // Comments separate atoms. Internal newlines are layout too.
-                        separator = comment.text.includes('\n') ? '\n' : ' ';
-                        end = comment.end;
-                        if (expected === '\n' && !comment.multi && separator === '\n') {
-                            i = end - 1;
-                            return finish(true);
-                        }
-                    } else {
-                        if (defaultBlockComment(config) && text.startsWith('/*', i))
-                            throw new LexError(
-                                i,
-                                'this block comment is never closed',
-                                text.length,
-                                'suffix',
-                            );
-                        if (separator === '\r' || separator === '\t') {
-                            if (separator === '\t') level = Math.min(level, levels.indexOf(' '));
-                            i++;
-                            continue;
-                        }
-                        if (!levels.includes(separator as ListKind)) break;
-                        if (separator === ':') {
-                            if (matchAt(config.aftercolon, text, i + 1)) break;
-                            // A two-character closer belongs to a wrapper in every mode.
-                            if (/^:[)\]}]/.test(text.slice(i, i + 2))) break;
-                        }
-                        if (separator === ':' || separator === ',' || separator === ';')
-                            separators.push({ kind: separator, loc: i, end });
-                    }
-                    if (levels === listLevels && levels[level] === ':' && separator === ' ') {
-                        // On a statement line, a colon binds across spaces.
-                    } else if (
-                        levels === listLevels &&
-                        levels[level] === ' ' &&
-                        separator === ':'
-                    ) {
-                        level = levels.indexOf(':');
-                    } else if (
-                        levels[level] !== ' ' &&
-                        level < levels.length - 1 &&
-                        separator === '\n'
-                    ) {
-                        // An explicit separator binds across a newline. A space does not, so
-                        // trailing spaces on a line cannot change how the next line joins.
-                    } else {
-                        if (separator === ':' && level < levels.indexOf(':'))
-                            throw new LexError(i, `a ':' cannot be here`);
-                        level = Math.min(level, levels.indexOf(separator as ListKind));
-                    }
-                    i = end;
-                }
-                if (contextual && braceBlock && firstJoin && node.child) {
-                    // The gap after the first token tells a record from a block.
-                    firstJoin = false;
-                    statementTight = levels[level] !== ':';
-                }
-                if (contextual) {
-                    const join = levels[level];
-                    if (join === '\n') statementTight = true;
-                    else if (join === ',' || join === ';') statementTight = false;
-                }
-                if (i >= text.length) break;
-                if (expected && text.startsWith(expected, i)) {
-                    i += expected.length - 1;
-                    return finish(true);
-                }
-                const found = /^:[)\]}]|^[)\]}]/.exec(text.slice(i, i + 2))?.[0];
-                if (found) {
-                    if (!state) throw unexpected(text, i + found.length - 1, expected, opener);
-                    if (state.stack.slice(0, -1).includes(found) && expected) {
-                        missing(state, text, opener, expected, i);
-                        return finish(false);
-                    }
-                    const error = unexpected(text, i + (found.length - 1), expected, opener);
-                    skipped(state, error, i, i + found.length);
-                    if (expected) state.damagedOpeners.set(opener, state.errors.length - 1);
-                    i += found.length;
-                    pendingLevel = levels[level];
-                    continue;
-                }
-                const next = read_(i, text, config, state, previous, depth);
-                if (!next) throw unexpected(text, i, expected, opener);
-                addToWrapper(node, levels[level], next.node, levels);
-                previous = next.node;
-                i = next.i;
-            } catch (error) {
-                if (!state || !(error instanceof LexError)) throw error;
-                // Unclosed literals/comments have no trustworthy restart boundary.
-                if (text.slice(from, error.loc).includes('\n')) level = 0;
-                const suffix =
-                    error.recovery === 'suffix' || error.recovery === 'limit' || !state.complete;
-                let end = suffix ? text.length : i + (text.codePointAt(i)! > 0xffff ? 2 : 1);
-                if (text[i] === "'" && !suffix) {
-                    end = i + 1;
-                    while (end < text.length && !'\n\r,;()[]{}'.includes(text[end])) {
-                        if (text[end++] === "'") break;
-                    }
-                }
-                end = Math.min(text.length, Math.max(from + 1, error.end, end));
-                if (suffix) state.complete = false;
-                skipped(state, error, error.loc, end);
-                // Retain suffix evidence even when no normal source node could be read.
-                if (suffix) {
-                    state.complete = false;
-                    addToWrapper(
-                        node,
-                        levels[level],
-                        {
-                            type: 'id',
-                            text: text.slice(error.loc, end),
-                            loc: error.loc,
-                            end,
-                        },
-                        levels,
-                    );
-                }
-                pendingLevel = levels[level];
-                i = end;
-            }
-        }
-        if (expected && expected !== '\n') {
-            if (!state) throw unclosed(text, opener, expected);
-            missing(state, text, opener, expected, i);
-        }
-        return finish(false);
-    } finally {
-        if (expected) state?.stack.pop();
-    }
-};
 
 /** What each escape other than the character itself stands for. */
 const escapes: Record<string, string> = {
@@ -1017,22 +726,6 @@ const readChar = (loc: number, text: string, config = defaultConfig): { i: numbe
         node: { type: 'id', text: text.slice(loc, i + 1), loc, end: i + 1 },
     };
 };
-
-const readString = (
-    i: number,
-    text: string,
-    config: Config,
-    state?: ReaderState,
-    depth = 0,
-): { i: number; node: Node } =>
-    readStringWith<Node>(
-        i,
-        text,
-        config,
-        (start, opener) =>
-            readUntilCloser(start, text, config, '}', opener, state, undefined, depth + 1),
-        state,
-    );
 
 /** Share literal decoding and recovery while allowing either representation of embedded code. */
 const readStringWith = <T>(
@@ -1147,8 +840,7 @@ const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceCo
                   children: [],
                   loc: raw.loc,
                   end: raw.end,
-                  separators,
-                  raw: text.slice(raw.loc, raw.end),
+                  separators: raw.gap.separators,
               }
             : { type: 'empty', loc: raw.loc, end: raw.end, gap: clean(raw.gap) };
     }
@@ -1191,8 +883,7 @@ const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceCo
             children,
             loc: leading.loc,
             end: trailing.end,
-            separators,
-            raw: text.slice(leading.loc, trailing.end),
+            separators: allGaps.flatMap((gap) => gap.separators),
         };
     };
     // Newline has its existing fixed relation to comma/semicolon. A newline in
@@ -1225,7 +916,7 @@ const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceCo
     };
     let split = false;
     for (let i = 0; i < gaps.length; i++) {
-        if (gaps[i].separators.length || !gaps[i].text.includes('\n')) continue;
+        if (gaps[i].separators.length || classifySourceGap(clean(gaps[i])) !== '\n') continue;
         split = true;
         append(group(from, i + 1, leading, gapSlice(gaps[i], gaps[i].loc, gaps[i].loc)));
         pending = clean(gaps[i]);
@@ -1245,129 +936,206 @@ const readSourceSequence = (
     expected?: string,
     opener = 0,
     depth = 0,
-): { i: number; sequence: SourceContents } => {
+    state?: ReaderState,
+): { i: number; sequence: SourceContents; closed: boolean } => {
     let i = start;
     let leading: RawSourceGap | undefined;
     let head: SourceNode | undefined;
     const tail: { gap: RawSourceGap; atom: SourceNode }[] = [];
     let previous: SourceNode | undefined;
-    while (true) {
-        const gapStart = i;
-        const separators: SourceSeparator[] = [];
-        while (i < text.length && !(expected && text.startsWith(expected, i))) {
-            const comment = readComment(i, text, config);
-            if (comment) {
-                config.onComment?.(comment.text, i, comment.multi);
-                i = comment.end;
-                continue;
+    let pendingSeparators: SourceSeparator[] = [];
+    const finish = (gap: RawSourceGap, closed: boolean) => ({
+        i: i + (closed ? expected!.length : 0),
+        closed,
+        sequence: structureSourceSequence(
+            head
+                ? { loc: start, end: i, leading: leading!, head, tail, trailing: gap }
+                : { loc: start, end: i, gap },
+            text,
+        ),
+    });
+    if (expected) state?.stack.push(expected);
+    try {
+        while (true) {
+            const gapStart = previous?.end ?? start;
+            const separators = pendingSeparators;
+            try {
+                if (
+                    state &&
+                    (++state.steps > state.options.maxSteps ||
+                        depth > state.options.maxDepth ||
+                        state.recoveries.length >= state.options.maxRepairs)
+                ) {
+                    state.complete = false;
+                    throw new LexError(
+                        i,
+                        'structural reading stopped at its work limit',
+                        text.length,
+                        'limit',
+                    );
+                }
+                while (i < text.length && !(expected && text.startsWith(expected, i))) {
+                    const comment = readComment(i, text, config);
+                    if (comment) {
+                        config.onComment?.(comment.text, i, comment.multi);
+                        i = comment.end;
+                        if (expected === '\n' && !comment.multi && comment.text.endsWith('\n')) {
+                            i--;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (defaultBlockComment(config) && text.startsWith('/*', i))
+                        throw new LexError(
+                            i,
+                            'this block comment is never closed',
+                            text.length,
+                            'suffix',
+                        );
+                    const char = text[i];
+                    if (' \t\r\n'.includes(char)) {
+                        i++;
+                        continue;
+                    }
+                    if (char !== ':' && char !== ',' && char !== ';') break;
+                    if (
+                        char === ':' &&
+                        (matchAt(config.aftercolon, text, i + 1) ||
+                            /^:[)\]}]/.test(text.slice(i, i + 2)))
+                    )
+                        break;
+                    separators.push({ kind: char, loc: i, end: i + 1 });
+                    i++;
+                }
+                const gap: RawSourceGap = {
+                    loc: gapStart,
+                    end: i,
+                    text: text.slice(gapStart, i),
+                    separators,
+                };
+                const closed = !!expected && text.startsWith(expected, i);
+                if (closed || i === text.length) {
+                    if (!closed && expected && expected !== '\n') {
+                        if (!state) throw unclosed(text, opener, expected);
+                        missing(state, text, opener, expected, i);
+                    }
+                    return finish(gap, closed);
+                }
+                const found = /^:[)\]}]|^[)\]}]/.exec(text.slice(i, i + 2))?.[0];
+                if (found) {
+                    if (!state) throw unexpected(text, i + found.length - 1, expected, opener);
+                    if (expected && state.stack.slice(0, -1).includes(found)) {
+                        missing(state, text, opener, expected, i);
+                        return finish(gap, false);
+                    }
+                    skipped(
+                        state,
+                        unexpected(text, i + found.length - 1, expected, opener),
+                        i,
+                        i + found.length,
+                    );
+                    if (expected) state.damagedOpeners.set(opener, state.errors.length - 1);
+                    i += found.length;
+                    continue;
+                }
+                if (depth > 128)
+                    throw new LexError(
+                        i,
+                        'structural reading stopped at its depth limit',
+                        text.length,
+                        'limit',
+                    );
+                const idop = readId(i, text, config);
+                const angle = angleOpener(i, config, idop?.node, previous);
+                let atom: SourceNode;
+                if (idop && !angle) {
+                    atom = idop.node;
+                    i = idop.i;
+                } else if (text[i] === '"' && config.quotes.includes('"')) {
+                    const result = readStringWith<SourceNonEmptySequence | SourceFixedList>(
+                        i,
+                        text,
+                        config,
+                        (start, opener) => {
+                            const result = readSourceSequence(
+                                start,
+                                text,
+                                config,
+                                '}',
+                                opener,
+                                depth + 1,
+                                state,
+                            );
+                            return {
+                                i: result.i - (result.closed ? 1 : 0),
+                                closed: result.closed,
+                                node:
+                                    result.sequence.type !== 'empty' &&
+                                    (result.sequence.type !== 'list' ||
+                                        result.sequence.children.length)
+                                        ? result.sequence
+                                        : undefined,
+                            };
+                        },
+                        state,
+                    );
+                    atom = result.node;
+                    i = result.i;
+                } else if (text[i] === "'" && config.quotes.includes("'")) {
+                    const result = readChar(i, text, config);
+                    atom = result.node;
+                    i = result.i;
+                } else if ('([{'.includes(text[i]) || angle) {
+                    const loc = i;
+                    const paired = text[i] !== '<' && text[i + 1] === ':';
+                    const kind = (text[i] + (paired ? ':' : '')) as WrapperKind;
+                    const result = readSourceSequence(
+                        i + kind.length,
+                        text,
+                        config,
+                        closer[kind],
+                        loc,
+                        depth + 1,
+                        state,
+                    );
+                    atom = { type: 'wrapper', kind, loc, end: result.i, child: result.sequence };
+                    i = result.i;
+                } else throw unexpected(text, i, expected, opener);
+                if (head) tail.push({ gap, atom });
+                else {
+                    leading = gap;
+                    head = atom;
+                }
+                previous = atom;
+                pendingSeparators = [];
+            } catch (error) {
+                if (!state || !(error instanceof LexError)) throw error;
+                const suffix =
+                    error.recovery === 'suffix' || error.recovery === 'limit' || !state.complete;
+                let end = suffix ? text.length : i + (text.codePointAt(i)! > 0xffff ? 2 : 1);
+                if (text[i] === "'" && !suffix) {
+                    end = i + 1;
+                    while (end < text.length && !'\n\r,;()[]{}'.includes(text[end]))
+                        if (text[end++] === "'") break;
+                }
+                end = Math.min(text.length, Math.max(i + 1, error.end, end));
+                if (suffix) state.complete = false;
+                skipped(state, error, error.loc, end);
+                i = end;
+                // A stopped suffix still owns its raw gap and recovery evidence.
+                if (suffix) {
+                    if (expected) missing(state, text, opener, expected, i);
+                    return finish(
+                        { loc: gapStart, end: i, text: text.slice(gapStart, i), separators },
+                        false,
+                    );
+                }
             }
-            if (defaultBlockComment(config) && text.startsWith('/*', i))
-                throw new LexError(i, 'this block comment is never closed', text.length, 'suffix');
-            const char = text[i];
-            if (' \t\r\n'.includes(char)) {
-                i++;
-                continue;
-            }
-            if (char !== ':' && char !== ',' && char !== ';') break;
-            if (
-                char === ':' &&
-                (matchAt(config.aftercolon, text, i + 1) || /^:[)\]}]/.test(text.slice(i, i + 2)))
-            )
-                break;
-            separators.push({ kind: char, loc: i, end: i + 1 });
-            i++;
         }
-        const gap: RawSourceGap = {
-            loc: gapStart,
-            end: i,
-            text: text.slice(gapStart, i),
-            separators,
-        };
-        const closed = !!expected && text.startsWith(expected, i);
-        if (closed || i === text.length) {
-            if (!closed && expected) throw unclosed(text, opener, expected);
-            const raw: RawSourceSequence = head
-                ? {
-                      loc: start,
-                      end: i,
-                      leading: leading!,
-                      head,
-                      tail,
-                      trailing: gap,
-                  }
-                : { loc: start, end: i, gap };
-            return {
-                i: i + (closed ? expected!.length : 0),
-                sequence: structureSourceSequence(raw, text),
-            };
-        }
-        if (/^:[)\]}]|^[)\]}]/.test(text.slice(i, i + 2)))
-            throw unexpected(text, i + (text[i] === ':' ? 1 : 0), expected, opener);
-        if (depth > 128)
-            throw new LexError(
-                i,
-                'structural reading stopped at its depth limit',
-                text.length,
-                'limit',
-            );
-        const idop = readId(i, text, config);
-        const angle = angleOpener(i, config, idop?.node, previous);
-        let atom: SourceNode;
-        if (idop && !angle) {
-            atom = idop.node;
-            i = idop.i;
-        } else if (text[i] === '"' && config.quotes.includes('"')) {
-            const result = readStringWith<SourceNonEmptySequence | SourceFixedList>(
-                i,
-                text,
-                config,
-                (start, opener) => {
-                    const result = readSourceSequence(start, text, config, '}', opener, depth + 1);
-                    return {
-                        i: result.i - 1,
-                        closed: true,
-                        node:
-                            result.sequence.type !== 'empty' &&
-                            (result.sequence.type !== 'list' || result.sequence.children.length)
-                                ? result.sequence
-                                : undefined,
-                    };
-                },
-            );
-            atom = result.node;
-            i = result.i;
-        } else if (text[i] === "'" && config.quotes.includes("'")) {
-            const result = readChar(i, text, config);
-            atom = result.node;
-            i = result.i;
-        } else if ('([{'.includes(text[i]) || angle) {
-            const loc = i;
-            const paired = text[i] !== '<' && text[i + 1] === ':';
-            const kind = (text[i] + (paired ? ':' : '')) as WrapperKind;
-            const result = readSourceSequence(
-                i + kind.length,
-                text,
-                config,
-                closer[kind],
-                loc,
-                depth + 1,
-            );
-            atom = { type: 'wrapper', kind, loc, end: result.i, child: result.sequence };
-            i = result.i;
-        } else throw unexpected(text, i, expected, opener);
-        if (head) tail.push({ gap, atom });
-        else {
-            leading = gap;
-            head = atom;
-        }
-        previous = atom;
+    } finally {
+        if (expected) state?.stack.pop();
     }
 };
-
-// <> might be context-sensitive tbh.
-// < at the start of something makes a list
-// if ': ' exists inside a {[( list, then it wraps higher than a ' '
-// if it's within a ' ', then it's lower.
 
 export type SourceToken = {
     start: number;

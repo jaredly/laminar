@@ -1,4 +1,4 @@
-import type { Pat } from './grammar-lexer.ts';
+import type { LayoutMetadata, Pat } from './grammar-lexer.ts';
 
 export type HighlightRole =
     | 'keyword'
@@ -15,7 +15,7 @@ export type HighlightRole =
     | 'type'
     | 'field';
 export type CaptureSpec = { rule: string; when?: string; bindings: Record<string, HighlightRole> };
-export type SyntaxDescription = {
+export type SyntaxDescription = LayoutMetadata & {
     rules: Record<string, Pat[]>;
     reserved: string[];
     keywords: string[];

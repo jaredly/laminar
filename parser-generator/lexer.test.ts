@@ -32,21 +32,21 @@ it('should do vectors', () => {
     expect(compact(read('[:1,2,3:]'))).toEqual(['[:,', '1', '2', '3']);
 });
 
-it('should do record with op', () => {
-    expect(compact(read('{x: a + 1}'))).toEqual(['{:', 'x', [' ', 'a', '+', '1']]);
+it('ordinary structural reading uses fixed tight colons in braces', () => {
+    expect(compact(read('{x: a + 1}'))).toEqual(['{ ', [':', 'x', 'a'], '+', '1']);
 });
 
-it('should keep a record value as a spaced expression', () => {
-    expect(compact(read('{x: 2 + 3}'))).toEqual(['{:', 'x', [' ', '2', '+', '3']]);
+it('ordinary structural reading keeps the same policy after commas', () => {
+    expect(compact(read('{x: 2 + 3}'))).toEqual(['{ ', [':', 'x', '2'], '+', '3']);
     expect(compact(read('{x: 2 + 3, y: 4}'))).toEqual([
         '{,',
-        [':', 'x', [' ', '2', '+', '3']],
+        [' ', [':', 'x', '2'], '+', '3'],
         [':', 'y', '4'],
     ]);
 });
 
-it('should keep a vector element value spaced', () => {
-    expect(compact(read('[a: b c]'))).toEqual(['[:', 'a', [' ', 'b', 'c']]);
+it('ordinary structural reading uses fixed tight colons in brackets', () => {
+    expect(compact(read('[a: b c]'))).toEqual(['[ ', [':', 'a', 'b'], 'c']);
 });
 
 it('should keep statement colons tight', () => {
@@ -63,7 +63,7 @@ it('should keep a single-line block tight', () => {
         [':', ['(:', 'x', 'R'], 'R'],
         'x',
     ]);
-    expect(compact(read('{"a": 2 + 3}'))).toEqual(['{:', ['"', 'a'], [' ', '2', '+', '3']]);
+    expect(compact(read('{"a": 2 + 3}'))).toEqual(['{ ', [':', ['"', 'a'], '2'], '+', '3']);
 });
 
 it('should not let trailing spaces change a line join', () => {
@@ -162,10 +162,15 @@ it('should ignore trailing commas between semis', () => {
     expect(compact(read(`[0,;1,;2,;3]`))).toEqual(['[;', '0', '1', '2', '3']);
 });
 
-it('should handle stuff', () => {
-    expect(JSON.stringify(compact(read('[(a: b / m, c: d) => e + f]')))).toMatchInlineSnapshot(
-        `"["[ ",["(,",[":","a",[" ","b","/","m"]],[":","c","d"]],"=>","e","+","f"]"`,
-    );
+it('ordinary structural reading applies the same layout inside function arguments', () => {
+    expect(compact(read('[(a: b / m, c: d) => e + f]'))).toEqual([
+        '[ ',
+        ['(,', [' ', [':', 'a', 'b'], '/', 'm'], [':', 'c', 'd']],
+        '=>',
+        'e',
+        '+',
+        'f',
+    ]);
 });
 
 it('should handle strings', () => {

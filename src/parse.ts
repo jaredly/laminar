@@ -1,6 +1,6 @@
 // Platform-neutral syntax reporting. This module never constructs a checker or lowers code.
 import {
-    readLinesTolerant,
+    readSourceLayoutTolerant,
     type ReaderOptions,
     type ReaderRecovery,
 } from '../parser-generator/lexer.ts';
@@ -28,7 +28,7 @@ export type ParseOptions = ReaderOptions & {
 };
 
 export function parseSource(source: string, options: ParseOptions = {}): ParseReport {
-    const read = readLinesTolerant(source, undefined, options);
+    const read = readSourceLayoutTolerant(source, undefined, options);
     const found: Diagnostic[] = read.errors.map((error) => ({
         stage: 'parse',
         code: 'lex',
@@ -40,7 +40,15 @@ export function parseSource(source: string, options: ParseOptions = {}): ParseRe
     const items: ParsedItem[] = [];
     let complete = read.complete;
     const affected = new Set<number>();
-    for (const [index, node] of read.nodes.entries()) {
+    // Interpret the complete input with File's layout before exposing recovery items.
+    const root = grammar.projectSource('File', read.root);
+    const frames = !root.node
+        ? []
+        : root.node.type === 'list' && root.node.kind === '\n'
+          ? root.children
+          : [root];
+    for (const [index, frame] of frames.entries()) {
+        const node = frame.node!;
         const span = { start: node.loc, end: node.end ?? node.loc };
         const repairs = read.recoveries.filter((r, i) => {
             const intersects =
@@ -77,11 +85,16 @@ export function parseSource(source: string, options: ParseOptions = {}): ParseRe
             continue;
         }
         try {
-            const limits = { maxSteps: 100_000, maxDepth: 768, ...options.grammarLimits };
-            const parsed = grammar.parse<TopItem>('TopItem', node, limits);
+            const limits = { maxSteps: 300_000, maxDepth: 768, ...options.grammarLimits };
+            const parsed = grammar.parseFragment<TopItem>('TopItem', frame.fragment, limits);
             if (parsed.type === 'success') items.push({ kind: 'valid', span, value: parsed.value });
             else {
-                const diagnostics = syntaxDiagnostics(node, options.maxDiagnostics ?? 20, limits);
+                const diagnostics = syntaxDiagnostics(
+                    node,
+                    options.maxDiagnostics ?? 20,
+                    limits,
+                    frame.fragment,
+                );
                 const diagnosticIds = diagnostics.map((d) => found.push(d) - 1);
                 items.push({ kind: 'invalid', span, diagnosticIds });
             }

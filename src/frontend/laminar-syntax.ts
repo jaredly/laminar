@@ -11,6 +11,16 @@ import {
 } from '../../parser-generator/grammar-lexer.ts';
 import type { SyntaxDescription } from '../../parser-generator/highlight-metadata.ts';
 export const syntax: SyntaxDescription = {
+    layouts: { statement: ['\n', ' ', ':'], value: ['\n', ':', ' '] },
+    defaultLayout: 'statement',
+    ruleLayouts: {
+        TypeField: 'value',
+        PatField: 'value',
+        RecordField: 'value',
+        FnArg: 'value',
+        AppPlatform: 'value',
+        ValueRequirement: 'value',
+    },
     reserved: [
         'import',
         'inject',
@@ -866,18 +876,7 @@ export const syntax: SyntaxDescription = {
         ],
         LinearInterp: [list('"', b('value', 'Linear'), b('tail', 'chars'))],
         HeaderItem: [
-            list(
-                ' ',
-                lit('app'),
-                wrapper(
-                    '{',
-                    list(
-                        ':',
-                        b('alias', 'id'),
-                        list(' ', lit('platform'), list('"', b('path', 'chars'))),
-                    ),
-                ),
-            ),
+            list(' ', lit('app'), b('app', 'AppPlatform')),
             list(' ', lit('platform'), list('"', b('name', 'chars'))),
             list(' ', lit('requires'), wrapper('{', list('\n', many('items', 'Requirement')))),
             list(' ', lit('requires'), wrapper('{', b('item', 'Requirement'))),
@@ -885,11 +884,22 @@ export const syntax: SyntaxDescription = {
             list(' ', lit('exposes'), b('names', 'Exposures')),
         ],
         Requirement: [
-            list(':', b('name', 'id'), b('ann', 'Type')),
+            b('value', 'ValueRequirement'),
             list(' ', lit('type'), b('name', 'id')),
             list(' ', lit('type'), b('name', 'id'), lit('derives'), many('derives', 'Derivation')),
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ],
         Derivation: [list(',', many('names', 'id')), b('name', 'id')],
+        AppPlatform: [
+            wrapper(
+                '{',
+                list(
+                    ':',
+                    b('alias', 'id'),
+                    list(' ', lit('platform'), list('"', b('path', 'chars'))),
+                ),
+            ),
+        ],
+        ValueRequirement: [list(':', b('name', 'id'), b('ann', 'Type'))],
     },
 };

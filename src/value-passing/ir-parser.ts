@@ -14,7 +14,7 @@ import {
 } from '../../parser-generator/grammar-lexer.ts';
 import { Expr, Stmt, Patd, Swap, Idd } from './expr1.ts';
 
-export const grammar = new Grammar({});
+export const grammar = new Grammar({ defaultLayout: 'statement' }, { statement: ['\n', ' ', ':'] });
 
 grammar.add('Expr', [
     // Expr:1
@@ -54,7 +54,13 @@ grammar.add('Expr', [
             result: Expr;
             cleanup: Swap[];
             node: Node;
-        }): Expr => ({ type: 'block', block, cleanup, result, loc: node.loc }),
+        }): Expr => ({
+            type: 'block',
+            block,
+            cleanup,
+            result,
+            loc: node.loc,
+        }),
     ),
     // Expr:6
     option(
@@ -75,7 +81,13 @@ grammar.add('Expr', [
             result: Expr;
             cleanup: Swap[];
             node: Node;
-        }): Expr => ({ type: 'block', block, cleanup, result, loc: node.loc }),
+        }): Expr => ({
+            type: 'block',
+            block,
+            cleanup,
+            result,
+            loc: node.loc,
+        }),
     ),
     // Expr:7
     option(
@@ -192,7 +204,15 @@ grammar.add('Expr', [
         wrapper('[', list(',', many('items', 'Expr'))),
         ({ items, node }: { items: Expr[]; node: Node }): Expr =>
             econs(
-                [...items, { type: 'constructor', name: 'nil', args: [], loc: node.loc }],
+                [
+                    ...items,
+                    {
+                        type: 'constructor',
+                        name: 'nil',
+                        args: [],
+                        loc: node.loc,
+                    },
+                ],
                 node.loc,
             ),
     ),
@@ -274,7 +294,12 @@ grammar.add('Case', [
 function econs(items: Expr[], loc: number) {
     let last = items[items.length - 1];
     for (let i = items.length - 2; i >= 0; i--) {
-        last = { type: 'constructor', name: 'cons', args: [items[i], last], loc };
+        last = {
+            type: 'constructor',
+            name: 'cons',
+            args: [items[i], last],
+            loc,
+        };
     }
     return last;
 }
@@ -282,7 +307,12 @@ function econs(items: Expr[], loc: number) {
 function pcons(items: Patd[], loc: number) {
     let last = items[items.length - 1];
     for (let i = items.length - 2; i >= 0; i--) {
-        last = { type: 'constructor', name: 'cons', args: [items[i], last], loc };
+        last = {
+            type: 'constructor',
+            name: 'cons',
+            args: [items[i], last],
+            loc,
+        };
     }
     return last;
 }
@@ -297,7 +327,13 @@ function bodyIffe(body: Stmt[]): Expr {
             cleanup: [],
             loc: -1,
         };
-    return { type: 'block', block: body.slice(0, -1), result: last, cleanup: [], loc: -1 };
+    return {
+        type: 'block',
+        block: body.slice(0, -1),
+        result: last,
+        cleanup: [],
+        loc: -1,
+    };
 }
 
 grammar.add('Block', [
@@ -417,7 +453,15 @@ grammar.add('Patd', [
         wrapper('[', list(',', many('items', 'Patd'))),
         ({ items, node }: { items: Patd[]; node: Node }): Patd =>
             pcons(
-                [...items, { type: 'constructor', name: 'nil', args: [], loc: node.loc }],
+                [
+                    ...items,
+                    {
+                        type: 'constructor',
+                        name: 'nil',
+                        args: [],
+                        loc: node.loc,
+                    },
+                ],
                 node.loc,
             ),
     ),
@@ -451,6 +495,11 @@ grammar.add('Idd', [
     // Idd:1
     option(b('id', /^[a-zA-Z_]+\d+$/), ({ id, node }: { id: Id; node: Node }): Idd => {
         let num = id.text.match(new RegExp('\\d+$'))!;
-        return { type: 'idd', id: +num[0], text: id.text.slice(0, -num[0].length), loc: id.loc };
+        return {
+            type: 'idd',
+            id: +num[0],
+            text: id.text.slice(0, -num[0].length),
+            loc: id.loc,
+        };
     }),
 ]);

@@ -1,5 +1,15 @@
 // Action-free, bounded recognition. Its caches and acceptance policy belong only to coloring.
-import { listLevels, type ListKind, type Node } from './lexer.ts';
+import { listLevels, type ListKind, type Node, type SourceContents } from './lexer.ts';
+import {
+    canonicalKind,
+    compileLayout,
+    defaultLayout,
+    layoutLevel,
+    ProjectionSession,
+    sourceFragment,
+    type Projection,
+    type SourceFragment,
+} from './layout.ts';
 import type { Pat } from './grammar-lexer.ts';
 import type { HighlightRole, SyntaxDescription } from './highlight-metadata.ts';
 
@@ -14,10 +24,44 @@ type Match = {
     evidence: number;
 };
 
-/** Return supported captures from a selected interpretation, never from abandoned alternatives. */
+/** Return supported captures from a selected interpretation, never from abandoned alternatives.
+ * Like Grammar.parse(Node), undeclared grammars keep legacy grouping until migration;
+ * layout metadata opts ordinary nodes into the adapter. Source entry always projects.
+ */
 export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget = 50_000) {
+    return capture(syntax, nodes, budget);
+}
+/** Color original contents without erasing adjacency or regrouping rule boundaries. */
+export function captureSourceSyntax(
+    syntax: SyntaxDescription,
+    contents: SourceContents,
+    budget = 50_000,
+    entryRule = 'TopItem',
+    itemRule?: string,
+) {
+    return capture(syntax, [], budget, [sourceFragment(contents)], entryRule, itemRule);
+}
+function capture(
+    syntax: SyntaxDescription,
+    nodes: Node[],
+    budget: number,
+    fragments?: SourceFragment[],
+    entryRule = 'TopItem',
+    itemRule?: string,
+) {
     let remaining = Math.max(0, budget),
         exhausted = false;
+    const layouts = Object.fromEntries(
+        Object.entries(syntax.layouts ?? {}).map(([name, levels]) => [name, compileLayout(levels)]),
+    );
+    const base = syntax.defaultLayout === undefined ? defaultLayout : layouts[syntax.defaultLayout];
+    let layout = base;
+    const layoutForRule = (name: string) =>
+        syntax.ruleLayouts?.[name] === undefined ? base : layouts[syntax.ruleLayouts[name]];
+    const stopped = {};
+    const projections = new ProjectionSession((depth) => {
+        if (!tick(depth)) throw stopped;
+    });
     const cache = new WeakMap<Node, Map<string, Match>>();
     const active = new WeakMap<Node, Set<string>>();
     const views = new WeakMap<Node, Map<string, Node>>();
@@ -77,11 +121,41 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
             result.evidence++;
         }
     };
-    const rule = (name: string, node: Node, depth: number): Match => {
+    const rule = (
+        name: string,
+        node: Node,
+        depth: number,
+        frame?: Projection,
+        selectedOption?: number,
+    ): Match => {
+        const previous = layout;
+        if (frame && !['id', 'chars', 'op', 'any', '*'].includes(name)) {
+            layout = layoutForRule(name);
+            frame = projections.project(frame.fragment, layout);
+            if (!frame.node) {
+                layout = previous;
+                return blank(node);
+            }
+            node = frame.node;
+        }
+        try {
+            return matchRule(name, node, depth, frame, selectedOption);
+        } finally {
+            layout = previous;
+        }
+    };
+    const matchRule = (
+        name: string,
+        node: Node,
+        depth: number,
+        frame?: Projection,
+        selectedOption?: number,
+    ): Match => {
         if (!tick(depth)) return blank(node);
-        const cached = cache.get(node)?.get(name);
+        const cacheKey = selectedOption === undefined ? name : `${name}#${selectedOption}`;
+        const cached = cache.get(node)?.get(cacheKey);
         if (cached) return cached;
-        if (active.get(node)?.has(name)) return blank(node);
+        if (active.get(node)?.has(cacheKey)) return blank(node);
         if (['id', 'chars', 'op', 'any', '*'].includes(name)) {
             const good =
                 name === 'any' ||
@@ -95,11 +169,13 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
         }
         let running = active.get(node);
         if (!running) active.set(node, (running = new Set()));
-        running.add(name);
+        running.add(cacheKey);
         let best = blank(node);
-        for (const pat of syntax.rules[name] ?? []) {
+        for (const pat of selectedOption === undefined
+            ? (syntax.rules[name] ?? [])
+            : [syntax.rules[name][selectedOption]]) {
             if (remaining < 0) break;
-            const result = pattern(pat, node, depth + 1);
+            const result = pattern(pat, node, depth + 1, frame);
             result.value = { ...result.value, node };
             // Named paths are evaluated only against this alternative's actual bindings.
             for (const spec of syntax.captures) {
@@ -135,13 +211,19 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
             }
             if (result.complete) break; // Strict pattern order, without executing actions.
         }
-        running.delete(name);
+        running.delete(cacheKey);
         let known = cache.get(node);
         if (!known) cache.set(node, (known = new Map()));
-        known.set(name, best);
+        known.set(cacheKey, best);
         return best;
     };
-    const sequence = (pats: Pat[], node: Node & { type: 'list' }, depth: number): Match => {
+    const sequence = (
+        pats: Pat[],
+        node: Node & { type: 'list' },
+        depth: number,
+        frame?: Projection,
+        selectedOption?: number,
+    ): Match => {
         const result = blank(node, true);
         let i = 0;
         for (let n = 0; n < pats.length; n++) {
@@ -156,7 +238,12 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
                     loc: node.children[i].loc,
                     children: node.children.slice(i),
                 }));
-                const child = rule(pat.rule.text, tail, depth + 1);
+                const child = rule(
+                    pat.rule.text,
+                    tail,
+                    depth + 1,
+                    frame ? projections.project(projections.slice(frame, i), layout) : undefined,
+                );
                 merge(result, child, false);
                 result.value.bindings[pat.name.text] = [child.value];
                 i = node.children.length;
@@ -166,7 +253,12 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
                 const values: Value[] = [];
                 while (i < node.children.length && remaining >= 0) {
                     if (pat.type === 'many') {
-                        const child = rule(pat.rule.text, node.children[i], depth + 1);
+                        const child = rule(
+                            pat.rule.text,
+                            node.children[i],
+                            depth + 1,
+                            frame?.children[i],
+                        );
                         // Leave a failed child for a following pattern (e.g. a list's tail).
                         if (!child.complete && n < pats.length - 1) break;
                         merge(result, child, false);
@@ -182,12 +274,74 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
                             pat.items,
                             slice as Node & { type: 'list' },
                             depth + 1,
+                            frame
+                                ? {
+                                      ...frame,
+                                      node: slice,
+                                      children: frame.children.slice(i, i + pat.items.length),
+                                  }
+                                : undefined,
                         );
                         merge(result, child, false);
                         values.push(child.value);
                         i += Math.min(pat.items.length, node.children.length - i);
                         if (!pat.items.length) break;
                     } else {
+                        if (frame) {
+                            let chosen: Match | undefined,
+                                consumed = 0;
+                            const options = syntax.rules[pat.rule.text] ?? [];
+                            for (
+                                let option = 0;
+                                option < options.length && remaining >= 0;
+                                option++
+                            ) {
+                                if (options[option].type !== 'list') continue;
+                                for (
+                                    let end = i + 1;
+                                    end <= node.children.length && remaining >= 0;
+                                    end++
+                                ) {
+                                    const projected = projections.project(
+                                        end === i + 1
+                                            ? projections.listSlice(
+                                                  frame,
+                                                  i,
+                                                  end,
+                                                  (
+                                                      options[option] as Extract<
+                                                          Pat,
+                                                          { type: 'list' }
+                                                      >
+                                                  ).kind.text as ListKind,
+                                              )
+                                            : projections.slice(frame, i, end),
+                                        layoutForRule(pat.rule.text),
+                                    );
+                                    const child = rule(
+                                        pat.rule.text,
+                                        projected.node!,
+                                        depth + 1,
+                                        projected,
+                                        option,
+                                    );
+                                    if (!chosen || better(child, chosen) > 0) {
+                                        chosen = child;
+                                        consumed = end - i;
+                                    }
+                                    if (child.complete) break;
+                                }
+                                if (chosen?.complete) break;
+                            }
+                            if (!chosen || !consumed) {
+                                result.complete = false;
+                                break;
+                            }
+                            merge(result, chosen, false);
+                            values.push(chosen.value);
+                            i += consumed;
+                            continue;
+                        }
                         // Repeated flattened suffix rules: try finite prefixes in grammar order.
                         let chosen: Match | undefined,
                             consumed = 0;
@@ -228,7 +382,7 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
                 result.complete = false;
                 break;
             }
-            const child = pattern(pat, node.children[i], depth + 1);
+            const child = pattern(pat, node.children[i], depth + 1, frame?.children[i]);
             merge(result, child);
             i++;
             // Anchored prefixes only: do not skip an unmatched token to invent a later binding.
@@ -237,13 +391,13 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
         if (i !== node.children.length) result.complete = false;
         return result;
     };
-    const pattern = (pat: Pat, node: Node, depth: number): Match => {
+    const pattern = (pat: Pat, node: Node, depth: number, frame?: Projection): Match => {
         if (!tick(depth)) return blank(node);
         if (pat.type === 'rule') {
             const inner =
                 pat.rule.type === 'regex'
                     ? atom(node, node.type === 'id' && !!node.text.match(pat.rule.rx))
-                    : rule(pat.rule.text, node, depth + 1);
+                    : rule(pat.rule.text, node, depth + 1, frame);
             if (pat.rule.type === 'regex') keyword(inner, node, pat.rule.rx);
             return {
                 ...inner,
@@ -286,13 +440,23 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
                     'empty ' + (pat.child.type === 'list' ? pat.child.kind.text : ''),
                     () => ({
                         type: 'list',
-                        kind: pat.child!.type === 'list' ? (pat.child!.kind.text as ListKind) : '',
+                        kind:
+                            pat.child!.type === 'list'
+                                ? frame
+                                    ? canonicalKind(layout, pat.child!.kind.text as ListKind)
+                                    : (pat.child!.kind.text as ListKind)
+                                : '',
                         children: [],
                         loc: node.loc,
                         end: node.end,
                     }),
                 );
-                result = pattern(pat.child, empty, depth + 1);
+                result = pattern(
+                    pat.child,
+                    empty,
+                    depth + 1,
+                    frame ? { ...frame.children[0], node: empty, children: [] } : undefined,
+                );
             } else {
                 let child = node.child;
                 if (
@@ -300,11 +464,23 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
                     pat.child.items.length === 1 &&
                     ['many', 'rest', 'many-items'].includes(pat.child.items[0].type)
                 ) {
-                    const level = listLevels.indexOf(pat.child.kind.text as ListKind);
-                    const childLevel = child.type === 'list' ? listLevels.indexOf(child.kind) : -1;
-                    if (level >= 0 && (childLevel < 0 || childLevel > level)) {
+                    const level = frame
+                        ? layoutLevel(layout, pat.child.kind.text as ListKind)
+                        : listLevels.indexOf(pat.child.kind.text as ListKind);
+                    const childLevel =
+                        child.type === 'list'
+                            ? frame
+                                ? layoutLevel(layout, child.kind)
+                                : listLevels.indexOf(child.kind)
+                            : Infinity;
+                    if (
+                        (frame ? Number.isFinite(level) : level >= 0) &&
+                        (frame ? childLevel > level : childLevel < 0 || childLevel > level)
+                    ) {
                         const only = child,
-                            kind = pat.child.kind.text as ListKind;
+                            kind = frame
+                                ? canonicalKind(layout, pat.child.kind.text as ListKind)
+                                : (pat.child.kind.text as ListKind);
                         child = view(node, 'alone ' + kind, () => ({
                             type: 'list',
                             kind,
@@ -314,13 +490,28 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
                         }));
                     }
                 }
-                result = pattern(pat.child, child, depth + 1);
+                const nested = frame?.children[0];
+                result = pattern(
+                    pat.child,
+                    child,
+                    depth + 1,
+                    nested && child !== node.child
+                        ? { ...nested, node: child, children: [nested] }
+                        : nested,
+                );
             }
             return { ...result, evidence: result.evidence + 1, captures: [...result.captures] };
         }
         if (pat.type === 'list') {
-            if (node.type !== 'list' || node.kind !== pat.kind.text) return blank(node);
-            return sequence(pat.items, node, depth + 1);
+            if (
+                node.type !== 'list' ||
+                (frame
+                    ? canonicalKind(layout, node.kind) !==
+                      canonicalKind(layout, pat.kind.text as ListKind)
+                    : node.kind !== pat.kind.text)
+            )
+                return blank(node);
+            return sequence(pat.items, node, depth + 1, frame);
         }
         return blank(node);
     };
@@ -328,6 +519,31 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
         ...blank(node, good),
         coverage: good ? (node.end ?? node.loc) - node.loc : 0,
     });
-    const captures = nodes.flatMap((node) => rule('TopItem', node, 0).captures);
+    const captures: Capture[] = [];
+    try {
+        if (fragments) {
+            for (const fragment of fragments) {
+                const frame = projections.project(fragment, layoutForRule(entryRule));
+                if (frame.node) {
+                    const entries =
+                        itemRule && frame.node.type === 'list' && frame.node.kind === '\n'
+                            ? frame.children
+                            : [frame];
+                    for (const entry of entries)
+                        captures.push(
+                            ...rule(itemRule ?? entryRule, entry.node!, 0, entry).captures,
+                        );
+                }
+            }
+        } else
+            for (const node of nodes) {
+                const frame = Object.keys(layouts).length
+                    ? projections.project(projections.fragment(node), layoutForRule('TopItem'))
+                    : undefined;
+                captures.push(...rule('TopItem', node, 0, frame).captures);
+            }
+    } catch (error) {
+        if (error !== stopped) throw error;
+    }
     return { captures, complete: !exhausted };
 }

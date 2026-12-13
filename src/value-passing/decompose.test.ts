@@ -1,5 +1,5 @@
 import { it, expect } from 'bun:test';
-import { locLines, readFile, readLine, showPos, stringify } from '../../parser-generator/lexer.ts';
+import { locLines, readSourceLayout, showPos, stringify } from '../../parser-generator/lexer.ts';
 import { grammar } from '../frontend/laminar-parser.ts';
 import { grammar as ir } from './ir-parser.ts';
 import { File, Linear } from '../frontend/ast.ts';
@@ -505,8 +505,7 @@ const pairs: TestCase[] = [
 ];
 
 const l = (raw: string, builtins: string[], counter: { current: number }) => {
-    const node = readLine(raw + '\n');
-    const lin = grammar.parse<Linear>('Linear', node);
+    const lin = grammar.parseSource<Linear>('Linear', readSourceLayout(raw).root);
     if (lin.type !== 'success') {
         const pos = locLines(raw.split('\n'));
         const deepest = findDeepest(lin.failure);
@@ -543,8 +542,11 @@ it.skip.each(pairs)('input / output $name', ({ source, ir: irSource, defns, resu
     const globals: Record<string, any> = { ...builtins };
     const counter = { current: 0 };
     if (defns) {
-        const file = readFile(defns.source);
-        const result = grammar.parse<File>('File', file.node);
+        const file = {
+            root: readSourceLayout(defns.source).root,
+            pos: locLines(defns.source.split('\n')),
+        };
+        const result = grammar.parseSource<File>('File', file.root);
         if (result.type === 'failure') {
             const deepest = findDeepest(result.failure);
             console.log(showDeepest(deepest!, ir, irSource, (n) => showPos(file.pos(n))));
@@ -567,7 +569,7 @@ it.skip.each(pairs)('input / output $name', ({ source, ir: irSource, defns, resu
                 item,
             );
             {
-                const ot = ir.parse<Expr>('Expr', readLine(defns.ir[item.name] + '\n'));
+                const ot = ir.parseSource<Expr>('Expr', readSourceLayout(defns.ir[item.name]).root);
                 if (ot.type !== 'success') {
                     const pos = locLines(irSource.split('\n'));
                     const deepest = findDeepest(ot.failure);
@@ -589,7 +591,7 @@ it.skip.each(pairs)('input / output $name', ({ source, ir: irSource, defns, resu
     let outText = '';
 
     if (irSource != '') {
-        const ot = ir.parse<Expr>('Expr', readLine(irSource + '\n'));
+        const ot = ir.parseSource<Expr>('Expr', readSourceLayout(irSource).root);
         if (ot.type !== 'success') {
             const pos = locLines(irSource.split('\n'));
             const deepest = findDeepest(ot.failure);

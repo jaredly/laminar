@@ -2,6 +2,11 @@
 
 ## Implementation follow-up
 
+Grammar-owned layout and shared strict/tolerant structural traversal are now
+implemented. See the [completed layout plan](../done/grammar-layouts-plan.md) and
+[implementation summary](grammar-owned-layout.md). The historical findings and
+initial validation below describe earlier revisions; they are not current failures.
+
 Work started on branch `codex/lexer-improvements`. The investigation below describes
 behavior before these changes; its examples are retained as the original findings.
 
@@ -39,17 +44,17 @@ Implemented and covered by regression tests:
   remains an operator.
 
 Deliberately retained language policies: significant spaces around calls/operators,
-maximal operator runs apart from comment openers, contextual colon precedence,
+maximal operator runs apart from comment openers,
 existing trailing-comma behavior, and acceptance of leading/repeated separators.
 The separator metadata makes a stricter grammar policy possible without losing the
 original evidence, but does not silently impose that policy on existing programs.
 
-Remaining architectural work: grammar-owned colon/layout interpretation, a full
-shared source-event pipeline, explicit literal/string-segment node types, and
-context-aware matcher coercions. Shared comment, escape and atom helpers reduce
-lexical divergence now; the scanner and structural reader still have distinct
-control flow. These larger migrations need compatibility/corpus experiments as
-outlined below.
+Grammar-owned colon/layout interpretation and layout-aware matcher coercions are
+implemented. Source reading uses neutral sequences and one strict/tolerant traversal;
+ordinary structural readers project one fixed default. Scanning shares lexical
+helpers but still has its own event-control loop. A unified scanner/reader event
+pipeline and separate literal/string-segment node types are not required by the
+completed layout plan and remain possible future work.
 
 Validation: 96 focused tests pass across the lexer, grammar bootstrap, highlighting,
 recovery and doc-comment suites. A deterministic 5,000-input probe preserved scanner
@@ -171,15 +176,13 @@ should add recovery, not change the accepted language.
 
 ## 3. Colon precedence embeds language context in the reader
 
-**Status: opt-in prototype available; production migration open.** See
-[grammar-owned layout prototype](grammar-owned-layout.md) for the proposed context
-matrix, implementation, grammar simplification demo and corpus results. The default
-reader retains contextual precedence and record/block inference. Neutral input now
-uses direct head/tail sequences for ambiguous colon/space/newline layout, while
-commas and semicolons form ordinary lists. Wrappers and interpolations own their
-contents directly, with string text remaining IDs. Projected wrappers carry their own precedence metadata; existing
-reader trees retain historical matcher behavior. Rule-directed frontend context
-selection remains open.
+**Status: implemented.** The [completed layout plan](../done/grammar-layouts-plan.md)
+replaces contextual precedence, brace inference and per-wrapper metadata with
+compiled grammar defaults/overrides and original source fragments. Production
+parsing, recovery, highlighting and formatting use those fragments. Newline records
+remain a separate language decision.
+
+**Original findings (before the layout migration):**
 
 **Priority: main architectural constraint.** See
 [precedence tables](../../parser-generator/lexer.ts#L462) and
@@ -379,7 +382,7 @@ recorded in the implementation follow-up at the start of this document.
    Extract shared lexical events and gap metadata behind the current tree API.
    Keep the `.cst` bootstrap working with `grammarConfig`, and compare old/new trees
    and parser acceptance across the existing Laminar and IR corpus.
-4. **Open.** Prototype grammar-owned colon/layout interpretation on records and annotated
+4. **Completed; see the [layout plan](../done/grammar-layouts-plan.md).** Prototype grammar-owned colon/layout interpretation on records and annotated
    statements. Measure whether it actually removes alternatives and special cases
    before migrating the whole frontend. Explore expression parsing separately.
 

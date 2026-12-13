@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { typedProgram } from '../test/backend/typed-program.ts';
-import { locLines, readFile, readLines } from '../parser-generator/lexer.ts';
+import { locLines, readSourceLayout } from '../parser-generator/lexer.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { TypedProgram } from '../src/typed-ir/typed-ir.ts';
@@ -11,7 +11,7 @@ import { File } from '../src/frontend/ast.ts';
 const [_, __, name] = process.argv;
 const source = readFileSync(name, 'utf-8');
 
-const file = grammar.parse<File>('File', readFile(source).node);
+const file = grammar.parseSource<File>('File', readSourceLayout(source).root);
 if (file.type === 'failure') throw new Error('parse fail');
 checkFile(file.value);
 console.log('Checked ok');

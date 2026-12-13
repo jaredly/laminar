@@ -1,8 +1,16 @@
 import { validateCaptures } from './highlight-metadata.ts';
-import { FileItem, ConfigValue, Grammar, Pat, collectBindings } from './grammar-lexer.ts';
+import {
+    FileItem,
+    ConfigValue,
+    Grammar,
+    Pat,
+    collectBindings,
+    resolveLayoutMetadata,
+} from './grammar-lexer.ts';
 import { stringify } from './lexer.ts';
 
 export const toFile = (items: FileItem[], config: ToFileConfig) => {
+    const metadata = resolveLayoutMetadata(items);
     const imports = new Set<string>();
     const names: string[] = [];
     const ruleTypes: Record<string, string> = {};
@@ -37,7 +45,7 @@ export const toFile = (items: FileItem[], config: ToFileConfig) => {
                 )`,
                 )
                 .join(',\n')}
-            ])`;
+            ]${rule.layout ? `, {layout: ${JSON.stringify(rule.layout.text)}}` : ''})`;
         } else if (item.type === 'const') {
             return `const ${stringify(item.rest)}`;
         } else if (item.type === 'import') {
@@ -50,23 +58,41 @@ export const toFile = (items: FileItem[], config: ToFileConfig) => {
 import {Grammar, Id, Op, Node, option, ${[...imports].join(', ')}} from "${config.lib}";
 import {${names.join(', ')}} from "${config.types}";
 
-export const grammar = new Grammar(${JSON.stringify(grammarConfig)});
+export const grammar = new Grammar(${JSON.stringify(grammarConfig)}${Object.keys(metadata.layouts ?? {}).length ? `, ${JSON.stringify(metadata.layouts)}` : ''});
 
 ${chunks.join('\n\n')}
     `;
 };
 type ToFileConfig = { lib: string; types: string };
 
+const configSyntax = (value: ConfigValue): string =>
+    Array.isArray(value) ? '[' + value.map(configSyntax).join(' ') + ']' : JSON.stringify(value);
+
 export const toSyntax = (grammar: Grammar) => {
-    return Object.entries(grammar.rules)
-        .map(([name, options]) => {
-            return `${name} {${options
+    const declarations = Object.entries(grammar.layoutDefinitions).map(
+        ([name, levels]) =>
+            `@layout ${name} = ${levels.map((level) => (typeof level === 'string' ? JSON.stringify(level) : '(' + level.map((kind) => JSON.stringify(kind)).join(' | ') + ')')).join(' < ')}`,
+    );
+    const config = Object.keys(grammar.config).length
+        ? [
+              '@config {\n' +
+                  Object.entries(grammar.config)
+                      .map(([name, value]) => `    ${name}: ${configSyntax(value)}`)
+                      .join('\n') +
+                  '\n}',
+          ]
+        : [];
+    return [
+        ...declarations,
+        ...config,
+        ...Object.entries(grammar.rules).map(([name, options]) => {
+            return `${name}${grammar.ruleOptions[name]?.layout ? ` @layout(${grammar.ruleOptions[name].layout})` : ''} {${options
                 .map((option) => {
                     return `\n    ${asSyntax(option.pat)}${option.res ? ' -> ' + (option.res + '').replace(/^.*?=>/, '').trim() : ''}`;
                 })
                 .join('')}\n}`;
-        })
-        .join('\n\n');
+        }),
+    ].join('\n\n');
 };
 
 export const dslHead = (pat: Pat, ruleTypes: Record<string, string>) => {
@@ -155,6 +181,7 @@ export const toHighlightFile = (
     captures: import('./highlight-metadata.ts').CaptureSpec[],
     keywords: string[],
 ) => {
+    const metadata = resolveLayoutMetadata(items);
     const rules = Object.fromEntries(
         items
             .filter((i) => i.type === 'rule')
@@ -184,7 +211,7 @@ export const toHighlightFile = (
     Object.values(rules).flat().forEach(discover);
     for (const keyword of keywords)
         if (!literals.has(keyword)) throw new Error(`Unknown highlight keyword ${keyword}`);
-    return `// Generated with the strict parser. Do not edit.\nimport { ${[...imports].join(', ')} } from ${JSON.stringify(config.lib)};\nimport type { SyntaxDescription } from ${JSON.stringify(config.metadata)};\nexport const syntax: SyntaxDescription = {\nreserved: ${JSON.stringify(reserved)},\nkeywords: ${JSON.stringify(keywords)},\ncaptures: ${JSON.stringify(captures)},\nrules: {\n${Object.entries(
+    return `// Generated with the strict parser. Do not edit.\nimport { ${[...imports].join(', ')} } from ${JSON.stringify(config.lib)};\nimport type { SyntaxDescription } from ${JSON.stringify(config.metadata)};\nexport const syntax: SyntaxDescription = {\n${Object.keys(metadata.layouts ?? {}).length ? `layouts: ${JSON.stringify(metadata.layouts)},\ndefaultLayout: ${JSON.stringify(metadata.defaultLayout) ?? 'undefined'},\nruleLayouts: ${JSON.stringify(metadata.ruleLayouts)},\n` : ''}reserved: ${JSON.stringify(reserved)},\nkeywords: ${JSON.stringify(keywords)},\ncaptures: ${JSON.stringify(captures)},\nrules: {\n${Object.entries(
         rules,
     )
         .map(([name, pats]) => JSON.stringify(name) + ': [' + pats.map(asDSL).join(',\n') + ']')

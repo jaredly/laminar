@@ -1,4 +1,4 @@
-import { readLines } from '../parser-generator/lexer.ts';
+import { readSourceLayout } from '../parser-generator/lexer.ts';
 import { grammar } from './frontend/laminar-parser.ts';
 import { isTypeDecl, type FileItem } from './frontend/ast.ts';
 
@@ -8,11 +8,17 @@ import { isTypeDecl, type FileItem } from './frontend/ast.ts';
  * source checking, rejection tests, and production entry points remain unchanged unless their caller requests this adapter.
  */
 export function checkedEntry(source: string): string {
-    const { nodes } = readLines(source);
+    const root = grammar.projectSource('File', readSourceLayout(source).root);
+    const frames = !root.node
+        ? []
+        : root.node.type === 'list' && root.node.kind === '\n'
+          ? root.children
+          : [root];
+    const nodes = frames.map((frame) => frame.node!);
     // The entry is the last expression, which definitions may follow.
     for (let index = nodes.length - 1; index >= 0; index--) {
         const node = nodes[index]!;
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parseFragment<FileItem>('FileItem', frames[index].fragment);
         if (parsed.type === 'failure') throw Error('Invalid corpus entry');
         const item = parsed.value;
         if (
@@ -47,7 +53,11 @@ export function successfulValue(result: unknown): unknown {
 
 /** A negative execution fixture succeeds only when its declared pattern catches. */
 export function caughtEntry(source: string, pattern: string): string {
-    const node = readLines(source).nodes.at(-1);
+    const root = grammar.projectSource('File', readSourceLayout(source).root);
+    const node =
+        root.node?.type === 'list' && root.node.kind === '\n'
+            ? root.children.at(-1)?.node
+            : root.node;
     if (!node) throw Error('Expected a failure fixture entry');
     return `${source.slice(0, node.loc)}\ntry {let _ = ${source.slice(node.loc)}\n false} catch {${pattern} -> true\n _ -> false}`;
 }

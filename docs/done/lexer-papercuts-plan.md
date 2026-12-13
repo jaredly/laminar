@@ -1,5 +1,8 @@
 # Lexer papercuts: contextual colon precedence and trailing whitespace
 
+Historical note: grammar-owned layouts have since replaced the contextual colon
+mode described here; see the [completed layout plan](grammar-layouts-plan.md).
+
 Status: implemented on `lexer-papercuts`. The design below was validated against a
 throwaway copy of `parser-generator/lexer.ts` before the change. The brace lookahead
 in section 3 was added during implementation to keep single-line blocks tight.

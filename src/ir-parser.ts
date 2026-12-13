@@ -14,7 +14,7 @@ import {
 } from '../parser-generator/grammar-lexer.ts';
 import { Expr, ExprOps, Stmt, Patd, Swap, Idd } from './expr.ts';
 
-export const grammar = new Grammar({});
+export const grammar = new Grammar({ defaultLayout: 'statement' }, { statement: ['\n', ' ', ':'] });
 
 grammar.add('Expr', [
     // Expr:1

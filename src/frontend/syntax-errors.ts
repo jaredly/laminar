@@ -3,6 +3,7 @@
 // The lexer has already built a tree of the source, so a mistake can be narrowed down to one
 // part of it before it is explained: the part that no rule would take, though it took
 // everything else around it. The explanation then looks at what that part is shaped like.
+import type { SourceFragment } from '../../parser-generator/layout.ts';
 import type { Node } from '../../parser-generator/lexer.ts';
 import {
     MatchLimit,
@@ -308,7 +309,13 @@ function explain(path: Node[], trace: Trace): Explanation {
         const missing = binding(parts, head);
         if (missing) return missing;
         // All of it is right, apart from where it is.
-        if (!isItem && grammar.parse('FileItem', part).type === 'success')
+        if (
+            !isItem &&
+            (trace.fragments?.get(part)
+                ? grammar.parseFragment('FileItem', trace.fragments.get(part)!)
+                : grammar.parse('FileItem', part)
+            ).type === 'success'
+        )
             return {
                 message: '`const` only works at the top of a file or in an `impl`',
                 at: span(parts[0]!),
@@ -411,8 +418,15 @@ function written(part: Node, at: Span): string {
 }
 
 /** What is wrong with `item`, a top-level part of the source that the grammar does not match. */
-export function syntaxDiagnostic(item: Node, limits?: MatchLimits): Diagnostic {
-    const trace = grammar.trace('TopItem', item, limits);
+export function syntaxDiagnostic(
+    item: Node,
+    limits?: MatchLimits,
+    fragment?: SourceFragment,
+): Diagnostic {
+    const trace = fragment
+        ? grammar.traceFragment('TopItem', fragment, limits)
+        : grammar.trace('TopItem', item, limits);
+    item = trace.root ?? item;
     const { message, at, label, help = [] } = explain(culpritPath(item, trace), trace);
     return {
         stage: 'parse',
@@ -425,7 +439,14 @@ export function syntaxDiagnostic(item: Node, limits?: MatchLimits): Diagnostic {
 }
 
 /** Diagnose explicitly separated arms only after the enclosing strict parse has failed. */
-export function syntaxDiagnostics(item: Node, limit = 20, limits?: MatchLimits): Diagnostic[] {
+export function syntaxDiagnostics(
+    item: Node,
+    limit = 20,
+    limits?: MatchLimits,
+    fragment?: SourceFragment,
+): Diagnostic[] {
+    const originalTrace = fragment ? grammar.traceFragment('TopItem', fragment, limits) : undefined;
+    item = originalTrace?.root ?? item;
     const found: Diagnostic[] = [];
     let steps = 0;
     const visit = (node: Node, parents: Node[]) => {
@@ -442,9 +463,18 @@ export function syntaxDiagnostics(item: Node, limit = 20, limits?: MatchLimits):
                     : [block.child];
             for (const child of children) {
                 if (found.length >= limit + 1) break;
-                if (grammar.parse('LinearCase', child, limits).type === 'success') continue;
-                const trace = grammar.trace('LinearCase', child, limits);
-                const path = [...parents, node, block, ...culpritPath(child, trace)];
+                const childFragment = originalTrace?.fragments?.get(child);
+                if (
+                    (childFragment
+                        ? grammar.parseFragment('LinearCase', childFragment, limits)
+                        : grammar.parse('LinearCase', child, limits)
+                    ).type === 'success'
+                )
+                    continue;
+                const trace = childFragment
+                    ? grammar.traceFragment('LinearCase', childFragment, limits)
+                    : grammar.trace('LinearCase', child, limits);
+                const path = [...parents, node, block, ...culpritPath(trace.root ?? child, trace)];
                 const { message, at, label, help = [] } = explain(path, trace);
                 found.push({
                     stage: 'parse',
@@ -459,5 +489,5 @@ export function syntaxDiagnostics(item: Node, limit = 20, limits?: MatchLimits):
         for (const child of inside(node)) visit(child, [...parents, node]);
     };
     visit(item, []);
-    return found.length ? found : [syntaxDiagnostic(item, limits)];
+    return found.length ? found : [syntaxDiagnostic(item, limits, fragment)];
 }
