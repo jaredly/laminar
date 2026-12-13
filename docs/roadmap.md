@@ -14,6 +14,8 @@ Completed and superseded plans, research notes, and duplicate logs/handoffs are 
 - I'm really interested in hot reloading ... maybe we maintain a deep hash of all definitions so we know what to rebuild / update? and given that we know types, we can be smart about when to throw away state. even cooler would be to have like a way to indicate that 'in order to hot reload, state will be blown away, and do you want to do that'
 - lettttts see if we can get some games going y'all. Like give me a little reprocessing style goodness, and a Platform that can build to SDL or WebGL or Android/iOS native app pleeeeease
 - the web editor platform needs an image out
+- I want to investigate the wasm output to see how we're doing
+- and basically do a 'optimize the compiled output for efficiency' pass
 
 ## Partially completed
 

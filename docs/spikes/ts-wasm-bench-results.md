@@ -1,0 +1,345 @@
+# TypeScript and direct Wasm performance on AVL tree and mergesort
+
+**Start with repeated borrows.** On sorted AVL at size 256, a temporary Wasm
+change that shortened chains of borrowed references cut median process time
+from **368 to 75 ms**. It saved no allocations. In generated TypeScript, changing
+just four AVL field readers cut **316 to 193 ms**. Both experiments kept the full
+tree audit and produced the expected output. They point to specific compiler
+changes we can test before redesigning either runtime.
+
+Size and compilation need different work. The TypeScript emitter includes a
+51,862-byte runtime in each program. Most Wasm bytes are in generated function
+bodies. The largest measured contributor to Wasm compile time was concrete IR
+verification.
+
+This is an investigation of revision `5361b76`. The experiments used temporary
+copies of compiler and benchmark output. No proposed optimization is enabled
+in this revision.
+
+## What the saved results measure
+
+The local run `bench/algorithms/results/1797165513557` recorded 528 successful
+executions on an Apple M5 Pro, macOS arm64, Bun 1.4.2. It used sizes 0, 1 and 16,
+one batch, one sample and no warmup. Each sample includes process startup, loading
+and compiling TS or Wasm in Bun, parsing, computation, output and exit. Building
+artifacts is timed separately. The dashes in the difference column mean the
+[ratio estimator](../../bench/algorithms/measure.ts) requires three samples per lane.
+
+Dividing each generated time by its matching handwritten time, then taking
+the median across fixtures, gives the following descriptive ratios. Each fixture
+has equal weight, including variants. These are single observations per pair.
+
+| Saved fixtures | TS median | TS range | Wasm median | Wasm range |
+| --- | ---: | ---: | ---: | ---: |
+| All 132 | 1.49× | 0.89–2.82× | 1.36× | 1.07–2.30× |
+| Mergesort, 12 | 1.51× | 0.89–1.72× | 1.39× | 1.07–1.59× |
+| AVL, 12 | 2.02× | 1.56–2.82× | 1.71× | 1.34–2.30× |
+
+The saved execution table does **not** show a general 10× slowdown. The build
+table does show much larger gaps. For example, AVL took 736 vs 59 ms to produce
+TS and 4,911 vs 164 ms to produce Wasm. The handwritten TS build stages source
+files, whereas Laminar also checks and lowers a program.
+
+### Increasing the work changes the answer
+
+I reran the retained executables with more work per process. Each cell shows
+median **generated / handwritten milliseconds** and their ratio. The size-16
+inputs match the saved files byte for byte. Size 256 uses a fresh
+`fixtures([256], 1729)` sequence. Every run checked the complete result and digest.
+
+| Input | Batches | TS ms | TS ratio | Wasm ms | Wasm ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Random sort 16 | 1 | 23.94 / 14.47 | 1.65× | 22.56 / 15.85 | 1.42× |
+| Random sort 256 | 1 | 45.48 / 16.38 | 2.78× | 33.43 / 17.80 | 1.88× |
+| Random sort 256 | 8 | 142.65 / 17.03 | 8.38× | 59.52 / 17.40 | 3.42× |
+| Sorted AVL 16 | 1 | 46.26 / 16.28 | 2.84× | 34.16 / 16.11 | 2.12× |
+| Sorted AVL 256 | 1 | 331.32 / 16.67 | 19.88× | 365.84 / 18.12 | 20.19× |
+| Sorted AVL 256 | 2 | 612.35 / 18.64 | 32.85× | 699.08 / 19.83 | 35.25× |
+
+The handwritten processes still take around 15–20 ms. These ratios describe
+end-to-end latency. They cannot estimate steady-state kernel throughput. The
+increase with batches is strong evidence that startup alone cannot explain the
+gap. Parsing the input once also cannot explain the cost of the second AVL batch.
+
+[AVL fixtures](../../bench/algorithms/fixtures.ts) append two sweeps of 97 queries
+and a deletion trace of length n. Size 16 means 226 operations and size 256
+means 706. Even size zero has 194 queries. The [Laminar tree](../../bench/algorithms/laminar/avl-tree.lm)
+checks ordering, height and balance after **every** operation, including lookups.
+The handwritten versions do too. Laminar additionally checks depth and node index.
+The 97-key limit bounds tree height, but it does not bound the length of a chain
+of references passed from one operation to the next.
+
+## How a Wasm loop grows a chain of references
+
+The benchmark emits a binary directly. I regenerated the folded instruction
+trees with [lowerWasm](../../src/backends/wasm/lower.ts) and verified that
+encoding them reproduced both saved binaries byte for byte. The handwritten
+[AVL](../../bench/algorithms/wat/avl-tree.wat) and
+[mergesort](../../bench/algorithms/wat/mergesort.wat) modules give a useful
+comparison for the actual operations.
+
+### Follow one read
+
+The handwritten tree reads a child with an offset load from a 16-byte node.
+Generated code represents a borrow as a *lens*, a descriptor for reading,
+writing and finishing access to a location. Three details interact.
+
+1. [Wasm lowering](../../src/backends/wasm/lower.ts) emits a six-word descriptor
+   for `acquire` via `b.lens(5, ref(...))`. A kind-5 lens forwards access to its
+   target. Field projections can add further descriptors.
+2. `selfTailJump` reassigns argument locals and branches to the loop head.
+   A fresh forwarding descriptor can point to the previous iteration's descriptor.
+   Reusing the call frame leaves this chain intact.
+3. [lens_get and lens_set](../../src/backends/wasm/runtime.ts) recursively follow
+   forwarding links. A logically constant-cost read can visit many descriptors.
+   The tree audit amplifies this cost. Sort also passes both vectors through
+   repeated calls to `merge` and `copyRange`.
+
+I counted function entries in a separate instrumented module. Counts include
+recursive entries and input/output work. The memory column is final linear
+memory capacity, including page rounding. The allocator resets the heap cursor
+at exit, so reading the final cursor would hide the growth.
+
+| Input | Batches | allocate calls | lens_get entries | After shortening chains | Memory MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Random sort 16 | 1 | 9,089 | 9,255 | 4,988 | 0.25 |
+| Random sort 256 | 1 | 219,349 | 986,063 | 130,430 | 5.81 |
+| Random sort 256 | 8 | 1,517,114 | 7,368,005 | 970,892 | 42.00 |
+| Sorted AVL 16 | 1 | 308,519 | 1,492,117 | 183,755 | 6.56 |
+| Sorted AVL 256 | 1 | 4,648,401 | 67,113,102 | 2,949,790 | 98.56 |
+| Sorted AVL 256 | 2 | 9,212,193 | 133,701,124 | 5,872,934 | 195.63 |
+
+**Experiment.** Before constructing a kind-5 lens in `Builder.lens`, I routed
+its target through a small Wasm helper equivalent to the following pseudocode.
+
+```text
+if newKind == 5 and load32(target) == 5:
+    target = load32(target + 4)
+```
+
+The new descriptor still gets its own completion state. Applying this rule
+at construction keeps consecutive forwarding links short. I timed binaries
+without counters in a separate alternating comparison.
+
+| Input | Original | Shortened | Time saved | Binary change |
+| --- | ---: | ---: | ---: | ---: |
+| Random sort 256, 8 batches | 59.45 ms | 46.11 ms | 22% | +126 B |
+| Sorted AVL 256, 1 batch | 368.42 ms | 74.85 ms | 80% | +290 B |
+
+AVL executed **96% fewer** `lens_get` calls. Allocation counts and memory
+capacity were unchanged in all six cases. This isolates a major source of
+runtime cost and also shows why the change alone cannot solve size or memory.
+
+**Production change.** Give the ordinary reborrow operation an explicit
+constructor. Only bypass a forwarding link when reads and writes are transparent
+and doing so preserves restoration responsibility. Keep projections, aggregate
+lenses, deferred callbacks and owned completion boundaries intact. A borrowed
+handle must never gain permission to finish the parent. Test sibling mutation,
+nested slices, errors during argument evaluation, and exactly-once restoration.
+Add a long tail loop over a fixed vector and count forwarding visits as the
+iteration count doubles. Visits should grow linearly.
+
+### The next Wasm cost is allocation
+
+[Builder.scalar, own and lens](../../src/backends/wasm/lower.ts) and the
+[boxed layout](../../src/backends/wasm/layout.ts) explain why so much memory
+remains. A scalar requests eight bytes. An owned place can add a cell and a
+24-byte descriptor. The [arena](../../src/backends/wasm/runtime.ts) adds an
+eight-byte header and aligns allocations. Aggregate fields are pointers.
+The one-batch size-256 AVL run made 2,812,648 eight-byte requests and 1,665,824
+24-byte requests. Sizes alone cannot identify every allocation's purpose.
+
+- Keep non-address-taken scalar parameters, loop indices, comparisons and
+  arithmetic temporaries in typed Wasm locals. Keep Laminar Int semantics and
+  checked failure paths. Box at an escaping or generic boundary.
+- Resolve local element and tuple-field access to checked loads and stores.
+  Start with a known, non-escaping vector of numeric tuples. Then evaluate
+  inline records and bulk copies for sort. The handwritten module moves one
+  pair of i32 values with an i64 load/store. Laminar's two Int fields require
+  a different width unless range analysis proves narrowing safe.
+- Measure memory again before choosing reclamation machinery. For long
+  batches, investigate arena checkpoints where escape analysis proves all
+  surviving values, error payloads and pending restorations live outside the
+  region. Resetting the arena at every tail jump would invalidate live inputs
+  or results. Raising the memory limit only postpones the problem.
+
+## How a TypeScript field read can write the record back
+
+The generated files are `avl-tree-laminar-ts/program.ts` and
+`mergesort-laminar-ts/program.ts` under the saved run. Line numbers below refer
+to those files. The reusable compiler code is in
+[TS lowering](../../src/backends/ts/lower.ts) and the [TS runtime](../../src/backends/ts/runtime.ts).
+
+**AVL.** In lines 1464–1532, `key`, `left` and `right` borrow the vector,
+prepare it with `replace(peek())`, acquire an element lens, borrow a field,
+prepare the field again, copy its value and finish the element. A projected
+`replace` calls `setPath`, which copies the tuple, then calls `Vector.put`,
+which updates completeness bookkeeping and propagates the write to the parent.
+The [handwritten tree](../../bench/algorithms/ts/avl-tree.ts) reads a property.
+Generated `audit` at lines 2195–2331 repeats these calls throughout the traversal.
+
+**Mergesort.** Lines 1519–1544 rebuild both candidate pairs before calling
+`key`. Lines 1552–1577 rebuild and copy the selected pair into scratch.
+`copyRange` at lines 1614–1652 copies it back through another pair of lenses.
+The [handwritten sort](../../bench/algorithms/ts/mergesort.ts) moves references
+to records it never mutates. Generated `merge` already uses a loop. Eliminating
+tail recursion again would leave the expensive operations in place.
+
+The runtime already flattens reborrows with a WeakMap. Even an empty path
+creates a path array, reference and projection objects, closures and a WeakMap
+entry. The following counts come from wrapping the runtime methods used by
+generated code. Calls within the runtime bypass these counters.
+
+| Size 256, one batch | Empty-path borrows | Other borrows | Element lenses | Scalar reads | Copies |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Random sort | 24,228 | 3,460 | 12,676 | 60,171 | 8,068 |
+| Sorted AVL | 526,917 | 126,270 | 170,345 | 1,298,281 | 125,847 |
+
+### Two diagnostic edits to generated TS
+
+I compared four temporary versions in rotating order. Every version produced
+the expected complete output and digest on the timed fixture.
+
+| Input | Original | Direct reads | Skip preparation | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Random sort 256, 8 batches | 139.73 ms | 103.97 ms | 101.76 ms | 85.38 ms |
+| Sorted AVL 256, 1 batch | 316.36 ms | 193.46 ms | 243.76 ms | 176.38 ms |
+
+- **Direct reads** used `rt.element(i, nodes, false).peek()[field]` in the four
+  AVL readers, retaining the negative-index height case. Sort used the same
+  pattern for the two comparison keys. This retains element bounds checks.
+- **Skip preparation** removed generated temporary `replace` statements whose
+  value was derived from the same temporary's `peek`, including tuple rebuilds.
+  That removed 54 sites in sort and 117 in AVL. This intentionally broad edit
+  is unsafe for arbitrary programs. Its benefit overlaps with direct reads.
+
+**Production change.** Extend the existing `call.materialization` facts used by
+normal and tail calls in `lower.ts` around lines 1532 and 1986. Recognize
+read-only access to a known complete local vector, with an inert finish and
+no observable replacement. Emit a checked element read plus a field projection.
+Specialize small generic accessors at known scalar call sites where necessary.
+Keep the generic path for opaque incoming lenses, debug checks, partial moves,
+parent replacement and nontrivial restoration. The `copy-read` case around line
+1732 explicitly documents that even identity-shaped writes can be observable.
+
+Next, avoid an empty reborrow adapter when the caller retains completion and
+the callee cannot consume or escape it. For mergesort, prove records immutable
+across both vectors before sharing references. Otherwise use a fixed-width
+tuple copy. Test duplicate keys, stable positions, writes through siblings,
+and throwing calls with pending borrows.
+
+## Where the bytes go
+
+The saved report counts TypeScript **source** and Wasm **binary** separately.
+The TS baseline includes its driver and imported kernel. The Wasm binary column
+excludes both hosts. Generated Wasm also ships a 284-byte launcher and a
+5,857-byte bundled host here, versus a 1,834-byte handwritten host.
+
+| Artifact | Sort generated / hand | Ratio | AVL generated / hand | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| TS source bytes | 87,232 / 1,881 | 46.4× | 130,733 / 3,936 | 33.2× |
+| Minified JS bundle bytes | 25,684 / 743 | 34.6× | 33,745 / 1,664 | 20.3× |
+| Wasm binary bytes | 30,371 / 645 | 47.1× | 56,770 / 1,082 | 52.5× |
+
+**TS.** The common prefix before the generated `type List<T>` is 51,862 bytes
+in both files, about 59% of sort and 40% of AVL. [compileTs](../../src/compiler.ts)
+prepends [runtimeSource](../../src/backends/ts/build.ts), including task,
+channel, file, generic ownership and numeric support. Even subtracting that
+entire prefix leaves 35,370 and 78,871 bytes. The minified row uses
+`Bun.build({entrypoints: [program], target: 'bun', minify: true})` for both sides.
+It is a size experiment only. Type erasure and minification leave a large gap.
+
+Split the runtime by reachable services and emit static imports or a small
+program-specific runtime. Measure both a standalone bundle and the incremental
+size of a second program sharing the runtime. Then reduce the repeated
+preparation, immediately invoked functions, temporary bindings and exceptional
+cleanup emitted for simple reads. Preserve the readable standalone TS mode.
+
+**Wasm.** I parsed section lengths and mapped binary function bodies to the
+function order in the byte-identical regenerated modules. Body sizes below
+exclude their length prefixes. The last three rows are subsets of the code
+section.
+
+| Bytes | Sort | AVL |
+| --- | ---: | ---: |
+| Entire binary | 30,371 | 56,770 |
+| Code section payload | 27,599 | 53,472 |
+| Generated `codeN` bodies | 21,518 in 14 | 46,623 in 24 |
+| `wrapperN` bodies | 1,732 in 92 | 2,008 in 117 |
+| Result printer bodies | 2,076 in 8 | 2,351 in 8 |
+
+The generated bodies alone account for 71% and 82% of the binaries. They
+include parsing, application logic and cleanup. Removing all wrapper bodies
+would save at most 6% and 4% directly. Removing the custom section would
+save roughly 1.9 and 2.3 KB while losing diagnostic information. Prioritize
+scalar locals, direct field access and avoiding repeated descriptor construction.
+Then inspect duplicated unwind sequences in the `invoke` case and specialize
+known call targets where this also eliminates their environment setup.
+Track bytes per function so inlining does not silently increase total size.
+
+## Why building Wasm takes seconds
+
+I timed three fresh compiler processes per workload with the benchmark's
+optimized direct Wasm target and verification settings from a normal shell.
+Every binary matched the saved artifact. These are median milliseconds per
+phase, rounded independently. The verification column is separated from
+[Wasm lowering](../../src/backends/wasm/lower.ts), which invokes it internally.
+
+| Workload | Frontend | Optimize | Specialize | Infer representations | Lower concrete IR | Verify concrete IR | Remaining Wasm lowering | Encode |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sort | 321 | 54 | 77 | 36 | 357 | 667 | 7 | 7 |
+| AVL | 568 | 92 | 149 | 88 | 1,229 | 2,550 | 8 | 13 |
+
+The first compile-time investigation should be
+[verifyConcreteProgram](../../src/concrete-ir/verify-concrete.ts). It calls
+`verifyRepresentations`, canonicalizes structures for equality, and reconstructs
+layout and ABI keys. Time these separately before choosing a fix. Look for
+repeated traversals of identical immutable structures and repeated key
+serialization. Cache within one compilation when safe. The above timings do
+not identify which subroutine dominates.
+
+[Concrete lowering](../../src/concrete-ir/lower-concrete.ts) also verifies its
+output when `LAMINAR_VERIFY_IR=1`. Check for duplicate verification in that
+configuration. Keep validation for detached or untrusted IR, and retain negative
+tests for malformed inputs. The ordinary run already spends substantial time in
+one verification pass. Eliminating a duplicate in tests alone will not fix it.
+
+## Suggested order and acceptance checks
+
+| Order | Change | First evidence to collect |
+| --- | --- | --- |
+| 1 | Shorten Wasm reborrows | Reproduce the drop from 67.1M toward 3M lens reads on sorted AVL 256. Check completion order and stack depth on a long trace. |
+| 2 | Specialize checked TS field reads | Count projected writes and empty borrows removed. Verify the four AVL readers and sort comparisons avoid tuple reconstruction on proven paths. |
+| 3 | Reduce Wasm boxing and TS runtime inclusion | Track allocation requests, memory growth per extra batch, Wasm body bytes, standalone JS bytes and incremental JS bytes separately. |
+| Parallel | Profile concrete verification and lowering | Retain byte-identical outputs and rejection tests. Report stage times separately from process execution. |
+
+Use the current [runner](../../bench/algorithms/run.ts) for correctness and
+process latency. Keep the audit, checked failures, full result and digest.
+For throughput, add a separate mode that loads one module, prepares input once,
+warms the same instance and measures repeated kernels with a consumed digest.
+Report parsing and serialization separately. Laminar currently parses decimal
+lines through `String.charList` and `digits`, while the handwritten Bun hosts
+use `Number`. The Wasm baseline reserves reusable memory and uses i32 fixture
+slots. These differences matter when interpreting any residual gap.
+
+### Reproduction notes
+
+Run from the repository root with Bun 1.4.2 and watr 5.13.9. Use fresh output
+directories. These commands reproduce the fixture sets and batch choices with
+the standard runner's sampling policy.
+
+```sh
+bun bench/algorithms/run.ts --quick --backends ts,wasm --workloads mergesort,avl-tree
+bun bench/algorithms/run.ts --backends ts,wasm --workloads mergesort,avl-tree --sizes 256 --batches 1 --samples 9
+bun bench/algorithms/run.ts --backends ts,wasm --workloads mergesort --sizes 256 --batches 8 --samples 9
+bun bench/algorithms/run.ts --backends ts,wasm --workloads avl-tree --sizes 256 --batches 2 --samples 9
+```
+
+The follow-up measurements above instead reused retained builds. For each
+fixture I discarded one fresh process per implementation, rotated the starting
+implementation each round, and took the midpoint of the fourth and fifth
+sorted times from eight further processes. The prototype tables have their
+own contemporaneous controls. Counter runs were separate from timings.
+The host was uncontrolled, and these two inputs were chosen to expose work
+in sorting and auditing. Treat the numbers as directions for experiments,
+not performance guarantees across the suite.
