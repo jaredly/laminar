@@ -343,3 +343,51 @@ own contemporaneous controls. Counter runs were separate from timings.
 The host was uncontrolled, and these two inputs were chosen to expose work
 in sorting and auditing. Treat the numbers as directions for experiments,
 not performance guarantees across the suite.
+
+## Phase 1 baseline: TypeScript vector-read traffic
+
+Baseline for [the TypeScript benchmark improvements plan](../plans/ts-benchmark-improvements-plan.md),
+taken at revision `88b2c24` with uncommitted phase 1 tests, Bun 1.4.2, default integers.
+Reproduce with `bun test/ts/measure-vector-reads.ts`; it writes a fresh
+`test/ts/results/vector-reads-<timestamp>/results.json` with fixture hashes, the runtime hash,
+raw fresh-process samples and the diagnostics below. Timings include process startup and one
+batch and are observations only.
+
+The counted build wraps `borrow`, `element`, `scalarRead`, `copy`, `swap` and `Vector.put`
+after emission, and was checked to return the same result as the ordinary build. Counts are
+generated calls only; runtime-internal calls are excluded. Inputs are seed 1729, size 256,
+one batch: `avl-tree-sorted-256` and `sort-random-256`.
+
+| One batch at size 256 | Empty borrows | Path borrows | Element lenses | Scalar reads | Copies | Swaps | `Vector.put` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sorted AVL | 526,917 | 126,270 | 170,345 | 1,298,281 | 125,847 | 5,885 | 127,779 |
+| Random sort | 24,228 | 3,460 | 12,676 | 60,171 | 8,068 | 4,608 | 16,136 |
+
+**A read writes.** A pure-read fixture setup builds and fills a four-node vector, then reads it
+128 times without any semantic write. Subtracting the zero-iteration build leaves 384 empty
+borrows, 128 path borrows, 128 element lenses, 896 scalar reads, 128 copies, no swaps and
+**128 `Vector.put` calls**. None of those writes changes an observable value.
+
+**Lowering path.** The generic field reader is `copy-read`/`scalar-read` in
+[lower.ts](../../src/backends/ts/lower.ts) lines 1721–1793. When the source place is an
+incoming or element lens, the copy-view branch emits
+`adapter.replace(materialize(adapter.peek()))` and then `rt.copy(rt.read(adapter))`; both AVL
+readers and the sort's `key` take it. The element parent is borrowed by `slot()` at lines
+881–907 and prepared by the call/native argument preparation at lines 1979–1989 (tail calls at
+1524–1536), which emits another `replace(peek())` before `rt.element`. The optimized IR shows
+the matching `acquire`, `native:native/[]` with materialization
+`["scalar-identity","unknown"]`, a `borrow`, a `copy-read` on field path `[0]`, and a
+`release` of the field loan.
+
+**Bytes and compilation.** Prefix is `runtimeSource()`; body is the remainder of `compileTs`
+output. The bundle is `Bun.build({minify: true})` over the same launcher used for both builds.
+
+| Workload | Standalone source | Runtime prefix | Workload body | Minified bundle | Compile ms | Median fresh run |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sorted AVL | 130,404 | 51,861 | 78,542 | 33,799 | 75.2 | 209.4 ms |
+| Random sort | 86,903 | 51,861 | 35,041 | 25,738 | 31.5 | 26.4 ms |
+
+These counts reproduce the earlier spike's one-batch adapter table exactly. The tests in
+[vector-reads.test.ts](../../test/ts/vector-reads.test.ts) fix only semantics and the
+hand-derived results; later phases may remove the adapters and preparation writes measured
+here.

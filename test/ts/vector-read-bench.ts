@@ -1,0 +1,160 @@
+/**
+ * Phase 1 of docs/plans/ts-benchmark-improvements-plan.md: lower the real benchmark corpus with
+ * the benchmark's own platform, so vector-reads.test.ts and measure-vector-reads.ts inspect the
+ * same generated code. Keeping this outside the test file lets the explicitly invoked
+ * measurement helper import it without registering tests.
+ */
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { checkedEntry } from '../../src/entry-boundary.ts';
+import { compileTs } from '../../src/compiler.ts';
+import { preparePlatformProject } from '../../src/platform.ts';
+import { MemoryModuleHost } from '../../src/modules.ts';
+import { detectTsTarget } from '../../src/backend/host.ts';
+import type { TypedProgram } from '../../src/typed-ir/typed-ir.ts';
+
+export type BenchmarkWorkload = 'avl-tree' | 'mergesort';
+
+/**
+ * Minimal dual-mode sources for the readers the benchmarks depend on. The test file gives each
+ * its hand-derived result; the measurement helper diagnoses the same optimized code.
+ */
+export const vectorReadSources = {
+    avlReaders: `// laminar: dual
+fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+ dup(~k) }
+fn left(i, ~nodes) { let (_, l, _, _) = ~nodes[i]
+ dup(~l) }
+fn right(i, ~nodes) { let (_, _, r, _) = ~nodes[i]
+ dup(~r) }
+fn height(i, ~nodes) { if i < 0 then 0 else { let (_, _, _, h) = ~nodes[i]
+ dup(~h) } }
+{ let mut nodes = Vector.array(4, (0, -1, -1, 1))
+  nodes[0] := (10, 1, 2, 3)
+  nodes[1] := (4, -1, 3, 2)
+  nodes[2] := (20, -1, -1, 1)
+  nodes[3] := (7, -1, -1, 1)
+  (key(0, ~nodes), left(0, ~nodes), right(0, ~nodes), height(0, ~nodes), height(-1, ~nodes), key(2, ~nodes)) }`,
+    pairKey: `// laminar: dual
+fn key(~item) { let (k, _) = ~item
+ dup(~k) }
+{ let mut items = Vector.array(3, (0, 0))
+  items[0] := (9, 5)
+  items[1] := (3, 8)
+  items[2] := (7, 1)
+  (key(~items[0]), key(~items[1]), key(~items[2])) }`,
+    comparisons: `// laminar: dual
+fn key(~item) { let (k, _) = ~item
+ dup(~k) }
+fn compareBoth(i, j, k, ~a) {
+  let first = key(~a[i]) <= key(~a[j])
+  let second = key(~a[j]) <= key(~a[k])
+  (first, second)
+}
+{ let mut a = Vector.array(3, (0, 0))
+  a[0] := (5, 0)
+  a[1] := (5, 1)
+  a[2] := (2, 2)
+  compareBoth(0, 1, 2, ~a) }`,
+    loopForwarding: `// laminar: dual
+fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+ dup(~k) }
+fn sumKeys(i, end, acc, ~nodes) {
+  if i == end then acc else {
+    sumKeys(i + 1, end, acc + key(i % 4, ~nodes), ~nodes)
+  }
+}
+{ let mut nodes = Vector.array(4, (0, -1, -1, 1))
+  nodes[0] := (10, 1, 2, 3)
+  nodes[1] := (4, -1, 3, 2)
+  nodes[2] := (20, -1, -1, 1)
+  nodes[3] := (7, -1, -1, 1)
+  sumKeys(0, 8, 0, ~nodes) }`,
+    pairCopy: `// laminar: dual
+fn copy(i, end, ~a, ~scratch) {
+  if i == end then () else {
+    scratch[i] := dup(~a[i])
+    copy(i + 1, end, ~a, ~scratch)
+  }
+}
+{ let mut a = Vector.array(3, (0, 0))
+  let mut scratch = Vector.array(3, (0, 0))
+  a[0] := (9, 0)
+  a[1] := (3, 1)
+  a[2] := (7, 2)
+  copy(0, 3, ~a, ~scratch)
+  (a, scratch) }`,
+} as const;
+
+/**
+ * A pure read after initialization: `setup` constructs and fills a vector, then `exercise`
+ * reads it `iterations` times without writing. Compiling it at 0 and N iterations lets the
+ * measurement helper subtract setup traffic and see preparation writes caused by reads.
+ */
+export const pureReadSource = (iterations: number) => `// laminar: dual
+fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
+ dup(~k) }
+fn setup(): Vector((Int, Int, Int, Int)) {
+  let mut nodes = Vector.array(4, (0, -1, -1, 1))
+  nodes[0] := (10, 1, 2, 3)
+  nodes[1] := (4, -1, 3, 2)
+  nodes[2] := (20, -1, -1, 1)
+  nodes[3] := (7, -1, -1, 1)
+  nodes
+}
+fn exercise(i, end, acc, ~nodes) {
+  if i == end then acc else { exercise(i + 1, end, acc + key(i % 4, ~nodes), ~nodes) }
+}
+{ let mut v = setup()
+  exercise(0, ${iterations}, 0, ~v) }`;
+
+export const benchmarkRoot = resolve(import.meta.dir, '../../bench/algorithms');
+
+/** The corpus source exactly as bench/algorithms/build.ts assembles it, before the entry wrapper. */
+export function benchmarkSource(workload: BenchmarkWorkload): string {
+    return (
+        readFileSync(join(benchmarkRoot, 'laminar/io.lm'), 'utf8') +
+        '\n' +
+        readFileSync(join(benchmarkRoot, `laminar/${workload}.lm`), 'utf8')
+    );
+}
+
+/** Check and assemble a workload against the benchmark platform, as the runner does for ts-node. */
+export function prepareBenchmark(workload: BenchmarkWorkload): TypedProgram {
+    const platformRoot = join(benchmarkRoot, 'platform');
+    const platformText = (name: string) => readFileSync(join(platformRoot, name), 'utf8');
+    const contractPath = join(platformRoot, 'platform.lm');
+    const configPath = join(platformRoot, 'platform.json');
+    const applicationPath = join(benchmarkRoot, 'laminar', `${workload}.lm`);
+    const host = new MemoryModuleHost({
+        [contractPath]: platformText('platform.lm'),
+        [configPath]: platformText('platform.json'),
+        [join(platformRoot, 'Console.lm')]: platformText('Console.lm'),
+    });
+    return preparePlatformProject({
+        root: {
+            id: applicationPath,
+            path: applicationPath,
+            text: checkedEntry(benchmarkSource(workload)),
+        },
+        contract: { id: contractPath, path: contractPath, text: platformText('platform.lm') },
+        config: { id: configPath, path: configPath, text: platformText('platform.json') },
+        host,
+        profile: 'ts-node',
+        target: detectTsTarget(),
+        typeErrors: 'strict',
+    }).program;
+}
+
+/** Generated standalone TypeScript for a real workload. */
+export function lowerBenchmark(workload: BenchmarkWorkload) {
+    return compileTs(prepareBenchmark(workload));
+}
+
+/** The emitted body of one generated function, from its declaration to the next one. */
+export function benchmarkFunctionBody(code: string, name: string): string {
+    const start = code.indexOf(`function ${name}`);
+    if (start < 0) throw Error(`Missing ${name} in generated benchmark code`);
+    const next = code.indexOf('\nfunction ', start + 1);
+    return code.slice(start, next < 0 ? undefined : next);
+}
