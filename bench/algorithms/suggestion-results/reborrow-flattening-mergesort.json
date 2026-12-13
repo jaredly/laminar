@@ -1,0 +1,582 @@
+{
+  "before": "/Users/jared/.claude/jobs/c56dff8c/tmp/before-sort",
+  "after": "/Users/jared/.claude/jobs/c56dff8c/tmp/after-sort",
+  "environment": {
+    "before": {
+      "revision": "9feae2719c5d52ad50aaba6e36084086af143a4e",
+      "compilerRoot": "/Users/jared/.claude/jobs/c56dff8c/tmp/baseline-src",
+      "compilerRevision": "8e9f96f",
+      "compilerDirty": "unavailable",
+      "dirty": "?? bun.lock",
+      "platform": "darwin",
+      "arch": "arm64",
+      "os": "25.6.0",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 18,
+      "memory": 51539607552,
+      "versions": {
+        "bun": "1.4.2\n",
+        "clang": "Apple clang version 21.0.0 (clang-2100.0.123.102)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode-26.4.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin\n",
+        "go": "go version go1.26.3 darwin/arm64\n"
+      },
+      "watr": "/Users/jared/Library/pnpm/bin/watr",
+      "settings": {
+        "implementations": [
+          "laminar-wasm",
+          "wasm"
+        ],
+        "workloads": [
+          "mergesort"
+        ],
+        "sizes": [
+          256
+        ],
+        "sampleCount": 9,
+        "batchCount": 8,
+        "warmupCount": 1,
+        "targetMs": 0,
+        "maxBatches": 8,
+        "coldGo": false,
+        "sanitize": false
+      },
+      "powerMode": "unavailable",
+      "goEnvironment": {
+        "GOFLAGS": "toolchain/runtime default",
+        "GOEXPERIMENT": "toolchain/runtime default",
+        "GOOS": "toolchain/runtime default",
+        "GOARCH": "toolchain/runtime default",
+        "CGO_ENABLED": "toolchain/runtime default",
+        "GOTOOLCHAIN": "toolchain/runtime default",
+        "GOCACHE": "toolchain/runtime default",
+        "GODEBUG": "toolchain/runtime default"
+      },
+      "goRuntime": {
+        "GOGC": "default",
+        "GOMAXPROCS": "default",
+        "GOMEMLIMIT": "default"
+      },
+      "manifest": {
+        "schema": 3,
+        "group": "matched",
+        "implementations": [
+          "laminar-c",
+          "laminar-go",
+          "laminar-ts",
+          "laminar-wasm",
+          "c",
+          "go",
+          "ts",
+          "wasm"
+        ],
+        "workloads": [
+          "mergesort",
+          "ring-queue",
+          "heap",
+          "avl-tree",
+          "hash-map",
+          "adler32",
+          "zlib-stored",
+          "adler32-packed",
+          "adler32-view",
+          "zlib-stored-packed",
+          "heap-indexed",
+          "heap-swap",
+          "crc32",
+          "fnv1a32"
+        ],
+        "sizes": [
+          0,
+          1,
+          31,
+          256
+        ],
+        "seed": 1729,
+        "batches": 1000,
+        "wasmBatches": 2,
+        "samples": 5,
+        "warmups": 1,
+        "timeoutMs": 120000,
+        "timingBoundary": "process startup through input parsing, repeated construction/kernel/digest/cleanup, final full JSON output and exit",
+        "semantics": {
+          "mergesort": "Stable bottom-up merge, integer key/position records, one reusable scratch per batch, copy back each run. Nonnegative exact integers <= 1000.",
+          "heap": "integer binary min heap with capacity reserved to operation count; swaps; same signed push/pop trace as queue.",
+          "avl-tree": "Vector-indexed AVL set: (key,left,right,height) integer fields; operation-count reserved slots, deleted slots not reused; insert/lookup/delete. Includes full ordered/balance/height audit after every operation on all paths.",
+          "hash-map": "Linear probing, 8 slots doubling at half live occupancy before puts, tombstones, bounded probing, hash key*17 modulo capacity; three integer fields per slot. Code%3 put/get/delete, key=floor(code/3)%23, value=floor(code/69).",
+          "zlib-stored": "Single final stored-block zlib encode/decode and full round-trip validation, <=65535 bytes; unpacked byte vectors. Strict 0x7801 header. No Huffman/LZ77/streaming/dictionary support. Compressed size=n+11.",
+          "adler32": "Adler-32 byte values in unpacked vectors; modular reduction each byte; no packed-byte performance claim.",
+          "ring-queue": "Integer slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output."
+        },
+        "variants": {
+          "adler32-packed": "Adler control with U8/uint8_t/byte storage and unchanged Int/int64 modular arithmetic.",
+          "adler32-view": "Packed Adler through a full borrowed slice in Laminar; handwritten baselines reuse their packed buffer. Measures view overhead, not eliminated copying.",
+          "zlib-stored-packed": "Stored zlib control with packed bytes; byte range is guaranteed by representation; explicit widening for arithmetic. Go converts final byte output to JSON numbers (not base64).",
+          "heap-indexed": "Same heap, final element assignment reads its destination vector directly; handwritten baselines unchanged.",
+          "heap-swap": "Same heap, exchange helper replaced by swapElements; handwritten baselines unchanged.",
+          "crc32": "IEEE CRC-32, reflected polynomial 0xedb88320, init/final xor 0xffffffff; eight bit steps per byte on all paths; packed input. No table/hardware variant.",
+          "fnv1a32": "FNV-1a-32 offset 0x811c9dc5, prime 16777619, wrapping U32/uint32 arithmetic; packed input."
+        },
+        "differences": [
+          "Laminar vector bounds checks and ownership cleanup",
+          "Laminar C always-on live-context bookkeeping/leak guard remains intrinsic to the runtime; no optional resource instrumentation in timing binaries",
+          "Handwritten TS uses JS numbers and packed Uint8Array. WAT uses i32 fixture slots, packed bytes and i64 digest arithmetic.",
+          "Direct Wasm uses an execution-scoped arena with a 1 GiB limit.",
+          "Go normal GC and bounds checks",
+          "C baseline explicit allocation failure exit; runner bounds fixtures",
+          "line parser versus buffered decimal scanning; parsing included",
+          "Laminar dual source mode, explicit scalar copies; no lens specialization"
+        ],
+        "build": {
+          "ts": "Bun runs standalone TypeScript, including transpilation in process time",
+          "wasm": "Direct binary emission or watr, WebAssembly compilation and execution in Bun",
+          "c": "-std=c11 -Wall -Wextra -Werror -pedantic -O2 -lm",
+          "go": "go build; default GC/runtime; inherited warm toolchain cache"
+        }
+      }
+    },
+    "after": {
+      "revision": "9feae2719c5d52ad50aaba6e36084086af143a4e",
+      "compilerRoot": "/Users/jared/clone/exploration/laminar/ts/.claude/worktrees/reborrow-flattening",
+      "compilerRevision": "9feae2719c5d52ad50aaba6e36084086af143a4e",
+      "compilerDirty": "?? bun.lock",
+      "dirty": "?? bun.lock",
+      "platform": "darwin",
+      "arch": "arm64",
+      "os": "25.6.0",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 18,
+      "memory": 51539607552,
+      "versions": {
+        "bun": "1.4.2\n",
+        "clang": "Apple clang version 21.0.0 (clang-2100.0.123.102)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode-26.4.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin\n",
+        "go": "go version go1.26.3 darwin/arm64\n"
+      },
+      "watr": "/Users/jared/Library/pnpm/bin/watr",
+      "settings": {
+        "implementations": [
+          "laminar-wasm",
+          "wasm"
+        ],
+        "workloads": [
+          "mergesort"
+        ],
+        "sizes": [
+          256
+        ],
+        "sampleCount": 9,
+        "batchCount": 8,
+        "warmupCount": 1,
+        "targetMs": 0,
+        "maxBatches": 8,
+        "coldGo": false,
+        "sanitize": false
+      },
+      "powerMode": "unavailable",
+      "goEnvironment": {
+        "GOFLAGS": "toolchain/runtime default",
+        "GOEXPERIMENT": "toolchain/runtime default",
+        "GOOS": "toolchain/runtime default",
+        "GOARCH": "toolchain/runtime default",
+        "CGO_ENABLED": "toolchain/runtime default",
+        "GOTOOLCHAIN": "toolchain/runtime default",
+        "GOCACHE": "toolchain/runtime default",
+        "GODEBUG": "toolchain/runtime default"
+      },
+      "goRuntime": {
+        "GOGC": "default",
+        "GOMAXPROCS": "default",
+        "GOMEMLIMIT": "default"
+      },
+      "manifest": {
+        "schema": 3,
+        "group": "matched",
+        "implementations": [
+          "laminar-c",
+          "laminar-go",
+          "laminar-ts",
+          "laminar-wasm",
+          "c",
+          "go",
+          "ts",
+          "wasm"
+        ],
+        "workloads": [
+          "mergesort",
+          "ring-queue",
+          "heap",
+          "avl-tree",
+          "hash-map",
+          "adler32",
+          "zlib-stored",
+          "adler32-packed",
+          "adler32-view",
+          "zlib-stored-packed",
+          "heap-indexed",
+          "heap-swap",
+          "crc32",
+          "fnv1a32"
+        ],
+        "sizes": [
+          0,
+          1,
+          31,
+          256
+        ],
+        "seed": 1729,
+        "batches": 1000,
+        "wasmBatches": 2,
+        "samples": 5,
+        "warmups": 1,
+        "timeoutMs": 120000,
+        "timingBoundary": "process startup through input parsing, repeated construction/kernel/digest/cleanup, final full JSON output and exit",
+        "semantics": {
+          "mergesort": "Stable bottom-up merge, integer key/position records, one reusable scratch per batch, copy back each run. Nonnegative exact integers <= 1000.",
+          "heap": "integer binary min heap with capacity reserved to operation count; swaps; same signed push/pop trace as queue.",
+          "avl-tree": "Vector-indexed AVL set: (key,left,right,height) integer fields; operation-count reserved slots, deleted slots not reused; insert/lookup/delete. Includes full ordered/balance/height audit after every operation on all paths.",
+          "hash-map": "Linear probing, 8 slots doubling at half live occupancy before puts, tombstones, bounded probing, hash key*17 modulo capacity; three integer fields per slot. Code%3 put/get/delete, key=floor(code/3)%23, value=floor(code/69).",
+          "zlib-stored": "Single final stored-block zlib encode/decode and full round-trip validation, <=65535 bytes; unpacked byte vectors. Strict 0x7801 header. No Huffman/LZ77/streaming/dictionary support. Compressed size=n+11.",
+          "adler32": "Adler-32 byte values in unpacked vectors; modular reduction each byte; no packed-byte performance claim.",
+          "ring-queue": "Integer slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output."
+        },
+        "variants": {
+          "adler32-packed": "Adler control with U8/uint8_t/byte storage and unchanged Int/int64 modular arithmetic.",
+          "adler32-view": "Packed Adler through a full borrowed slice in Laminar; handwritten baselines reuse their packed buffer. Measures view overhead, not eliminated copying.",
+          "zlib-stored-packed": "Stored zlib control with packed bytes; byte range is guaranteed by representation; explicit widening for arithmetic. Go converts final byte output to JSON numbers (not base64).",
+          "heap-indexed": "Same heap, final element assignment reads its destination vector directly; handwritten baselines unchanged.",
+          "heap-swap": "Same heap, exchange helper replaced by swapElements; handwritten baselines unchanged.",
+          "crc32": "IEEE CRC-32, reflected polynomial 0xedb88320, init/final xor 0xffffffff; eight bit steps per byte on all paths; packed input. No table/hardware variant.",
+          "fnv1a32": "FNV-1a-32 offset 0x811c9dc5, prime 16777619, wrapping U32/uint32 arithmetic; packed input."
+        },
+        "differences": [
+          "Laminar vector bounds checks and ownership cleanup",
+          "Laminar C always-on live-context bookkeeping/leak guard remains intrinsic to the runtime; no optional resource instrumentation in timing binaries",
+          "Handwritten TS uses JS numbers and packed Uint8Array. WAT uses i32 fixture slots, packed bytes and i64 digest arithmetic.",
+          "Direct Wasm uses an execution-scoped arena with a 1 GiB limit.",
+          "Go normal GC and bounds checks",
+          "C baseline explicit allocation failure exit; runner bounds fixtures",
+          "line parser versus buffered decimal scanning; parsing included",
+          "Laminar dual source mode, explicit scalar copies; no lens specialization"
+        ],
+        "build": {
+          "ts": "Bun runs standalone TypeScript, including transpilation in process time",
+          "wasm": "Direct binary emission or watr, WebAssembly compilation and execution in Bun",
+          "c": "-std=c11 -Wall -Wextra -Werror -pedantic -O2 -lm",
+          "go": "go build; default GC/runtime; inherited warm toolchain cache"
+        }
+      }
+    }
+  },
+  "rows": [
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-random-256",
+      "implementation": "laminar-wasm",
+      "beforeMs": 38.41399999999976,
+      "afterMs": 30.187000000000353,
+      "speedup": 1.2725345347334718,
+      "changePercent": -21.41667100536122,
+      "change95": [
+        -23.97314763912437,
+        -18.58007195961774
+      ],
+      "beforeRss": 85131264,
+      "afterRss": 83771392,
+      "batches": 8,
+      "inputSha256": "720d879af240d44188c38155dc79536d851467a2d39ef69778a4c8097295cf97",
+      "samplesBefore": [
+        38.210624999999936,
+        38.5905829999997,
+        37.335667000000285,
+        38.973165999999765,
+        38.41399999999976,
+        40.55479200000036,
+        37.417999999999665,
+        38.037166999999954,
+        39.70570799999996
+      ],
+      "samplesAfter": [
+        29.73895799999991,
+        31.251166999999896,
+        29.551124999999956,
+        30.96983399999999,
+        30.187000000000353,
+        30.75425000000041,
+        33.04141600000003,
+        29.838416999999936,
+        29.896582999999737
+      ]
+    },
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-random-256",
+      "implementation": "wasm",
+      "beforeMs": 11.291709000000083,
+      "afterMs": 11.530083999999988,
+      "speedup": 0.9793258227780557,
+      "changePercent": 2.1110621961644815,
+      "change95": [
+        -3.8341556810092325,
+        13.768829361311452
+      ],
+      "beforeRss": 20037632,
+      "afterRss": 20070400,
+      "batches": 8,
+      "inputSha256": "720d879af240d44188c38155dc79536d851467a2d39ef69778a4c8097295cf97",
+      "samplesBefore": [
+        10.348332999999911,
+        11.291709000000083,
+        10.531416000000263,
+        11.686500000000251,
+        11.614916999999878,
+        11.121874999999818,
+        10.442666999999801,
+        12.399625000000015,
+        11.30450000000019
+      ],
+      "samplesAfter": [
+        12.163375000000087,
+        11.082584000000224,
+        12.062625000000025,
+        11.530083999999988,
+        10.25979099999995,
+        13.423667000000023,
+        11.880499999999756,
+        11.167500000000018,
+        11.169582999999875
+      ]
+    },
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-sorted-256",
+      "implementation": "laminar-wasm",
+      "beforeMs": 37.46354100000008,
+      "afterMs": 29.58004099999971,
+      "speedup": 1.2665141674415004,
+      "changePercent": -21.043125635135105,
+      "change95": [
+        -23.09778725935154,
+        -17.78969679065786
+      ],
+      "beforeRss": 80265216,
+      "afterRss": 79822848,
+      "batches": 8,
+      "inputSha256": "f7cfe7d26e9111c918f32d9bb5f5feb1e83077358a74217c9c941e7851cc0510",
+      "samplesBefore": [
+        36.2239169999998,
+        37.55937500000027,
+        36.39433400000007,
+        38.30216599999994,
+        37.46354100000008,
+        39.564458000000286,
+        35.793333000000075,
+        37.35358300000007,
+        37.544332999999824
+      ],
+      "samplesAfter": [
+        28.810292000000118,
+        29.48195799999985,
+        29.58004099999971,
+        28.613374999999905,
+        29.77979200000027,
+        30.006417000000056,
+        30.585000000000036,
+        30.718917000000147,
+        29.49979200000007
+      ]
+    },
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-sorted-256",
+      "implementation": "wasm",
+      "beforeMs": 11.3581250000002,
+      "afterMs": 10.750040999999783,
+      "speedup": 1.0565657377493194,
+      "changePercent": -5.353735761848077,
+      "change95": [
+        -11.940162931938014,
+        6.645644200447731
+      ],
+      "beforeRss": 19955712,
+      "afterRss": 20070400,
+      "batches": 8,
+      "inputSha256": "f7cfe7d26e9111c918f32d9bb5f5feb1e83077358a74217c9c941e7851cc0510",
+      "samplesBefore": [
+        10.701249999999618,
+        11.3581250000002,
+        11.296208000000206,
+        12.653957999999875,
+        12.1648339999997,
+        11.190750000000207,
+        10.479083000000173,
+        12.169499999999971,
+        12.036666999999852
+      ],
+      "samplesAfter": [
+        10.731416999999965,
+        13.936791000000085,
+        12.712875000000167,
+        10.750040999999783,
+        11.412417000000005,
+        10.712332999999944,
+        10.461999999999989,
+        11.05920900000001,
+        9.139208000000053
+      ]
+    },
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-reverse-256",
+      "implementation": "laminar-wasm",
+      "beforeMs": 37.95954100000017,
+      "afterMs": 29.770125000000007,
+      "speedup": 1.275088398184427,
+      "changePercent": -21.57406487080581,
+      "change95": [
+        -23.159658974860797,
+        -13.168035945621737
+      ],
+      "beforeRss": 80232448,
+      "afterRss": 81018880,
+      "batches": 8,
+      "inputSha256": "f3ec62c9a35fc59ecff75ce701bb8aaf59c3505551ae170e7fc49c34e2e1a244",
+      "samplesBefore": [
+        37.95954100000017,
+        38.29099999999971,
+        37.23812500000031,
+        38.113124999999854,
+        37.33387500000026,
+        38.822165999999925,
+        37.510583000000224,
+        38.74283299999979,
+        37.70358299999998
+      ],
+      "samplesAfter": [
+        29.66408300000012,
+        33.12300000000005,
+        28.858166999999867,
+        29.404541999999765,
+        30.21787499999982,
+        29.770125000000007,
+        29.344666999999845,
+        33.09437500000013,
+        29.777665999999954
+      ]
+    },
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-reverse-256",
+      "implementation": "wasm",
+      "beforeMs": 12.183500000000095,
+      "afterMs": 11.600082999999813,
+      "speedup": 1.0502942091018048,
+      "changePercent": -4.7885829195245755,
+      "change95": [
+        -13.363950193034292,
+        2.3881396971307645
+      ],
+      "beforeRss": 20119552,
+      "afterRss": 19955712,
+      "batches": 8,
+      "inputSha256": "f3ec62c9a35fc59ecff75ce701bb8aaf59c3505551ae170e7fc49c34e2e1a244",
+      "samplesBefore": [
+        12.065957999999682,
+        12.878624999999829,
+        12.183500000000095,
+        12.800666999999976,
+        13.250500000000102,
+        12.100957999999991,
+        12.909208000000035,
+        11.571084000000155,
+        11.0793749999998
+      ],
+      "samplesAfter": [
+        11.600082999999813,
+        11.09183400000029,
+        10.483791999999994,
+        11.9123340000001,
+        11.787707999999839,
+        12.474459000000024,
+        10.460207999999966,
+        12.751083999999992,
+        11.311416999999892
+      ]
+    },
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-duplicates-256",
+      "implementation": "laminar-wasm",
+      "beforeMs": 39.317541999999776,
+      "afterMs": 30.412374999999884,
+      "speedup": 1.2928139285405997,
+      "changePercent": -22.649348222225953,
+      "change95": [
+        -25.87437180076002,
+        -20.283370909149422
+      ],
+      "beforeRss": 82051072,
+      "afterRss": 83787776,
+      "batches": 8,
+      "inputSha256": "7deffc744fa9e774ce4dca4ed739ed8b960bf033b63392ae2bd9322ec48b37ed",
+      "samplesBefore": [
+        37.46741599999996,
+        39.789708000000246,
+        39.80154100000027,
+        40.173499999999876,
+        38.44162499999993,
+        39.317541999999776,
+        38.80066600000009,
+        37.93033299999979,
+        39.772374999999556
+      ],
+      "samplesAfter": [
+        28.93429100000003,
+        30.930582999999842,
+        29.144374999999854,
+        29.833000000000084,
+        30.52533399999993,
+        30.00879199999963,
+        30.617291000000478,
+        31.747542000000067,
+        30.412374999999884
+      ]
+    },
+    {
+      "kind": "compiler revision (unchanged source)",
+      "fixture": "sort-duplicates-256",
+      "implementation": "wasm",
+      "beforeMs": 11.982292000000143,
+      "afterMs": 12.054709000000003,
+      "speedup": 0.9939926380636929,
+      "changePercent": 0.6043668440049554,
+      "change95": [
+        -5.336861200207466,
+        12.274275936827262
+      ],
+      "beforeRss": 19890176,
+      "afterRss": 19939328,
+      "batches": 8,
+      "inputSha256": "7deffc744fa9e774ce4dca4ed739ed8b960bf033b63392ae2bd9322ec48b37ed",
+      "samplesBefore": [
+        12.00537499999973,
+        12.172417000000223,
+        11.562458000000333,
+        13.756833999999799,
+        11.267083000000184,
+        11.755290999999943,
+        10.539416000000074,
+        13.391166999999768,
+        11.982292000000143
+      ],
+      "samplesAfter": [
+        11.32733300000018,
+        11.472999999999956,
+        12.981666000000132,
+        12.295708000000104,
+        12.054709000000003,
+        11.913375000000087,
+        11.522791999999754,
+        13.535542000000532,
+        13.383584000000155
+      ]
+    }
+  ]
+}

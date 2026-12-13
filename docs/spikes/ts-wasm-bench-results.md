@@ -304,11 +304,57 @@ configuration. Keep validation for detached or untrusted IR, and retain negative
 tests for malformed inputs. The ordinary run already spends substantial time in
 one verification pass. Eliminating a duplicate in tests alone will not fix it.
 
+## Implemented: reborrow flattening
+
+Production revision `9feae27` implements the first recommendation; the phase 4 commit that
+records these numbers changes only documentation and benchmark artifacts. Direct Wasm now
+builds every transparent borrow through `Builder.reborrow`, which routes its target through a
+private `reborrow_target` helper. That helper collapses one immediate kind-5 link and leaves
+every barrier kind, projection and restoration callback intact. See the
+[plan](../done/wasm-reborrow-flattening-plan.md). Measurements used Bun 1.4.2, seed 1729 and
+the same machine, comparing `8e9f96f` (before) with `9feae27` (after), 9 samples per fixture.
+Date: 2026-12-13.
+
+Visit counts come from a test-only instrumented copy of the lowered module on the exact
+benchmark inputs, never from timed binaries. Instrumented and plain modules produced identical
+output.
+
+| Workload | Input | `lens_get` before → after | `allocate` before → after |
+| --- | --- | ---: | ---: |
+| Sorted AVL | 256, 1 batch | 67,113,102 → 2,949,790 (-95.6%) | 4,648,401 → 4,648,401 |
+| Random sort | 256, 8 batches | 7,368,005 → 970,892 (-86.8%) | 1,517,114 → 1,517,114 |
+
+These match the prototype reference, including unchanged allocation counts. `lens_set` entries
+also fell on AVL (799,178 → 637,616) because writes forwarded through the same chain;
+`lens_finish` was unchanged.
+
+Process wall time, median of 9 samples, from
+[the AVL comparison](../../bench/algorithms/suggestion-results/reborrow-flattening-avl-tree.md)
+and
+[the sort comparison](../../bench/algorithms/suggestion-results/reborrow-flattening-mergesort.md):
+
+| Workload | Fixture | Before ms | After ms | Speedup | Time change (95%) |
+| --- | --- | ---: | ---: | ---: | --- |
+| AVL | `avl-tree-sorted-256` | 230.498 | 48.315 | 4.77× | -79.0% (-79.5% to -78.9%) |
+| Sort | `sort-random-256` | 38.414 | 30.187 | 1.27× | -21.4% (-24.0% to -18.6%) |
+
+The other AVL inputs improved by 2.91–4.81× (-65.6% to -79.2%); the other sort inputs by
+1.27–1.29× (-21.0% to -22.6%). Every interval excludes zero, and the handwritten Wasm controls
+were unchanged, so only generated code moved. Generated binary growth was **+439 bytes** for
+AVL (56,768 → 57,207) and **+193 bytes** for sort (30,384 → 30,577). The prototype reported
+growth of 290 and 126 bytes; production adds a private 54-byte helper (emitted only when a
+program constructs a reborrow) together with the defensive callback guard.
+
+No short-input regression was found. The `--quick` sweep (sizes 0, 1 and 16 across all
+workloads) built and produced correct results with both compilers; it has one sample per case,
+so it is a correctness check rather than a short-input timing comparison. The change removes
+forwarding hops and adds no per-iteration work.
+
 ## Suggested order and acceptance checks
 
 | Order | Change | First evidence to collect |
 | --- | --- | --- |
-| 1 | Shorten Wasm reborrows | Reproduce the drop from 67.1M toward 3M lens reads on sorted AVL 256. Check completion order and stack depth on a long trace. |
+| 1 | Shorten Wasm reborrows (implemented; see above) | Reproduce the drop from 67.1M toward 3M lens reads on sorted AVL 256. Check completion order and stack depth on a long trace. |
 | 2 | Specialize checked TS field reads | Count projected writes and empty borrows removed. Verify the four AVL readers and sort comparisons avoid tuple reconstruction on proven paths. |
 | 3 | Reduce Wasm boxing and TS runtime inclusion | Track allocation requests, memory growth per extra batch, Wasm body bytes, standalone JS bytes and incremental JS bytes separately. |
 | Parallel | Profile concrete verification and lowering | Retain byte-identical outputs and rejection tests. Report stage times separately from process execution. |
