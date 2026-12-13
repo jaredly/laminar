@@ -549,8 +549,9 @@ const tsImports = new Set([
     'print',
     'getInput',
 ]);
-/** Direct Wasm owns these implementations; host I/O beyond stdout is unavailable. */
+/** Direct Wasm owns these implementations; synchronous input requires a Node host. */
 const wasmImports = new Set([
+    'getInput',
     '+',
     '-',
     '*',
@@ -637,7 +638,7 @@ const byName = new Map(runtimeImports.map((i) => [i.name, i]));
 /** Host capabilities each runtime profile provides. */
 export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostCapability[]> = {
     native: ['stdout', 'stdin', 'files'],
-    'wasm-node': ['stdout'],
+    'wasm-node': ['stdout', 'stdin'],
     'wasm-browser': ['stdout'],
     go: ['stdout', 'stdin', 'files', 'threads', 'network'],
     // The JS/TS runtime provides cooperative tasks and channels, not OS threads.
@@ -670,7 +671,10 @@ export function requireImport(
             `No runtime import registered for ${name}`,
             origin,
         );
-    if (!entry.backends.includes(backend))
+    if (
+        !entry.backends.includes(backend) ||
+        (backend === 'wasm' && name === 'getInput' && !target?.features.includes('stdin'))
+    )
         throw new BackendDiagnostic(
             'unsupported-import',
             `Runtime import ${name} has no ${backend} implementation`,

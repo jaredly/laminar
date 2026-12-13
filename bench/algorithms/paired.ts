@@ -1,3 +1,4 @@
+import { baseline as baselineId, benchmarkResult } from './implementations.ts';
 // Remeasure source controls and variants in common randomized rounds, reusing retained builds.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -100,7 +101,7 @@ for (const [key, candidates] of groups) {
             writeFileSync(prefix + '.stderr', ran.stderr ?? '');
             if (
                 ran.status !== 0 ||
-                JSON.stringify(JSON.parse(ran.stdout.trim().replace(/^\x1e/, ''))) !== want
+                JSON.stringify(benchmarkResult(ran.stdout, record.implementation)) !== want
             )
                 throw Error(`Failed ${prefix}: ${ran.error?.message ?? ran.stderr}`);
             if (sample >= 0) record.samplesMs.push(ms);
@@ -117,9 +118,7 @@ for (const [key, candidates] of groups) {
 }
 for (const r of results) {
     const baseline = results.find(
-        (b) =>
-            b.fixture === r.fixture &&
-            b.implementation === (r.implementation.endsWith('go') ? 'go' : 'c'),
+        (b) => b.fixture === r.fixture && b.implementation === baselineId(r.implementation),
     );
     r.ratioToBaseline = baseline ? ratioInterval(r.samplesMs, baseline.samplesMs) : null;
     r.percentDifference = r.ratioToBaseline ? (r.ratioToBaseline.ratio - 1) * 100 : null;

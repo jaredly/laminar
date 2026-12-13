@@ -1,4 +1,4 @@
-import { successfulValue } from '../../src/entry-boundary.ts';
+import { baseline as baselineId, benchmarkResult } from './implementations.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -13,10 +13,6 @@ import {
 } from './measure.ts';
 import { manifest } from './manifest.ts';
 import { fixtures, expected, input } from './fixtures.ts';
-const benchmarkResult = (text: string, implementation: string): unknown => {
-    const value = JSON.parse(text.trim().replace(/^\x1e/, ''));
-    return implementation.startsWith('laminar') ? successfulValue(value) : value;
-};
 const args = process.argv.slice(2);
 const quick = args.includes('--quick'),
     sanitize = args.includes('--sanitize');
@@ -32,11 +28,25 @@ const positive = (flag: string, fallback: number) => {
     if (!Number.isSafeInteger(n) || n < 1) throw Error(`${flag} needs a positive integer`);
     return n;
 };
+const backendIndex = args.indexOf('--backends');
+const available = sanitize
+    ? ['c']
+    : manifest.implementations.filter((id) => !id.startsWith('laminar-'));
+const backends = backendIndex < 0 ? available : args[backendIndex + 1]?.split(',');
+if (!backends?.length || backends.some((b) => !available.includes(b)))
+    throw Error('--backends expects a subset of ' + available.join(','));
+const implementations = manifest.implementations.filter((id) => backends.includes(baselineId(id)));
 const sampleCount = positive('--samples', quick || sanitize ? 1 : manifest.samples);
-const batchCount = positive('--batches', quick || sanitize ? 1 : manifest.batches);
+const batchCount = positive(
+    '--batches',
+    quick || sanitize ? 1 : backends.includes('wasm') ? manifest.wasmBatches : manifest.batches,
+);
 const warmupCount = positive('--warmups', quick ? 0 : manifest.warmups);
 const targetMs = positive('--target-ms', 0);
-const maxBatches = positive('--max-batches', 20000);
+const maxBatches = positive(
+    '--max-batches',
+    backends.includes('wasm') ? Math.max(batchCount, 4) : 20000,
+);
 if (targetMs && batchCount > maxBatches) throw Error('--batches exceeds --max-batches');
 const sizeIndex = args.indexOf('--sizes');
 const sizes =
@@ -89,7 +99,9 @@ write('environment.json', {
     logicalCpus: cpus().length,
     memory: totalmem(),
     versions,
+    watr: backends.includes('wasm') ? Bun.which('watr') : null,
     settings: {
+        implementations,
         workloads,
         sizes,
         sampleCount,
@@ -124,8 +136,7 @@ const builds: any[] = [];
 const results: any[] = [];
 let failed = false;
 for (const workload of workloads)
-    for (const implementation of manifest.implementations) {
-        if (sanitize && implementation.endsWith('go')) continue;
+    for (const implementation of implementations) {
         const id = `${workload}-${implementation}`,
             directory = join(out, id);
         mkdirSync(directory, { recursive: true });
@@ -172,12 +183,15 @@ for (const workload of workloads)
         } else
             Object.assign(record, JSON.parse(readFileSync(join(directory, 'build.json'), 'utf8')), {
                 status: 'ok',
-                binaryBytes: statSync(join(directory, 'program')).size,
             });
         if (record.status === 'ok') {
-            record.emittedSourceBytes = statSync(
-                join(directory, implementation.endsWith('go') ? 'main.go' : 'program.c'),
-            ).size;
+            if (record.binaryFile)
+                record.binaryBytes = statSync(join(directory, record.binaryFile)).size;
+            if (record.sourceFiles.length)
+                record.emittedSourceBytes = record.sourceFiles.reduce(
+                    (size: number, file: string) => size + statSync(join(directory, file)).size,
+                    0,
+                );
             record.cacheCondition =
                 coldGo && implementation.endsWith('go')
                     ? 'isolated initially empty GOCACHE'
@@ -337,14 +351,13 @@ for (const f of cases) {
     }
     results.push(...records.values());
     console.log(
-        `${f.id}: ${candidates.length === 0 ? 'unavailable' : candidates.length !== (sanitize ? 2 : 4) || [...records.values()].some((r) => r.status !== 'ok') ? 'failed' : 'ok'}`,
+        `${f.id}: ${candidates.length === 0 ? 'unavailable' : candidates.length !== implementations.length || [...records.values()].some((r) => r.status !== 'ok') ? 'failed' : 'ok'}`,
     );
 }
 for (const record of results) {
     const baseline = results.find(
         (b) =>
-            b.fixture === record.fixture &&
-            b.implementation === (record.implementation.endsWith('go') ? 'go' : 'c'),
+            b.fixture === record.fixture && b.implementation === baselineId(record.implementation),
     );
     record.ratioToBaseline =
         record.status === 'ok' && baseline?.status === 'ok'
@@ -361,7 +374,7 @@ write('results.json', results);
 write(
     'calibration.json',
     results
-        .filter((r) => r.implementation === 'laminar-c')
+        .filter((r) => r.implementation === implementations[0])
         .map((r) => ({
             fixture: r.fixture,
             batches: r.batches,

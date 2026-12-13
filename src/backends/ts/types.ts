@@ -108,7 +108,7 @@ export function tsTypes(
                     ? `Vector<${type(t.args[0]!)}>`
                     : t.name === 'Chan'
                       ? `Channel<${type(t.args[0]!)}>`
-                      : t.name === '$replaceable'
+                      : t.name === '$replaceable' || t.name === '$fixed'
                         ? 'unknown'
                         : t.name === 'Int'
                           ? exact

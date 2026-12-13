@@ -180,20 +180,30 @@ describe('algorithm fixtures on typed-IR reference', () => {
 test('missing toolchains fail the experiment rather than becoming successful skips', () => {
     const out = mkdtempSync(join(tmpdir(), 'algorithm-missing-'));
     try {
-        const run = spawnSync(process.execPath, [join(root, 'run.ts'), '--quick', '--out', out], {
-            env: { ...process.env, PATH: '/nonexistent' },
-            encoding: 'utf8',
-            timeout: 120000,
-        });
+        const run = spawnSync(
+            process.execPath,
+            [join(root, 'run.ts'), '--quick', '--workloads', 'adler32-view', '--out', out],
+            {
+                env: { ...process.env, PATH: '/nonexistent' },
+                encoding: 'utf8',
+                timeout: 120000,
+            },
+        );
         expect(run.status).toBe(1);
         const summary = JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));
         expect(summary.status).toBe('failed');
-        expect(summary.resultCount).toBe(0);
         const builds = JSON.parse(readFileSync(join(out, 'builds.json'), 'utf8'));
-        expect(builds.length).toBe(manifest.workloads.length * 4);
-        expect(builds.every((b: { status: string }) => b.status === 'missing-toolchain')).toBe(
-            true,
+        expect(builds.map((b: { implementation: string }) => b.implementation)).toEqual(
+            manifest.implementations,
         );
+        // Bun is already running, so generated Wasm and both TS paths still work.
+        for (const build of builds) {
+            const available = ['ts', 'laminar-ts', 'laminar-wasm'].includes(build.implementation);
+            expect(build.status).toBe(available ? 'ok' : 'missing-toolchain');
+        }
+        const results = JSON.parse(readFileSync(join(out, 'results.json'), 'utf8'));
+        expect(results.length).toBe(18);
+        expect(results.every((r: { status: string }) => r.status === 'ok')).toBe(true);
     } finally {
         rmSync(out, { recursive: true, force: true });
     }

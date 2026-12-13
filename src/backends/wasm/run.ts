@@ -7,6 +7,7 @@ export function runWasm(
     options: {
         entry?: number;
         seed?: number;
+        stdin?: () => string;
         /** Receives raw output as it is written, even if execution later traps. */
         stdout?: (fragment: string) => void;
     } = {},
@@ -55,6 +56,7 @@ export function runWasm(
     try {
         instance = new WebAssembly.Instance(module, {
             laminar: {
+                read_line: () => formatted(options.stdin?.() ?? ''),
                 print_number: (n: number) => append(JSON.stringify(encodeNumber(n))),
                 print_int: (n: bigint) => append(n.toString()),
                 print_word: (n: bigint, bits: number) => append(BigInt.asUintN(bits, n).toString()),

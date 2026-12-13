@@ -1,0 +1,43 @@
+;; Byte offsets within arrays of (i32 key, i32 original position).
+(func $min (param $a i32) (param $b i32) (result i32)
+  (select (local.get $a) (local.get $b) (i32.lt_u (local.get $a) (local.get $b))))
+(func $advance (param i32) (result i32) (i32.add (local.get 0) (i32.const 8)))
+(func $kernel (param $n i32) (param $a i32) (param $tmp i32) (result i32)
+  (local $i i32) (local $j i32) (local $k i32) (local $bytes i32)
+  (local $width i32) (local $start i32) (local $mid i32) (local $end i32)
+  (local.set $bytes (i32.mul (local.get $n) (i32.const 8)))
+  (block $ready (loop $fill
+    (br_if $ready (i32.ge_u (local.get $i) (local.get $n)))
+    (i32.store (i32.add (local.get $a) (local.get $k)) (call $get (i32.const 0) (local.get $i)))
+    (i32.store offset=4 (i32.add (local.get $a) (local.get $k)) (local.get $i))
+    (local.set $i (call $inc (local.get $i)))
+    (local.set $k (call $advance (local.get $k)))
+    (br $fill)))
+  (local.set $width (i32.const 8))
+  (block $done (loop $pass
+    (br_if $done (i32.ge_u (local.get $width) (local.get $bytes)))
+    (local.set $start (i32.const 0))
+    (loop $runs
+      (local.set $mid (call $min (local.get $bytes) (i32.add (local.get $start) (local.get $width))))
+      (local.set $end (call $min (local.get $bytes) (i32.add (local.get $mid) (local.get $width))))
+      (local.set $i (local.get $start))
+      (local.set $j (local.get $mid))
+      (local.set $k (local.get $start))
+      (loop $merge
+        (if (if (result i32) (i32.eq (local.get $j) (local.get $end))
+              (then (i32.const 1))
+              (else (i32.and (i32.lt_u (local.get $i) (local.get $mid))
+                (i32.le_s (i32.load (i32.add (local.get $a) (local.get $i))) (i32.load (i32.add (local.get $a) (local.get $j)))))))
+          (then
+            (i64.store (i32.add (local.get $tmp) (local.get $k)) (i64.load (i32.add (local.get $a) (local.get $i))))
+            (local.set $i (call $advance (local.get $i))))
+          (else
+            (i64.store (i32.add (local.get $tmp) (local.get $k)) (i64.load (i32.add (local.get $a) (local.get $j))))
+            (local.set $j (call $advance (local.get $j)))))
+        (br_if $merge (i32.lt_u (local.tee $k (call $advance (local.get $k))) (local.get $end))))
+      (memory.copy (i32.add (local.get $a) (local.get $start)) (i32.add (local.get $tmp) (local.get $start))
+                   (i32.sub (local.get $end) (local.get $start)))
+      (br_if $runs (i32.lt_u (local.tee $start (local.get $end)) (local.get $bytes))))
+    (local.set $width (i32.mul (local.get $width) (i32.const 2)))
+    (br $pass)))
+  (local.get $n))

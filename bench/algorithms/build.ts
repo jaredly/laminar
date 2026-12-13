@@ -1,3 +1,5 @@
+import { baseline } from './implementations.ts';
+import { variantControls } from './fixtures.ts';
 import { checkedEntry } from '../../src/entry-boundary.ts';
 // Invoked in a fresh Bun process by the runner. Never part of execution samples.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -5,10 +7,10 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 const compilerRoot = process.env.LAMINAR_BENCH_COMPILER_ROOT ?? resolve(import.meta.dir, '../..');
-const { compileProgram, buildCompiled } = await import(
+const { compileProgram, buildCompiled, compileTs, compileWasmProgram } = await import(
     pathToFileURL(join(compilerRoot, 'src/compiler.ts')).href
 );
-const { detectTarget } = await import(
+const { detectTsTarget, detectTarget } = await import(
     pathToFileURL(join(compilerRoot, 'src/backend/host.ts')).href
 );
 const { preparePlatformProject } = await import(
@@ -18,6 +20,9 @@ const { MemoryModuleHost } = await import(pathToFileURL(join(compilerRoot, 'src/
 const [implementation, workload, output, profile = 'timing', sourceOverride] = process.argv.slice(
     2,
 ) as [string, string, string, string?, string?];
+const { wasmTarget } = await import(
+    pathToFileURL(join(compilerRoot, 'src/backend/target.ts')).href
+);
 const root = resolve(import.meta.dir);
 const directory = resolve(output);
 const now = () => performance.now();
@@ -25,8 +30,27 @@ const start = now();
 let command: string,
     args: string[] = [];
 const phases: Record<string, number> = {};
-if (implementation.startsWith('laminar')) {
-    const target = detectTarget(implementation === 'laminar-c' ? 'native' : 'go');
+const backend = baseline(implementation);
+const ts = backend === 'ts',
+    wasm = backend === 'wasm';
+const generated = implementation.startsWith('laminar-');
+const sourceFile = ts
+    ? 'program.ts'
+    : wasm
+      ? generated
+          ? null
+          : 'program.wat'
+      : backend === 'go'
+        ? 'main.go'
+        : 'program.c';
+const sourceFiles = sourceFile ? [sourceFile] : [];
+const binaryFile = ts ? null : wasm ? 'program.wasm' : 'program';
+const script = join(directory, 'program.ts');
+if (generated) {
+    const target =
+        ts || wasm
+            ? detectTsTarget()
+            : detectTarget(implementation === 'laminar-c' ? 'native' : 'go');
     const rawSource = sourceOverride
         ? readFileSync(sourceOverride, 'utf8')
         : readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
@@ -52,56 +76,163 @@ if (implementation.startsWith('laminar')) {
         contract: { id: contractPath, path: contractPath, text: platformText('platform.lm') },
         config: { id: configPath, path: configPath, text: platformText('platform.json') },
         host,
-        profile: implementation === 'laminar-c' ? 'c-native' : 'go-native',
+        profile: ts || wasm ? 'ts-node' : implementation === 'laminar-c' ? 'c-native' : 'go-native',
         target,
         typeErrors: 'strict',
     });
     const program = project.program;
     phases.frontendMs = now() - at;
     at = now();
-    const compiled = compileProgram(program, source, { target });
-    phases.lowerAndEmitMs = now() - at;
-    at = now();
-    const built = buildCompiled(compiled, target, {
-        directory,
-        optimize: true,
-        sanitize: profile === 'sanitize',
-    });
-    phases.downstreamMs = now() - at;
-    command = built.command;
-    args = built.args;
-    writeFileSync(
-        join(directory, 'command.json'),
-        JSON.stringify(
-            compiled.language === 'go'
-                ? { command: 'go', args: ['build', '-o', command, 'main.go'], cwd: directory }
-                : {
-                      command: 'clang',
-                      args: [
-                          '-std=c11',
-                          '-Wall',
-                          '-Wextra',
-                          '-Werror',
-                          '-pedantic',
-                          '-O2',
-                          join(directory, 'program.c'),
-                          '-o',
-                          command,
-                          '-lm',
-                          ...(profile === 'sanitize'
-                              ? [
-                                    '-fsanitize=address,undefined',
-                                    '-fno-omit-frame-pointer',
-                                    '-fno-sanitize-recover=all',
-                                ]
-                              : []),
-                      ],
-                  },
-            null,
-            2,
-        ),
-    );
-    writeFileSync(join(directory, 'target.json'), JSON.stringify(target, null, 2));
+    // Both Bun hosts use the platform's synchronous Console contract. Direct
+    // Wasm selects its own layout and import capabilities during specialization.
+    if (ts || wasm) {
+        command = process.execPath;
+        args = [script];
+        const emissionTarget = wasm ? wasmTarget({ stdin: true }) : target;
+        const lines = `import { readFileSync as readInput } from 'node:fs';
+const inputLines=readInput(0,'utf8').split('\\n');
+let cursor=0;
+const stdin=()=>inputLines[cursor++] ?? '';
+`;
+        if (ts) {
+            const compiled = compileTs(program);
+            writeFileSync(
+                script,
+                compiled.code +
+                    '\n' +
+                    lines +
+                    `
+const result=main({stdin,stdout:text=>process.stdout.write(text)});
+console.log(JSON.stringify({kind:'variant',name:result.tag,items:resultProtocol(result.items)}));
+`,
+            );
+        } else {
+            const compiled = compileWasmProgram(program, project.checked.graph.sources, {
+                target: emissionTarget,
+                maxMemoryPages: 16384,
+                optimization: { optimize: true },
+            });
+            writeFileSync(join(directory, 'program.wasm'), compiled.bytes);
+            // Retained builds must keep using this checkout's host across compiler revisions.
+            await Bun.build({
+                entrypoints: [join(compilerRoot, 'src/backends/wasm/run.ts')],
+                target: 'bun',
+                outdir: directory,
+            });
+            writeFileSync(
+                script,
+                lines +
+                    `
+import {runWasm} from './run.js';
+process.stdout.write(runWasm(readInput(import.meta.dir+'/program.wasm'),{stdin}).text);
+`,
+            );
+        }
+        phases.lowerAndEmitMs = now() - at;
+        writeFileSync(join(directory, 'target.json'), JSON.stringify(emissionTarget, null, 2));
+        writeFileSync(join(directory, 'command.json'), JSON.stringify({ command, args }, null, 2));
+    } else {
+        const compiled = compileProgram(program, source, { target });
+        phases.lowerAndEmitMs = now() - at;
+        at = now();
+        const built = buildCompiled(compiled, target, {
+            directory,
+            optimize: true,
+            sanitize: profile === 'sanitize',
+        });
+        phases.downstreamMs = now() - at;
+        command = built.command;
+        args = built.args;
+        writeFileSync(
+            join(directory, 'command.json'),
+            JSON.stringify(
+                compiled.language === 'go'
+                    ? { command: 'go', args: ['build', '-o', command, 'main.go'], cwd: directory }
+                    : {
+                          command: 'clang',
+                          args: [
+                              '-std=c11',
+                              '-Wall',
+                              '-Wextra',
+                              '-Werror',
+                              '-pedantic',
+                              '-O2',
+                              join(directory, 'program.c'),
+                              '-o',
+                              command,
+                              '-lm',
+                              ...(profile === 'sanitize'
+                                  ? [
+                                        '-fsanitize=address,undefined',
+                                        '-fno-omit-frame-pointer',
+                                        '-fno-sanitize-recover=all',
+                                    ]
+                                  : []),
+                          ],
+                      },
+                null,
+                2,
+            ),
+        );
+        writeFileSync(join(directory, 'target.json'), JSON.stringify(target, null, 2));
+    }
+} else if (ts || wasm) {
+    command = process.execPath;
+    args = [script];
+    const kernel =
+        workload in variantControls
+            ? variantControls[workload as keyof typeof variantControls]
+            : workload;
+    const packed = /-(packed|view)$/.test(workload) || ['crc32', 'fnv1a32'].includes(kernel);
+    const read = (file: string) => readFileSync(join(root, file), 'utf8');
+    if (ts) {
+        const modules = [kernel];
+        if (kernel === 'zlib-stored') modules.push('adler32');
+        for (const name of modules) {
+            sourceFiles.push(name + '.ts');
+            writeFileSync(join(directory, name + '.ts'), read('ts/' + name + '.ts'));
+        }
+        writeFileSync(
+            script,
+            `import {kernel} from './${kernel}.ts';\n` +
+                read('ts/main.ts') +
+                `\nrun(kernel,${packed});\n`,
+        );
+        writeFileSync(join(directory, 'command.json'), JSON.stringify({ command, args }, null, 2));
+    } else {
+        const wat = join(directory, 'program.wat');
+        const buildArgs = [wat, '-o', join(directory, 'program.wasm')];
+        const shape =
+            kernel === 'mergesort'
+                ? 'records'
+                : kernel === 'zlib-stored'
+                  ? 'stream'
+                  : ['adler32', 'crc32', 'fnv1a32'].includes(kernel)
+                    ? 'scalar'
+                    : 'trace';
+        sourceFiles.push('program.ts');
+        writeFileSync(
+            script,
+            read('wat/host.ts') + `\nexecute(${packed}, ${JSON.stringify(shape)});\n`,
+        );
+        writeFileSync(
+            wat,
+            [
+                '(module',
+                read('wat/common.wat'),
+                ['adler32', 'zlib-stored'].includes(kernel) ? read('wat/adler.wat') : '',
+                read('wat/' + kernel + '.wat'),
+                ')',
+            ].join('\n'),
+        );
+        writeFileSync(
+            join(directory, 'command.json'),
+            JSON.stringify({ command: 'watr', args: buildArgs }, null, 2),
+        );
+        const r = spawnSync('watr', buildArgs, { encoding: 'utf8' });
+        if (r.status !== 0) throw Error(r.error?.message ?? r.stderr);
+        new WebAssembly.Module(readFileSync(join(directory, 'program.wasm')));
+    }
 } else {
     const go = implementation === 'go';
     const nativeWorkload =
@@ -153,5 +284,9 @@ if (implementation.startsWith('laminar')) {
 }
 writeFileSync(
     join(directory, 'build.json'),
-    JSON.stringify({ command, args, phases, workerMs: now() - start }, null, 2),
+    JSON.stringify(
+        { command, args, sourceFiles, binaryFile, phases, workerMs: now() - start },
+        null,
+        2,
+    ),
 );

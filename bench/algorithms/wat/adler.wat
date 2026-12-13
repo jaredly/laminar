@@ -1,0 +1,10 @@
+(func $adler (param $base i32) (param $n i32) (result i32)
+  (local $a i32) (local $b i32) (local $i i32)
+  (local.set $a (i32.const 1))
+  (block $done (loop $bytes
+    (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+    (local.set $a (i32.rem_u (i32.add (local.get $a) (call $read (local.get $base) (local.get $i))) (i32.const 65521)))
+    (local.set $b (i32.rem_u (i32.add (local.get $b) (local.get $a)) (i32.const 65521)))
+    (local.set $i (call $inc (local.get $i)))
+    (br $bytes)))
+  (i32.or (i32.shl (local.get $b) (i32.const 16)) (local.get $a)))

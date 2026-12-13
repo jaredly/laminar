@@ -68,7 +68,9 @@ export function targetConfig(config: TargetConfig): TargetConfig {
             );
         if (
             !config.features.includes('bulk-memory') ||
-            config.features.some((f) => f !== 'bulk-memory')
+            config.features.some(
+                (f) => f !== 'bulk-memory' && !(f === 'stdin' && config.runtime === 'wasm-node'),
+            )
         )
             throw new BackendDiagnostic('invalid-target', 'Unsupported direct Wasm feature');
     }
@@ -171,7 +173,9 @@ export function goTarget(
 
 /** The version identifies Laminar's binary encoding and physical representation. */
 export const wasmEncoderVersion = '1';
-export function wasmTarget(options: { runtime?: 'wasm-node' | 'wasm-browser' } = {}): TargetConfig {
+export function wasmTarget(
+    options: { runtime?: 'wasm-node' | 'wasm-browser'; stdin?: boolean } = {},
+): TargetConfig {
     return targetConfig({
         schemaVersion: 1,
         triple: 'wasm32-unknown-unknown',
@@ -180,6 +184,6 @@ export function wasmTarget(options: { runtime?: 'wasm-node' | 'wasm-browser' } =
         abi: 'wasm',
         toolchain: { compiler: 'laminar-wasm', version: wasmEncoderVersion },
         runtime: options.runtime ?? 'wasm-node',
-        features: ['bulk-memory'],
+        features: options.stdin ? ['bulk-memory', 'stdin'] : ['bulk-memory'],
     });
 }

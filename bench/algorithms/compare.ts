@@ -18,23 +18,14 @@ for (const root of [before, after]) {
 const a = read(before, 'results.json'),
     b = read(after, 'results.json');
 const sources = (root: string) =>
-    read(root, 'builds.json').map((build: any) => ({
-        ...build,
-        sourceHash: createHash('sha256')
-            .update(
-                readFileSync(
-                    join(
-                        build.directory,
-                        build.implementation.startsWith('laminar')
-                            ? 'source.lm'
-                            : build.implementation === 'go'
-                              ? 'main.go'
-                              : 'program.c',
-                    ),
-                ),
-            )
-            .digest('hex'),
-    }));
+    read(root, 'builds.json').map((build: any) => {
+        const files = build.implementation.startsWith('laminar')
+            ? ['source.lm']
+            : (build.sourceFiles ?? [build.implementation === 'go' ? 'main.go' : 'program.c']);
+        const hash = createHash('sha256');
+        for (const file of files) hash.update(readFileSync(join(build.directory, file)));
+        return { ...build, sourceHash: hash.digest('hex') };
+    });
 const beforeSources = sources(before),
     afterSources = sources(after);
 function sourceHash(builds: any[], row: any) {

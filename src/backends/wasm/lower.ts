@@ -710,6 +710,17 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             b.body.push(ret(unit));
             return unit;
         }
+        if (name === 'getInput') {
+            if (!module.imports.some((i) => i.name === 'read_line'))
+                module.imports.push({
+                    module: 'laminar',
+                    name: 'read_line',
+                    params: [],
+                    results: ['i32'],
+                });
+            b.body.push(call('write_string', load(a), load(a, 4)));
+            return call('read_line');
+        }
         if (name === 'print' || name === 'write') {
             if (kind !== 'string') unsupported(`${name} requires String`);
             b.body.push(call('write_string', load(a), load(a, 4)));

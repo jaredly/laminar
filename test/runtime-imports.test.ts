@@ -139,7 +139,13 @@ for (const entry of runtimeImports) {
                     ? probe
                     : `${dual ? '// laminar: dual\n' : ''}{let ${dual ? 'mut ' : ''}invoke = ${entry.name}\n${probe.replace('// laminar: dual\n', '').replaceAll(new RegExp(`\\b${entry.name}\\b`, 'g'), 'invoke')}}`;
             if (entry.backends.includes('wasm'))
-                expect(runWasm(emitWasm(compile(source, wasmTarget()))).results[0]).toMatchObject({
+                expect(
+                    runWasm(
+                        emitWasm(
+                            compile(source, wasmTarget({ stdin: entry.capability === 'stdin' })),
+                        ),
+                    ).results[0],
+                ).toMatchObject({
                     name: returned(null).name,
                 });
             if (entry.backends.includes('reference'))
@@ -192,4 +198,24 @@ it('runs the test platform Random.below with a deterministic xorshift32 seed', (
         runTestHost('try { Random.below(0) } catch { InvalidRandomBound(n) -> n }', { seed: 7 })
             .result,
     ).toEqual(returned(0));
+});
+
+it('direct Wasm line input is opt-in and writes prompts before reading', () => {
+    const source = 'getInput("? ")';
+    expect(() => emitWasm(compile(source, wasmTarget()))).toThrow(/has no wasm implementation/);
+    expect(() => wasmTarget({ runtime: 'wasm-browser', stdin: true })).toThrow(
+        /Unsupported direct Wasm feature/,
+    );
+    const bytes = emitWasm(compile(source, wasmTarget({ stdin: true })));
+    let output = '';
+    const result = runWasm(bytes, {
+        stdout: (fragment) => {
+            output += fragment;
+        },
+        stdin: () => {
+            expect(output).toBe('? ');
+            return 'café';
+        },
+    });
+    expect(result.results).toEqual([returned('café')]);
 });

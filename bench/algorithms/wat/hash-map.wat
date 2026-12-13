@@ -1,0 +1,63 @@
+;; Slots are (status, key, value). 0 = empty, 1 = live, 2 = tombstone.
+(global $base (mut i32) (i32.const 0))
+(global $cap (mut i32) (i32.const 0))
+(func $slot (param $i i32) (result i32)
+  (i32.add (global.get $base) (i32.mul (local.get $i) (i32.const 12))))
+(func $find (param $key i32) (result i32)
+  (local $i i32) (local $p i32) (local $first i32) (local $steps i32)
+  (local.set $i (i32.rem_u (i32.mul (local.get $key) (i32.const 17)) (global.get $cap)))
+  (loop $probe
+    (local.set $p (call $slot (local.get $i)))
+    (if (i32.eqz (i32.load (local.get $p))) (then
+      (return (select (local.get $first) (local.get $p) (local.get $first)))))
+    (if (i32.eq (i32.load (local.get $p)) (i32.const 1))
+      (then (if (i32.eq (i32.load offset=4 (local.get $p)) (local.get $key))
+        (then (return (local.get $p)))))
+      (else (if (i32.eqz (local.get $first)) (then (local.set $first (local.get $p))))))
+    (local.set $i (i32.rem_u (call $inc (local.get $i)) (global.get $cap)))
+    (br_if $probe (i32.lt_u (local.tee $steps (call $inc (local.get $steps))) (global.get $cap))))
+  (local.get $first))
+(func $clear
+  (memory.fill (global.get $base) (i32.const 0) (i32.mul (global.get $cap) (i32.const 12))))
+(func $grow
+  (local $p i32)
+  (local.set $p (global.get $base))
+  (global.set $base (call $slot (global.get $cap)))
+  (global.set $cap (i32.mul (global.get $cap) (i32.const 2)))
+  (call $clear)
+  (loop $rehash
+    (if (i32.eq (i32.load (local.get $p)) (i32.const 1)) (then
+      (memory.copy (call $find (i32.load offset=4 (local.get $p))) (local.get $p) (i32.const 12))))
+    (local.set $p (i32.add (local.get $p) (i32.const 12)))
+    (br_if $rehash (i32.lt_u (local.get $p) (global.get $base)))))
+(func $kernel (param $n i32) (param $out i32) (param $tmp i32) (result i32)
+  (local $i i32) (local $live i32) (local $code i32) (local $op i32)
+  (local $key i32) (local $p i32) (local $present i32) (local $value i32)
+  (global.set $base (local.get $tmp))
+  (global.set $cap (i32.const 8))
+  (call $clear)
+  (block $done (loop $ops
+    (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+    (local.set $code (call $get (i32.const 0) (local.get $i)))
+    (local.set $op (i32.rem_u (local.get $code) (i32.const 3)))
+    (local.set $key (i32.rem_u (i32.div_u (local.get $code) (i32.const 3)) (i32.const 23)))
+    (if (i32.and (i32.eqz (local.get $op)) (i32.ge_u (i32.mul (local.get $live) (i32.const 2)) (global.get $cap)))
+      (then (call $grow)))
+    (local.set $p (call $find (local.get $key)))
+    (local.set $present (i32.eq (i32.load (local.get $p)) (i32.const 1)))
+    (if (i32.eqz (local.get $op))
+      (then
+        (if (i32.eqz (local.get $present)) (then (local.set $live (call $inc (local.get $live)))))
+        (local.set $value (i32.div_u (local.get $code) (i32.const 69)))
+        (i32.store (local.get $p) (i32.const 1))
+        (i32.store offset=4 (local.get $p) (local.get $key))
+        (i32.store offset=8 (local.get $p) (local.get $value)))
+      (else
+        (local.set $value (select (i32.load offset=8 (local.get $p)) (i32.const -1) (local.get $present)))
+        (if (i32.and (local.get $present) (i32.eq (local.get $op) (i32.const 2))) (then
+          (i32.store (local.get $p) (i32.const 2))
+          (local.set $live (call $dec (local.get $live)))))))
+    (call $put (local.get $out) (local.get $i) (local.get $value))
+    (local.set $i (call $inc (local.get $i)))
+    (br $ops)))
+  (local.get $n))

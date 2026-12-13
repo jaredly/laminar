@@ -1,15 +1,17 @@
 # Algorithms experiments
 
-This suite keeps independent handwritten C11 and Go implementations alongside
-Laminar sources. See [FRICTION.md](FRICTION.md) for capability evidence and blocked
-families. Fixture scalar values stay within exact JS integer arithmetic.
+This suite keeps independent handwritten C11, Go, TypeScript and WebAssembly text
+implementations alongside the same Laminar sources compiled to each target.
+See [FRICTION.md](FRICTION.md) for capability evidence and blocked families.
+Fixture scalar values stay within exact JS integer arithmetic.
 
 Implementation is tracked phase by phase in the benchmark plan. Timings are
 informational; a missing backend, wrong result or timeout is a failed experiment.
 
-Run from the repository root (Bun, clang and Go required):
+Run from the repository root (Bun, clang, Go and the `watr` CLI required for all targets):
 
 ```sh
+bun bench/algorithms/run.ts --quick --backends ts,wasm --out /tmp/algorithm-bun
 bun bench/algorithms/run.ts --quick --out /tmp/algorithm-check
 bun bench/algorithms/run.ts --out /tmp/algorithm-timings
 bun bench/algorithms/run.ts --sanitize --quick --out /tmp/algorithm-sanitizers
@@ -17,9 +19,29 @@ bun bench/algorithms/run.ts --sanitize --quick --out /tmp/algorithm-sanitizers
 
 Use a fresh output directory. `--quick` validates complete results over small
 cases; the default run adds independent process samples and repeated batches.
-Sanitizers are a separate C-only correctness profile. Both generated targets and
+Sanitizers are a separate C-only correctness profile. All generated targets and
 independent baselines use identical runtime input files and stable record output.
 The queue model checks every operation, including empty pop, wraparound and growth.
+
+Use `--backends c,go,ts,wasm` to select any subset of matched pairs. The default
+includes all eight implementations. Each Laminar ratio uses the handwritten
+implementation for its target. The sanitizer profile selects only C.
+
+Bun runs both TypeScript programs and hosts both Wasm modules. TypeScript
+transpilation and Wasm instantiation are inside process timings. The build worker
+assembles `wat/common.wat` and the workload fragments into `program.wat`, then runs
+`watr program.wat -o program.wasm` before sampling (CI uses watr 5.13.9).
+The handwritten Wasm host parses decimal input, reserves linear memory and formats
+the result. The batch loop, kernel, audits and digest run in Wasm. The Laminar
+module uses direct binary emission with synchronous line input enabled, and
+parses decimal lines in Laminar. Each build retains its runner and dependencies.
+
+Timing runs including Wasm default to two batches for every selected implementation
+and cap automatic calibration at four batches by default. Direct Wasm retains arena
+allocations until exit. The benchmark gives it up to 1 GiB, and a size-256 AVL
+audit can consume about 100 MiB per batch. Increase sizes and batch counts with
+care. Runs without Wasm retain the 1,000-batch timing default. Explicit
+`--batches` and `--max-batches` override these defaults.
 
 Artifacts retain inputs and SHA-256 identity, source/generated code, target details,
 exact build commands, build diagnostics, full process output, samples, machine and
@@ -50,7 +72,7 @@ future extensions.
 
 Implemented families: stable bottom-up record mergesort; growing ring queue; binary
 min heap; vector-indexed AVL set; integer linear-probing map; Adler-32; stored zlib
-round trip. All have independent C/Go sources, reference/model checks, and four-way
+round trip. All have independent baselines, reference/model checks, and eight-way
 runner support. Heap capacity and tree node slots are reserved to operation count;
 tree deletion does not recycle slots. AVL includes a full order/height/balance
 invariant audit after each operation **in its timing boundary**. Map traces cover
@@ -60,9 +82,11 @@ observe all keys. The map has one fixed half-live-occupancy growth policy.
 The zlib profile is deliberately limited: exactly header `78 01`, one final stored
 block, 0–65535 bytes, LEN/NLEN agreement, exact input consumption, valid bytes and
 Adler trailer. Decoder returns None on malformed/truncated/unsupported streams.
-No fixed/dynamic Huffman, LZ77 match search, streaming or dictionaries. Byte vectors
-use int64 elements throughout the matched comparison. Encoded size is n+11 bytes;
-the benchmark includes encoding, decoding and complete round-trip validation.
+No fixed/dynamic Huffman, LZ77 match search, streaming or dictionaries.
+The handwritten TS baseline uses JS numbers and the WAT baseline uses i32 slots
+for unpacked values. Both use one byte per packed value. The WAT digest
+uses i64 arithmetic. Encoded size is n+11 bytes. The benchmark includes encoding,
+decoding and complete round-trip validation.
 Python's standard zlib is the independent interoperability oracle in tests. No
 claim of a full zlib replacement or practical compression performance is made.
 
@@ -95,9 +119,9 @@ Keep the result directories when comparing revisions; the scripts retain source
 and exact build commands. Reported ns per input item includes startup and all
 listed batch work; it is not kernel latency.
 
-For a longer sampling run, use `--samples 31 --warmups 5 --batches 32
+For a longer native sampling run, use `--backends c,go --samples 31 --warmups 5 --batches 32
 --target-ms 40 --max-batches 20000`. Calibration chooses a common batch count for
-all four implementations of each fixture, aiming for the fastest pilot process
+all selected implementations of each fixture, aiming for the fastest pilot process
 to reach the target. Pilot outputs are validated and retained separately; pilots
 are not timing samples. Tiny cases may reach the batch limit below the target.
 Reports include signed percent difference from the matching handwritten baseline
@@ -135,7 +159,7 @@ both revisions and dirty state. The selected compiler must support the harness's
 
 The corpus is an application of `platform/`, a minimal benchmark platform whose
 `Console.getInput` is the compiler's `runtime.getInput` service. This keeps the
-reference evaluator, C and Go builds on the same checked operation while source
+reference evaluator and all four compiler backends on the same checked operation while source
 itself has no ambient input global. `laminar/io.lm` carries the `app` header, so
 the web playground classifies each benchmark as platform-only.
 
@@ -144,7 +168,7 @@ for all cases; independently calibrated batches may differ and cannot be directl
 compared. Retain at least three samples (15 or more recommended). For example:
 
 ```sh
-bun bench/algorithms/run.ts --sizes 512 --batches 1000 --samples 15 --warmups 3 \
+bun bench/algorithms/run.ts --backends c,go --sizes 512 --batches 1000 --samples 15 --warmups 3 \
   --out /tmp/suggestions-current
 bun bench/algorithms/compare.ts /tmp/suggestions-before /tmp/suggestions-current \
   /tmp/suggestions-comparison.md
@@ -157,14 +181,14 @@ compares matching fixtures across compiler revisions and each new source variant
 against its original control **within the after experiment**. Its adjacent JSON
 retains compared samples and both environments. A source control must be selected
 alongside its variant. Hash performance versus native implementations is in each
-run's four-way report. Archive the compiler immediately before and after a single
+run's report. Archive the compiler immediately before and after a single
 change to attribute its effect; comparing distant revisions measures their combined
 changes. Runs are sequential cohorts, so host drift remains a limitation.
 
 Binary file I/O throughput, a copy-eliminating practical decoder, byte-key maps,
 SHA throughput, full compression, last-use borrowing, earlier cleanup and shared
-allocation counters are outside these additions. The byte-storage reduction is
-8 to 1 bytes per element; process RSS includes runtime and allocator overhead and
+allocation counters are outside these additions. In C and Go, packed storage reduces
+8-byte slots to one byte per element; process RSS includes runtime and allocator overhead and
 need not fall eightfold. Missing RSS support is reported as unavailable.
 
 For source A/B results, interleave the variants and controls after building once:
@@ -181,7 +205,7 @@ Each fixture runs its controls, variants and handwritten baselines in common,
 deterministically shuffled sample rounds. It writes fresh samples and outputs;
 compilation is not repeated or timed. Builds still reference their original raw
 artifact directory, which must be retained. Hash workloads remain in the original
-four-way run because they have no legacy source counterpart. Passing the same
+run because they have no legacy source counterpart. Passing the same
 experiment twice to `compare.ts` requests only source comparisons. The view's
 control is packed Adler, so that comparison isolates view overhead.
 
@@ -189,6 +213,6 @@ The [implemented-suggestions results](suggestion-results/README.md) record the
 isolated tail-call comparison, interleaved source A/B results, larger packed-byte
 cases, new hash throughput, environments, portable samples and validation.
 
-See the [four-way benchmark tables](suggestion-results/README.md#four-way-benchmark-tables)
+See the historical [four-way benchmark tables](suggestion-results/README.md#four-way-benchmark-tables)
 for median milliseconds on Laminar C, handwritten C, Laminar Go and handwritten Go,
 with signed percentage differences in both Laminar columns.
