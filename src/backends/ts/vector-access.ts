@@ -106,6 +106,15 @@ const hasOut = (i: Instruction): i is Instruction & { out: { id: ValueId; type: 
 const slotEmptyNoPermit = (slot: SlotRef): boolean =>
     slot.path.length === 0 && slot.permit === undefined;
 
+/**
+ * The call emitter prepares a flow argument with `arg.replace(materialize(arg.peek()))`.
+ * `materialize` in lower.ts rebuilds `tuple` and `record` values into fresh storage; every
+ * other type is returned unchanged. Skipping the preparation is therefore inert only when the
+ * argument's read type is not a tuple or record. Keep this in step with lower.ts.
+ */
+const inertMaterialization = (flow: SemanticFlow): boolean =>
+    flow.tag !== 'flow' || (flow.read.tag !== 'tuple' && flow.read.tag !== 'record');
+
 const valueOfFlow = (flow: SemanticFlow): SemanticType =>
     flow.tag === 'plain' ? flow.value : flow.read;
 
@@ -916,8 +925,13 @@ export function analyzeVectorAccess(
         edge.call.args.forEach((actual, position) => {
             const key = `${edge.callee.id}#${position}`;
             if (!lensParameterKeys.has(key) || !safeParameter(edge.callee, position)) return;
+            // The ordinary emitter takes the read type from the instantiated callee signature;
+            // the tail emitter takes it from the acquire. Both preparations must be inert.
+            const instantiated = functionTypeOf(edge.call, edge.info.producer)?.args[position];
+            if (instantiated?.tag !== 'flow' || !inertMaterialization(instantiated)) return;
             const acquire = edge.info.producer.get(actual);
             if (!acquire || acquire.op !== 'acquire' || !slotEmptyNoPermit(acquire.slot)) return;
+            if (!inertMaterialization(acquire.out.type)) return;
             const id = (acquire as Instruction & { out: { id: ValueId } }).out.id;
             if ((edge.info.uses.computational.get(id) ?? 0) !== 1) return;
             // Discard unwind steps may name a not-yet-consumed temporary. The adapter's

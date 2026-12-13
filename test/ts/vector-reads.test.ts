@@ -498,6 +498,19 @@ describe('phase 4 transparent call arguments', () => {
         expect(body).toContain('sumKeys<');
     });
 
+    it('keeps preparation for a tuple parameter whose materialization is not inert', () => {
+        const source = transparentSources.tupleForward;
+        const body = functionBody(lowered(source), 'caller');
+        expect(body).toContain('rt.borrow');
+        expect(body).toContain('.replace(');
+        expect(body).toContain('bump<');
+        const value = successfulValue(
+            executeTypedProgram(dual(checkedEntry(source)), { maxSteps: 20_000_000, seed: 7 }),
+        );
+        expect(value).toEqual([2, 2]);
+        gate([{ name: 'phase4 tuple forward', source }], 'phase4_tuple_forward', [true, false]);
+    });
+
     it('keeps an opaque incoming lens adapter observable and finishes once', () => {
         const source =
             compileTs(dual(checkedEntry(transparentSources.opaqueFirstClass))).code.replace(

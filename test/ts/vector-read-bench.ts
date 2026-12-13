@@ -140,6 +140,16 @@ fn forward(i, ~nodes) { key(i, ~nodes) }
 { let mut nodes = Vector.array(1, (5, 1))
   let f = forward
   (nodes, f) }`,
+    // A tuple read makes the identity preparation observable: materialization rebuilds the
+    // value, so the adapter and preparation must remain even though the callee only writes.
+    tupleForward: `// laminar: dual
+fn bump(~pair) { let (a, b) = ~pair
+ a := a + 1
+ () }
+fn caller(~pair) { bump(~pair) }
+{ let mut pair = (1, 2)
+  caller(~pair)
+  pair }`,
 } as const;
 
 export const benchmarkRoot = resolve(import.meta.dir, '../../bench/algorithms');

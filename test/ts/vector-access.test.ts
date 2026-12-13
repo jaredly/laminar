@@ -324,6 +324,13 @@ describe('phase 4 transparent arguments on fixtures', () => {
         expect(transparentPositions(analysis, key)).toEqual([]);
     });
 
+    it('rejects a tuple lens whose materialization is not inert', () => {
+        const optimized = optimizedSource(transparentSources.tupleForward);
+        const { analysis } = analyze(optimized);
+        const bump = callsOf(optimized).find((c) => c.target === 'bump')!.call;
+        expect(transparentPositions(analysis, bump)).toEqual([]);
+    });
+
     it('marks an earlier transparent argument even when a later one throws', () => {
         const optimized = optimizedSource(transparentSources.laterArgumentThrows);
         const { analysis } = analyze(optimized);

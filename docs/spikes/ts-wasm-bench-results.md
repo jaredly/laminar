@@ -459,7 +459,10 @@ when all of the following hold:
   first-class, exported, capture or non-`acquire` path vetoes it; unseeded cycles stay opaque);
 - the callee's corresponding parameter is a non-owned flow lens whose body never gives, moves,
   captures, returns, ends or passes it to an owned flow argument. Writes through the handle are
-  allowed; the local scan is per callee and bounded.
+  allowed; the local scan is per callee and bounded;
+- the argument's read type is not a tuple or record, because the skipped preparation is
+  `replace(materialize(peek()))` and lowering's `materialize` rebuilds those types into fresh
+  storage. Only inert (identity) materializations may drop the preparation.
 
 Lowering passes the handle directly, skips the `replace` preparation and skips the argument's
 `finish`. Discard unwind steps that named the not-yet-consumed adapter are dropped: that
