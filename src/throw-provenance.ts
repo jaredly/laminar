@@ -7,6 +7,7 @@
  * the view can follow it without matching names.
  */
 import { locate } from './diagnostics.ts';
+import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
 import type { EffectSightings } from './effect-sightings.ts';
@@ -217,7 +218,7 @@ function functions(input: Source, cases: (scheme: Scheme) => string[]): Listed {
         if (ast.type !== 'fn' || !ast.name) continue;
         const scheme = input.values.get(ast.name)?.scheme;
         listed.set(elaboration.id, {
-            name: ast.name,
+            name: decodeDeclarationIdentity(ast.name)?.path.join('.') ?? ast.name,
             cases: scheme ? cases(scheme) : [],
         });
     }
@@ -406,7 +407,7 @@ function classify(
 ): CalleeRef {
     if (!callee?.definition)
         return { kind: 'unknown', ...(callee?.name ? { name: callee.name } : {}) };
-    const name = callee.name;
+    const name = decodeDeclarationIdentity(callee.name)?.path.join('.') ?? callee.name;
     const definition = callee.definition;
     if (definition.startsWith('native/') || definition.startsWith('constructor/'))
         return { kind: 'builtin', id: definition, name };

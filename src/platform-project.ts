@@ -14,7 +14,13 @@ import {
     detectTsTarget,
     detectWasmBrowserTarget,
 } from './backend/host.ts';
-import type { TargetConfig } from './backend/target.ts';
+import {
+    goTarget,
+    targetConfig,
+    tsTarget,
+    wasm32Emscripten,
+    type TargetConfig,
+} from './backend/target.ts';
 import {
     assembleArtifact,
     canonicalJson,
@@ -305,18 +311,21 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         path: realpathSync(resolve(request.file)),
         text: request.text,
     };
+    const sourceRoot =
+        request.sourceRoot && existsSync(request.sourceRoot)
+            ? realpathSync(request.sourceRoot)
+            : request.sourceRoot;
     if (usesDefaultPlatform(application.text, request.defaultPlatform)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
         // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
-        const profile = ['reference', 'linear', 'js', 'wasm'].includes(request.target)
-            ? 'ts-node'
-            : profileForTarget(request.target);
+        const inProcess = ['reference', 'linear', 'js', 'wasm'].includes(request.target);
+        const profile = inProcess ? 'ts-node' : profileForTarget(request.target);
         const prepared = prepareDefaultPlatform(application, {
             profile,
-            resolveTarget: request.resolveTarget ?? resolveProfileTarget,
+            resolveTarget: request.resolveTarget ?? (inProcess ? undefined : resolveProfileTarget),
             host: request.moduleHost ?? createFilesystemModuleHost(),
             adapterId: request.adapterId,
-            sourceRoot: request.sourceRoot,
+            sourceRoot,
             ints: request.ints,
             mode: request.mode,
             typeErrors: request.typeErrors,
@@ -372,6 +381,8 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         profile,
         adapterId: adapter.id,
         target,
+        sourceRoot,
+        ints: request.ints,
         mode: request.mode,
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
@@ -391,6 +402,34 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         modules: moduleSources,
         link,
     });
+}
+
+/** Check the chosen profile's contract without requiring an installed compiler. Never build with this. */
+export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
+    const version = 'check-only';
+    switch (profile) {
+        case 'ts-node':
+            return tsTarget(version);
+        case 'ts-browser':
+            return tsTarget(version, { features: ['browser'] });
+        case 'wasm-browser':
+            return wasm32Emscripten(version, 'emscripten-browser');
+        case 'emscripten-node':
+            return wasm32Emscripten(version);
+        case 'go-native':
+            return goTarget(version);
+        case 'c-native':
+            return targetConfig({
+                schemaVersion: 1,
+                triple: 'x86_64-unknown-linux-gnu',
+                pointerBits: 64,
+                byteOrder: 'little',
+                abi: 'c11',
+                toolchain: { compiler: 'clang', version },
+                runtime: 'native',
+                features: [],
+            });
+    }
 }
 
 function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {

@@ -1,12 +1,12 @@
 import { prepareDefaultPlatform, usesDefaultPlatform } from '../src/default-platform.ts';
-import { checkSourceWithItems, type SourceOptions } from '../src/frontend.ts';
+import { checkSourceWithItems, describeSourceItems, type SourceOptions } from '../src/frontend.ts';
 import { parseSource } from '../src/parse.ts';
 
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
     options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> = {},
-    defaultPlatform = false,
+    defaultPlatform = true,
 ) {
     if (!usesDefaultPlatform(source, defaultPlatform))
         return { ...checkSourceWithItems(source, options), platform: false, sources: source };
@@ -21,10 +21,11 @@ export function checkPlaygroundSource(
         platform: true,
         sources: project.checked.graph.sources,
         diagnostics: project.checked.diagnostics,
-        // As with other module-backed checks, inspection does not yet expose per-item metadata.
-        items: [],
-        throwProvenance: { definitions: [] },
-        effectProvenance: { definitions: [] },
+        ...describeSourceItems(
+            source,
+            project.checked.root,
+            project.checked.graph.policy.linearTypes,
+        ),
     };
 }
 
@@ -56,16 +57,16 @@ export function platformOnlyMessage(source: string): string | undefined {
         if (item.kind !== 'valid') continue;
         const value = item.value;
         if (value.type === 'app-header')
-            return `This example needs a platform (app { ${value.alias.text}: platform "${value.path}" }); the playground only hosts standalone and laminar:default applications.`;
+            return `This example needs a platform (app { ${value.alias.text}: platform "${value.path}" }); the playground only hosts laminar:default applications.`;
         if (
             value.type === 'platform-header' ||
             value.type === 'requires-header' ||
             value.type === 'exposes-header'
         )
-            return 'This source is part of a platform definition; the playground only hosts standalone and laminar:default applications.';
+            return 'This source is part of a platform definition; the playground only hosts laminar:default applications.';
         if (value.type === 'import') imported ??= value.path;
     }
     return imported === undefined
         ? undefined
-        : `This example imports \`${imported}\`, which needs a module host; the playground only hosts standalone and laminar:default applications.`;
+        : `This example imports \`${imported}\`, which needs a module host; the playground only hosts laminar:default applications.`;
 }

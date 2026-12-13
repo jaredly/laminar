@@ -198,7 +198,7 @@ test('native/concrete/library paths and root metadata survive the same boundary'
 
 test('inspection adds optimized IR while retaining typed/linear/concrete views', () => {
     for (const backend of ['ts', 'c'] as const) {
-        const inspection = inspectSource('42', backend);
+        const inspection = inspectSource('42', backend, false);
         expect(inspection.error).toBeUndefined();
         expect(inspection.typed).toBe(printTypedProgram(checkSource('42')));
         expect(inspection.optimized).toBe(printOptimizedProgram(prepareProgram(checkSource('42'))));
@@ -215,6 +215,7 @@ test('external-runtime CLI artifacts remain byte-identical for both baseline exa
                 'cli/laminar.ts',
                 'emit',
                 `examples/${name}.lm`,
+                '--no-default-platform',
                 '--target',
                 'ts',
                 '--runtime',

@@ -111,22 +111,22 @@ it('CLI supplies canonical filesystem identity, source root, tests and diagnosti
         const main = join(dir, 'app', 'main.lm');
         writeFileSync(
             main,
-            'import collections/Stack as S\n{ let S.(xs) = S.push(S.empty, 4)\n xs }',
+            'import collections/Stack as S\n{ let S.(xs) = S.push(S.empty, 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
         );
         for (const target of ['reference', 'js']) {
             const result = cli(['run', main, '--source-root', dir, '--target', target]);
             expect(result.stderr).toBe('');
             expect(result.status).toBe(0);
-            expect(result.stdout.trim()).toBe('[4]');
+            expect(result.stdout).toBe('4\n');
         }
         expect(cli(['test', main, '--source-root', dir, '--dependencies']).stdout).toContain(
             '2 passed, 0 failed',
         );
         writeFileSync(
             main,
-            'import ../collections/Stack as S\n{ let S.(xs) = S.push(S.empty, 4)\n xs }',
+            'import ../collections/Stack as S\n{ let S.(xs) = S.push(S.empty, 4)\n match xs { [n] -> Console.print("${n}")\n _ -> () } }',
         );
-        expect(cli(['run', main, '--target', 'reference']).stdout.trim()).toBe('[4]');
+        expect(cli(['run', main, '--target', 'reference']).stdout).toBe('4\n');
         writeFileSync(main, 'import collections/STACK\n1');
         expect(
             cli(['check', main, '--source-root', dir, '--error-format', 'short']).stderr,

@@ -4,7 +4,12 @@ import { encodeNumber } from '../../typed-ir/typed-ir.ts';
 /** Browser-safe execution; no filesystem, subprocess, compiler or evaluator. */
 export function runWasm(
     bytes: Uint8Array<ArrayBuffer>,
-    options: { entry?: number; seed?: number } = {},
+    options: {
+        entry?: number;
+        seed?: number;
+        /** Receives raw output as it is written, even if execution later traps. */
+        stdout?: (fragment: string) => void;
+    } = {},
 ): {
     results: unknown[];
     output: string;
@@ -15,6 +20,10 @@ export function runWasm(
     let text = '',
         trapCode: number | undefined,
         memory: WebAssembly.Memory;
+    const append = (fragment: string) => {
+        text += fragment;
+        options.stdout?.(fragment);
+    };
     const string = (p: number, n: number) =>
         new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(memory.buffer, p, n));
     let module: WebAssembly.Module;
@@ -46,24 +55,12 @@ export function runWasm(
     try {
         instance = new WebAssembly.Instance(module, {
             laminar: {
-                print_number: (n: number) => {
-                    text += JSON.stringify(encodeNumber(n));
-                },
-                print_int: (n: bigint) => {
-                    text += n.toString();
-                },
-                print_word: (n: bigint, bits: number) => {
-                    text += BigInt.asUintN(bits, n).toString();
-                },
-                print_char: (n: number) => {
-                    text += JSON.stringify(String.fromCodePoint(n));
-                },
-                print_string: (p: number, n: number) => {
-                    text += JSON.stringify(string(p, n));
-                },
-                write_string: (p: number, n: number) => {
-                    text += string(p, n);
-                },
+                print_number: (n: number) => append(JSON.stringify(encodeNumber(n))),
+                print_int: (n: bigint) => append(n.toString()),
+                print_word: (n: bigint, bits: number) => append(BigInt.asUintN(bits, n).toString()),
+                print_char: (n: number) => append(JSON.stringify(String.fromCodePoint(n))),
+                print_string: (p: number, n: number) => append(JSON.stringify(string(p, n))),
+                write_string: (p: number, n: number) => append(string(p, n)),
                 string_equal: (p: number, n: number, q: number, m: number) =>
                     Number(string(p, n) === string(q, m)),
                 format_number: (n: number) => formatted(String(n)),
@@ -72,9 +69,7 @@ export function runWasm(
                 format_char: (n: number) => formatted(String.fromCodePoint(n)),
                 quote_string: (p: number, n: number) => formatted(JSON.stringify(string(p, n))),
                 remainder: (a: number, b: number) => a % b,
-                putchar: (n: number) => {
-                    text += String.fromCodePoint(n);
-                },
+                putchar: (n: number) => append(String.fromCodePoint(n)),
                 trap: (code: number) => {
                     trapCode = code;
                 },

@@ -367,18 +367,16 @@ export function checkSourceWithItems(
             diagnostics: checked.diagnostics,
         };
     }
+    const checked = analyze(source, options);
     const {
         executable,
         runtimeAuthority,
-        elaborations,
         imports,
         nominalTypes,
         interface: iface,
-        throwSightings,
-        effectSightings,
         diagnostics,
-        docs,
-    } = analyze(source, options);
+    } = checked;
+
     if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
     const trapFile = options.trapFile;
     const placed = !trapFile
@@ -409,24 +407,36 @@ export function checkSourceWithItems(
         const marks = resolvePolicy(source, options.mode).linearTypes;
         return {
             program: ints ? { ...program, ints } : program,
-            items: topLevelItems(executable, iface, marks, docs),
+            ...describeSourceItems(source, checked, marks),
             diagnostics,
-            throwProvenance: buildThrowProvenance({
-                source,
-                elaborations,
-                values: iface.values,
-                sightings: throwSightings,
-            }),
-            effectProvenance: buildEffectProvenance({
-                source,
-                elaborations,
-                values: iface.values,
-                sightings: effectSightings,
-            }),
         };
     } catch (error) {
         throw backendError(error, source);
     }
+}
+
+/** Summarize the authored items in one checked file, excluding any appended link source. */
+export function describeSourceItems(
+    source: string,
+    checked: ReturnType<typeof analyzeUnit>,
+    marks: boolean,
+) {
+    const authored = (item: AnalysisDefinition) => item.source.loc < source.length;
+    const input = {
+        source,
+        elaborations: checked.elaborations.filter(authored),
+        values: checked.interface.values,
+    };
+    return {
+        items: topLevelItems(
+            checked.executable.filter(authored),
+            checked.interface,
+            marks,
+            checked.docs,
+        ),
+        throwProvenance: buildThrowProvenance({ ...input, sightings: checked.throwSightings }),
+        effectProvenance: buildEffectProvenance({ ...input, sightings: checked.effectSightings }),
+    };
 }
 
 /** The checker's own schemes print names, rows and bounds; the entry has only a semantic type. */
@@ -479,7 +489,7 @@ function topLevelItems(
             };
         else shown = abbreviate(scheme, marks);
         return {
-            name: ast.name,
+            name: decodeDeclarationIdentity(ast.name)?.path.join('.') ?? ast.name,
             kind: constant ? 'constant' : 'function',
             type: shown.type,
             loc,

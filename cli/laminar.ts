@@ -6,8 +6,9 @@ import {
 } from '../src/compiler-core.ts';
 import { usesDefaultPlatform } from '../src/default-platform.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
-import { dirname, relative, resolve } from 'node:path';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
+import { typeIdentifier } from '../src/module-path.ts';
 /**
  * Laminar compiler command.
  *
@@ -24,9 +25,9 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
  * `--concrete` prints the verified concrete IR instead of target source.
- * `run` builds with the target's toolchain and executes; `--target reference` runs
- * the typed-IR evaluator instead. Program output and input pass through; the
- * entry's result is printed last, as a JSON line.
+ * By default a headerless application uses laminar:default. It prints only what it
+ * writes to Console. Use --no-default-platform to compile it as a pure standalone
+ * program, whose run command displays the result as a JSON line.
  * The value-passing backend has no target configuration: `emit --target linear`
  * prints its verified linear IR (and, if verification fails, prints the IR to
  * stderr), `emit --target js` its JavaScript, and `run --target js` runs that here.
@@ -92,6 +93,7 @@ import {
 import { format as formatTypeScript } from 'oxfmt';
 import {
     buildArtifact,
+    contractCheckTarget,
     emitArtifact,
     isPlatformApplication,
     prepareProject,
@@ -100,20 +102,24 @@ import {
 } from '../src/platform-project.ts';
 
 const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm32|wasm|go|ts|ts-browser|wasm-browser] [-o <path>] [--export <name,...> --header <path>] [--concrete]
-       laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
-       laminar run <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize] [--sanitize] [--time]
-       laminar run <file> --target ts [--i ./some/runtime/dir] [--ints default|exact]
-       laminar build <file> [--target native|wasm32|wasm|go|reference|js|ts-browser|wasm-browser] [--optimize] [--sanitize]
-       laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
-       explicit platform (an app header): [--target native|go] [--adapter <id>]
-           [-o <artifact-directory>] (emit, build; absent or empty); run passes -- <args> through.
-           check/test use the platform's checked contract; emit stages generated bindings, host
-           snapshots and recipes without invoking a foreign tool; build/run assemble and cache.
-       emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
-       test: [--dependencies] (include reached modules once, dependency first)
-       all: [--default-platform] (opt into laminar:default for files without an app header)
-            [--source-root <directory>] (default: entry directory)
+       laminar emit <file> [--target native|wasm32|wasm|go|linear|js|ts|ts-browser|wasm-browser] [-o <path>]
+       laminar run <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize]
+       laminar build <file> [--target native|wasm32|wasm|go|js|ts|ts-browser|wasm-browser] -o <path> [--optimize]
+       laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
+       applications: files without a header select laminar:default; an app header takes precedence.
+           Use Console.print or Console.write with a String; main returns () and is not displayed.
+           emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
+           Assembled run passes -- <args> through. Select an assembled adapter with --adapter <id>.
+       --no-default-platform: use pure standalone mode for a headerless file.
+           Standalone run displays its result as JSON. Standalone compiler switches include
+           emit --concrete, emit --target ts --runtime <directory>, --specialize-lenses <names|*>,
+           --sanitize and run --time (on supported targets). Direct Wasm applications also support
+           emit --concrete and --specialize-lenses; bundled native/go tests support --optimize,
+           and native tests support --sanitize.
+       --default-platform: explicitly request the default fallback (already on for applications).
+       emit --export <name,...> --header <path>: emit a C library instead of an application.
+       --target ts: [--ints default|exact]
+       all: [--source-root <directory>] (default: entry directory)
             [--error-format full|short] (default: full)
             [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)
        emit/build/run/test: [--type-errors strict|defer] (default: defer)
@@ -146,7 +152,7 @@ function parseArgs(argv: string[]) {
         published: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         adapter: undefined as string | undefined,
-        defaultPlatform: false,
+        defaultPlatform: undefined as boolean | undefined,
         programArgs: [] as string[],
     };
     for (let i = 0; i < rest.length; i++) {
@@ -159,8 +165,12 @@ function parseArgs(argv: string[]) {
             flags.adapter = rest[++i];
             if (!flags.adapter)
                 throw new CompileError('usage', 'usage', `--adapter needs an adapter id\n${usage}`);
-        } else if (arg === '--default-platform') flags.defaultPlatform = true;
-        else if (arg === '--source-root') {
+        } else if (arg === '--default-platform' || arg === '--no-default-platform') {
+            const enabled = arg === '--default-platform';
+            if (flags.defaultPlatform !== undefined && flags.defaultPlatform !== enabled)
+                throw new CompileError('usage', 'usage', 'Conflicting default platform flags');
+            flags.defaultPlatform = enabled;
+        } else if (arg === '--source-root') {
             const root = rest[++i];
             if (!root || root.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--source-root needs a directory');
@@ -267,6 +277,16 @@ function parseArgs(argv: string[]) {
         );
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
+    if (flags.header && !flags.exports.length)
+        throw new CompileError('usage', 'usage', '--header needs --export');
+    if (flags.runtime !== undefined && (command !== 'emit' || target !== 'ts' || !flags.runtime))
+        throw new CompileError('usage', 'usage', '--runtime <directory> needs emit --target ts');
+    if (flags.concrete && command !== 'emit')
+        throw new CompileError('usage', 'usage', '--concrete needs emit');
+    if (flags.time && command !== 'run')
+        throw new CompileError('usage', 'usage', '--time needs run');
+    if (flags.programArgs.length && command !== 'run')
+        throw new CompileError('usage', 'usage', 'Program arguments after -- need run');
     if (
         (target === 'linear' || target === 'js') &&
         (flags.concrete ||
@@ -293,6 +313,8 @@ function parseArgs(argv: string[]) {
         );
     if (flags.ints && target !== 'ts')
         throw new CompileError('usage', 'usage', `--ints needs --target ts\n${usage}`);
+    if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
+        throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
     return { command, file, ...flags, target };
 }
 
@@ -386,14 +408,16 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
-        const bundled = usesDefaultPlatform(source, args.defaultPlatform);
+        // Type modules are named by their file, not by a header. Published checks and C
+        // library exports are also non-application commands, whatever the file is named.
+        const standalone =
+            args.published ||
+            args.exports.length > 0 ||
+            typeIdentifier.test(basename(canonical, '.lm'));
+        const bundled = usesDefaultPlatform(source, !standalone && (args.defaultPlatform ?? true));
         const platformApp = bundled || isPlatformApplication(source);
         if (args.adapter && !platformApp)
-            throw new CompileError(
-                'usage',
-                'usage',
-                '--adapter needs an app header or --default-platform',
-            );
+            throw new CompileError('usage', 'usage', '--adapter needs a platform application');
         // `check` is strict; the commands that execute or emit defer unless told otherwise.
         const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
         /** Deferred errors stay errors to whoever reads them, though the command goes on. */
@@ -406,16 +430,43 @@ async function main(argv: string[]): Promise<number> {
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
         };
-        /** Explicit platforms: the package selects the host, so no compatibility globals apply. */
         async function runPlatformCommand(): Promise<number> {
-            if (args.published)
+            const target = args.command === 'test' && !bundled ? 'native' : args.target;
+            const directWasm = bundled && target === 'wasm';
+            const inProcess = bundled && ['reference', 'linear', 'js', 'wasm'].includes(target);
+            const compiledTest = bundled && args.command === 'test' && target !== 'reference';
+            const unsupported = [
+                args.published && '--published',
+                args.exports.length > 0 && '--export',
+                args.runtime !== undefined && '--runtime',
+                args.concrete && !directWasm && '--concrete',
+                args.specializeLenses.length > 0 && !directWasm && '--specialize-lenses',
+                args.sanitize && !compiledTest && '--sanitize',
+                args.time && '--time',
+            ].filter(Boolean);
+            if (unsupported.length)
                 throw new CompileError(
                     'usage',
                     'usage',
-                    '--published is not supported for platform applications',
+                    `${unsupported.join(', ')} not supported for this platform command` +
+                        (isPlatformApplication(source)
+                            ? ''
+                            : '; use --no-default-platform for standalone compilation'),
                 );
+            if (args.adapter && inProcess)
+                throw new CompileError('usage', 'usage', '--adapter needs an assembled target');
+            if (inProcess && args.command === 'run' && (args.output || args.programArgs.length))
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    `--target ${target} run takes no -o or program arguments`,
+                );
+            if (
+                args.optimize &&
+                (target === 'reference' || (args.command === 'test' && !compiledTest))
+            )
+                throw new CompileError('usage', 'usage', '--optimize needs a compiled target');
             const supported = ['native', 'wasm32', 'go', 'ts', 'ts-browser', 'wasm-browser'];
-            const target = args.command === 'test' && !bundled ? 'native' : args.target;
             if (!bundled && !supported.includes(target))
                 throw new CompileError(
                     'usage',
@@ -428,7 +479,9 @@ async function main(argv: string[]): Promise<number> {
                 sourceId: canonical,
                 target,
                 adapterId: args.adapter,
-                defaultPlatform: args.defaultPlatform,
+                defaultPlatform: bundled,
+                // Plain source checking previously needed no installed target toolchain.
+                resolveTarget: args.command === 'check' ? contractCheckTarget : undefined,
                 sourceRoot: args.sourceRoot,
                 ints: args.ints,
                 typeErrors,
@@ -465,15 +518,14 @@ async function main(argv: string[]): Promise<number> {
                     filter: args.filter,
                     ...nodeHost(),
                 };
-                const reports =
-                    bundled && target !== 'reference'
-                        ? runCompiledTests(project.root.text, {
-                              ...options,
-                              target: project.spec.target,
-                              optimize: args.optimize,
-                              sanitize: args.sanitize,
-                          })
-                        : runTests(project.root.text, options);
+                const reports = compiledTest
+                    ? runCompiledTests(project.root.text, {
+                          ...options,
+                          target: project.spec.target,
+                          optimize: args.optimize,
+                          sanitize: args.sanitize,
+                      })
+                    : runTests(project.root.text, options);
                 process.stdout.write(formatReports(reports, file));
                 return reports.some((r) => r.failure) ? 1 : 0;
             }
@@ -500,13 +552,7 @@ async function main(argv: string[]): Promise<number> {
                 else process.stdout.write(text);
                 return 0;
             }
-            if (bundled && target === 'wasm') {
-                if (args.exports.length || args.sanitize)
-                    throw new CompileError(
-                        'usage',
-                        'usage',
-                        '--target wasm takes no --export or --sanitize',
-                    );
+            if (directWasm) {
                 const compiled = compileWasmProgram(
                     project.program,
                     project.checked.graph.sources,
@@ -519,8 +565,9 @@ async function main(argv: string[]): Promise<number> {
                     },
                 );
                 if (args.command === 'run') {
-                    const result = runWasm(compiled.bytes);
-                    process.stdout.write(result.output);
+                    const result = runWasm(compiled.bytes, {
+                        stdout: (fragment) => process.stdout.write(fragment),
+                    });
                     return result.status ?? 70;
                 }
                 if (args.command === 'emit' && args.concrete) {

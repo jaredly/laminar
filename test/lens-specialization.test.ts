@@ -77,7 +77,15 @@ it('exposes targeted specialization through the command line', () => {
         const run = (...flags: string[]) =>
             spawnSync(
                 process.execPath,
-                ['cli/laminar.ts', 'emit', input, '--target', 'go', ...flags],
+                [
+                    'cli/laminar.ts',
+                    'emit',
+                    input,
+                    '--no-default-platform',
+                    '--target',
+                    'go',
+                    ...flags,
+                ],
                 { encoding: 'utf8' },
             );
         const normal = run(),

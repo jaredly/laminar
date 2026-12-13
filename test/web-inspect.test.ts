@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import { throwProvenancePaths } from './backend/checked-source.ts';
 import { siteLabel } from '../web/throw-labels.ts';
-import { inspectSource } from '../web/inspect.ts';
+import { inspectSource as inspectApplication } from '../web/inspect.ts';
+
+// These compiler fixtures inspect raw result expressions, not application entry points.
+const inspectSource = (source: string, backend: Parameters<typeof inspectApplication>[1]) =>
+    inspectApplication(source, backend, false);
 
 it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
     const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
@@ -43,8 +47,17 @@ import { starterExamples as playgroundExamples } from '../web/starter-examples.t
 for (const [name, sample] of Object.entries(playgroundExamples)) {
     it(`checks the ${name} playground example under every backend`, () => {
         for (const backend of ['c', 'go', 'wasm'] as const) {
-            const result = inspectSource(sample.source, backend);
+            const result = inspectApplication(sample.source, backend);
             expect(result.error).toBeUndefined();
+            expect(result.items.map((item) => item.name)).toEqual([
+                name === 'hello' ? 'greet' : 'identity',
+                'main',
+            ]);
+            const main = result.items.find((item) => item.name === 'main')!;
+            expect(main.effects).toEqual(['Console.Stdout']);
+            expect(result.effectProvenance.definitions).toContainEqual(
+                expect.objectContaining({ id: main.id, name: 'main' }),
+            );
         }
     });
 }

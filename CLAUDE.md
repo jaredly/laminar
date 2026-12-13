@@ -11,8 +11,9 @@ bun install                                 # CI uses Bun 1.4.2
 bun run typecheck                           # tsc --noEmit; separate from Bun tests
 bun run format:check                        # CI formatting check; bun run format fixes it
 bun run web:build                           # build the playground into dist/web
-bun run laminar check examples/1-plain-fns.lm
-bun run laminar run examples/1-plain-fns.lm --target reference
+bun run laminar check examples/method-calls.lm
+bun run laminar run examples/method-calls.lm --target reference
+bun run laminar run examples/1-plain-fns.lm --target reference --no-default-platform
 bun test ./test/changed.test.ts -t 'top-level contributor'  # one Bun test by name
 ```
 

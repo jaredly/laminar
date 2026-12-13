@@ -274,6 +274,7 @@ describe('platformless script entry on the reference host', () => {
                     join(import.meta.dir, '../cli/laminar.ts'),
                     'run',
                     file,
+                    '--no-default-platform',
                     '--target',
                     'reference',
                     '--type-errors',

@@ -44,6 +44,7 @@ export function captureAggregate() {
                         'cli/laminar.ts',
                         'emit',
                         examplePath(name),
+                        '--no-default-platform',
                         '--target',
                         target,
                         ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),

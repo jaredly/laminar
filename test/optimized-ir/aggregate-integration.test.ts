@@ -160,7 +160,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
         // exercise its IR, and the other aggregate examples exercise the web inspection path.
         if (name !== 'errors')
             for (const target of ['ts', 'c'] as const) {
-                const inspected = inspectSource(source, target);
+                const inspected = inspectSource(source, target, false);
                 expect(inspected.error).toBeUndefined();
                 expect(inspected.optimized).toBe(printOptimizedProgram(prepareProgram(program)));
                 expect(inspected.linear).not.toBe('');

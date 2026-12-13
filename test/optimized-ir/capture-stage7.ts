@@ -22,6 +22,7 @@ export function captureReviewArtifacts() {
             'cli/laminar.ts',
             'emit',
             `examples/${name}.lm`,
+            '--no-default-platform',
             '--target',
             'ts',
             '--runtime',

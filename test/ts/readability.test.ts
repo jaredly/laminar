@@ -45,6 +45,7 @@ function emitGeneric() {
             join(root, 'cli/laminar.ts'),
             'emit',
             join(root, 'examples/generic.lm'),
+            '--no-default-platform',
             '--target',
             'ts',
             '--runtime',

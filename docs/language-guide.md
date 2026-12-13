@@ -46,11 +46,10 @@ Such an error is not caught by anything that does not name it; it unwinds, is re
 the run, like an uncaught exception. This is a reported abort, not a trap. `check` and
 `--type-errors strict` still reject it.
 
-A program may contain definitions and top-level expressions. In a standalone script, the
-expressions act as an implicit `main`: the last expression gives the script's result. An
-application with an explicit platform can use the same style if the platform requires a
-zero-argument `main`. See [Platforms and host operations](#platforms-and-host-operations) for
-the entry rules.
+A file with no header runs as an application on the bundled `laminar:default` platform.
+Top-level expressions become its zero-argument `main`; the last expression must return
+`()` (unit). Use `Console.print` to see a result. See
+[Platforms and host operations](#platforms-and-host-operations) for the entry rules.
 
 ```laminar
 fn inc(~x) { x := x + 1 }
@@ -58,7 +57,7 @@ fn inc(~x) { x := x + 1 }
 {
     let count = 4
     inc(~count)
-    count
+    Console.print("Count: ${count}")
 }
 ```
 
@@ -889,47 +888,45 @@ reachable dependency tests.
 
 ## Platforms and host operations
 
-Without an `app` header or `--default-platform`, a program is a standalone library or script. On the reference host,
-a script runs its top-level expressions in file order, like the body of a zero-argument
-`main`: earlier values are discarded, and `laminar run --target reference` prints the final
-value as a JSON line. The script needs no `main` definition. A function named `main` is
-ordinary code here: to use it as the entry, call `main()` as a top-level expression. A file
-of definitions alone prints nothing on the reference host.
-
-A standalone script selects no platform and has no ambient host operations or short effect
-names such as `!Stdout` and `!Sleep`. Console I/O, files, randomness, tasks, channels, and
-networking are supplied only by a selected platform. Its operations have checked contracts
-and backend limits; do not assume arbitrary host-language libraries or implicit foreign imports
-are available.
-
-An explicit platform application begins with a header of the form
-`app { pf: platform "../platform-path" }`, imports public modules as `import pf.Console`,
-and satisfies the platform's entry contract. The platform defines startup, permitted effects,
-checked errors, and adapter support.
-
-The bundled `laminar:default` platform is available without a local package directory. Select
-it with `app { pf: platform "laminar:default" }`, or pass `--default-platform` for a file
-with no header. A written header takes precedence over the flag. The playground accepts the
-explicit bundled header as well.
+The CLI and playground select the bundled `laminar:default` platform for a program with no
+header. You can also write `app { pf: platform "laminar:default" }`. A written `app` header
+always takes precedence, including when the CLI receives `--no-default-platform`.
 
 ```laminar
-app { pf: platform "laminar:default" }
-
 Console.print("The answer is ${6 * 7}.")
 ```
+
+A custom platform application starts with `app { pf: platform "../platform-path" }` and
+imports public modules as `import pf.Console`. The selected platform defines startup,
+permitted effects, checked errors and adapter support. There are no ambient host operations or
+short effect names such as `!Stdout` and `!Sleep`.
 
 The bundled platform auto-imports `Console` into the application root. `Console.print(String)`
 adds a newline and `Console.write(String)` does not. Neither is an unqualified builtin. End
 `main` with `()` or an expression that returns `()`, such as a print call. There is no automatic
 result display. Use string interpolation for supported scalar values. For input, files, or
-randomness, choose another platform such as [demo-io](../examples/platforms/demo-io/Readme.md).
+randomness, choose an explicit platform such as [demo-io](../examples/platforms/demo-io/Readme.md),
+which has native, Go and Node/TypeScript adapters. Those operations are not available on the
+bundled platform: for example, direct Wasm has no stdin or file imports, and the browser's
+bundled host only receives a stdout callback.
 
 The bundled platform runs on `reference`, `js`, direct `wasm`, `native`, `go`, `ts`, and
 Emscripten `wasm32`. `emit --target linear` shows the IR used by `js`. `test` supports
 `reference`, `native`, and `go`. `build --target ts-browser` or `wasm-browser` produces a browser
 module instead of a CLI executable. Import `run(stdout)` from `dist/host/ts-browser/index.js`
 (synchronous) or `dist/index.js` (asynchronous) in the respective artifact directory. The
-callback receives text, and `run` reports the application exit status.
+callback receives text, and `run` reports the application exit status. For assembled targets,
+CLI `emit` and `build` take `-o <artifact-directory>` rather than a filename; direct Wasm and
+JavaScript still write individual files.
+
+To run a pure compiler demonstration with the old last-value display, use
+`--no-default-platform`. For instance, `bun run laminar run examples/1-plain-fns.lm --target
+reference --no-default-platform` displays `[25,15]`. In standalone mode a function named `main`
+is ordinary code: call it from a top-level expression to run it. The flag also exposes standalone
+code-generation options such as `emit --concrete` or `emit --target ts --runtime <directory>`.
+`--default-platform` is an optional spelling of the normal application behavior. Type modules,
+`check --published`, `emit --export … --header …`, and standalone compiler APIs do not select
+a default platform.
 
 If the contract requires a zero-argument `main`, you can omit it and write one or more
 expressions at the top level of the application root. These run in file order as the body of
@@ -940,7 +937,9 @@ For example, [hello-cli](../examples/platforms/hello-cli/main.lm) ends with a `C
 call, which prints a message and returns the required unit value `()`.
 
 If the required `main` takes arguments, define it explicitly. If there are no top-level
-expressions, no function is synthesized. Do not mix an explicit `main` with top-level
+expressions or `main`, the bundled platform supplies an empty `main`, so files can contain only
+definitions or tests. Custom platforms still require their entry definitions. Do not mix an
+explicit `main` with top-level
 expressions when the contract requires `main`: those expressions never run, so the compiler
 rejects them even in defer mode. The implicit rule does not apply to imported modules or to
 platforms that require a different entry function instead of `main`.

@@ -12,4 +12,8 @@ test "receiver chain" {
 rejects "unknown-member" { Counter.make(1).missing() }
 rejects "method-not-callable" { fn count(v: Vector(Int)) { v.size() } }
 
-(Counter.make(4).add(3).add(2).value(), "abc".charList())
+Console.print("${Counter.make(4).add(3).add(2).value()}")
+match "abc".charList() {
+    [a, b, c] -> Console.print("${a}${b}${c}")
+    _ -> ()
+}

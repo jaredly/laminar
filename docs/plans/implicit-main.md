@@ -1,6 +1,6 @@
 # Implicit `main` and a default platform
 
-Status: Part 1 done (Phases 0–5). Part 2 Stages A and B done; Stage C remains open.
+Status: Done. Part 1 (Phases 0–5) and Part 2 (Stages A–C) landed.
 Request: [`docs/tasks/implicit-main.md`](../tasks/implicit-main.md).
 
 ## Goal
@@ -278,7 +278,7 @@ no-header file selects it without a path. Decide naming and how it resolves (`pl
 early. Behind a flag first (`--default-platform` or an `// laminar: platform default` note),
 migrate representative standalone scripts (see `test/examples.test.ts`) and measure what breaks.
 
-**Stage C — Flip the default.** Make no-header applications select the new default platform
+**Stage C — Flip the default (done).** Make no-header applications select the new default platform
 once all existing script targets are supported and `test` and the playground are ready. The old
 compatibility platform is already gone.
 
@@ -295,10 +295,9 @@ The settled Part 1 choices are recorded here alongside the open Part 2 questions
    `required main interface` errors a hand-written `main` does. Annotating would put return type
    errors on the last expression, which is nicer, but it would interact with the defer-mode
    relaxation and needs its own tests. Revisit after Phase 3.
-3. **What does a script return on a platform whose `main` returns `()`?** The rule as requested
-   makes `1 + 2` as the last expression a type error on `demo-io`. Recommend accepting that for
-   explicit platforms (end the script with an effect or `()`), with a hint in the error. This is
-   the biggest change to the script *feel* once demo-io is the default, so it drives Part 2.
+3. **What does an application return on a platform whose `main` returns `()`?** A final
+   `1 + 2` is a contract mismatch on both `demo-io` and `laminar:default`. End the script with
+   `Console.print("${1 + 2}")` for observable output, or `()` for a silent computation.
 4. **Last-value printing under a default platform** (settled in Stage B). Options:
    - (a) Drop it: scripts print explicitly. Simplest; breaks the playground, the corpus and the
      reference-evaluator expectation tests.
@@ -411,3 +410,27 @@ than standalone C/Go/TS source files. Decide which standalone-only flags must re
 (e.g. `--export`, `--runtime`, `--concrete`, `--specialize-lenses`, `--sanitize`, `--time`) rather
 than assuming the two command lanes have identical flags. Module-backed playground inspection
 shows IR and emitted code but does not yet provide the standalone per-item hover metadata.
+
+
+### Stage C — default applications
+
+- The CLI and playground select the bundled contract for a headerless application. An authored
+  `app` header always wins. Type-module entry files (uppercase names), published checks, C library
+  exports and platform-neutral compiler APIs retain their non-application behavior. Bundled apps
+  retain ordinary library imports, including `../`, without granting platform-package authority.
+  Source checking still works without a C, Go or Emscripten toolchain installed.
+- Observable output is explicit. The starters and receiver-call example use qualified `Console`
+  output, and CLI tests compare stdout instead of last-value JSON. Pure backend and generated-source
+  demonstrations choose `--no-default-platform`; this also keeps available standalone flags such
+  as `--runtime`, `--concrete`, `--specialize-lenses`, `--sanitize` and `--time` where supported.
+  These flags do not implicitly turn off the platform. `--default-platform` still spells the default.
+- The Stage B backend matrix now runs without opt-in, including both browser products and
+  the compiled/reference test targets. Playground inspection retains item types and throws/effect
+  provenance for authored code, including the synthesized `main` when it has a body in the source.
+- **Capability limit:** The bundled platform deliberately ships only stdout (`Console.print` and
+  `Console.write`). The compiler has a `runtime.getInput` service, but direct Wasm and the linear
+  lowering path do not support it. `demo-io`'s File and Random operations are foreign host bindings,
+  not portable runtime-service declarations. Adding them to the bundle would require new runtime
+  and adapter work (notably Emscripten and browser hosts, plus linear/direct Wasm support or
+  target-aware operation availability). `demo-io` remains the explicit native, Go and Node/TS
+  platform for stdin, files and random numbers. No ambient operations were restored.

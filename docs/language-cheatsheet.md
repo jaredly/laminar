@@ -185,10 +185,11 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   `print`, `getInput`, `waitKey`, `sleep`, `random`, file, channel and network names are
   unbound outside a platform that declares them; so are the short effect spellings such as
   `!Stdout` and `!Sleep`.
-- A file with no `app` header selects no platform. Its top-level expressions act as an
-  implicit zero-argument `main`. On the reference host they run in file order, and `laminar run`
-  prints only the last value as a JSON line. A user-defined `fn main` is not called automatically;
-  `main()` as a top-level expression calls it. A definition-only file prints nothing on that host.
+- A headerless CLI or playground application selects `laminar:default`. Its `main` returns
+  `()` and the root gets `Console.print(String)` (newline) and `Console.write(String)` (no newline).
+  Use explicit output; there is no automatic display. For stdin, files or randomness, select a
+  different platform, e.g. `demo-io`. To demonstrate a pure result on the CLI, pass
+  `--no-default-platform --target reference` to `run`; only then is the last value displayed as JSON.
 
 ## Minimal pure-mode example
 
@@ -201,7 +202,8 @@ fn increment(~x) { x := x + 1 }
         increment(~first)
         ()
     }
-    pair
+    let (a, b) = pair
+    Console.print("${a}, ${b}")
 }
 ```
 
