@@ -5,7 +5,21 @@ import { checkedEntry, successfulValue } from '../../src/entry-boundary.ts';
 import { printWasm } from '../../src/backends/wasm/print.ts';
 import { lowerWasm } from '../../src/backends/wasm/lower.ts';
 import { encodeWasm } from '../../src/backends/wasm/encode.ts';
-import { i32, ins } from '../../src/backends/wasm/syntax.ts';
+import {
+    call,
+    func,
+    get,
+    i32,
+    ins,
+    type Instruction as I,
+    type WasmFunction,
+    type WasmModule,
+} from '../../src/backends/wasm/syntax.ts';
+import {
+    reborrowTarget,
+    reborrowTargetName,
+    transparentLensKind,
+} from '../../src/backends/wasm/runtime.ts';
 import { typedProgram } from '../backend/typed-program.ts';
 import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
 import { wasmTarget } from '../../src/backend/target.ts';
@@ -356,4 +370,386 @@ describe('increment loop work after reborrow flattening', () => {
             expect(successfulValue(results[0])).toEqual([Number(n), Number(n)]);
             expect(counters).toEqual(INCREMENT_COUNTS_UNOPTIMIZED[n]);
         });
+});
+
+/**
+ * A test-only view of a lowered module. `allocate` and the lens operations already exist; the
+ * test copies export them and may append the internal canonicalizing helper.
+ */
+type ProbeExports = {
+    allocate: (bytes: number) => number;
+    memory: WebAssembly.Memory;
+    lens_get: (lens: number) => number;
+    lens_set: (lens: number, value: number) => number;
+    lens_finish: (lens: number) => number;
+    reborrow_target: (lens: number) => number;
+    [name: string]: unknown;
+};
+
+const globalValue = (exports: ProbeExports, name: string) =>
+    (exports[name] as WebAssembly.Global).value as number;
+
+type DescriptorFields = {
+    target?: number;
+    n?: number;
+    callback?: number;
+    env?: number;
+    finished?: number;
+};
+
+/** Build a six-word lens descriptor in the test-only module's arena. */
+const makeDescriptor = (
+    exports: ProbeExports,
+    kind: number,
+    fields: DescriptorFields = {},
+): number => {
+    const pointer = exports.allocate(24);
+    // Allocation can grow memory, so a fresh view is required after every call.
+    const view = new DataView(exports.memory.buffer);
+    view.setUint32(pointer, kind, true);
+    view.setUint32(pointer + 4, fields.target ?? 8, true);
+    view.setUint32(pointer + 8, fields.n ?? 0, true);
+    view.setUint32(pointer + 12, fields.callback ?? 0, true);
+    view.setUint32(pointer + 16, fields.env ?? 0, true);
+    view.setUint32(pointer + 20, fields.finished ?? 0, true);
+    return pointer;
+};
+
+/** A module with the private canonicalizing helper and lens operations exported. */
+const internalModule = (source: string): WasmModule => {
+    const module = lowerWasm(compile(source).concrete, memory);
+    if (!module.functions.some((fn) => fn.name === reborrowTargetName))
+        module.functions.push(reborrowTarget());
+    for (const name of [reborrowTargetName, 'lens_get', 'lens_set'] as const)
+        module.exports.push({ name, kind: 'function', value: name });
+    return module;
+};
+
+describe('reborrow target boundary', () => {
+    it('keeps every barrier kind and follows only plain transparent descriptors', () => {
+        const result = runWasm(encodeWasm(internalModule('{ 1 }')));
+        const exports = result.instance.exports as unknown as ProbeExports;
+        const target = exports.reborrow_target;
+
+        // A barrier's interpretation belongs to the descriptor, so the helper must not follow it.
+        for (const kind of [0, 1, 2, 3, 4, 6, 7]) {
+            const descriptor = makeDescriptor(exports, kind);
+            expect(target(descriptor)).toBe(descriptor);
+        }
+
+        // Only an ordinary kind-5 descriptor (no restoration callback) is flattened one hop.
+        for (const kind of [0, 1, 2, 3, 4, 6, 7]) {
+            const underlying = makeDescriptor(exports, kind);
+            const child = makeDescriptor(exports, transparentLensKind, { target: underlying });
+            expect(target(child)).toBe(underlying);
+        }
+
+        // The callback guard conservatively leaves a kind-5 descriptor with a callback alone.
+        const guarded = makeDescriptor(exports, transparentLensKind, {
+            target: makeDescriptor(exports, 0),
+            callback: 7,
+        });
+        expect(target(guarded)).toBe(guarded);
+    });
+});
+
+const PROBE = 'probe_reborrow';
+const PROBE_BUFFER_BYTES = 4096;
+const PROBE_GLOBALS = ['probe_count', 'probe_last', 'probe_bad', 'record_base'] as const;
+const RESTORE_CALLBACK = 'reborrow_test_restore';
+const RESTORE_COUNT = 'reborrow_test_restore_count';
+
+const isLocalGet = (instruction: I) => instruction.op === 'local.get' && !instruction.args.length;
+const isStore = (instruction: I, offset: number) =>
+    instruction.op === 'i32.store' && instruction.immediate === offset;
+const isConstant = (instruction: I, value: number) =>
+    instruction.op === 'i32.const' && instruction.immediate === value;
+
+/** If a six-word kind-5 descriptor starts at `index`, return the local that holds it. */
+const descriptorStart = (body: I[], index: number): string | undefined => {
+    const first = body[index];
+    if (!first || !isStore(first, 0) || first.args.length !== 2) return undefined;
+    const [address, value] = first.args;
+    if (!isLocalGet(address) || !isConstant(value, transparentLensKind)) return undefined;
+    const local = address.immediate as string;
+    for (const [step, offset] of [4, 8, 12, 16, 20].entries()) {
+        const store = body[index + 1 + step];
+        if (!store || !isStore(store, offset) || store.args.length !== 2) return undefined;
+        const stored = store.args[0];
+        if (!isLocalGet(stored) || stored.immediate !== local) return undefined;
+    }
+    return local;
+};
+
+/**
+ * A probe called after every kind-5 descriptor is initialized. It validates the construction
+ * invariant inside Wasm and records the pointer in an arena buffer for the host-side checks.
+ */
+const probeFunction = (): WasmFunction => {
+    const fn = func(PROBE, 1);
+    fn.locals = [{ name: 'target', type: 'i32' }];
+    const markBad = () =>
+        ins(
+            'global.set',
+            [ins('i32.add', [ins('global.get', [], 'probe_bad'), i32(1)])],
+            'probe_bad',
+        );
+    fn.body = [
+        // Reserve the record buffer lazily; 4096 bytes hold far more pointers than any fixture.
+        {
+            op: 'if',
+            args: [ins('i32.eqz', [ins('global.get', [], 'record_base')])],
+            then: [
+                ins(
+                    'global.set',
+                    [ins('call', [i32(PROBE_BUFFER_BYTES)], 'allocate')],
+                    'record_base',
+                ),
+            ],
+            else: [],
+        },
+        ins('local.set', [ins('i32.load', [get('p0')], 4)], 'target'),
+        // A fresh transparent borrow never targets another transparent borrow.
+        {
+            op: 'if',
+            args: [
+                ins('i32.eq', [
+                    ins('i32.load', [ins('local.get', [], 'target')]),
+                    i32(transparentLensKind),
+                ]),
+            ],
+            then: [markBad()],
+            else: [],
+        },
+        // A new descriptor starts unfinished.
+        {
+            op: 'if',
+            args: [ins('i32.ne', [ins('i32.load', [get('p0')], 20), i32(0)])],
+            then: [markBad()],
+            else: [],
+        },
+        // Successive constructions must have distinct addresses.
+        {
+            op: 'if',
+            args: [
+                ins('i32.and', [
+                    ins('i32.ne', [ins('global.get', [], 'probe_count'), i32(0)]),
+                    ins('i32.eq', [get('p0'), ins('global.get', [], 'probe_last')]),
+                ]),
+            ],
+            then: [markBad()],
+            else: [],
+        },
+        ins(
+            'i32.store',
+            [
+                ins('i32.add', [
+                    ins('global.get', [], 'record_base'),
+                    ins('i32.mul', [ins('global.get', [], 'probe_count'), i32(4)]),
+                ]),
+                get('p0'),
+            ],
+            0,
+        ),
+        ins('global.set', [get('p0')], 'probe_last'),
+        ins(
+            'global.set',
+            [ins('i32.add', [ins('global.get', [], 'probe_count'), i32(1)])],
+            'probe_count',
+        ),
+        i32(0),
+    ];
+    return fn;
+};
+
+/** Insert the probe after every six-word kind-5 descriptor construction, recursively. */
+const insertProbes = (body: I[]): I[] => {
+    const result: I[] = [];
+    for (let index = 0; index < body.length; index++) {
+        const local = descriptorStart(body, index);
+        if (local !== undefined) {
+            result.push(...body.slice(index, index + 6));
+            result.push(ins('drop', [ins('call', [ins('local.get', [], local)], PROBE)]));
+            index += 5;
+            continue;
+        }
+        const instruction = body[index];
+        result.push({
+            ...instruction,
+            args: insertProbes(instruction.args),
+            then: instruction.then ? insertProbes(instruction.then) : instruction.then,
+            else: instruction.else ? insertProbes(instruction.else) : instruction.else,
+        });
+    }
+    return result;
+};
+
+/**
+ * Test-only instrumentation of a real lowered module. `main` normally rewinds the arena on
+ * return; the probe runs inside `main`, so keeping the heap past its high-water mark leaves the
+ * recorded descriptors intact for post-run completion checks.
+ */
+const probeModule = (source: string): { module: WasmModule; callbackSlot: number } => {
+    const module = lowerWasm(compile(source).concrete, memory);
+    for (const name of PROBE_GLOBALS) module.globals.push({ name, value: 0, mutable: true });
+    module.globals.push({ name: RESTORE_COUNT, value: 0, mutable: true });
+    const main = module.functions.find((fn) => fn.name === 'main');
+    if (!main) throw Error('Missing main');
+    const trailing = main.body.at(-1);
+    if (trailing?.op === 'global.set' && trailing.immediate === 'heap') main.body.pop();
+
+    module.functions.push(probeFunction());
+    const callback = func(RESTORE_CALLBACK, 1);
+    callback.body = [
+        ins(
+            'global.set',
+            [ins('i32.add', [ins('global.get', [], RESTORE_COUNT), i32(1)])],
+            RESTORE_COUNT,
+        ),
+        i32(0),
+    ];
+    module.functions.push(callback);
+    module.table.push(RESTORE_CALLBACK);
+    // Table slot zero is null, so a callback slot is its index in `module.table` plus one.
+    const callbackSlot = module.table.length;
+
+    for (const fn of module.functions) if (fn.name !== PROBE) fn.body = insertProbes(fn.body);
+
+    for (const name of PROBE_GLOBALS) module.exports.push({ name, kind: 'global', value: name });
+    module.exports.push(
+        { name: RESTORE_COUNT, kind: 'global', value: RESTORE_COUNT },
+        { name: PROBE, kind: 'function', value: PROBE },
+        { name: 'lens_get', kind: 'function', value: 'lens_get' },
+        { name: 'lens_set', kind: 'function', value: 'lens_set' },
+        { name: 'lens_finish', kind: 'function', value: 'lens_finish' },
+    );
+    return { module, callbackSlot };
+};
+
+const runProbe = (source: string) => {
+    const { module, callbackSlot } = probeModule(source);
+    const result = runWasm(encodeWasm(module));
+    const exports = result.instance.exports as unknown as ProbeExports;
+    const count = globalValue(exports, 'probe_count');
+    const base = globalValue(exports, 'record_base');
+    const view = new DataView(exports.memory.buffer);
+    const pointers = Array.from({ length: count }, (_, n) => view.getUint32(base + n * 4, true));
+    return { result, exports, pointers, bad: globalValue(exports, 'probe_bad'), callbackSlot };
+};
+
+describe('reborrow construction on Wasm', () => {
+    for (const [label, source] of [
+        ['increment', increment(3)],
+        ['focus', focusAndAcquire(3)],
+    ] as const)
+        it(`records canonical transparent descriptors in the ${label} loop`, () => {
+            const { pointers, bad, exports } = runProbe(source);
+            expect(pointers.length).toBeGreaterThan(0);
+            expect(bad).toBe(0);
+            const view = new DataView(exports.memory.buffer);
+            for (const pointer of pointers) {
+                expect(view.getUint32(pointer, true)).toBe(transparentLensKind);
+                // The target may be a cell or a projection, but never another transparent lens.
+                expect(view.getUint32(view.getUint32(pointer + 4, true), true)).not.toBe(
+                    transparentLensKind,
+                );
+            }
+            for (let n = 1; n < pointers.length; n++) expect(pointers[n]).not.toBe(pointers[n - 1]);
+        });
+
+    it('finishes a recorded child twice without touching its target', () => {
+        const { exports, pointers } = runProbe(increment(3));
+        let view = new DataView(exports.memory.buffer);
+        const index = pointers.findIndex((pointer) => {
+            const target = view.getUint32(pointer + 4, true);
+            return view.getUint32(pointer + 20, true) === 0 && view.getUint32(target, true) === 0;
+        });
+        expect(index).toBeGreaterThanOrEqual(0);
+        const child = pointers[index];
+        const target = view.getUint32(child + 4, true);
+
+        expect(exports.lens_finish(child)).toBe(0);
+        expect(exports.lens_finish(child)).toBe(0);
+
+        view = new DataView(exports.memory.buffer);
+        expect(view.getUint32(child + 20, true)).toBe(1);
+        expect(view.getUint32(target + 20, true)).toBe(0);
+        expect(exports.lens_set(target, 4242)).toBe(0);
+        expect(exports.lens_get(target)).toBe(4242);
+    });
+
+    it('runs a deferred restoration exactly once and a transparent child never runs it', () => {
+        const { exports, callbackSlot } = runProbe(increment(3));
+        const inner = makeDescriptor(exports, 0);
+        const owner = makeDescriptor(exports, 4, { target: inner, callback: callbackSlot });
+        const child = makeDescriptor(exports, transparentLensKind, { target: owner });
+
+        exports.lens_finish(child);
+        exports.lens_finish(child);
+        expect(globalValue(exports, RESTORE_COUNT)).toBe(0);
+        expect(new DataView(exports.memory.buffer).getUint32(owner + 20, true)).toBe(0);
+
+        exports.lens_finish(owner);
+        expect(globalValue(exports, RESTORE_COUNT)).toBe(1);
+        expect(new DataView(exports.memory.buffer).getUint32(owner + 20, true)).toBe(1);
+
+        exports.lens_finish(owner);
+        expect(globalValue(exports, RESTORE_COUNT)).toBe(1);
+    });
+});
+
+describe('reborrow work growth on Wasm', () => {
+    const steps = (optimize: boolean) => {
+        const reads: number[] = [];
+        const writes: number[] = [];
+        for (const n of [64, 128, 256] as const) {
+            const { counters } = countRun(increment(n), optimize);
+            reads.push(counters.lens_get);
+            writes.push(counters.lens_set);
+        }
+        const deltas = (values: number[]) => ({
+            small: values[1] - values[0],
+            large: values[2] - values[1],
+        });
+        return { reads: deltas(reads), writes: deltas(writes) };
+    };
+
+    for (const optimize of OPTIMIZATIONS)
+        it(`grows linearly, not quadratically (${optimize ? 'optimized' : 'unoptimized'})`, () => {
+            const { reads, writes } = steps(optimize);
+            // Linear work doubles when the iteration count doubles; a forwarding chain approaches 4.
+            for (const delta of [reads, writes]) {
+                expect(delta.small).toBeGreaterThan(0);
+                expect(delta.large).toBeGreaterThan(0);
+                expect(delta.large / delta.small).toBeLessThan(3);
+            }
+        });
+});
+
+// Measured with a generous limit: optimized `readOnly(20000)` reaches 64 arena pages (4 MiB).
+const STACK_ITERATIONS = 20_000;
+const STACK_MEMORY_PAGES = 72;
+
+describe('reborrow stack bound on Wasm', () => {
+    const compileRead = (maxMemoryPages: number) =>
+        compileWasmSource(checkedEntry(dual(readOnly(STACK_ITERATIONS))), {
+            maxMemoryPages,
+            optimization: { optimize: true },
+        });
+
+    it('survives a final-read loop far past recursive stack depth', () => {
+        // Measure first with a generous limit, then require the chosen limit to have headroom.
+        const measured = runWasm(compileRead(4096).bytes);
+        const pages =
+            (measured.instance.exports as unknown as ProbeExports).memory.buffer.byteLength / 65536;
+        expect(pages).toBeLessThanOrEqual(STACK_MEMORY_PAGES - 4);
+
+        const result = runWasm(compileRead(STACK_MEMORY_PAGES).bytes);
+        expect(successfulValue(result.results[0])).toEqual([7, 7]);
+    });
+
+    it('traps as arena exhaustion, not a stack overflow, when memory is too small', () => {
+        // 8 pages is far below the measured 64, so the arena trap fires long before any stack.
+        expect(() => runWasm(compileRead(8).bytes)).toThrow(/Laminar trap 1/);
+    });
 });
