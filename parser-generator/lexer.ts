@@ -21,6 +21,8 @@ export type Wrapper = {
     loc: Loc;
     end?: Loc;
     separators?: SourceSeparator[];
+    /** Grammar-selected precedence for this projected wrapper. */
+    listPrecedence?: readonly ListKind[];
 };
 export type Node =
     | { type: 'id'; text: string; loc: Loc; end?: Loc }
@@ -204,6 +206,66 @@ export const grammarConfig: Config = {
     attachedAngles: false,
     escapePolicy: 'permissive',
 };
+
+/** Exact trivia and punctuation between adjacent source atoms. */
+export type SourceGap = {
+    loc: Loc;
+    end: Loc;
+    text: string;
+    separators: (SourceSeparator & { kind: ':' })[];
+};
+export type SourceNonEmptySequence = {
+    type: 'sequence';
+    loc: Loc;
+    end: Loc;
+    leading: SourceGap;
+    head: SourceNode;
+    tail: { gap: SourceGap; atom: SourceNode }[];
+    trailing: SourceGap;
+};
+export type SourceSequence =
+    | SourceNonEmptySequence
+    | {
+          type: 'empty';
+          loc: Loc;
+          end: Loc;
+          gap: SourceGap;
+      };
+export type SourceWrapper = Omit<Wrapper, 'child' | 'listPrecedence'> & {
+    child: SourceContents;
+};
+/** Commas and semicolons have fixed structure before ambiguous layout is projected. */
+export type SourceFixedList = {
+    type: 'list';
+    kind: ',' | ';';
+    children: SourceContents[];
+    loc: Loc;
+    end: Loc;
+    separators: SourceSeparator[];
+    /** Exact spelling, including punctuation/trivia discarded by normalized printing. */
+    raw: string;
+};
+export type SourceContents = SourceSequence | SourceFixedList;
+/** Strings keep the existing list/text-id alternation; only embedded code is neutral. */
+export type SourceNode =
+    | Id
+    | Op
+    | SourceWrapper
+    | SourceFixedList
+    | {
+          type: 'list';
+          kind: '"';
+          children: (Id | SourceNonEmptySequence | SourceFixedList)[];
+          loc: Loc;
+          end: Loc;
+      };
+export type SourceLayout = { root: SourceContents };
+
+/** Strict neutral reading. Nested sequences live directly in wrappers and strings. */
+export function readSourceLayout(text: string, config = defaultConfig): SourceLayout {
+    validateConfig(config);
+    return { root: readSourceSequence(0, text, config).sequence };
+}
 
 /** A mistake the lexer found, with the source it is about. */
 export class LexError extends Error {
@@ -458,7 +520,7 @@ const readComment = (i: number, text: string, config: Config) => {
     }
 };
 
-const readId = (i: number, text: string, config: Config): void | { i: number; node: Node } => {
+const readId = (i: number, text: string, config: Config): void | { i: number; node: Id | Op } => {
     const id = matchAt(config.id, text, i);
     if (id) {
         return {
@@ -926,7 +988,7 @@ export const decodeChar = (raw: string): string =>
     raw[1] === '\\' ? readEscape(1, raw, defaultConfig).value : raw.slice(1, -1);
 
 /** A `Char` literal is an id spelled as written, so that it prints back unchanged. */
-const readChar = (loc: number, text: string, config = defaultConfig): { i: number; node: Node } => {
+const readChar = (loc: number, text: string, config = defaultConfig): { i: number; node: Id } => {
     let i = loc + 1;
     if (text[i] === "'")
         throw new LexError(loc, "a character literal cannot be empty: ''", loc + 2);
@@ -962,8 +1024,25 @@ const readString = (
     config: Config,
     state?: ReaderState,
     depth = 0,
-): { i: number; node: Node } => {
-    const nodes: Node[] = [];
+): { i: number; node: Node } =>
+    readStringWith<Node>(
+        i,
+        text,
+        config,
+        (start, opener) =>
+            readUntilCloser(start, text, config, '}', opener, state, undefined, depth + 1),
+        state,
+    );
+
+/** Share literal decoding and recovery while allowing either representation of embedded code. */
+const readStringWith = <T>(
+    i: number,
+    text: string,
+    config: Config,
+    interpolation: (start: number, opener: number) => { i: number; node?: T; closed?: boolean },
+    state?: ReaderState,
+): { i: number; node: { type: 'list'; kind: '"'; children: (Id | T)[]; loc: Loc; end: Loc } } => {
+    const nodes: (Id | T)[] = [];
     const loc = i;
     i++;
     let head = '';
@@ -978,17 +1057,7 @@ const readString = (
         if (text[i] === '$' && text[i + 1] === '{') {
             nodes.push({ type: 'id', text: head, loc: hi, end: i });
             head = '';
-            let li = i + 2;
-            const result = readUntilCloser(
-                li,
-                text,
-                config,
-                '}',
-                i + 1,
-                state,
-                undefined,
-                depth + 1,
-            );
+            const result = interpolation(i + 2, i + 1);
             if (!result) throw new LexError(i, `could not read this interpolation`, i + 2);
             if (state && result.closed === false) {
                 // An ancestor delimiter is not a trustworthy boundary for a broken string.
@@ -1040,6 +1109,259 @@ const readString = (
     const error = new LexError(loc, 'this string is never closed', loc + 1, 'suffix');
     error.label = 'needs a closing `"`';
     throw error;
+};
+
+type RawSourceGap = Omit<SourceGap, 'separators'> & { separators: SourceSeparator[] };
+type RawSourceSequence =
+    | {
+          loc: Loc;
+          end: Loc;
+          leading: RawSourceGap;
+          head: SourceNode;
+          tail: { gap: RawSourceGap; atom: SourceNode }[];
+          trailing: RawSourceGap;
+      }
+    | { loc: Loc; end: Loc; gap: RawSourceGap };
+
+/** Build the fixed list islands, keeping only colon/layout gaps in sequences. */
+const structureSourceSequence = (raw: RawSourceSequence, text: string): SourceContents => {
+    const hard = (gap: RawSourceGap) => gap.separators.filter((sep) => sep.kind !== ':');
+    const gapSlice = (gap: RawSourceGap, loc: number, end: number): SourceGap => ({
+        loc,
+        end,
+        text: text.slice(loc, end),
+        separators: gap.separators.filter(
+            (sep): sep is SourceSeparator & { kind: ':' } =>
+                sep.kind === ':' && sep.loc >= loc && sep.end <= end,
+        ),
+    });
+    const clean = (gap: RawSourceGap) => gapSlice(gap, gap.loc, gap.end);
+    const prefix = (gap: RawSourceGap) => gapSlice(gap, gap.loc, hard(gap)[0]?.loc ?? gap.end);
+    const suffix = (gap: RawSourceGap) => gapSlice(gap, hard(gap).at(-1)?.end ?? gap.loc, gap.end);
+    if ('gap' in raw) {
+        const separators = hard(raw.gap);
+        return separators.length
+            ? {
+                  type: 'list',
+                  kind: separators.some((sep) => sep.kind === ';') ? ';' : ',',
+                  children: [],
+                  loc: raw.loc,
+                  end: raw.end,
+                  separators,
+                  raw: text.slice(raw.loc, raw.end),
+              }
+            : { type: 'empty', loc: raw.loc, end: raw.end, gap: clean(raw.gap) };
+    }
+    const atoms = [raw.head, ...raw.tail.map(({ atom }) => atom)];
+    const gaps = raw.tail.map(({ gap }) => gap);
+    const group = (
+        start: number,
+        end: number,
+        leading: RawSourceGap,
+        trailing: RawSourceGap,
+    ): SourceContents => {
+        const allGaps = [leading, ...gaps.slice(start, end - 1), trailing];
+        const separators = allGaps.flatMap(hard);
+        if (!separators.length)
+            return {
+                type: 'sequence',
+                loc: leading.loc,
+                end: trailing.end,
+                leading: clean(leading),
+                head: atoms[start],
+                tail: atoms
+                    .slice(start + 1, end)
+                    .map((atom, i) => ({ gap: clean(gaps[start + i]), atom })),
+                trailing: clean(trailing),
+            };
+        const kind = separators.some((sep) => sep.kind === ';') ? ';' : ',';
+        const children: SourceContents[] = [];
+        let from = start;
+        let before: RawSourceGap = suffix(leading);
+        for (let i = start; i < end - 1; i++) {
+            if (!gaps[i].separators.some((sep) => sep.kind === kind)) continue;
+            children.push(group(from, i + 1, before, prefix(gaps[i])));
+            from = i + 1;
+            before = suffix(gaps[i]);
+        }
+        children.push(group(from, end, before, prefix(trailing)));
+        return {
+            type: 'list',
+            kind,
+            children,
+            loc: leading.loc,
+            end: trailing.end,
+            separators,
+            raw: text.slice(leading.loc, trailing.end),
+        };
+    };
+    // Newline has its existing fixed relation to comma/semicolon. A newline in
+    // an explicit separator gap continues that separator, as in the ordinary reader.
+    let from = 0;
+    let leading: RawSourceGap = raw.leading;
+    let result: SourceNonEmptySequence | undefined;
+    let pending: SourceGap | undefined;
+    const append = (content: SourceContents) => {
+        if (content.type === 'empty') throw new Error('nonempty source chunk expected');
+        const part: SourceNonEmptySequence =
+            content.type === 'sequence'
+                ? content
+                : {
+                      type: 'sequence',
+                      loc: content.loc,
+                      end: content.end,
+                      leading: { loc: content.loc, end: content.loc, text: '', separators: [] },
+                      head: content,
+                      tail: [],
+                      trailing: { loc: content.end, end: content.end, text: '', separators: [] },
+                  };
+        if (!result) {
+            result = part;
+            return;
+        }
+        result.tail.push({ gap: pending!, atom: part.head }, ...part.tail);
+        result.trailing = part.trailing;
+        result.end = part.end;
+    };
+    let split = false;
+    for (let i = 0; i < gaps.length; i++) {
+        if (gaps[i].separators.length || !gaps[i].text.includes('\n')) continue;
+        split = true;
+        append(group(from, i + 1, leading, gapSlice(gaps[i], gaps[i].loc, gaps[i].loc)));
+        pending = clean(gaps[i]);
+        leading = gapSlice(gaps[i], gaps[i].end, gaps[i].end);
+        from = i + 1;
+    }
+    if (!split) return group(0, atoms.length, raw.leading, raw.trailing);
+    append(group(from, atoms.length, leading, raw.trailing));
+    return result!;
+};
+
+/** Neutral delimiter/gap traversal; no precedence or record/block inference. */
+const readSourceSequence = (
+    start: number,
+    text: string,
+    config: Config,
+    expected?: string,
+    opener = 0,
+    depth = 0,
+): { i: number; sequence: SourceContents } => {
+    let i = start;
+    let leading: RawSourceGap | undefined;
+    let head: SourceNode | undefined;
+    const tail: { gap: RawSourceGap; atom: SourceNode }[] = [];
+    let previous: SourceNode | undefined;
+    while (true) {
+        const gapStart = i;
+        const separators: SourceSeparator[] = [];
+        while (i < text.length && !(expected && text.startsWith(expected, i))) {
+            const comment = readComment(i, text, config);
+            if (comment) {
+                config.onComment?.(comment.text, i, comment.multi);
+                i = comment.end;
+                continue;
+            }
+            if (defaultBlockComment(config) && text.startsWith('/*', i))
+                throw new LexError(i, 'this block comment is never closed', text.length, 'suffix');
+            const char = text[i];
+            if (' \t\r\n'.includes(char)) {
+                i++;
+                continue;
+            }
+            if (char !== ':' && char !== ',' && char !== ';') break;
+            if (
+                char === ':' &&
+                (matchAt(config.aftercolon, text, i + 1) || /^:[)\]}]/.test(text.slice(i, i + 2)))
+            )
+                break;
+            separators.push({ kind: char, loc: i, end: i + 1 });
+            i++;
+        }
+        const gap: RawSourceGap = {
+            loc: gapStart,
+            end: i,
+            text: text.slice(gapStart, i),
+            separators,
+        };
+        const closed = !!expected && text.startsWith(expected, i);
+        if (closed || i === text.length) {
+            if (!closed && expected) throw unclosed(text, opener, expected);
+            const raw: RawSourceSequence = head
+                ? {
+                      loc: start,
+                      end: i,
+                      leading: leading!,
+                      head,
+                      tail,
+                      trailing: gap,
+                  }
+                : { loc: start, end: i, gap };
+            return {
+                i: i + (closed ? expected!.length : 0),
+                sequence: structureSourceSequence(raw, text),
+            };
+        }
+        if (/^:[)\]}]|^[)\]}]/.test(text.slice(i, i + 2)))
+            throw unexpected(text, i + (text[i] === ':' ? 1 : 0), expected, opener);
+        if (depth > 128)
+            throw new LexError(
+                i,
+                'structural reading stopped at its depth limit',
+                text.length,
+                'limit',
+            );
+        const idop = readId(i, text, config);
+        const angle = angleOpener(i, config, idop?.node, previous);
+        let atom: SourceNode;
+        if (idop && !angle) {
+            atom = idop.node;
+            i = idop.i;
+        } else if (text[i] === '"' && config.quotes.includes('"')) {
+            const result = readStringWith<SourceNonEmptySequence | SourceFixedList>(
+                i,
+                text,
+                config,
+                (start, opener) => {
+                    const result = readSourceSequence(start, text, config, '}', opener, depth + 1);
+                    return {
+                        i: result.i - 1,
+                        closed: true,
+                        node:
+                            result.sequence.type !== 'empty' &&
+                            (result.sequence.type !== 'list' || result.sequence.children.length)
+                                ? result.sequence
+                                : undefined,
+                    };
+                },
+            );
+            atom = result.node;
+            i = result.i;
+        } else if (text[i] === "'" && config.quotes.includes("'")) {
+            const result = readChar(i, text, config);
+            atom = result.node;
+            i = result.i;
+        } else if ('([{'.includes(text[i]) || angle) {
+            const loc = i;
+            const paired = text[i] !== '<' && text[i + 1] === ':';
+            const kind = (text[i] + (paired ? ':' : '')) as WrapperKind;
+            const result = readSourceSequence(
+                i + kind.length,
+                text,
+                config,
+                closer[kind],
+                loc,
+                depth + 1,
+            );
+            atom = { type: 'wrapper', kind, loc, end: result.i, child: result.sequence };
+            i = result.i;
+        } else throw unexpected(text, i, expected, opener);
+        if (head) tail.push({ gap, atom });
+        else {
+            leading = gap;
+            head = atom;
+        }
+        previous = atom;
+    }
 };
 
 // <> might be context-sensitive tbh.

@@ -171,9 +171,15 @@ should add recovery, not change the accepted language.
 
 ## 3. Colon precedence embeds language context in the reader
 
-**Status: open.** Contextual colon precedence, record/block inference and the matcher's
-single-table coercion remain unchanged. Moving interpretation into explicit grammar
-contexts requires the compatibility experiment described here.
+**Status: opt-in prototype available; production migration open.** See
+[grammar-owned layout prototype](grammar-owned-layout.md) for the proposed context
+matrix, implementation, grammar simplification demo and corpus results. The default
+reader retains contextual precedence and record/block inference. Neutral input now
+uses direct head/tail sequences for ambiguous colon/space/newline layout, while
+commas and semicolons form ordinary lists. Wrappers and interpolations own their
+contents directly, with string text remaining IDs. Projected wrappers carry their own precedence metadata; existing
+reader trees retain historical matcher behavior. Rule-directed frontend context
+selection remains open.
 
 **Priority: main architectural constraint.** See
 [precedence tables](../../parser-generator/lexer.ts#L462) and
