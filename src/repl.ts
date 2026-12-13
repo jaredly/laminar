@@ -5,13 +5,65 @@
 import { locate, spanAt, type CompileStage, type Diagnostic, type Span } from './diagnostics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { CompileError, checkSourceWithItems } from './frontend.ts';
+import { builtinSourceBindings } from './frontend/builtin-modules.ts';
+import { preludeConstructors, preludeTypes } from './frontend/builtins.ts';
 import { displayChar, sourceEscapes } from './frontend/display.ts';
 import type { TopItem } from './frontend/ast.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
+import { tagOf, typeOf } from './frontend/identity.ts';
+import { builtinTypeArity } from './frontend/type-names.ts';
+import { printSchemeSpans } from './frontend/types.ts';
 import { parseSource, type ParsedItem } from './parse.ts';
 import { report } from './runtime-values.ts';
 import { startTypedProgram } from './eval-typed.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
+
+/** One definition every REPL session starts with, as the session header lists it. */
+export type ReplPreludeEntry = {
+    name: string;
+    /** A term's inferred type, or a type's own shape such as `Vector(a)`. */
+    type?: string;
+};
+
+/** Everything in scope before a session declares anything. */
+export type ReplPrelude = {
+    types: ReplPreludeEntry[];
+    terms: ReplPreludeEntry[];
+};
+
+let cachedPrelude: ReplPrelude | undefined;
+
+/**
+ * The definitions a REPL session starts with, read from the same inventories the checker seeds:
+ * the builtin and prelude types, then every term the source prelude binds — intrinsic operators,
+ * retained globals, qualified builtin members and the `Option` constructors. Host services
+ * (`print`, `spawn`, …) are absent: they belong to a selected platform, and the REPL selects
+ * none. `List` is built with `[x, ...xs]` literals, so `nil` and `cons` are not bare terms.
+ */
+export function describeReplPrelude(): ReplPrelude {
+    if (cachedPrelude) return cachedPrelude;
+    const types: ReplPreludeEntry[] = [
+        ...Object.entries(builtinTypeArity).map(([name, arity]) => ({
+            name,
+            type: arity > 0 ? `${name}(a)` : name,
+        })),
+        ...[...preludeTypes().keys()].map((name) => ({ name, type: `${name}(a)` })),
+    ];
+    const terms: ReplPreludeEntry[] = [
+        ...[...builtinSourceBindings()].map(([name, { scheme }]) => ({
+            name,
+            type: printSchemeSpans(scheme).type,
+        })),
+        ...[...preludeConstructors()]
+            .filter(([key]) => typeOf(key) === 'Option')
+            .map(([key, scheme]) => ({
+                name: tagOf(key),
+                type: printSchemeSpans(scheme).type,
+            })),
+    ];
+    cachedPrelude = { types, terms };
+    return cachedPrelude;
+}
 
 /** A piece of accepted session source, tagged with the ID of the cell it came from. */
 export type ReplFragment = { id: string; text: string };
