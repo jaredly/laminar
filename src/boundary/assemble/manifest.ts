@@ -11,6 +11,7 @@ import type {
     AssemblyTSBrowserSection,
     AssemblyTSNodeSection,
     AssemblyWasmBrowserSection,
+    AssemblyWasmDirectNodeSection,
     BoundaryDiagnostic,
     BoundaryProfile,
     ValidatedAssemblySection,
@@ -349,8 +350,8 @@ const goSection = (
 const tsSection = (
     table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
-    kind: 'ts-node' | 'ts-browser' = 'ts-node',
-): AssemblyTSNodeSection | AssemblyTSBrowserSection => {
+    kind: 'ts-node' | 'ts-browser' | 'wasm-direct-node' = 'ts-node',
+): AssemblyTSNodeSection | AssemblyTSBrowserSection | AssemblyWasmDirectNodeSection => {
     const where = `the ${kind} assembly`;
     diagnostics.push(...unknownFields(table, ['module', 'entry', 'operations', 'assets'], where));
     for (const field of ['sources', 'sourceRoots', 'includeRoots']) {
@@ -395,7 +396,7 @@ const tsSection = (
         entry: entry ?? '',
         ...(operations !== undefined ? { operations } : {}),
         assets,
-    } as AssemblyTSNodeSection | AssemblyTSBrowserSection;
+    } as AssemblyTSNodeSection | AssemblyTSBrowserSection | AssemblyWasmDirectNodeSection;
 };
 
 /**
@@ -470,7 +471,11 @@ export function validateAssemblyDeclaration(
                 : tsSection(
                       declaration,
                       diagnostics,
-                      profile === 'ts-browser' ? 'ts-browser' : 'ts-node',
+                      profile === 'ts-browser'
+                          ? 'ts-browser'
+                          : profile === 'wasm-direct-node'
+                            ? 'wasm-direct-node'
+                            : 'ts-node',
                   );
     if (diagnostics.length) return invalid(...diagnostics);
     let bindings: string | undefined;
@@ -527,6 +532,17 @@ export function defaultAssemblySection(
                 kind: profile,
                 module: '.',
                 entry: 'main.ts',
+                assets: [...assets],
+            },
+        };
+    if (profile === 'wasm-direct-node')
+        return {
+            schemaVersion: 1,
+            profile,
+            section: {
+                kind: 'wasm-direct-node',
+                module: '.',
+                entry: 'main.mjs',
                 assets: [...assets],
             },
         };

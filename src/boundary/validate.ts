@@ -8,6 +8,7 @@ import type { SemanticEffects } from '../frontend/elaborated.ts';
 import { abiFingerprint, canonicalJson, compareCodePoints } from './fingerprint.ts';
 import { backendForProfile, resolveBindings } from './bindings.ts';
 import { validateAssemblyDeclaration } from './assemble/manifest.ts';
+import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import {
     checkSignature,
     mergeWireGraphs,
@@ -35,6 +36,7 @@ import {
     DEFAULT_GENERATOR_VERSION,
     isReferenceAbi,
     REFERENCE_ABI_VERSION,
+    SUPPORTED_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
     invalid,
     sealValidatedBoundary,
@@ -62,6 +64,23 @@ const checkTargetProfile = (
     target: TargetConfig,
     diagnostics: BoundaryDiagnostic[],
 ): void => {
+    if (profile === 'wasm-direct-node') {
+        if (
+            target.abi !== 'wasm' ||
+            target.runtime !== 'wasm-node' ||
+            target.toolchain.compiler !== 'laminar-wasm' ||
+            target.triple !== 'wasm32-unknown-unknown' ||
+            target.pointerBits !== 32 ||
+            target.byteOrder !== 'little'
+        )
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile wasm-direct-node needs the 32-bit little-endian direct Wasm ABI, wasm-node runtime and laminar-wasm compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
+                ),
+            );
+        return;
+    }
     if (profile === 'c-native') {
         if (target.abi !== 'c11' || target.runtime !== 'native')
             diagnostics.push(
@@ -147,6 +166,94 @@ const checkTargetProfile = (
 
 const wrapperLoc = (input: WrapperExportInput): SourceMark | undefined => input.loc;
 
+/** Wire value kinds the direct Wasm bridge can carry in its first (stage 1) slice. */
+const WASM_WIRE_KINDS: ReadonlySet<string> = new Set([
+    'unit',
+    'bool',
+    'u8',
+    'u32',
+    'int',
+    'u64',
+    'float',
+    'string',
+]);
+
+/** Readable source spelling of a declaration identity for diagnostics (`Console.line`). */
+const definitionDisplayName = (identity: string): string => {
+    const decoded = decodeDeclarationIdentity(identity);
+    return decoded ? decoded.path.join('.') : identity;
+};
+
+/**
+ * The direct Wasm bridge's first wire subset. It is checked here, against the complete declared
+ * operation table and every selected wrapper, so an unsupported shape fails at validation rather
+ * than when (or if) lowering reaches it. Only top-level parameter/result shapes are restricted:
+ * supported kinds are all scalars, so any compound shape is refused whole.
+ */
+const checkWasmWireSubset = (
+    role: 'operation' | 'entry',
+    identity: string,
+    check: SignatureCheck,
+    loc: SourceMark | undefined,
+    diagnostics: BoundaryDiagnostic[],
+): void => {
+    const display = definitionDisplayName(identity);
+    const label = role === 'operation' ? 'Hosted operation' : 'Exported entry';
+    if (!check.wire) return;
+    const kindAt = (id: string): string => check.graph.nodes.get(id)?.shape.tag ?? 'unknown';
+    check.wire.parameters.forEach((id, index) => {
+        const kind = kindAt(id);
+        if (WASM_WIRE_KINDS.has(kind)) return;
+        diagnostics.push(
+            diag(
+                'boundary/wasm-wire-unsupported',
+                `${label} ${display} parameter ${index} has unsupported wire kind ${kind}`,
+                loc,
+                [
+                    'The first direct Wasm slice carries Unit, Bool, U8, U32, Int, U64, Float and String only',
+                ],
+                ['parameter ' + index],
+            ),
+        );
+    });
+    const resultKind = kindAt(check.wire.result);
+    if (!WASM_WIRE_KINDS.has(resultKind))
+        diagnostics.push(
+            diag(
+                'boundary/wasm-wire-unsupported',
+                `${label} ${display} result has unsupported wire kind ${resultKind}`,
+                loc,
+                [
+                    'The first direct Wasm slice carries Unit, Bool, U8, U32, Int, U64, Float and String only',
+                ],
+                ['result'],
+            ),
+        );
+    // A checked entry cannot deliver a declared error to the host until stage 2.
+    if (role === 'entry' && check.errors?.cases.length)
+        diagnostics.push(
+            diag(
+                'boundary/wasm-entry-error',
+                `${label} ${display} declares checked errors (${check.errors.cases
+                    .map((entry) => entry.name)
+                    .join(
+                        ', ',
+                    )}); the first direct Wasm slice cannot return one from a public entry`,
+                loc,
+            ),
+        );
+    // Hosted operations may raise a nullary case; payloads travel in stage 2.
+    for (const entry of check.errors?.cases ?? [])
+        if (entry.payload.length)
+            diagnostics.push(
+                diag(
+                    'boundary/wasm-error-payload',
+                    `${label} ${display} checked error case ${JSON.stringify(entry.name)} has a payload; the first direct Wasm slice supports nullary cases only`,
+                    loc,
+                ),
+            );
+};
+
 /**
  * Validate the complete boundary contract and produce the opaque representation every later
  * stage consumes. The fixture builder and production callers feed the same inputs.
@@ -167,10 +274,20 @@ export function validateBoundary(
                 `Unsupported boundary ABI version ${String(spec.abiVersion)}; expected one of ${SUPPORTED_ABI_VERSIONS.join(', ')}`,
             ),
         );
+    // The direct Wasm profile has one wire convention: ABI 1 (data only). Resources (ABI 2) and
+    // the TypeScript reference interface (ABI 3) are separate designs and are refused by name.
+    if (spec.profile === 'wasm-direct-node' && spec.abiVersion !== SUPPORTED_ABI_VERSION)
+        diagnostics.push(
+            diag(
+                'boundary/unsupported-abi',
+                `Profile wasm-direct-node supports only boundary ABI ${SUPPORTED_ABI_VERSION}, not ${String(spec.abiVersion)}`,
+            ),
+        );
     // The reference interface exists only where the program's values are the host's values, which
     // is the TypeScript profiles; any other profile refuses it by name rather than silently
     // falling back to the copying wire format.
     if (
+        spec.profile !== 'wasm-direct-node' &&
         (SUPPORTED_ABI_VERSIONS as readonly number[]).includes(spec.abiVersion) &&
         !abiAvailableOnProfile(spec.abiVersion, spec.profile)
     )
@@ -213,6 +330,15 @@ export function validateBoundary(
         diagnostics.push(diag('boundary/invalid-target', error.message));
     }
     if (target) checkTargetProfile(spec.profile, target, diagnostics);
+    // There is no scheduler in the direct Wasm runtime; admit the declaration's effect only as a
+    // clear rejection rather than letting a reachable task silently pass the synchronous contract.
+    if (spec.profile === 'wasm-direct-node' && spec.scheduler)
+        diagnostics.push(
+            diag(
+                'boundary/wasm-scheduler',
+                'Profile wasm-direct-node has no scheduler; remove the adapter scheduler declaration',
+            ),
+        );
 
     if (program.runtimeAuthority && program.runtimeAuthority.ownerId !== spec.ownerId)
         diagnostics.push(
@@ -423,6 +549,35 @@ export function validateBoundary(
                     loc,
                 ),
             );
+    }
+
+    // The direct Wasm profile's first wire subset. Walk the complete declared operation table
+    // (including operations the program never calls) and every selected wrapper.
+    if (spec.profile === 'wasm-direct-node') {
+        for (const operation of spec.operations) {
+            const check = operationChecks.get(operation.id);
+            if (check)
+                checkWasmWireSubset('operation', operation.id, check, operation.loc, diagnostics);
+            if (operation.convention === 'suspending')
+                diagnostics.push(
+                    diag(
+                        'boundary/wasm-suspending',
+                        `Hosted operation ${definitionDisplayName(operation.id)} declares a suspending convention; wasm-direct-node is synchronous`,
+                        operation.loc,
+                    ),
+                );
+        }
+        for (const exported of spec.exports) {
+            const found = wrapperChecks.get(exported.definition);
+            if (found)
+                checkWasmWireSubset(
+                    'entry',
+                    exported.definition,
+                    found.check,
+                    found.loc,
+                    diagnostics,
+                );
+        }
     }
 
     // Assembly section: structural/path validation only (no filesystem access). The selected

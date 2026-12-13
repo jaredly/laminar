@@ -9,6 +9,7 @@ export type {
     AssemblyFile,
     AssemblyGoNativeSection,
     AssemblyInput,
+    AssemblyWasmDirectNodeSection,
     BindingFileInput,
     BindingFileV1,
     BindingLocation,
@@ -68,7 +69,7 @@ export {
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
 export { emitBoundary } from './emit/index.ts';
-export { planReferenceBoundary } from './emit/plan.ts';
+export { planReferenceBoundary, planWasmBoundary } from './emit/plan.ts';
 export type {
     AssemblyRecipe,
     EmitOptions,

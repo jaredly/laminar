@@ -1,0 +1,509 @@
+// Phase 1a of the direct Wasm platform integration: boundary planning, hosted-operation
+// lowering, entry thunks and the private bridge convention. The harness below mirrors the
+// eventual generated loader (it is deliberately test-only); it instantiates the emitted bytes,
+// services `laminar_host.host_call` through the bridge codec, and drives one entry at a time.
+import { describe, expect, it } from 'bun:test';
+import {
+    buildBoundaryFixture,
+    planWasmBoundary,
+    type BuildBoundaryFixtureInput,
+    type Validation,
+    type ValidatedBoundary,
+} from '../../src/boundary/index.ts';
+import { wasmTarget } from '../../src/backend/target.ts';
+import { emitWasm } from '../../src/backends/wasm/emit.ts';
+import {
+    BRIDGE_VERSION,
+    readArgumentFrame,
+    readOutcomeFrame,
+    writeArgumentFrame,
+    writeOutcomeFrame,
+    type WasmBoundary,
+    type WireJsValue,
+} from '../../src/backends/wasm/bridge.ts';
+import { boundaryEffectAliases } from '../boundary/helpers.ts';
+
+type WasmPlan = {
+    readonly concrete: Parameters<typeof emitWasm>[0];
+    readonly boundary: WasmBoundary;
+};
+
+type HostOutcome =
+    | { status: 'ok'; value: unknown }
+    | { status: 'declared-error'; tag: string }
+    /** A deliberately malformed frame, for the trap tests. */
+    | { status: 'raw'; bytes: Uint8Array };
+
+type HostImpl = (
+    operationId: number,
+    values: readonly WireJsValue[],
+    frame: Uint8Array,
+) => HostOutcome;
+
+/**
+ * A minimal loader. It validates the bytes, supplies the `laminar` plumbing and the bridge
+ * import, checks `bridge_version`, and services one entry per call (reset before allocating the
+ * argument frame, copy the outcome, reset again).
+ */
+function instantiate(plan: WasmPlan, host: HostImpl = () => ({ status: 'ok', value: null })) {
+    const bytes = emitWasm(plan.concrete, { boundary: plan.boundary });
+    const module = new WebAssembly.Module(bytes);
+    let instance!: WebAssembly.Instance;
+    let memory!: WebAssembly.Memory;
+    let trapCode: number | undefined;
+    const allocate = (size: number): number =>
+        (instance.exports.allocate as (size: number) => number)(size);
+    const region = (ptr: number, length: number): Uint8Array =>
+        new Uint8Array(memory.buffer, ptr, length);
+    const text = (ptr: number, length: number): string =>
+        new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(region(ptr, length));
+    const string = (value: string): number => {
+        const encoded = new TextEncoder().encode(value);
+        const ptr = allocate(Math.max(encoded.length, 1));
+        region(ptr, encoded.length).set(encoded);
+        return ptr;
+    };
+    const hostCall = (operationId: number, argsPtr: number, argsLen: number): number => {
+        const hostPlan = plan.boundary.hosts[operationId];
+        if (!hostPlan) throw new Error(`bridge: unknown operation ${operationId}`);
+        const frame = region(argsPtr, argsLen).slice();
+        const values = readArgumentFrame(
+            hostPlan.parameters,
+            new DataView(memory.buffer),
+            argsPtr,
+            argsPtr + argsLen,
+        );
+        const outcome = host(operationId, values, frame);
+        let response: Uint8Array;
+        if (outcome.status === 'ok')
+            response = writeOutcomeFrame(hostPlan.result.kind, outcome.value);
+        else if (outcome.status === 'declared-error') {
+            const error = hostPlan.errors.find((entry) => entry.name === outcome.tag);
+            if (!error) throw new Error(`bridge: undeclared error ${outcome.tag}`);
+            response = writeOutcomeFrame('declared-error', error.discriminator);
+        } else response = outcome.bytes;
+        const ptr = allocate(Math.max(response.length, 1));
+        region(ptr, response.length).set(response);
+        return ptr;
+    };
+    const imports = {
+        laminar: {
+            read_line: () => string(''),
+            print_number: () => {},
+            print_int: () => {},
+            print_word: () => {},
+            print_char: () => {},
+            print_string: () => {},
+            write_string: () => {},
+            string_equal: (p: number, n: number, q: number, m: number) =>
+                Number(text(p, n) === text(q, m)),
+            format_number: () => string(''),
+            format_int: () => string(''),
+            format_word: () => string(''),
+            format_char: () => string(''),
+            quote_string: (p: number, n: number) => string(JSON.stringify(text(p, n))),
+            remainder: (a: number, b: number) => a % b,
+            putchar: () => {},
+            trap: (code: number) => {
+                trapCode = code;
+            },
+        },
+        laminar_host: { host_call: hostCall },
+    };
+    instance = new WebAssembly.Instance(module, imports);
+    memory = instance.exports.memory as WebAssembly.Memory;
+    expect((instance.exports.bridge_version as WebAssembly.Global).value).toBe(BRIDGE_VERSION);
+    const call = (index: number, values: readonly unknown[]) => {
+        const entry = plan.boundary.entries[index]!;
+        (instance.exports.reset as () => void)();
+        const frame = writeArgumentFrame(entry.parameters, values);
+        const ptr = allocate(Math.max(frame.length, 1));
+        region(ptr, frame.length).set(frame);
+        const outcomePtr = (instance.exports[`entry_${index}`] as (p: number, n: number) => number)(
+            ptr,
+            frame.length,
+        );
+        const outcome = readOutcomeFrame(
+            entry.result.kind,
+            new DataView(memory.buffer),
+            outcomePtr,
+        );
+        (instance.exports.reset as () => void)();
+        return outcome;
+    };
+    return {
+        bytes,
+        instance,
+        exports: instance.exports,
+        memory,
+        allocate,
+        call,
+        lastTrap: () => trapCode,
+        clearTrap: () => {
+            trapCode = undefined;
+        },
+    };
+}
+
+function validate(
+    input: Omit<BuildBoundaryFixtureInput, 'profile' | 'target' | 'abiVersion'> & {
+        abiVersion?: number;
+    },
+): Validation<ValidatedBoundary> {
+    const fixture = buildBoundaryFixture({
+        ...input,
+        profile: 'wasm-direct-node',
+        target: wasmTarget(),
+        abiVersion: input.abiVersion ?? 1,
+    });
+    fixture.spec.bindings = {
+        kind: 'parsed',
+        file: {
+            schemaVersion: 1,
+            abiVersion: fixture.spec.abiVersion,
+            hosted: fixture.operations.map((operation, index) => ({
+                operation: operation.id,
+                symbol: `host_${index}`,
+            })),
+            exports: fixture.exports.map((entry, index) => ({
+                definition: entry.definition,
+                symbol: `app_${index}`,
+            })),
+        },
+    };
+    return fixture.validate();
+}
+
+function accepted(
+    input: Omit<BuildBoundaryFixtureInput, 'profile' | 'target' | 'abiVersion'> & {
+        abiVersion?: number;
+    },
+): ValidatedBoundary {
+    const result = validate(input);
+    if (!result.ok) throw Error(JSON.stringify(result.diagnostics, undefined, 2));
+    return result.value;
+}
+
+const ECHO_SOURCE = `echo :: (String) => String
+fn echo(value) { value }
+
+identityInt :: (Int) => Int
+fn identityInt(value) { value }
+
+identityU64 :: (U64) => U64
+fn identityU64(value) { value }
+
+identityFloat :: (Float) => Float
+fn identityFloat(value) { value }
+
+answer :: () => Int
+fn answer() { 42 }
+`;
+
+const ECHO_EXPORTS = ['echo', 'identityInt', 'identityU64', 'identityFloat', 'answer'] as const;
+
+function echoPlan() {
+    return planWasmBoundary(
+        accepted({
+            root: '/app/main.lm',
+            modules: { '/app/main.lm': ECHO_SOURCE },
+            operations: [],
+            exports: ECHO_EXPORTS.map((name) => ({ name })),
+        }),
+    );
+}
+
+const CONSOLE_MODULE = (throws = false) => `type Console := {}
+impl Console {
+    ${throws ? 'type OutputError = [OutputFailed]' : ''}
+    line :: (String) ={${throws ? 'OutputError, ' : ''}!Stdout}> ()
+    fn line(text) { () }
+}`;
+
+const HOSTED_RUN = `import Console
+run :: () => Int
+fn run() {
+    Console.line("direct")
+    let operation = Console.line
+    operation("indirect")
+    7
+}
+`;
+
+function hostedPlan(source = HOSTED_RUN, throws = false) {
+    return planWasmBoundary(
+        accepted({
+            root: '/app/main.lm',
+            modules: { '/app/Console.lm': CONSOLE_MODULE(throws), '/app/main.lm': source },
+            operations: [{ module: '/app/Console.lm', name: 'Console.line', ownerId: 'fixture' }],
+            exports: [{ name: 'run' }],
+            effectAliases: boundaryEffectAliases,
+        }),
+    );
+}
+
+describe('wasm-direct-node: entry thunks and the bridge', () => {
+    it('round-trips a parameterized string entry and can be reset and called again', () => {
+        const plan = echoPlan();
+        const loader = instantiate(plan);
+        expect(plan.boundary.entries[0]!.parameters[0]!.kind).toBe('string');
+        expect(plan.boundary.entries[0]!.result.kind).toBe('string');
+        const first = 'héllo ☃ \u{1F600} x';
+        expect(loader.call(0, [first])).toEqual({ status: 0, value: first });
+        // The loader resets the arena between calls; a second entry still works.
+        const second = 'again — with unicode';
+        expect(loader.call(0, [second])).toEqual({ status: 0, value: second });
+        // A no-argument entry returns an exact Int.
+        expect(loader.call(4, [])).toEqual({ status: 0, value: 42n });
+    });
+
+    it('round-trips exact Int/U64 endpoints, a Float edge value and tricky strings', () => {
+        const plan = echoPlan();
+        const loader = instantiate(plan);
+        const intMin = -(2n ** 63n);
+        const intMax = 2n ** 63n - 1n;
+        expect(loader.call(1, [intMin])).toEqual({ status: 0, value: intMin });
+        expect(loader.call(1, [intMax])).toEqual({ status: 0, value: intMax });
+        expect(loader.call(2, [0n])).toEqual({ status: 0, value: 0n });
+        expect(loader.call(2, [2n ** 64n - 1n])).toEqual({ status: 0, value: 2n ** 64n - 1n });
+        const negativeZero = loader.call(3, [-0]);
+        expect(negativeZero.status).toBe(0);
+        expect(Object.is((negativeZero as { value: number }).value, -0)).toBe(true);
+        const tricky = '﻿nul\u0000byte\nend';
+        expect(loader.call(0, [tricky])).toEqual({ status: 0, value: tricky });
+    });
+});
+
+describe('wasm-direct-node: hosted operations', () => {
+    it('calls a hosted operation directly and indirectly through the wrapper table', () => {
+        const plan = hostedPlan();
+        const calls: { operationId: number; values: readonly WireJsValue[]; frame: Uint8Array }[] =
+            [];
+        const loader = instantiate(plan, (operationId, values, frame) => {
+            calls.push({ operationId, values, frame });
+            return { status: 'ok', value: null };
+        });
+        expect(loader.call(0, [])).toEqual({ status: 0, value: 7n });
+        expect(calls.map((entry) => entry.operationId)).toEqual([0, 0]);
+        expect(calls.map((entry) => entry.values)).toEqual([['direct'], ['indirect']]);
+        // The exact argument frame is the length-prefixed UTF-8 encoding of the parameter.
+        const parameter = plan.boundary.hosts[0]!.parameters[0]!;
+        expect(calls[0]!.frame).toEqual(writeArgumentFrame([parameter], ['direct']));
+        expect(calls[1]!.frame).toEqual(writeArgumentFrame([parameter], ['indirect']));
+    });
+
+    it('maps a nullary declared error discriminator to the concrete tag by name', () => {
+        const plan = hostedPlan(
+            `import Console
+run :: () => Int
+fn run() {
+    try {
+        Console.line("fail")
+        0
+    } catch {
+        OutputFailed -> 74
+    }
+}
+`,
+            true,
+        );
+        expect(plan.boundary.hosts[0]!.errors).toEqual([
+            { name: 'OutputFailed', discriminator: 1 },
+        ]);
+        const loader = instantiate(plan, () => ({ status: 'declared-error', tag: 'OutputFailed' }));
+        expect(loader.call(0, [])).toEqual({ status: 0, value: 74n });
+    });
+});
+
+describe('wasm-direct-node: validation rejections', () => {
+    it('validates the wasm-direct-node assembly declaration and tolerates its absence', () => {
+        const withDeclaration = accepted({
+            root: '/app/main.lm',
+            modules: { '/app/main.lm': ECHO_SOURCE },
+            operations: [],
+            exports: [{ name: 'echo' }],
+            assembly: {
+                root: '/assembly',
+                profile: 'wasm-direct-node',
+                declaration: {
+                    module: 'host/wasm-direct-node',
+                    entry: 'index.mjs',
+                    operations: 'operations.mjs',
+                },
+                bindings: 'host/wasm-direct-node/bindings.json',
+            },
+        });
+        const section = withDeclaration.assemblySection?.section;
+        expect(section?.kind).toBe('wasm-direct-node');
+        if (section?.kind === 'wasm-direct-node') {
+            expect(section.module).toBe('host/wasm-direct-node');
+            expect(section.entry).toBe('index.mjs');
+            expect(section.operations).toBe('operations.mjs');
+            expect(section.bindings).toBe('host/wasm-direct-node/bindings.json');
+        }
+        // The accepted fixtures used above omit `spec.assembly` entirely; that is valid.
+        expect(echoPlan().boundary.entries).toHaveLength(ECHO_EXPORTS.length);
+    });
+
+    const unsupportedSource = `type Console := {}
+impl Console {
+    putRecord :: ({a: Int}) => ()
+    fn putRecord(value) { () }
+    putList :: (List(Int)) => ()
+    fn putList(value) { () }
+    putBytes :: (Vector(U8)) => ()
+    fn putBytes(value) { () }
+}`;
+    it('refuses unsupported wire shapes, including unused declared operations', () => {
+        const result = validate({
+            root: '/app/main.lm',
+            modules: { '/app/Console.lm': unsupportedSource, '/app/main.lm': 'import Console\n()' },
+            operations: [
+                { module: '/app/Console.lm', name: 'Console.putRecord', ownerId: 'fixture' },
+                { module: '/app/Console.lm', name: 'Console.putList', ownerId: 'fixture' },
+                { module: '/app/Console.lm', name: 'Console.putBytes', ownerId: 'fixture' },
+            ],
+            exports: [],
+        });
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        const wire = result.diagnostics.filter(
+            (entry) => entry.code === 'boundary/wasm-wire-unsupported',
+        );
+        expect(wire).toHaveLength(3);
+        expect(wire.map((entry) => entry.message)).toEqual(
+            expect.arrayContaining([
+                expect.stringContaining('putRecord parameter 0'),
+                expect.stringContaining('putList parameter 0'),
+                expect.stringContaining('putBytes parameter 0'),
+            ]),
+        );
+        expect(wire.map((entry) => entry.message)).toEqual(
+            expect.arrayContaining([
+                expect.stringContaining('record'),
+                expect.stringContaining('list'),
+                expect.stringContaining('bytes'),
+            ]),
+        );
+    });
+
+    it('refuses an exported entry with a checked error', () => {
+        const result = validate({
+            root: '/app/main.lm',
+            modules: {
+                '/app/main.lm': `type Failure = [Boom]
+run :: () ={Failure}> ()
+fn run() { throw Boom }
+`,
+            },
+            operations: [],
+            exports: [{ name: 'run' }],
+        });
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.diagnostics.map((entry) => entry.code)).toContain(
+            'boundary/wasm-entry-error',
+        );
+    });
+
+    it('refuses a checked error case with a payload', () => {
+        const result = validate({
+            root: '/app/main.lm',
+            modules: {
+                '/app/Console.lm': `type Failure = [Boom(String)]
+type Console := {}
+impl Console {
+    line :: () ={Failure}> ()
+    fn line() { () }
+}`,
+                '/app/main.lm': 'import Console\n()',
+            },
+            operations: [{ module: '/app/Console.lm', name: 'Console.line', ownerId: 'fixture' }],
+            exports: [],
+        });
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.diagnostics.map((entry) => entry.code)).toContain(
+            'boundary/wasm-error-payload',
+        );
+    });
+
+    it('refuses ABI 2/3 and a suspending operation declaration', () => {
+        const abi2 = validate({
+            root: '/app/main.lm',
+            modules: { '/app/main.lm': ECHO_SOURCE },
+            operations: [],
+            exports: [{ name: 'echo' }],
+            abiVersion: 2,
+        });
+        expect(abi2.ok).toBe(false);
+        if (!abi2.ok)
+            expect(abi2.diagnostics.map((entry) => entry.code)).toContain(
+                'boundary/unsupported-abi',
+            );
+        const abi3 = validate({
+            root: '/app/main.lm',
+            modules: { '/app/main.lm': ECHO_SOURCE },
+            operations: [],
+            exports: [{ name: 'echo' }],
+            abiVersion: 3,
+        });
+        expect(abi3.ok).toBe(false);
+        if (!abi3.ok)
+            expect(abi3.diagnostics.map((entry) => entry.code)).toContain(
+                'boundary/unsupported-abi',
+            );
+        const suspending = validate({
+            root: '/app/main.lm',
+            modules: { '/app/Console.lm': CONSOLE_MODULE(), '/app/main.lm': 'import Console\n()' },
+            operations: [
+                {
+                    module: '/app/Console.lm',
+                    name: 'Console.line',
+                    ownerId: 'fixture',
+                    convention: 'suspending',
+                },
+            ],
+            exports: [],
+            effectAliases: boundaryEffectAliases,
+        });
+        expect(suspending.ok).toBe(false);
+        if (!suspending.ok)
+            expect(suspending.diagnostics.map((entry) => entry.code)).toContain(
+                'boundary/wasm-suspending',
+            );
+    });
+});
+
+describe('wasm-direct-node: malformed frames', () => {
+    it('traps 7 on a truncated argument frame instead of decoding past it', () => {
+        const plan = echoPlan();
+        const loader = instantiate(plan);
+        loader.clearTrap();
+        (loader.exports.reset as () => void)();
+        const ptr = loader.allocate(8);
+        expect(() =>
+            (loader.exports.entry_0 as (p: number, n: number) => number)(ptr, 0),
+        ).toThrow();
+        expect(loader.lastTrap()).toBe(7);
+    });
+
+    it('traps 7 on an unknown response status and an unknown error discriminator', () => {
+        const plan = hostedPlan();
+        const badStatus = instantiate(plan, () => ({
+            status: 'raw',
+            bytes: new Uint8Array([0, 0, 0, 0, 9, 0, 0, 0]),
+        }));
+        badStatus.clearTrap();
+        expect(() => badStatus.call(0, [])).toThrow();
+        expect(badStatus.lastTrap()).toBe(7);
+
+        const badDiscriminator = instantiate(plan, () => ({
+            status: 'raw',
+            bytes: new Uint8Array([4, 0, 0, 0, 1, 0, 0, 0, 99, 0, 0, 0]),
+        }));
+        badDiscriminator.clearTrap();
+        expect(() => badDiscriminator.call(0, [])).toThrow();
+        expect(badDiscriminator.lastTrap()).toBe(7);
+    });
+});

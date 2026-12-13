@@ -16,13 +16,25 @@ import type {
 } from './types.ts';
 import { BINDING_SCHEMA_VERSION, invalid, isCProfile, valid } from './types.ts';
 
-export type BindingBackend = 'c' | 'go' | 'ts';
+export type BindingBackend = 'c' | 'go' | 'ts' | 'js';
 
 export const backendForProfile = (profile: BoundaryProfile): BindingBackend =>
-    isCProfile(profile) ? 'c' : profile === 'go-native' ? 'go' : 'ts';
+    isCProfile(profile)
+        ? 'c'
+        : profile === 'go-native'
+          ? 'go'
+          : profile === 'wasm-direct-node'
+            ? 'js'
+            : 'ts';
 
 export const backendLabel = (backend: BindingBackend): string =>
-    backend === 'c' ? 'C' : backend === 'go' ? 'Go' : 'TypeScript';
+    backend === 'c'
+        ? 'C'
+        : backend === 'go'
+          ? 'Go'
+          : backend === 'js'
+            ? 'JavaScript'
+            : 'TypeScript';
 
 const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 // Names the generated module already declares or imports.
@@ -34,6 +46,19 @@ const TS_RESERVED = new Set([
     'disposalCount',
     'setHost',
     '__laminar_host',
+]);
+// Names the generated wasm-direct loader binds. The public API and the private bridge
+// plumbing live in one module, so a foreign symbol may not shadow any of them.
+const JS_RESERVED = new Set([
+    'createProgram',
+    'program',
+    'main',
+    'exports',
+    'operations',
+    'reset',
+    'bridgeVersion',
+    'instance',
+    'memory',
 ]);
 
 // C11 keywords (6.4.1) cannot name a foreign function.
@@ -114,6 +139,11 @@ export function symbolProblem(symbol: string, backend: BindingBackend): SymbolPr
     if (backend === 'ts') {
         if (!TS_IDENTIFIER.test(symbol)) return 'invalid';
         if (TS_RESERVED.has(symbol)) return 'reserved';
+        return undefined;
+    }
+    if (backend === 'js') {
+        if (!TS_IDENTIFIER.test(symbol)) return 'invalid';
+        if (JS_RESERVED.has(symbol)) return 'reserved';
         return undefined;
     }
     if (!GO_EXPORTED_IDENTIFIER.test(symbol)) return 'invalid';

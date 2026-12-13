@@ -11,11 +11,13 @@ import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '../../backe
 import { verifyConcreteProgram } from '../../concrete-ir/verify-concrete.ts';
 import {
     concreteBlocks,
+    type ConcreteABI,
     type ConcreteProgram,
     type ConcreteBlock,
     type ConcreteCode,
     type ConcreteInstruction,
     type ConcreteLayout,
+    type ConcreteWrapper,
 } from '../../concrete-ir/concrete-ir.ts';
 import { constructorArity } from '../../concrete-ir/layout-definitions.ts';
 import {
@@ -42,6 +44,17 @@ import {
     type WasmModule,
     type ValueType,
 } from './syntax.ts';
+import {
+    BRIDGE_VERSION,
+    HEADER_BYTES,
+    HOST_IMPORT_MODULE,
+    HOST_IMPORT_NAME,
+    STATUS_DECLARED_ERROR,
+    STATUS_OK,
+    fixedWidth,
+    type WasmBoundary,
+    type WasmWireValue,
+} from './bridge.ts';
 import {
     runtime,
     load,
@@ -134,6 +147,11 @@ export type WasmOptions = {
     dispatch?: boolean;
     /** Return a single Int entry as an i32 status instead of writing the result protocol. */
     exitCode?: boolean;
+    /**
+     * An explicit platform boundary. When present, the module exports entry thunks and the private
+     * bridge instead of standalone `main`; hosted operations lower through `laminar_host.host_call`.
+     */
+    boundary?: WasmBoundary;
 };
 /**
  * Direct concrete-IR lowering. Values use an execution-scoped, boxed wasm32 representation.
@@ -150,6 +168,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     const max = options.maxMemoryPages ?? 256;
     if (!Number.isInteger(max) || max < 1 || max > 32767)
         throw new BackendDiagnostic('invalid-wasm-memory', 'maxMemoryPages must be in [1, 32767]');
+    const boundary = options.boundary;
     const module: WasmModule = {
         imports: [
             { name: 'print_number', params: ['f64'], results: [] },
@@ -185,6 +204,22 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             { name: 'rng', kind: 'global', value: 'rng' },
         ],
     };
+    if (boundary) {
+        // Boundary mode replaces standalone `main` with private bridge exports.
+        module.exports = module.exports.filter((entry) => entry.name !== 'main');
+        module.globals.push({ name: 'bridge_version', value: BRIDGE_VERSION, mutable: false });
+        module.exports.push(
+            { name: 'bridge_version', kind: 'global', value: 'bridge_version' },
+            { name: 'reset', kind: 'function', value: 'reset' },
+        );
+        if (boundary.hosts.length)
+            module.imports.push({
+                module: HOST_IMPORT_MODULE,
+                name: HOST_IMPORT_NAME,
+                params: ['i32', 'i32', 'i32'],
+                results: ['i32'],
+            });
+    }
     runtime(module);
     const layouts = new Map(program.layouts.map((l) => [l.id, l]));
     const layout = (id: string): ConcreteLayout =>
@@ -203,6 +238,13 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         const n = tagNames.indexOf(name);
         return n < 0 ? unsupported(`Unknown constructor ${name}`) : n + 1;
     };
+    /**
+     * The concrete tag for a checked-error case name. The canonical case name is the host-facing
+     * identity; the concrete union's tag numbering is independent, so resolve it exactly as
+     * `raise` does (through the reporting name).
+     */
+    const constructorTag = (name: string): number =>
+        tag(tagNames.find((n) => reportingName(n) === name) ?? name);
     const table = (name: string) => {
         let n = module.table.indexOf(name);
         if (n < 0) {
@@ -942,6 +984,210 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         b.body.push(i32(0));
         return name;
     }
+
+    // ---- Private bridge (boundary mode) -------------------------------------------------------
+    /** Encoded size of one bridge value, read from the boxed source. */
+    const bridgeValueSize = (wire: WasmWireValue, pointer: I): I => {
+        const width = fixedWidth(wire.kind);
+        return width === undefined ? add(i32(4), load(pointer, 4)) : i32(width);
+    };
+
+    /** Trap 7 unless `[start, start + length)` lies inside linear memory and starts past zero. */
+    function guardBridgeFrame(b: Builder, start: I, length: I): void {
+        const memoryBytes = () => op('i32.shl', ins('memory.size'), i32(16));
+        b.body.push(
+            iff(
+                op(
+                    'i32.or',
+                    op('i32.lt_u', start, i32(8)),
+                    op(
+                        'i32.or',
+                        op('i32.gt_u', start, memoryBytes()),
+                        op('i32.gt_u', length, op('i32.sub', memoryBytes(), start)),
+                    ),
+                ),
+                trap(7),
+            ),
+        );
+    }
+
+    /** Require at least `bytes` bytes of frame at `cursor`. */
+    function requireBridgeBytes(b: Builder, cursor: string, end: string, bytes: I): void {
+        b.body.push(
+            iff(
+                op(
+                    'i32.or',
+                    op('i32.gt_u', get(cursor), get(end)),
+                    op('i32.lt_u', op('i32.sub', get(end), get(cursor)), bytes),
+                ),
+                trap(7),
+            ),
+        );
+    }
+
+    /** Write one boxed value at `cursor`, then advance the cursor. */
+    function encodeBridgeValue(b: Builder, wire: WasmWireValue, source: I, cursor: string): void {
+        const at = () => get(cursor);
+        switch (wire.kind) {
+            case 'unit':
+                return;
+            case 'bool':
+            case 'u8':
+                b.body.push(
+                    ins('i32.store8', [at(), load(source)]),
+                    set(cursor, add(at(), i32(1))),
+                );
+                return;
+            case 'u32':
+                b.body.push(store(at(), load(source)), set(cursor, add(at(), i32(4))));
+                return;
+            case 'int':
+            case 'u64':
+                b.body.push(
+                    ins('i64.store', [at(), ins('i64.load', [source])]),
+                    set(cursor, add(at(), i32(8))),
+                );
+                return;
+            case 'float':
+                b.body.push(
+                    ins('f64.store', [at(), ins('f64.load', [source])]),
+                    set(cursor, add(at(), i32(8))),
+                );
+                return;
+            case 'string': {
+                const length = b.save(load(source, 4));
+                b.body.push(
+                    store(at(), length),
+                    ins('memory.copy', [add(at(), i32(4)), load(source), length]),
+                    set(cursor, add(at(), add(i32(4), length))),
+                );
+                return;
+            }
+        }
+    }
+
+    /** Read one boxed value from `[cursor, end)`, then advance the cursor. */
+    function decodeBridgeValue(b: Builder, wire: WasmWireValue, cursor: string, end: string): I {
+        const at = () => get(cursor);
+        switch (wire.kind) {
+            case 'unit':
+                return unit;
+            case 'bool':
+            case 'u8': {
+                requireBridgeBytes(b, cursor, end, i32(1));
+                const value = b.scalar(ins('i32.load8_u', [at()]), 'i32');
+                b.body.push(set(cursor, add(at(), i32(1))));
+                return value;
+            }
+            case 'u32': {
+                requireBridgeBytes(b, cursor, end, i32(4));
+                const value = b.scalar(ins('i32.load', [at()]), 'i32');
+                b.body.push(set(cursor, add(at(), i32(4))));
+                return value;
+            }
+            case 'int':
+            case 'u64': {
+                requireBridgeBytes(b, cursor, end, i32(8));
+                const value = b.scalar(ins('i64.load', [at()]), 'i64');
+                b.body.push(set(cursor, add(at(), i32(8))));
+                return value;
+            }
+            case 'float': {
+                requireBridgeBytes(b, cursor, end, i32(8));
+                const value = b.scalar(ins('f64.load', [at()]), 'f64');
+                b.body.push(set(cursor, add(at(), i32(8))));
+                return value;
+            }
+            case 'string': {
+                requireBridgeBytes(b, cursor, end, i32(4));
+                const length = b.save(ins('i32.load', [at()]));
+                requireBridgeBytes(b, cursor, end, op('i32.add', length, i32(4)));
+                const bytes = b.save(call('allocate', length));
+                b.body.push(
+                    ins('memory.copy', [bytes, add(at(), i32(4)), length]),
+                    set(cursor, add(at(), add(i32(4), length))),
+                );
+                return b.words([bytes, length]);
+            }
+        }
+    }
+
+    /**
+     * A hosted wrapper: encode the boxed arguments into an arena argument frame, call the private
+     * import, then decode its outcome. Status 0 returns a fresh boxed result; status 1 maps the
+     * one-based canonical discriminator to the concrete union tag by case name and sets `error`.
+     * The caller owns the wrapper's arguments, so they are not disposed here.
+     */
+    function lowerHostWrapper(
+        b: Builder,
+        wrapper: Extract<ConcreteWrapper, { kind: 'host' }>,
+        abi: ConcreteABI,
+        args: I[],
+    ): I {
+        const host = boundary?.hosts.find((entry) => entry.definition === wrapper.definition);
+        if (!host)
+            return unsupported(`Missing bridge plan for hosted operation ${wrapper.definition}`);
+        if (host.parameters.length !== args.length || abi.arguments.length !== args.length)
+            return unsupported(`Hosted operation ${wrapper.definition} lost a parameter`);
+
+        const size = host.parameters.reduce(
+            (total, wire, index) => add(total, bridgeValueSize(wire, args[index]!)),
+            i32(0),
+        );
+        const frameLength = b.save(size);
+        const frame = b.save(call('allocate', frameLength));
+        const frameCursor = b.local();
+        b.body.push(set(frameCursor, frame));
+        host.parameters.forEach((wire, index) =>
+            encodeBridgeValue(b, wire, args[index]!, frameCursor),
+        );
+
+        const response = b.save(call(HOST_IMPORT_NAME, i32(host.operationId), frame, frameLength));
+        guardBridgeFrame(b, response, i32(HEADER_BYTES));
+        const payloadLength = b.save(load(response));
+        const status = b.save(load(response, 4));
+        const payload = add(response, i32(HEADER_BYTES));
+        guardBridgeFrame(b, payload, payloadLength);
+
+        const result = b.local();
+
+        const ok = new Builder(b.fn, []);
+        const width = fixedWidth(host.result.kind);
+        if (width !== undefined)
+            ok.body.push(iff(op('i32.ne', payloadLength, i32(width)), trap(7)));
+        else {
+            ok.body.push(iff(op('i32.lt_u', payloadLength, i32(4)), trap(7)));
+            ok.body.push(iff(op('i32.ne', add(i32(4), load(payload)), payloadLength), trap(7)));
+        }
+        const payloadCursor = ok.local();
+        const payloadEnd = ok.local();
+        ok.body.push(set(payloadCursor, payload), set(payloadEnd, add(payload, payloadLength)));
+        ok.body.push(set(result, decodeBridgeValue(ok, host.result, payloadCursor, payloadEnd)));
+        ok.body.push(ret(get(result)));
+        b.body.push(iff(op('i32.eq', status, i32(STATUS_OK)), ok.body));
+
+        const declared = new Builder(b.fn, []);
+        declared.body.push(iff(op('i32.ne', payloadLength, i32(4)), trap(7)));
+        const discriminator = declared.save(load(payload));
+        for (const error of host.errors) {
+            const branch = new Builder(b.fn, []);
+            branch.body.push(
+                globalSet('error', call('make_union', i32(constructorTag(error.name)), unit)),
+                ret(unit),
+            );
+            declared.body.push(
+                iff(op('i32.eq', discriminator, i32(error.discriminator)), branch.body),
+            );
+        }
+        // An unknown discriminator is a malformed host outcome, not a checked error.
+        declared.body.push(...trap(7));
+        b.body.push(iff(op('i32.eq', status, i32(STATUS_DECLARED_ERROR)), declared.body));
+
+        // Any other status is malformed.
+        b.body.push(...trap(7));
+        return get(result);
+    }
+
     type Context = {
         b: Builder;
         values: Map<string, I>;
@@ -1567,38 +1813,10 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             b.body.push(unit);
         } else if (w.kind === 'adapt-lens-result')
             b.body.push(call(wrappers.get(w.source)!, get('p0'), ...args));
-        else unsupported('Hosted platform operations');
-    }
-    if (options.exitCode && (options.dispatch || program.entries.length !== 1))
-        unsupported('An exit status requires exactly one entry');
-    const main = func('main', options.dispatch ? 1 : 0, options.exitCode ? ['i32'] : []),
-        b = new Builder(main);
-    module.functions.push(main);
-    if (options.dispatch)
-        b.body.push(iff(op('i32.ge_u', get('p0'), i32(program.entries.length)), trap(6)));
-    for (const [n, entry] of program.entries.entries()) {
-        const c = program.code.find((c) => c.id === entry)!;
-        if (c.parameters.length) unsupported('Entry parameters need an explicit host adapter');
-        const saved = b.body,
-            body: I[] = [];
-        b.body = body;
-        const value = b.save(call(codes.get(entry)!, i32(0)));
-        body.push(iff(global('error'), trap(4)));
-        if (options.exitCode) {
-            if (layout(c.body.layout).kind !== 'i64') unsupported('An exit status requires Int');
-            const status = b.save(op('i32.wrap_i64', ins('i64.load', [value])));
-            body.push(drop(call(disposer(c.body.layout), value)), status);
-        } else {
-            body.push(
-                call('putchar', i32(30)),
-                call(printer(c.body.layout), value),
-                call('putchar', i32(10)),
-                drop(call(disposer(c.body.layout), value)),
-            );
-        }
-        b.body = saved;
-        if (options.dispatch) saved.push(iff(op('i32.eq', get('p0'), i32(n)), body));
-        else saved.push(...body);
+        else if (w.kind === 'host') {
+            if (!boundary) unsupported('Hosted platform operations');
+            b.body.push(lowerHostWrapper(b, w, abi, args));
+        } else unsupported('Hosted platform operations');
     }
     const arenaStart = Math.ceil(dataEnd / 8) * 8;
     if (arenaStart >= max * 65536)
@@ -1608,8 +1826,76 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         );
     module.memory.min = Math.max(1, Math.ceil(arenaStart / 65536));
     module.globals.find((g) => g.name === 'heap')!.value = arenaStart;
-    main.body.unshift(globalSet('heap', i32(arenaStart)), globalSet('error', i32(0)));
-    main.body.push(globalSet('heap', i32(arenaStart)));
+    if (boundary) {
+        for (const [n, entry] of boundary.entries.entries()) {
+            const thunk = func(`entry_${n}`, 2, ['i32']),
+                tb = new Builder(thunk);
+            module.functions.push(thunk);
+            module.exports.push({ name: thunk.name, kind: 'function', value: thunk.name });
+            const code = codes.get(program.entries[entry.entry] ?? '');
+            if (!code) return unsupported(`Entry ${entry.symbol} has no concrete code`);
+            // The loader has already called reset; the thunk must not reset the arena.
+            guardBridgeFrame(tb, get('p0'), get('p1'));
+            const end = tb.local();
+            tb.body.push(set(end, add(get('p0'), get('p1'))));
+            const cursor = tb.local();
+            tb.body.push(set(cursor, get('p0')));
+            const values = entry.parameters.map((wire) => decodeBridgeValue(tb, wire, cursor, end));
+            const value = tb.save(call(code, i32(0), ...values));
+            tb.body.push(iff(global('error'), trap(4)));
+            if (!entry.result.layout)
+                return unsupported(`Entry ${entry.symbol} has no concrete result layout`);
+            const payloadLength = tb.save(bridgeValueSize(entry.result, value));
+            const outcome = tb.save(call('allocate', add(i32(HEADER_BYTES), payloadLength)));
+            tb.body.push(store(outcome, payloadLength), store(outcome, i32(STATUS_OK), 4));
+            const outCursor = tb.local();
+            tb.body.push(set(outCursor, add(outcome, i32(HEADER_BYTES))));
+            encodeBridgeValue(tb, entry.result, value, outCursor);
+            tb.body.push(drop(call(disposer(entry.result.layout), value)), outcome);
+        }
+    } else {
+        if (options.exitCode && (options.dispatch || program.entries.length !== 1))
+            unsupported('An exit status requires exactly one entry');
+        const main = func('main', options.dispatch ? 1 : 0, options.exitCode ? ['i32'] : []),
+            b = new Builder(main);
+        module.functions.push(main);
+        if (options.dispatch)
+            b.body.push(iff(op('i32.ge_u', get('p0'), i32(program.entries.length)), trap(6)));
+        for (const [n, entry] of program.entries.entries()) {
+            const c = program.code.find((c) => c.id === entry)!;
+            if (c.parameters.length) unsupported('Entry parameters need an explicit host adapter');
+            const saved = b.body,
+                body: I[] = [];
+            b.body = body;
+            const value = b.save(call(codes.get(entry)!, i32(0)));
+            body.push(iff(global('error'), trap(4)));
+            if (options.exitCode) {
+                if (layout(c.body.layout).kind !== 'i64')
+                    unsupported('An exit status requires Int');
+                const status = b.save(op('i32.wrap_i64', ins('i64.load', [value])));
+                body.push(drop(call(disposer(c.body.layout), value)), status);
+            } else {
+                body.push(
+                    call('putchar', i32(30)),
+                    call(printer(c.body.layout), value),
+                    call('putchar', i32(10)),
+                    drop(call(disposer(c.body.layout), value)),
+                );
+            }
+            b.body = saved;
+            if (options.dispatch) saved.push(iff(op('i32.eq', get('p0'), i32(n)), body));
+            else saved.push(...body);
+        }
+        main.body.unshift(globalSet('heap', i32(arenaStart)), globalSet('error', i32(0)));
+        main.body.push(globalSet('heap', i32(arenaStart)));
+    }
+    if (boundary) {
+        // The loader calls reset before it allocates the argument frame, and again after copying
+        // an outcome. It is the only place the arena is rewound in boundary mode.
+        const reset = func('reset', 0, []);
+        reset.body = [globalSet('heap', i32(arenaStart)), globalSet('error', i32(0))];
+        module.functions.push(reset);
+    }
     // The canonicalizing helper is private and needs no import, export, table entry or
     // allocation. Emit it only when a lowered body calls it, so programs without reborrows do
     // not grow. The encoder resolves calls by name, so appending it last is fine.

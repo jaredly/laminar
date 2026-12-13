@@ -429,6 +429,10 @@ export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
                 runtime: 'native',
                 features: [],
             });
+        default:
+            throw Error(
+                `Profile ${profile} has no contract-check target until the direct Wasm platform integration lands`,
+            );
     }
 }
 
@@ -446,6 +450,12 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
             return detectTarget('wasm32');
         case 'go-native':
             return detectTarget('go');
+        default:
+            // The direct Wasm profile resolves with `wasmTarget()` in the integration phase; do
+            // not silently probe an unrelated toolchain here.
+            throw Error(
+                `Profile ${profile} has no tool-probing target until the direct Wasm platform integration lands`,
+            );
     }
 }
 

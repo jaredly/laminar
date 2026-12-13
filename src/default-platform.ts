@@ -148,6 +148,15 @@ const adapters = {
             entry: 'index.js',
         },
     },
+    'wasm-direct-node': {
+        symbol: 'run',
+        operations: wasmConsole,
+        assembly: {
+            module: 'host/wasm-direct-node',
+            entry: 'index.mjs',
+            operations: 'operations.mjs',
+        },
+    },
 } satisfies Record<
     BoundaryProfile,
     { symbol: string; operations?: Record<string, string>; assembly: object }

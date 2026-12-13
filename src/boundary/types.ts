@@ -45,7 +45,13 @@ export type BoundaryProfile =
     | 'go-native'
     | 'ts-node'
     | 'ts-browser'
-    | 'wasm-browser';
+    | 'wasm-browser'
+    /**
+     * The direct (non-Emscripten) Wasm backend driven by an authored Node host module. Its host
+     * side is JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
+     * interface: it supports only boundary ABI 1.
+     */
+    | 'wasm-direct-node';
 
 /** Browser profiles produce embedded modules a page imports; they are never run directly. */
 export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
@@ -152,6 +158,25 @@ export type AssemblyWasmBrowserSection = Omit<AssemblyCNativeSection, 'kind'> & 
 };
 
 /**
+ * A validated wasm-direct-node assembly declaration. Like ts-node, the host `module` is a
+ * directory of authored ESM sources staged into the artifact; `entry` names the host-owned
+ * driver inside it and `operations` the module exporting foreign hosted-operation
+ * implementations. No TypeScript compilation is involved: the files are authored `.mjs`.
+ */
+export type AssemblyWasmDirectNodeSection = {
+    readonly kind: 'wasm-direct-node';
+    /** Host `.mjs` directory staged into the artifact, relative to the assembly root. */
+    readonly module: string;
+    /** The authored `.mjs` driver inside `module`. */
+    readonly entry: string;
+    /** Authored `.mjs` exporting foreign hosted-operation implementations. */
+    readonly operations?: string;
+    /** Coordinator-assigned generated binding file, relative to the assembly root. */
+    readonly bindings?: string;
+    readonly assets: readonly AssemblyAsset[];
+};
+
+/**
  * The caller-selected profile's validated assembly section. Stage 1 never reads files: this is
  * structural/path validation only. Materialization and fingerprints belong to stage 3.
  */
@@ -163,7 +188,8 @@ export type ValidatedAssemblySection = {
         | AssemblyGoNativeSection
         | AssemblyTSNodeSection
         | AssemblyTSBrowserSection
-        | AssemblyWasmBrowserSection;
+        | AssemblyWasmBrowserSection
+        | AssemblyWasmDirectNodeSection;
 };
 
 /** One authorized hosted operation: the declaration is the typing authority. */

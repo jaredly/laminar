@@ -1,8 +1,17 @@
 // Compile the validated boundary and derive the plain marshalling plans the backends consume.
 // This is a pure function: it optimizes/specializes/lowers the checked program deterministically.
+import { BackendDiagnostic } from '../../backend/target.ts';
 import { prepareProgram } from '../../optimized-ir/optimize.ts';
 import { compileOptimizedConcreteProgram } from '../../concrete-ir/lower-concrete.ts';
 import type { ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
+import {
+    BRIDGE_VERSION,
+    type WasmBoundary,
+    type WasmBoundaryEntry,
+    type WasmBoundaryHost,
+    type WasmWireKind,
+    type WasmWireValue,
+} from '../../backends/wasm/bridge.ts';
 import type { SemanticType } from '../../frontend/elaborated.ts';
 import type {
     BoundaryErrorCasePlan,
@@ -935,6 +944,27 @@ function findBytesLayout(
 }
 
 /**
+ * The backend-neutral part of boundary compilation: optimize/specialize/lower the checked program
+ * with every selected wrapper as a root, marking the complete declared operation table as hosted.
+ * Each wrapper root becomes `ConcreteProgram.entries[index]`, so a backend can find its code and
+ * ABI by index. Kept separate so the direct Wasm plan does not depend on the C or Go emitters.
+ */
+function lowerConcreteBoundary(
+    boundary: ValidatedBoundary,
+    optimization: EmitOptions['optimization'],
+): ConcreteProgram {
+    const optimized = prepareProgram(boundary.program, optimization);
+    const roots = boundary.roots.map((root) => ({
+        unit: root.unitId,
+        arguments: [],
+        parameters: wrapperParameters(root.signature),
+    }));
+    return compileOptimizedConcreteProgram(optimized, boundary.target, roots, {
+        hostOperations: boundary.operations.map((operation) => operation.id),
+    });
+}
+
+/**
  * Optimize and concretely lower the checked program, rooting every selected wrapper. Hosted
  * operations are marked as `host` wrappers so backends never look for a runtime native.
  */
@@ -946,15 +976,7 @@ export function compileBoundary(
         throw Error(
             'Boundary ABI 3 exists only on the TypeScript profiles; there is no concrete lowering',
         );
-    const optimized = prepareProgram(boundary.program, options.optimization);
-    const roots = boundary.roots.map((root) => ({
-        unit: root.unitId,
-        arguments: [],
-        parameters: wrapperParameters(root.signature),
-    }));
-    const concrete = compileOptimizedConcreteProgram(optimized, boundary.target, roots, {
-        hostOperations: boundary.operations.map((operation) => operation.id),
-    });
+    const concrete = lowerConcreteBoundary(boundary, options.optimization);
     const wires = new WirePlans(boundary.wireTypes);
     const errors = new Map<string, BoundaryErrorPlan>();
     const rememberError = (plan: BoundaryErrorPlan) => errors.set(plan.fingerprint, plan);
@@ -1136,3 +1158,171 @@ export function compileBoundary(
 }
 
 export { goWireType, goErrorType, cErrorType, suffixOf, utf8Hex, goPascal };
+
+/** The bridge's wire kind for a word-style plan, or undefined when the shape is unsupported. */
+const wasmWireKind = (plan: WireValuePlan): WasmWireKind | undefined => {
+    switch (plan.kind) {
+        case 'unit':
+        case 'bool':
+        case 'u8':
+        case 'u32':
+        case 'int':
+        case 'u64':
+        case 'float':
+        case 'string':
+            return plan.kind;
+        default:
+            return undefined;
+    }
+};
+
+/** The concrete layout kind each wire kind must have. */
+const WASM_LAYOUT_KIND: Readonly<Record<WasmWireKind, string>> = {
+    unit: 'unit',
+    bool: 'bool',
+    u8: 'u8',
+    u32: 'u32',
+    int: 'i64',
+    u64: 'u64',
+    float: 'f64',
+    string: 'string',
+};
+
+/**
+ * Convert one wire plan and its concrete ABI layout into a bridge value. Validation has already
+ * refused unsupported shapes; this re-checks as defense in depth and never guesses a layout.
+ */
+function wasmWireValue(
+    concrete: ConcreteProgram,
+    plan: WireValuePlan,
+    layoutId: string | undefined,
+    symbol: string,
+    path: string,
+): WasmWireValue {
+    const kind = wasmWireKind(plan);
+    if (!kind)
+        throw new BackendDiagnostic(
+            'unsupported-wasm',
+            `${symbol} ${path}: wire kind ${plan.kind} is not supported by the direct Wasm bridge`,
+        );
+    if (layoutId === undefined) return { kind, layout: '' };
+    const layout = concrete.layouts.find((entry) => entry.id === layoutId);
+    if (!layout)
+        throw new BackendDiagnostic(
+            'unsupported-wasm',
+            `${symbol} ${path}: missing concrete layout ${layoutId}`,
+        );
+    if (layout.kind !== WASM_LAYOUT_KIND[kind])
+        throw new BackendDiagnostic(
+            'unsupported-wasm',
+            `${symbol} ${path}: wire kind ${kind} does not match concrete layout ${layout.kind} (${layoutId})`,
+        );
+    return { kind, layout: layoutId };
+}
+
+/**
+ * Plan the direct Wasm boundary: the lowered concrete program plus the private bridge's entry and
+ * hosted-operation tables. Operation IDs are the index in `boundary.operations`, so the table is
+ * deterministic and the generated loader can emit the same mapping. Entry `entry` is the index
+ * into `ConcreteProgram.entries`, which was rooted in `boundary.roots` order.
+ */
+export function planWasmBoundary(boundary: ValidatedBoundary): {
+    readonly concrete: ConcreteProgram;
+    readonly boundary: WasmBoundary;
+} {
+    if (isReferenceAbi(boundary.abiVersion))
+        throw Error(
+            'Boundary ABI 3 exists only on the TypeScript profiles; the direct Wasm bridge uses ABI 1',
+        );
+    const concrete = lowerConcreteBoundary(boundary, undefined);
+    const wires = new WirePlans(boundary.wireTypes);
+
+    const entries: WasmBoundaryEntry[] = boundary.roots.map((root, index) => {
+        const entryId = concrete.entries[index];
+        const code = concrete.code.find((candidate) => candidate.id === entryId);
+        if (!code)
+            throw new BackendDiagnostic(
+                'unsupported-wasm',
+                `Exported entry ${root.definition} has no concrete code`,
+            );
+        const abi = concrete.abis.find((candidate) => candidate.id === code.abi);
+        if (!abi)
+            throw new BackendDiagnostic(
+                'unsupported-wasm',
+                `Exported entry ${root.definition} has no concrete ABI`,
+            );
+        if (abi.arguments.length !== root.wire.parameters.length)
+            throw new BackendDiagnostic(
+                'unsupported-wasm',
+                `Exported entry ${root.definition} lost a parameter during lowering`,
+            );
+        const signature = signaturePlan(root.wire, root.errors, wires, root.containers);
+        const symbol = root.binding.symbol;
+        return {
+            symbol,
+            entry: index,
+            parameters: signature.parameters.map((plan, parameter) =>
+                wasmWireValue(
+                    concrete,
+                    plan,
+                    abi.arguments[parameter],
+                    symbol,
+                    `parameter ${parameter}`,
+                ),
+            ),
+            result: wasmWireValue(concrete, signature.result, abi.result, symbol, 'result'),
+        };
+    });
+
+    const hosts: WasmBoundaryHost[] = boundary.operations.map((operation, operationId) => {
+        const symbol = operation.binding.symbol;
+        const signature = signaturePlan(
+            operation.wire,
+            operation.errors,
+            wires,
+            operation.containers,
+        );
+        const wrapper = concrete.wrappers.find(
+            (candidate) => candidate.kind === 'host' && candidate.definition === operation.id,
+        );
+        const abi = wrapper
+            ? concrete.abis.find((candidate) => candidate.id === wrapper.abi)
+            : undefined;
+        if (abi && abi.arguments.length !== operation.wire.parameters.length)
+            throw new BackendDiagnostic(
+                'unsupported-wasm',
+                `Hosted operation ${operation.id} lost a parameter during lowering`,
+            );
+        const errors = operation.errors.cases.map((entry) => {
+            if (entry.payload.length)
+                throw new BackendDiagnostic(
+                    'unsupported-wasm',
+                    `${symbol}: checked error case ${JSON.stringify(entry.name)} has a payload; stage 1 supports nullary cases only`,
+                );
+            return { name: entry.name, discriminator: entry.discriminator };
+        });
+        return {
+            definition: operation.id,
+            symbol,
+            operationId,
+            parameters: signature.parameters.map((plan, parameter) =>
+                wasmWireValue(
+                    concrete,
+                    plan,
+                    abi?.arguments[parameter],
+                    symbol,
+                    `parameter ${parameter}`,
+                ),
+            ),
+            // An unused declaration has no concrete wrapper (and so no ABI); it is never called,
+            // but the loader still inventories it. Its wire kind is enough.
+            result: wasmWireValue(concrete, signature.result, abi?.result, symbol, 'result'),
+            errors,
+        };
+    });
+
+    return {
+        concrete,
+        boundary: { bridgeVersion: BRIDGE_VERSION, entries, hosts },
+    };
+}

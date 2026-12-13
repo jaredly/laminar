@@ -320,6 +320,7 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                     'ts-node',
                     'ts-browser',
                     'wasm-browser',
+                    'wasm-direct-node',
                 ].includes(x.profile) &&
                 Number.isInteger(x.abiVersion) &&
                 (x.assembly === undefined ||
@@ -1070,7 +1071,9 @@ export function preparePlatformProject(input: PlatformProjectInput) {
                         ? 'c'
                         : adapter.profile === 'go-native'
                           ? 'go'
-                          : 'ts',
+                          : adapter.profile === 'wasm-direct-node'
+                            ? 'wasm'
+                            : 'ts',
                     input.target,
                 );
                 return service;
