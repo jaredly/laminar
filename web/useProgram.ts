@@ -4,6 +4,7 @@ import { CompileError } from '../src/frontend.ts';
 import { runtimeError } from './runtime-error.ts';
 import { checkPlaygroundSource, platformOnlyMessage, playgroundResult } from './platform.ts';
 import { startTypedProgram, type Execution } from '../src/eval-typed.ts';
+import { demoIoForeign, type MemoryFiles } from './demo-io-host.ts';
 
 /** The page is frozen while the program computes, so this bounds each stretch between pauses. */
 const maxStepsBetweenPauses = 5_000_000;
@@ -24,7 +25,7 @@ type Run = {
 };
 
 /** Runs a program a pause at a time, showing its output and collecting its input. */
-export function useProgram() {
+export function useProgram(files: MemoryFiles) {
     const [output, setOutput] = React.useState('');
     const [result, setResult] = React.useState('');
     /** What was deferred to traps in the program being run. */
@@ -59,8 +60,8 @@ export function useProgram() {
      * `""` at the timeout or end of input) requests from the console UI. These are the same
      * primitive host semantics as `demo-io`'s ts-node adapter; a browser cannot block, so the
      * request protocol replaces the adapter's synchronous reads. The browser also has no
-     * synchronous filesystem, so the file host services are not provided; random numbers use the
-     * runtime's clock seed.
+     * synchronous filesystem, so a platform's file operations use the playground's in-memory one;
+     * random numbers use the clock as their seed.
      */
     const advance = (run: Run, answer = '') => {
         run.steps = 0;
@@ -122,6 +123,9 @@ export function useProgram() {
                     // suspension requests that `advance` answers, not as blocking callbacks.
                     stdout: (text) => write(run, text),
                     maxSteps: Infinity,
+                    ...(checked.hosted && {
+                        foreign: demoIoForeign(checked.hosted.operations, files),
+                    }),
                     onStep: () => {
                         if (++run.steps > maxStepsBetweenPauses)
                             throw new Error('Stopped: too many steps without pausing for input');

@@ -83,17 +83,34 @@ export function inspectSource(
             }
         }
         if (backend === 'ts') {
-            const lowered = lowerTs(program, {});
+            const lowered = lowerTs(program, {
+                ...(checked.hosted && { hostOperations: checked.hosted.hostOperations }),
+            });
             result.optimized = printOptimizedProgram(lowered.optimized);
             result.code = refmt(lowered.code);
             return result;
         }
-        const compiled = compileProgram(program, checked.sources, {
-            target: backends[backend].target,
-            onOptimized: (optimized) => {
-                result.optimized = printOptimizedProgram(optimized);
-            },
-        });
+        let compiled;
+        try {
+            compiled = compileProgram(program, checked.sources, {
+                target: backends[backend].target,
+                onOptimized: (optimized) => {
+                    result.optimized = printOptimizedProgram(optimized);
+                },
+            });
+        } catch (error) {
+            // A platform's hosted operations are bound by its adapter, which the playground
+            // does not assemble for native targets.
+            if (
+                checked.hosted &&
+                error instanceof CompileError &&
+                error.code === 'unknown-import'
+            ) {
+                result.code = `// ${backends[backend].label} output for an application with a platform needs that\n// platform's adapter to bind its hosted operations. The playground assembles none;\n// choose the Typescript backend to see this program's generated code.\n`;
+                return result;
+            }
+            throw error;
+        }
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;
     } catch (error) {

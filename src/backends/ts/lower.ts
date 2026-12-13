@@ -590,10 +590,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const hostArgument = (expr: string, flow: SemanticFlow): string => {
         if (flow.tag === 'flow') {
             const id = resourceIdentity(flow.read);
-            return id ? `((${expr}.peek() as any).items[0])` : expr;
+            return id ? `((${expr}.peek()${js ? '' : ' as any'}).items[0])` : expr;
         }
         const id = resourceIdentity(flow.value);
-        return id ? `((${expr} as any).items[0])` : expr;
+        return id ? `((${expr}${js ? '' : ' as any'}).items[0])` : expr;
     };
     const hostResult = (expr: string, flow: SemanticFlow): string => {
         const value = flow.tag === 'flow' ? flow.read : flow.value;
@@ -611,7 +611,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             // created (`__lm_ops`); the other interfaces call the static host module's export.
             const host = options.reference
                 ? `__lm_ops[${q(hostSymbol)}]`
-                : `(__laminar_host as any)[${q(hostSymbol)}]`;
+                : `(__laminar_host${js ? '' : ' as any'})[${q(hostSymbol)}]`;
             if (i.type.tag !== 'fn') return host;
             const t = i.type;
             const wire = options.boundary?.hosts.find((entry) => entry.definition === i.definition);
@@ -675,7 +675,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const parameters = t.args
                 .map((argument, k) => `a${k}${annotation(flow(argument))}`)
                 .join(',');
-            const shim = `((f: any) => (${parameters})${annotation(
+            const shim = `((f${annotation('any')}) => (${parameters})${annotation(
                 flow(t.result),
             )} => { ${call} return ${result}; })(${host})`;
             if (!options.reference) return shim;

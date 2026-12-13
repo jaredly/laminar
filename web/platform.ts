@@ -1,6 +1,12 @@
 import { prepareDefaultPlatform, usesDefaultPlatform } from '../src/default-platform.ts';
 import { checkSourceWithItems, describeSourceItems, type SourceOptions } from '../src/frontend.ts';
 import { parseSource } from '../src/parse.ts';
+import {
+    hostedDefinitions,
+    playgroundRoot,
+    prepareBundledPlatform,
+    selectedBundledPlatform,
+} from './bundled-platforms.ts';
 
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
@@ -8,8 +14,34 @@ export function checkPlaygroundSource(
     options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> = {},
     defaultPlatform = true,
 ) {
+    const bundled = selectedBundledPlatform(source);
+    if (bundled !== undefined) {
+        const path = `${playgroundRoot}/main.lm`;
+        const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, options);
+        // Hosted operations are foreign: each is bound to the adapter's symbol for it.
+        const symbols = project.adapter.operations ?? {};
+        const hostOperations = new Map<string, string>();
+        for (const [name, id] of hostedDefinitions(project.operations))
+            if (symbols[name]) hostOperations.set(id, symbols[name]);
+        return {
+            program: project.program,
+            platform: true,
+            sources: project.checked.graph.sources,
+            diagnostics: project.checked.diagnostics,
+            items: [],
+            throwProvenance: { definitions: [] },
+            effectProvenance: { definitions: [] },
+            /** What a host needs to run the program's hosted operations. */
+            hosted: { operations: project.operations, hostOperations },
+        };
+    }
     if (!usesDefaultPlatform(source, defaultPlatform))
-        return { ...checkSourceWithItems(source, options), platform: false, sources: source };
+        return {
+            ...checkSourceWithItems(source, options),
+            platform: false,
+            sources: source,
+            hosted: undefined,
+        };
 
     const path = '/playground/main.lm';
     const project = prepareDefaultPlatform(
@@ -26,6 +58,7 @@ export function checkPlaygroundSource(
             project.checked.root,
             project.checked.graph.policy.linearTypes,
         ),
+        hosted: undefined,
     };
 }
 
@@ -50,7 +83,8 @@ export function playgroundResult(
  * This module must stay free of React and evaluator imports: the compiler worker uses it.
  */
 export function platformOnlyMessage(source: string): string | undefined {
-    if (usesDefaultPlatform(source)) return undefined;
+    if (usesDefaultPlatform(source) || selectedBundledPlatform(source) !== undefined)
+        return undefined;
     const report = parseSource(source);
     let imported: string | undefined;
     for (const item of report.items) {

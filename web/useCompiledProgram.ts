@@ -4,6 +4,7 @@ import { CompileError } from '../src/frontend.ts';
 import { runtimeError } from './runtime-error.ts';
 import { checkPlaygroundSource, platformOnlyMessage, playgroundResult } from './platform.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
+import { demoIoHostOperations, type MemoryFiles } from './demo-io-host.ts';
 import { resultProtocol, type HostRequest, type HostReply } from '../src/backends/ts/runtime.ts';
 
 /** The page is frozen while the program computes, so this bounds each stretch between pauses. */
@@ -26,7 +27,7 @@ type Run = {
  * Runs the compiled module rather than the reference evaluator. The TypeScript backend's
  * `startProgram` yields the same host requests, so input and keys behave the same way.
  */
-export function useCompiledProgram() {
+export function useCompiledProgram(files: MemoryFiles) {
     const [output, setOutput] = React.useState('');
     const [result, setResult] = React.useState('');
     /** What was deferred to traps in the program being run. */
@@ -110,9 +111,18 @@ export function useCompiledProgram() {
         };
         try {
             const checked = checkPlaygroundSource(source, options);
-            const compiled = compileTsJavaScript(checked.program, {
-                suspending: true,
-            });
+            const { hosted } = checked;
+            const compiled = compileTsJavaScript(
+                checked.program,
+                { suspending: true, ...(hosted && { hostOperations: hosted.hostOperations }) },
+                // Compiled code calls hosted operations synchronously, so the platform's files
+                // and console are served directly rather than through suspension requests.
+                hosted
+                    ? demoIoHostOperations((text) => write(run, text), files, {
+                          prompt: (message) => window.prompt(message),
+                      })
+                    : {},
+            );
             const run: Run = {
                 platform: checked.platform,
                 screen: '',
