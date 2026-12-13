@@ -469,7 +469,7 @@ const readDelta = Object.fromEntries(
         pureExercised.counts[key]! - pureSetup.counts[key]!,
     ]),
 );
-const pureDiagnostics = ['key', 'setup', 'exercise'].map((name) =>
+const pureDiagnostics = ['key', 'exercise'].map((name) =>
     diagnose(pureExercised.compiled.optimized, name),
 );
 console.log(`pure read after initialization: delta=${JSON.stringify(readDelta)}`);

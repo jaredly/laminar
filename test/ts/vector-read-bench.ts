@@ -87,26 +87,27 @@ fn copy(i, end, ~a, ~scratch) {
 } as const;
 
 /**
- * A pure read after initialization: `setup` constructs and fills a vector, then `exercise`
+ * A pure read after initialization: the entry constructs and fills a vector, then `exercise`
  * reads it `iterations` times without writing. Compiling it at 0 and N iterations lets the
  * measurement helper subtract setup traffic and see preparation writes caused by reads.
+ *
+ * The entry constructs `Vector.array` directly rather than receiving a `setup()` call result:
+ * Phase 3's eligibility analysis seeds only compiler-created array locals, and a call result is
+ * opaque to it. Construction is semantically identical, so this fixture exercises an eligible
+ * reader root while measuring the same read loop.
  */
 export const pureReadSource = (iterations: number) => `// laminar: dual
 fn key(i, ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
-fn setup(): Vector((Int, Int, Int, Int)) {
-  let mut nodes = Vector.array(4, (0, -1, -1, 1))
+fn exercise(i, end, acc, ~nodes) {
+  if i == end then acc else { exercise(i + 1, end, acc + key(i % 4, ~nodes), ~nodes) }
+}
+{ let mut nodes = Vector.array(4, (0, -1, -1, 1))
   nodes[0] := (10, 1, 2, 3)
   nodes[1] := (4, -1, 3, 2)
   nodes[2] := (20, -1, -1, 1)
   nodes[3] := (7, -1, -1, 1)
-  nodes
-}
-fn exercise(i, end, acc, ~nodes) {
-  if i == end then acc else { exercise(i + 1, end, acc + key(i % 4, ~nodes), ~nodes) }
-}
-{ let mut v = setup()
-  exercise(0, ${iterations}, 0, ~v) }`;
+  exercise(0, ${iterations}, 0, ~nodes) }`;
 
 export const benchmarkRoot = resolve(import.meta.dir, '../../bench/algorithms');
 

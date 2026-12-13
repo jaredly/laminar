@@ -9,6 +9,7 @@ import { tsTypes } from './types.ts';
 import { TsNames, genericName, localNames } from './names.ts';
 import { scalarLowering } from './scalars.ts';
 import { focusBacking, type SymbolicView } from './views.ts';
+import { analyzeVectorAccess, type AccessDecision } from './vector-access.ts';
 import { prepareProgram } from '../../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
@@ -256,6 +257,23 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         ),
     );
     const suspending = options.suspending ?? detectsTasks;
+    // Phase 3: a reader proven eligible by the TypeScript-specific analysis emits a direct
+    // checked read instead of an element lens, tuple reconstruction and generic scalar copy.
+    // Library/reference/host-module builds, exported definitions, debug, optimization-disabled
+    // and suspending programs keep the generic body. The analysis never mutates the program.
+    const vectorAccess =
+        optimized.passesEnabled &&
+        !options.debug &&
+        !suspending &&
+        !library &&
+        !options.reference &&
+        !options.hostModule
+            ? analyzeVectorAccess(optimized, {
+                  exported: new Set(
+                      exportSpecs.flatMap((spec) => (spec.definition ? [spec.definition] : [])),
+                  ),
+              })
+            : undefined;
     const units = new Map(program.units.filter((u) => u.definition).map((u) => [u.definition!, u]));
     const roots: IRUnit[] = [];
     if (library) {
@@ -803,6 +821,44 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const reference = (id: string): Expression =>
             recipes.get(id) ?? { kind: 'reference', id, spelling: spelling(id) };
         const name = (id: string): string => printExpression(reference(id));
+        // Emit a proven reader's body from the definition's own (possibly generic) signature.
+        // `decision.element` is the concrete seed type at the proven call sites, which would
+        // disagree with the generic signature, so unwrap the definition parameter instead.
+        const readerValueType = (value: SemanticFlow | undefined): SemanticType | undefined =>
+            value?.tag === 'flow' ? value.read : value?.tag === 'plain' ? value.value : undefined;
+        const fastReaderBody = (decision: AccessDecision): string | undefined => {
+            const shape = decision.shape;
+            const valueType = readerValueType(f.type.args[shape.valueParameter]);
+            const lens = parameterNames[shape.valueParameter];
+            if (!valueType || !lens) return undefined;
+            if (shape.kind === 'vector-field') {
+                const at = parameterNames[shape.indexParameter];
+                const element =
+                    valueType.tag === 'con' &&
+                    valueType.name === 'Vector' &&
+                    valueType.args.length === 1
+                        ? valueType.args[0]
+                        : undefined;
+                const fieldType = element?.tag === 'tuple' ? element.items[shape.field] : undefined;
+                if (!at || !element || !fieldType) return undefined;
+                const guard =
+                    shape.guard === 'nonnegative-index'
+                        ? `if(${at}<0)return ${literal({ int: '0' })};`
+                        : '';
+                return `${guard}return rt.scalarRead${typeArgs([type(fieldType)])}(rt.readElement${typeArgs([type(element)])}(${at},${lens},${exact}),[${shape.field}]);`;
+            }
+            const fieldType = valueType.tag === 'tuple' ? valueType.items[shape.field] : undefined;
+            if (!fieldType) return undefined;
+            return `return rt.scalarRead${typeArgs([type(fieldType)])}(${lens}.peek(),[${shape.field}]);`;
+        };
+        // A fast body replaces everything the ordinary prologue would declare, so only an
+        // unowned, non-tail, non-pending, context-free plan may use it.
+        const reader = declaration ? vectorAccess?.fastReader(declaration) : undefined;
+        const fast =
+            reader && !plan.owned && !plan.tail && !plan.pending && !plan.context
+                ? reader
+                : undefined;
+        const fastBody = fast ? fastReaderBody(fast) : undefined;
         const terminalMoves = new Set<Instruction>();
         if (!options.debug && !plan.tail && !plan.pending && !plan.owned) {
             const storage = optimized.facts.storage.find((s) => s.root === f.body)!;
@@ -820,8 +876,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             if (
                 !p.lensPlace &&
                 p.pattern.kind === 'bind' &&
-                !plan.cells.has(p.pattern.slot.place) &&
-                !plan.tail
+                // A fast body references parameters directly and has no `let` prologue.
+                (fastBody !== undefined || (!plan.cells.has(p.pattern.slot.place) && !plan.tail))
             ) {
                 const id = p.pattern.slot.place;
                 directParameters.add(id);
@@ -830,7 +886,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         });
         const directLensParameters = new Set<string>();
         f.parameters.forEach((p, k) => {
-            if (p.lensPlace && !options.debug && !plan.tail && !plan.owned) {
+            if (
+                p.lensPlace &&
+                (fastBody !== undefined || (!options.debug && !plan.tail && !plan.owned))
+            ) {
                 directLensParameters.add(p.lensPlace);
                 recipes.set(p.lensPlace, {
                     kind: 'reference',
@@ -2306,16 +2365,18 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 return `${name(p.lensPlace)} = ${parameterNames[k]};${f.type.args[k]?.tag === 'flow' && f.type.args[k].owned ? `ownedState.hold(${q(p.lensPlace)},${parameterNames[k]});` : ''}\n`;
             })
             .join('');
-        const body = block(
-            f.body,
-            !!declaration,
-            {
-                plain: options.debug && plan.owned ? 'ownedState.checkExit();' : '',
-                lens: options.debug && plan.owned ? 'ownedState.checkExit();' : '',
-                prepare: '',
-            },
-            { kind: 'delegate' },
-        );
+        const body =
+            fastBody ??
+            block(
+                f.body,
+                !!declaration,
+                {
+                    plain: options.debug && plan.owned ? 'ownedState.checkExit();' : '',
+                    lens: options.debug && plan.owned ? 'ownedState.checkExit();' : '',
+                    prepare: '',
+                },
+                { kind: 'delegate' },
+            );
         const captures = f.captures
             .map(
                 (c, k) =>

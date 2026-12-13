@@ -570,12 +570,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
             });
         return Number(value);
     };
+    // A missing parent traps before any index validation or element access. Shared by the
+    // element lens and the immediate checked read so both report the same empty-place trap.
+    const parentVector = <T>(parent: Lens<Vector<T>>): Vector<T> => {
+        const v = parent.peek();
+        if (v === EMPTY) return trap('empty-place');
+        return v;
+    };
     const element = <T>(at: number | bigint, parent: Lens<Vector<T>>, exact: boolean): Lens<T> => {
-        const current = (): Vector<T> => {
-            const v = parent.peek();
-            if (v === EMPTY) return trap('empty-place');
-            return v;
-        };
+        const current = (): Vector<T> => parentVector(parent);
         const k = index(at, current(), exact);
         // Never retain an array snapshot: sibling writes and parent replacements stay visible.
         return {
@@ -591,6 +594,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
         };
     };
     const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
+    /** Read one element directly: peek the parent once and validate the original index. */
+    const readElement = <T extends readonly unknown[]>(
+        at: number | bigint,
+        parent: Lens<Vector<T>>,
+        exact: boolean,
+    ): T => {
+        const value = parentVector(parent);
+        return value.items[index(at, value, exact)]! as T;
+    };
     const slice = <T>(
         start: number | bigint,
         end: number | bigint,
@@ -893,6 +905,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         runProgram,
         scheduleProgram,
         element,
+        readElement,
         slice,
         array: <T>(length: number | bigint, value: T): Vector<T> => {
             if (length < 0) {

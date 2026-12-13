@@ -104,6 +104,20 @@ describe('real AVL readers are eligible vector-field reads', () => {
         );
     });
 
+    it('records the concrete seed while the definition signature stays generic', () => {
+        const decision = named(analysis, names, 'key');
+        // Phase 3 must emit the definition's own type variables, not this concrete seed type.
+        expect(decision.element).toEqual(intTuple(4));
+        const unit = avlOptimized.body.units.find(
+            (candidate) =>
+                candidate.definition !== undefined && names.get(candidate.definition) === 'key',
+        )!;
+        const closure = unit.entry.instructions.find((i) => i.op === 'closure');
+        if (!closure || closure.op !== 'closure') throw Error('key has no entry closure');
+        const fn = unit.functions.find((candidate) => candidate.id === closure.function)!;
+        expect(JSON.stringify(fn.parameters[1]!.pattern.type)).toContain('"variable"');
+    });
+
     it('rejects an exported reader', () => {
         const key = named(analysis, names, 'key');
         const exported = analyzeVectorAccess(avlOptimized, {
