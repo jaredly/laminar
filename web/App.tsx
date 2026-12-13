@@ -40,11 +40,18 @@ export function App() {
     const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const files = React.useMemo(() => new MemoryFiles(), []);
-    const repl = useRepl(files);
-    /** Every editor source change bumps the session's revision, invalidating stale proposals. */
+    const compiled = useCompiledProgram(files);
+    /** The compiled adapter has its own runner; auto-reload must wait for it. */
+    const compiledBusy = React.useRef(false);
+    compiledBusy.current = compiled.status !== 'idle';
+    const repl = useRepl(files, { externalBusy: () => compiledBusy.current });
+    /**
+     * Every editor source change is fed to the session, which debounces and prepares only the
+     * newest snapshot. Autoformat and example selection take the same path as typing.
+     */
     const changeCode = (source: string) => {
         setCode(source);
-        repl.noteEditorChange();
+        repl.setEditorSource(source);
     };
     const autoformat = () => {
         try {
@@ -54,9 +61,16 @@ export function App() {
             setFormatError(error instanceof Error ? error.message : String(error));
         }
     };
-    const compiled = useCompiledProgram(files);
     /** Which runner's terminal is shown: prompt cells always use the reference worker. */
     const [execution, setExecution] = React.useState<'reference' | 'compiled'>('reference');
+    // An automatic run always uses the reference worker, so show that terminal while it runs.
+    React.useEffect(() => {
+        if (repl.state.runAutomatic && repl.state.status !== 'idle') setExecution('reference');
+    }, [repl.state.runAutomatic, repl.state.status]);
+    // The compiled adapter released the slot: prepare the newest edit held during its run.
+    React.useEffect(() => {
+        if (compiled.status === 'idle') repl.notifyExternalIdle();
+    }, [compiled.status]);
     const busy = repl.state.running || compiled.status !== 'idle';
     const stop = () => {
         if (compiled.status !== 'idle') compiled.stop();
@@ -93,6 +107,7 @@ export function App() {
                   result: compiled.result,
                   typeErrors: compiled.typeErrors,
                   status: compiled.status,
+                  automatic: false,
                   sendLine: compiled.sendLine,
                   sendKey: compiled.sendKey,
               }
@@ -101,6 +116,7 @@ export function App() {
                   result: repl.state.result,
                   typeErrors: repl.state.typeErrors,
                   status: repl.state.status,
+                  automatic: repl.state.runAutomatic,
                   sendLine: repl.sendLine,
                   sendKey: repl.sendKey,
               };

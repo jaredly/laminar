@@ -20,9 +20,17 @@ export type ReplRunnerView = {
     result: string;
     typeErrors: string;
     status: ReplDriverStatus;
+    /** Whether an editor edit started the running document entry. */
+    automatic: boolean;
     sendLine: (line: string) => void;
     sendKey: (key: string) => void;
 };
+
+/** Whether focus is in the source editor, so a background run must not take it away. */
+function editingSource() {
+    const focused = document.activeElement;
+    return focused instanceof Element && focused.closest('.source-editor') !== null;
+}
 
 const where = (span: ReplSpan) => `cell ${span.cell}:${span.line}:${span.column}`;
 
@@ -218,7 +226,10 @@ function DocumentEntry({ entry }: { entry: ReplDocumentEntry }) {
     return (
         <li className="repl-entry repl-document">
             <div className="repl-entry-head">
-                <span className="repl-prompt">{entry.ran ? 'document run' : 'document load'}</span>
+                <span className="repl-prompt">
+                    {entry.ran ? 'document run' : 'document load'}
+                    {entry.automatic ? ' · auto' : ''}
+                </span>
                 <span className="repl-where">{entry.text}</span>
             </div>
             {!entry.result ? (
@@ -275,7 +286,8 @@ function ScopeHeader({ scope, outOfSync }: { scope: ReplScope; outOfSync: boolea
             <div className="repl-scope-body">
                 {outOfSync && (
                     <div className="repl-scope-stale" role="status">
-                        The editor differs from the active document. Run to reload the scope.
+                        The editor differs from the active document. A valid edit reloads the scope
+                        automatically; Run loads it now.
                     </div>
                 )}
                 <div className="repl-scope-groups">
@@ -422,6 +434,7 @@ export function ReplPanel({
     const [line, setLine] = React.useState('');
     const prompt = React.useRef<HTMLTextAreaElement>(null);
     const terminal = React.useRef<HTMLPreElement>(null);
+    const input = React.useRef<HTMLInputElement>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
     const wasBusy = React.useRef(false);
@@ -432,10 +445,21 @@ export function ReplPanel({
         if (element) element.scrollTop = element.scrollHeight;
     }, [state.entries]);
 
-    // While the program waits for a key, the terminal owns the keyboard.
+    // While the program waits for a key, the terminal owns the keyboard. An explicit Run always
+    // takes it; an automatic run leaves it with someone typing in the source editor and points
+    // them at the terminal instead (the focus button below).
     React.useEffect(() => {
-        if (runner.status === 'key') terminal.current?.focus();
-    }, [runner.status]);
+        if (runner.status !== 'key') return;
+        if (runner.automatic && editingSource()) return;
+        terminal.current?.focus();
+    }, [runner.status, runner.automatic]);
+
+    // `getInput` follows the same rule: a background run never pulls focus out of the editor.
+    React.useEffect(() => {
+        if (runner.status !== 'input') return;
+        if (runner.automatic && editingSource()) return;
+        input.current?.focus();
+    }, [runner.status, runner.automatic]);
 
     // Release input ownership when anything finishes, and put the prompt back in reach.
     React.useEffect(() => {
@@ -546,6 +570,21 @@ export function ReplPanel({
                     </span>
                     <span className="console-status">{statusLabel(runner.status)}</span>
                 </div>
+                {runner.automatic && (runner.status === 'key' || runner.status === 'input') && (
+                    <div className="repl-note" role="status">
+                        A background run is waiting for {runner.status === 'key' ? 'keys' : 'input'}
+                        .{' '}
+                        <button
+                            type="button"
+                            onClick={() =>
+                                (runner.status === 'key' ? terminal : input).current?.focus()
+                            }
+                        >
+                            Focus the {runner.status === 'key' ? 'terminal' : 'input'}
+                        </button>{' '}
+                        to answer it. Stop still releases the run.
+                    </div>
+                )}
                 <pre
                     className="console-output"
                     ref={terminal}
@@ -590,7 +629,7 @@ export function ReplPanel({
                     }}
                 >
                     <input
-                        autoFocus
+                        ref={input}
                         aria-label="Program input"
                         value={line}
                         onChange={(event) => setLine(event.target.value)}

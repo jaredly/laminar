@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test';
+import { expect, it, jest } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { runReplCell } from '../src/repl.ts';
 import type {
@@ -65,11 +65,14 @@ const workerBundle = Bun.build({
 function simulatedWorker(bundle: string) {
     let stopped = false;
     const messages: ReplWorkerMessage[] = [];
+    /** Requests the client posted, so a test can see which snapshot was prepared. */
+    const requests: ReplWorkerRequest[] = [];
     const worker: ReplDriverWorker = {
         onmessage: null,
         onerror: null,
         onmessageerror: null,
         postMessage(request) {
+            requests.push(request);
             if (!stopped) self.onmessage?.({ data: request });
         },
         terminate() {
@@ -85,7 +88,7 @@ function simulatedWorker(bundle: string) {
         },
     };
     new Function('self', bundle)(self);
-    return { worker, messages, terminated: () => stopped };
+    return { worker, messages, requests, terminated: () => stopped };
 }
 
 /** A raw worker for driving the protocol directly, without a client. */
@@ -569,7 +572,7 @@ it('runs snake through key waits and stops it while suspended', async () => {
 
 // --- Phase 3: the unified session --------------------------------------------------------------
 
-const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
+const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000, debounceMs = 500) => {
     const bundle = await workerBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
     const session = new ReplSession({
@@ -580,6 +583,7 @@ const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
         },
         files,
         timeoutMs,
+        debounceMs,
     });
     return { session, files, workers };
 };
@@ -1040,4 +1044,246 @@ it('a same-type edit applies directly and the next prompt call sees the new beha
     });
     expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(0);
     session.dispose();
+});
+
+// --- Phase 5: debounced auto-reload ------------------------------------------------------------
+
+/** Deliver queued worker messages and the replies they cause, without advancing fake timers. */
+async function flushMicrotasks(rounds = 64) {
+    for (let i = 0; i < rounds; i++) await Promise.resolve();
+}
+
+/** Wait for a condition while only microtasks run; fake timers never advance. */
+async function flushUntil(condition: () => boolean, message = 'condition') {
+    for (let i = 0; i < 256; i++) {
+        if (condition()) return;
+        await Promise.resolve();
+    }
+    throw new Error(`timed out waiting for ${message}`);
+}
+
+/** A demo-io entry that prints a label, then waits for a key. */
+const keyDocument = (label: string) =>
+    demoDocument(
+        '    Console.print("' +
+            label +
+            '")\n    let key = Console.waitKey(60000)\n    Console.print(key)',
+    );
+
+/** The sources posted in prepare requests across every worker a session made. */
+const preparedSources = (workers: ReturnType<typeof simulatedWorker>[]) =>
+    workers.flatMap((worker) =>
+        worker.requests.flatMap((request) => (request.kind === 'prepare' ? [request.source] : [])),
+    );
+
+it('debounces rapid edits and prepares only the newest snapshot', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const first = 'fn first(n: Int) { n + 1 }\n';
+        const second = 'fn second(n: Int) { n + 2 }\n';
+        const third = 'fn third(n: Int) { n + 3 }\n';
+        session.setEditorSource(first);
+        jest.advanceTimersByTime(200);
+        session.setEditorSource(second);
+        jest.advanceTimersByTime(200);
+        session.setEditorSource(third);
+        // Nothing is prepared while the edits keep resetting the timer.
+        expect(workers).toHaveLength(0);
+        jest.advanceTimersByTime(399);
+        expect(workers).toHaveLength(0);
+        jest.advanceTimersByTime(1);
+        // Exactly one snapshot reached the worker: the newest.
+        expect(workers).toHaveLength(1);
+        expect(preparedSources(workers)).toEqual([third]);
+        await flushMicrotasks();
+        expect(session.getState().activeSource).toBe(third);
+        expect(session.getState().scope.document.map((item) => item.name)).toEqual(['third']);
+        expect(workers).toHaveLength(1);
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('an invalid edit leaves the last good document active and runs nothing', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const good = 'fn helper(n: Int) { n + 1 }\n';
+        expect(await session.runDocument(good)).toEqual({ kind: 'activated', entry: false });
+        await flushMicrotasks();
+        const entries = session.getState().entries.length;
+        const before = workers.length;
+
+        session.setEditorSource('fn helper(n: Int) { n +\n');
+        jest.advanceTimersByTime(400);
+        await flushMicrotasks();
+
+        // The last good document, scope and transcript are untouched; no run was attempted.
+        expect(session.getState().activeSource).toBe(good);
+        expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
+        expect(session.getState().entries).toHaveLength(entries);
+        expect(session.getState().runError).toBeUndefined();
+        expect(session.getState().status).toBe('idle');
+        // Only a check-only preparation ran against the invalid candidate.
+        expect(
+            workers
+                .slice(before)
+                .flatMap((worker) => worker.requests)
+                .every((request) => request.kind === 'prepare'),
+        ).toBe(true);
+        // The panel's out-of-sync hint compares these two.
+        expect(session.getState().activeSource).not.toBe('fn helper(n: Int) { n +\n');
+        // The old scope is still usable.
+        expect(await session.submit('helper(1)')).toBe('accepted');
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('holds an edit made during waitKey until Stop, then prepares the newest revision', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const waiting = keyDocument('WAITING');
+        expect(await session.runDocument(waiting)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'key', 'the explicit key wait');
+        const before = workers.length;
+
+        // Several edits arrive during the wait; only the newest may be kept.
+        session.setEditorSource(keyDocument('FIRST-EDIT'));
+        jest.advanceTimersByTime(400);
+        const edited = keyDocument('EDITED');
+        session.setEditorSource(edited);
+        jest.advanceTimersByTime(400);
+        await flushMicrotasks();
+
+        // The debounced edits neither interrupted the key wait nor started a preparation.
+        expect(session.getState().status).toBe('key');
+        expect(session.getState().activeSource).toBe(waiting);
+        expect(workers).toHaveLength(before);
+
+        // Stop ends the run; only then is the newest held revision prepared and run.
+        session.stop();
+        await flushUntil(() => session.getState().activeSource === edited, 'the held revision');
+        await flushUntil(() => session.getState().status === 'key', 'the automatic key wait');
+        expect(session.getState().output).toContain('EDITED');
+        expect(session.getState().runAutomatic).toBe(true);
+        expect(preparedSources(workers.slice(before))).toEqual([edited]);
+
+        session.stop();
+        expect(session.getState().status).toBe('idle');
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('does not reopen a cancelled revision until another edit or an explicit Run', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const before = 'type Mouse := {name: String}\n';
+        expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
+        await flushMicrotasks();
+        expect(await session.submit('const june = Mouse.{name: "June"}')).toBe('accepted');
+
+        const after = 'type Mouse := {name: String, age: Int}\n';
+        session.setEditorSource(after);
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().proposal !== undefined, 'the automatic proposal');
+        expect(session.getState().proposal!.automatic).toBe(true);
+
+        session.cancelProposal();
+        expect(session.getState().proposal).toBeUndefined();
+        expect(session.getState().activeSource).toBe(before);
+        const cancelled = workers.length;
+        // Re-reporting the same text is not a new edit, and nothing else reopens the popover.
+        session.setEditorSource(after);
+        jest.advanceTimersByTime(1_000);
+        session.notifyExternalIdle();
+        await flushMicrotasks();
+        expect(session.getState().proposal).toBeUndefined();
+        expect(workers).toHaveLength(cancelled);
+
+        // An explicit Run clears the cancelled record and proposes the same revision again.
+        expect(await session.runDocument(after)).toEqual({ kind: 'proposed' });
+        expect(session.getState().proposal!.automatic).toBe(false);
+        session.cancelProposal();
+
+        // A genuinely new edit (a new revision) is offered automatically once more.
+        session.setEditorSource('type Mouse := {name: String, age: Int, color: String}\n');
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().proposal !== undefined, 'the new proposal');
+        expect(session.getState().proposal!.automatic).toBe(true);
+        session.cancelProposal();
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('an explicit Run bypasses the debounce and reruns the active document', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const document = 'fn main() {\n    Console.print("RUN")\n}\n';
+        session.setEditorSource(document);
+        expect(workers).toHaveLength(0);
+
+        expect(await session.runDocument(document)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'idle', 'the entry run');
+        expect(outputCount(workers, 'RUN')).toBe(1);
+
+        // The pending debounce was cancelled, so no second preparation or run appears later.
+        const afterRun = workers.length;
+        jest.advanceTimersByTime(2_000);
+        await flushMicrotasks();
+        expect(workers).toHaveLength(afterRun);
+        expect(outputCount(workers, 'RUN')).toBe(1);
+
+        // The editor is unchanged, yet Run reruns the active document entry.
+        expect(await session.runDocument(document)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'idle', 'the second entry run');
+        expect(outputCount(workers, 'RUN')).toBe(2);
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('marks automatic runs so the panel can avoid stealing focus', async () => {
+    const { session } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const explicit = keyDocument('EXPLICIT');
+        expect(await session.runDocument(explicit)).toEqual({ kind: 'activated', entry: true });
+        await flushUntil(() => session.getState().status === 'key', 'the explicit key wait');
+        expect(session.getState().runAutomatic).toBe(false);
+        const explicitEntry = session.getState().entries.at(-1)!;
+        expect(explicitEntry.kind === 'document' && explicitEntry.automatic).toBe(false);
+        session.stop();
+        expect(session.getState().status).toBe('idle');
+        expect(session.getState().runAutomatic).toBe(false);
+
+        // An edit starts the new document entry in the background, with automatic metadata.
+        const automatic = keyDocument('AUTOMATIC');
+        session.setEditorSource(automatic);
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().status === 'key', 'the automatic key wait');
+        expect(session.getState().runAutomatic).toBe(true);
+        expect(session.getState().output).toContain('AUTOMATIC');
+        const automaticEntry = session.getState().entries.at(-1)!;
+        expect(automaticEntry.kind === 'document' && automaticEntry.automatic).toBe(true);
+
+        // Stop uses the same ownership path and releases the automatic run.
+        session.stop();
+        expect(session.getState().status).toBe('idle');
+        expect(session.getState().runAutomatic).toBe(false);
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
 });

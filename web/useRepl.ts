@@ -12,9 +12,12 @@ const createWorker = () =>
  * The web REPL session: one execution slot for document runs and prompt cells, a prompt draft,
  * and history recall. The session owns the draft and is independent of React; this hook only
  * subscribes to it and adapts the recall history to the component.
+ *
+ * `externalBusy` lets auto-reload wait for the compiled document adapter, which has its own
+ * runner; `notifyExternalIdle` then releases the newest held revision.
  */
-export function useRepl(files: MemoryFiles) {
-    const [session] = React.useState(() => new ReplSession({ createWorker, files }));
+export function useRepl(files: MemoryFiles, options: { externalBusy?: () => boolean } = {}) {
+    const [session] = React.useState(() => new ReplSession({ createWorker, files, ...options }));
     const state = React.useSyncExternalStore(session.subscribe, session.getState);
     /** Index into the transcript while recalling with the keyboard; undefined when not. */
     const recalling = React.useRef<number | undefined>(undefined);
@@ -59,7 +62,11 @@ export function useRepl(files: MemoryFiles) {
             session.runDocument(source, options),
         continueProposal: () => session.continueProposal(),
         cancelProposal: () => session.cancelProposal(),
+        /** Feed every editor change; the session debounces and only prepares the newest. */
+        setEditorSource: (source: string) => session.setEditorSource(source),
         noteEditorChange: () => session.noteEditorChange(),
+        /** The compiled adapter finished, so a held editor revision may be prepared. */
+        notifyExternalIdle: () => session.notifyExternalIdle(),
         sendLine: session.sendLine,
         sendKey: session.sendKey,
     };

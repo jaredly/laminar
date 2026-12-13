@@ -63,6 +63,8 @@ export type ReplDocumentEntry = {
     text: string;
     /** Whether the authored entry was started. */
     ran: boolean;
+    /** Whether an editor edit (rather than an explicit Run) started this load or run. */
+    automatic?: boolean;
     /** Absent while the document's entry is running. */
     result?: ReplDocumentResult;
     size: number;
@@ -107,6 +109,8 @@ export type ReplProposal = {
     drops: ReplReplayDrop[];
     /** Whether Continue should start the document entry (`false` for the compiled adapter). */
     execute: boolean;
+    /** Whether the proposal came from an editor edit, so its run should not take focus. */
+    automatic: boolean;
 };
 
 export type ReplState = {
@@ -129,6 +133,11 @@ export type ReplState = {
     typeErrors: string;
     /** The execution slot's state: idle, computing, or waiting for input or a key. */
     status: ReplDriverStatus;
+    /**
+     * Whether the running document entry was started by an editor edit rather than an explicit
+     * Run. An automatic run never takes focus from someone typing in the source editor.
+     */
+    runAutomatic: boolean;
     /** Definitions and imports in scope, derived from the active document and ledger. */
     scope: ReplScope;
     /** A reload awaiting Continue / Cancel, when it would drop prompt fragments. */
@@ -148,6 +157,16 @@ export type ReplSessionOptions = {
     maxOutputChars?: number;
     maxEntries?: number;
     maxTranscriptChars?: number;
+    /**
+     * How long an editor edit rests before it is prepared for auto-reload. A later edit resets
+     * the timer, so only the newest snapshot is ever prepared.
+     */
+    debounceMs?: number;
+    /**
+     * Whether an operation outside this session (the compiled document adapter) is running.
+     * Auto-reload waits for it, so a reference run never overlaps a compiled one.
+     */
+    externalBusy?: () => boolean;
 };
 
 /** `accepted`: the cell succeeded, so a draft can be cleared. `rejected`: keep it for editing. */
@@ -172,12 +191,15 @@ type Preparing = {
     editorRevision: number;
     ledgerVersion: number;
     execute: boolean;
+    /** An editor edit started this preparation, so failures stay out of the transcript. */
+    automatic: boolean;
     resolve: (result: ReplRunResult) => void;
 };
 
 export const defaultReplTimeoutMs = 20_000;
 export const defaultMaxTranscriptEntries = 200;
 export const defaultMaxTranscriptChars = 400_000;
+export const defaultReloadDebounceMs = 500;
 
 const retainedChars = (ledger: readonly ReplFragment[]) =>
     ledger.reduce((n, f) => n + f.text.length + 1, 0);
@@ -217,6 +239,19 @@ export class ReplSession {
     #draft = '';
     /** Bumped by the UI on every editor source change; a proposal checked against an old one is stale. */
     #editorRevision = 0;
+    /** The last editor source the UI reported, so an unchanged report schedules nothing. */
+    #editorSource: string | undefined;
+    /** The debounce timer for the newest editor revision. */
+    #debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    /**
+     * The newest revision that arrived while the execution slot was busy. Only one is kept: the
+     * latest edit wins, and it is prepared as soon as the slot is idle again.
+     */
+    #pendingAuto: { source: string; revision: number } | undefined;
+    /** A revision the user cancelled, so an unchanged edit is not offered again. */
+    #dismissedRevision: number | undefined;
+    /** Whether the running document entry came from an editor edit. */
+    #automaticRun = false;
     /** Bumped when the ledger gains or loses a fragment, and on Reset. */
     #ledgerVersion = 0;
     #proposal: ReplProposal | undefined;
@@ -229,6 +264,8 @@ export class ReplSession {
             maxOutputChars: 1_000_000,
             maxEntries: defaultMaxTranscriptEntries,
             maxTranscriptChars: defaultMaxTranscriptChars,
+            debounceMs: defaultReloadDebounceMs,
+            externalBusy: () => false,
             ...options,
         };
         this.#prelude = describeReplPrelude();
@@ -272,6 +309,7 @@ export class ReplSession {
             result: driver.result,
             typeErrors: driver.typeErrors,
             status: driver.status,
+            runAutomatic: this.#automaticRun,
             scope: this.#scope(),
             ...(this.#proposal !== undefined ? { proposal: this.#proposal } : {}),
             ...(this.#activeSource !== undefined ? { activeSource: this.#activeSource } : {}),
@@ -298,10 +336,83 @@ export class ReplSession {
         return this.#ledgerVersion;
     }
 
-    /** The UI calls this on every editor source change, whether or not the text checks. */
+    /**
+     * The UI calls this on every editor source change, whether or not the text checks: typing,
+     * Autoformat, and example selection all come through here. Only the newest revision survives
+     * the debounce, and it is prepared as soon as the execution slot is idle.
+     */
+    setEditorSource(source: string) {
+        if (source === this.#editorSource) return;
+        this.#editorSource = source;
+        this.#editorRevision++;
+        // Another edit clears a cancelled revision: the user is asking about something new.
+        this.#dismissedRevision = undefined;
+        // A newer edit makes any visible proposal stale; replace it rather than leave a
+        // Continue button that can only reject.
+        this.#proposal = undefined;
+        this.#scheduleAuto(source, this.#editorRevision);
+        this.#publish();
+    }
+
+    /** Record an editor revision without a snapshot (tests, and callers that only have a token). */
     noteEditorChange() {
         this.#editorRevision++;
+        this.#dismissedRevision = undefined;
         this.#publish();
+    }
+
+    /** The slot became idle outside this session (the compiled adapter finished). */
+    notifyExternalIdle() {
+        this.#drainAuto();
+    }
+
+    #cancelDebounce() {
+        if (this.#debounceTimer === undefined) return;
+        clearTimeout(this.#debounceTimer);
+        this.#debounceTimer = undefined;
+    }
+
+    #scheduleAuto(source: string, revision: number) {
+        this.#cancelDebounce();
+        this.#debounceTimer = setTimeout(() => {
+            this.#debounceTimer = undefined;
+            this.#considerAutoReload(source, revision);
+        }, this.#options.debounceMs);
+    }
+
+    /** Whether the one execution slot is occupied, including by the compiled adapter. */
+    #busy() {
+        return this.#driver.getState().status !== 'idle' || this.#options.externalBusy();
+    }
+
+    /**
+     * Prepare the newest editor snapshot only if it is still current and the slot is free. While
+     * the slot is busy the revision is held, not applied: an edit never interrupts a run or a
+     * pending input/key wait.
+     */
+    #considerAutoReload(source: string, revision: number) {
+        if (revision !== this.#editorRevision || source !== this.#editorSource) return;
+        if (revision === this.#dismissedRevision) return;
+        if (this.#busy()) {
+            this.#pendingAuto = { source, revision };
+            return;
+        }
+        // An explicit Run may already have activated this exact document.
+        if (source === this.#activeSource) return;
+        void this.#prepare({
+            source,
+            editorRevision: revision,
+            execute: true,
+            automatic: true,
+        });
+    }
+
+    /** Prepare the newest held revision once the slot is idle. */
+    #drainAuto() {
+        const pending = this.#pendingAuto;
+        if (!pending || this.#busy()) return;
+        this.#pendingAuto = undefined;
+        this.#considerAutoReload(pending.source, pending.revision);
     }
 
     /** Update the prompt draft; the session owns it so Cancel can leave it untouched. */
@@ -346,8 +457,8 @@ export class ReplSession {
      * success outcome arrives; a document is checked against the active revision when there is one.
      */
     submit(text: string): Promise<SubmitResult> {
-        if (this.#driver.getState().status !== 'idle' || text.trim() === '')
-            return Promise.resolve('rejected');
+        if (this.#busy() || text.trim() === '') return Promise.resolve('rejected');
+        this.#automaticRun = false;
         const cell = String(this.#nextCell++);
         const entry: ReplCellEntry = {
             kind: 'cell',
@@ -409,6 +520,7 @@ export class ReplSession {
         this.#replaceEntry(entry, result);
         this.#publish(accepted ? `Cell ${entry.cell} finished` : `Cell ${entry.cell} did not run`);
         flight?.settle(accepted ? 'accepted' : 'rejected');
+        this.#drainAuto();
     }
 
     /**
@@ -420,23 +532,45 @@ export class ReplSession {
      */
     runDocument(source: string, options: { execute?: boolean } = {}): Promise<ReplRunResult> {
         const execute = options.execute !== false;
-        if (this.#driver.getState().status !== 'idle') return Promise.resolve({ kind: 'busy' });
+        // An explicit Run bypasses the debounce and supersedes anything automatic in flight.
+        this.#cancelDebounce();
+        this.#pendingAuto = undefined;
+        this.#dismissedRevision = undefined;
         // A newer Run supersedes any proposal still waiting for confirmation.
         this.#proposal = undefined;
-        const preparing: Preparing = {
+        if (this.#preparing?.automatic) this.#driver.stop();
+        if (this.#busy()) return Promise.resolve({ kind: 'busy' });
+        return this.#prepare({
             source,
             editorRevision: this.#editorRevision,
-            ledgerVersion: this.#ledgerVersion,
             execute,
+            automatic: false,
+        });
+    }
+
+    /**
+     * Start one check-only preparation on the shared slot. The caller supplies the versions the
+     * result must still match; an automatic preparation stays out of the transcript on failure.
+     */
+    #prepare(request: {
+        source: string;
+        editorRevision: number;
+        execute: boolean;
+        automatic: boolean;
+    }): Promise<ReplRunResult> {
+        const preparing: Preparing = {
+            ...request,
+            ledgerVersion: this.#ledgerVersion,
             resolve: () => {},
         };
         return new Promise<ReplRunResult>((resolve) => {
             preparing.resolve = resolve;
             this.#preparing = preparing;
-            this.#publish('Preparing the document');
+            if (!preparing.automatic) this.#publish('Preparing the document');
             try {
-                this.#driver.startPrepare({ source, accepted: this.#ledger }, (end) =>
-                    this.#endPrepare(preparing, end),
+                this.#driver.startPrepare(
+                    { source: preparing.source, accepted: this.#ledger },
+                    (end) => this.#endPrepare(preparing, end),
                 );
             } catch (error) {
                 this.#endPrepare(preparing, {
@@ -453,10 +587,17 @@ export class ReplSession {
         this.#preparing = undefined;
 
         const reject = (message: string, announcement: string): void => {
-            this.#runError = message;
-            this.#appendRejectedDocument(preparing.source, message);
-            this.#publish(announcement);
+            if (!preparing.automatic) {
+                this.#runError = message;
+                this.#appendRejectedDocument(preparing.source, message);
+                this.#publish(announcement);
+            } else {
+                // Quiet: an invalid or stale edit leaves the last good document active and the
+                // panel's out-of-sync hint explains the difference. No transcript entry.
+                this.#publish();
+            }
             preparing.resolve({ kind: 'rejected', message });
+            this.#drainAuto();
         };
 
         if (end.kind === 'stopped' || end.kind === 'failed') {
@@ -503,8 +644,19 @@ export class ReplSession {
                 survivors,
                 declared,
                 preparing.execute,
+                preparing.automatic,
             );
             preparing.resolve({ kind: 'activated', entry });
+            this.#drainAuto();
+            return;
+        }
+        // A revision the user already cancelled is never offered again on its own.
+        if (preparing.automatic && preparing.editorRevision === this.#dismissedRevision) {
+            preparing.resolve({
+                kind: 'rejected',
+                message: 'This reload was cancelled; edit again or Run to retry.',
+            });
+            this.#drainAuto();
             return;
         }
         this.#proposal = {
@@ -516,12 +668,14 @@ export class ReplSession {
             declared,
             drops,
             execute: preparing.execute,
+            automatic: preparing.automatic,
         };
         this.#runError = undefined;
         this.#publish(
             `Reload ready: ${drops.length} prompt ${drops.length === 1 ? 'cell' : 'cells'} would be removed`,
         );
         preparing.resolve({ kind: 'proposed' });
+        this.#drainAuto();
     }
 
     /** Atomically adopt a checked document and ledger, or only its scope. */
@@ -531,6 +685,7 @@ export class ReplSession {
         survivors: readonly ReplFragment[],
         declared: readonly ReplDeclared[],
         execute: boolean,
+        automatic: boolean,
     ): boolean {
         this.#activeSource = source;
         this.#documentItems = document.items;
@@ -539,12 +694,14 @@ export class ReplSession {
         this.#promptDeclared = [...declared];
         this.#promptImports = parseImports(survivors.map((one) => one.text).join('\n'));
         this.#runError = undefined;
+        this.#automaticRun = automatic && execute && document.entry;
 
         const entry: ReplDocumentEntry = {
             kind: 'document',
             key: this.#nextKey++,
             text: 'main.lm',
             ran: false,
+            automatic,
             size: source.length,
         };
         entry.ran = execute && document.entry;
@@ -552,7 +709,7 @@ export class ReplSession {
         this.#trim();
 
         if (execute && document.entry) {
-            this.#publish('Running the document');
+            this.#publish(automatic ? 'Running the edited document' : 'Running the document');
             this.#driver.startDocument(source, (end) => this.#endDocument(entry, end));
         } else {
             entry.result = document.entry ? { kind: 'loaded' } : { kind: 'scope' };
@@ -623,6 +780,7 @@ export class ReplSession {
             proposal.survivors,
             proposal.declared,
             proposal.execute,
+            proposal.automatic,
         );
         return { kind: 'activated', entry };
     }
@@ -630,8 +788,12 @@ export class ReplSession {
     /** Dismiss a prepared reload without changing the scope, draft or transcript. */
     cancelProposal() {
         if (!this.#proposal) return;
+        // Remember this revision: auto-reload must not reopen the same popover until the user
+        // edits again or asks to Run.
+        this.#dismissedRevision = this.#proposal.editorRevision;
         this.#proposal = undefined;
         this.#publish('Reload cancelled; the session is unchanged');
+        this.#drainAuto();
     }
 
     #endDocument(entry: ReplDocumentEntry, end: ReplDriverEnd) {
@@ -643,6 +805,7 @@ export class ReplSession {
                   ? { kind: 'stopped', reason: end.reason }
                   : { kind: 'failed', message: end.message };
         // A runtime failure never rolls back the checked scope.
+        this.#automaticRun = false;
         this.#replaceEntry(entry, result);
         this.#publish(
             end.kind === 'document'
@@ -651,15 +814,20 @@ export class ReplSession {
                   ? 'The document run was stopped'
                   : 'The document run failed',
         );
+        // The slot is free: prepare only the newest edit that arrived while it was busy.
+        this.#drainAuto();
     }
 
     /** Terminate the running operation and dismiss any proposal. A checked scope is kept. */
     stop = () => {
         if (this.#proposal) {
+            this.#dismissedRevision = this.#proposal.editorRevision;
             this.#proposal = undefined;
             this.#publish('Reload cancelled; the session is unchanged');
         }
         this.#driver.stop();
+        // Stop ends the operation, so any revision held during it may now be prepared.
+        this.#drainAuto();
     };
 
     /** Answer a `getInput` in the running program. */
@@ -673,6 +841,10 @@ export class ReplSession {
         this.#cell = undefined;
         const preparing = this.#preparing;
         this.#preparing = undefined;
+        this.#cancelDebounce();
+        this.#pendingAuto = undefined;
+        this.#dismissedRevision = undefined;
+        this.#automaticRun = false;
         this.#driver.reset();
         flight?.settle('rejected');
         preparing?.resolve({
@@ -699,6 +871,8 @@ export class ReplSession {
         this.#cell = undefined;
         const preparing = this.#preparing;
         this.#preparing = undefined;
+        this.#cancelDebounce();
+        this.#pendingAuto = undefined;
         this.#proposal = undefined;
         this.#unsubscribe();
         this.#driver.dispose();
