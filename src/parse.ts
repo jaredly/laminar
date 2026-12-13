@@ -6,6 +6,7 @@ import {
 } from '../parser-generator/lexer.ts';
 import type { Diagnostic, Span } from './diagnostics.ts';
 import { MatchLimit, type MatchLimits } from '../parser-generator/grammar-lexer.ts';
+import { inputOfFragment } from '../parser-generator/trace-projection.ts';
 import type { TopItem } from './frontend/ast.ts';
 import { grammar } from './frontend/laminar-parser.ts';
 import { syntaxDiagnostics } from './frontend/syntax-errors.ts';
@@ -90,10 +91,9 @@ export function parseSource(source: string, options: ParseOptions = {}): ParseRe
             if (parsed.type === 'success') items.push({ kind: 'valid', span, value: parsed.value });
             else {
                 const diagnostics = syntaxDiagnostics(
-                    node,
+                    inputOfFragment(frame.fragment),
                     options.maxDiagnostics ?? 20,
                     limits,
-                    frame.fragment,
                 );
                 const diagnosticIds = diagnostics.map((d) => found.push(d) - 1);
                 items.push({ kind: 'invalid', span, diagnosticIds });

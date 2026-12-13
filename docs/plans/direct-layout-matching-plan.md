@@ -1,8 +1,8 @@
 # Plan: direct layout matching with sequences in Node
 
 Status: in progress (2026-12-13). Stages 1 (baselines and inventory), 2 (unified `Node` and direct
-cursor operations) and 3 (direct matching of all patterns and repetitions) are done; later stages have
-not started. This supersedes the
+cursor operations), 3 (direct matching of all patterns and repetitions) and 4 (actions, generation and
+tree consumers) are done; later stages have not started. This supersedes the
 previous lazy-node-view design in this plan. The selected design makes source
 sequences part of `Node`, matches them directly, and adapts consumers to that model.
 It optimizes the completed [grammar layouts implementation](../done/grammar-layouts-plan.md)
@@ -325,6 +325,17 @@ Document the changed raw-input node shape rather than claiming full compatibilit
 with consumers expecting grouped `node.children`. Add targeted regressions for each
 actual grouping-dependent consumer.
 
+Status: done. `isBraced` is gone: `IfPart` captures a lone brace block through a `BraceBlock` rule.
+Traces are range evidence (`trace-evidence.ts`) that `syntax-errors.ts` queries while it walks source
+ranges under the layout; the formatter, `make.ts`/`toFile.ts` raw captures, recovery and debug output read
+sequences directly; `dsl.seq` builds source sequences and grouped `dsl.list` stays a printing form with
+a documented adapter. Generated parsers are regenerated and a second formatted generation pass is
+identical. Differential runs against `034b900` show no change in ASTs, diagnostics, recoveries,
+colors or formatted output over the corpus and thousands of mutations. Details, the intentional API
+changes and the deferred items (partitioning in `src/parse.ts`/`entry-boundary.ts`, `highlight.ts`,
+the grouped `read*` API) are in "Stage 4 record" of
+[direct-layout-matching-inventory.md](direct-layout-matching-inventory.md).
+
 ### 5. Wire production parsing and action-free tooling
 
 Share splitting, aliases, coercion and rule-layout operations with `highlight.ts`,
@@ -368,13 +379,15 @@ new syntax and lossless source editing remain separate work.
 - [ ] Matching and action-free recognition operate directly on bounded source ranges (matching: stage 3;
   action-free recognition in `highlight.ts`: stage 5).
 - [ ] No eager/lazy projected grouping trees or recursive Projection frames are needed (the matcher needs
-  none, stage 3; partitioning, diagnostics traces and highlighting still project until stages 4 and 5).
+  none, stage 3; partitioning and highlighting still project until stage 5; diagnostics traces and the formatter do not, stage 4).
 - [x] Wrapper/list `separators` metadata and redundant evidence ledgers are removed (stage 2).
-- [ ] Redundant comma/semicolon spelling intentionally normalizes; `[a,,b,]` prints
-  like `[a,b]`, without adding empty entries to preserve punctuation.
+- [x] Redundant comma/semicolon spelling intentionally normalizes; `[a,,b,]` prints
+  like `[a,b]`, without adding empty entries to preserve punctuation (reader: stage 2; formatter
+  test: stage 4).
 - [ ] Defaults, overrides, aliases, patterns, strings and fixed-list scope are unchanged.
-- [ ] Actions/raw captures, helpers, generation, diagnostics and formatting handle
-  sequences directly, with documented input-node API changes.
+- [x] Actions/raw captures, helpers, generation, diagnostics and formatting handle
+  sequences directly, with documented input-node API changes (stage 4; item partitioning in
+  `src/parse.ts` and highlighting are stage 5).
 - [x] Cache isolation, fresh actions, spans, recursion and resource limits are tested (stage 3,
   `direct-matching.test.ts`).
 - [ ] Corpus/IR/diagnostic/format checks and targeted tests pass, accounting narrowly

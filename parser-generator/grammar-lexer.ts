@@ -24,14 +24,8 @@ import {
     type Partition,
     type SequenceRange,
 } from './layout-cursor.ts';
-import {
-    fragmentOfInput,
-    inputOfFragment,
-    projectContents,
-    projectEvidence,
-    traceProjections,
-    type Evidence,
-} from './trace-projection.ts';
+import { inputOfFragment, projectContents } from './trace-projection.ts';
+import { TraceEvidence, type EvidenceKind } from './trace-evidence.ts';
 import { JSONValue } from './json.ts';
 import { Id, Op, Node, stringify, ListKind, WrapperKind } from './lexer.ts';
 
@@ -305,21 +299,20 @@ export type GrammarConfig = {
     defaultLayout?: string;
 };
 
-/** What the rules made of each part of a tree they were tried on, for explaining a failure. */
+/**
+ * What the rules made of each part of the source they were tried on, for explaining a failure.
+ * Parts are bounded source ranges (or fixed lists) under the layout they were read with; ask
+ * `evidence` about the ones a diagnostic walk reaches. No projected tree exists.
+ */
 export type Trace = {
-    root?: Node;
-    /** The parts some rule matched. */
-    matched: Set<Node>;
-    /** The parts with the shape that a pattern inside a rule wanted. */
-    shaped: Set<Node>;
-    /** The parts an action refused what it was given from. */
-    rejected: Set<Node>;
-    /** The rules that refused each part. */
-    refused: Map<Node, Set<string>>;
+    /** What was traced, as the matcher read it. */
+    root: MatchInput;
+    /** The layout of the traced rule: the one under which `evidence` is asked about parts. */
+    layout: CompiledLayout;
     /** What actions found wrong, wherever they were tried. */
     faults: Failure[];
-    /** Direct provenance for interpreted views, including refused alternatives. */
-    fragments?: Map<Node, SourceFragment>;
+    /** Which parts some rule matched, which had a wanted shape, which an action rejected. */
+    evidence: TraceEvidence;
 };
 
 export type MatchLimits = {
@@ -337,15 +330,6 @@ export class MatchLimit extends Error {
         this.name = 'MatchLimit';
     }
 }
-
-const newTrace = (): Trace => ({
-    matched: new Set(),
-    shaped: new Set(),
-    rejected: new Set(),
-    refused: new Map(),
-    faults: [],
-    fragments: new Map(),
-});
 
 /**
  * Ordinary grouped nodes are external input: they are adapted once, at the entry, to sequence
@@ -371,6 +355,9 @@ const adaptNode = (node: Node, work?: (depth: number) => void): MatchInput => {
         return itemsRange(node.kind, [], 0, 0, node.loc, node.end);
     return inputOf(sourceFromNode(node, work));
 };
+
+/** The legacy-input adapter: an ordinary grouped node (or a source node) as the matcher reads it. */
+export const adaptInput = adaptNode;
 
 export class Grammar {
     static validateFile = validateGrammarFile;
@@ -485,9 +472,13 @@ export class Grammar {
         if (!hasMatchable(ctx, input)) return emptyFailure(ctx, input);
         return parsePatInput(pat, input, ctx);
     }
+    /** Match a range or fixed list the matcher reads directly (diagnostic walks hold these). */
+    parseInput<T>(rule: string, input: MatchInput, limits?: MatchLimits): ParseResult<T> {
+        return parseInput<T>(rule, input, this.context(limits));
+    }
     /** Parse again, noting what the rules made of each part. */
     trace(rule: string, node: Node, limits?: MatchLimits): Trace {
-        return this.traceInput(rule, adaptNode(node, this.context(limits).work), limits, node);
+        return this.traceInput(rule, adaptNode(node, this.context(limits).work), limits);
     }
     traceSource(rule: string, contents: Node, limits?: MatchLimits): Trace {
         return this.traceInput(rule, inputOf(contents), limits);
@@ -496,27 +487,19 @@ export class Grammar {
         return this.traceInput(rule, inputOfFragment(fragment), limits);
     }
     /**
-     * The matcher records which input each rule accepted, shaped, refused or rejected; the
-     * projected nodes the diagnostic consumers still identify parts by are looked up afterwards
-     * (trace-projection.ts), so none exists while matching.
+     * The matcher records which input each rule accepted, shaped, refused or rejected, under the
+     * layout it read it with. Consumers query that evidence by source range while they walk it.
      */
-    private traceInput(rule: string, input: MatchInput, limits?: MatchLimits, fallback?: Node) {
-        const trace = newTrace();
+    traceInput(rule: string, input: MatchInput, limits?: MatchLimits): Trace {
         const ctx = this.context(limits);
-        ctx.trace = { faults: trace.faults, evidence: [] };
-        const fragment = fragmentOfInput(input);
-        const projections = traceProjections(ctx.work);
-        const frame = fragment
-            ? projections.project(fragment, this.layoutForRule(rule))
-            : undefined;
-        trace.root = frame?.node ?? fallback;
-        const retain = (view: Projection) => {
-            if (view.node) trace.fragments!.set(view.node, view.fragment);
-            view.children.forEach(retain);
+        const trace: Trace = {
+            root: input,
+            layout: this.layoutForRule(rule),
+            faults: [],
+            evidence: new TraceEvidence(),
         };
-        if (frame) retain(frame);
-        if (!frame || frame.node) parseInput(rule, input, ctx);
-        projectEvidence(trace, projections, ctx.trace.evidence);
+        ctx.trace = { faults: trace.faults, evidence: trace.evidence };
+        parseInput(rule, input, ctx);
         return trace;
     }
     private context(limits?: MatchLimits): Context {
@@ -604,7 +587,7 @@ type Context = {
     slots?: WeakMap<object, Map<CompiledLayout, Map<number | string, Slot>>>;
     /** Stable one-item and empty lists made up while matching, so that each is made up once. */
     views?: WeakMap<object, Map<string, ItemsRange>>;
-    trace?: { faults: Failure[]; evidence: Evidence[] };
+    trace?: { faults: Failure[]; evidence: TraceEvidence };
 };
 
 /** Charge `units` of work; true when the budget is exhausted. */
@@ -875,8 +858,8 @@ const fail = (input: MatchInput, reason: string, at?: { loc: number }): PatResul
     failure: { reason, loc: at ? at.loc : locOf(input) },
 });
 
-const record = (ctx: Context, kind: Evidence['kind'], input: MatchInput, rule?: string) => {
-    ctx.trace?.evidence.push({ kind, input, layout: ctx.layout, rule });
+const record = (ctx: Context, kind: EvidenceKind, input: MatchInput, rule?: string) => {
+    ctx.trace?.evidence.record(kind, input, ctx.layout, rule);
 };
 
 const parsePatInput = (

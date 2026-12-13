@@ -95,11 +95,7 @@ export class Failed {
             for (const word of words.slice(2)) if (/^[A-Z]/.test(word)) poison(this.types, word);
         }
         // A signature that does not parse takes its function with it.
-        if (
-            first &&
-            item.type === 'list' &&
-            item.children.some((c) => c.type === 'op' && c.text === '::')
-        )
+        if (first && atomsOf(item).some((c) => c.type === 'op' && c.text === '::'))
             poison(this.values, first);
     }
 }
@@ -109,14 +105,24 @@ function poison(names: Map<string, Poison>, name: string, cause?: Diagnostic): v
     if (!names.has(name)) names.set(name, { cause });
 }
 
+/** The atoms a part of the source is written as: those of a sequence, or the part itself. */
+const atomsOf = (node: Node): Node[] =>
+    node.type === 'sequence'
+        ? [node.head, ...node.tail.map(({ atom }) => atom)]
+        : node.type === 'empty'
+          ? []
+          : [node];
+
 /** The words of a part of the source, in order, as far as the lexer could tell. */
 const wordsOf = (node: Node): string[] =>
     node.type === 'id'
         ? /^\w+$/.test(node.text)
             ? [node.text]
             : []
-        : node.type === 'list'
-          ? node.children.flatMap(wordsOf)
-          : node.type === 'wrapper' && node.child
-            ? wordsOf(node.child)
-            : [];
+        : node.type === 'sequence'
+          ? atomsOf(node).flatMap(wordsOf)
+          : node.type === 'list'
+            ? node.children.flatMap(wordsOf)
+            : node.type === 'wrapper' && node.child
+              ? wordsOf(node.child)
+              : [];

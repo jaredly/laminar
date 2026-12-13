@@ -666,9 +666,7 @@ export const syntax: SyntaxDescription = {
             list('', b('fn', /^[A-Z]/), wrapper('(', list(',', many('args', 'Linear')))),
             list('', lit('-'), rest('arg', 'Linear', false)),
             list('', b('target', 'Linear'), rest('suffixes', 'LinearOps', true)),
-            wrapper('{', null),
-            wrapper('{', list(',', b('first', 'SoleRecordItem'), many('items', 'RecordItem'))),
-            wrapper('{', b('one', 'SoleRecordItem')),
+            b('block', 'BraceBlock'),
             wrapper('(', list(',', many('items', 'Linear'))),
             wrapper('(', null),
             list('"', b('head', 'chars'), rest('interp', 'LinearInterp', true)),
@@ -731,6 +729,34 @@ export const syntax: SyntaxDescription = {
             list(' ', lit('if'), rest('parts', 'IfPart', true)),
             list(' ', b('one', 'Linear')),
             list('\n', b('one', 'Linear')),
+            list(
+                '\n',
+                list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
+                rest('body', 'Linear', false),
+            ),
+            list(
+                '\n',
+                list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+                rest('body', 'Linear', false),
+            ),
+            list(
+                '\n',
+                list(
+                    ' ',
+                    lit('let'),
+                    lit('mut'),
+                    b('pat', 'Pat'),
+                    lit('='),
+                    rest('value', 'Term', false),
+                ),
+                rest('body', 'Linear', false),
+            ),
+            list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
+        ],
+        BraceBlock: [
+            wrapper('{', null),
+            wrapper('{', list(',', b('first', 'SoleRecordItem'), many('items', 'RecordItem'))),
+            wrapper('{', b('one', 'SoleRecordItem')),
             wrapper(
                 '{',
                 list(
@@ -745,11 +771,6 @@ export const syntax: SyntaxDescription = {
                     rest('body', 'Linear', false),
                 ),
             ),
-            list(
-                '\n',
-                list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
-                rest('body', 'Linear', false),
-            ),
             wrapper(
                 '{',
                 list(
@@ -757,11 +778,6 @@ export const syntax: SyntaxDescription = {
                     list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
                     rest('body', 'Linear', false),
                 ),
-            ),
-            list(
-                '\n',
-                list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-                rest('body', 'Linear', false),
             ),
             wrapper(
                 '{',
@@ -778,22 +794,9 @@ export const syntax: SyntaxDescription = {
                     rest('body', 'Linear', false),
                 ),
             ),
-            list(
-                '\n',
-                list(
-                    ' ',
-                    lit('let'),
-                    lit('mut'),
-                    b('pat', 'Pat'),
-                    lit('='),
-                    rest('value', 'Term', false),
-                ),
-                rest('body', 'Linear', false),
-            ),
             wrapper('{', b('one', 'Linear')),
             wrapper('{', list('\n', b('one', 'Linear'))),
             wrapper('{', list('\n', b('value', 'Linear'), rest('body', 'Linear', false))),
-            list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
         ],
         IfPart: [
             list('', lit('not')),
@@ -802,6 +805,7 @@ export const syntax: SyntaxDescription = {
             list('', lit('then')),
             list('', lit('else')),
             list('', b('op', 'op')),
+            list('', b('one', 'BraceBlock')),
             list('', b('one', 'Linear')),
         ],
         LinearOps: [

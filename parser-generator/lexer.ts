@@ -80,7 +80,31 @@ export const dsl = {
             throw new TypeError(`unknown wrapper/list shorthand: ${JSON.stringify(kind)}`);
         return dsl.w(opener, makeList(listKind, children));
     },
+    /**
+     * A layout-kind list (`' '`, `':'`, `''`, `'\n'`) is the grouped form of the old reader. It still
+     * prints (`stringify`) and is matched through the documented legacy-input adapter, which
+     * reads it as the sequence boundaries it stands for. Use `seq` to build what the reader
+     * itself makes; `,`, `;` and `"` lists are ordinary lists.
+     */
     list: makeList,
+    /**
+     * A source sequence as the reader makes it: a head atom and gap/atom pairs, each gap with
+     * its layout class (`dsl.seq('a', [':', 'b'], [' ', 'c'])` is `a: b c`). The nodes have no
+     * offsets: matching them is by atom index, exactly as for source.
+     */
+    seq: (head: Node | string, ...tail: [LayoutKind, Node | string][]): SourceSequence => {
+        const atom = (node: Node | string) => (typeof node === 'string' ? dsl.i(node) : node);
+        const gap = (kind: LayoutKind): SourceGap => ({ loc: -1, end: -1, text: kind, kind });
+        return {
+            type: 'sequence',
+            loc: -1,
+            end: -1,
+            leading: gap(''),
+            head: atom(head),
+            tail: tail.map(([kind, node]) => ({ gap: gap(kind), atom: atom(node) })),
+            trailing: gap(''),
+        };
+    },
     w: (kind: WrapperKind, child?: Node): Wrapper => {
         if (!Object.hasOwn(closer, kind)) throw new TypeError(`unknown wrapper: ${kind}`);
         return { type: 'wrapper', kind, child, loc: -1 };
@@ -90,30 +114,57 @@ export const dsl = {
 };
 
 type Compact = string | Compact[];
-export const compact = (node: Node, loc = false): Compact => {
+/**
+ * A short description of a node: ids and operators as their text, a source sequence as its atoms
+ * with the class of each gap (`['seq', 'a', ' ', 'b']`), wrappers and lists with their children.
+ * It reads the node as written and builds no grouping. `limit` bounds how many nodes are
+ * described, for display of a node that may be a whole file; what is left out reads as `…`.
+ */
+export const compact = (node: Node, loc = false, limit?: { left: number }): Compact => {
+    if (limit && --limit.left < 0) return '…';
+    const each = (nodes: Node[]): Compact[] => {
+        const out: Compact[] = [];
+        for (const child of nodes) {
+            if (limit && limit.left <= 0) {
+                out.push('…');
+                break;
+            }
+            out.push(compact(child, loc, limit));
+        }
+        return out;
+    };
     // A source sequence is described as written: atoms with the class of each gap between them.
-    if (node.type === 'sequence')
-        return [
+    if (node.type === 'sequence') {
+        const parts: Compact[] = [
             ...(loc ? [node.loc + ''] : []),
             'seq',
-            compact(node.head, loc),
-            ...node.tail.flatMap(({ gap, atom }) => [gap.kind, compact(atom, loc)]),
+            compact(node.head, loc, limit),
         ];
+        for (const { gap, atom } of node.tail) {
+            // Once the limit is reached, what remains is one mark rather than one per atom.
+            if (limit && limit.left <= 0) {
+                parts.push('…');
+                break;
+            }
+            parts.push(gap.kind, compact(atom, loc, limit));
+        }
+        return parts;
+    }
     if (node.type === 'empty') return [...(loc ? [node.loc + ''] : []), 'empty'];
     if (node.type === 'wrapper') {
         if (node.child?.type === 'list' && node.child.kind !== '') {
             return [
                 ...(loc ? [node.loc + ''] : []),
                 node.kind + node.child.kind,
-                ...node.child.children.map((c) => compact(c, loc)),
+                ...each(node.child.children),
             ];
         }
     }
     return node.type === 'list'
-        ? [...(loc ? [node.loc + ''] : []), node.kind, ...node.children.map((c) => compact(c, loc))]
+        ? [...(loc ? [node.loc + ''] : []), node.kind, ...each(node.children)]
         : node.type === 'wrapper'
           ? node.child
-              ? [...(loc ? [node.loc + ''] : []), node.kind, compact(node.child, loc)]
+              ? [...(loc ? [node.loc + ''] : []), node.kind, compact(node.child, loc, limit)]
               : [...(loc ? [node.loc + ''] : []), node.kind]
           : (loc ? node.loc + ':' : '') + node.text;
 };

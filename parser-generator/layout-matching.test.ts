@@ -30,6 +30,7 @@ import {
     type ListKind,
 } from './lexer.ts';
 import { sequenceFragment, sourceFromNode, type LayoutLevel } from './layout.ts';
+import { sequenceRange } from './layout-cursor.ts';
 import { captureSourceSyntax, captureSyntax } from './highlight.ts';
 import type { SyntaxDescription } from './highlight-metadata.ts';
 
@@ -111,14 +112,21 @@ test('named expression receives the original [1,4) fragment and bounded action s
     expect(compact(node)).toEqual(['seq', '2', ' ', '+', ' ', '3']);
     expect(node.type).toBe('sequence');
     expect([node.loc, node.end]).toEqual([3, 8]);
+    // The trace is evidence about source ranges under the layout they were matched with.
     const trace = g.traceSource('TopItem', contents);
-    const expr = [...trace.matched].find((n) => n.type === 'list' && n.kind === ' ');
-    expect(trace.fragments!.get(expr!)).toEqual(
-        contents.type === 'sequence' ? sequenceFragment(contents, 1, 4) : undefined,
-    );
-    expect([...g.traceSource('TopItem', contents).matched].map((n) => [n.loc, n.end])).toEqual(
-        [...trace.matched].map((n) => [n.loc, n.end]),
-    );
+    const owner = contents as Extract<Node, { type: 'sequence' }>;
+    // `Expr` matched `2 + 3` under its own layout, not under `TopItem`'s.
+    const value = g.layoutForRule('TopItem');
+    const expr = g.layoutForRule('Expr');
+    expect(trace.layout).toBe(value);
+    expect(value).not.toBe(expr);
+    expect(trace.evidence.matched(sequenceRange(owner, 1, 4), expr)).toBe(true);
+    expect(trace.evidence.matched(sequenceRange(owner, 0, 1), expr)).toBe(false);
+    // Evidence is asked under a layout: the same range under another has none.
+    expect(trace.evidence.matched(sequenceRange(owner, 1, 4), value)).toBe(false);
+    // Tracing is repeatable: the same ranges are matched the second time.
+    const again = g.traceSource('TopItem', contents);
+    expect(again.evidence.matched(sequenceRange(owner, 1, 4), expr)).toBe(true);
 });
 
 test('rest forwards the original suffix after loose aliasing', () => {

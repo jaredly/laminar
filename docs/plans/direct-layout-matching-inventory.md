@@ -441,3 +441,101 @@ the matcher/strict/report phases or the stress budget (2.0x) for `large-sequence
 projection users and eager message building go away. `--check` reports them as failing/inconclusive
 for the same reason.
 
+## 9. Stage 4 record: actions, generation and tree consumers
+
+What landed. Consumers that read grouped (projected) trees now read source sequences, bounded ranges
+and range evidence; none of them builds a projection while it runs.
+
+- **`isBraced` replaced by an explicit capture** (`src/frontend/laminar.cst`). The brace-headed
+  alternatives of `Linear` (the record forms and the `{`-block forms) moved, in their old relative
+  order, into a rule `BraceBlock:Linear`; `Linear` has one option `block:BraceBlock -> block` in their
+  place. `IfPart` asks for `["" one:BraceBlock]` (`braced: true`) ahead of `["" one:Linear]`
+  (`braced: false`), so no action inspects a node's shape and `laminar-parser.ts` no longer contains
+  `isBraced`. `laminar-syntax.ts` (highlight tables) moved the same options under `BraceBlock`;
+  highlight output is unchanged (below).
+- **Traces are evidence by range** (`parser-generator/trace-evidence.ts`). `Trace` is now
+  `{ root: MatchInput, layout, faults, evidence }`; `TraceEvidence` answers `matched`, `shaped`,
+  `rejected` and `refused` for a bounded sequence range or fixed list under a layout. A fixed list of
+  one entry, or one that stands alone among the atoms of a sequence (a `;` island), has the identity of
+  its entry or list; repeated-prefix windows, one-item boundaries and string text have none (as in
+  stage 3). `Grammar.traceInput` and `Grammar.parseInput` are the entry points; `traceSource`,
+  `traceFragment` and `trace(rule, node)` remain over them. `trace-projection.ts` no longer projects
+  evidence (it keeps only `projectContents` and `inputOfFragment` for stage 5's item partitioning).
+- **`syntax-errors.ts` walks ranges.** A `Source` reads a part (a range of one sequence, a fixed list of
+  two or more entries, or string text) under the layout of `TopItem`: the kind is the weakest gap class
+  from `LayoutSession.partition`, `inside` is the partition or what a lone atom owns, `words`,
+  `firstToken` and `operator` read atoms directly. Culprit selection, `isArm`, `itemOfBlock`, `impl`,
+  `let`, typed-constant and `;` explanations are the same decisions as before, now over evidence queries
+  and `same()` range identity instead of node identity. `syntaxDiagnostic(item, limits?)` and
+  `syntaxDiagnostics(item, limit?, limits?)` take a range (or a node, adapted by the legacy-input adapter,
+  `adaptInput`); the `fragment` argument is gone. `src/parse.ts` passes `inputOfFragment(frame.fragment)`.
+  The walk is charged to `limits.maxSteps` through the layout session.
+- **Raw captures and generation.** `parser-generator/make.ts` reads grammar files with
+  `readSourceLayout(text, grammarConfig)` and matches `self.parseSource('File', root)`; raw `function`,
+  `const`, `import` bodies and `ann:any` annotations are shallow sequence slices (or one atom) printed
+  by `stringify`. All generated parsers (`self-lexer.ts`, `laminar-parser.ts`, `laminar-syntax.ts`,
+  `ir-parser.ts`, `value-passing/ir-parser.ts`) and the three other `.cst` files (`laminar-hs`,
+  `json`, `self-back`) generate byte-identical output through the old grouped reader and the new
+  source reader, and the generation is a fixed point. `self.cst` gained one alternative, `File` =
+  `item:FileItem`, because a one-line grammar file has no line break to split at (the old reader forced
+  a one-item `\n` list around every file). `Grammar.malformedLayout` and `collectBindings` needed no
+  change (the first reads the span of the captured slice; the second reads the `Pat` AST).
+- **Formatter** (`web/format-source.ts`) walks the reader's nodes: sequences (atoms with their gap
+  classes), wrappers, fixed lists and strings, with comments placed before the atom they precede. It no
+  longer imports a grammar or projects. The lexical-structure self-check compares a `structure()` of the
+  source before and after: atoms and gap classes, wrapper kinds, strings and fixed lists, where a fixed
+  list of one entry (or a line that is only such a list) is its entry and an empty one is nothing. So
+  `f([a,,b,])` and `f([a,b])` format the same (`f([a, b])`), and `{,x}` equals `{x}`.
+- **`recovery.ts`** `wordsOf`/`addUnparsed` read the atoms of a sequence (the method has no caller yet;
+  it is tested directly).
+- **`debugFailures.ts` / `compact`.** `compact(node, loc?, limit?)` describes a source sequence as
+  `['seq', atom, gapKind, atom, ...]` and now takes an optional node budget (`{ left }`); what is cut
+  reads as one `…`. The debug output bounds what it shows, since `Failure.rule.node` can be a slice as
+  large as a file; it never needs a grouped tree.
+- **Builders.** `dsl.seq(head, ...[gapKind, atom])` builds a source sequence with offset-free gaps, as
+  the reader makes it; matching and printing it equals the reader's output. `dsl.list` with a layout
+  kind is documented as the grouped form: it still prints and is matched through the legacy-input
+  adapter (`sourceFromNode`/`adaptInput`), which reads it as the boundaries it stands for. The printers
+  (`decompose`, `print-typed`, `print-concrete`) only build and `stringify` grouped trees, so they are
+  unchanged. Callers that match synthetic layout lists in tests use the adapter on purpose
+  (`layout.test.ts`, `layout-matching.test.ts`, `lexer-improvements.test.ts`).
+
+Intentional API/shape changes from this stage (in addition to the table in section 5): `Trace` has no
+`matched`/`shaped`/`rejected`/`refused` sets or `fragments` map, only range evidence;
+`syntaxDiagnostic(s)` lose the `fragment` parameter; `compact` has a third parameter; `dsl.seq` is new;
+`Grammar.parseInput`/`traceInput` are public.
+
+Differential checks against the commit before this stage (`034b900`, same inputs through both
+trees, in a temporary worktree): `parseSource` (items with spans and AST values, diagnostics with
+primary span and help, recoveries, completeness) over all 490 repository `.lm` files and 2,966 seeded
+mutations of them (character deleted or duplicated, `=>` or one of `{ ( , ; -> = let :` inserted):
+3,456 inputs, 0 differences, including every mutated input that reaches `syntaxDiagnostics`.
+`highlightSource` and `formatSource` over the corpus and 746 seeded mutations (1,236 inputs, each
+highlighted and formatted): 0 differences in colors, formatted text and refusals. A first version of the `syntax-errors.ts` port
+differed on 16 of 1,476 inputs (a `;` island is an atom of the file's sequence, so the evidence
+key and the walk had to treat a lone fixed-list atom as the list); the regressions
+`explains a \`;\` island ...` and `gives a fixed list ... the identity of its entry` cover it.
+
+Tests (new): `parser-generator/source-consumers.test.ts` (raw captures, deterministic and
+legacy-equal generation for the four grammars, one-line grammar files, malformed layout span, bounded
+debug output, `dsl.seq`, evidence by range with no projection) and `test/source-consumers.test.ts`
+(`braced` captures, `if` blocks, diagnostics from ranges and legacy nodes with projection disabled,
+`;` island, match arms, recovery names, normalized formatting, no projection in the formatter);
+`layout-matching.test.ts` asserts range evidence instead of node sets.
+
+Unrelated failure noted in stage 3: `test/optimized-ir/boundary.test.ts` "external-runtime CLI
+artifacts remain byte-identical for both baseline examples" also fails at `3b041c2` (stage 2) and at
+`91048bd` (the plan's starting point, a clean checkout): its expected `import {...}` line lacks
+`LaminarUncaught`, which `src/backends/ts/runtime.ts` exports. It is a stale fixture, not caused by
+this plan.
+
+Deferred (stage 5 unless noted): `src/parse.ts`, `src/entry-boundary.ts`, `test/fixtures.ts` and
+`src/value-passing/fixtures.ts` still partition files with `Grammar.projectSource`/`ProjectionSession`;
+`highlight.ts` keeps its own projection; `read`/`readLine`/`readLines`/`readFile` still return the
+grouped default-layout tree built by `structuralView` (stage 5/6; `make.ts` no longer uses them, many
+tests do). `Grammar.parseFragment`/`traceFragment` and `SourceFragment` stay for those callers. The
+formatter bench rows report no counters (the formatter has no layout session), which the allocation
+gate reads as unreported; report explicit zeros there at stage 6. Evidence for repeated-prefix chunks
+is still not recorded (stage 3). Measured quick smoke (`--quick --workload corpus-valid`, 60 files,
+3 samples, ratios of same-run medians): report 0.63x and format 0.57x of the projected arm, outcomes
+`same`; this is not budget evidence (stage 6).
