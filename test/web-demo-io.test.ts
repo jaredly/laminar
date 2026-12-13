@@ -6,6 +6,7 @@ import { checkPlaygroundSource } from '../web/platform.ts';
 import { demoIoForeign, demoIoHostOperations, MemoryFiles } from '../web/demo-io-host.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
+import { inspectSource } from '../web/inspect.ts';
 import '../web/bundled-platform-files.ts';
 
 const example = (name: string) =>
@@ -107,4 +108,13 @@ fn main() {
     expect(execution.next()).toEqual({ done: false, value: { op: 'input' } });
     expect(execution.next('ada')).toMatchObject({ done: true });
     expect(output).toBe('name? ada: 2\n');
+});
+
+it('inspects a demo-io app on every backend without a hosted-import error', () => {
+    const source = example('mandelbrot.lm');
+    for (const backend of ['ts', 'c', 'go', 'wasm'] as const) {
+        const inspected = inspectSource(source, backend);
+        expect(inspected.error).toBeUndefined();
+        expect(inspected.code).not.toBe('');
+    }
 });
