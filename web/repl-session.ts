@@ -3,18 +3,17 @@
 // transcript and one execution slot shared by document runs and prompt cells. `ReplDriver` owns
 // the worker, output, input/key ownership, Stop and file synchronization; this session decides
 // what is in scope and what the transcript records.
-import { CompileError } from '../src/frontend.ts';
 import {
-    checkReplCell,
     defaultReplLimits,
     describeReplPrelude,
     type ReplDeclared,
     type ReplFragment,
     type ReplOutcome,
     type ReplPrelude,
+    type ReplReplayDrop,
 } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
-import { checkPlaygroundSource, playgroundPromptChecker } from './platform.ts';
+import { type PlaygroundDocumentSummary } from './platform.ts';
 import { MemoryFiles } from './demo-io-host.ts';
 import {
     ReplDriver,
@@ -51,6 +50,8 @@ export type ReplCellEntry = {
     text: string;
     /** Absent while the cell is in flight. */
     result?: ReplEntryResult;
+    /** Names this cell declared that a confirmed reload removed from the session. */
+    removed?: string[];
     /** Rough retained size, for the transcript bound. */
     size: number;
 };
@@ -86,8 +87,32 @@ export type ReplScope = {
     prompt: ReplDeclared[];
 };
 
+/**
+ * A prepared reload awaiting Continue or Cancel. It holds the whole candidate: the document, the
+ * surviving fragments, their refreshed declarations and the cells it would remove. It is tagged
+ * with the editor revision and ledger version it was checked against, so confirmation can reject
+ * anything that changed meanwhile. It runs no code.
+ */
+export type ReplProposal = {
+    /** The candidate document that would be activated. */
+    source: string;
+    /** The editor revision the candidate was checked against. */
+    editorRevision: number;
+    /** The ledger version the fragments were replayed against. */
+    ledgerVersion: number;
+    document: PlaygroundDocumentSummary;
+    survivors: ReplFragment[];
+    /** The survivors' declarations, with types refreshed from the candidate check. */
+    declared: ReplDeclared[];
+    drops: ReplReplayDrop[];
+    /** Whether Continue should start the document entry (`false` for the compiled adapter). */
+    execute: boolean;
+};
+
 export type ReplState = {
     entries: readonly ReplEntry[];
+    /** The prompt draft. Cancel and reload never clear it; only a successful submit or Reset. */
+    draft: string;
     /** Older entries dropped to stay within the transcript limits. */
     omitted: number;
     running: boolean;
@@ -106,6 +131,8 @@ export type ReplState = {
     status: ReplDriverStatus;
     /** Definitions and imports in scope, derived from the active document and ledger. */
     scope: ReplScope;
+    /** A reload awaiting Continue / Cancel, when it would drop prompt fragments. */
+    proposal?: ReplProposal;
     /** The source activated by the last successful Run, if there has been one. */
     activeSource?: string;
     /** Why the last Run was rejected, if it was. */
@@ -129,12 +156,23 @@ export type SubmitResult = 'accepted' | 'rejected';
 /** What an explicit Run did. `entry` says whether the authored entry will run. */
 export type ReplRunResult =
     | { kind: 'activated'; entry: boolean }
+    /** Reloading would drop prompt fragments; the proposal is in the state for confirmation. */
+    | { kind: 'proposed' }
     | { kind: 'rejected'; message: string }
     | { kind: 'busy' };
 
 type InFlightCell = {
     entry: ReplCellEntry;
     settle: (result: SubmitResult) => void;
+};
+
+/** A preparation in flight, with the versions it must still match when it returns. */
+type Preparing = {
+    source: string;
+    editorRevision: number;
+    ledgerVersion: number;
+    execute: boolean;
+    resolve: (result: ReplRunResult) => void;
 };
 
 export const defaultReplTimeoutMs = 20_000;
@@ -153,41 +191,6 @@ function parseImports(source: string): ReplScopeImport[] {
         imports.push({ name: alias?.text ?? path.split('.').at(-1) ?? path, from: path });
     }
     return imports;
-}
-
-/** Authored type declarations, which the executable item list does not describe. */
-function parseTypeItems(source: string): ReplScopeItem[] {
-    const items: ReplScopeItem[] = [];
-    for (const item of parseSource(source).items) {
-        if (item.kind !== 'valid') continue;
-        const value = item.value;
-        if (value.type === 'type-alias' || value.type === 'nominal')
-            items.push({ name: value.name.text, kind: 'type', type: value.name.text });
-    }
-    return items;
-}
-
-/** A document has something to run when it authored an expression or a `main`. */
-const documentHasEntry = (items: readonly ReplScopeItem[]) =>
-    items.some(
-        (item) => item.kind === 'entry' || (item.kind === 'function' && item.name === 'main'),
-    );
-
-/** Render a checked source's diagnostics when it reports them instead of throwing. */
-function renderDiagnostics(
-    source: string,
-    checked: ReturnType<typeof checkPlaygroundSource>,
-): string {
-    try {
-        const sources = checked.sources;
-        const error =
-            typeof sources === 'string'
-                ? CompileError.of(source, checked.diagnostics)
-                : CompileError.inSources(sources, checked.diagnostics);
-        return error.render();
-    } catch {
-        return checked.diagnostics.map((one) => one.message).join('\n');
-    }
 }
 
 export class ReplSession {
@@ -211,6 +214,13 @@ export class ReplSession {
     #omitted = 0;
     #announcement = '';
     #cell?: InFlightCell;
+    #draft = '';
+    /** Bumped by the UI on every editor source change; a proposal checked against an old one is stale. */
+    #editorRevision = 0;
+    /** Bumped when the ledger gains or loses a fragment, and on Reset. */
+    #ledgerVersion = 0;
+    #proposal: ReplProposal | undefined;
+    #preparing: Preparing | undefined;
 
     constructor(options: ReplSessionOptions) {
         this.#options = {
@@ -252,6 +262,7 @@ export class ReplSession {
         const driver = this.#driver.getState();
         return {
             entries: this.#entries,
+            draft: this.#draft,
             omitted: this.#omitted,
             running: driver.status !== 'idle',
             sessionChars: retainedChars(this.#ledger),
@@ -262,6 +273,7 @@ export class ReplSession {
             typeErrors: driver.typeErrors,
             status: driver.status,
             scope: this.#scope(),
+            ...(this.#proposal !== undefined ? { proposal: this.#proposal } : {}),
             ...(this.#activeSource !== undefined ? { activeSource: this.#activeSource } : {}),
             ...(this.#runError !== undefined ? { runError: this.#runError } : {}),
         };
@@ -278,6 +290,25 @@ export class ReplSession {
     }
     get generation() {
         return this.#generation;
+    }
+    get editorRevision() {
+        return this.#editorRevision;
+    }
+    get ledgerVersion() {
+        return this.#ledgerVersion;
+    }
+
+    /** The UI calls this on every editor source change, whether or not the text checks. */
+    noteEditorChange() {
+        this.#editorRevision++;
+        this.#publish();
+    }
+
+    /** Update the prompt draft; the session owns it so Cancel can leave it untouched. */
+    setDraft(text: string) {
+        if (text === this.#draft) return;
+        this.#draft = text;
+        this.#publish();
     }
 
     #trim() {
@@ -305,6 +336,7 @@ export class ReplSession {
 
     #appendFragment(fragment: ReplFragment, declared: readonly ReplDeclared[]) {
         this.#ledger = [...this.#ledger, fragment];
+        this.#ledgerVersion++;
         if (declared.length) this.#promptDeclared = [...this.#promptDeclared, ...declared];
         this.#promptImports = parseImports(this.#ledger.map((one) => one.text).join('\n'));
     }
@@ -366,7 +398,12 @@ export class ReplSession {
         } else {
             result = {
                 kind: 'failed',
-                message: end.kind === 'document' ? end.result : end.message,
+                message:
+                    end.kind === 'document'
+                        ? end.result
+                        : end.kind === 'prepare'
+                          ? 'The worker returned an unexpected result.'
+                          : end.message,
             };
         }
         this.#replaceEntry(entry, result);
@@ -375,13 +412,133 @@ export class ReplSession {
     }
 
     /**
-     * Snapshot the editor, check it strictly, then check every retained prompt fragment on top.
-     * Only when both pass is the snapshot activated; a declarations-only document just changes
-     * scope. With `execute: false` the caller runs the entry (the compiled TypeScript adapter).
+     * Prepare a Run: the candidate document is checked strictly on its own and every retained
+     * fragment is then replayed on top, off the main thread. Preparation never runs candidate
+     * code. With no drops the snapshot is activated and its entry started; with drops the state
+     * carries a proposal for Continue / Cancel. With `execute: false` the caller runs the entry
+     * (the compiled TypeScript adapter).
      */
-    runDocument(source: string, options: { execute?: boolean } = {}): ReplRunResult {
+    runDocument(source: string, options: { execute?: boolean } = {}): Promise<ReplRunResult> {
         const execute = options.execute !== false;
-        if (this.#driver.getState().status !== 'idle') return { kind: 'busy' };
+        if (this.#driver.getState().status !== 'idle') return Promise.resolve({ kind: 'busy' });
+        // A newer Run supersedes any proposal still waiting for confirmation.
+        this.#proposal = undefined;
+        const preparing: Preparing = {
+            source,
+            editorRevision: this.#editorRevision,
+            ledgerVersion: this.#ledgerVersion,
+            execute,
+            resolve: () => {},
+        };
+        return new Promise<ReplRunResult>((resolve) => {
+            preparing.resolve = resolve;
+            this.#preparing = preparing;
+            this.#publish('Preparing the document');
+            try {
+                this.#driver.startPrepare({ source, accepted: this.#ledger }, (end) =>
+                    this.#endPrepare(preparing, end),
+                );
+            } catch (error) {
+                this.#endPrepare(preparing, {
+                    kind: 'failed',
+                    message: error instanceof Error ? error.message : String(error),
+                });
+            }
+        });
+    }
+
+    /** Settle one preparation, applying it only if the versions it checked still hold. */
+    #endPrepare(preparing: Preparing, end: ReplDriverEnd) {
+        if (this.#preparing !== preparing) return;
+        this.#preparing = undefined;
+
+        const reject = (message: string, announcement: string): void => {
+            this.#runError = message;
+            this.#appendRejectedDocument(preparing.source, message);
+            this.#publish(announcement);
+            preparing.resolve({ kind: 'rejected', message });
+        };
+
+        if (end.kind === 'stopped' || end.kind === 'failed') {
+            // A timeout or an internal failure aborts the whole proposal, not one fragment.
+            const message =
+                end.kind === 'failed'
+                    ? `Preparing the document failed: ${end.message}`
+                    : end.reason === 'timeout'
+                      ? 'Preparing the document timed out; the previous scope is unchanged.'
+                      : 'Preparation was stopped; the previous scope is unchanged.';
+            reject(message, 'Run aborted: the document was not reloaded');
+            return;
+        }
+        if (end.kind !== 'prepare') {
+            reject('The worker returned an unexpected result.', 'Run aborted');
+            return;
+        }
+        if (end.prepare.kind === 'rejected') {
+            // The candidate itself did not check: not a proposal, so the old scope stays usable.
+            reject(end.prepare.message, 'Run rejected: the document did not check');
+            return;
+        }
+        // A newer edit or a changed ledger invalidates the proposal before it is ever shown.
+        if (preparing.editorRevision !== this.#editorRevision) {
+            reject(
+                'The editor changed while the document was being prepared; Run again.',
+                'Run rejected: the editor changed while preparing',
+            );
+            return;
+        }
+        if (preparing.ledgerVersion !== this.#ledgerVersion) {
+            reject(
+                'The session changed while the document was being prepared; Run again.',
+                'Run rejected: the session changed while preparing',
+            );
+            return;
+        }
+        const { document, survivors, declared, drops } = end.prepare;
+        if (!drops.length) {
+            // Compatible: apply it directly. This starts the entry exactly once.
+            const entry = this.#applyReload(
+                preparing.source,
+                document,
+                survivors,
+                declared,
+                preparing.execute,
+            );
+            preparing.resolve({ kind: 'activated', entry });
+            return;
+        }
+        this.#proposal = {
+            source: preparing.source,
+            editorRevision: preparing.editorRevision,
+            ledgerVersion: preparing.ledgerVersion,
+            document,
+            survivors,
+            declared,
+            drops,
+            execute: preparing.execute,
+        };
+        this.#runError = undefined;
+        this.#publish(
+            `Reload ready: ${drops.length} prompt ${drops.length === 1 ? 'cell' : 'cells'} would be removed`,
+        );
+        preparing.resolve({ kind: 'proposed' });
+    }
+
+    /** Atomically adopt a checked document and ledger, or only its scope. */
+    #applyReload(
+        source: string,
+        document: PlaygroundDocumentSummary,
+        survivors: readonly ReplFragment[],
+        declared: readonly ReplDeclared[],
+        execute: boolean,
+    ): boolean {
+        this.#activeSource = source;
+        this.#documentItems = document.items;
+        this.#documentImports = parseImports(source);
+        this.#ledger = [...survivors];
+        this.#promptDeclared = [...declared];
+        this.#promptImports = parseImports(survivors.map((one) => one.text).join('\n'));
+        this.#runError = undefined;
 
         const entry: ReplDocumentEntry = {
             kind: 'document',
@@ -390,32 +547,6 @@ export class ReplSession {
             ran: false,
             size: source.length,
         };
-        const reject = (message: string, announcement: string): ReplRunResult => {
-            this.#runError = message;
-            entry.result = { kind: 'rejected', message };
-            this.#entries = [...this.#entries, entry];
-            this.#trim();
-            this.#publish(announcement);
-            return { kind: 'rejected', message };
-        };
-
-        const document = this.#checkDocument(source);
-        if (!document.ok)
-            return reject(document.message, 'Run rejected: the document did not check');
-
-        const ledger = this.#checkLedger(source);
-        if (!ledger.ok)
-            return reject(
-                ledger.message,
-                'Run rejected: an existing prompt definition would be invalid',
-            );
-
-        // Both checks passed: activate the snapshot atomically, before anything runs.
-        this.#activeSource = source;
-        this.#documentItems = document.items;
-        this.#documentImports = parseImports(source);
-        this.#promptDeclared = ledger.declared;
-        this.#runError = undefined;
         entry.ran = execute && document.entry;
         this.#entries = [...this.#entries, entry];
         this.#trim();
@@ -431,11 +562,80 @@ export class ReplSession {
                     : 'Document scope loaded; it has no entry to run',
             );
         }
-        return { kind: 'activated', entry: document.entry };
+        return document.entry;
+    }
+
+    /** Record a rejected Run in the transcript. */
+    #appendRejectedDocument(source: string, message: string) {
+        const entry: ReplDocumentEntry = {
+            kind: 'document',
+            key: this.#nextKey++,
+            text: 'main.lm',
+            ran: false,
+            result: { kind: 'rejected', message },
+            size: source.length + message.length,
+        };
+        this.#entries = [...this.#entries, entry];
+        this.#trim();
+    }
+
+    /** Mark the transcript cells whose declarations a confirmed reload removed. */
+    #markRemoved(drops: readonly ReplReplayDrop[]) {
+        if (!drops.length) return;
+        const names = new Map(drops.map((drop) => [drop.cell, drop.names]));
+        this.#entries = this.#entries.map((entry) =>
+            entry.kind === 'cell' && names.has(entry.cell)
+                ? { ...entry, removed: names.get(entry.cell)! }
+                : entry,
+        );
+        this.#trim();
+    }
+
+    /** Why a proposal can no longer be applied, if the editor or ledger changed. */
+    #staleReason(proposal: ReplProposal): string | undefined {
+        if (proposal.editorRevision !== this.#editorRevision)
+            return 'The editor changed since this reload was prepared; Run again.';
+        if (proposal.ledgerVersion !== this.#ledgerVersion)
+            return 'The session changed since this reload was prepared; Run again.';
+        return undefined;
+    }
+
+    /** Confirm a prepared reload. Versions are checked again here, not just when it opened. */
+    continueProposal(): ReplRunResult {
+        const proposal = this.#proposal;
+        if (!proposal)
+            return { kind: 'rejected', message: 'There is no reload proposal to continue.' };
+        const stale = this.#staleReason(proposal);
+        if (stale) {
+            this.#proposal = undefined;
+            this.#runError = stale;
+            this.#publish('Reload not applied: the proposal was out of date');
+            return { kind: 'rejected', message: stale };
+        }
+        if (this.#driver.getState().status !== 'idle') return { kind: 'busy' };
+        this.#proposal = undefined;
+        // Replacing the ledger with the survivors removes at least one fragment.
+        this.#ledgerVersion++;
+        this.#markRemoved(proposal.drops);
+        const entry = this.#applyReload(
+            proposal.source,
+            proposal.document,
+            proposal.survivors,
+            proposal.declared,
+            proposal.execute,
+        );
+        return { kind: 'activated', entry };
+    }
+
+    /** Dismiss a prepared reload without changing the scope, draft or transcript. */
+    cancelProposal() {
+        if (!this.#proposal) return;
+        this.#proposal = undefined;
+        this.#publish('Reload cancelled; the session is unchanged');
     }
 
     #endDocument(entry: ReplDocumentEntry, end: ReplDriverEnd) {
-        if (end.kind === 'cell') return;
+        if (end.kind === 'cell' || end.kind === 'prepare') return;
         const result: ReplDocumentResult =
             end.kind === 'document'
                 ? { kind: 'done', result: end.result, typeErrors: end.typeErrors }
@@ -453,68 +653,12 @@ export class ReplSession {
         );
     }
 
-    /** Strictly check a candidate document; a module host or platform mismatch is a rejection. */
-    #checkDocument(
-        source: string,
-    ): { ok: true; items: ReplScopeItem[]; entry: boolean } | { ok: false; message: string } {
-        try {
-            const checked = checkPlaygroundSource(source, { typeErrors: 'strict' });
-            if (checked.diagnostics.length)
-                return { ok: false, message: renderDiagnostics(source, checked) };
-            // The `entry` kind and the implicit `main` are executable; everything else is scope.
-            const items: ReplScopeItem[] = checked.items.map((item) => ({
-                name: item.name,
-                kind: item.kind,
-                type: item.type,
-            }));
-            // Executable items do not describe type aliases, so read those from the source.
-            const known = new Set(items.map((item) => `${item.kind}:${item.name}`));
-            for (const item of parseTypeItems(source))
-                if (!known.has(`${item.kind}:${item.name}`)) items.push(item);
-            return { ok: true, items, entry: documentHasEntry(items) };
-        } catch (error) {
-            const message =
-                error instanceof CompileError
-                    ? error.render()
-                    : error instanceof Error
-                      ? error.message
-                      : String(error);
-            return { ok: false, message };
-        }
-    }
-
-    /** Phase 3 is all-or-nothing: any retained fragment that no longer checks rejects the Run. */
-    #checkLedger(
-        source: string,
-    ): { ok: true; declared: ReplDeclared[] } | { ok: false; message: string } {
-        if (!this.#ledger.length) return { ok: true, declared: [] };
-        // The same deferred mode the worker uses to accept cells, so anything retained is
-        // rechecked under the rules that admitted it.
-        const checker = playgroundPromptChecker(source, { typeErrors: 'defer' });
-        let accepted: ReplFragment[] = [];
-        const declared: ReplDeclared[] = [];
-        for (const fragment of this.#ledger) {
-            const outcome = checkReplCell(
-                accepted,
-                { id: fragment.id, text: fragment.text },
-                { check: checker },
-            );
-            if (outcome.kind === 'error')
-                return {
-                    ok: false,
-                    message: [
-                        `Prompt cell ${fragment.id} would no longer check against the editor:`,
-                        ...outcome.diagnostics.map((one) => `${one.code}: ${one.message}`),
-                    ].join('\n'),
-                };
-            if (outcome.kind === 'checked') declared.push(...outcome.declared);
-            accepted = [...accepted, fragment];
-        }
-        return { ok: true, declared };
-    }
-
-    /** Terminate the running operation. A checked scope is kept. */
+    /** Terminate the running operation and dismiss any proposal. A checked scope is kept. */
     stop = () => {
+        if (this.#proposal) {
+            this.#proposal = undefined;
+            this.#publish('Reload cancelled; the session is unchanged');
+        }
         this.#driver.stop();
     };
 
@@ -527,15 +671,24 @@ export class ReplSession {
     reset() {
         const flight = this.#cell;
         this.#cell = undefined;
+        const preparing = this.#preparing;
+        this.#preparing = undefined;
         this.#driver.reset();
         flight?.settle('rejected');
+        preparing?.resolve({
+            kind: 'rejected',
+            message: 'The session was reset while the document was being prepared.',
+        });
+        this.#proposal = undefined;
         this.#generation++;
         this.#ledger = [];
+        this.#ledgerVersion++;
         this.#promptDeclared = [];
         this.#promptImports = [];
         this.#entries = [];
         this.#omitted = 0;
         this.#nextCell = 1;
+        this.#draft = '';
         this.#runError = undefined;
         this.#publish('Session reset');
     }
@@ -544,8 +697,12 @@ export class ReplSession {
     dispose() {
         const flight = this.#cell;
         this.#cell = undefined;
+        const preparing = this.#preparing;
+        this.#preparing = undefined;
+        this.#proposal = undefined;
         this.#unsubscribe();
         this.#driver.dispose();
         flight?.settle('rejected');
+        preparing?.resolve({ kind: 'rejected', message: 'The session was disposed.' });
     }
 }

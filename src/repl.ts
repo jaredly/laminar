@@ -152,6 +152,32 @@ export type ReplDeclared = {
     type?: string;
 };
 
+/** One retained cell that no longer checks against a candidate document. */
+export type ReplReplayDrop = {
+    /** The cell whose whole retained fragment is removed. */
+    cell: string;
+    /** Every name that fragment declared, including signatures and recursive groups. */
+    names: string[];
+    /** Why the fragment no longer checks, placed in its own cell. */
+    diagnostics: ReplDiagnostic[];
+};
+
+/**
+ * What replaying a session against a new document found. The survivors keep their original
+ * fragments; their declared types are refreshed from the new check. A dropped fragment is the
+ * whole cell: its definitions, signatures and recursive group leave together, and every name it
+ * declared is reported, even those that would have been individually compatible.
+ */
+export type ReplReplayResult =
+    | {
+          kind: 'replayed';
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+          drops: ReplReplayDrop[];
+      }
+    /** A check failed for a reason that is not about the fragment (an internal error). */
+    | { kind: 'aborted'; message: string };
+
 export type ReplErrorPhase = 'limit' | 'parse' | 'unsupported' | 'check' | 'runtime' | 'internal';
 export type ReplOutcome =
     /** Blank or comment-only: nothing to run and nothing to retain. */
@@ -470,6 +496,37 @@ function declaredBy(
     return declared;
 }
 
+/**
+ * Every name a retained fragment declares, in source order and without duplicates. A signature
+ * and the definition it introduces share one name; a recursive group lists each of its names.
+ */
+function declaredNames(text: string): string[] {
+    const names: string[] = [];
+    for (const item of parseSource(text).items) {
+        if (item.kind !== 'valid') continue;
+        const value = item.value;
+        switch (value.type) {
+            case 'fn':
+                if (value.name) names.push(value.name);
+                break;
+            case 'const':
+                names.push(value.name.text);
+                break;
+            case 'type-alias':
+            case 'nominal':
+                names.push(value.name.text);
+                break;
+            case 'decl':
+                names.push(value.name.text);
+                break;
+            case 'import':
+                names.push(value.alias?.text ?? value.path.split('.').at(-1) ?? value.path);
+                break;
+        }
+    }
+    return [...new Set(names)];
+}
+
 /** Floats keep a point, so `1.0` is not mistaken for an `Int`; the rest round-trips as is. */
 const floatText = (n: number) =>
     Object.is(n, -0) ? '-0.0' : Number.isInteger(n) && !/e/.test(String(n)) ? `${n}.0` : String(n);
@@ -640,6 +697,51 @@ export function checkReplCell(
             ),
         ]);
     }
+}
+
+/**
+ * Recheck a session's retained fragments against a candidate document, without running anything.
+ * Each fragment is checked whole, in submission order, on top of the earlier survivors: a cell
+ * that no longer checks is dropped and later cells are checked without it, so an unavailable
+ * dependency fails while an independent later cell can still survive. Types come from each
+ * survivor's new check; printed signature strings are never compared.
+ *
+ * A fragment's own type, parse or limit error is a drop. An `internal` error means the replay
+ * itself is unreliable, so the caller aborts the whole proposal rather than dropping one cell.
+ */
+export function replayReplLedger(
+    ledger: readonly ReplFragment[],
+    check: ReplChecker,
+    limits?: Partial<ReplLimits>,
+): ReplReplayResult {
+    const survivors: ReplFragment[] = [];
+    const declared: ReplDeclared[] = [];
+    const drops: ReplReplayDrop[] = [];
+    for (const fragment of ledger) {
+        const outcome = checkReplCell(
+            survivors,
+            { id: fragment.id, text: fragment.text },
+            { check, ...(limits ? { limits } : {}) },
+        );
+        if (outcome.kind === 'error' && outcome.phase === 'internal')
+            return {
+                kind: 'aborted',
+                message: outcome.diagnostics.map((one) => `${one.code}: ${one.message}`).join('\n'),
+            };
+        if (outcome.kind === 'error') {
+            drops.push({
+                cell: fragment.id,
+                names: declaredNames(fragment.text),
+                diagnostics: outcome.diagnostics,
+            });
+            continue;
+        }
+        // The cached program is not used: replay is check-only, and running stays the caller's
+        // job. Keeping the survivor lets the next fragment check on top of it.
+        survivors.push(fragment);
+        if (outcome.kind === 'checked') declared.push(...outcome.declared);
+    }
+    return { kind: 'replayed', survivors, declared, drops };
 }
 
 function checkCell(

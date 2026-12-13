@@ -592,28 +592,30 @@ const defaultDocument = `fn main() {
 
 it('Run activates a document and runs its entry once', async () => {
     const { session, workers } = await sessionFor();
-    const result = session.runDocument(defaultDocument);
+    const result = await session.runDocument(defaultDocument);
     expect(result).toEqual({ kind: 'activated', entry: true });
     expect(session.getState().activeSource).toBe(defaultDocument);
     // Scope is derived from the checked document, not from the transcript.
     expect(session.getState().scope.document.map((item) => item.name)).toContain('main');
     await until(() => session.getState().status === 'idle', 'the document run to finish');
     expect(session.getState().output).toBe('editor ran\n');
-    expect(workers).toHaveLength(1);
+    // One worker prepared the reload (check-only) and one ran the entry exactly once.
+    expect(workers).toHaveLength(2);
     expect(
-        workers[0]!.messages.filter(
-            (message) => message.kind === 'output' && message.text.includes('editor ran'),
-        ),
+        workers
+            .flatMap((worker) => worker.messages)
+            .filter((message) => message.kind === 'output' && message.text.includes('editor ran')),
     ).toHaveLength(1);
     session.dispose();
 });
 
 it('a declarations-only document changes scope without running anything', async () => {
     const { session, workers } = await sessionFor();
-    const result = session.runDocument('fn helper(n: Int) { n + 1 }\n');
+    const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n');
     expect(result).toEqual({ kind: 'activated', entry: false });
-    // Nothing ran, so no worker was even created.
-    expect(workers).toHaveLength(0);
+    // Only the check-only preparation ran; there was no entry for a document worker.
+    expect(workers).toHaveLength(1);
+    expect(workers[0]!.messages.every((message) => message.kind === 'prepared')).toBe(true);
     expect(session.getState().status).toBe('idle');
     expect(session.getState().scope.document).toMatchObject([{ name: 'helper', kind: 'function' }]);
     expect(session.getState().entries.at(-1)?.kind).toBe('document');
@@ -631,12 +633,12 @@ it('a declarations-only document changes scope without running anything', async 
 it('a failed strict check keeps the old document, ledger and scope usable', async () => {
     const { session } = await sessionFor();
     const good = 'fn helper(n: Int) { n + 1 }\n';
-    expect(session.runDocument(good)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.runDocument(good)).toEqual({ kind: 'activated', entry: false });
     expect(await session.submit('fn twice(n: Int) { helper(n) * 2 }')).toBe('accepted');
     expect(session.ledger).toHaveLength(1);
 
     const bad = 'fn helper(n: Int) { n +\n';
-    const rejected = session.runDocument(bad);
+    const rejected = await session.runDocument(bad);
     expect(rejected.kind).toBe('rejected');
     expect(session.getState().runError).toBeTruthy();
     // The snapshot was not activated, and the previous scope and ledger still work.
@@ -652,29 +654,36 @@ it('a failed strict check keeps the old document, ledger and scope usable', asyn
     session.dispose();
 });
 
-it('rejects a Run all-or-nothing when a retained fragment no longer checks', async () => {
+it('a Run drops only the prompt cells the new document breaks', async () => {
     const { session } = await sessionFor();
     const before = 'type Mouse := {name: String}\n';
-    expect(session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
-    expect(
-        await session.submit(
-            'const june = Mouse.{name: "June"}\nfn mouseName(m: Mouse) { m.name }',
-        ),
-    ).toBe('accepted');
-    expect(session.ledger).toHaveLength(1);
+    expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.submit('const june = Mouse.{name: "June"}')).toBe('accepted');
+    expect(await session.submit('fn mouseName(m: Mouse) { m.name }')).toBe('accepted');
+    expect(session.ledger).toHaveLength(2);
 
     const after = 'type Mouse := {name: String, age: Int}\n';
-    const rejected = session.runDocument(after);
-    expect(rejected.kind).toBe('rejected');
-    if (rejected.kind === 'rejected') expect(rejected.message).toContain('cell 1');
-    // Phase 3 is all-or-nothing: the whole update is rejected and the old scope stays.
+    expect(await session.runDocument(after)).toEqual({ kind: 'proposed' });
+    const proposal = session.getState().proposal!;
+    expect(proposal.drops.map((drop) => drop.cell)).toEqual(['1']);
+    expect(proposal.drops[0]!.names).toEqual(['june']);
+    // Until Continue, the old document and both cells are still active.
     expect(session.getState().activeSource).toBe(before);
-    expect(session.ledger).toHaveLength(1);
-    expect(session.getState().scope.document).toMatchObject([{ name: 'Mouse', kind: 'type' }]);
-    expect(await session.submit('mouseName(june)')).toBe('accepted');
+    expect(session.ledger).toHaveLength(2);
+
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: false });
+    expect(session.getState().activeSource).toBe(after);
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['2']);
+    expect(session.getState().scope.prompt.map((item) => item.name)).toEqual(['mouseName']);
+    expect(session.getState().entries.find((entry) => entry.kind === 'cell')?.removed).toEqual([
+        'june',
+    ]);
+    // The removed name is gone, while the compatible cell still works.
+    expect(await session.submit('june')).toBe('rejected');
+    expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})')).toBe('accepted');
     expect(session.getState().entries.at(-1)?.result).toMatchObject({
         kind: 'outcome',
-        outcome: { kind: 'value', value: '"June"' },
+        outcome: { kind: 'value', value: '"Ada"' },
     });
     session.dispose();
 });
@@ -682,7 +691,7 @@ it('rejects a Run all-or-nothing when a retained fragment no longer checks', asy
 it('Reset clears the prompt ledger and history but keeps the document scope', async () => {
     const { session } = await sessionFor();
     const document = 'fn helper(n: Int) { n + 1 }\n';
-    expect(session.runDocument(document)).toEqual({ kind: 'activated', entry: false });
+    expect(await session.runDocument(document)).toEqual({ kind: 'activated', entry: false });
     expect(await session.submit('fn answer() { helper(41) }')).toBe('accepted');
     expect(session.ledger).toHaveLength(1);
 
@@ -700,11 +709,11 @@ it('Reset clears the prompt ledger and history but keeps the document scope', as
 it('shares one execution slot between document runs and prompt cells', async () => {
     const { session } = await sessionFor();
     const waiting = demoDocument('    let key = Console.waitKey(5000)\n    Console.print(key)');
-    expect(session.runDocument(waiting)).toEqual({ kind: 'activated', entry: true });
+    expect(await session.runDocument(waiting)).toEqual({ kind: 'activated', entry: true });
     await until(() => session.getState().status === 'key', 'the document to wait for a key');
 
     // A document run and a cell are both rejected while the slot is busy.
-    expect(session.runDocument(waiting)).toEqual({ kind: 'busy' });
+    expect(await session.runDocument(waiting)).toEqual({ kind: 'busy' });
     expect(await session.submit('1 + 2')).toBe('rejected');
     expect(session.getState().status).toBe('key');
     // Nothing was appended for the rejected submissions.
@@ -728,7 +737,7 @@ fn main() {
 }
 `;
     // Load the platform scope without running the entry.
-    expect(session.runDocument(document, { execute: false })).toEqual({
+    expect(await session.runDocument(document, { execute: false })).toEqual({
         kind: 'activated',
         entry: true,
     });
@@ -750,7 +759,7 @@ fn main() {
 it('runs snake from the prompt after a document Run', async () => {
     const snake = readFileSync(new URL('../examples/snake.lm', import.meta.url), 'utf8');
     const { session } = await sessionFor();
-    expect(session.runDocument(snake)).toEqual({ kind: 'activated', entry: true });
+    expect(await session.runDocument(snake)).toEqual({ kind: 'activated', entry: true });
     await until(() => session.getState().status === 'key', 'the document to wait for a key');
     expect(session.getState().output).toContain('score: 0');
     session.sendKey('q');
@@ -770,5 +779,265 @@ it('runs snake from the prompt after a document Run', async () => {
         kind: 'outcome',
         outcome: { kind: 'value', value: '0', type: 'Int' },
     });
+    session.dispose();
+});
+
+// --- Phase 4: transactional reload with Continue / Cancel --------------------------------------
+
+/** The plan's reload fixture, with an observable document entry and a one-shot prompt print. */
+const reloadBefore = `fn bigger(n: Int) { n + 2 }
+type Mouse := {name: String}
+
+fn main() {
+    Console.print("RELOAD-ENTRY")
+}
+`;
+const reloadAfter = `fn bigger(n: Int) { {value: n + 2, amount: 2} }
+type Mouse := {name: String, age: Int}
+
+fn main() {
+    Console.print("RELOAD-ENTRY")
+}
+`;
+const reloadCells = [
+    'fn bigtwo(n: Int) { bigger(n + 5) }',
+    'fn mouseName(m: Mouse) { m.name }',
+    'fn veryBig(n: Int) { bigger(bigger(n)) }',
+    'const june = Mouse.{name: "June"}',
+    'fn marker() { () }\ntry { Console.print("PROMPT-ONCE") } catch { IoError(_) -> () }',
+];
+
+/** Load the fixture document and submit each cell as its own accepted submission. */
+async function loadReloadFixture(session: ReplSession) {
+    expect(await session.runDocument(reloadBefore)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'idle', 'the initial document run');
+    for (const text of reloadCells) expect(await session.submit(text)).toBe('accepted');
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4', '5']);
+}
+
+/** How many times output containing `text` was posted across every worker this session made. */
+const outputCount = (workers: ReturnType<typeof simulatedWorker>[], text: string) =>
+    workers
+        .flatMap((worker) => worker.messages)
+        .filter((message) => message.kind === 'output' && message.text.includes(text)).length;
+
+it('prepares a proposal without running the candidate, then Continue applies it once', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    expect(outputCount(workers, 'PROMPT-ONCE')).toBe(1);
+    const beforeWorkers = workers.length;
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    const proposal = session.getState().proposal!;
+    expect(proposal.drops.map((drop) => [drop.cell, drop.names])).toEqual([
+        ['3', ['veryBig']],
+        ['4', ['june']],
+    ]);
+    expect(proposal.survivors.map((fragment) => fragment.id)).toEqual(['1', '2', '5']);
+    expect(new Set(proposal.declared.map((entry) => entry.name))).toEqual(
+        new Set(['bigtwo', 'mouseName', 'marker']),
+    );
+    // Preparation ran no candidate code: the entry and no prompt expression re-ran.
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    expect(outputCount(workers, 'PROMPT-ONCE')).toBe(1);
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+    // The preparation worker only ever reported a proposal.
+    expect(
+        workers
+            .slice(beforeWorkers)
+            .flatMap((worker) => worker.messages)
+            .every((message) => message.kind === 'prepared'),
+    ).toBe(true);
+
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadAfter);
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '5']);
+    expect(session.getState().scope.prompt.map((item) => item.name)).toEqual([
+        'bigtwo',
+        'mouseName',
+        'marker',
+    ]);
+    // Each removed cell shows every name it declared.
+    expect(
+        session
+            .getState()
+            .entries.flatMap((entry) =>
+                entry.kind === 'cell' && entry.removed ? [[entry.cell, entry.removed]] : [],
+            ),
+    ).toEqual([
+        ['3', ['veryBig']],
+        ['4', ['june']],
+    ]);
+
+    await until(() => session.getState().status === 'idle', 'the reloaded document run');
+    // The candidate entry ran exactly once, and no old prompt expression re-ran.
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(2);
+    expect(outputCount(workers, 'PROMPT-ONCE')).toBe(1);
+
+    // Survivors were refreshed from the new check: bigtwo returns a record, mouseName fits.
+    expect(await session.submit('bigtwo(1)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', type: '{amount: Int, value: Int}' },
+    });
+    expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '"Ada"', type: 'String' },
+    });
+    session.dispose();
+});
+
+it('Cancel leaves the scope, transcript and draft untouched and never runs the candidate', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+    session.setDraft('// not submitted yet');
+    const entries = session.getState().entries;
+    const ledger = [...session.ledger];
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    expect(session.getState().proposal).toBeDefined();
+    session.cancelProposal();
+    await tick();
+
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().draft).toBe('// not submitted yet');
+    expect(session.getState().entries).toBe(entries);
+    expect(session.ledger).toEqual(ledger);
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+
+    // The old document and its cells still work.
+    expect(await session.submit('bigtwo(1)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '8', type: 'Int' },
+    });
+    session.dispose();
+});
+
+it('rejects a proposal whose editor revision changed before confirmation', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    session.noteEditorChange();
+    const rejected = session.continueProposal();
+    expect(rejected.kind).toBe('rejected');
+    if (rejected.kind === 'rejected') expect(rejected.message).toContain('editor changed');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    session.dispose();
+});
+
+it('discards a preparation that a newer edit invalidated before its reply', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    // The simulated worker queues its reply, so this edit lands while preparation is in flight.
+    const pending = session.runDocument(reloadAfter);
+    session.noteEditorChange();
+    const result = await pending;
+    expect(result.kind).toBe('rejected');
+    if (result.kind === 'rejected') expect(result.message).toContain('editor changed');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    session.dispose();
+});
+
+it('rejects confirmation after the ledger changed, so stale survivors never apply', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    // A new accepted cell changes the ledger underneath the proposal.
+    expect(await session.submit('fn extra(n: Int) { bigger(n) }')).toBe('accepted');
+    const rejected = session.continueProposal();
+    expect(rejected.kind).toBe('rejected');
+    if (rejected.kind === 'rejected') expect(rejected.message).toContain('session changed');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    // The new cell is retained, and nothing was removed.
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+    session.dispose();
+});
+
+it('Stop and Reset invalidate a pending proposal and preparation', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+
+    // Stop while a proposal waits for confirmation dismisses it.
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    session.stop();
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.ledger).toHaveLength(5);
+
+    // Stop while preparation is in flight rejects it, leaving the old scope intact.
+    const stopped = session.runDocument(reloadAfter);
+    session.stop();
+    expect((await stopped).kind).toBe('rejected');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
+
+    // Reset while a proposal is pending clears the ledger, not the active document.
+    expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
+    session.reset();
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.ledger).toEqual([]);
+    expect(session.getState().activeSource).toBe(reloadBefore);
+    expect(session.continueProposal().kind).toBe('rejected');
+    session.dispose();
+});
+
+it('aborts the whole proposal when preparation passes its compute limit', async () => {
+    // A worker that accepts the request but never answers: only the watchdog can end it.
+    const hung: ReplWorkerLike = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage() {},
+        terminate() {},
+    };
+    const session = new ReplSession({ createWorker: () => hung, timeoutMs: 10 });
+    const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n');
+    expect(result.kind).toBe('rejected');
+    if (result.kind === 'rejected') expect(result.message).toContain('timed out');
+    // Nothing was activated or proposed, so the previous scope is untouched.
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().activeSource).toBeUndefined();
+    expect(session.ledger).toEqual([]);
+    session.dispose();
+});
+
+it('a same-type edit applies directly and the next prompt call sees the new behavior', async () => {
+    const { session, workers } = await sessionFor();
+    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse := {name: String}\n';
+    expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
+    for (const text of reloadCells.slice(0, 4)) expect(await session.submit(text)).toBe('accepted');
+
+    const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse := {name: String}\n';
+    expect(await session.runDocument(sameType)).toEqual({ kind: 'activated', entry: false });
+    // No warning: everything checked, so there was no proposal and no rejection.
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().runError).toBeUndefined();
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4']);
+    expect(session.getState().activeSource).toBe(sameType);
+
+    expect(await session.submit('bigger(1)')).toBe('accepted');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '4', type: 'Int' },
+    });
+    expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(0);
     session.dispose();
 });

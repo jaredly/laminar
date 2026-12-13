@@ -89,6 +89,87 @@ export function checkPlaygroundSource(
     };
 }
 
+/** One definition or import a checked playground document exposes to a prompt. */
+export type PlaygroundDocumentItem = {
+    name: string;
+    kind: 'function' | 'constant' | 'type' | 'entry';
+    type: string;
+};
+
+/** The document's prompt-visible scope, and whether it authored something to run. */
+export type PlaygroundDocumentSummary = {
+    items: PlaygroundDocumentItem[];
+    entry: boolean;
+};
+
+/** Authored type declarations, which the executable item list does not describe. */
+function parseTypeItems(source: string): PlaygroundDocumentItem[] {
+    const items: PlaygroundDocumentItem[] = [];
+    for (const item of parseSource(source).items) {
+        if (item.kind !== 'valid') continue;
+        const value = item.value;
+        if (value.type === 'type-alias' || value.type === 'nominal')
+            items.push({ name: value.name.text, kind: 'type', type: value.name.text });
+    }
+    return items;
+}
+
+/** A document has something to run when it authored an expression or a `main`. */
+const documentHasEntry = (items: readonly PlaygroundDocumentItem[]) =>
+    items.some(
+        (item) => item.kind === 'entry' || (item.kind === 'function' && item.name === 'main'),
+    );
+
+/** Render a checked source's diagnostics when it reports them instead of throwing. */
+function renderDiagnostics(
+    source: string,
+    checked: ReturnType<typeof checkPlaygroundSource>,
+): string {
+    try {
+        const sources = checked.sources;
+        const error =
+            typeof sources === 'string'
+                ? CompileError.of(source, checked.diagnostics)
+                : CompileError.inSources(sources, checked.diagnostics);
+        return error.render();
+    } catch {
+        return checked.diagnostics.map((one) => one.message).join('\n');
+    }
+}
+
+/**
+ * Check a candidate playground document strictly on its own, without running anything. A host or
+ * platform mismatch is a rejection, not a proposal: the caller keeps its previous document.
+ */
+export function checkPlaygroundDocument(
+    source: string,
+): { ok: true; document: PlaygroundDocumentSummary } | { ok: false; message: string } {
+    try {
+        const checked = checkPlaygroundSource(source, { typeErrors: 'strict' });
+        if (checked.diagnostics.length)
+            return { ok: false, message: renderDiagnostics(source, checked) };
+        // The `entry` kind and the implicit `main` are executable; everything else is scope.
+        const items: PlaygroundDocumentItem[] = checked.items.map((item) => ({
+            name: item.name,
+            kind: item.kind,
+            type: item.type,
+        }));
+        // Executable items do not describe type aliases, so read those from the source.
+        const known = new Set(items.map((item) => `${item.kind}:${item.name}`));
+        for (const item of parseTypeItems(source))
+            if (!known.has(`${item.kind}:${item.name}`)) items.push(item);
+        return { ok: true, document: { items, entry: documentHasEntry(items) } };
+    } catch (error) {
+        const message =
+            error instanceof CompileError
+                ? error.render()
+                : error instanceof Error
+                  ? error.message
+                  : String(error);
+        return { ok: false, message };
+    }
+}
+
 /** Default applications report status only on failure, never the final expression. */
 export function playgroundResult(
     platform: boolean,

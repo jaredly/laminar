@@ -569,6 +569,41 @@ pre {
     overflow: auto;
     white-space: pre-wrap;
 }
+.repl-reload-popover {
+    margin: 8px 12px 0;
+    padding: 10px 12px;
+    border: 1px solid #8a6d3b;
+    border-left: 3px solid #ffd479;
+    border-radius: 4px;
+    background: #1b1a12;
+    color: #f0e6c8;
+    font-size: 12px;
+    max-height: 44%;
+    overflow: auto;
+}
+.repl-reload-popover h3 {
+    margin: 0 0 4px;
+    font-size: 13px;
+}
+.repl-reload-popover p {
+    margin: 0 0 6px;
+    color: #cbbf9a;
+}
+.repl-reload-drops {
+    margin: 0 0 8px;
+    padding-left: 18px;
+}
+.repl-reload-drops > li {
+    margin: 4px 0;
+}
+.repl-reload-cell {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.repl-reload-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+}
 .repl-scope {
     position: sticky;
     top: 0;

@@ -37,18 +37,23 @@ export function App() {
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
+    const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
+    // The platform's files outlive a run, so a program can read what an earlier one wrote.
+    const files = React.useMemo(() => new MemoryFiles(), []);
+    const repl = useRepl(files);
+    /** Every editor source change bumps the session's revision, invalidating stale proposals. */
+    const changeCode = (source: string) => {
+        setCode(source);
+        repl.noteEditorChange();
+    };
     const autoformat = () => {
         try {
-            setCode(formatSource(code));
+            changeCode(formatSource(code));
             setFormatError('');
         } catch (error) {
             setFormatError(error instanceof Error ? error.message : String(error));
         }
     };
-    const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
-    // The platform's files outlive a run, so a program can read what an earlier one wrote.
-    const files = React.useMemo(() => new MemoryFiles(), []);
-    const repl = useRepl(files);
     const compiled = useCompiledProgram(files);
     /** Which runner's terminal is shown: prompt cells always use the reference worker. */
     const [execution, setExecution] = React.useState<'reference' | 'compiled'>('reference');
@@ -57,17 +62,25 @@ export function App() {
         if (compiled.status !== 'idle') compiled.stop();
         else repl.stop();
     };
-    const run = () => {
+    const run = async () => {
         if (busy) return;
         setExecution(runMode);
         if (runMode === 'reference') {
-            repl.runDocument(code);
+            await repl.runDocument(code);
         } else {
             // Activate the same checked scope, then run the entry through the compiled adapter.
-            const activated = repl.runDocument(code, { execute: false });
+            const activated = await repl.runDocument(code, { execute: false });
             if (activated.kind === 'activated' && activated.entry) compiled.start(code);
-            else compiled.reset();
+            else if (activated.kind !== 'proposed') compiled.reset();
+            // A proposal defers activation; Continue starts the compiled entry.
         }
+    };
+    /** Confirm the pending reload; the compiled adapter starts after its scope is applied. */
+    const continueReload = () => {
+        const result = repl.continueProposal();
+        if (result.kind !== 'activated' || execution !== 'compiled') return;
+        if (result.entry) compiled.start(code);
+        else compiled.reset();
     };
     const reset = () => {
         repl.reset();
@@ -165,7 +178,7 @@ export function App() {
                                     const key = event.target.value as keyof typeof samples;
                                     reset();
                                     setSample(key);
-                                    setCode(samples[key].source);
+                                    changeCode(samples[key].source);
                                 }}
                             >
                                 <option value="custom" disabled>
@@ -197,7 +210,7 @@ export function App() {
                         ref={editor}
                         value={code}
                         onChange={(source) => {
-                            setCode(source);
+                            changeCode(source);
                             setSample('custom');
                         }}
                     />
@@ -225,6 +238,8 @@ export function App() {
                         onStop={stop}
                         onReset={reset}
                         onPromptRun={() => setExecution('reference')}
+                        onReloadContinue={continueReload}
+                        onReloadCancel={() => repl.cancelProposal()}
                         files={files}
                     />
                 </section>

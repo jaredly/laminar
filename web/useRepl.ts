@@ -10,30 +10,30 @@ const createWorker = () =>
 
 /**
  * The web REPL session: one execution slot for document runs and prompt cells, a prompt draft,
- * and history recall. The session is independent of React; this hook adds the draft state.
+ * and history recall. The session owns the draft and is independent of React; this hook only
+ * subscribes to it and adapts the recall history to the component.
  */
 export function useRepl(files: MemoryFiles) {
     const [session] = React.useState(() => new ReplSession({ createWorker, files }));
     const state = React.useSyncExternalStore(session.subscribe, session.getState);
-    const [draft, setDraft] = React.useState('');
     /** Index into the transcript while recalling with the keyboard; undefined when not. */
     const recalling = React.useRef<number | undefined>(undefined);
     React.useEffect(() => () => session.dispose(), [session]);
 
     const edit = (text: string) => {
         recalling.current = undefined;
-        setDraft(text);
+        session.setDraft(text);
     };
     const submit = async () => {
-        const text = draft;
-        if ((await session.submit(text)) === 'accepted')
+        const text = session.getState().draft;
+        if ((await session.submit(text)) === 'accepted' && session.getState().draft === text)
             // Keep the prompt if the user has already started the next cell.
-            setDraft((current) => (current === text ? '' : current));
+            session.setDraft('');
         recalling.current = undefined;
     };
     const reset = () => {
         session.reset();
-        edit('');
+        recalling.current = undefined;
     };
     /** Step through submitted cells: -1 older, +1 newer (past the newest, an empty prompt). */
     const recall = (direction: -1 | 1) => {
@@ -42,20 +42,24 @@ export function useRepl(files: MemoryFiles) {
         const from = recalling.current ?? cells.length;
         const to = Math.min(cells.length, Math.max(0, from + direction));
         recalling.current = to === cells.length ? undefined : to;
-        setDraft(cells[to]?.text ?? '');
+        session.setDraft(cells[to]?.text ?? '');
     };
     const recallText = (text: string) => edit(text);
 
     return {
         state,
-        draft,
+        draft: state.draft,
         setDraft: edit,
         submit,
         stop: session.stop,
         reset,
         recall,
         recallText,
-        runDocument: session.runDocument,
+        runDocument: (source: string, options?: { execute?: boolean }) =>
+            session.runDocument(source, options),
+        continueProposal: () => session.continueProposal(),
+        cancelProposal: () => session.cancelProposal(),
+        noteEditorChange: () => session.noteEditorChange(),
         sendLine: session.sendLine,
         sendKey: session.sendKey,
     };

@@ -4,6 +4,7 @@ import {
     describeReplPrelude,
     evaluateReplCell,
     formatReplValue,
+    replayReplLedger,
     runReplCell,
     type ReplFragment,
     type ReplOptions,
@@ -649,6 +650,103 @@ describe('prompt on a playground document', () => {
                 line: 1,
                 column: 8,
             });
+    });
+});
+
+describe('reload replay', () => {
+    // The plan's reload fixture: each cell is its own submission.
+    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse := {name: String}\n';
+    const after =
+        'fn bigger(n: Int) { {value: n + 2, amount: 2} }\ntype Mouse := {name: String, age: Int}\n';
+    const cells: ReplFragment[] = [
+        { id: '1', text: 'fn bigtwo(n: Int) { bigger(n + 5) }' },
+        { id: '2', text: 'fn mouseName(m: Mouse) { m.name }' },
+        { id: '3', text: 'fn veryBig(n: Int) { bigger(bigger(n)) }' },
+        { id: '4', text: 'const june = Mouse.{name: "June"}' },
+    ];
+    const checker = (document: string) =>
+        playgroundPromptChecker(document, { typeErrors: 'defer' });
+    const replayed = (ledger: readonly ReplFragment[], document: string) => {
+        const result = replayReplLedger(ledger, checker(document));
+        if (result.kind !== 'replayed')
+            throw new Error(`expected a replay, got ${JSON.stringify(result)}`);
+        return result;
+    };
+    const typeOf = (result: ReturnType<typeof replayed>, name: string) =>
+        result.declared.find((entry) => entry.name === name)?.type;
+
+    it('drops exactly the fixture cells the new document breaks', () => {
+        const result = replayed(cells, after);
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['1', '2']);
+        expect(result.drops.map((drop) => ({ cell: drop.cell, names: drop.names }))).toEqual([
+            { cell: '3', names: ['veryBig'] },
+            { cell: '4', names: ['june'] },
+        ]);
+        expect(result.drops.every((drop) => drop.diagnostics.length > 0)).toBe(true);
+        expect(result.declared.map((entry) => entry.name)).toEqual(['bigtwo', 'mouseName']);
+    });
+
+    it('refreshes survivor types from the new check instead of comparing signatures', () => {
+        const old = replayed(cells, before);
+        const fresh = replayed(cells, after);
+        // `bigger` keeps its `(Int)` parameter but now returns a record, so `bigtwo` does too.
+        expect(typeOf(fresh, 'bigtwo')).not.toBe(typeOf(old, 'bigtwo'));
+        expect(typeOf(fresh, 'bigtwo')).toContain('amount');
+        expect(typeOf(fresh, 'mouseName')).toBe(typeOf(old, 'mouseName'));
+    });
+
+    it('keeps an independent later cell and drops a dependent one', () => {
+        const ledger: ReplFragment[] = [
+            ...cells,
+            { id: '5', text: 'fn juneName() { june.name }' },
+            { id: '6', text: 'fn independent(n: Int) { n * 2 }' },
+            { id: '7', text: 'fn usesIndependent(n: Int) { independent(n) + 1 }' },
+        ];
+        const result = replayed(ledger, after);
+        // `juneName` depends on the dropped `june`; the independent pair after it survives.
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['1', '2', '6', '7']);
+        expect(result.drops.map((drop) => [drop.cell, drop.names])).toEqual([
+            ['3', ['veryBig']],
+            ['4', ['june']],
+            ['5', ['juneName']],
+        ]);
+        expect(
+            result.drops.find((drop) => drop.cell === '5')!.diagnostics.map((one) => one.code),
+        ).toContain('unbound-name');
+    });
+
+    it('removes a whole multi-declaration cell, including its compatible names', () => {
+        const ledger: ReplFragment[] = [
+            { id: '1', text: 'const june = Mouse.{name: "June"}\nconst answer = 42' },
+            { id: '2', text: 'const doubled = answer * 2' },
+            { id: '3', text: 'fn fine(n: Int) { n + 1 }' },
+        ];
+        const result = replayed(ledger, after);
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['3']);
+        // `answer` alone would fit, but it leaves with its failing cell, so `doubled` goes too.
+        expect(result.drops.map((drop) => [drop.cell, drop.names])).toEqual([
+            ['1', ['june', 'answer']],
+            ['2', ['doubled']],
+        ]);
+    });
+
+    it('keeps everything on a same-type edit and observes the new behavior', () => {
+        const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse := {name: String}\n';
+        const result = replayed(cells, sameType);
+        expect(result.drops).toEqual([]);
+        expect(result.survivors.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4']);
+        // The next prompt call runs against the new definition, with no warning.
+        expect(
+            value(
+                runReplCell(
+                    result.survivors,
+                    { id: 'probe', text: 'bigger(1)' },
+                    {
+                        check: checker(sameType),
+                    },
+                ),
+            ),
+        ).toBe('4 : Int');
     });
 });
 

@@ -6,6 +6,7 @@ import type {
     ReplDocumentEntry,
     ReplDocumentResult,
     ReplEntry,
+    ReplProposal,
     ReplScope,
 } from './repl-session.ts';
 import type { Repl } from './useRepl.ts';
@@ -142,6 +143,14 @@ function CellEntry({
                     {result.message}
                 </div>
             )}
+            {entry.removed?.length ? (
+                <div className="repl-result repl-error" role="status">
+                    <div className="repl-label">Removed by reload</div>
+                    {entry.removed.join(', ')} {entry.removed.length === 1 ? 'was' : 'were'} removed
+                    because the reloaded document no longer supports{' '}
+                    {entry.removed.length === 1 ? 'it' : 'them'}.
+                </div>
+            ) : null}
         </li>
     );
 }
@@ -299,7 +308,72 @@ const statusLabel = (status: ReplDriverStatus) =>
           ? 'Waiting for input'
           : status === 'running'
             ? 'Running'
-            : 'Idle';
+            : status === 'preparing'
+              ? 'Preparing reload'
+              : 'Idle';
+
+/**
+ * A reload proposal above the transcript. It is an `alertdialog` so assistive technology
+ * announces it; Continue is focused, Enter activates it, and Escape cancels. Each reason is
+ * grouped under the cell whose whole fragment would be removed.
+ */
+function ReloadPopover({
+    proposal,
+    onContinue,
+    onCancel,
+}: {
+    proposal: ReplProposal;
+    onContinue: () => void;
+    onCancel: () => void;
+}) {
+    const confirm = React.useRef<HTMLButtonElement>(null);
+    React.useEffect(() => confirm.current?.focus(), []);
+    return (
+        <div
+            className="repl-reload-popover"
+            role="alertdialog"
+            aria-modal="false"
+            aria-labelledby="repl-reload-title"
+            aria-describedby="repl-reload-description"
+            onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onCancel();
+                } else if (event.key === 'Enter' && event.target === event.currentTarget) {
+                    event.preventDefault();
+                    onContinue();
+                }
+            }}
+        >
+            <h3 id="repl-reload-title">Reload the document?</h3>
+            <p id="repl-reload-description">
+                These prompt declarations cannot be kept with the new document. Continuing removes
+                their whole cells; cancelling keeps the old document and session.
+            </p>
+            <ul className="repl-reload-drops">
+                {proposal.drops.map((drop) => (
+                    <li key={drop.cell}>
+                        <div className="repl-reload-cell">
+                            cell {drop.cell}: <strong>{drop.names.join(', ')}</strong>
+                        </div>
+                        {drop.diagnostics.map((diagnostic, index) => (
+                            <Diagnostic key={index} diagnostic={diagnostic} cell={drop.cell} />
+                        ))}
+                    </li>
+                ))}
+            </ul>
+            <div className="repl-reload-actions">
+                <button ref={confirm} type="button" className="primary" onClick={onContinue}>
+                    Continue
+                </button>
+                <button type="button" onClick={onCancel}>
+                    Cancel
+                </button>
+            </div>
+        </div>
+    );
+}
 
 export type ReplPanelProps = {
     repl: Repl;
@@ -319,6 +393,10 @@ export type ReplPanelProps = {
     onReset: () => void;
     /** Run a prompt cell, which always uses the reference worker. */
     onPromptRun: () => void;
+    /** Confirm the pending reload proposal. */
+    onReloadContinue: () => void;
+    /** Dismiss the pending reload proposal without changing anything. */
+    onReloadCancel: () => void;
     files: MemoryFiles;
 };
 
@@ -334,9 +412,13 @@ export function ReplPanel({
     onStop,
     onReset,
     onPromptRun,
+    onReloadContinue,
+    onReloadCancel,
     files,
 }: ReplPanelProps) {
     const { state, draft } = repl;
+    /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
+    const promptBlocked = busy || state.proposal !== undefined;
     const [line, setLine] = React.useState('');
     const prompt = React.useRef<HTMLTextAreaElement>(null);
     const terminal = React.useRef<HTMLPreElement>(null);
@@ -365,7 +447,7 @@ export function ReplPanel({
     }, [busy]);
 
     const submitPrompt = () => {
-        if (busy) return;
+        if (promptBlocked) return;
         onPromptRun();
         void repl.submit();
     };
@@ -406,6 +488,13 @@ export function ReplPanel({
                 <pre className="diagnostic session-run-error" role="alert">
                     {state.runError}
                 </pre>
+            )}
+            {state.proposal && (
+                <ReloadPopover
+                    proposal={state.proposal}
+                    onContinue={onReloadContinue}
+                    onCancel={onReloadCancel}
+                />
             )}
             <ScopeHeader scope={state.scope} outOfSync={outOfSync} />
             <div className="session-pane-head">
@@ -526,7 +615,7 @@ export function ReplPanel({
                     autoCapitalize="off"
                     autoComplete="off"
                     autoCorrect="off"
-                    disabled={busy}
+                    disabled={promptBlocked}
                     value={draft}
                     onChange={(event) => repl.setDraft(event.target.value)}
                     onKeyDown={(event) => {
@@ -569,7 +658,7 @@ export function ReplPanel({
                     <button
                         type="submit"
                         className="primary"
-                        disabled={busy || draft.trim() === ''}
+                        disabled={promptBlocked || draft.trim() === ''}
                     >
                         Submit
                     </button>

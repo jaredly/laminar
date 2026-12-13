@@ -1,4 +1,11 @@
-import type { ReplCell, ReplFragment, ReplOutcome } from '../src/repl.ts';
+import type {
+    ReplCell,
+    ReplDeclared,
+    ReplFragment,
+    ReplOutcome,
+    ReplReplayDrop,
+} from '../src/repl.ts';
+import type { PlaygroundDocumentSummary } from './platform.ts';
 
 /**
  * Messages between a REPL client and `repl.worker.ts`. Every request runs one operation on one
@@ -30,7 +37,20 @@ export type ReplCellRequest = {
     files?: ReplFileSnapshot;
 };
 
-export type ReplRunRequest = ReplDocumentRequest | ReplCellRequest;
+/**
+ * Check a candidate document and replay the retained fragments on top of it, without running
+ * either. The answer is a reload proposal, or the reason the candidate itself was rejected.
+ */
+export type ReplPrepareRequest = {
+    kind: 'prepare';
+    operation: number;
+    /** The candidate document, checked strictly on its own before anything is replayed. */
+    source: string;
+    /** The retained ledger snapshot to recheck, in submission order. */
+    accepted: ReplFragment[];
+};
+
+export type ReplRunRequest = ReplDocumentRequest | ReplCellRequest | ReplPrepareRequest;
 
 /** Resume the matching suspension with one line of input or one key (`""` times out `waitKey`). */
 export type ReplReplyRequest = {
@@ -82,6 +102,24 @@ export type ReplCellCompleteMessage = {
     outcome: ReplOutcome;
 };
 
+/** A candidate document passed; the fragments that survive and those it drops. No code ran. */
+export type ReplPreparedMessage = {
+    kind: 'prepared';
+    operation: number;
+    document: PlaygroundDocumentSummary;
+    survivors: ReplFragment[];
+    /** The survivors' declarations, with types refreshed from the candidate check. */
+    declared: ReplDeclared[];
+    drops: ReplReplayDrop[];
+};
+
+/** The candidate document itself failed its strict check; the old document stays active. */
+export type ReplPrepareRejectedMessage = {
+    kind: 'prepare-rejected';
+    operation: number;
+    message: string;
+};
+
 /** An unexpected failure outside the language, such as the worker's runtime throwing. */
 export type ReplFailedMessage = {
     kind: 'failed';
@@ -95,4 +133,6 @@ export type ReplWorkerMessage =
     | ReplSuspendedMessage
     | ReplDocumentCompleteMessage
     | ReplCellCompleteMessage
+    | ReplPreparedMessage
+    | ReplPrepareRejectedMessage
     | ReplFailedMessage;

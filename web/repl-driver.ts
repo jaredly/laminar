@@ -2,8 +2,15 @@
 // be tested with a fake worker. It owns one in-flight operation and a worker per operation,
 // streams output, answers input and key suspensions, applies completed file writes to the
 // authoritative store, and enforces Stop and the compute watchdog.
-import type { ReplCell, ReplFragment, ReplOutcome } from '../src/repl.ts';
+import type {
+    ReplCell,
+    ReplDeclared,
+    ReplFragment,
+    ReplOutcome,
+    ReplReplayDrop,
+} from '../src/repl.ts';
 import type { MemoryFiles } from './demo-io-host.ts';
+import type { PlaygroundDocumentSummary } from './platform.ts';
 import type {
     ReplFileMessage,
     ReplSuspendedMessage,
@@ -20,7 +27,7 @@ export type ReplDriverWorker = {
     onmessageerror: ((event: unknown) => void) | null;
 };
 
-export type ReplDriverStatus = 'idle' | 'running' | 'input' | 'key';
+export type ReplDriverStatus = 'idle' | 'preparing' | 'running' | 'input' | 'key';
 
 /** What a checked prompt cell needs to run; the driver owns the operation and file snapshot. */
 export type ReplCellRun = {
@@ -30,10 +37,28 @@ export type ReplCellRun = {
     document?: string;
 };
 
+/** A candidate document and the retained ledger to replay against it. Never runs code. */
+export type ReplPrepareRun = {
+    source: string;
+    accepted: readonly ReplFragment[];
+};
+
+/** What preparation found: a proposal's survivors and drops, or a rejected document. */
+export type ReplPrepareOutcome =
+    | {
+          kind: 'prepared';
+          document: PlaygroundDocumentSummary;
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+          drops: ReplReplayDrop[];
+      }
+    | { kind: 'rejected'; message: string };
+
 /** How an operation ended, reported to its owner exactly once. */
 export type ReplDriverEnd =
     | { kind: 'document'; result: string; typeErrors: string }
     | { kind: 'cell'; outcome: ReplOutcome }
+    | { kind: 'prepare'; prepare: ReplPrepareOutcome }
     | { kind: 'stopped'; reason: 'stop' | 'timeout' }
     | { kind: 'failed'; message: string };
 
@@ -73,7 +98,7 @@ type Suspension = {
 type Active = {
     operation: number;
     worker: ReplDriverWorker;
-    kind: 'document' | 'cell';
+    kind: 'document' | 'cell' | 'prepare';
     /** The retained screen, with clear-screen applied. */
     screen: string;
     keys: string[];
@@ -145,9 +170,24 @@ export class ReplDriver {
         );
     };
 
+    /**
+     * Prepare a reload without running anything. It shares the operation slot, so Stop and the
+     * compute watchdog bound it, but it never touches the visible terminal.
+     */
+    startPrepare = (request: ReplPrepareRun, settle?: ReplDriverSettle) => {
+        this.#begin('prepare', settle, (worker, operation) =>
+            worker.postMessage({
+                kind: 'prepare',
+                operation,
+                source: request.source,
+                accepted: [...request.accepted],
+            }),
+        );
+    };
+
     /** Shared operation setup: one fresh worker, one watchdog, one settle callback. */
     #begin(
-        kind: 'document' | 'cell',
+        kind: 'document' | 'cell' | 'prepare',
         settle: ReplDriverSettle | undefined,
         post: (worker: ReplDriverWorker, operation: number) => void,
     ) {
@@ -158,7 +198,11 @@ export class ReplDriver {
             worker = this.#options.createWorker();
         } catch (error) {
             const message = `Could not start the program worker: ${String(error)}`;
-            this.#publish({ output: '', result: message, typeErrors: '', status: 'idle' });
+            this.#publish(
+                kind === 'prepare'
+                    ? { status: 'idle' }
+                    : { output: '', result: message, typeErrors: '', status: 'idle' },
+            );
             settle?.({ kind: 'failed', message });
             return;
         }
@@ -172,7 +216,12 @@ export class ReplDriver {
             settle,
         };
         this.#active = active;
-        this.#publish({ output: '', result: '', typeErrors: '', status: 'running' });
+        // Preparation is invisible: it must not clear the terminal the user is looking at.
+        this.#publish(
+            kind === 'prepare'
+                ? { status: 'preparing' }
+                : { output: '', result: '', typeErrors: '', status: 'running' },
+        );
         worker.onmessage = (event) => this.#receive(active, event.data);
         worker.onerror = (event) =>
             this.#fail(active, `The program worker failed: ${event.message || 'no details'}`);
@@ -238,6 +287,18 @@ export class ReplDriver {
                 break;
             case 'cell-complete':
                 this.#completeCell(active, message.outcome);
+                break;
+            case 'prepared':
+                this.#completePrepare(active, {
+                    kind: 'prepared',
+                    document: message.document,
+                    survivors: message.survivors,
+                    declared: message.declared,
+                    drops: message.drops,
+                });
+                break;
+            case 'prepare-rejected':
+                this.#completePrepare(active, { kind: 'rejected', message: message.message });
                 break;
             case 'failed':
                 this.#fail(active, message.message);
@@ -363,6 +424,16 @@ export class ReplDriver {
         active.settle?.({ kind: 'cell', outcome });
     }
 
+    /** Preparation ends silently: the terminal and result stay exactly as they were. */
+    #completePrepare(active: Active, prepare: ReplPrepareOutcome) {
+        if (this.#active !== active) return;
+        this.#release(active, false);
+        this.#active = undefined;
+        this.#retained = undefined;
+        this.#publish({ status: 'idle' });
+        active.settle?.({ kind: 'prepare', prepare });
+    }
+
     /**
      * End an operation without waiting for it. Its worker is terminated, but already-posted file
      * writes may still arrive, so the handler stays until the next operation starts.
@@ -372,7 +443,11 @@ export class ReplDriver {
         this.#release(active, true);
         this.#active = undefined;
         this.#retained = active;
-        this.#publish({ output: active.screen, result, status: 'idle' });
+        this.#publish(
+            active.kind === 'prepare'
+                ? { status: 'idle' }
+                : { output: active.screen, result, status: 'idle' },
+        );
         active.settle?.({ kind: 'stopped', reason });
     }
 
@@ -381,12 +456,16 @@ export class ReplDriver {
         this.#release(active, false);
         this.#active = undefined;
         this.#retained = undefined;
-        this.#publish({
-            output: active.screen,
-            result: message,
-            typeErrors: this.#state.typeErrors,
-            status: 'idle',
-        });
+        this.#publish(
+            active.kind === 'prepare'
+                ? { status: 'idle' }
+                : {
+                      output: active.screen,
+                      result: message,
+                      typeErrors: this.#state.typeErrors,
+                      status: 'idle',
+                  },
+        );
         active.settle?.({ kind: 'failed', message });
     }
 
