@@ -258,6 +258,9 @@ export function emitBoundary(
         const moduleStage = w ? w.module : 'host';
         const entry = w?.entry ?? 'main.mjs';
         const operations = w?.operations;
+        // An embedded product is imported, never launched: no driver is made runnable, and the
+        // recipe names the generated loader as its entry point.
+        const embedded = options.product === 'embedded';
         recipe = {
             schemaVersion: 1,
             kind: 'wasm-direct-node',
@@ -267,12 +270,14 @@ export function emitBoundary(
             generatorVersion: boundary.generatorVersion,
             abiFingerprint: boundary.abiFingerprint,
             loweringFingerprint,
-            output: 'executable',
+            output: embedded ? 'module' : 'executable',
             module: moduleStage,
             entry,
             ...(operations ? { operations } : {}),
             bindings: 'laminar_generated/program-bindings.json',
-            executable: joinRelative(moduleStage, entry),
+            executable: embedded
+                ? 'laminar_generated/loader.mjs'
+                : joinRelative(moduleStage, entry),
             bridgeVersion: BRIDGE_VERSION,
             assets,
             ...(w

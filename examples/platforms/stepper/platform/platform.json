@@ -1,0 +1,31 @@
+{
+    "schemaVersion": 1,
+    "id": "local:stepper",
+    "root": ".",
+    "modules": ["Stepper"],
+    "entries": ["platformInit", "platformStep", "platformDescribe"],
+    "link": {
+        "imports": [],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:stepper/wasm-direct-node",
+            "profile": "wasm-direct-node",
+            "abiVersion": 1,
+            "operations": {},
+            "exports": {
+                "platformInit": "platformInit",
+                "platformStep": "platformStep",
+                "platformDescribe": "platformDescribe"
+            },
+            "product": "embedded",
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "module": "host/wasm",
+                "entry": "index.mjs",
+                "maxMemoryPages": 8
+            }
+        }
+    ]
+}

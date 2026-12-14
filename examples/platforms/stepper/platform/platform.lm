@@ -1,0 +1,7 @@
+platform "local:stepper"
+requires {
+    init :: () => Int
+    step :: (Int, String) ={Stepper.Error}> Int
+    describe :: (Int) => String
+}
+exposes [Stepper]

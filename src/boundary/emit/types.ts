@@ -27,6 +27,11 @@ export type EmitOptions = {
      * none, but still key their build by the schema fingerprint.
      */
     readonly schemaArtifacts?: readonly SchemaArtifactFile[];
+    /**
+     * `embedded`: the adapter's product is a library an external host imports, so a Node direct
+     * Wasm recipe has no launcher (`output: 'module'`). Browser profiles are always modules.
+     */
+    readonly product?: 'executable' | 'embedded';
 };
 
 /** Every emitted regular file carries one of the plan's inventory roles. */
@@ -88,7 +93,7 @@ export type AssemblyRecipe = {
     readonly generatorVersion: number;
     readonly abiFingerprint: string;
     readonly loweringFingerprint: string;
-    /** `module`: a browser product with an entry module rather than a runnable executable. */
+    /** `module`: an embedded or browser product imported by a host rather than a runnable executable. */
     readonly output: 'executable' | 'module';
     /** Artifact-relative path of the generated canonical binding map. */
     readonly bindings: string;

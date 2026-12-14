@@ -1395,7 +1395,9 @@ function assembleInternal(
                               materialized.vendored,
                           )
                         : emitted.profile === 'wasm-direct-node'
-                          ? invokeWasmDirect(emitted, stage)
+                          ? browserProduct
+                              ? undefined
+                              : invokeWasmDirect(emitted, stage)
                           : invokeTs(emitted, toolchain!, environment.env, stage);
             if (failureDiagnostic) return failure([failureDiagnostic], stage);
             // A TypeScript build produces a compiled tree the recipe cannot enumerate ahead of
@@ -1452,7 +1454,9 @@ function assembleInternal(
             );
 
         const kind: ArtifactKind = browserProduct
-            ? 'browser-module'
+            ? emitted.profile === 'wasm-direct-node'
+                ? 'library-source'
+                : 'browser-module'
             : emitted.profile === 'ts-node' || emitted.profile === 'wasm-direct-node'
               ? 'node-script'
               : 'native-executable';

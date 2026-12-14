@@ -538,3 +538,181 @@ impl Socket {
         );
     });
 });
+
+// Stage 3 phase 2: the embedded product shape. `examples/platforms/stepper` declares an
+// `embedded` + `repeatable` wasm-direct-node adapter: emit and build produce an importable
+// directory (no launcher, no execution descriptor) and `run` refuses it.
+describe('wasm-direct-node: embedded stepper product', () => {
+    const stepperApp = 'apps/counter/main.lm';
+
+    /** A private copy of the stepper package; reuse `root` to prepare the same sources again. */
+    function stepper(edit?: (adapter: any) => void, root = tempRoot('wasm-direct-stepper')) {
+        if (!existsSync(join(root, stepperApp)))
+            cpSync(join(examples, 'stepper'), root, { recursive: true });
+        if (edit) {
+            const path = join(root, 'platform/platform.json');
+            const json = JSON.parse(readFileSync(path, 'utf8'));
+            edit(json.adapters[0]);
+            writeFileSync(path, JSON.stringify(json));
+        }
+        const file = join(root, stepperApp);
+        return prepareProject({
+            file,
+            text: readFileSync(file, 'utf8'),
+            sourceId: file,
+            target: 'wasm',
+            typeErrors: 'strict',
+        });
+    }
+
+    const sha = (artifact: { files: readonly { path: string; sha256: string }[] }) =>
+        artifact.files.map((file) => `${file.path} ${file.sha256}`);
+
+    const expectedFiles = [
+        'laminar_generated/program.wasm',
+        'laminar_generated/loader.mjs',
+        'laminar_generated/loader.d.ts',
+        'laminar_generated/program-bindings.json',
+        'build/recipe.json',
+    ];
+
+    test('emit stages the importable directory without a launcher', () => {
+        const project = stepper();
+        expect(project.product).toBe('embedded');
+        const destination = tempDirectory('stepper-emit');
+        const artifact = emitArtifact(project, { destination, cache: noCache });
+        expect(artifact.description.state).toBe('emitted');
+        expect(artifact.description.kind).toBe('library-source');
+        expect(artifact.description.execution).toBeUndefined();
+        expect(artifact.files.map((file) => file.path)).toEqual(
+            expect.arrayContaining(expectedFiles),
+        );
+        expect(artifact.files.some((file) => file.role === 'executable')).toBe(false);
+        const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
+        expect(recipe.kind).toBe('wasm-direct-node');
+        expect(recipe.output).toBe('module');
+        expect(recipe.executable).toBe('laminar_generated/loader.mjs');
+        const declarations = readFileSync(
+            join(destination, 'laminar_generated/loader.d.ts'),
+            'utf8',
+        );
+        expect(declarations).toContain('This product is repeatable');
+    });
+
+    test('build produces the artifact directory with no launcher and run refuses', () => {
+        const project = stepper();
+        const destination = tempDirectory('stepper-build');
+        const artifact = build(project, destination);
+        expect(artifact.description.state).toBe('built');
+        expect(artifact.description.kind).toBe('library-source');
+        expect(artifact.description.execution).toBeUndefined();
+        expect(artifact.files.map((file) => file.path)).toEqual(
+            expect.arrayContaining(expectedFiles),
+        );
+        expect(artifact.files.some((file) => file.role === 'executable')).toBe(false);
+        // The authored host entry was not given a shebang or an executable bit.
+        expect(readFileSync(join(destination, 'host/wasm/index.mjs'), 'utf8')).not.toStartWith(
+            '#!',
+        );
+        expect(() => runProject(project)).toThrow(/embedding host/);
+        const result = runArtifact(artifact);
+        expect(result.ok).toBe(false);
+    });
+
+    test('the CLI builds it and refuses to run it', () => {
+        const root = tempRoot('wasm-direct-stepper-cli');
+        cpSync(join(examples, 'stepper'), root, { recursive: true });
+        const file = join(root, stepperApp);
+        const destination = tempDirectory('stepper-cli-out');
+        const built = cli(['build', file, '--target', 'wasm', '-o', destination]);
+        expect(built.status).toBe(0);
+        expect(existsSync(join(destination, 'laminar_generated/loader.mjs'))).toBe(true);
+        const run = cli(['run', file, '--target', 'wasm']);
+        expect(run.status).not.toBe(0);
+        expect(run.stderr).toMatch(/embedding host/);
+    });
+
+    test('a Node driver imports the emitted module and passes bytes or a compiled module', async () => {
+        const destination = tempDirectory('stepper-driver');
+        build(stepper(), destination);
+        const loader = (await import(join(destination, 'laminar_generated/loader.mjs'))) as {
+            createProgram: (source: any, operations: object) => any;
+        };
+        const bytes = readFileSync(join(destination, 'laminar_generated/program.wasm'));
+        const compiled = await WebAssembly.compile(bytes);
+
+        for (const source of [bytes, new Uint8Array(bytes).buffer, compiled]) {
+            const program = loader.createProgram(source, {});
+            expect(program.platformInit()).toBe(10n);
+            expect(program.platformStep(10n, 'inc')).toEqual({ status: 'ok', value: 11n });
+            expect(program.platformStep(11n, 'double')).toEqual({ status: 'ok', value: 22n });
+            // A checked error carries its payload and leaves the instance ready.
+            expect(program.platformStep(22n, 'reject')).toEqual({
+                status: 'declared-error',
+                error: { tag: 'Rejected', items: ['refused 22'] },
+            });
+            expect(program.platformStep(22n, 'other')).toEqual({ status: 'ok', value: 22n });
+            expect(program.platformDescribe(22n)).toBe('state is 22');
+        }
+
+        // An oversized label exhausts the 8-page arena: a trap, then a permanent refusal.
+        const program = loader.createProgram(compiled, {});
+        let trap: any;
+        try {
+            program.platformStep(1n, 'x'.repeat(1024 * 1024));
+        } catch (error) {
+            trap = error;
+        }
+        expect(trap?.status).toBe('fatal');
+        let refused: any;
+        try {
+            program.platformInit();
+        } catch (error) {
+            refused = error;
+        }
+        expect(refused?.status).toBe('lifecycle');
+        // A fresh instance of the same module is unaffected.
+        expect(loader.createProgram(compiled, {}).platformInit()).toBe(10n);
+    });
+
+    test('product and entryPolicy change the cache identity', () => {
+        // Identity includes the source location, so the variants edit one shared copy in turn
+        // (each edit applies on top of the previous one).
+        const shared = tempRoot('wasm-direct-stepper-cache');
+        const key = (edit?: (adapter: any) => void) => {
+            const w = tempRoot('wasm-direct-stepper-cache-out');
+            const project = stepper(edit, shared);
+            return build(project, join(w, 'out'), {
+                cache: { mode: 'enabled', directory: join(w, 'cache') },
+            }).assemblyFingerprint;
+        };
+        const embeddedRepeatable = key();
+        expect(key()).toBe(embeddedRepeatable);
+        const embeddedSingle = key((adapter) => {
+            delete adapter.entryPolicy;
+        });
+        expect(embeddedSingle).not.toBe(embeddedRepeatable);
+        const executable = key((adapter) => {
+            delete adapter.entryPolicy;
+            adapter.product = 'executable';
+        });
+        expect(executable).not.toBe(embeddedSingle);
+    });
+
+    test('emit and build are byte-reproducible', () => {
+        const root = tempRoot('wasm-direct-stepper-rep');
+        const emitA = emitArtifact(stepper(undefined, root), {
+            destination: tempDirectory('rep-a'),
+            cache: noCache,
+        });
+        const emitB = emitArtifact(stepper(undefined, root), {
+            destination: tempDirectory('rep-b'),
+            cache: noCache,
+        });
+        expect(sha(emitB)).toEqual(sha(emitA));
+        const buildA = build(stepper(undefined, root), tempDirectory('rep-c'));
+        const buildB = build(stepper(undefined, root), tempDirectory('rep-d'));
+        expect(sha(buildB)).toEqual(sha(buildA));
+        expect(buildB.assemblyFingerprint).toBe(buildA.assemblyFingerprint);
+    });
+});

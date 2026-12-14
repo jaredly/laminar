@@ -1,0 +1,21 @@
+app { pf: platform "../../platform" }
+import pf.Stepper
+
+// The smallest stepper program: an `Int` state, a label per step.
+//   "inc" adds one, "double" doubles, "reject" throws the checked error, anything else is left
+//   unchanged. A guest trap comes from the host: a label larger than the arena exhausts it.
+init :: () => Int
+fn init() { 10 }
+
+step :: (Int, String) ={Stepper.Error}> Int
+fn step(state, label) {
+    match label {
+        "inc" -> state + 1
+        "double" -> state * 2
+        "reject" -> throw Rejected("refused ${state}")
+        _ -> state
+    }
+}
+
+describe :: (Int) => String
+fn describe(state) { "state is ${state}" }
