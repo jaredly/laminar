@@ -21,6 +21,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { wasmTarget } from '../../src/backend/target.ts';
 import { runArtifact, type CachePolicy } from '../../src/boundary/index.ts';
+import { checkWasmWireSubset } from '../../src/boundary/validate.ts';
+import type { SignatureCheck } from '../../src/boundary/transfer.ts';
+import type { BoundaryDiagnostic, WireTypeGraph } from '../../src/boundary/types.ts';
 import { CompileError } from '../../src/frontend.ts';
 import {
     buildArtifact,
@@ -380,38 +383,158 @@ describe('wasm-direct-node: reproducibility and validation', () => {
         expect(existsSync(destination)).toBe(false);
     });
 
-    test('a hosted operation with an unsupported wire shape is rejected at boundary validation', () => {
-        // `Vector(U8)` is not in the first direct Wasm slice. The whole declared operation
-        // inventory is checked, including operations the application never calls. (The CLI's
-        // `check` command only checks the source/contract; the boundary plan is validated by
-        // `project.validate()` and therefore by `emit`/`build`.)
-        const w = workspace();
+    // The whole declared operation inventory is checked, including operations the application
+    // never calls. (The CLI's `check` command only checks the source/contract; the boundary plan
+    // is validated by `project.validate()` and therefore by `emit`/`build`.) Each refusal below
+    // adds an unused hosted declaration to the copied package and names the offending position.
+
+    const addHostedOperation = (
+        w: ReturnType<typeof workspace>,
+        declaration: string,
+        name: string,
+    ) => {
         const consolePath = join(w.packageRoot, 'Console.lm');
         writeFileSync(
             consolePath,
             readFileSync(consolePath, 'utf8').replace(
                 '    hosted line :: (String) ={OutputError, !Stdout}> ()\n',
-                '    hosted line :: (String) ={OutputError, !Stdout}> ()\n    hosted write :: (Vector(U8)) ={!Stdout}> ()\n',
+                `    hosted line :: (String) ={OutputError, !Stdout}> ()\n${declaration}`,
             ),
         );
         const manifestPath = join(w.packageRoot, 'platform.json');
         const json = JSON.parse(readFileSync(manifestPath, 'utf8'));
         json.adapters.find((adapter: any) => adapter.profile === 'wasm-direct-node').operations[
-            'Console.write'
-        ] = 'write';
+            name
+        ] = name.split('.').pop();
         writeFileSync(manifestPath, JSON.stringify(json));
+    };
 
+    test('a hosted operation with a List position is rejected at boundary validation', () => {
+        // A guest `List` is a nil/cons chain; stage 3 (ABI 2) owns crossing it.
+        const w = workspace();
+        addHostedOperation(
+            w,
+            '    hosted putList :: (List(Int)) ={!Stdout}> ()\n',
+            'Console.putList',
+        );
         const project = prepare(w);
         const validated = project.validate();
         expect(validated.ok).toBe(false);
         if (!validated.ok) {
-            expect(validated.diagnostics[0]?.code).toBe('boundary/wasm-wire-unsupported');
-            expect(validated.diagnostics[0]?.message).toContain('unsupported wire kind bytes');
+            expect(validated.diagnostics[0]?.code).toBe('boundary/wasm-wire-list');
+            expect(validated.diagnostics[0]?.message).toContain(
+                'Console.putList parameter 0 is a List position',
+            );
         }
-        const destination = w.destination('wire');
+        const destination = w.destination('wire-list');
         expect(() => emitArtifact(project, { destination, cache: noCache })).toThrow(
-            /wasm-wire-unsupported/,
+            /wasm-wire-list/,
         );
         expect(existsSync(destination)).toBe(false);
+    });
+
+    test('a hosted operation with a recursive nominal is rejected at boundary validation', () => {
+        const w = workspace();
+        addHostedOperation(
+            w,
+            '    type Tree := {value: Int, kids: List(Tree)}\n    hosted putTree :: (Tree) ={!Stdout}> ()\n',
+            'Console.putTree',
+        );
+        const project = prepare(w);
+        const validated = project.validate();
+        expect(validated.ok).toBe(false);
+        if (!validated.ok) {
+            expect(validated.diagnostics[0]?.code).toBe('boundary/wasm-wire-recursive');
+            expect(validated.diagnostics[0]?.message).toContain(
+                'Console.putTree parameter 0 is a recursive nominal type',
+            );
+        }
+        const destination = w.destination('wire-recursive');
+        expect(() => emitArtifact(project, { destination, cache: noCache })).toThrow(
+            /wasm-wire-recursive/,
+        );
+        expect(existsSync(destination)).toBe(false);
+    });
+
+    test('a resource declaration is rejected by name at boundary validation', () => {
+        // At the profile's ABI 1 the transfer layer refuses a resource first
+        // (`boundary/resource-abi`). This case pins the bridge's own diagnostic by selecting
+        // ABI 2, which authorizes the resource for resolution while the profile check refuses
+        // the ABI independently; the wire walk must still name the resource itself.
+        const w = workspace();
+        writeFileSync(
+            join(w.packageRoot, 'Socket.lm'),
+            `import Console
+
+type resource Socket
+
+impl Socket {
+    hosted use :: (~Socket) ={!Console.Stdout}> ()
+}
+`,
+        );
+        const manifestPath = join(w.packageRoot, 'platform.json');
+        const json = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        json.modules.push('Socket');
+        const adapter = json.adapters.find((entry: any) => entry.profile === 'wasm-direct-node');
+        adapter.abiVersion = 2;
+        adapter.operations['Socket.use'] = 'use';
+        writeFileSync(manifestPath, JSON.stringify(json));
+        const contractPath = join(w.packageRoot, 'platform.lm');
+        writeFileSync(
+            contractPath,
+            readFileSync(contractPath, 'utf8').replace(
+                'exposes [Console, Driver]',
+                'exposes [Console, Driver, Socket]',
+            ),
+        );
+
+        const project = prepare(w, { mode: 'dual' });
+        const validated = project.validate();
+        expect(validated.ok).toBe(false);
+        if (!validated.ok) {
+            const codes = validated.diagnostics.map((entry) => entry.code);
+            expect(codes).toContain('boundary/unsupported-abi');
+            expect(codes).toContain('boundary/wasm-wire-resource');
+            expect(
+                validated.diagnostics.find((entry) => entry.code === 'boundary/wasm-wire-resource')
+                    ?.message,
+            ).toContain('Socket.use parameter 0 is a resource');
+        }
+    });
+
+    test('the retained unsupported-wire fallback names any other shape', () => {
+        // Every shape the transfer layer admits on this profile now has its own diagnostic or
+        // is accepted, so no pipeline signature can still reach the generic fallback; pin it
+        // with a hand-built wire graph instead.
+        const graph: WireTypeGraph = {
+            nodes: new Map([
+                ['x', { id: 'x', shape: { tag: 'opaque', nominalId: 'Handle' } }],
+                ['u', { id: 'u', shape: { tag: 'unit' } }],
+            ]),
+            order: ['x', 'u'],
+            components: [['x'], ['u']],
+            cyclic: new Set<string>(),
+        };
+        const check: SignatureCheck = {
+            diagnostics: [],
+            graph,
+            containers: new Map(),
+            wire: { parameters: ['x'], result: 'u' },
+            errors: { cases: [] },
+        };
+        const diagnostics: BoundaryDiagnostic[] = [];
+        checkWasmWireSubset(
+            'operation',
+            '@probe/Console.lm@Console.put',
+            check,
+            undefined,
+            diagnostics,
+        );
+        expect(diagnostics).toHaveLength(1);
+        expect(diagnostics[0]?.code).toBe('boundary/wasm-wire-unsupported');
+        expect(diagnostics[0]?.message).toContain(
+            'Console.put parameter 0 has unsupported wire kind opaque',
+        );
     });
 });

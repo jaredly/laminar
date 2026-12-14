@@ -348,7 +348,7 @@ describe('wasm-direct-node: validation rejections', () => {
         expect(echoPlan().boundary.entries).toHaveLength(ECHO_EXPORTS.length);
     });
 
-    const unsupportedSource = `type Console := {}
+    const mixedSource = `type Console := {}
 impl Console {
     putRecord :: ({a: Int}) => ()
     fn putRecord(value) { () }
@@ -357,10 +357,10 @@ impl Console {
     putBytes :: (Vector(U8)) => ()
     fn putBytes(value) { () }
 }`;
-    it('refuses unsupported wire shapes, including unused declared operations', () => {
+    it('accepts record and bytes wire shapes and refuses a List position, including unused declarations', () => {
         const result = validate({
             root: '/app/main.lm',
-            modules: { '/app/Console.lm': unsupportedSource, '/app/main.lm': 'import Console\n()' },
+            modules: { '/app/Console.lm': mixedSource, '/app/main.lm': 'import Console\n()' },
             operations: [
                 { module: '/app/Console.lm', name: 'Console.putRecord', ownerId: 'fixture' },
                 { module: '/app/Console.lm', name: 'Console.putList', ownerId: 'fixture' },
@@ -368,29 +368,19 @@ impl Console {
             ],
             exports: [],
         });
+        // Stage 2 carries records and `Vector(U8)` bytes; only the `List(Int)` position is
+        // still refused, by name, even though the application never calls any of them.
         expect(result.ok).toBe(false);
         if (result.ok) return;
-        const wire = result.diagnostics.filter(
-            (entry) => entry.code === 'boundary/wasm-wire-unsupported',
-        );
-        expect(wire).toHaveLength(3);
-        expect(wire.map((entry) => entry.message)).toEqual(
-            expect.arrayContaining([
-                expect.stringContaining('putRecord parameter 0'),
-                expect.stringContaining('putList parameter 0'),
-                expect.stringContaining('putBytes parameter 0'),
-            ]),
-        );
-        expect(wire.map((entry) => entry.message)).toEqual(
-            expect.arrayContaining([
-                expect.stringContaining('record'),
-                expect.stringContaining('list'),
-                expect.stringContaining('bytes'),
-            ]),
-        );
+        const wire = result.diagnostics.filter((entry) => entry.code === 'boundary/wasm-wire-list');
+        expect(wire).toHaveLength(1);
+        expect(wire[0]?.message).toContain('putList parameter 0 is a List position');
+        const refused = result.diagnostics.map((entry) => entry.message).join('\n');
+        expect(refused).not.toContain('putRecord');
+        expect(refused).not.toContain('putBytes');
     });
 
-    it('refuses an exported entry with a checked error', () => {
+    it('accepts an exported entry with a checked error', () => {
         const result = validate({
             root: '/app/main.lm',
             modules: {
@@ -402,14 +392,11 @@ fn run() { throw Boom }
             operations: [],
             exports: [{ name: 'run' }],
         });
-        expect(result.ok).toBe(false);
-        if (result.ok) return;
-        expect(result.diagnostics.map((entry) => entry.code)).toContain(
-            'boundary/wasm-entry-error',
-        );
+        // Stage 2 carries checked errors out of a public entry as a value, not a rejection.
+        expect(result.ok).toBe(true);
     });
 
-    it('refuses a checked error case with a payload', () => {
+    it('accepts a checked error case with a payload', () => {
         const result = validate({
             root: '/app/main.lm',
             modules: {
@@ -424,11 +411,8 @@ impl Console {
             operations: [{ module: '/app/Console.lm', name: 'Console.line', ownerId: 'fixture' }],
             exports: [],
         });
-        expect(result.ok).toBe(false);
-        if (result.ok) return;
-        expect(result.diagnostics.map((entry) => entry.code)).toContain(
-            'boundary/wasm-error-payload',
-        );
+        // Error payloads travel in the error row's union, like any other union case.
+        expect(result.ok).toBe(true);
     });
 
     it('refuses ABI 2/3 and a suspending operation declaration', () => {

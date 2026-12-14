@@ -85,11 +85,12 @@ At a hosted signature the boundary accepts:
 Everything here is a declaration edit. See the adapter conventions below for how each backend
 spells it.
 
-The direct Wasm profile (`wasm-direct-node`) is narrower at stage 1: it accepts unit, `Bool`,
-`U8`, `U32`, `Int`, `U64`, `Float`, `String`, and nullary checked-error cases raised by hosted
-operations. A compound shape is `boundary/wasm-wire-unsupported`, and a checked error returned
-from a public entry is `boundary/wasm-entry-error` until stage 2, even when nothing calls the
-declaration.
+The direct Wasm profile (`wasm-direct-node`) is narrower at stage 2: it accepts unit, `Bool`,
+`U8`, `U32`, `Int`, `U64`, `Float`, `String`, `Vector(U8)` bytes, closed records, closed unions,
+`Vector(t)` vectors and checked-error payloads, even when nothing calls the declaration. A
+`List(t)` position is `boundary/wasm-wire-list`, a recursive nominal is
+`boundary/wasm-wire-recursive` and a resource is `boundary/wasm-wire-resource` (stage 3 /
+ABI 2); any other compound shape is `boundary/wasm-wire-unsupported`.
 
 ### Adapter conventions
 

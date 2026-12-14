@@ -110,12 +110,13 @@ bridge-version mismatch or missing export fails before any entry runs. Frames ar
 little-endian, length-prefixed UTF-8; malformed or out-of-bounds frames trap with code 7 and
 poison the instance.
 
-The stage-1 wire subset is `()`, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`, and
-nullary checked-error cases raised by hosted operations. Compound shapes and checked errors
-returned from a public entry are rejected at boundary validation
-(`boundary/wasm-wire-unsupported`, `boundary/wasm-entry-error`), including declarations the
-program never calls, rather than failing later during lowering. Stage 2 extends this to byte
-vectors, records, unions and error payloads.
+The stage-2 wire subset is `()`, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`,
+`Vector(U8)` bytes, closed records, closed unions, `Vector(t)` vectors and checked-error
+payloads, in parameters, results and declared error rows. `List(t)` positions, recursive
+nominals and resources are rejected at boundary validation by name
+(`boundary/wasm-wire-list`, `boundary/wasm-wire-recursive`, `boundary/wasm-wire-resource`,
+with `boundary/wasm-wire-unsupported` for anything else), including declarations the
+program never calls, rather than failing later during lowering; they belong to stage 3 / ABI 2.
 
 ```sh
 bun cli/laminar.ts check examples/platforms/hello-cli/main.lm --target wasm

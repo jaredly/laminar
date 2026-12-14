@@ -35,6 +35,7 @@ import {
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
     isReferenceAbi,
+    listContainerKey,
     REFERENCE_ABI_VERSION,
     SUPPORTED_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
@@ -166,18 +167,6 @@ const checkTargetProfile = (
 
 const wrapperLoc = (input: WrapperExportInput): SourceMark | undefined => input.loc;
 
-/** Wire value kinds the direct Wasm bridge can carry in its first (stage 1) slice. */
-const WASM_WIRE_KINDS: ReadonlySet<string> = new Set([
-    'unit',
-    'bool',
-    'u8',
-    'u32',
-    'int',
-    'u64',
-    'float',
-    'string',
-]);
-
 /** Readable source spelling of a declaration identity for diagnostics (`Console.line`). */
 const definitionDisplayName = (identity: string): string => {
     const decoded = decodeDeclarationIdentity(identity);
@@ -185,12 +174,17 @@ const definitionDisplayName = (identity: string): string => {
 };
 
 /**
- * The direct Wasm bridge's first wire subset. It is checked here, against the complete declared
- * operation table and every selected wrapper, so an unsupported shape fails at validation rather
- * than when (or if) lowering reaches it. Only top-level parameter/result shapes are restricted:
- * supported kinds are all scalars, so any compound shape is refused whole.
+ * The direct Wasm bridge's wire subset (stage 2): scalars, strings, `Vector(U8)` bytes, closed
+ * records, closed unions and `Vector(t)` vectors, in parameters, results and every checked-error
+ * payload. It is checked here, against the complete declared operation table and every selected
+ * wrapper, so an unsupported shape fails at validation rather than when (or if) lowering reaches
+ * it. `List(t)` positions (a guest nil/cons chain), recursive nominals and resources are refused
+ * by name: they belong to stage 3 / ABI 2. Anything else keeps the generic unsupported diagnostic.
+ *
+ * Exported for tests: every shape the transfer layer admits on this profile now has its own
+ * diagnostic or is accepted, so the generic fallback can only be pinned with a hand-built graph.
  */
-const checkWasmWireSubset = (
+export const checkWasmWireSubset = (
     role: 'operation' | 'entry',
     identity: string,
     check: SignatureCheck,
@@ -200,58 +194,132 @@ const checkWasmWireSubset = (
     const display = definitionDisplayName(identity);
     const label = role === 'operation' ? 'Hosted operation' : 'Exported entry';
     if (!check.wire) return;
-    const kindAt = (id: string): string => check.graph.nodes.get(id)?.shape.tag ?? 'unknown';
-    check.wire.parameters.forEach((id, index) => {
-        const kind = kindAt(id);
-        if (WASM_WIRE_KINDS.has(kind)) return;
-        diagnostics.push(
-            diag(
-                'boundary/wasm-wire-unsupported',
-                `${label} ${display} parameter ${index} has unsupported wire kind ${kind}`,
-                loc,
-                [
-                    'The first direct Wasm slice carries Unit, Bool, U8, U32, Int, U64, Float and String only',
-                ],
-                ['parameter ' + index],
-            ),
-        );
-    });
-    const resultKind = kindAt(check.wire.result);
-    if (!WASM_WIRE_KINDS.has(resultKind))
-        diagnostics.push(
-            diag(
-                'boundary/wasm-wire-unsupported',
-                `${label} ${display} result has unsupported wire kind ${resultKind}`,
-                loc,
-                [
-                    'The first direct Wasm slice carries Unit, Bool, U8, U32, Int, U64, Float and String only',
-                ],
-                ['result'],
-            ),
-        );
-    // A checked entry cannot deliver a declared error to the host until stage 2.
-    if (role === 'entry' && check.errors?.cases.length)
-        diagnostics.push(
-            diag(
-                'boundary/wasm-entry-error',
-                `${label} ${display} declares checked errors (${check.errors.cases
-                    .map((entry) => entry.name)
-                    .join(
-                        ', ',
-                    )}); the first direct Wasm slice cannot return one from a public entry`,
-                loc,
-            ),
-        );
-    // Hosted operations may raise a nullary case; payloads travel in stage 2.
-    for (const entry of check.errors?.cases ?? [])
-        if (entry.payload.length)
+    // `path` is the resolver-style position path (the same segments `checkSignature` used, so the
+    // list-container lookup keys match); `where` is its readable rendering for the message, e.g.
+    // `parameter 1.element.field "index"` or `error IoError.payload 0`.
+    const visit = (id: string, path: readonly string[], where: string): void => {
+        const shape = check.graph.nodes.get(id)?.shape;
+        if (!shape) {
             diagnostics.push(
                 diag(
-                    'boundary/wasm-error-payload',
-                    `${label} ${display} checked error case ${JSON.stringify(entry.name)} has a payload; the first direct Wasm slice supports nullary cases only`,
+                    'boundary/wasm-wire-unsupported',
+                    `${label} ${display} ${where} has unsupported wire kind unknown`,
                     loc,
+                    [
+                        'The direct Wasm bridge carries scalars, strings, bytes, records, unions and vectors only',
+                    ],
+                    [...path],
                 ),
             );
+            return;
+        }
+        if (shape.tag === 'resource') {
+            diagnostics.push(
+                diag(
+                    'boundary/wasm-wire-resource',
+                    `${label} ${display} ${where} is a resource; resources cross the direct Wasm bridge in ABI 2`,
+                    loc,
+                    [
+                        'Resources and lending are stage 3 (ABI 2) work, not part of this bridge slice',
+                    ],
+                    [...path],
+                ),
+            );
+            return;
+        }
+        // Every cycle passes through a nominal record or sum, and every member of a non-trivial
+        // strongly connected component is on one; the walk stops at the first such node.
+        if (check.graph.cyclic.has(id)) {
+            diagnostics.push(
+                diag(
+                    'boundary/wasm-wire-recursive',
+                    `${label} ${display} ${where} is a recursive nominal type; recursive nominals cross the direct Wasm bridge in stage 3 (ABI 2)`,
+                    loc,
+                    [
+                        'A finite wire type needs a finite encoding; give the position a non-recursive record or union',
+                    ],
+                    [...path],
+                ),
+            );
+            return;
+        }
+        switch (shape.tag) {
+            case 'unit':
+            case 'bool':
+            case 'u8':
+            case 'u32':
+            case 'int':
+            case 'u64':
+            case 'float':
+            case 'string':
+            case 'bytes':
+                return;
+            case 'record':
+                for (const field of shape.fields)
+                    visit(
+                        field.type,
+                        [...path, `field ${JSON.stringify(field.name)}`],
+                        `${where}.field ${JSON.stringify(field.name)}`,
+                    );
+                return;
+            case 'union':
+                for (const entry of shape.cases)
+                    entry.payload.forEach((payload, index) =>
+                        visit(
+                            payload,
+                            [...path, `case ${JSON.stringify(entry.name)}`, `payload ${index}`],
+                            `${where}.case ${JSON.stringify(entry.name)}.payload ${index}`,
+                        ),
+                    );
+                return;
+            case 'list': {
+                // The wire graph shares one list shape between `List(t)` and `Vector(t)`; the
+                // position's container is the only record of which one it is. A position with no
+                // recorded container is treated as a `List`, the conservative reading.
+                const container = check.containers.get(listContainerKey(path)) ?? 'list';
+                if (container === 'list') {
+                    diagnostics.push(
+                        diag(
+                            'boundary/wasm-wire-list',
+                            `${label} ${display} ${where} is a List position; lists cross the direct Wasm bridge in stage 3 (ABI 2)`,
+                            loc,
+                            [
+                                'A guest List is a nil/cons chain; use a Vector(t) position, which the bridge carries as a vector',
+                            ],
+                            [...path],
+                        ),
+                    );
+                    return;
+                }
+                visit(shape.element, [...path, 'element'], `${where}.element`);
+                return;
+            }
+            default:
+                diagnostics.push(
+                    diag(
+                        'boundary/wasm-wire-unsupported',
+                        `${label} ${display} ${where} has unsupported wire kind ${shape.tag}`,
+                        loc,
+                        [
+                            'The direct Wasm bridge carries scalars, strings, bytes, records, unions and vectors only',
+                        ],
+                        [...path],
+                    ),
+                );
+        }
+    };
+    check.wire.parameters.forEach((id, index) =>
+        visit(id, [`parameter ${index}`], `parameter ${index}`),
+    );
+    visit(check.wire.result, ['result'], 'result');
+    for (const entry of check.errors?.cases ?? [])
+        entry.payload.forEach((payload, index) =>
+            visit(
+                payload,
+                ['signature', `errors.case ${JSON.stringify(entry.name)}`, `payload ${index}`],
+                `error ${entry.name}.payload ${index}`,
+            ),
+        );
 };
 
 /**
@@ -551,7 +619,7 @@ export function validateBoundary(
             );
     }
 
-    // The direct Wasm profile's first wire subset. Walk the complete declared operation table
+    // The direct Wasm profile's wire subset. Walk the complete declared operation table
     // (including operations the program never calls) and every selected wrapper.
     if (spec.profile === 'wasm-direct-node') {
         for (const operation of spec.operations) {
