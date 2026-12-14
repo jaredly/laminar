@@ -34,6 +34,7 @@ import {
     writeErrorOutcomeFrame,
     writeOutcomeFrame,
     type WasmBoundary,
+    type WasmWireRecord,
     type WireJsValue,
 } from '../../src/backends/wasm/bridge.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
@@ -797,6 +798,208 @@ for (const optimize of [false, true]) {
                 expect(() => loader.call('echo_rows', [], bytes)).toThrow();
                 expect(loader.lastTrap()).toBe(7);
             });
+        });
+    });
+}
+
+// Stage 3 phase 6 step 1: nominal records and non-recursive nominal sums. A nominal record is a
+// one-case union box around its field tuple in the guest; on the wire and in JS it is a plain
+// object keyed by field name (the declaration, not the layout, decides the shape). A nominal sum is
+// an ordinary `{ tag, items }` union.
+const NOMINAL_HOSTED = ['reflect', 'failing'] as const;
+const NOMINAL_EXPORTS = [
+    'echo_point',
+    'echo_one',
+    'echo_unit',
+    'echo_shape',
+    'echo_boxed',
+    'echo_solo',
+    'echo_pair_in_list',
+    'shift',
+    'make_boxed',
+    'run_reflect',
+    'run_failing',
+];
+const NOMINAL_MODULE = `type HostError = [Bad(Lookup.Point), Plain]
+type Lookup := {}
+impl Lookup {
+    type Point := {x: Int, y: Int}
+    type One := {only: String}
+    type Unit := {}
+    type Shape := [Circle(Int), Rect(Point, Point), Empty]
+    type Solo := [Only(Int)]
+    type Boxed := {point: Point, shape: Shape, names: List(One), unit: Unit, solo: Solo}
+    reflect :: (Boxed) => Boxed
+    fn reflect(value) { value }
+    failing :: (Int) ={HostError}> Point
+    fn failing(n) { Point.{x: dup(~n), y: n} }
+}
+
+echo_point :: (Lookup.Point) => Lookup.Point
+fn echo_point(value) { value }
+echo_one :: (Lookup.One) => Lookup.One
+fn echo_one(value) { value }
+echo_unit :: (Lookup.Unit) => Lookup.Unit
+fn echo_unit(value) { value }
+echo_shape :: (Lookup.Shape) => Lookup.Shape
+fn echo_shape(value) { value }
+echo_boxed :: (Lookup.Boxed) => Lookup.Boxed
+fn echo_boxed(value) { value }
+echo_solo :: (Lookup.Solo) => Lookup.Solo
+fn echo_solo(value) { value }
+echo_pair_in_list :: (List(Lookup.Point)) => List(Lookup.Point)
+fn echo_pair_in_list(values) { values }
+shift :: (Lookup.Point) => Lookup.Point
+fn shift(p) { Lookup.Point.{x: p.x + 1, y: p.y + 2} }
+make_boxed :: (Int) => Lookup.Boxed
+fn make_boxed(n) {
+    Lookup.Boxed.{
+        point: Lookup.Point.{x: dup(~n), y: 0 - dup(~n)},
+        shape: Lookup.Shape.Rect(Lookup.Point.{x: 1, y: 2}, Lookup.Point.{x: 3, y: 4}),
+        names: [Lookup.One.{only: "a"}, Lookup.One.{only: "b"}],
+        unit: {},
+        solo: Lookup.Solo.Only(n),
+    }
+}
+run_reflect :: (Lookup.Boxed) => Lookup.Boxed
+fn run_reflect(value) { Lookup.reflect(value) }
+run_failing :: (Int) ={HostError}> Lookup.Point
+fn run_failing(n) { Lookup.failing(n) }
+`;
+
+const nominalPlanFor = (optimize: boolean): WasmPlan =>
+    planWasmBoundary(
+        accepted({
+            root: '/main.lm',
+            modules: { '/main.lm': 'import Lookup\n()', '/Lookup.lm': NOMINAL_MODULE },
+            operations: NOMINAL_HOSTED.map((name) => ({
+                module: '/Lookup.lm',
+                name: `Lookup.${name}`,
+                ownerId: 'fixture',
+            })),
+            exports: NOMINAL_EXPORTS.map((name) => ({ name })),
+            effectAliases: boundaryEffectAliases,
+        }),
+        { optimization: { optimize } },
+    );
+
+const nominalBoxed = (n: bigint): WireJsValue => ({
+    point: { x: n, y: -n },
+    shape: {
+        tag: 'Rect',
+        items: [
+            { x: 1n, y: 2n },
+            { x: 3n, y: 4n },
+        ],
+    },
+    names: [{ only: 'a' }, { only: 'b' }],
+    unit: {},
+    solo: { tag: 'Only', items: [n] },
+});
+
+const nominalHost: HostImpl = (name, values) => {
+    if (name === 'failing') {
+        const n = values[0] as bigint;
+        if (n === -1n)
+            return {
+                status: 'declared-error',
+                error: { tag: 'Bad', items: [{ x: 7n, y: 8n }] },
+            };
+        if (n === -2n) return { status: 'declared-error', error: { tag: 'Plain' } };
+        return { status: 'ok', value: { x: n + 1n, y: n + 2n } };
+    }
+    return { status: 'ok', value: values[0] };
+};
+
+for (const optimize of [false, true]) {
+    describe(`wasm-direct-node nominal records and sums (optimize ${optimize})`, () => {
+        const plan = nominalPlanFor(optimize);
+        const make = (host: HostImpl = nominalHost) =>
+            instantiate(plan, host, undefined, NOMINAL_HOSTED);
+
+        it('plans a nominal record as a record wire type over its one-case union box', () => {
+            const point = plan.boundary.entries.find((e) => e.symbol === 'echo_point')!;
+            const wire = point.parameters[0] as WasmWireRecord;
+            expect(wire.tag).toBe('record');
+            expect(wire.nominal).toContain('Lookup.Point');
+            expect(wire.fields).toHaveLength(2);
+            // A single-case *union* is still a union (`{ tag, items }`), never a record.
+            const solo = plan.boundary.entries.find((e) => e.symbol === 'echo_solo')!;
+            expect(solo.parameters[0]).toMatchObject({ tag: 'union' });
+            expect((solo.parameters[0] as { nominal?: string }).nominal).toBeUndefined();
+        });
+
+        it('round-trips nominal records of every arity as plain objects', () => {
+            const loader = make();
+            const point = { x: -(2n ** 63n), y: 2n ** 63n - 1n };
+            expect(loader.call('echo_point', [point])).toEqual({ status: 0, value: point });
+            expect(loader.call('echo_one', [{ only: 'héllo ☃' }])).toEqual({
+                status: 0,
+                value: { only: 'héllo ☃' },
+            });
+            expect(loader.call('echo_unit', [{}])).toEqual({ status: 0, value: {} });
+            expect(loader.call('echo_pair_in_list', [[point, { x: 1n, y: 2n }]])).toEqual({
+                status: 0,
+                value: [point, { x: 1n, y: 2n }],
+            });
+            expect(loader.call('echo_pair_in_list', [[]])).toEqual({ status: 0, value: [] });
+        });
+
+        it('round-trips nominal sums and a single-case union as { tag, items }', () => {
+            const loader = make();
+            for (const shape of [
+                { tag: 'Circle', items: [5n] },
+                {
+                    tag: 'Rect',
+                    items: [
+                        { x: 1n, y: 2n },
+                        { x: 3n, y: 4n },
+                    ],
+                },
+                { tag: 'Empty' },
+            ] as WireJsValue[])
+                expect(loader.call('echo_shape', [shape])).toEqual({ status: 0, value: shape });
+            const solo = { tag: 'Only', items: [9n] };
+            expect(loader.call('echo_solo', [solo])).toEqual({ status: 0, value: solo });
+        });
+
+        it('nests nominal records inside records, unions and lists', () => {
+            const loader = make();
+            const value = nominalBoxed(5n);
+            expect(loader.call('echo_boxed', [value])).toEqual({ status: 0, value });
+        });
+
+        it('unboxes a guest-built nominal record and reads one the guest consumed', () => {
+            const loader = make();
+            expect(loader.call('shift', [{ x: 1n, y: 10n }])).toEqual({
+                status: 0,
+                value: { x: 2n, y: 12n },
+            });
+            expect(loader.call('make_boxed', [4n])).toEqual({ status: 0, value: nominalBoxed(4n) });
+        });
+
+        it('crosses nominal values through hosted calls and checked-error payloads', () => {
+            const loader = make();
+            const value = nominalBoxed(3n);
+            expect(loader.call('run_reflect', [value])).toEqual({ status: 0, value });
+            expect(loader.call('run_failing', [4n])).toEqual({
+                status: 0,
+                value: { x: 5n, y: 6n },
+            });
+            expect(loader.call('run_failing', [-1n])).toEqual({
+                status: 1,
+                error: { tag: 'Bad', items: [{ x: 7n, y: 8n }] },
+            });
+            expect(loader.call('run_failing', [-2n])).toEqual({
+                status: 1,
+                error: { tag: 'Plain' },
+            });
+        });
+
+        it('rejects a record with a missing or extra field in the host codec', () => {
+            const loader = make();
+            expect(() => loader.call('echo_point', [{ x: 1n }])).toThrow();
+            expect(() => loader.call('echo_point', [{ x: 1n, y: 2n, z: 3n }])).toThrow();
         });
     });
 }

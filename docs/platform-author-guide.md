@@ -103,7 +103,7 @@ length costs arena memory but no stack.
 | `Vector(t)` | yes | yes (`Array`) |
 | `List(t)` | yes | yes (`Array`; `List(U8)` is a `number[]`) |
 | closed record (structural) | yes | yes (plain object) |
-| nominal record or sum (`type T := ...`) | yes | no, stage 3 |
+| nominal record or non-recursive nominal sum (`type T := ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) |
 | recursive type, resource | yes | no, stage 3 / ABI 2 |
 

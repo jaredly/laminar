@@ -82,6 +82,13 @@ export type WasmWireType =
     | {
           readonly tag: 'record';
           readonly fields: readonly { readonly name: string; readonly type: WasmWireType }[];
+          /**
+           * Set for a nominal record: its concrete layout is a one-case union whose only case
+           * (this concrete constructor name) wraps the field tuple. The wire bytes and the public
+           * JS shape are those of a plain record, and the declaration, not this layout, decides
+           * that; only the guest's conversion boxes and unboxes the case.
+           */
+          readonly nominal?: string;
           readonly layout: string;
       }
     | {

@@ -54,6 +54,7 @@ import {
     STATUS_OK,
     fixedWidth,
     type WasmBoundary,
+    type WasmWireRecord,
     type WasmWireValue,
     DEFAULT_MAX_MEMORY_PAGES,
 } from './bridge.ts';
@@ -1120,6 +1121,13 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
               ? [load(p, 4)]
               : Array.from({ length: count }, (_, n) => load(load(p, 4), n * 4));
 
+    /**
+     * The field tuple of a record value. A nominal record is a one-case union box `[tag, tuple]`
+     * (its concrete constructor is `wire.nominal`); any other record is the tuple itself.
+     */
+    const recordFields = (wire: WasmWireRecord, p: I): I =>
+        wire.nominal !== undefined ? load(p, 4) : p;
+
     /** Encoded size (an i64 expression) of one boxed value. */
     const bridgeSizeOf = (wire: WasmWireValue, value: I): I => {
         const width = fixedWidth(wire);
@@ -1166,7 +1174,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             case 'record':
                 b.body.push(set(total, i64(0n)));
                 wire.fields.forEach((field, n) =>
-                    grow(b, bridgeSizeOf(field.type, load(p, n * 4))),
+                    grow(b, bridgeSizeOf(field.type, load(recordFields(wire, p), n * 4))),
                 );
                 break;
             case 'union':
@@ -1269,7 +1277,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             }
             case 'record':
                 wire.fields.forEach((field, n) =>
-                    b.body.push(call(bridgeWrite(field.type), load(p, n * 4))),
+                    b.body.push(call(bridgeWrite(field.type), load(recordFields(wire, p), n * 4))),
                 );
                 break;
             case 'union':
@@ -1297,7 +1305,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     const bridgeReadOf = (b: Builder, wire: WasmWireValue): I =>
         (wire.tag === 'scalar' && wire.scalar === 'unit') ||
         // An empty record lowers to the unit layout and encodes as nothing.
-        (wire.tag === 'record' && wire.fields.length === 0)
+        (wire.tag === 'record' && wire.fields.length === 0 && wire.nominal === undefined)
             ? unit
             : b.save(call(bridgeRead(wire)));
 
@@ -1410,7 +1418,13 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             }
             case 'record': {
                 const fields = wire.fields.map((field) => bridgeReadOf(b, field.type));
-                b.body.push(b.words(fields));
+                const tuple = fields.length ? b.words(fields) : unit;
+                // A nominal record wraps its tuple in the one-case union box.
+                b.body.push(
+                    wire.nominal !== undefined
+                        ? call('make_union', i32(tag(wire.nominal)), tuple)
+                        : tuple,
+                );
                 break;
             }
             case 'union': {

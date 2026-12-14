@@ -123,8 +123,10 @@ depth. Recursive nominals and resources are rejected at boundary validation by n
 (`boundary/wasm-wire-recursive`, `boundary/wasm-wire-resource`, with
 `boundary/wasm-wire-unsupported` for anything else), including declarations the
 program never calls, rather than failing later during lowering; they belong to stage 3 / ABI 2.
-A nominal record or sum (`type T := ...`) is a union layout and is also outside the subset until
-stage 3; declare wire records structurally (`type T = {...}`).
+A nominal record (`type T := {...}`) is a one-case union box in the guest but crosses exactly like
+a structural record (a plain object keyed by field name, no discriminator); a nominal sum
+(`type T := [A, B(Int)]`) crosses as the ordinary `{ tag, items }` union. The declaration, not
+the layout, decides the shape: a one-case *sum* stays `{ tag, items }`.
 
 Entry outcomes: an entry whose error row is empty returns its value directly. An entry with a
 non-empty error row (a checked error that can leave the program) returns

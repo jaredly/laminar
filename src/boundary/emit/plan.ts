@@ -1252,18 +1252,47 @@ function wasmWireValue(
             return { tag: 'bytes', layout: layoutId ?? '' };
         }
         case 'record': {
-            // An empty record lowers to the unit layout; it still crosses as `{}`.
-            if (!(plan.fields.length === 0 && layout?.kind === 'unit')) checkKind('record');
+            // A nominal record is a one-case union around its field tuple (the case is named by
+            // the nominal); every other record is the field tuple itself. An empty record lowers
+            // to the unit layout; it still crosses as `{}`.
+            let fieldsLayout = layout;
+            let nominal: string | undefined;
+            if (layout?.kind === 'union' && plan.nominal !== undefined) {
+                const only = layout.fields.length === 1 ? layout.fields[0] : undefined;
+                const innerId =
+                    only && only.kind !== 'code' && only.kind !== 'tag' ? only.layout : undefined;
+                fieldsLayout = innerId
+                    ? concrete.layouts.find((entry) => entry.id === innerId)
+                    : undefined;
+                if (only?.name !== plan.nominal || !fieldsLayout)
+                    unsupported(
+                        `nominal record ${plan.nominal} does not match its concrete layout (${layoutId})`,
+                    );
+                nominal = plan.nominal;
+            } else if (layout === undefined) nominal = plan.nominal;
+            if (
+                fieldsLayout &&
+                fieldsLayout.kind !== 'record' &&
+                !(plan.fields.length === 0 && fieldsLayout.kind === 'unit')
+            )
+                unsupported(
+                    `wire record does not match concrete layout ${fieldsLayout.kind} (${fieldsLayout.id})`,
+                );
             const fields = plan.fields.map((field) => {
-                const fieldLayout = layout
-                    ? concreteFieldLayout(layout.fields[field.concreteIndex])
+                const fieldLayout = fieldsLayout
+                    ? concreteFieldLayout(fieldsLayout.fields[field.concreteIndex])
                     : undefined;
                 return {
                     name: field.name,
                     type: child(field.plan, fieldLayout, `field ${JSON.stringify(field.name)}`),
                 };
             });
-            return { tag: 'record', fields, layout: layoutId ?? '' };
+            return {
+                tag: 'record',
+                fields,
+                ...(nominal !== undefined ? { nominal } : {}),
+                layout: layoutId ?? '',
+            };
         }
         case 'union': {
             checkKind('union');
