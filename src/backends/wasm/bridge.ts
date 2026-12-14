@@ -53,6 +53,12 @@
 export const BRIDGE_VERSION = 2;
 /** Largest argument or outcome payload; the generated loader enforces the same 64 MiB cap. */
 export const MAX_BRIDGE_FRAME_BYTES = 64 * 1024 * 1024;
+/**
+ * Default execution-arena bound, in 64 KiB pages (256 pages, 16 MiB). Unlike the frame cap, this
+ * is configurable: `WasmOptions.maxMemoryPages`, or the `maxMemoryPages` field of a
+ * `wasm-direct-node` adapter's assembly. A frame under the cap can still exhaust a small arena.
+ */
+export const DEFAULT_MAX_MEMORY_PAGES = 256;
 export const HOST_IMPORT_MODULE = 'laminar_host';
 export const HOST_IMPORT_NAME = 'host_call';
 export const STATUS_OK = 0;

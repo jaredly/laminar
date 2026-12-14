@@ -171,6 +171,8 @@ export type AssemblyWasmDirectNodeSection = {
     readonly entry: string;
     /** Authored `.mjs` exporting foreign hosted-operation implementations. */
     readonly operations?: string;
+    /** Arena bound in 64 KiB pages, `[1, 32767]`; the emitter default is 256 (16 MiB). */
+    readonly maxMemoryPages?: number;
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
     readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];

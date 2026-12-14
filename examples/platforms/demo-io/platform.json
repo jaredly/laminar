@@ -76,6 +76,30 @@
                 "entry": "driver.ts",
                 "operations": "host.ts"
             }
+        },
+        {
+            "id": "local:demo-io/wasm-direct-node",
+            "profile": "wasm-direct-node",
+            "abiVersion": 1,
+            "operations": {
+                "Console.print": "print",
+                "Console.write": "write",
+                "Console.getInput": "getInput",
+                "Console.waitKey": "waitKey",
+                "File.readBytes": "readBytes",
+                "File.writeFile": "writeFile",
+                "File.writeBytes": "writeBytes",
+                "Random.below": "below"
+            },
+            "exports": {
+                "platformRun": "platformRun"
+            },
+            "product": "executable",
+            "assembly": {
+                "module": "host/wasm",
+                "entry": "driver.mjs",
+                "operations": "host.mjs"
+            }
         }
     ]
 }

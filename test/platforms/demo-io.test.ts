@@ -1,5 +1,5 @@
 // Stage 1 of docs/plans/no-builtin-effects.md: the `demo-io` platform (line and key input, files,
-// seeded random numbers) behaves identically on every adapter it declares: C, Go and ts-node.
+// seeded random numbers) behaves identically on every adapter it declares: C, Go, ts-node and direct Wasm.
 // Execution is skipped per missing toolchain, as in phase6-extensibility.test.ts.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
 import { runArtifact } from '../../src/boundary/index.ts';
 import { detectTarget } from '../../src/backend/host.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+import { tsTarget, wasmTarget } from '../../src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 
 setDefaultTimeout(600_000);
@@ -20,12 +20,13 @@ afterAll(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-type Target = 'native' | 'go' | 'ts';
-const targets: readonly Target[] = ['native', 'go', 'ts'];
+type Target = 'native' | 'go' | 'ts' | 'wasm';
+const targets: readonly Target[] = ['native', 'go', 'ts', 'wasm'];
 const available: Record<Target, boolean> = {
     native: backendAvailable('native'),
     go: backendAvailable('go'),
     ts: true,
+    wasm: true,
 };
 
 function run(app: string, target: Target, stdin = '', environment: Record<string, string> = {}) {
@@ -49,7 +50,12 @@ function runFile(
         target,
         typeErrors: options.typeErrors ?? 'strict',
         mode: 'dual',
-        resolveTarget: target === 'ts' ? () => tsTarget('demo-io') : () => detectTarget(target),
+        resolveTarget:
+            target === 'ts'
+                ? () => tsTarget('demo-io')
+                : target === 'wasm'
+                  ? () => wasmTarget()
+                  : () => detectTarget(target),
     });
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-demo-io-')));
     roots.push(root);
@@ -161,11 +167,14 @@ Console.print("unreachable")`),
                 typeErrors: 'defer',
             });
             expect(result.stdout).toStartWith('before\n');
-            // TS reports a host fatal exit; C and Go abort directly at the uncaught throw.
-            expect(result.status).toBe(target === 'ts' ? 70 : 1);
-            const fatal = target === 'ts' ? result.stderr : result.stdout;
-            expect(fatal).toContain('Boom');
-            if (target !== 'ts') expect(fatal).toContain('laminar uncaught error:');
+            // TS and direct Wasm report a host fatal exit; C and Go abort directly at the uncaught throw.
+            expect(result.status).toBe(target === 'ts' || target === 'wasm' ? 70 : 1);
+            const hostFatal = target === 'ts' || target === 'wasm';
+            const fatal = hostFatal ? result.stderr : result.stdout;
+            // The direct Wasm guest traps (Laminar trap 4) without naming the thrown case.
+            if (target !== 'wasm') expect(fatal).toContain('Boom');
+            else expect(fatal).toContain('Laminar trap');
+            if (!hostFatal) expect(fatal).toContain('laminar uncaught error:');
         });
     }
 });

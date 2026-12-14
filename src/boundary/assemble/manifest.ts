@@ -353,7 +353,15 @@ const tsSection = (
     kind: 'ts-node' | 'ts-browser' | 'wasm-direct-node' = 'ts-node',
 ): AssemblyTSNodeSection | AssemblyTSBrowserSection | AssemblyWasmDirectNodeSection => {
     const where = `the ${kind} assembly`;
-    diagnostics.push(...unknownFields(table, ['module', 'entry', 'operations', 'assets'], where));
+    diagnostics.push(
+        ...unknownFields(
+            table,
+            kind === 'wasm-direct-node'
+                ? ['module', 'entry', 'operations', 'maxMemoryPages', 'assets']
+                : ['module', 'entry', 'operations', 'assets'],
+            where,
+        ),
+    );
     for (const field of ['sources', 'sourceRoots', 'includeRoots']) {
         if (Object.prototype.hasOwnProperty.call(table, field))
             diagnostics.push(
@@ -390,11 +398,25 @@ const tsSection = (
     const entry = fileField('entry', true);
     const operations = fileField('operations', false);
     const assets = parseAssets(table.assets, where, diagnostics);
+    // The direct Wasm arena bound, in 64 KiB pages (lower.ts accepts [1, 32767]; default 256).
+    const pages = table.maxMemoryPages;
+    let maxMemoryPages: number | undefined;
+    if (pages !== undefined) {
+        if (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 1 || pages > 32767)
+            diagnostics.push(
+                diag(
+                    'assembly/wrong-type',
+                    `Field "maxMemoryPages" in ${where} must be an integer in [1, 32767], got ${describe(pages)}`,
+                ),
+            );
+        else maxMemoryPages = pages;
+    }
     return {
         kind,
         module: module ?? '',
         entry: entry ?? '',
         ...(operations !== undefined ? { operations } : {}),
+        ...(maxMemoryPages !== undefined ? { maxMemoryPages } : {}),
         assets,
     } as AssemblyTSNodeSection | AssemblyTSBrowserSection | AssemblyWasmDirectNodeSection;
 };

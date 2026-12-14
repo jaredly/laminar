@@ -102,6 +102,10 @@ export function emitBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions = {},
 ): EmittedBoundary {
+    const section = boundary.assemblySection?.section;
+    // Only the direct Wasm profile lowers with an arena bound; it changes the emitted module.
+    const maxMemoryPages =
+        section?.kind === 'wasm-direct-node' ? section.maxMemoryPages : undefined;
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,
@@ -109,6 +113,7 @@ export function emitBoundary(
             abiFingerprint: boundary.abiFingerprint,
             program: canonicalCheckedProgram(boundary.program),
             optimization: { optimize: options.optimization?.optimize !== false },
+            ...(maxMemoryPages !== undefined ? { maxMemoryPages } : {}),
             languagePolicy: boundary.languagePolicy,
             additionalFingerprints: options.additionalFingerprints ?? [],
         }),
@@ -129,7 +134,6 @@ export function emitBoundary(
         null,
         2,
     );
-    const section = boundary.assemblySection?.section;
     const assets: readonly AssemblyAsset[] = section?.assets ?? boundary.assembly?.assets ?? [];
     const executable =
         boundary.profile === 'emscripten-node'
@@ -237,7 +241,7 @@ export function emitBoundary(
         // canonical binding map. No host source is compiled, so there is nothing for a toolchain
         // to do; assembly only stages the authored `.mjs` module and makes the entry runnable.
         const planned = planWasmBoundary(boundary, { optimization: options.optimization });
-        const wasm = emitWasm(planned.concrete, { boundary: planned.boundary });
+        const wasm = emitWasm(planned.concrete, { boundary: planned.boundary, maxMemoryPages });
         const loader = generateWasmLoader(planned.boundary, {
             abiVersion: boundary.abiVersion,
             targetKey: boundary.targetKey,

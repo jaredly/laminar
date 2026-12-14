@@ -55,6 +55,7 @@ import {
     fixedWidth,
     type WasmBoundary,
     type WasmWireValue,
+    DEFAULT_MAX_MEMORY_PAGES,
 } from './bridge.ts';
 import {
     runtime,
@@ -166,7 +167,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             'Direct Wasm requires the current wasmTarget() profile',
         );
     if (verifyIR) verifyConcreteProgram(program);
-    const max = options.maxMemoryPages ?? 256;
+    const max = options.maxMemoryPages ?? DEFAULT_MAX_MEMORY_PAGES;
     if (!Number.isInteger(max) || max < 1 || max > 32767)
         throw new BackendDiagnostic('invalid-wasm-memory', 'maxMemoryPages must be in [1, 32767]');
     const boundary = options.boundary;
