@@ -141,6 +141,22 @@ export type AssemblyRecipe = {
           /** Staged module exporting foreign hosted-operation implementations. */
           readonly operations?: string;
       }
+    | {
+          /**
+           * Authored Node ESM host staged beside the generated direct Wasm module. No toolchain is
+           * resolved or invoked: `entry` is relative to `module`, and `executable` is
+           * `joinRelative(module, entry)`.
+           */
+          readonly kind: 'wasm-direct-node';
+          /** Staged host module directory, e.g. `host/wasm`. */
+          readonly module: string;
+          /** Authored host driver inside `module`. */
+          readonly entry: string;
+          /** Authored module exporting foreign hosted-operation implementations, inside `module`. */
+          readonly operations?: string;
+          /** The private loader/guest bridge version, independent of the public boundary ABI. */
+          readonly bridgeVersion: 1;
+      }
 );
 
 /**

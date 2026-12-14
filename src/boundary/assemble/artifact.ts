@@ -306,12 +306,16 @@ export function parseArtifactDescription(value: unknown): Validation<ArtifactDes
         if (
             file.role === 'executable' &&
             !file.path.startsWith('bin/') &&
-            !(kind === 'node-script' && file.path.startsWith('dist/'))
+            !(
+                kind === 'node-script' &&
+                (file.path.startsWith('dist/') ||
+                    (profile === 'wasm-direct-node' && file.path.startsWith('host/')))
+            )
         )
             diagnostics.push(
                 diag(
                     'assembly/artifact-invalid',
-                    `Executable files must be under bin/ (or dist/ for node-script), not ${JSON.stringify(file.path)}`,
+                    `Executable files must be under bin/ or dist/ (or host/ for wasm-direct-node), not ${JSON.stringify(file.path)}`,
                     ['files'],
                 ),
             );

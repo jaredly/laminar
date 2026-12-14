@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { stableHash } from '../../stable-hash.ts';
 import type { BoundaryDiagnostic } from '../types.ts';
-import { compareCodePoints } from '../fingerprint.ts';
+import { canonicalJson, compareCodePoints } from '../fingerprint.ts';
 import type { EmittedBoundary } from '../emit/types.ts';
 import {
     ARTIFACT_FILE_NAME,
@@ -349,6 +349,66 @@ function materialize(
                     relative !== undefined
                         ? joinRelative(moduleStage, relative)
                         : stageHostPath(inputs.bindings);
+                if (!entries.some((entry) => entry.stagedPath === destination)) {
+                    const file = collectFile(
+                        materializer,
+                        inputs.bindings,
+                        destination,
+                        `binding file ${JSON.stringify(inputs.bindings)}`,
+                    );
+                    problems.push(...file.problems);
+                    if (file.file)
+                        entries.push(
+                            staged(
+                                file.file.inputPath,
+                                file.file.stagedPath,
+                                'binding',
+                                file.file.bytes,
+                            ),
+                        );
+                }
+            }
+        }
+    } else if (recipe.kind === 'wasm-direct-node') {
+        const inputs = recipe.inputs;
+        const moduleRoot = inputs?.module;
+        const moduleStage = recipe.module;
+        if (moduleRoot !== undefined) {
+            const tree = collectTree(
+                materializer,
+                moduleRoot,
+                (inputPath) => joinRelative(moduleStage, moduleRelative(inputPath, moduleRoot)),
+                `Wasm host module ${JSON.stringify(moduleRoot)}`,
+            );
+            problems.push(...tree.problems);
+            for (const file of tree.files) {
+                const relative = moduleRelative(file.inputPath, moduleRoot);
+                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
+                    problems.push({
+                        code: 'assembly/wasm-direct-reserved-input',
+                        message: `Host input ${JSON.stringify(
+                            file.inputPath,
+                        )} is under the reserved laminar_generated/ directory`,
+                    });
+                    continue;
+                }
+                entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
+            }
+            // The entry and (when declared) the operations module are paths inside the staged
+            // host module, not artifact-root paths.
+            for (const [label, relative] of [
+                ['entry', recipe.entry],
+                ['operation module', recipe.operations],
+            ] as const) {
+                const destination = relative ? joinRelative(moduleStage, relative) : undefined;
+                if (destination && !entries.some((entry) => entry.stagedPath === destination))
+                    problems.push({
+                        code: 'assembly/wasm-direct-missing-module',
+                        message: `Wasm ${label} ${JSON.stringify(destination)} is not in the declared host module`,
+                    });
+            }
+            if (inputs?.bindings) {
+                const destination = stageHostPath(inputs.bindings);
                 if (!entries.some((entry) => entry.stagedPath === destination)) {
                     const file = collectFile(
                         materializer,
@@ -890,6 +950,37 @@ function invokeTs(
     return undefined;
 }
 
+/**
+ * Make the authored direct Wasm driver runnable. There is nothing to compile: the generated
+ * loader and `.wasm` module are already staged, so only a shebang and the executable bit are
+ * added. Node is needed to execute the host, never to build the artifact.
+ */
+function invokeWasmDirect(emitted: EmittedBoundary, stage: string): AssemblyDiagnostic | undefined {
+    const recipe = emitted.recipe;
+    if (recipe.kind !== 'wasm-direct-node')
+        throw Error('invokeWasmDirect called for a non-direct-Wasm recipe');
+    const output = join(stage, recipe.executable);
+    try {
+        const stat = lstatSync(output);
+        if (!stat.isFile())
+            return diag(
+                'assembly/tool-failure',
+                `Direct Wasm build did not produce ${recipe.executable}`,
+                'tool',
+            );
+        const source = readFileSync(output, 'utf8');
+        if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
+        chmodSync(output, 0o755);
+    } catch (error) {
+        return diag(
+            'assembly/tool-failure',
+            `Direct Wasm build did not produce ${recipe.executable}: ${(error as Error).message}`,
+            'tool',
+        );
+    }
+    return undefined;
+}
+
 /** Record every file under `root`, assigning each file a role. */
 function recordTree(
     stage: string,
@@ -1010,7 +1101,37 @@ function runtimeRequirement(emitted: EmittedBoundary): readonly string[] {
 function defaultToolchainId(emitted: EmittedBoundary): string {
     if (emitted.profile === 'c-native') return emitted.target.toolchain.compiler;
     if (emitted.profile === 'emscripten-node' || emitted.profile === 'wasm-browser') return 'emcc';
+    if (emitted.profile === 'wasm-direct-node') return 'laminar-wasm';
     return emitted.profile === 'go-native' ? 'go' : 'tsc';
+}
+
+/**
+ * A deterministic toolchain identity for the direct Wasm profile. No tool is probed or invoked:
+ * the identity is derived from what the compiler emitted, so a built artifact still satisfies the
+ * non-null-fingerprint requirement without claiming an external tool.
+ */
+function wasmDirectToolchainIdentity(emitted: EmittedBoundary): {
+    id: string;
+    fingerprint: string;
+} {
+    return {
+        id: 'laminar-wasm',
+        fingerprint: `sha256:${stableHash(
+            canonicalJson({
+                loweringFingerprint: emitted.loweringFingerprint,
+                generatorVersion: emitted.generatorVersion,
+                bridgeVersion:
+                    emitted.recipe.kind === 'wasm-direct-node'
+                        ? emitted.recipe.bridgeVersion
+                        : undefined,
+                files: emitted.inventory.map((entry) => ({
+                    path: entry.path,
+                    role: entry.role,
+                    sha256: entry.sha256,
+                })),
+            }),
+        )}`,
+    };
 }
 
 function assembleInternal(
@@ -1056,11 +1177,15 @@ function assembleInternal(
     if (materialized.problems.length)
         return failure(inputDiagnostics(materialized.problems, 'input'));
 
-    // 2. Resolve the toolchain. Emission never probes; build requires a real fingerprint.
+    // 2. Resolve the toolchain. Emission never probes; build requires a real fingerprint. The
+    // direct Wasm profile compiles nothing, so it neither resolves nor probes a toolchain.
+    const toolFree = emitted.profile === 'wasm-direct-node';
     let toolchain: ResolvedToolchain | undefined;
     let toolchainIdentity: { id: string; fingerprint: string | null };
     let sdk: { id: string; fingerprint: string | null } | null = null;
-    if (mode === 'build') {
+    if (mode === 'build' && toolFree) {
+        toolchainIdentity = wasmDirectToolchainIdentity(emitted);
+    } else if (mode === 'build') {
         try {
             const resolved = (options.resolver ?? localToolchainResolver)({
                 profile: emitted.profile,
@@ -1161,6 +1286,9 @@ function assembleInternal(
         ownerId: emitted.ownerId,
         adapterId: emitted.adapterId,
         exports: emitted.exports,
+        ...(emitted.recipe.kind === 'wasm-direct-node'
+            ? { bridgeVersion: emitted.recipe.bridgeVersion }
+            : {}),
     });
 
     const cacheEnabled = options.cache?.mode === 'enabled' && !!options.cache.directory;
@@ -1178,7 +1306,10 @@ function assembleInternal(
             /\.(?:s|S|syso|o|a)$/.test(entry.stagedPath) || /\/\/go:(?:linkname|cgo_)/.test(text)
         );
     });
-    const cacheEligible = mode === 'emit' || (toolchain?.cacheable === true && !untrackedInputs);
+    // The direct Wasm profile has no untracked foreign compiler inputs, so a built artifact is
+    // reproducible from its inventory and host sources alone.
+    const cacheEligible =
+        mode === 'emit' || toolFree || (toolchain?.cacheable === true && !untrackedInputs);
     const cacheStatus = !cacheEnabled ? 'disabled' : !cacheEligible ? 'bypassed' : 'miss';
 
     // 3. Stage into a fresh sibling directory.
@@ -1245,25 +1376,27 @@ function assembleInternal(
 
         // 4. Invoke only the selected profile's tools with argument arrays.
         if (mode === 'build') {
-            if (!toolchain)
+            if (!toolchain && !toolFree)
                 return failure(
                     [diag('assembly/toolchain-unavailable', 'No toolchain was resolved', 'tool')],
                     stage,
                 );
             const failureDiagnostic =
                 emitted.profile === 'c-native'
-                    ? invokeC(emitted, toolchain, environment.env, stage, options)
+                    ? invokeC(emitted, toolchain!, environment.env, stage, options)
                     : emitted.profile === 'emscripten-node' || emitted.profile === 'wasm-browser'
-                      ? invokeEmscripten(emitted, toolchain, environment.env, stage, options)
+                      ? invokeEmscripten(emitted, toolchain!, environment.env, stage, options)
                       : emitted.profile === 'go-native'
                         ? invokeGo(
                               emitted,
-                              toolchain,
+                              toolchain!,
                               environment.env,
                               stage,
                               materialized.vendored,
                           )
-                        : invokeTs(emitted, toolchain, environment.env, stage);
+                        : emitted.profile === 'wasm-direct-node'
+                          ? invokeWasmDirect(emitted, stage)
+                          : invokeTs(emitted, toolchain!, environment.env, stage);
             if (failureDiagnostic) return failure([failureDiagnostic], stage);
             // A TypeScript build produces a compiled tree the recipe cannot enumerate ahead of
             // time. Every output under dist/ becomes part of the artifact inventory.
@@ -1320,7 +1453,7 @@ function assembleInternal(
 
         const kind: ArtifactKind = browserProduct
             ? 'browser-module'
-            : emitted.profile === 'ts-node'
+            : emitted.profile === 'ts-node' || emitted.profile === 'wasm-direct-node'
               ? 'node-script'
               : 'native-executable';
         const state: ArtifactState = mode === 'build' ? 'built' : 'emitted';

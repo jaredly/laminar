@@ -19,6 +19,7 @@ import {
     targetConfig,
     tsTarget,
     wasm32Emscripten,
+    wasmTarget,
     type TargetConfig,
 } from './backend/target.ts';
 import {
@@ -79,9 +80,11 @@ export function profileForTarget(target: string): BoundaryProfile {
     if (target === 'wasm32') return 'emscripten-node';
     if (target === 'ts-browser') return 'ts-browser';
     if (target === 'wasm-browser') return 'wasm-browser';
+    // The direct (non-Emscripten) Wasm backend, with an authored Node host module.
+    if (target === 'wasm') return 'wasm-direct-node';
     throw failure(
         'unsupported-target',
-        `Explicit platforms support --target native, wasm32, go, ts, ts-browser or wasm-browser, not ${target}`,
+        `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser or wasm, not ${target}`,
     );
 }
 
@@ -151,7 +154,7 @@ export const GENERATED_SCHEMA_DIRECTORY = 'laminar_generated/schema';
  */
 function schemaModuleExtension(profile: BoundaryProfile): 'ts' | 'js' | undefined {
     if (profile === 'ts-node' || profile === 'ts-browser') return 'ts';
-    if (profile === 'wasm-browser') return 'js';
+    if (profile === 'wasm-browser' || profile === 'wasm-direct-node') return 'js';
     return undefined;
 }
 
@@ -418,6 +421,9 @@ export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
             return wasm32Emscripten(version);
         case 'go-native':
             return goTarget(version);
+        case 'wasm-direct-node':
+            // No host probing: the direct Wasm target is a fixed compiler identity.
+            return wasmTarget();
         case 'c-native':
             return targetConfig({
                 schemaVersion: 1,
@@ -450,12 +456,12 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
             return detectTarget('wasm32');
         case 'go-native':
             return detectTarget('go');
+        case 'wasm-direct-node':
+            // The direct Wasm profile resolves to the fixed Wasm target; it never probes a host
+            // toolchain and never falls back to Emscripten.
+            return wasmTarget();
         default:
-            // The direct Wasm profile resolves with `wasmTarget()` in the integration phase; do
-            // not silently probe an unrelated toolchain here.
-            throw Error(
-                `Profile ${profile} has no tool-probing target until the direct Wasm platform integration lands`,
-            );
+            throw Error(`Profile ${profile} has no tool-probing target`);
     }
 }
 

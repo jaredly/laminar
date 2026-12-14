@@ -36,6 +36,8 @@ export type AssemblyFingerprintInput = {
     readonly optimization: number | string;
     readonly sanitizers: readonly string[];
     readonly environmentFingerprint: string;
+    /** The direct Wasm private bridge version; absent for profiles that have no bridge. */
+    readonly bridgeVersion?: number;
 };
 
 /**
@@ -79,6 +81,7 @@ export function computeAssemblyFingerprint(input: AssemblyFingerprintInput): str
             buildFlags: input.buildFlags ?? [],
             optimization: input.optimization,
             sanitizers: [...input.sanitizers].sort(compareCodePoints),
+            bridgeVersion: input.bridgeVersion,
         },
         environmentFingerprint: input.environmentFingerprint,
     };

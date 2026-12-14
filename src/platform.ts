@@ -1165,7 +1165,9 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     verifyTypedProgram(program);
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     if (
-        (adapter.profile === 'ts-node' || adapter.profile === 'ts-browser') &&
+        (adapter.profile === 'ts-node' ||
+            adapter.profile === 'ts-browser' ||
+            adapter.profile === 'wasm-direct-node') &&
         foreignOperations.length &&
         // The reference interface (ABI 3) has no static operations module: the authored host entry
         // constructs the program with `createProgram(operations)`, from wherever it keeps them.

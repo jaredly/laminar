@@ -1,7 +1,7 @@
 // `emitBoundary`: pure generation of both synchronous native boundaries. It compiles the
 // checked program, emits C or Go source and a declarative assembly recipe, and inventories the
 // bytes. It never writes files, invokes a toolchain or reads a manifest; stage 3 does that.
-import { stableHash } from '../../stable-hash.ts';
+import { stableHash, stableHashBytes } from '../../stable-hash.ts';
 import { lowerC } from '../../backends/c/lower.ts';
 import { printC } from '../../backends/c/syntax.ts';
 import { lowerGo } from '../../backends/go/lower.ts';
@@ -23,7 +23,14 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import { compileBoundary, planReferenceBoundary, planTsBoundary } from './plan.ts';
+import {
+    compileBoundary,
+    planReferenceBoundary,
+    planTsBoundary,
+    planWasmBoundary,
+} from './plan.ts';
+import { generateWasmLoader } from '../../backends/wasm/loader.ts';
+import { emitWasm } from '../../backends/wasm/emit.ts';
 import { isReferenceAbi } from '../types.ts';
 import { generateTsBindings, generateTsReferenceBindings } from './ts.ts';
 import { referenceExportTypes, referenceValuesSource } from '../../backends/ts/reference.ts';
@@ -58,6 +65,15 @@ const textFile = (path: string, role: EmittedFileRole, text: string): EmittedFil
     const bytes = new TextEncoder().encode(text);
     return { path, role, text, bytes, sha256: stableHash(text) };
 };
+
+/** An emitted file whose identity is its exact bytes, not a UTF-8 re-encoding (e.g. `.wasm`). */
+const binaryFile = (path: string, role: EmittedFileRole, bytes: Uint8Array): EmittedFile => ({
+    path,
+    role,
+    bytes,
+    text: new TextDecoder().decode(bytes),
+    sha256: stableHashBytes(bytes),
+});
 
 const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] =>
     files
@@ -213,6 +229,56 @@ export function emitBoundary(
             generated: generatedInputs(files).map((entry) =>
                 moduleStage === '.' ? entry : { ...entry, path: remap(entry.path) },
             ),
+            additionalFingerprints: options.additionalFingerprints ?? [],
+        };
+    } else if (boundary.profile === 'wasm-direct-node') {
+        // Direct Wasm: emit the binary, the self-contained loader, its declarations and the
+        // canonical binding map. No host source is compiled, so there is nothing for a toolchain
+        // to do; assembly only stages the authored `.mjs` module and makes the entry runnable.
+        const planned = planWasmBoundary(boundary, { optimization: options.optimization });
+        const wasm = emitWasm(planned.concrete, { boundary: planned.boundary });
+        const loader = generateWasmLoader(planned.boundary, {
+            abiVersion: boundary.abiVersion,
+            targetKey: boundary.targetKey,
+            generatorVersion: boundary.generatorVersion,
+            loweringFingerprint,
+        });
+        files.push(
+            binaryFile('laminar_generated/program.wasm', 'source', wasm),
+            textFile('laminar_generated/loader.mjs', 'source', loader.loader),
+            textFile('laminar_generated/loader.d.ts', 'binding', loader.declarations),
+            textFile('laminar_generated/program-bindings.json', 'binding', loader.bindings),
+        );
+        const w = section?.kind === 'wasm-direct-node' ? section : undefined;
+        const moduleStage = w ? w.module : 'host';
+        const entry = w?.entry ?? 'main.mjs';
+        const operations = w?.operations;
+        recipe = {
+            schemaVersion: 1,
+            kind: 'wasm-direct-node',
+            profile: 'wasm-direct-node',
+            targetKey: boundary.targetKey,
+            abiVersion: boundary.abiVersion,
+            generatorVersion: boundary.generatorVersion,
+            abiFingerprint: boundary.abiFingerprint,
+            loweringFingerprint,
+            output: 'executable',
+            module: moduleStage,
+            entry,
+            ...(operations ? { operations } : {}),
+            bindings: 'laminar_generated/program-bindings.json',
+            executable: joinRelative(moduleStage, entry),
+            bridgeVersion: 1,
+            assets,
+            ...(w
+                ? {
+                      inputs: {
+                          module: w.module,
+                          ...(w.bindings ? { bindings: w.bindings } : {}),
+                      },
+                  }
+                : {}),
+            generated: generatedInputs(files),
             additionalFingerprints: options.additionalFingerprints ?? [],
         };
     } else {

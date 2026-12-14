@@ -466,12 +466,21 @@ async function main(argv: string[]): Promise<number> {
                 (target === 'reference' || (args.command === 'test' && !compiledTest))
             )
                 throw new CompileError('usage', 'usage', '--optimize needs a compiled target');
-            const supported = ['native', 'wasm32', 'go', 'ts', 'ts-browser', 'wasm-browser'];
+            const supported = [
+                'native',
+                'wasm32',
+                'go',
+                'ts',
+                'ts-browser',
+                'wasm-browser',
+                // Direct Wasm with an authored Node host (the wasm-direct-node profile).
+                'wasm',
+            ];
             if (!bundled && !supported.includes(target))
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native, wasm32, go, ts, ts-browser or wasm-browser, not ${target}`,
+                    `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser or wasm, not ${target}`,
                 );
             const plainRequest: PlatformProjectRequest = {
                 file,

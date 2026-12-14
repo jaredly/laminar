@@ -1226,7 +1226,10 @@ function wasmWireValue(
  * deterministic and the generated loader can emit the same mapping. Entry `entry` is the index
  * into `ConcreteProgram.entries`, which was rooted in `boundary.roots` order.
  */
-export function planWasmBoundary(boundary: ValidatedBoundary): {
+export function planWasmBoundary(
+    boundary: ValidatedBoundary,
+    options: { readonly optimization?: EmitOptions['optimization'] } = {},
+): {
     readonly concrete: ConcreteProgram;
     readonly boundary: WasmBoundary;
 } {
@@ -1234,7 +1237,7 @@ export function planWasmBoundary(boundary: ValidatedBoundary): {
         throw Error(
             'Boundary ABI 3 exists only on the TypeScript profiles; the direct Wasm bridge uses ABI 1',
         );
-    const concrete = lowerConcreteBoundary(boundary, undefined);
+    const concrete = lowerConcreteBoundary(boundary, options.optimization);
     const wires = new WirePlans(boundary.wireTypes);
 
     const entries: WasmBoundaryEntry[] = boundary.roots.map((root, index) => {
