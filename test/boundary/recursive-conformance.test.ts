@@ -1,3 +1,5 @@
+// wasm-direct-node is deliberately absent: recursive nominals need ABI 2 and the stage 3 iterative
+// conversion (wasm-platform-integration-plan.md).
 // Platform unions 04 stage 9: one small corpus, one transcript, six profiles, for recursive types and
 // nominal sums.
 //

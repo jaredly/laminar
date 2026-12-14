@@ -92,10 +92,14 @@ Public data mapping:
 | `U8`, `U32`, `Float` | `number` |
 | `Int`, `U64` | `bigint` (a `number` is rejected, never rounded) |
 | `String` | `string` (unpaired surrogates are rejected) |
+| `Vector(U8)` | `Uint8Array` (a fresh copy, never a view of linear memory) |
+| `Vector(t)` for any other `t` | `Array` |
+| record (including the empty record) | plain object keyed by field name |
+| union or checked error | `{ tag, items }`; `items` is omitted for a nullary case, holds one value per positional payload otherwise |
 
 A hosted implementation returns `{ status: 'ok', value }` or
-`{ status: 'declared-error', error: { tag: '<CanonicalCase>' } }`. The tag is the Laminar case
-name; the loader maps it to the boundary's one-based discriminator, so the numbers need not
+`{ status: 'declared-error', error: { tag: '<CanonicalCase>', items? } }`, with `items` holding the
+case payloads when it has any. The tag is the Laminar case name; the loader maps it to the boundary's one-based discriminator, so the numbers need not
 agree. A malformed result, an undeclared tag, a thenable or an invalid value is `invalid-value`.
 A thrown host exception is `host-fault` (with the original as `cause`); a guest trap is `fatal`;
 calling an entry again after completion or failure is `lifecycle`. The platform driver decides
@@ -117,6 +121,31 @@ nominals and resources are rejected at boundary validation by name
 (`boundary/wasm-wire-list`, `boundary/wasm-wire-recursive`, `boundary/wasm-wire-resource`,
 with `boundary/wasm-wire-unsupported` for anything else), including declarations the
 program never calls, rather than failing later during lowering; they belong to stage 3 / ABI 2.
+A nominal record or sum (`type T := ...`) is a union layout and is also outside the subset until
+stage 3; declare wire records structurally (`type T = {...}`).
+
+Entry outcomes: an entry whose error row is empty returns its value directly. An entry with a
+non-empty error row (a checked error that can leave the program) returns
+`{ status: 'ok', value } | { status: 'declared-error', error: { tag, items? } }`; a declared error
+finishes the instance normally. Any other failure is thrown (`fatal`, `invalid-value`,
+`host-fault` or `lifecycle`). The generated `loader.d.ts` types each entry accordingly.
+
+Limits. Frames are capped at 64 MiB (`MAX_BRIDGE_FRAME_BYTES`); the guest traps with code 8 and
+the loader reports `invalid-value` for a larger payload, and a vector's claimed element count is
+checked against the remaining frame bytes. Separately, the execution arena is bounded by
+`maxMemoryPages` (64 KiB pages, `[1, 32767]`, default 256 = 16 MiB, `DEFAULT_MAX_MEMORY_PAGES`).
+Exhausting it is a guest trap (Laminar trap 1, `fatal`), distinct from `invalid-value`, and
+linear memory grows on demand up to that bound. A `Vector(U8)` costs about 22 arena bytes per byte
+through an entry and about 44 through a hosted call (measured), so the default holds roughly
+0.7 MiB or 0.35 MiB respectively; raise the bound for larger payloads. The option is set per
+adapter in the manifest and is part of the artifact's lowering identity:
+
+```json
+"assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs",
+              "maxMemoryPages": 1024 }
+```
+
+At the compiler level the same bound is `WasmOptions.maxMemoryPages`.
 
 ```sh
 bun cli/laminar.ts check examples/platforms/hello-cli/main.lm --target wasm

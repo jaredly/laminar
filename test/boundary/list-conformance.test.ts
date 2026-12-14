@@ -1,3 +1,5 @@
+// wasm-direct-node is deliberately absent: `List` is a nil/cons chain in the guest and crosses the
+// direct Wasm bridge only in stage 3 (ABI 2).
 // Platform unions 03 stage 6: one small corpus, one transcript, six profiles, for lists and vectors.
 //
 // A real host for each profile (a C program, a Go program, a TypeScript driver, and the C and

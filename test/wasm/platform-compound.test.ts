@@ -2,7 +2,21 @@
 // (`bridge_size_N` / `bridge_write_N` / `bridge_read_N`) and checked errors with payloads.
 // Hand-written Laminar modules run on the real emitted binary through a small test loader that
 // mirrors the generated one, with optimization off and on.
-import { describe, expect, it } from 'bun:test';
+import { afterAll, describe, expect, it } from 'bun:test';
+import {
+    cpSync,
+    mkdtempSync,
+    readFileSync,
+    readdirSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+    statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
+import { runArtifact } from '../../src/boundary/index.ts';
 import {
     buildBoundaryFixture,
     planWasmBoundary,
@@ -38,8 +52,8 @@ type HostImpl = (name: string, values: readonly WireJsValue[]) => HostOutcome;
 
 const HOSTED = ['echoRow', 'ints', 'sum', 'pick', 'pair', 'bytes', 'failing'] as const;
 
-function instantiate(plan: WasmPlan, host: HostImpl) {
-    const bytes = emitWasm(plan.concrete, { boundary: plan.boundary });
+function instantiate(plan: WasmPlan, host: HostImpl, maxMemoryPages?: number) {
+    const bytes = emitWasm(plan.concrete, { boundary: plan.boundary, maxMemoryPages });
     const module = new WebAssembly.Module(bytes);
     let instance!: WebAssembly.Instance;
     let memory!: WebAssembly.Memory;
@@ -127,7 +141,9 @@ function instantiate(plan: WasmPlan, host: HostImpl) {
         (instance.exports.reset as () => void)();
         return outcome;
     };
-    return { call, lastTrap: () => trapCode };
+    // Linear memory never shrinks, so the current size is the peak.
+    const pages = (): number => memory.buffer.byteLength / 65536;
+    return { call, lastTrap: () => trapCode, pages };
 }
 
 function accepted(
@@ -193,6 +209,11 @@ fn echo_bytes(value) { value }
 echo_ints :: (Vector(Int)) => Vector(Int)
 fn echo_ints(value) { value }
 
+make_bytes :: (Int) => Vector(U8)
+fn make_bytes(n) { Vector.array(n, U8.fromInteger(7)) }
+make_ints :: (Int) => Vector(Int)
+fn make_ints(n) { Vector.array(n, 1) }
+
 run_row :: (${ROW}) => ${ROW}
 fn run_row(value) { Lookup.echoRow(value) }
 run_ints :: (Int) => Int
@@ -250,6 +271,8 @@ const EXPORT_NAMES = [
     'echo_pair',
     'echo_bytes',
     'echo_ints',
+    'make_bytes',
+    'make_ints',
     'run_row',
     'run_ints',
     'run_sum',
@@ -450,5 +473,156 @@ for (const optimize of [false, true]) {
             expect(() => loader.call('run_sum', [[1n]])).toThrow();
             expect(loader.lastTrap()).toBe(8);
         });
+
+        describe('memory and limits', () => {
+            // About 22 arena bytes per payload byte through an entry and about 44 through a hosted
+            // call (measured), so the 16 MiB default holds well under 1 MiB; the larger cases
+            // raise `maxMemoryPages`.
+            for (const size of [0, 1, 64 * 1024, 1024 * 1024 - 5])
+                it(`round trips Vector(U8) of ${size} bytes through entries and a hosted call`, () => {
+                    const loader = instantiate(plan, echoHost, 2048);
+                    const bytes = Uint8Array.from({ length: size }, (_, n) => (n * 7) & 255);
+                    expect(loader.call('echo_bytes', [bytes])).toEqual({ status: 0, value: bytes });
+                    expect(loader.call('run_bytes', [bytes])).toEqual({ status: 0, value: bytes });
+                    // The arena is reset per call, so peak pages stay bounded after repeats.
+                    const peak = loader.pages();
+                    loader.call('run_bytes', [bytes]);
+                    expect(loader.pages()).toBe(peak);
+                });
+
+            it('exhausts the default arena on a 1 MiB payload (trap 1)', () => {
+                const loader = make();
+                const bytes = new Uint8Array(1024 * 1024);
+                expect(() => loader.call('echo_bytes', [bytes])).toThrow();
+                expect(loader.lastTrap()).toBe(1);
+                // 256 KiB still fits through a hosted call within the default.
+                const fits = make();
+                const small = new Uint8Array(256 * 1024).fill(3);
+                expect(fits.call('run_bytes', [small])).toEqual({ status: 0, value: small });
+                expect(fits.pages()).toBeLessThanOrEqual(256);
+            });
+
+            it('grows linear memory for a large result and keeps serving', () => {
+                const loader = make();
+                const before = loader.pages();
+                const result = loader.call('make_bytes', [200_000n]);
+                expect(result.status).toBe(0);
+                expect((result as { value: Uint8Array }).value.length).toBe(200_000);
+                expect((result as { value: Uint8Array }).value.every((b) => b === 7)).toBe(true);
+                expect(loader.pages()).toBeGreaterThan(before);
+                expect(loader.call('make_bytes', [3n])).toEqual({
+                    status: 0,
+                    value: new Uint8Array([7, 7, 7]),
+                });
+            });
+
+            it('exhausts a small arena with trap 1, not an invalid value', () => {
+                const loader = instantiate(plan, echoHost, 4);
+                expect(loader.call('make_bytes', [10n])).toEqual({
+                    status: 0,
+                    value: new Uint8Array(10).fill(7),
+                });
+                expect(() => loader.call('make_bytes', [1_000_000n])).toThrow();
+                expect(loader.lastTrap()).toBe(1);
+                expect(loader.pages()).toBeLessThanOrEqual(4);
+            });
+
+            it('traps 8 when an encoded result is just over the frame cap', () => {
+                // Vector(Int) encodes as a u32 count plus 8 bytes per element.
+                const over = BigInt(Math.floor((MAX_BRIDGE_FRAME_BYTES - 4) / 8) + 1);
+                const loader = instantiate(plan, echoHost, 32767);
+                expect(() => loader.call('make_ints', [over])).toThrow();
+                expect(loader.lastTrap()).toBe(8);
+            }, 60_000);
+        });
     });
 }
+
+// The `maxMemoryPages` adapter assembly option, end to end: a copy of the demo-io platform whose
+// direct Wasm adapter sets the knob, built and run through the normal project pipeline.
+describe('maxMemoryPages adapter assembly option', () => {
+    const roots: string[] = [];
+    afterAll(() => {
+        for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    });
+    const demoIo = join(import.meta.dir, '../../examples/platforms/demo-io');
+
+    function roundTrip(options: { pages?: number; count: number }) {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-wasm-pages-')));
+        roots.push(root);
+        cpSync(demoIo, join(root, 'pf'), { recursive: true });
+        if (options.pages !== undefined) {
+            const manifest = join(root, 'pf/platform.json');
+            const json = JSON.parse(readFileSync(manifest, 'utf8'));
+            const adapter = json.adapters.find((a: any) => a.profile === 'wasm-direct-node');
+            adapter.assembly.maxMemoryPages = options.pages;
+            writeFileSync(manifest, JSON.stringify(json));
+        }
+        const data = join(root, 'in.bin');
+        const copy = join(root, 'out.bin');
+        writeFileSync(data, new Uint8Array(options.count).fill(65));
+        const file = join(root, 'script.lm');
+        writeFileSync(
+            file,
+            `app { pf: platform "./pf" }
+import pf.Console
+import pf.File
+
+fn main() {
+    let mut back = dup(File.readBytes("${data}"))
+    File.writeBytes("${copy}", dup(~back))
+    Console.print("copied ${'$'}{Vector.size(~back)} bytes")
+}
+`,
+        );
+        const project = prepareProject({
+            file,
+            text: readFileSync(file, 'utf8'),
+            sourceId: file,
+            target: 'wasm',
+            typeErrors: 'strict',
+            mode: 'dual',
+            resolveTarget: () => wasmTarget(),
+        });
+        const artifact = buildArtifact(project, {
+            destination: join(root, 'build-out'),
+            cache: { mode: 'disabled' },
+        });
+        const started = performance.now();
+        const result = runArtifact(artifact, { args: [], stdin: '', environment: process.env });
+        const ms = performance.now() - started;
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+        const wasm = readdirSync(artifact.root, { recursive: true })
+            .map(String)
+            .filter((name) => name.endsWith('.wasm'))
+            .map((name) => readFileSync(join(artifact.root, name)));
+        return {
+            status: result.status,
+            stdout: result.stdout ?? '',
+            stderr: result.stderr ?? '',
+            wasm,
+            ms,
+            copied: statSync(copy, { throwIfNoEntry: false })?.size,
+        };
+    }
+
+    it('runs the file round trip within the default arena', () => {
+        const result = roundTrip({ count: 20_000 });
+        expect(result).toMatchObject({ status: 0, stdout: 'copied 20000 bytes\n', copied: 20_000 });
+    });
+
+    it('applies the knob: a small arena is a fatal exit, and the module differs', () => {
+        const small = roundTrip({ pages: 8, count: 100_000 });
+        // Out-of-memory is a guest trap (fatal exit 70), not an invalid-value or host failure.
+        expect(small.status).toBe(70);
+        expect(small.stderr).toContain('Laminar trap 1');
+        const big = roundTrip({ count: 100_000 });
+        expect(big).toMatchObject({ status: 0, stdout: 'copied 100000 bytes\n', copied: 100_000 });
+        // The bound is part of the emitted module, hence of the artifact identity.
+        expect(Buffer.concat(small.wasm).equals(Buffer.concat(big.wasm))).toBe(false);
+    });
+
+    it('rejects an out-of-range knob in the manifest', () => {
+        expect(() => roundTrip({ pages: 0, count: 1 })).toThrow(/maxMemoryPages/);
+    });
+});

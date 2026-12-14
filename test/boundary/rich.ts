@@ -1,4 +1,5 @@
 import { buildBoundaryFixture } from '../../src/boundary/index.ts';
+import { wasmTarget } from '../../src/backend/target.ts';
 import { boundaryEffectAliases, cNativeTarget } from './helpers.ts';
 
 const cTarget = cNativeTarget;
@@ -68,9 +69,16 @@ export const MAIN_MODULE = `import Host
 import Secret
 ()`;
 
+/**
+ * Nominal records (`type X := {...}`) are single-case union layouts, which the direct Wasm wire
+ * model leaves to stage 3; the wasm variant declares the same records as structural aliases.
+ */
+const structuralRecords = (source: string): string =>
+    source.replace(/type (Inner|Empty|Payload) := /g, 'type $1 = ');
+
 export function buildRich(
-    profile: 'c-native' | 'go-native' = 'c-native',
-    target = cTarget,
+    profile: 'c-native' | 'go-native' | 'wasm-direct-node' = 'c-native',
+    target = profile === 'wasm-direct-node' ? wasmTarget() : cTarget,
     mode: 'pure' | 'dual' = 'pure',
 ) {
     const fixture = buildBoundaryFixture({
@@ -78,8 +86,11 @@ export function buildRich(
         root: '/app/main.lm',
         modules: {
             '/app/main.lm': MAIN_MODULE,
-            '/app/Host.lm':
-                mode === 'dual' ? HOST_MODULE.replace('dup(~n)', 'dup(n)') : HOST_MODULE,
+            '/app/Host.lm': (() => {
+                const source =
+                    mode === 'dual' ? HOST_MODULE.replace('dup(~n)', 'dup(n)') : HOST_MODULE;
+                return profile === 'wasm-direct-node' ? structuralRecords(source) : source;
+            })(),
             '/app/Secret.lm':
                 mode === 'dual' ? SECRET_MODULE.replace('dup(~x)', 'dup(x)') : SECRET_MODULE,
         },
@@ -106,14 +117,16 @@ export function buildRich(
             abiVersion: 1,
             hosted: fixture.operations.map((op, i) => ({
                 operation: op.id,
-                symbol: profile === 'c-native' ? `host_${i}` : `Op${i}`,
+                symbol: profile === 'go-native' ? `Op${i}` : `host_${i}`,
             })),
             exports: fixture.exports.map((entry, i) => ({
                 definition: entry.definition,
                 symbol:
                     profile === 'c-native'
                         ? `app_${i}`
-                        : ['Run', 'Recover', 'ThrowOwn', 'FatalEntry', 'RevealSecret'][i]!,
+                        : profile === 'wasm-direct-node'
+                          ? ['run', 'recover', 'throwOwn', 'fatal', 'revealSecret'][i]!
+                          : ['Run', 'Recover', 'ThrowOwn', 'FatalEntry', 'RevealSecret'][i]!,
             })),
         },
     };

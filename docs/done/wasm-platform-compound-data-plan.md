@@ -1,6 +1,7 @@
 # Plan: compound data on the direct Wasm platform bridge (stage 2)
 
-Status: proposed. Stage 2 of the [Wasm platform integration plan](wasm-platform-integration-plan.md);
+Status: done (phases 1-6 landed on `worktree-wasm-stage2`). Stage 2 of the
+[Wasm platform integration plan](../plans/wasm-platform-integration-plan.md);
 it builds on the stage 1 slice (`wasm-direct-node`, bridge version 1, scalars and strings only).
 
 ## Goal and exit gate
@@ -249,6 +250,37 @@ cycle. Run targeted tests only (`bun test ./test/<file>.test.ts`), never the ful
   an embedded product.
 - **Trap numbering.** Code 8 is new; confirm it does not collide with the loader's
   `diagnostics[trapCode - 10]` indexing before adding it.
+
+## Follow-up notes
+
+Phase 6 measurements (Bun 1.4.2, Apple silicon, default 256-page arena unless noted; the test
+loader in `test/wasm/platform-compound.test.ts`, optimize off and on give identical numbers):
+
+- **Arena cost of `Vector(U8)`.** Peak pages after an `echo_bytes` entry (decode arguments,
+  encode the result): 64 KiB -> 23 pages, 256 KiB -> 89, 512 KiB -> 177, 768 KiB -> 265,
+  1 MiB -> 353 (about 22 arena bytes per payload byte, roughly twice the 12 bytes estimated
+  above because the argument vector and the result vector are both live). Through a hosted call
+  (`run_bytes`: decode, encode for the host, decode the response, encode the result): 64 KiB ->
+  45 pages, 256 KiB -> 177, 512 KiB -> 353, 1 MiB -> 705 (about 44 per byte). The 16 MiB default
+  therefore holds about 0.7 MiB through an entry and 0.35 MiB through a hosted call;
+  larger payloads need `maxMemoryPages` (the 1 MiB tests run at 2048). Entry-only time per call
+  is 1-10 ms at these sizes and memory does not grow after the first call (the arena resets).
+- **demo-io file round trip** (`readBytes` then `writeBytes` of the same file, built and run
+  through `local:demo-io/wasm-direct-node`): the smallest `maxMemoryPages` that succeeds is
+  1 for 1 KiB, 31 for 64 KiB, 121 for 256 KiB and 481 for 1 MiB (about 30 arena bytes per file
+  byte). End-to-end wall time (Node process start included) is about 200-225 ms at every size
+  from 1 KiB to 1 MiB, so the guest work is negligible next to process startup.
+- **Decision input for a packed `Vector(U8)`.** The boxed representation caps files at roughly
+  0.5 MiB under the default arena. That is fine for demo-io, but a platform moving MiB-scale
+  buffers must raise `maxMemoryPages` (up to 32767 pages, 2 GiB) or wait for a packed
+  representation; the runtime cost is memory, not time.
+- **Out of memory** is Laminar trap 1 (loader status `fatal`), distinct from `invalid-value`.
+  An encoded `Vector(Int)` of one element past the frame cap traps with code 8 in the guest.
+- **Empty records.** An empty record lowers to the unit layout; the wire planner now accepts a
+  zero-field record against that layout and the guest reads it as unit, so `{}` crosses both ways.
+- **Nominal records.** `type T := {...}` is a one-case union layout and is rejected at the Wasm
+  boundary (`unsupported-wasm`); the rich fixture declares its wire records structurally for the
+  direct Wasm profile. Accepting nominal records belongs with stage 3.
 
 ## Not in this stage
 

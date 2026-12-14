@@ -1252,7 +1252,8 @@ function wasmWireValue(
             return { tag: 'bytes', layout: layoutId ?? '' };
         }
         case 'record': {
-            checkKind('record');
+            // An empty record lowers to the unit layout; it still crosses as `{}`.
+            if (!(plan.fields.length === 0 && layout?.kind === 'unit')) checkKind('record');
             const fields = plan.fields.map((field) => {
                 const fieldLayout = layout
                     ? concreteFieldLayout(layout.fields[field.concreteIndex])

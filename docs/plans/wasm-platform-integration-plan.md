@@ -1,7 +1,7 @@
 # Plan: explicit platforms on the direct Wasm backend
 
-Status: Stage 1 (the direct Node vertical slice) is implemented as of 2026-12-13; stages 2–3
-remain proposed. Follow-up to the [direct Wasm codegen plan](wasm-codegen-plan.md).
+Status: Stage 1 (the direct Node vertical slice) is implemented as of 2026-12-13; stage 2
+(compound data) is done as of 2026-12-14; stage 3 remains proposed. Follow-up to the [direct Wasm codegen plan](wasm-codegen-plan.md).
 
 ## Goal and first release
 
@@ -177,7 +177,7 @@ hosts that want overlapping calls use separate instances.
    unused missing symbol, artifact reproducibility, cache hits, and a changed
    host source invalidating assembly. Prove builds need neither `emcc` nor
    `tsc`, and pin standalone and existing Emscripten target routing separately.
-2. **Useful compound data** (detailed in the [stage 2 plan](wasm-platform-compound-data-plan.md)). Add `Vector(U8)` and closed records, then closed
+2. **Useful compound data** (done; see the [stage 2 plan](../done/wasm-platform-compound-data-plan.md)). Add `Vector(U8)` and closed records, then closed
    payload unions, checked-error payloads in both directions (including checked
    errors from public entries), and non-byte vectors. Add the Node adapter to
    `demo-io`, whose file API needs both byte vectors and `Vector(Int)`; reuse

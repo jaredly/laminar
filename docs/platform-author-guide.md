@@ -92,6 +92,25 @@ The direct Wasm profile (`wasm-direct-node`) is narrower at stage 2: it accepts 
 `boundary/wasm-wire-recursive` and a resource is `boundary/wasm-wire-resource` (stage 3 /
 ABI 2); any other compound shape is `boundary/wasm-wire-unsupported`.
 
+| Type at a hosted signature | C / Go / `ts-node` | `wasm-direct-node` (JavaScript value) |
+| --- | --- | --- |
+| unit, `Bool`, `U8`, `U32`, `Float` | yes | yes (`null`, `boolean`, `number`) |
+| `Int`, `U64` | yes | yes (`bigint`) |
+| `String` | yes | yes |
+| `Vector(U8)` | yes | yes (`Uint8Array`) |
+| `Vector(t)` | yes | yes (`Array`) |
+| `List(t)` | yes | no, stage 3 (`boundary/wasm-wire-list`) |
+| closed record (structural) | yes | yes (plain object) |
+| nominal record or sum (`type T := ...`) | yes | no, stage 3 |
+| closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) |
+| recursive type, resource | yes | no, stage 3 / ABI 2 |
+
+On the direct Wasm profile an entry with a non-empty checked-error row returns
+`{ status: 'ok', value }` or `{ status: 'declared-error', error: { tag, items? } }`; an entry
+whose error row is empty returns its value as is. The arena is bounded by the adapter assembly
+option `maxMemoryPages` (default 256 pages, 16 MiB; the frame cap is 64 MiB); see the
+[direct Wasm backend](wasm-backend.md#explicit-platforms-wasm-direct-node).
+
 ### Adapter conventions
 
 | | C (`c-native`) | Go (`go-native`) | TypeScript (`ts-node`) |
@@ -140,8 +159,9 @@ Rules every adapter must follow:
 The direct Wasm profile (`wasm-direct-node`, selected by `--target wasm` on an explicit
 platform) uses authored ESM instead of a compiled language. An operation is an
 `export function f(...)` returning `{ status: 'ok', value }` or
-`{ status: 'declared-error', error: { tag: 'Case' } }`; any other exception is a host fault.
-Unit is `null`, `Int`/`U64` are `bigint`, and adding an operation is still a declaration plus
+`{ status: 'declared-error', error: { tag: 'Case', items?: [...] } }`; any other exception is a
+host fault. Unit is `null`, `Int`/`U64` are `bigint`, `Vector(U8)` is a `Uint8Array`, records are
+plain objects, unions are `{ tag, items }`, and adding an operation is still a declaration plus
 `platform.json` plus a host edit, with no compiler change.
 
 #### Direct Wasm adapter layout
@@ -184,6 +204,9 @@ The manifest names the host directory and the two files inside it:
 ```json
 "assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
 ```
+
+An optional `"maxMemoryPages"` (integer in `[1, 32767]`, default 256 = 16 MiB) in the same table
+bounds the execution arena; it changes the emitted module and so the artifact identity.
 
 `emit` and `build` do not import the host or need C, Go, `tsc` or `emcc`; `run` needs Node only
 to execute it. A missing operation symbol fails when `createProgram` is called, before any

@@ -1,3 +1,5 @@
+// The rich fixture is assembled with C and Go host sources here. wasm-direct-node is deliberately
+// absent: it has no host sources to stage; its rich transcript is in native.test.ts.
 // Stage-3 gate: validate assembly manifests, assemble both real native fixtures, run the
 // inventories, and reject invalid paths/dependencies/output collisions without publishing.
 import { afterEach, describe, expect, it } from 'bun:test';

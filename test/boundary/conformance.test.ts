@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -10,6 +10,7 @@ import {
     type EmittedBoundary,
 } from '../../src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
+import { wasmTarget } from '../../src/backend/target.ts';
 import { boundaryEffectAliases, cNativeTarget, goNativeTarget } from './helpers.ts';
 const roots: string[] = [];
 afterEach(() => {
@@ -40,11 +41,19 @@ function emit(input: BuildBoundaryFixtureInput, optimize: boolean) {
             abiVersion: 1,
             hosted: fixture.operations.map((op, n) => ({
                 operation: op.id,
-                symbol: input.profile === 'c-native' ? `host_${n}` : `Op${n}`,
+                symbol:
+                    input.profile === 'c-native' || input.profile === 'wasm-direct-node'
+                        ? `host_${n}`
+                        : `Op${n}`,
             })),
             exports: fixture.exports.map((exp) => ({
                 definition: exp.definition,
-                symbol: input.profile === 'c-native' ? 'app_run' : 'Run',
+                symbol:
+                    input.profile === 'c-native'
+                        ? 'app_run'
+                        : input.profile === 'wasm-direct-node'
+                          ? 'run'
+                          : 'Run',
             })),
         },
     };
@@ -225,18 +234,31 @@ func main(){
         }
     }, 120000);
 
-    for (const profile of ['c-native', 'go-native'] as const)
+    // Direct Wasm (`wasm-direct-node`) takes part only in this deferred-failure check: it needs
+    // no toolchain (Node runs the loader). The two lifecycle tests above are native-lifetime
+    // concerns (C threads, Go dispatch); `list-conformance.test.ts` and
+    // `recursive-conformance.test.ts` omit it until stage 3 (`List` and recursive nominals).
+    for (const profile of ['c-native', 'go-native', 'wasm-direct-node'] as const)
         for (const mode of ['pure', 'dual'] as const)
             for (const optimize of [false, true])
-                it(`${profile} ${mode} optimized=${optimize}: traps deferred failures and rejects strict checking`, () => {
-                    if (!backendAvailable(profile === 'c-native' ? 'native' : 'go')) return;
+                it(`${profile} ${mode} optimized=${optimize}: traps deferred failures and rejects strict checking`, async () => {
+                    if (
+                        profile !== 'wasm-direct-node' &&
+                        !backendAvailable(profile === 'c-native' ? 'native' : 'go')
+                    )
+                        return;
                     const input: BuildBoundaryFixtureInput = {
                         root: '/main.lm',
                         modules: { '/main.lm': `run :: () => Int\nfn run() { "wrong" }\n()` },
                         operations: [],
                         exports: [{ name: 'run' }],
                         profile,
-                        target: profile === 'c-native' ? cNativeTarget : goNativeTarget,
+                        target:
+                            profile === 'c-native'
+                                ? cNativeTarget
+                                : profile === 'go-native'
+                                  ? goNativeTarget
+                                  : wasmTarget(),
                         mode,
                         typeErrors: 'defer',
                         languagePolicy: { typeErrors: 'defer' },
@@ -249,6 +271,25 @@ func main(){
                         }),
                     ).toThrow();
                     const root = stage(emit(input, optimize));
+                    if (profile === 'wasm-direct-node') {
+                        const { createProgram } = await import(
+                            join(root, 'laminar_generated/loader.mjs')
+                        );
+                        const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
+                        for (let n = 0; n < 20; n++) {
+                            const program = createProgram(wasm, {});
+                            let failure: any;
+                            try {
+                                program.run();
+                            } catch (error) {
+                                failure = error;
+                            }
+                            // The deferred failure is a guest trap: a fatal outcome, not a value.
+                            expect(failure?.status).toBe('fatal');
+                            expect(String(failure?.message)).toContain('type-mismatch');
+                        }
+                        return;
+                    }
                     if (profile === 'c-native') {
                         writeFileSync(
                             join(root, 'main.c'),

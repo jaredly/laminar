@@ -1,8 +1,9 @@
 // End-to-end stage-2 gate: the same fixture program is emitted, compiled and run through
 // ordinary foreign startup on both real backends. Toolchains are optional; `backendAvailable`
-// skips an unavailable backend, matching the rest of the test suite.
+// skips an unavailable backend, matching the rest of the test suite. The direct Wasm profile
+// (`wasm-direct-node`) runs the same fixture with a Node host and needs no toolchain.
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +13,7 @@ import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';
 import { C_HOST } from './rich-c-host.ts';
 import { GO_MAIN } from './rich-go-host.ts';
+import { runWasmRich } from './rich-wasm-host.ts';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -30,11 +32,15 @@ function materialize(emitted: EmittedBoundary): string {
 }
 
 function emit(
-    profile: 'c-native' | 'go-native',
+    profile: 'c-native' | 'go-native' | 'wasm-direct-node',
     mode: 'pure' | 'dual',
     optimize: boolean,
 ): EmittedBoundary {
-    const fixture = buildRich(profile, profile === 'c-native' ? undefined : goNativeTarget, mode);
+    const fixture = buildRich(
+        profile,
+        profile === 'c-native' ? undefined : profile === 'go-native' ? goNativeTarget : undefined,
+        mode,
+    );
     const result = fixture.validate();
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     return emitBoundary(result.value, { optimization: { optimize } });
@@ -105,4 +111,13 @@ describe('stage 2 native boundary gate', () => {
                 expect(result.stdout).toBe('OK\n');
             });
         }
+
+    for (const mode of ['pure', 'dual'] as const)
+        for (const optimize of [false, true])
+            it(`runs direct Wasm ${mode} optimized=${optimize} with exact values, errors and guards`, async () => {
+                const root = materialize(emit('wasm-direct-node', mode, optimize));
+                const { createProgram } = await import(join(root, 'laminar_generated/loader.mjs'));
+                const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
+                await runWasmRich(createProgram, wasm);
+            });
 });

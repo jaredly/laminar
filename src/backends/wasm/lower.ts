@@ -1212,7 +1212,11 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
 
     /** Read one boxed value of `wire` at the cursor; unit needs no helper call. */
     const bridgeReadOf = (b: Builder, wire: WasmWireValue): I =>
-        wire.tag === 'scalar' && wire.scalar === 'unit' ? unit : b.save(call(bridgeRead(wire)));
+        (wire.tag === 'scalar' && wire.scalar === 'unit') ||
+        // An empty record lowers to the unit layout and encodes as nothing.
+        (wire.tag === 'record' && wire.fields.length === 0)
+            ? unit
+            : b.save(call(bridgeRead(wire)));
 
     function bridgeRead(wire: WasmWireValue): string {
         const entry = bridgeHelpers(wire);

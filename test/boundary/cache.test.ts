@@ -1,3 +1,6 @@
+// The rich transcript runs here on the C and Go hosts only: artifact-cache identity for direct Wasm
+// is covered by the `maxMemoryPages` tests in test/wasm/platform-compound.test.ts and by
+// test/platforms/wasm-direct.test.ts; wasm-direct-node has no foreign host source to cache.
 import { afterEach, describe, expect, it } from 'bun:test';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
