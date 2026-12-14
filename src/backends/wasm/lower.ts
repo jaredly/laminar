@@ -46,6 +46,7 @@ import {
 } from './syntax.ts';
 import {
     BRIDGE_VERSION,
+    TRAP_WIRE_DEPTH,
     HEADER_BYTES,
     HOST_IMPORT_MODULE,
     HOST_IMPORT_NAME,
@@ -58,6 +59,7 @@ import {
     type WasmWireValue,
     DEFAULT_MAX_MEMORY_PAGES,
 } from './bridge.ts';
+import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
 import {
     runtime,
     load,
@@ -1072,15 +1074,32 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     const u32Wide = (value: I): I => op('i64.extend_i32_u', value);
     type BridgeHelpers = { id: number; size?: string; write?: string; read?: string };
     const bridgeTypes = new Map<string, BridgeHelpers>();
+    // Recursive nominals (`ref` wires) are named definitions: one helper trio per definition, called
+    // by every position of it with the level one deeper. The level is an argument (`p1` of the
+    // size and write helpers, `p0` of the read helper), never state, so nothing needs unwinding;
+    // a definition's helper traps 9 when the level passes the cap.
+    const wireDefinitions = boundary?.definitions ?? [];
+    const wireMaxDepth = boundary?.maxDepth ?? LM_WIRE_MAX_DEPTH;
+    const resolveWire = (wire: WasmWireValue): WasmWireValue =>
+        wire.tag === 'ref'
+            ? (wireDefinitions[wire.id] ?? unsupported(`Unknown wire definition ${wire.id}`))
+            : wire;
+    /** The level a helper of `wire` runs at when its caller is at `depth`. */
+    const nextDepth = (wire: WasmWireValue, depth: I): I =>
+        wire.tag === 'ref' ? add(depth, i32(1)) : depth;
+    const requireWireDepth = (b: Builder, wire: WasmWireValue, depth: I): void => {
+        if (wire.tag === 'ref')
+            b.body.push(iff(op('i32.gt_u', depth, i32(wireMaxDepth)), trap(TRAP_WIRE_DEPTH)));
+    };
     const bridgeHelpers = (wire: WasmWireValue): BridgeHelpers => {
-        const key = JSON.stringify(wire);
+        const key = wire.tag === 'ref' ? `ref:${wire.id}` : JSON.stringify(wire);
         let entry = bridgeTypes.get(key);
         if (!entry) bridgeTypes.set(key, (entry = { id: bridgeTypes.size }));
         return entry;
     };
 
     /** The smallest encoded width of one value; mirrors `minimumWidth` in `bridge.ts`. */
-    function bridgeMinWidth(wire: WasmWireValue): number {
+    function bridgeMinWidth(wire: WasmWireValue, open: readonly number[] = []): number {
         switch (wire.tag) {
             case 'scalar':
                 return fixedWidth(wire)!;
@@ -1089,13 +1108,21 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             case 'vector':
                 return 4;
             case 'record':
-                return wire.fields.reduce((sum, field) => sum + bridgeMinWidth(field.type), 0);
+                return wire.fields.reduce(
+                    (sum, field) => sum + bridgeMinWidth(field.type, open),
+                    0,
+                );
             case 'union':
                 return Math.min(
                     ...wire.cases.map(
-                        (c) => 4 + c.payload.reduce((s, p) => s + bridgeMinWidth(p), 0),
+                        (c) => 4 + c.payload.reduce((s, p) => s + bridgeMinWidth(p, open), 0),
                     ),
                 );
+            case 'ref':
+                // Mirrors `minimumWidth` in `bridge.ts`: nothing while its own definition is open.
+                return open.includes(wire.id)
+                    ? 0
+                    : bridgeMinWidth(resolveWire(wire), [...open, wire.id]);
         }
     }
 
@@ -1129,19 +1156,24 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         wire.nominal !== undefined ? load(p, 4) : p;
 
     /** Encoded size (an i64 expression) of one boxed value. */
-    const bridgeSizeOf = (wire: WasmWireValue, value: I): I => {
+    const bridgeSizeOf = (wire: WasmWireValue, value: I, depth: I): I => {
         const width = fixedWidth(wire);
-        return width === undefined ? call(bridgeSize(wire), value) : i64(BigInt(width));
+        return width === undefined
+            ? call(bridgeSize(wire), value, nextDepth(wire, depth))
+            : i64(BigInt(width));
     };
 
-    function bridgeSize(wire: WasmWireValue): string {
-        const entry = bridgeHelpers(wire);
+    function bridgeSize(reference: WasmWireValue): string {
+        const entry = bridgeHelpers(reference);
         if (entry.size) return entry.size;
         const name = (entry.size = `bridge_size_${entry.id}`);
-        const fn = func(name, 1, ['i64']),
+        const wire = resolveWire(reference);
+        const fn = func(name, 2, ['i64']),
             b = new Builder(fn),
-            p = get('p0');
+            p = get('p0'),
+            d = get('p1');
         module.functions.push(fn);
+        requireWireDepth(b, reference, d);
         const total = b.local('i64');
         const grow = (to: Builder, amount: I) =>
             to.body.push(
@@ -1159,7 +1191,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             case 'vector':
                 b.body.push(set(total, i64(4n)));
                 if (wire.container === 'list')
-                    eachCons(b, p, (pair) => grow(b, bridgeSizeOf(wire.element, load(pair))));
+                    eachCons(b, p, (pair) => grow(b, bridgeSizeOf(wire.element, load(pair), d)));
                 else
                     each(b, load(p, 4), (k) =>
                         grow(
@@ -1167,6 +1199,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                             bridgeSizeOf(
                                 wire.element,
                                 load(add(load(p), op('i32.mul', k, i32(4)))),
+                                d,
                             ),
                         ),
                     );
@@ -1174,7 +1207,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             case 'record':
                 b.body.push(set(total, i64(0n)));
                 wire.fields.forEach((field, n) =>
-                    grow(b, bridgeSizeOf(field.type, load(recordFields(wire, p), n * 4))),
+                    grow(b, bridgeSizeOf(field.type, load(recordFields(wire, p), n * 4), d)),
                 );
                 break;
             case 'union':
@@ -1182,7 +1215,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     const side = new Builder(fn, []);
                     side.body.push(set(total, i64(4n)));
                     unionItems(p, entry.payload.length).forEach((item, n) =>
-                        grow(side, bridgeSizeOf(entry.payload[n]!, item)),
+                        grow(side, bridgeSizeOf(entry.payload[n]!, item, d)),
                     );
                     side.body.push(ret(get(total)));
                     b.body.push(
@@ -1197,14 +1230,21 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         return name;
     }
 
-    function bridgeWrite(wire: WasmWireValue): string {
-        const entry = bridgeHelpers(wire);
+    /** Write one boxed value of `wire`, which is `depth` levels deep, at the cursor. */
+    const bridgeWriteOf = (wire: WasmWireValue, value: I, depth: I): I =>
+        call(bridgeWrite(wire), value, nextDepth(wire, depth));
+
+    function bridgeWrite(reference: WasmWireValue): string {
+        const entry = bridgeHelpers(reference);
         if (entry.write) return entry.write;
         const name = (entry.write = `bridge_write_${entry.id}`);
-        const fn = func(name, 1, []),
+        const wire = resolveWire(reference);
+        const fn = func(name, 2, []),
             b = new Builder(fn),
-            p = get('p0');
+            p = get('p0'),
+            d = get('p1');
         module.functions.push(fn);
+        requireWireDepth(b, reference, d);
         const put = (store: string, value: I, width: number) =>
             b.body.push(ins(store, [bridgeCursor(), value]), bridgeAdvance(i32(width)));
         switch (wire.tag) {
@@ -1259,7 +1299,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     eachCons(b, p, () => b.body.push(set(count, add(get(count), i32(1)))));
                     b.body.push(store(bridgeCursor(), get(count)), bridgeAdvance(i32(4)));
                     eachCons(b, p, (pair) =>
-                        b.body.push(call(bridgeWrite(wire.element), load(pair))),
+                        b.body.push(bridgeWriteOf(wire.element, load(pair), d)),
                     );
                     break;
                 }
@@ -1267,9 +1307,10 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 b.body.push(store(bridgeCursor(), count), bridgeAdvance(i32(4)));
                 each(b, count, (k) =>
                     b.body.push(
-                        call(
-                            bridgeWrite(wire.element),
+                        bridgeWriteOf(
+                            wire.element,
                             load(add(load(p), op('i32.mul', k, i32(4)))),
+                            d,
                         ),
                     ),
                 );
@@ -1277,7 +1318,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             }
             case 'record':
                 wire.fields.forEach((field, n) =>
-                    b.body.push(call(bridgeWrite(field.type), load(recordFields(wire, p), n * 4))),
+                    b.body.push(bridgeWriteOf(field.type, load(recordFields(wire, p), n * 4), d)),
                 );
                 break;
             case 'union':
@@ -1288,7 +1329,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                         bridgeAdvance(i32(4)),
                     );
                     unionItems(p, entry.payload.length).forEach((item, n) =>
-                        side.body.push(call(bridgeWrite(entry.payload[n]!), item)),
+                        side.body.push(bridgeWriteOf(entry.payload[n]!, item, d)),
                     );
                     side.body.push(ins('return'));
                     b.body.push(
@@ -1302,20 +1343,23 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     }
 
     /** Read one boxed value of `wire` at the cursor; unit needs no helper call. */
-    const bridgeReadOf = (b: Builder, wire: WasmWireValue): I =>
+    const bridgeReadOf = (b: Builder, wire: WasmWireValue, depth: I): I =>
         (wire.tag === 'scalar' && wire.scalar === 'unit') ||
         // An empty record lowers to the unit layout and encodes as nothing.
         (wire.tag === 'record' && wire.fields.length === 0 && wire.nominal === undefined)
             ? unit
-            : b.save(call(bridgeRead(wire)));
+            : b.save(call(bridgeRead(wire), nextDepth(wire, depth)));
 
-    function bridgeRead(wire: WasmWireValue): string {
-        const entry = bridgeHelpers(wire);
+    function bridgeRead(reference: WasmWireValue): string {
+        const entry = bridgeHelpers(reference);
         if (entry.read) return entry.read;
         const name = (entry.read = `bridge_read_${entry.id}`);
-        const fn = func(name, 0),
-            b = new Builder(fn);
+        const wire = resolveWire(reference);
+        const fn = func(name, 1),
+            b = new Builder(fn),
+            d = get('p0');
         module.functions.push(fn);
+        requireWireDepth(b, reference, d);
         const fixed = (type: ValueType, loadOp: string, width: number) => {
             requireBridgeBytes(b, i32(width));
             const value = b.scalar(ins(loadOp, [bridgeCursor()]), type);
@@ -1396,7 +1440,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                     const tail = b.local();
                     b.body.push(set(tail, root));
                     each(b, count, () => {
-                        const head = bridgeReadOf(b, wire.element);
+                        const head = bridgeReadOf(b, wire.element, d);
                         const pair = b.words([head, i32(0)]);
                         const cell = b.save(call('make_union', i32(tag('cons')), pair));
                         b.body.push(store(get(tail), cell), set(tail, add(pair, i32(4))));
@@ -1410,14 +1454,17 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
                 each(b, count, (k) =>
                     b.body.push(
-                        store(add(data, op('i32.mul', k, i32(4))), bridgeReadOf(b, wire.element)),
+                        store(
+                            add(data, op('i32.mul', k, i32(4))),
+                            bridgeReadOf(b, wire.element, d),
+                        ),
                     ),
                 );
                 b.body.push(b.words([data, count]));
                 break;
             }
             case 'record': {
-                const fields = wire.fields.map((field) => bridgeReadOf(b, field.type));
+                const fields = wire.fields.map((field) => bridgeReadOf(b, field.type, d));
                 const tuple = fields.length ? b.words(fields) : unit;
                 // A nominal record wraps its tuple in the one-case union box.
                 b.body.push(
@@ -1433,7 +1480,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 b.body.push(bridgeAdvance(i32(4)));
                 for (const entry of wire.cases) {
                     const side = new Builder(fn, []);
-                    const items = entry.payload.map((payload) => bridgeReadOf(side, payload));
+                    const items = entry.payload.map((payload) => bridgeReadOf(side, payload, d));
                     const reference =
                         items.length === 0
                             ? unit
@@ -1522,12 +1569,12 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
 
         const frameLength = bridgeFrameSize(
             b,
-            host.parameters.map((wire, index) => bridgeSizeOf(wire, args[index]!)),
+            host.parameters.map((wire, index) => bridgeSizeOf(wire, args[index]!, i32(0))),
         );
         const frame = b.save(call('allocate', frameLength));
         b.body.push(globalSet('bridge_cursor', frame));
         host.parameters.forEach((wire, index) =>
-            b.body.push(call(bridgeWrite(wire), args[index]!)),
+            b.body.push(bridgeWriteOf(wire, args[index]!, i32(0))),
         );
 
         const response = b.save(call(HOST_IMPORT_NAME, i32(host.operationId), frame, frameLength));
@@ -1540,7 +1587,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
 
         const ok = new Builder(b.fn, []);
         ok.body.push(...bridgeFrame(payload, payloadLength));
-        const result = ok.save(bridgeReadOf(ok, host.result));
+        const result = ok.save(bridgeReadOf(ok, host.result, i32(0)));
         requireBridgeConsumed(ok);
         ok.body.push(ret(result));
         b.body.push(iff(op('i32.eq', status, i32(STATUS_OK)), ok.body));
@@ -1550,7 +1597,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         const declared = new Builder(b.fn, []);
         if (host.errors) {
             declared.body.push(...bridgeFrame(payload, payloadLength));
-            const error = declared.save(bridgeReadOf(declared, host.errors));
+            const error = declared.save(bridgeReadOf(declared, host.errors, i32(0)));
             requireBridgeConsumed(declared);
             declared.body.push(globalSet('error', error), ret(unit));
         } else declared.body.push(...trap(7));
@@ -2219,7 +2266,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             guardBridgeFrame(tb, get('p0'), get('p1'));
             requireBridgeCap(tb, get('p1'));
             tb.body.push(...bridgeFrame(get('p0'), get('p1')));
-            const values = entry.parameters.map((wire) => bridgeReadOf(tb, wire));
+            const values = entry.parameters.map((wire) => bridgeReadOf(tb, wire, i32(0)));
             requireBridgeConsumed(tb);
             const value = tb.save(call(code, i32(0), ...values));
             // Encode before disposing, and before the loader's reset: the outcome lives in the arena.
@@ -2246,8 +2293,8 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 tb.body = failure.body;
                 const outcome = outcomeOf(
                     STATUS_DECLARED_ERROR,
-                    bridgeSizeOf(errors, global('error')),
-                    () => tb.body.push(call(bridgeWrite(errors), global('error'))),
+                    bridgeSizeOf(errors, global('error'), i32(0)),
+                    () => tb.body.push(bridgeWriteOf(errors, global('error'), i32(0))),
                 );
                 tb.body.push(
                     drop(call(disposer(errors.layout), global('error'))),
@@ -2259,8 +2306,8 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             } else tb.body.push(iff(global('error'), trap(4)));
             if (!entry.result.layout)
                 return unsupported(`Entry ${entry.symbol} has no concrete result layout`);
-            const outcome = outcomeOf(STATUS_OK, bridgeSizeOf(entry.result, value), () =>
-                tb.body.push(call(bridgeWrite(entry.result), value)),
+            const outcome = outcomeOf(STATUS_OK, bridgeSizeOf(entry.result, value, i32(0)), () =>
+                tb.body.push(bridgeWriteOf(entry.result, value, i32(0))),
             );
             tb.body.push(drop(call(disposer(entry.result.layout), value)), outcome);
         }

@@ -119,14 +119,40 @@ The wire subset is `()`, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`,
 checked-error payloads, in parameters, results and declared error rows. A `List(t)` has the
 wire encoding of a `Vector(t)` (a `u32` count, then the elements) and the public shape of an
 `Array`; the guest builds and walks its nil/cons chain with loops, so its length is not stack
-depth. Recursive nominals and resources are rejected at boundary validation by name
-(`boundary/wasm-wire-recursive`, `boundary/wasm-wire-resource`, with
-`boundary/wasm-wire-unsupported` for anything else), including declarations the
-program never calls, rather than failing later during lowering; they belong to stage 3 / ABI 2.
+depth. Resources are rejected at boundary validation by name (`boundary/wasm-wire-resource`, with
+`boundary/wasm-wire-unsupported` for anything else), including declarations the program never
+calls, rather than failing later during lowering; they belong to ABI 2.
 A nominal record (`type T := {...}`) is a one-case union box in the guest but crosses exactly like
 a structural record (a plain object keyed by field name, no discriminator); a nominal sum
 (`type T := [A, B(Int)]`) crosses as the ordinary `{ tag, items }` union. The declaration, not
 the layout, decides the shape: a one-case *sum* stays `{ tag, items }`.
+
+Recursive nominals (bridge version 3). A recursive nominal record or sum (`type Tree := [Leaf(Int),
+Branch(List(Tree))]`, mutual recursion, the generic `Node(m)` view) is a named definition in the
+private bridge: every position of it is a back-reference to the definition, so wire types stay
+finite and the guest and loader codecs recurse by name. The wire bytes are those of the
+definition's body (a back-reference adds nothing), and the public values are the usual objects and
+`{ tag, items }` unions. Depth is counted exactly as on the C, Go and TypeScript profiles
+(`LM_WIRE_MAX_DEPTH`): each recursive nominal value is one level, the outermost is level 1, 1000
+levels are accepted and the 1001st is refused (a `Chain` of 999 links is 1000 levels); list length
+and breadth are not depth. The loader refuses a deeper host value as `invalid-value`, and the
+guest refuses a deeper frame (or a deeper value it built itself) with trap 9, which the loader
+also reports as `invalid-value`, so both directions agree. A value that contains itself is caught
+by the same cap. The level is an argument of every guest helper and of every loader function, so
+nothing needs unwinding after a failure.
+
+The cap must fit the engine's call stack, not just pass in one runtime. Measured on V8 (Node 24
+and Chromium 158, default 984 KiB stack, the worst shape, a union holding a list), the guest holds
+at least 3375 levels and the loader's JavaScript codec at least 1500, so 1000 levels fit with
+1.5x headroom or more; a Chain (a union alone) has 2.2x on the loader and 3.4x in the guest. The
+loader's codec costs one JavaScript frame per union, record or list and the guest one Wasm frame,
+which is why the loader is written as one small function per shape reached through a table, not
+one large function per operation (that version had only 1.25x). The numbers and the probe that
+measures them are in `test/boundary/recursive-conformance.test.ts` and
+`test/wasm/recursion-probe.ts`. JavaScriptCore (Bun) also runs the full contract in the test
+suite; SpiderMonkey has not been measured, so only V8 engines are advertised. The cap can be
+lowered for the direct profiles alone (`DIRECT_WIRE_MAX_DEPTH`, carried in the boundary as
+`maxDepth`) if an engine ever needs it; it is not lowered today.
 
 Entry outcomes: an entry whose error row is empty returns its value directly. An entry with a
 non-empty error row (a checked error that can leave the program) returns

@@ -83,8 +83,8 @@ const errorsOf = (
 ): WasmWireUnion => union(cases) as WasmWireUnion;
 
 describe('wasm bridge: bridge version and frame header', () => {
-    it('is bridge version 2 and keeps the eight-byte outcome header', () => {
-        expect(BRIDGE_VERSION).toBe(2);
+    it('is bridge version 3 and keeps the eight-byte outcome header', () => {
+        expect(BRIDGE_VERSION).toBe(3);
         expect(HEADER_BYTES).toBe(8);
         const frame = writeOutcomeFrame(scalar('unit'), null);
         const view = new DataView(frame.buffer);

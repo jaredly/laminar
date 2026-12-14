@@ -33,7 +33,11 @@ import {
 } from '../../src/boundary/index.ts';
 import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
+import { EXPECTED, emitDirect } from '../boundary/recursive-conformance-corpus.ts';
+import { DIRECT_DRIVER } from '../boundary/recursive-conformance-direct-host.ts';
 import { findChromium } from '../browser/chromium.ts';
+import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import { PROBE_MODULE, buildProbeBundle, expectProbeFits } from '../wasm/recursion-probe.ts';
 
 const required = process.env.LAMINAR_REQUIRE_BROWSER === '1';
 const lookup = findChromium();
@@ -142,6 +146,23 @@ function buildHosted(site: string): void {
     writeFileSync(join(directory, 'program.wasm'), wasm);
 }
 
+/** The recursive-conformance corpus as a browser product, its shared driver, and the probe. */
+function buildRecursive(site: string): void {
+    const write = (path: string, content: string | Uint8Array): void => {
+        const file = join(site, path);
+        mkdirSync(join(file, '..'), { recursive: true });
+        writeFileSync(file, content);
+    };
+    for (const entry of emitDirect('wasm-direct-browser', true).files)
+        write(`recursive/${entry.path}`, entry.bytes);
+    write('recursive/driver.mjs', DIRECT_DRIVER);
+    const probe = buildProbeBundle('wasm-direct-browser');
+    write('probe/loader.mjs', probe.loader);
+    write('probe/program.wasm', probe.wasm);
+    write('probe/probe.mjs', PROBE_MODULE);
+    write('probe/input.json', JSON.stringify(probe.input));
+}
+
 /** Loads a product from the server; results cross back to Node as JSON (bigint as "<n>n"). */
 const PAGE = `<!doctype html>
 <meta charset="utf-8">
@@ -184,6 +205,7 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
         const site = tempRoot('wasm-direct-browser-site');
         buildStepper(site);
         buildHosted(site);
+        buildRecursive(site);
         server = Bun.serve({
             port: 0,
             hostname: '127.0.0.1',
@@ -472,4 +494,47 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
             await page.close();
         }
     });
+
+    test('the shared recursive transcript at the 1000-level cap, in a real browser', async () => {
+        const page = await openPage();
+        try {
+            const text = await page.evaluate(
+                async ({ max }) => {
+                    const { harness } = globalThis as any;
+                    const { loader, bytes } = await harness.load(
+                        '/recursive/laminar_generated',
+                        'program.wasm',
+                    );
+                    const driverUrl = '/recursive/driver.mjs';
+                    const driver = await import(driverUrl);
+                    const compiled = await WebAssembly.compile(bytes);
+                    return (driver as any).transcript(loader.createProgram, compiled, max);
+                },
+                { max: LM_WIRE_MAX_DEPTH },
+            );
+            expect(text).toBe(EXPECTED);
+        } finally {
+            await page.close();
+        }
+    }, 120_000);
+
+    test('the recursion probe: 1000 levels fit Chromium (V8) with headroom', async () => {
+        const page = await openPage();
+        try {
+            const report = await page.evaluate(async () => {
+                const { harness } = globalThis as any;
+                const { loader, bytes } = await harness.load('/probe', 'program.wasm');
+                const input = await (await fetch('/probe/input.json')).json();
+                const probeUrl = '/probe/probe.mjs';
+                const { runProbe } = await import(probeUrl);
+                return (runProbe as any)({ loader, bytes, ...input });
+            });
+            console.log(
+                `[wasm-direct-browser] ${userAgent} recursion probe: ${JSON.stringify(report)}`,
+            );
+            expectProbeFits(report);
+        } finally {
+            await page.close();
+        }
+    }, 120_000);
 });

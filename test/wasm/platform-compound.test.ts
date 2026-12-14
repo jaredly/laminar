@@ -14,7 +14,7 @@ import {
     statSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
 import { runArtifact } from '../../src/boundary/index.ts';
 import {
@@ -24,12 +24,16 @@ import {
     type ValidatedBoundary,
 } from '../../src/boundary/index.ts';
 import { wasmTarget } from '../../src/backend/target.ts';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { emitWasm } from '../../src/backends/wasm/emit.ts';
+import { generateWasmLoader } from '../../src/backends/wasm/loader.ts';
 import {
     BRIDGE_VERSION,
     MAX_BRIDGE_FRAME_BYTES,
     readArgumentFrame,
     readOutcomeFrame,
+    readWireValue,
     writeArgumentFrame,
     writeErrorOutcomeFrame,
     writeOutcomeFrame,
@@ -53,14 +57,29 @@ type HostImpl = (name: string, values: readonly WireJsValue[]) => HostOutcome;
 
 const HOSTED = ['echoRow', 'ints', 'sum', 'pick', 'pair', 'bytes', 'failing'] as const;
 
+// Emitting is the slow part of a test instance; one compiled module serves every instance of the
+// same plan and arena size.
+const compiled = new WeakMap<WasmPlan, Map<number | undefined, WebAssembly.Module>>();
+function compile(plan: WasmPlan, maxMemoryPages: number | undefined): WebAssembly.Module {
+    const byPages = compiled.get(plan) ?? new Map<number | undefined, WebAssembly.Module>();
+    compiled.set(plan, byPages);
+    let module = byPages.get(maxMemoryPages);
+    if (!module) {
+        module = new WebAssembly.Module(
+            emitWasm(plan.concrete, { boundary: plan.boundary, maxMemoryPages }),
+        );
+        byPages.set(maxMemoryPages, module);
+    }
+    return module;
+}
+
 function instantiate(
     plan: WasmPlan,
     host: HostImpl,
     maxMemoryPages?: number,
     hosted: readonly string[] = HOSTED,
 ) {
-    const bytes = emitWasm(plan.concrete, { boundary: plan.boundary, maxMemoryPages });
-    const module = new WebAssembly.Module(bytes);
+    const module = compile(plan, maxMemoryPages);
     let instance!: WebAssembly.Instance;
     let memory!: WebAssembly.Memory;
     let trapCode: number | undefined;
@@ -84,12 +103,14 @@ function instantiate(
             new DataView(memory.buffer),
             argsPtr,
             argsPtr + argsLen,
+            plan.boundary,
         );
         const outcome = host(hosted[operationId]!, values);
         let response: Uint8Array;
-        if (outcome.status === 'ok') response = writeOutcomeFrame(hostPlan.result, outcome.value);
+        if (outcome.status === 'ok')
+            response = writeOutcomeFrame(hostPlan.result, outcome.value, plan.boundary);
         else if (outcome.status === 'declared-error')
-            response = writeErrorOutcomeFrame(hostPlan.errors!, outcome.error);
+            response = writeErrorOutcomeFrame(hostPlan.errors!, outcome.error, plan.boundary);
         else response = outcome.bytes;
         const ptr = allocate(Math.max(response.length, 1));
         region(ptr, response.length).set(response);
@@ -130,7 +151,7 @@ function instantiate(
         const n = index(symbol);
         const entry = plan.boundary.entries[n]!;
         (instance.exports.reset as () => void)();
-        const frame = rawFrame ?? writeArgumentFrame(entry.parameters, values);
+        const frame = rawFrame ?? writeArgumentFrame(entry.parameters, values, plan.boundary);
         const ptr = allocate(Math.max(frame.length, 1));
         region(ptr, frame.length).set(frame);
         const outcomePtr = (instance.exports[`entry_${n}`] as (p: number, n: number) => number)(
@@ -142,6 +163,8 @@ function instantiate(
             entry.errors,
             new DataView(memory.buffer),
             outcomePtr,
+            undefined,
+            plan.boundary,
         );
         // The error global must be clear after every entry, declared error or not.
         (instance.exports.reset as () => void)();
@@ -1000,6 +1023,472 @@ for (const optimize of [false, true]) {
             const loader = make();
             expect(() => loader.call('echo_point', [{ x: 1n }])).toThrow();
             expect(() => loader.call('echo_point', [{ x: 1n, y: 2n, z: 3n }])).toThrow();
+        });
+    });
+}
+
+// Stage 3 phase 6 step 2: recursive nominals are named definitions the guest codec calls by name
+// with a level argument. The level cap is LM_WIRE_MAX_DEPTH (see recursive-conformance.test.ts for
+// the engine measurements).
+const RECURSIVE_HOSTED = ['reflect', 'failing'] as const;
+const RECURSIVE_EXPORTS = [
+    'echo_tree',
+    'echo_chain',
+    'echo_mutual',
+    'echo_side',
+    'echo_msg',
+    'echo_view',
+    'echo_rose',
+    'grow',
+    'make_chain',
+    'make_tree',
+    'run_reflect',
+    'run_failing',
+];
+const RECURSIVE_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
+type Lookup := {}
+impl Lookup {
+    type Tree := [Leaf(Int), Branch(List(Tree))]
+    type Chain := [End, Link(Int, Chain)]
+    type A := [X(Int), Y(B)]
+    type B := [Z, W(A)]
+    type Msg := [Add(String), Done, Remove(Int)]
+    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Rose := {value: Int, kids: List(Rose)}
+    reflect :: (Tree) => Tree
+    fn reflect(t) { t }
+    failing :: (Int) ={HostError}> Tree
+    fn failing(n) { Leaf(n) }
+}
+
+echo_tree :: (Lookup.Tree) => Lookup.Tree
+fn echo_tree(t) { t }
+echo_chain :: (Lookup.Chain) => Lookup.Chain
+fn echo_chain(c) { c }
+echo_mutual :: (Lookup.A) => Lookup.A
+fn echo_mutual(a) { a }
+echo_side :: (Lookup.B) => Lookup.B
+fn echo_side(b) { b }
+echo_msg :: (Lookup.Msg) => Lookup.Msg
+fn echo_msg(m) { m }
+echo_view :: (Lookup.Node(Lookup.Msg)) => Lookup.Node(Lookup.Msg)
+fn echo_view(n) { n }
+echo_rose :: (Lookup.Rose) => Lookup.Rose
+fn echo_rose(r) { r }
+grow :: (Lookup.Chain) => Lookup.Chain
+fn grow(c) { Lookup.Chain.Link(0, c) }
+
+build_chain :: (Int, Lookup.Chain) => Lookup.Chain
+fn build_chain(n, acc) {
+    if (!n == 0) { acc } else { build_chain(!n - 1, Lookup.Chain.Link(!n, acc)) }
+}
+make_chain :: (Int) => Lookup.Chain
+fn make_chain(n) { build_chain(n, Lookup.Chain.End) }
+build_tree :: (Int, Lookup.Tree) => Lookup.Tree
+fn build_tree(n, acc) {
+    if (!n == 0) { acc } else { build_tree(!n - 1, Lookup.Tree.Branch([acc])) }
+}
+make_tree :: (Int) => Lookup.Tree
+fn make_tree(n) { build_tree(n, Lookup.Tree.Leaf(7)) }
+
+run_reflect :: (Lookup.Tree) => Lookup.Tree
+fn run_reflect(t) { Lookup.reflect(t) }
+run_failing :: (Int) ={HostError}> Lookup.Tree
+fn run_failing(n) { Lookup.failing(n) }
+`;
+
+const recursivePlanFor = (optimize: boolean, maxDepth?: number): WasmPlan =>
+    planWasmBoundary(
+        accepted({
+            root: '/main.lm',
+            modules: { '/main.lm': 'import Lookup\n()', '/Lookup.lm': RECURSIVE_MODULE },
+            operations: RECURSIVE_HOSTED.map((name) => ({
+                module: '/Lookup.lm',
+                name: `Lookup.${name}`,
+                ownerId: 'fixture',
+            })),
+            exports: RECURSIVE_EXPORTS.map((name) => ({ name })),
+            effectAliases: boundaryEffectAliases,
+        }),
+        { optimization: { optimize }, ...(maxDepth === undefined ? {} : { maxDepth }) },
+    );
+
+const leaf = (n: bigint): WireJsValue => ({ tag: 'Leaf', items: [n] });
+const branch = (kids: WireJsValue[]): WireJsValue => ({ tag: 'Branch', items: [kids] });
+/** `branches` nested single-child branches around `bottom`; built in a loop, never recursively. */
+const nestedBranches = (branches: number, bottom: WireJsValue): WireJsValue => {
+    let tree = bottom;
+    for (let n = 0; n < branches; n++) tree = branch([tree]);
+    return tree;
+};
+const chainOf = (links: number): WireJsValue => {
+    let chain: WireJsValue = { tag: 'End' };
+    for (let n = links; n >= 1; n--) chain = { tag: 'Link', items: [BigInt(n), chain] };
+    return chain;
+};
+
+const recursiveHost: HostImpl = (name, values) => {
+    if (name === 'failing') {
+        const n = values[0] as bigint;
+        if (n === -1n)
+            return {
+                status: 'declared-error',
+                error: { tag: 'Bad', items: [branch([leaf(1n), branch([])])] },
+            };
+        if (n === -2n)
+            return { status: 'declared-error', error: { tag: 'Broken', items: ['boom'] } };
+        return { status: 'ok', value: leaf(n) };
+    }
+    return { status: 'ok', value: values[0] };
+};
+
+for (const optimize of [false, true]) {
+    describe(`wasm-direct-node recursive nominals (optimize ${optimize})`, () => {
+        const plan = recursivePlanFor(optimize);
+        const make = (host: HostImpl = recursiveHost) =>
+            instantiate(plan, host, 4096, RECURSIVE_HOSTED);
+
+        it('plans one definition per recursive nominal and layout, and refs everywhere else', () => {
+            const tree = plan.boundary.entries.find((e) => e.symbol === 'echo_tree')!;
+            expect(tree.parameters[0]!.tag).toBe('ref');
+            expect(tree.result).toEqual(tree.parameters[0]!);
+            expect(plan.boundary.definitions.length).toBeGreaterThanOrEqual(5);
+            expect(plan.boundary.maxDepth).toBe(1000);
+            for (const definition of plan.boundary.definitions)
+                expect(['record', 'union']).toContain(definition.tag);
+        });
+
+        it('round-trips direct, mutual and list recursion and a recursive record', () => {
+            const loader = make();
+            const tree = branch([leaf(1n), branch([]), branch([leaf(2n), branch([leaf(3n)])])]);
+            expect(loader.call('echo_tree', [tree])).toEqual({ status: 0, value: tree });
+            expect(loader.call('echo_tree', [leaf(7n)])).toEqual({ status: 0, value: leaf(7n) });
+            expect(loader.call('echo_tree', [branch([])])).toEqual({
+                status: 0,
+                value: branch([]),
+            });
+            const chain = chainOf(5);
+            expect(loader.call('echo_chain', [chain])).toEqual({ status: 0, value: chain });
+            const a = {
+                tag: 'Y',
+                items: [{ tag: 'W', items: [{ tag: 'Y', items: [{ tag: 'Z' }] }] }],
+            };
+            expect(loader.call('echo_mutual', [a])).toEqual({ status: 0, value: a });
+            const side = { tag: 'W', items: [{ tag: 'X', items: [5n] }] };
+            expect(loader.call('echo_side', [side])).toEqual({ status: 0, value: side });
+            const rose = {
+                value: 1n,
+                kids: [
+                    { value: 2n, kids: [] },
+                    { value: 3n, kids: [{ value: 4n, kids: [] }] },
+                ],
+            };
+            expect(loader.call('echo_rose', [rose])).toEqual({ status: 0, value: rose });
+        });
+
+        it('round-trips a nominal sum and the generic Node(Msg) view', () => {
+            const loader = make();
+            for (const msg of [
+                { tag: 'Add', items: ['milk'] },
+                { tag: 'Done' },
+                { tag: 'Remove', items: [7n] },
+            ] as WireJsValue[])
+                expect(loader.call('echo_msg', [msg])).toEqual({ status: 0, value: msg });
+            const view = {
+                tag: 'Column',
+                items: [
+                    [
+                        { tag: 'Text', items: ['title'] },
+                        { tag: 'Button', items: ['add', { tag: 'Add', items: ['milk'] }] },
+                        { tag: 'Column', items: [[{ tag: 'Text', items: ['x'] }]] },
+                        { tag: 'Column', items: [[]] },
+                    ],
+                ],
+            };
+            expect(loader.call('echo_view', [view])).toEqual({ status: 0, value: view });
+        });
+
+        it('builds a recursive value in the guest and reads one the guest consumed', () => {
+            const loader = make();
+            expect(loader.call('make_chain', [0n])).toEqual({ status: 0, value: chainOf(0) });
+            expect(loader.call('make_chain', [50n])).toEqual({ status: 0, value: chainOf(50) });
+            expect(loader.call('make_tree', [3n])).toEqual({
+                status: 0,
+                value: nestedBranches(3, leaf(7n)),
+            });
+            expect(loader.call('grow', [chainOf(2)])).toEqual({
+                status: 0,
+                value: { tag: 'Link', items: [0n, chainOf(2)] },
+            });
+        });
+
+        it('declares each recursive nominal as a named, self-referential alias that type-checks', () => {
+            const files = generateWasmLoader(plan.boundary, {
+                abiVersion: 1,
+                targetKey: 'test',
+                generatorVersion: 1,
+                loweringFingerprint: 'sha256:test',
+            });
+            const declarations = files.declarations;
+            expect(declarations).toContain('export type WireType0 =');
+            expect(declarations).toContain('echo_tree(parameter0: WireType');
+            // A usage file exercises the aliases: a nested tree is assignable, a bad one is not.
+            const usage = `${declarations}
+declare const program: Program;
+export const ok = program.echo_tree({ tag: 'Branch', items: [[{ tag: 'Leaf', items: [1n] }]] });
+export const chain = program.echo_chain({ tag: 'Link', items: [1n, { tag: 'End' }] });
+// @ts-expect-error a Leaf carries a bigint, not a string
+export const bad = program.echo_tree({ tag: 'Leaf', items: ['x'] });
+`;
+            const root = mkdtempSync(join(tmpdir(), 'laminar-recursive-dts-'));
+            try {
+                writeFileSync(join(root, 'usage.ts'), usage);
+                const tsc = join(
+                    dirname(createRequire(import.meta.url).resolve('typescript/package.json')),
+                    'bin',
+                    'tsc',
+                );
+                const result = spawnSync(
+                    process.execPath,
+                    [
+                        tsc,
+                        '--noEmit',
+                        '--strict',
+                        '--target',
+                        'ES2022',
+                        '--skipLibCheck',
+                        '--types',
+                        '',
+                        join(root, 'usage.ts'),
+                    ],
+                    { cwd: root, encoding: 'utf8' },
+                );
+                expect(result.stdout + result.stderr).toBe('');
+                expect(result.status).toBe(0);
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        }, 60_000);
+
+        describe('depth cap', () => {
+            const u32 = (n: number): number[] => [
+                n & 255,
+                (n >> 8) & 255,
+                (n >> 16) & 255,
+                n >>> 24,
+            ];
+            /** A raw `Chain` argument frame with `links` links, built by a loop. */
+            const rawChain = (links: number): Uint8Array => {
+                const bytes = new Uint8Array(links * 12 + 4);
+                const view = new DataView(bytes.buffer);
+                for (let n = 0; n < links; n++) {
+                    view.setUint32(n * 12, 2, true);
+                    view.setBigInt64(n * 12 + 4, BigInt(n + 1), true);
+                }
+                view.setUint32(links * 12, 1, true);
+                return bytes;
+            };
+            it('accepts exactly 1000 levels and refuses the 1001st, host to guest', () => {
+                // `Chain` with L links is L + 1 values of the recursive type: L + 1 levels.
+                const loader = make();
+                expect(loader.call('echo_chain', [chainOf(999)])).toEqual({
+                    status: 0,
+                    value: chainOf(999),
+                });
+                expect(() => loader.call('echo_chain', [chainOf(1000)])).toThrow(/depth/);
+                expect(() => loader.call('echo_chain', [chainOf(100000)])).toThrow(/depth/);
+            });
+            it('the guest decoder refuses the 1001st level of a raw frame with trap 9', () => {
+                const loader = make();
+                expect(loader.call('echo_chain', [], rawChain(999)).status).toBe(0);
+                expect(() => loader.call('echo_chain', [], rawChain(1000))).toThrow();
+                expect(loader.lastTrap()).toBe(9);
+                const deep = make();
+                expect(() => deep.call('echo_chain', [], rawChain(50_000))).toThrow();
+                expect(deep.lastTrap()).toBe(9);
+            });
+            it('the guest encoder refuses a value it built past the cap, with trap 9', () => {
+                const loader = make();
+                expect(loader.call('make_chain', [999n]).status).toBe(0);
+                expect(() => loader.call('make_chain', [1000n])).toThrow();
+                expect(loader.lastTrap()).toBe(9);
+                const grown = make();
+                expect(grown.call('grow', [chainOf(998)]).status).toBe(0);
+                // 999 links in is 1000 levels, which fits; the grown value has 1001 and traps.
+                const over = make();
+                expect(() => over.call('grow', [chainOf(999)])).toThrow();
+                expect(over.lastTrap()).toBe(9);
+            });
+            it('counts nested lists of a recursive nominal, not the list length', () => {
+                const loader = make();
+                expect(loader.call('echo_tree', [nestedBranches(999, leaf(7n))]).status).toBe(0);
+                expect(() => loader.call('echo_tree', [nestedBranches(1000, leaf(7n))])).toThrow(
+                    /depth/,
+                );
+                const wide = branch(Array.from({ length: 20000 }, (_, n) => leaf(BigInt(n))));
+                const echoed = loader.call('echo_tree', [wide]);
+                expect(echoed).toEqual({ status: 0, value: wide });
+                // A long list of deep-ish records is not affected by the cap either.
+                const many = branch(
+                    Array.from({ length: 2000 }, () => nestedBranches(400, leaf(1n))),
+                );
+                expect(loader.call('echo_tree', [many]).status).toBe(0);
+            });
+            it('a host-built cyclic value is caught by the cap, not looped on', () => {
+                const loader = make();
+                const cyclic = { tag: 'Branch', items: [[] as unknown[]] };
+                cyclic.items[0]!.push(cyclic);
+                expect(() => loader.call('echo_tree', [cyclic])).toThrow(/depth/);
+            });
+            it('a hosted result nested past the cap is refused by the host codec', () => {
+                const loader = make(() => ({
+                    status: 'ok',
+                    value: nestedBranches(1000, leaf(1n)),
+                }));
+                expect(() => loader.call('run_reflect', [leaf(1n)])).toThrow(/depth/);
+                const fine = make(() => ({ status: 'ok', value: nestedBranches(999, leaf(1n)) }));
+                expect(fine.call('run_reflect', [leaf(1n)]).status).toBe(0);
+            });
+        });
+
+        describe('differential fuzz: guest codec against bridge.ts', () => {
+            // A deterministic generator (the seed reproduces a failure) of recursive values for
+            // every recursive entry, with the guest echoing each one and reading corrupted frames.
+            let state = 0x6d2b79f5;
+            const next = (): number => {
+                state = (state + 0x6d2b79f5) >>> 0;
+                let t = state;
+                t = Math.imul(t ^ (t >>> 15), t | 1);
+                t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+            };
+            const int = (bound: number): number => Math.floor(next() * bound);
+            const genTree = (fuel: number): WireJsValue =>
+                fuel <= 0 || int(3) === 0
+                    ? leaf(BigInt(int(100) - 50))
+                    : branch(Array.from({ length: int(4) }, () => genTree(fuel - 1)));
+            const genA = (fuel: number): WireJsValue =>
+                fuel <= 0 || int(3) === 0
+                    ? { tag: 'X', items: [BigInt(int(9))] }
+                    : { tag: 'Y', items: [genB(fuel - 1)] };
+            const genB = (fuel: number): WireJsValue =>
+                fuel <= 0 || int(3) === 0 ? { tag: 'Z' } : { tag: 'W', items: [genA(fuel - 1)] };
+            const genRose = (fuel: number): WireJsValue => ({
+                kids: Array.from({ length: fuel <= 0 ? 0 : int(3) }, () => genRose(fuel - 1)),
+                value: BigInt(int(1000)),
+            });
+            const genView = (fuel: number): WireJsValue => {
+                const pick = fuel <= 0 ? int(2) + 1 : int(3);
+                if (pick === 0)
+                    return {
+                        tag: 'Column',
+                        items: [Array.from({ length: int(3) }, () => genView(fuel - 1))],
+                    };
+                if (pick === 1) return { tag: 'Text', items: [['', 'a', 'héllo ☃'][int(3)]!] };
+                return {
+                    tag: 'Button',
+                    items: ['go', int(2) ? { tag: 'Done' } : { tag: 'Add', items: ['x'] }],
+                };
+            };
+            const generators: Record<string, (fuel: number) => WireJsValue> = {
+                echo_tree: genTree,
+                echo_chain: (fuel) => chainOf(int(fuel * 4 + 1)),
+                echo_mutual: genA,
+                echo_side: genB,
+                echo_view: genView,
+                echo_rose: genRose,
+            };
+            const scope = plan.boundary;
+            const corrupt = (frame: Uint8Array): Uint8Array => {
+                const bytes = Uint8Array.from(frame);
+                switch (int(4)) {
+                    case 0:
+                        return bytes.slice(0, int(bytes.length + 1));
+                    case 1:
+                        return Uint8Array.from([...bytes, int(256)]);
+                    case 2:
+                        if (bytes.length) bytes[int(bytes.length)]! ^= 1 << int(8);
+                        return bytes;
+                    default:
+                        if (bytes.length >= 4)
+                            new DataView(bytes.buffer).setUint32(
+                                int(bytes.length - 3),
+                                [0, 1, 2, 3, 0xffffffff, 0x80000000][int(6)]!,
+                                true,
+                            );
+                        return bytes;
+                }
+            };
+            it('echoes random recursive values byte-for-byte and agrees on corrupted frames', () => {
+                let accepted = 0;
+                let rejected = 0;
+                // A small arena keeps instantiation cheap; an instance that trapped is replaced.
+                const small = () => instantiate(plan, recursiveHost, 64, RECURSIVE_HOSTED);
+                let shared = small();
+                for (const [symbol, generate] of Object.entries(generators)) {
+                    const entry = plan.boundary.entries.find((e) => e.symbol === symbol)!;
+                    for (let round = 0; round < 25; round++) {
+                        const value = generate(4);
+                        const context = `${symbol} round ${round}`;
+                        expect(shared.call(symbol, [value]), context).toEqual({
+                            status: 0,
+                            value,
+                        });
+                        const frame = writeArgumentFrame(entry.parameters, [value], scope);
+                        for (let attempt = 0; attempt < 4; attempt++) {
+                            const bad = corrupt(frame);
+                            const reference = (() => {
+                                try {
+                                    const view = new DataView(bad.buffer);
+                                    const read = readWireValue(
+                                        entry.parameters[0]!,
+                                        view,
+                                        0,
+                                        bad.length,
+                                        scope,
+                                    );
+                                    return read.next === bad.length
+                                        ? { ok: true as const, value: read.value }
+                                        : { ok: false as const };
+                                } catch {
+                                    return { ok: false as const };
+                                }
+                            })();
+                            let outcome: ReturnType<typeof shared.call> | undefined;
+                            try {
+                                outcome = shared.call(symbol, [], bad);
+                            } catch {
+                                outcome = undefined;
+                                shared = small();
+                            }
+                            expect(outcome !== undefined, `${context} corrupted frame`).toBe(
+                                reference.ok,
+                            );
+                            if (reference.ok && outcome && outcome.status === 0) {
+                                expect(outcome.value, context).toEqual(reference.value);
+                                accepted++;
+                            } else rejected++;
+                        }
+                    }
+                }
+                expect(accepted).toBeGreaterThan(0);
+                expect(rejected).toBeGreaterThan(20);
+            });
+        });
+
+        it('crosses a recursive value through hosted calls and checked-error payloads', () => {
+            const loader = make();
+            const tree = branch([leaf(1n), branch([leaf(2n)])]);
+            expect(loader.call('run_reflect', [tree])).toEqual({ status: 0, value: tree });
+            expect(loader.call('run_failing', [8n])).toEqual({ status: 0, value: leaf(8n) });
+            expect(loader.call('run_failing', [-1n])).toEqual({
+                status: 1,
+                error: { tag: 'Bad', items: [branch([leaf(1n), branch([])])] },
+            });
+            expect(loader.call('run_failing', [-2n])).toEqual({
+                status: 1,
+                error: { tag: 'Broken', items: ['boom'] },
+            });
         });
     });
 }

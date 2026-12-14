@@ -19,6 +19,8 @@
 //     union         u32 one-based canonical discriminator, then the case's positional payloads
 //                   in order (a nullary case is just the discriminator)
 //     vector        u32 LE count, then that many element encodings
+//     ref           the encoding of the definition it names (a recursive nominal record or union;
+//                   a back-reference changes nothing on the wire, only how a codec finds the type)
 //
 // A response/outcome frame (the guest's entry result, or the host's import response) starts with
 // an eight-byte header and then a payload:
@@ -46,11 +48,26 @@
 //     laminar_host.host_call(operationId i32, argsPtr i32, argsLen i32) -> responsePtr i32
 //
 // Trap code 7 means an invalid bridge frame, status or limits violation. Trap code 8 means an
-// oversized frame (a size beyond MAX_BRIDGE_FRAME_BYTES). Codes 1-6 keep their existing meanings.
+// oversized frame (a size beyond MAX_BRIDGE_FRAME_BYTES). Trap code 9 means a value nests deeper
+// than the wire depth cap (`WasmBoundary.maxDepth`, `LM_WIRE_MAX_DEPTH` levels of recursive
+// nominal, see `ref` below); the loader reports it as `invalid-value`. Codes 1-6 keep their
+// existing meanings.
+//
+// ## Recursive nominals (bridge version 3)
+//
+// A recursive nominal record or union is a named definition in `WasmBoundary.definitions`; every
+// position of it in a signature is a `ref { id }` into that table (the definition's own body
+// refers back the same way), so wire types stay finite trees and codecs recurse by name. Each
+// `ref` hop is one level: the outermost recursive value is level 1, `maxDepth` levels are accepted
+// and one more is refused, in the loader and the guest, in both directions, exactly as the C, Go
+// and TypeScript adapters count (`LM_WIRE_MAX_DEPTH`). Every codec threads the level as an
+// argument, so there is no counter to unwind. List length is not depth.
 // The loader indexes its per-program diagnostics at `trapCode - 10`, so codes below 10 are
 // reserved for these built-in traps and never collide with a program diagnostic.
 
-export const BRIDGE_VERSION = 2;
+import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
+
+export const BRIDGE_VERSION = 3;
 /** Largest argument or outcome payload; the generated loader enforces the same 64 MiB cap. */
 export const MAX_BRIDGE_FRAME_BYTES = 64 * 1024 * 1024;
 /**
@@ -60,6 +77,8 @@ export const MAX_BRIDGE_FRAME_BYTES = 64 * 1024 * 1024;
  */
 export const DEFAULT_MAX_MEMORY_PAGES = 256;
 export const HOST_IMPORT_MODULE = 'laminar_host';
+/** The guest trap for a value nested past the wire depth cap; the loader maps it to `invalid-value`. */
+export const TRAP_WIRE_DEPTH = 9;
 export const HOST_IMPORT_NAME = 'host_call';
 export const STATUS_OK = 0;
 export const STATUS_DECLARED_ERROR = 1;
@@ -113,11 +132,23 @@ export type WasmWireType =
            */
           readonly container: 'list' | 'vector';
           readonly layout: string;
+      }
+    | {
+          /**
+           * A recursive nominal record or union, by index into `WasmBoundary.definitions`. The
+           * `layout` is the concrete layout the position has (the definition's own layout).
+           */
+          readonly tag: 'ref';
+          readonly id: number;
+          readonly layout: string;
       };
 
 export type WasmWireRecord = Extract<WasmWireType, { readonly tag: 'record' }>;
 export type WasmWireUnion = Extract<WasmWireType, { readonly tag: 'union' }>;
 export type WasmWireUnionCase = WasmWireUnion['cases'][number];
+/** A named wire type a `ref` points at: a recursive nominal's body. */
+export type WasmWireDefinition = WasmWireRecord | WasmWireUnion;
+export type WasmWireRef = Extract<WasmWireType, { readonly tag: 'ref' }>;
 
 /** A wire position's value. Stage 2 replaced the flat `{ kind, layout }` model with `WasmWireType`. */
 export type WasmWireValue = WasmWireType;
@@ -154,6 +185,16 @@ export type WasmBoundary = {
      * fatal, host-fault or invalid-value outcome (a trap runs no cleanup, so nothing is trusted).
      */
     readonly entryPolicy: 'single' | 'repeatable';
+    /**
+     * The named wire types `ref` nodes point into (recursive nominals), indexed by `ref.id`.
+     * Their bodies may contain refs, including to themselves.
+     */
+    readonly definitions: readonly WasmWireDefinition[];
+    /**
+     * The recursion cap in levels of `ref` nesting. It is `LM_WIRE_MAX_DEPTH` unless the direct
+     * profiles' wire cap is lowered for an engine that cannot hold that many guest frames.
+     */
+    readonly maxDepth: number;
     readonly entries: readonly WasmBoundaryEntry[];
     readonly hosts: readonly WasmBoundaryHost[];
 };
@@ -177,11 +218,33 @@ export const fixedWidth = (type: WasmWireType): number | undefined => {
 };
 
 /**
+ * What a codec needs besides the wire type: the definitions its `ref` nodes point into and the
+ * recursion cap. A boundary without recursive nominals needs neither, so tests can omit it.
+ */
+export type WireScope = Pick<WasmBoundary, 'definitions' | 'maxDepth'>;
+const NO_SCOPE: WireScope = { definitions: [], maxDepth: LM_WIRE_MAX_DEPTH };
+
+const definitionOf = (type: WasmWireRef, scope: WireScope): WasmWireDefinition =>
+    scope.definitions[type.id] ?? fail(`ref ${type.id} names no wire definition`);
+
+/** Entering a `ref` is one level; the cap itself is allowed, one more is not. */
+const enterRef = (type: WasmWireRef, scope: WireScope, depth: number): WasmWireDefinition => {
+    if (depth >= scope.maxDepth)
+        fail(`value nests deeper than the ${scope.maxDepth}-level wire depth cap`);
+    return definitionOf(type, scope);
+};
+
+/**
  * The smallest encoded width one element of this type can have. A vector's claimed element count
  * must fit its remaining bytes at this width; a zero-width element (such as `Vector(())`) gets a
- * fixed element cap instead.
+ * fixed element cap instead. A recursive `ref` contributes nothing while its own definition is
+ * being measured (a safe underestimate); the generated codecs use the same rule.
  */
-const minimumWidth = (type: WasmWireType): number => {
+const minimumWidth = (
+    type: WasmWireType,
+    scope: WireScope,
+    open: readonly number[] = [],
+): number => {
     switch (type.tag) {
         case 'scalar':
             return fixedWidth(type)!;
@@ -190,16 +253,23 @@ const minimumWidth = (type: WasmWireType): number => {
         case 'vector':
             return 4;
         case 'record':
-            return type.fields.reduce((total, field) => total + minimumWidth(field.type), 0);
+            return type.fields.reduce(
+                (total, field) => total + minimumWidth(field.type, scope, open),
+                0,
+            );
         case 'union': {
             let best = Infinity;
             for (const entry of type.cases) {
                 let total = 4;
-                for (const payload of entry.payload) total += minimumWidth(payload);
+                for (const payload of entry.payload) total += minimumWidth(payload, scope, open);
                 if (total < best) best = total;
             }
             return best === Infinity ? fail('union has no cases') : best;
         }
+        case 'ref':
+            return open.includes(type.id)
+                ? 0
+                : minimumWidth(definitionOf(type, scope), scope, [...open, type.id]);
     }
 };
 
@@ -316,9 +386,14 @@ const assertScalar = (kind: WasmScalarKind, value: unknown): WireJsValue => {
  * `Uint8Array` itself and other vectors a fresh array. Host input is strict: records are
  * non-null non-array objects with exactly the declared own fields, arrays are `Array.isArray`
  * without holes, `bytes` is a `Uint8Array` (honouring `byteOffset`/`length`), and a union names a
- * declared case whose arity matches its `items`.
+ * declared case whose arity matches its `items`. `depth` is the number of `ref` levels above.
  */
-export function assertWireValue(type: WasmWireType, value: unknown): WireJsValue {
+export function assertWireValue(
+    type: WasmWireType,
+    value: unknown,
+    scope: WireScope = NO_SCOPE,
+    depth = 0,
+): WireJsValue {
     switch (type.tag) {
         case 'scalar':
             return assertScalar(type.scalar, value);
@@ -329,6 +404,8 @@ export function assertWireValue(type: WasmWireType, value: unknown): WireJsValue
             if (!(value instanceof Uint8Array))
                 return fail('bytes expects a Uint8Array, not a number array');
             return value;
+        case 'ref':
+            return assertWireValue(enterRef(type, scope, depth), value, scope, depth + 1);
         case 'record': {
             if (!isPlainObject(value)) return fail('record expects a plain object');
             const checked: Record<string, WireJsValue> = {};
@@ -338,7 +415,11 @@ export function assertWireValue(type: WasmWireType, value: unknown): WireJsValue
                 const descriptor = Object.getOwnPropertyDescriptor(value, field.name);
                 if (!descriptor || !('value' in descriptor))
                     return fail(`record is missing field ${JSON.stringify(field.name)}`);
-                defineValue(checked, field.name, assertWireValue(field.type, descriptor.value));
+                defineValue(
+                    checked,
+                    field.name,
+                    assertWireValue(field.type, descriptor.value, scope, depth),
+                );
             }
             for (const key of Object.getOwnPropertyNames(value))
                 if (!type.fields.some((field) => field.name === key))
@@ -368,7 +449,7 @@ export function assertWireValue(type: WasmWireType, value: unknown): WireJsValue
             for (let index = 0; index < items.length; index++) {
                 if (!(index in items))
                     return fail(`union case ${JSON.stringify(tag)} has a hole in items`);
-                checked.push(assertWireValue(found.payload[index]!, items[index]));
+                checked.push(assertWireValue(found.payload[index]!, items[index], scope, depth));
             }
             return { tag, items: checked };
         }
@@ -377,16 +458,20 @@ export function assertWireValue(type: WasmWireType, value: unknown): WireJsValue
             const checked: WireJsValue[] = [];
             for (let index = 0; index < value.length; index++) {
                 if (!(index in value)) return fail('vector array has a hole');
-                checked.push(assertWireValue(type.element, value[index]));
+                checked.push(assertWireValue(type.element, value[index], scope, depth));
             }
             return checked;
         }
     }
 }
 
-/** Encoded size of a value, validating it first. */
-export function encodedSize(type: WasmWireType, value: unknown): number {
-    const checked = assertWireValue(type, value);
+/** Encoded size of an already-checked value (`assertWireValue`'s result). */
+function sizeChecked(
+    type: WasmWireType,
+    checked: unknown,
+    scope: WireScope,
+    depth: number,
+): number {
     switch (type.tag) {
         case 'scalar':
             return fixedWidth(type)!;
@@ -394,27 +479,38 @@ export function encodedSize(type: WasmWireType, value: unknown): number {
             return 4 + utf8(checked as string).length;
         case 'bytes':
             return 4 + (checked as Uint8Array).length;
-        case 'record':
-            return type.fields.reduce(
-                (total, field) => total + encodedSize(field.type, recordField(checked, field.name)),
-                0,
-            );
+        case 'ref':
+            return sizeChecked(enterRef(type, scope, depth), checked, scope, depth + 1);
+        case 'record': {
+            let total = 0;
+            for (const field of type.fields)
+                total += sizeChecked(field.type, recordField(checked, field.name), scope, depth);
+            return total;
+        }
         case 'union': {
             const { tag, items } = checked as WireUnionJsValue;
             const found = type.cases.find((entry) => entry.name === tag)!;
             let total = 4;
-            found.payload.forEach((payload, index) => {
-                total += encodedSize(payload, items?.[index]);
-            });
+            for (let index = 0; index < found.payload.length; index++)
+                total += sizeChecked(found.payload[index]!, items?.[index], scope, depth);
             return total;
         }
         case 'vector': {
-            const elements = checked as readonly WireJsValue[];
             let total = 4;
-            for (const element of elements) total += encodedSize(type.element, element);
+            for (const element of checked as readonly WireJsValue[])
+                total += sizeChecked(type.element, element, scope, depth);
             return total;
         }
     }
+}
+
+/** Encoded size of a value, validating it first. */
+export function encodedSize(
+    type: WasmWireType,
+    value: unknown,
+    scope: WireScope = NO_SCOPE,
+): number {
+    return sizeChecked(type, assertWireValue(type, value, scope), scope, 0);
 }
 
 const bounds = (view: DataView, offset: number, length: number): void => {
@@ -478,20 +574,18 @@ const scalarWidth = (kind: WasmScalarKind): number => {
     }
 };
 
-/**
- * Write one value at `offset`; returns the number of bytes written. Reads only through `view`,
- * so it works for a view over the whole memory or a copy.
- */
-export function writeWireValue(
+/** Write an already-checked value at `offset`; returns the number of bytes written. */
+function writeChecked(
     type: WasmWireType,
-    value: unknown,
+    checked: unknown,
     view: DataView,
     offset: number,
+    scope: WireScope,
+    depth: number,
 ): number {
-    const checked = assertWireValue(type, value);
     switch (type.tag) {
         case 'scalar': {
-            writeScalar(type.scalar, checked, view, offset);
+            writeScalar(type.scalar, checked as WireJsValue, view, offset);
             return scalarWidth(type.scalar);
         }
         case 'string': {
@@ -508,14 +602,25 @@ export function writeWireValue(
             new Uint8Array(view.buffer, view.byteOffset + offset + 4, bytes.length).set(bytes);
             return 4 + bytes.length;
         }
+        case 'ref':
+            return writeChecked(
+                enterRef(type, scope, depth),
+                checked,
+                view,
+                offset,
+                scope,
+                depth + 1,
+            );
         case 'record': {
             let cursor = offset;
             for (const field of type.fields)
-                cursor += writeWireValue(
+                cursor += writeChecked(
                     field.type,
                     recordField(checked, field.name),
                     view,
                     cursor,
+                    scope,
+                    depth,
                 );
             return cursor - offset;
         }
@@ -525,9 +630,15 @@ export function writeWireValue(
             bounds(view, offset, 4);
             view.setUint32(offset, found.discriminator, true);
             let cursor = offset + 4;
-            found.payload.forEach((payload, index) => {
-                cursor += writeWireValue(payload, items?.[index], view, cursor);
-            });
+            for (let index = 0; index < found.payload.length; index++)
+                cursor += writeChecked(
+                    found.payload[index]!,
+                    items?.[index],
+                    view,
+                    cursor,
+                    scope,
+                    depth,
+                );
             return cursor - offset;
         }
         case 'vector': {
@@ -536,10 +647,24 @@ export function writeWireValue(
             view.setUint32(offset, elements.length, true);
             let cursor = offset + 4;
             for (const element of elements)
-                cursor += writeWireValue(type.element, element, view, cursor);
+                cursor += writeChecked(type.element, element, view, cursor, scope, depth);
             return cursor - offset;
         }
     }
+}
+
+/**
+ * Write one value at `offset`; returns the number of bytes written. Reads only through `view`,
+ * so it works for a view over the whole memory or a copy.
+ */
+export function writeWireValue(
+    type: WasmWireType,
+    value: unknown,
+    view: DataView,
+    offset: number,
+    scope: WireScope = NO_SCOPE,
+): number {
+    return writeChecked(type, assertWireValue(type, value, scope), view, offset, scope, 0);
 }
 
 /** Read one value at `offset`; returns the value and the offset after it. */
@@ -548,6 +673,8 @@ export function readWireValue(
     view: DataView,
     offset: number,
     limit = view.byteLength,
+    scope: WireScope = NO_SCOPE,
+    depth = 0,
 ): { value: WireJsValue; next: number } {
     if (!Number.isInteger(limit) || limit < offset || limit > view.byteLength)
         fail(`invalid frame limit ${limit} for offset ${offset}`);
@@ -593,6 +720,15 @@ export function readWireValue(
             }
             return { value, next: offset + 4 + length };
         }
+        case 'ref':
+            return readWireValue(
+                enterRef(type, scope, depth),
+                view,
+                offset,
+                limit,
+                scope,
+                depth + 1,
+            );
         case 'bytes': {
             bounds(view, offset, 4);
             const count = view.getUint32(offset, true);
@@ -608,7 +744,7 @@ export function readWireValue(
             const value: Record<string, WireJsValue> = {};
             let cursor = offset;
             for (const field of type.fields) {
-                const read = readWireValue(field.type, view, cursor, limit);
+                const read = readWireValue(field.type, view, cursor, limit, scope, depth);
                 defineValue(value, field.name, read.value);
                 cursor = read.next;
             }
@@ -624,7 +760,7 @@ export function readWireValue(
             if (!found.payload.length) return { value: { tag: found.name }, next: cursor };
             const items: WireJsValue[] = [];
             for (const payload of found.payload) {
-                const read = readWireValue(payload, view, cursor, limit);
+                const read = readWireValue(payload, view, cursor, limit, scope, depth);
                 items.push(read.value);
                 cursor = read.next;
             }
@@ -634,7 +770,7 @@ export function readWireValue(
             bounds(view, offset, 4);
             if (offset + 4 > limit) fail('value exceeds the frame limit');
             const count = view.getUint32(offset, true);
-            const minimum = minimumWidth(type.element);
+            const minimum = minimumWidth(type.element, scope);
             const remaining = limit - (offset + 4);
             if (minimum === 0) {
                 // Zero-width elements (such as `Vector(())`) cannot bound the count by bytes.
@@ -647,7 +783,7 @@ export function readWireValue(
             const value: WireJsValue[] = [];
             let cursor = offset + 4;
             for (let index = 0; index < count; index++) {
-                const read = readWireValue(type.element, view, cursor, limit);
+                const read = readWireValue(type.element, view, cursor, limit, scope, depth);
                 value.push(read.value);
                 cursor = read.next;
             }
@@ -663,11 +799,12 @@ export function readArgumentFrame(
     view: DataView,
     offset = 0,
     limit = view.byteLength,
+    scope: WireScope = NO_SCOPE,
 ): WireJsValue[] {
     const values: WireJsValue[] = [];
     let cursor = offset;
     for (const parameter of parameters) {
-        const read = readWireValue(parameter, view, cursor, limit);
+        const read = readWireValue(parameter, view, cursor, limit, scope);
         values.push(read.value);
         cursor = read.next;
     }
@@ -678,18 +815,22 @@ export function readArgumentFrame(
 export function writeArgumentFrame(
     parameters: readonly WasmWireValue[],
     values: readonly unknown[],
+    scope: WireScope = NO_SCOPE,
 ): Uint8Array {
     if (values.length !== parameters.length)
         fail(`expected ${parameters.length} arguments, got ${values.length}`);
+    const checked = parameters.map((parameter, index) =>
+        assertWireValue(parameter, values[index], scope),
+    );
     const size = parameters.reduce(
-        (total, parameter, index) => total + encodedSize(parameter, values[index]),
+        (total, parameter, index) => total + sizeChecked(parameter, checked[index], scope, 0),
         0,
     );
     const bytes = new Uint8Array(size);
     const view = new DataView(bytes.buffer);
     let offset = 0;
     parameters.forEach((parameter, index) => {
-        offset += writeWireValue(parameter, values[index], view, offset);
+        offset += writeChecked(parameter, checked[index], view, offset, scope, 0);
     });
     return bytes;
 }
@@ -704,15 +845,20 @@ const outcomeFrame = (status: number, payload: Uint8Array): Uint8Array => {
 };
 
 /** Encode the payload of one value at the given offset into a scratch buffer. */
-const encodePayload = (type: WasmWireType, value: unknown): Uint8Array => {
-    const payload = new Uint8Array(encodedSize(type, value));
-    writeWireValue(type, value, new DataView(payload.buffer), 0);
+const encodePayload = (type: WasmWireType, value: unknown, scope: WireScope): Uint8Array => {
+    const checked = assertWireValue(type, value, scope);
+    const payload = new Uint8Array(sizeChecked(type, checked, scope, 0));
+    writeChecked(type, checked, new DataView(payload.buffer), 0, scope, 0);
     return payload;
 };
 
 /** Build a successful response/outcome frame `[length][status][payload]`. */
-export function writeOutcomeFrame(result: WasmWireValue, value: unknown): Uint8Array {
-    return outcomeFrame(STATUS_OK, encodePayload(result, value));
+export function writeOutcomeFrame(
+    result: WasmWireValue,
+    value: unknown,
+    scope: WireScope = NO_SCOPE,
+): Uint8Array {
+    return outcomeFrame(STATUS_OK, encodePayload(result, value, scope));
 }
 
 /**
@@ -720,8 +866,12 @@ export function writeOutcomeFrame(result: WasmWireValue, value: unknown): Uint8A
  * row (discriminator, then the case's positional payloads). A nullary case encodes as just the
  * four-byte discriminator, exactly as bridge 1 did.
  */
-export function writeErrorOutcomeFrame(errors: WasmWireUnion, error: unknown): Uint8Array {
-    return outcomeFrame(STATUS_DECLARED_ERROR, encodePayload(errors, error));
+export function writeErrorOutcomeFrame(
+    errors: WasmWireUnion,
+    error: unknown,
+    scope: WireScope = NO_SCOPE,
+): Uint8Array {
+    return outcomeFrame(STATUS_DECLARED_ERROR, encodePayload(errors, error, scope));
 }
 
 /** Read a response/outcome frame and either decode its result or its declared error. */
@@ -731,6 +881,7 @@ export function readOutcomeFrame(
     view: DataView,
     offset = 0,
     limit = view.byteLength,
+    scope: WireScope = NO_SCOPE,
 ):
     | { status: typeof STATUS_OK; value: WireJsValue }
     | {
@@ -744,14 +895,14 @@ export function readOutcomeFrame(
     if (payload + payloadLength > limit) fail('outcome payload exceeds the frame limit');
     const end = payload + payloadLength;
     if (status === STATUS_OK) {
-        const read = readWireValue(result, view, payload, end);
+        const read = readWireValue(result, view, payload, end, scope);
         if (read.next !== end)
             fail('outcome payload length does not match the declared result kind');
         return { status, value: read.value };
     }
     if (status === STATUS_DECLARED_ERROR) {
         if (!errors) return fail('declared-error outcome but the signature declares no error row');
-        const read = readWireValue(errors, view, payload, end);
+        const read = readWireValue(errors, view, payload, end, scope);
         if (read.next !== end) fail('declared-error payload does not match the declared error row');
         return { status, error: read.value as WireUnionJsValue };
     }

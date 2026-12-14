@@ -9,6 +9,7 @@ import {
     type WasmBoundary,
     type WasmBoundaryEntry,
     type WasmBoundaryHost,
+    type WasmWireDefinition,
     type WasmWireType,
     type WasmWireUnion,
     type WasmWireValue,
@@ -46,6 +47,7 @@ import type {
     WireValuePlan,
 } from '../../backend/boundary-plan.ts';
 import {
+    LM_WIRE_MAX_DEPTH,
     cUnionNames,
     cUnionTypeName,
     encodeCaseIdentifier,
@@ -1184,20 +1186,40 @@ const vectorElementLayout = (concrete: ConcreteProgram, layoutId: string): strin
     return elementLayout;
 };
 
+/** Shared state of one direct Wasm boundary plan: the definition table `ref` nodes index. */
+type WasmWireBuild = {
+    readonly concrete: ConcreteProgram;
+    readonly wires: WirePlans;
+    readonly definitions: WasmWireDefinition[];
+    /** `fingerprint|layout` of a recursive nominal to its definition id. */
+    readonly keys: Map<string, number>;
+};
+
+/**
+ * The recursion cap of the direct Wasm profiles: the shared `LM_WIRE_MAX_DEPTH` (1000 levels).
+ * Phase 6 of the stage 3 plan measures that the guest and loader hold this many levels on V8
+ * (Node and Chromium); `test/boundary/recursive-conformance.test.ts` records the numbers.
+ */
+export const DIRECT_WIRE_MAX_DEPTH = LM_WIRE_MAX_DEPTH;
+
 /**
  * Convert one wire plan and its concrete ABI layout into a bridge wire type. Validation has
  * already refused unsupported shapes; this re-checks as defense in depth and never guesses a
  * layout. `layoutId` is undefined for an unreachable declared operation, which gets an empty
- * layout and no concrete checks. Recursive nominals (`ref`) and resources are stage 3 / ABI 2;
- * the bridge refuses them here rather than misencoding them.
+ * layout and no concrete checks. A recursive nominal becomes a `ref` into the boundary's
+ * definition table; resources are ABI 2, and the bridge refuses them here rather than misencoding
+ * them.
  */
 function wasmWireValue(
-    concrete: ConcreteProgram,
+    wireBuild: WasmWireBuild,
     plan: WireValuePlan,
     layoutId: string | undefined,
     symbol: string,
     path: string,
+    /** Convert a recursive nominal's own body rather than naming it (see the `ref` rule below). */
+    expand = false,
 ): WasmWireValue {
+    const { concrete } = wireBuild;
     const unsupported = (what: string): never => {
         throw new BackendDiagnostic('unsupported-wasm', `${symbol} ${path}: ${what}`);
     };
@@ -1216,12 +1238,39 @@ function wasmWireValue(
         ...segments: string[]
     ): WasmWireValue =>
         wasmWireValue(
-            concrete,
+            wireBuild,
             childPlan,
             layoutId === undefined ? undefined : childLayout,
             symbol,
             segments.length ? `${path} ${segments.join(' ')}` : path,
         );
+    // A recursive nominal is a named definition: every position of it, a back-reference or the
+    // first expansion a signature walk made, becomes a `ref` into the boundary's definition table,
+    // converted once per (nominal, concrete layout). A cycle is cut by claiming the id before the
+    // body is converted, and a body's own refs find that claim.
+    if (
+        !expand &&
+        (plan.kind === 'ref' ||
+            ((plan.kind === 'record' || plan.kind === 'union') && plan.recursive))
+    ) {
+        const target = wireBuild.wires.definition(plan.fingerprint);
+        if (target) {
+            const key = `${plan.fingerprint}|${layoutId ?? ''}`;
+            let id = wireBuild.keys.get(key);
+            if (id === undefined) {
+                id = wireBuild.definitions.length;
+                wireBuild.keys.set(key, id);
+                // Reserve the slot; the body below fills it in (it may refer back to `id`).
+                wireBuild.definitions.push(undefined as never);
+                const body = wasmWireValue(wireBuild, target, layoutId, symbol, path, true);
+                if (body.tag !== 'record' && body.tag !== 'union')
+                    unsupported('a recursive nominal must be a record or a union');
+                wireBuild.definitions[id] = body as WasmWireDefinition;
+            }
+            return { tag: 'ref', id, layout: layoutId ?? '' };
+        }
+        if (plan.kind === 'ref') unsupported('a recursive nominal has no definition');
+    }
     switch (plan.kind) {
         case 'unit':
         case 'bool':
@@ -1356,9 +1405,7 @@ function wasmWireValue(
             };
         }
         case 'ref':
-            return unsupported(
-                'recursive nominals stay out of the direct Wasm bridge until stage 3 (ABI 2)',
-            );
+            return unsupported('a recursive nominal has no definition');
         case 'resource':
             return unsupported('resources stay out of the direct Wasm bridge (ABI 2)');
     }
@@ -1370,11 +1417,12 @@ function wasmWireValue(
  * name. An unreachable declaration (no concrete ABI) has an empty layout and no checks.
  */
 function wasmWireErrors(
-    concrete: ConcreteProgram,
+    wireBuild: WasmWireBuild,
     cases: readonly BoundaryErrorCasePlan[],
     errorLayoutId: string | undefined,
     symbol: string,
 ): WasmWireUnion | undefined {
+    const { concrete } = wireBuild;
     if (!cases.length) return undefined;
     const errorLayout =
         errorLayoutId === undefined
@@ -1410,7 +1458,7 @@ function wasmWireErrors(
             discriminator: entry.discriminator,
             payload: entry.payload.map((payload, index) =>
                 wasmWireValue(
-                    concrete,
+                    wireBuild,
                     payload,
                     errorLayoutId === undefined ? undefined : items[index],
                     symbol,
@@ -1430,7 +1478,14 @@ function wasmWireErrors(
  */
 export function planWasmBoundary(
     boundary: ValidatedBoundary,
-    options: { readonly optimization?: EmitOptions['optimization'] } = {},
+    options: {
+        readonly optimization?: EmitOptions['optimization'];
+        /**
+         * The recursion cap in levels; `LM_WIRE_MAX_DEPTH` unless the direct profiles' wire cap is
+         * lowered (see `DIRECT_WIRE_MAX_DEPTH`). Tests raise it to measure engine headroom.
+         */
+        readonly maxDepth?: number;
+    } = {},
 ): {
     readonly concrete: ConcreteProgram;
     readonly boundary: WasmBoundary;
@@ -1441,6 +1496,7 @@ export function planWasmBoundary(
         );
     const concrete = lowerConcreteBoundary(boundary, options.optimization);
     const wires = new WirePlans(boundary.wireTypes);
+    const wireBuild: WasmWireBuild = { concrete, wires, definitions: [], keys: new Map() };
 
     const entries: WasmBoundaryEntry[] = boundary.roots.map((root, index) => {
         const entryId = concrete.entries[index];
@@ -1468,15 +1524,15 @@ export function planWasmBoundary(
             entry: index,
             parameters: signature.parameters.map((plan, parameter) =>
                 wasmWireValue(
-                    concrete,
+                    wireBuild,
                     plan,
                     abi.arguments[parameter],
                     symbol,
                     `parameter ${parameter}`,
                 ),
             ),
-            result: wasmWireValue(concrete, signature.result, abi.result, symbol, 'result'),
-            errors: wasmWireErrors(concrete, signature.errors.cases, abi.error, symbol),
+            result: wasmWireValue(wireBuild, signature.result, abi.result, symbol, 'result'),
+            errors: wasmWireErrors(wireBuild, signature.errors.cases, abi.error, symbol),
         };
     });
 
@@ -1505,7 +1561,7 @@ export function planWasmBoundary(
             operationId,
             parameters: signature.parameters.map((plan, parameter) =>
                 wasmWireValue(
-                    concrete,
+                    wireBuild,
                     plan,
                     abi?.arguments[parameter],
                     symbol,
@@ -1514,8 +1570,8 @@ export function planWasmBoundary(
             ),
             // An unused declaration has no concrete wrapper (and so no ABI); it is never called,
             // but the loader still inventories it. Its wire kind is enough.
-            result: wasmWireValue(concrete, signature.result, abi?.result, symbol, 'result'),
-            errors: wasmWireErrors(concrete, signature.errors.cases, abi?.error, symbol),
+            result: wasmWireValue(wireBuild, signature.result, abi?.result, symbol, 'result'),
+            errors: wasmWireErrors(wireBuild, signature.errors.cases, abi?.error, symbol),
         };
     });
 
@@ -1524,6 +1580,8 @@ export function planWasmBoundary(
         boundary: {
             bridgeVersion: BRIDGE_VERSION,
             entryPolicy: boundary.conventions.entryPolicy,
+            definitions: wireBuild.definitions,
+            maxDepth: options.maxDepth ?? DIRECT_WIRE_MAX_DEPTH,
             entries,
             hosts,
         },

@@ -177,12 +177,12 @@ const definitionDisplayName = (identity: string): string => {
 };
 
 /**
- * The direct Wasm bridge's wire subset (stage 2): scalars, strings, `Vector(U8)` bytes, closed
- * records, closed unions and `Vector(t)` vectors, in parameters, results and every checked-error
- * payload. It is checked here, against the complete declared operation table and every selected
- * wrapper, so an unsupported shape fails at validation rather than when (or if) lowering reaches
- * it. `List(t)` positions (a guest nil/cons chain), recursive nominals and resources are refused
- * by name: they belong to stage 3 / ABI 2. Anything else keeps the generic unsupported diagnostic.
+ * The direct Wasm bridge's wire subset: scalars, strings, `Vector(U8)` bytes, nominal and closed
+ * records, closed and nominal unions, `Vector(t)` and `List(t)` sequences and recursive nominals,
+ * in parameters, results and every checked-error payload. It is checked here, against the complete
+ * declared operation table and every selected wrapper, so an unsupported shape fails at validation
+ * rather than when (or if) lowering reaches it. Resources are refused by name: they belong to ABI
+ * 2. Anything else keeps the generic unsupported diagnostic.
  *
  * Exported for tests: every shape the transfer layer admits on this profile now has its own
  * diagnostic or is accepted, so the generic fallback can only be pinned with a hand-built graph.
@@ -200,6 +200,7 @@ export const checkWasmWireSubset = (
     // `path` is the resolver-style position path (the same segments `checkSignature` used, so the
     // list-container lookup keys match); `where` is its readable rendering for the message, e.g.
     // `parameter 1.element.field "index"` or `error IoError.payload 0`.
+    const walked = new Set<string>();
     const visit = (id: string, path: readonly string[], where: string): void => {
         const shape = check.graph.nodes.get(id)?.shape;
         if (!shape) {
@@ -230,21 +231,11 @@ export const checkWasmWireSubset = (
             );
             return;
         }
-        // Every cycle passes through a nominal record or sum, and every member of a non-trivial
-        // strongly connected component is on one; the walk stops at the first such node.
+        // A recursive nominal is accepted (it crosses as a named definition, bounded by the wire
+        // depth cap); its members are checked once, since the walk would otherwise never end.
         if (check.graph.cyclic.has(id)) {
-            diagnostics.push(
-                diag(
-                    'boundary/wasm-wire-recursive',
-                    `${label} ${display} ${where} is a recursive nominal type; recursive nominals cross the direct Wasm bridge in stage 3 (ABI 2)`,
-                    loc,
-                    [
-                        'A finite wire type needs a finite encoding; give the position a non-recursive record or union',
-                    ],
-                    [...path],
-                ),
-            );
-            return;
+            if (walked.has(id)) return;
+            walked.add(id);
         }
         switch (shape.tag) {
             case 'unit':

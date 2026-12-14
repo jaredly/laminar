@@ -175,7 +175,7 @@ describe('wasm-direct-node: real portable-cli package', () => {
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
         expect(recipe.kind).toBe('wasm-direct-node');
         expect(recipe.output).toBe('executable');
-        expect(recipe.bridgeVersion).toBe(2);
+        expect(recipe.bridgeVersion).toBe(3);
         expect(recipe.executable).toBe('host/wasm/driver.mjs');
     });
 
@@ -429,27 +429,15 @@ describe('wasm-direct-node: reproducibility and validation', () => {
         expect(declarations).toContain('ReadonlyArray<bigint>');
     });
 
-    test('a hosted operation with a recursive nominal is rejected at boundary validation', () => {
+    test('a hosted operation with a recursive nominal passes boundary validation', () => {
         const w = workspace();
         addHostedOperation(
             w,
             '    type Tree := {value: Int, kids: List(Tree)}\n    hosted putTree :: (Tree) ={!Stdout}> ()\n',
             'Console.putTree',
         );
-        const project = prepare(w);
-        const validated = project.validate();
-        expect(validated.ok).toBe(false);
-        if (!validated.ok) {
-            expect(validated.diagnostics[0]?.code).toBe('boundary/wasm-wire-recursive');
-            expect(validated.diagnostics[0]?.message).toContain(
-                'Console.putTree parameter 0 is a recursive nominal type',
-            );
-        }
-        const destination = w.destination('wire-recursive');
-        expect(() => emitArtifact(project, { destination, cache: noCache })).toThrow(
-            /wasm-wire-recursive/,
-        );
-        expect(existsSync(destination)).toBe(false);
+        const validated = prepare(w).validate();
+        expect(validated.ok).toBe(true);
     });
 
     test('a resource declaration is rejected by name at boundary validation', () => {

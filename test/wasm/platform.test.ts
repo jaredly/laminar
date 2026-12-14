@@ -19,7 +19,9 @@ import {
     writeOutcomeFrame,
     type WasmBoundary,
     type WasmScalarKind,
+    type WasmWireDefinition,
     type WasmWireUnion,
+    type WireScope,
     type WasmWireValue,
 } from '../../src/backends/wasm/bridge.ts';
 import {
@@ -227,15 +229,20 @@ type LoaderModule = {
 let importCounter = 0;
 
 /** Generate the binary and loader for a boundary, write them, and import the loader module. */
-async function factoryFor(boundary: ValidatedBoundary) {
+async function factoryFor(boundary: ValidatedBoundary, patch: Partial<WasmBoundary> = {}) {
     const plan = planWasmBoundary(boundary);
     const wasm = emitWasm(plan.concrete, { boundary: plan.boundary });
-    const files = generateWasmLoader(plan.boundary, {
-        abiVersion: boundary.abiVersion,
-        targetKey: boundary.targetKey,
-        generatorVersion: boundary.generatorVersion,
-        loweringFingerprint: 'sha256:test',
-    });
+    // `patch` changes only what the loader embeds (the codec fuzz gives it recursive definitions
+    // the guest has no entries for); the binary is the planned one.
+    const files = generateWasmLoader(
+        { ...plan.boundary, ...patch },
+        {
+            abiVersion: boundary.abiVersion,
+            targetKey: boundary.targetKey,
+            generatorVersion: boundary.generatorVersion,
+            loweringFingerprint: 'sha256:test',
+        },
+    );
     const directory = tempRoot('wasm-loader');
     writeFileSync(join(directory, 'loader.mjs'), files.loader);
     writeFileSync(join(directory, 'program.wasm'), wasm);
@@ -311,7 +318,7 @@ describe('wasm-direct-node: emitted inventory', () => {
         expect(emitted.recipe.operations).toBe('host.mjs');
         expect(emitted.recipe.executable).toBe('host/wasm/driver.mjs');
         expect(emitted.recipe.bindings).toBe('laminar_generated/program-bindings.json');
-        expect(emitted.recipe.bridgeVersion).toBe(2);
+        expect(emitted.recipe.bridgeVersion).toBe(3);
         expect(emitted.recipe.inputs).toEqual({ module: 'host/wasm' });
 
         const bindings = JSON.parse(
@@ -323,7 +330,7 @@ describe('wasm-direct-node: emitted inventory', () => {
             exports: { symbol: string; thunk: string; entry: number }[];
         };
         expect(bindings.abiVersion).toBe(1);
-        expect(bindings.bridgeVersion).toBe(2);
+        expect(bindings.bridgeVersion).toBe(3);
         expect(bindings.exports[0]).toEqual({ symbol: 'answer', thunk: 'entry_0', entry: 0 });
 
         const declarations = emitted.files.find(
@@ -614,8 +621,71 @@ type Rng = ReturnType<typeof seeded>;
 const SCALARS: readonly WasmScalarKind[] = ['unit', 'bool', 'u8', 'u32', 'int', 'u64', 'float'];
 const NAMES = ['a', 'b', 'tag', 'x', '__proto__', 'héllo', 'Tag', 'N0', 'constructor', 'e'];
 
+// Recursive definitions the loader under fuzz embeds: list recursion, direct recursion, mutual
+// recursion and a recursive record, with a deliberately small cap so the depth refusal is hit.
+const fuzzInt: WasmWireValue = { tag: 'scalar', scalar: 'int', layout: 'l' };
+const fuzzRef = (id: number): WasmWireValue => ({ tag: 'ref', id, layout: 'l' });
+const FUZZ_DEFINITIONS: readonly WasmWireDefinition[] = [
+    {
+        tag: 'union',
+        layout: 'l',
+        cases: [
+            {
+                name: 'Branch',
+                discriminator: 1,
+                payload: [{ tag: 'vector', element: fuzzRef(0), container: 'list', layout: 'l' }],
+            },
+            { name: 'Leaf', discriminator: 2, payload: [fuzzInt] },
+        ],
+    },
+    {
+        tag: 'union',
+        layout: 'l',
+        cases: [
+            { name: 'End', discriminator: 1, payload: [] },
+            { name: 'Link', discriminator: 2, payload: [fuzzInt, fuzzRef(1)] },
+        ],
+    },
+    {
+        tag: 'union',
+        layout: 'l',
+        cases: [
+            { name: 'X', discriminator: 1, payload: [fuzzInt] },
+            { name: 'Y', discriminator: 2, payload: [fuzzRef(3)] },
+        ],
+    },
+    {
+        tag: 'union',
+        layout: 'l',
+        cases: [
+            { name: 'W', discriminator: 1, payload: [fuzzRef(2)] },
+            { name: 'Z', discriminator: 2, payload: [] },
+        ],
+    },
+    {
+        tag: 'record',
+        layout: 'l',
+        nominal: 'Rose',
+        fields: [
+            {
+                name: 'kids',
+                type: { tag: 'vector', element: fuzzRef(4), container: 'vector', layout: 'l' },
+            },
+            { name: 'value', type: fuzzInt },
+        ],
+    },
+];
+const FUZZ_SCOPE: WireScope = { definitions: FUZZ_DEFINITIONS, maxDepth: 12 };
+
 function genType(rng: Rng, depth: number): WasmWireValue {
-    const choice = rng.int(depth <= 0 ? 3 : 8);
+    const choice = rng.int(depth <= 0 ? 4 : 9);
+    switch (choice) {
+        case 3:
+            if (depth <= 0) return fuzzRef(rng.int(FUZZ_DEFINITIONS.length));
+            break;
+        case 8:
+            return fuzzRef(rng.int(FUZZ_DEFINITIONS.length));
+    }
     switch (choice) {
         case 0:
             return { tag: 'scalar', scalar: rng.pick(SCALARS), layout: 'l' };
@@ -660,8 +730,19 @@ function genType(rng: Rng, depth: number): WasmWireValue {
 const STRINGS = ['', 'abc', 'héllo ☃', '\u{1F600}', '﻿bom', 'nul\u0000x'];
 const FLOATS = [0, -0, 1.5, -2.25, NaN, Infinity, -Infinity, 5e-324];
 
-function genValue(rng: Rng, type: WasmWireValue): unknown {
+/** Does a case reach a recursive value (so a fuel-starved generator should avoid it)? */
+const reachesRef = (type: WasmWireValue): boolean =>
+    type.tag === 'ref' ||
+    (type.tag === 'record' && type.fields.some((field) => reachesRef(field.type))) ||
+    (type.tag === 'union' &&
+        type.cases.some((entry) => entry.payload.some((payload) => reachesRef(payload)))) ||
+    (type.tag === 'vector' && reachesRef(type.element));
+
+/** `fuel` bounds recursion: it drops by one per `ref`, and an empty tank picks terminal shapes. */
+function genValue(rng: Rng, type: WasmWireValue, fuel = 5): unknown {
     switch (type.tag) {
+        case 'ref':
+            return genValue(rng, FUZZ_DEFINITIONS[type.id]!, fuel - 1);
         case 'scalar':
             switch (type.scalar) {
                 case 'unit':
@@ -693,7 +774,7 @@ function genValue(rng: Rng, type: WasmWireValue): unknown {
             const record: Record<string, unknown> = {};
             for (const field of type.fields)
                 Object.defineProperty(record, field.name, {
-                    value: genValue(rng, field.type),
+                    value: genValue(rng, field.type, fuel),
                     enumerable: true,
                     writable: true,
                     configurable: true,
@@ -701,15 +782,24 @@ function genValue(rng: Rng, type: WasmWireValue): unknown {
             return record;
         }
         case 'union': {
-            const found = rng.pick(type.cases);
+            const open =
+                fuel > 0
+                    ? type.cases
+                    : type.cases.filter((entry) => !entry.payload.some(reachesRef));
+            const found = rng.pick(open.length ? open : type.cases);
             return found.payload.length
-                ? { tag: found.name, items: found.payload.map((payload) => genValue(rng, payload)) }
+                ? {
+                      tag: found.name,
+                      items: found.payload.map((payload) => genValue(rng, payload, fuel)),
+                  }
                 : rng.chance(0.5)
                   ? { tag: found.name }
                   : { tag: found.name, items: [] };
         }
         case 'vector':
-            return Array.from({ length: rng.int(4) }, () => genValue(rng, type.element));
+            return Array.from({ length: fuel > 0 ? rng.int(4) : 0 }, () =>
+                genValue(rng, type.element, fuel),
+            );
     }
 }
 
@@ -817,34 +907,48 @@ const same = (left: unknown, right: unknown): boolean => {
 
 describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fuzz)', () => {
     it('agrees byte-for-byte on valid values and on every rejection', async () => {
-        const { mod } = await factoryFor(echoBoundary());
+        const { mod } = await factoryFor(echoBoundary(), {
+            definitions: FUZZ_DEFINITIONS,
+            maxDepth: FUZZ_SCOPE.maxDepth,
+        });
         const loader = mod.__bridge;
         const rng = seeded(FUZZ_SEED);
         let rejectedValues = 0;
         let rejectedFrames = 0;
         let acceptedCorrupt = 0;
+        let recursiveTypes = 0;
         for (let iteration = 0; iteration < FUZZ_ITERATIONS; iteration++) {
             const type = genType(rng, 3);
+            if (reachesRef(type)) recursiveTypes++;
             const value = genValue(rng, type);
             const context = `seed ${FUZZ_SEED} iteration ${iteration}`;
 
             // Valid value: identical argument frame, identical outcome frames, identical decode.
-            const want = writeArgumentFrame([type], [value]);
+            const want = writeArgumentFrame([type], [value], FUZZ_SCOPE);
             const got = loader.writeArgumentFrame([type], [value]);
             expect(Buffer.from(got).equals(Buffer.from(want)), context).toBe(true);
             expect(loader.encodedSize(type, value), context).toBe(want.length);
             const view = new DataView(want.buffer);
             const decodedByLoader = loader.readWireValue(type, view, 0, want.length);
-            const decodedByBridge = readWireValue(type, view, 0, want.length);
+            const decodedByBridge = readWireValue(type, view, 0, want.length, FUZZ_SCOPE);
             expect(decodedByLoader, context).toEqual(decodedByBridge);
             expect(decodedByLoader.next, context).toBe(want.length);
-            const ok = writeOutcomeFrame(type, value);
+            const ok = writeOutcomeFrame(type, value, FUZZ_SCOPE);
             expect(Buffer.from(loader.writeOutcomeFrame(type, value)).equals(Buffer.from(ok))).toBe(
                 true,
             );
             expect(
                 loader.readOutcomeFrame(type, undefined, new DataView(ok.buffer), 0, ok.length),
-            ).toEqual(readOutcomeFrame(type, undefined, new DataView(ok.buffer), 0, ok.length));
+            ).toEqual(
+                readOutcomeFrame(
+                    type,
+                    undefined,
+                    new DataView(ok.buffer),
+                    0,
+                    ok.length,
+                    FUZZ_SCOPE,
+                ),
+            );
             const errors: WasmWireUnion = {
                 tag: 'union',
                 layout: 'e',
@@ -854,7 +958,7 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
                 ],
             };
             const errorValue = { tag: 'Carry', items: [value] };
-            const wantError = writeErrorOutcomeFrame(errors, errorValue);
+            const wantError = writeErrorOutcomeFrame(errors, errorValue, FUZZ_SCOPE);
             expect(
                 Buffer.from(loader.writeErrorOutcomeFrame(errors, errorValue)).equals(
                     Buffer.from(wantError),
@@ -871,12 +975,19 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
                 ),
                 context,
             ).toEqual(
-                readOutcomeFrame(type, errors, new DataView(wantError.buffer), 0, wantError.length),
+                readOutcomeFrame(
+                    type,
+                    errors,
+                    new DataView(wantError.buffer),
+                    0,
+                    wantError.length,
+                    FUZZ_SCOPE,
+                ),
             );
 
             // Corrupted host value: both sides accept or both reject; accepted frames agree.
             const bad = corruptValue(rng, value);
-            const badWant = attempt(() => writeArgumentFrame([type], [bad]));
+            const badWant = attempt(() => writeArgumentFrame([type], [bad], FUZZ_SCOPE));
             const badGot = attempt(() => loader.writeArgumentFrame([type], [bad]));
             expect(badGot.ok, `${context}: value acceptance`).toBe(badWant.ok);
             if (badWant.ok && badGot.ok)
@@ -888,7 +999,9 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
                 const frame = corruptFrame(rng, want);
                 const frameView = new DataView(frame.buffer);
                 const limit = rng.chance(0.2) ? rng.int(frame.length + 1) : frame.length;
-                const reference = attempt(() => readWireValue(type, frameView, 0, limit));
+                const reference = attempt(() =>
+                    readWireValue(type, frameView, 0, limit, FUZZ_SCOPE),
+                );
                 const generated = attempt(() => loader.readWireValue(type, frameView, 0, limit));
                 expect(generated.ok, `${context}: frame acceptance`).toBe(reference.ok);
                 if (reference.ok && generated.ok) {
@@ -896,7 +1009,7 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
                     acceptedCorrupt++;
                 } else rejectedFrames++;
                 const outcome = attempt(() =>
-                    readOutcomeFrame(type, errors, frameView, 0, frame.length),
+                    readOutcomeFrame(type, errors, frameView, 0, frame.length, FUZZ_SCOPE),
                 );
                 const generatedOutcome = attempt(() =>
                     loader.readOutcomeFrame(type, errors, frameView, 0, frame.length),
@@ -910,6 +1023,65 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
         expect(rejectedValues).toBeGreaterThan(FUZZ_ITERATIONS / 10);
         expect(rejectedFrames).toBeGreaterThan(FUZZ_ITERATIONS / 10);
         expect(acceptedCorrupt).toBeGreaterThan(0);
+        // ... and a real share of the types must have been recursive.
+        expect(recursiveTypes).toBeGreaterThan(FUZZ_ITERATIONS / 8);
+    });
+
+    it('agrees on the recursion cap: exactly maxDepth levels pass, one more is refused', async () => {
+        const { mod } = await factoryFor(echoBoundary(), {
+            definitions: FUZZ_DEFINITIONS,
+            maxDepth: FUZZ_SCOPE.maxDepth,
+        });
+        const loader = mod.__bridge;
+        const chain = fuzzRef(1);
+        const chainOf = (levels: number): unknown => {
+            let value: unknown = { tag: 'End' };
+            for (let n = levels - 1; n >= 1; n--)
+                value = { tag: 'Link', items: [BigInt(n), value] };
+            return value;
+        };
+        const cap = FUZZ_SCOPE.maxDepth;
+        for (const levels of [1, cap - 1, cap]) {
+            const want = writeArgumentFrame([chain], [chainOf(levels)], FUZZ_SCOPE);
+            expect(
+                Buffer.from(loader.writeArgumentFrame([chain], [chainOf(levels)])).equals(
+                    Buffer.from(want),
+                ),
+            ).toBe(true);
+            const view = new DataView(want.buffer);
+            expect(loader.readWireValue(chain, view, 0, want.length)).toEqual(
+                readWireValue(chain, view, 0, want.length, FUZZ_SCOPE),
+            );
+        }
+        for (const levels of [cap + 1, cap * 50]) {
+            expect(
+                attempt(() => writeArgumentFrame([chain], [chainOf(levels)], FUZZ_SCOPE)).ok,
+            ).toBe(false);
+            expect(attempt(() => loader.writeArgumentFrame([chain], [chainOf(levels)])).ok).toBe(
+                false,
+            );
+            // The same value as bytes: a frame deeper than the cap is refused on read.
+            const frame = new Uint8Array((levels - 1) * 12 + 4);
+            const view = new DataView(frame.buffer);
+            for (let n = 0; n < levels - 1; n++) {
+                view.setUint32(n * 12, 2, true);
+                view.setBigInt64(n * 12 + 4, BigInt(n + 1), true);
+            }
+            view.setUint32((levels - 1) * 12, 1, true);
+            expect(attempt(() => readWireValue(chain, view, 0, frame.length, FUZZ_SCOPE)).ok).toBe(
+                false,
+            );
+            expect(attempt(() => loader.readWireValue(chain, view, 0, frame.length)).ok).toBe(
+                false,
+            );
+        }
+        // A value that contains itself is a deep value: the cap ends it.
+        const cyclic: { tag: string; items: unknown[] } = { tag: 'Link', items: [1n, undefined] };
+        cyclic.items[1] = cyclic;
+        expect(attempt(() => writeArgumentFrame([chain], [cyclic], FUZZ_SCOPE)).ok).toBe(false);
+        expect(attempt(() => loader.writeArgumentFrame([chain], [cyclic])).ok).toBe(false);
+        // A ref past the table is a malformed type, not a crash.
+        expect(attempt(() => loader.encodedSize(fuzzRef(99), {})).ok).toBe(false);
     });
 
     it('rejects claimed-count attacks identically and without allocating the claim', async () => {

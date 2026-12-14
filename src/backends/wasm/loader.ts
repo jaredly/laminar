@@ -8,6 +8,7 @@
 import {
     BRIDGE_VERSION,
     MAX_BRIDGE_FRAME_BYTES,
+    TRAP_WIRE_DEPTH,
     type WasmBoundary,
     type WasmWireType,
     type WasmWireUnion,
@@ -59,6 +60,12 @@ const INT64_MAX = 2n ** 63n - 1n;
 const U64_MAX = 2n ** 64n - 1n;
 
 const BOUNDARY = ${JSON.stringify(boundary)};
+// Recursive nominals are named definitions that \`ref\` wire types point at. Entering a ref is one
+// level; MAX_DEPTH levels are accepted and one more is refused, in both directions. The level is
+// threaded through every codec as an argument, so there is no state to unwind after a failure.
+const DEFINITIONS = BOUNDARY.definitions;
+const MAX_DEPTH = BOUNDARY.maxDepth;
+const TRAP_WIRE_DEPTH = ${TRAP_WIRE_DEPTH};
 // 'single': the instance serves one entry. 'repeatable': it serves another after any success or
 // declared error, and stays failed after a fatal, host-fault or invalid-value outcome.
 const REPEATABLE = BOUNDARY.entryPolicy === 'repeatable';
@@ -97,8 +104,20 @@ function scalarWidth(kind) {
     }
 }
 
-// The smallest encoded width of one element; bounds a claimed vector count by the bytes left.
-function minimumWidth(type) {
+function definitionOf(type) {
+    return DEFINITIONS[type.id] || fail('ref ' + type.id + ' names no wire definition');
+}
+
+// Entering a ref is one level; the cap itself is allowed, one more is not.
+function enterRef(type, depth) {
+    if (depth >= MAX_DEPTH)
+        fail('value nests deeper than the ' + MAX_DEPTH + '-level wire depth cap');
+    return definitionOf(type);
+}
+
+// The smallest encoded width of one element; bounds a claimed vector count by the bytes left. A
+// ref adds nothing while its own definition is being measured (a safe underestimate).
+function minimumWidth(type, open) {
     switch (type.tag) {
         case 'scalar':
             return scalarWidth(type.scalar);
@@ -107,16 +126,19 @@ function minimumWidth(type) {
         case 'vector':
             return 4;
         case 'record':
-            return type.fields.reduce((total, field) => total + minimumWidth(field.type), 0);
+            return type.fields.reduce((total, field) => total + minimumWidth(field.type, open), 0);
         case 'union': {
             let best = Infinity;
             for (const entry of type.cases) {
                 let total = 4;
-                for (const payload of entry.payload) total += minimumWidth(payload);
+                for (const payload of entry.payload) total += minimumWidth(payload, open);
                 if (total < best) best = total;
             }
             return best === Infinity ? fail('union has no cases') : best;
         }
+        case 'ref':
+            if (open && open.includes(type.id)) return 0;
+            return minimumWidth(definitionOf(type), (open || []).concat([type.id]));
         default:
             return fail('unknown wire type ' + String(type.tag));
     }
@@ -202,10 +224,22 @@ function assertScalar(kind, value) {
     }
 }
 
+// The codec recurses by value depth, so its stack cost per level is what bounds MAX_DEPTH on an
+// engine (test/wasm/recursion-probe.ts measures it). Each operation has one small function per
+// recursive shape (record, union, vector) and a table from wire tag to it. A parent calls its
+// child's function straight from the table and follows a ref inline (a definition's body is never
+// itself a ref, so one step is enough): one frame per level of value structure, no dispatcher
+// frame in between. Leaves run at the bottom of the stack.
+
 // Validate a host value for a wire type and return a fresh checked copy: records become new
 // objects keyed by field name, unions { tag, items } (items omitted when nullary), vectors new
 // arrays. Bytes stay the caller's Uint8Array here; the writer copies them into the frame at once.
-function assertWireValue(type, value) {
+function assertWireValue(type, value, depth) {
+    const target = type.tag === 'ref' ? enterRef(type, depth) : type;
+    return ASSERT[target.tag](target, value, type === target ? depth : depth + 1);
+}
+
+function assertLeaf(type, value) {
     switch (type.tag) {
         case 'scalar':
             return assertScalar(type.scalar, value);
@@ -216,62 +250,81 @@ function assertWireValue(type, value) {
             if (!(value instanceof Uint8Array))
                 return fail('bytes expects a Uint8Array, not a number array');
             return value;
-        case 'record': {
-            if (!isPlainObject(value)) return fail('record expects a plain object');
-            const checked = {};
-            for (const field of type.fields)
-                defineValue(checked, field.name, assertWireValue(field.type, recordField(value, field.name)));
-            for (const key of Object.getOwnPropertyNames(value))
-                if (!type.fields.some((field) => field.name === key))
-                    return fail('record has an unexpected field ' + JSON.stringify(key));
-            return checked;
-        }
-        case 'union': {
-            if (!isPlainObject(value)) return fail('union expects { tag, items }');
-            const tag = value.tag;
-            const items = value.items;
-            if (typeof tag !== 'string') return fail('union expects a string tag');
-            const found = type.cases.find((entry) => entry.name === tag);
-            if (!found) return fail('union tag ' + JSON.stringify(tag) + ' is not a declared case');
-            if (!found.payload.length) {
-                if (items !== undefined && !(Array.isArray(items) && items.length === 0))
-                    return fail('nullary union case ' + JSON.stringify(tag) + ' carries no items');
-                return { tag: tag };
-            }
-            if (!Array.isArray(items))
-                return fail(
-                    'union case ' + JSON.stringify(tag) + ' expects ' + found.payload.length + ' items',
-                );
-            if (items.length !== found.payload.length)
-                return fail(
-                    'union case ' +
-                        JSON.stringify(tag) +
-                        ' expects ' +
-                        found.payload.length +
-                        ' items, got ' +
-                        items.length,
-                );
-            const checked = [];
-            for (let index = 0; index < items.length; index++) {
-                if (!(index in items))
-                    return fail('union case ' + JSON.stringify(tag) + ' has a hole in items');
-                checked.push(assertWireValue(found.payload[index], items[index]));
-            }
-            return { tag: tag, items: checked };
-        }
-        case 'vector': {
-            if (!Array.isArray(value)) return fail('vector expects an array');
-            const checked = [];
-            for (let index = 0; index < value.length; index++) {
-                if (!(index in value)) return fail('vector array has a hole');
-                checked.push(assertWireValue(type.element, value[index]));
-            }
-            return checked;
-        }
         default:
             return fail('unknown wire type ' + String(type.tag));
     }
 }
+
+function assertRecord(type, value, depth) {
+    if (!isPlainObject(value)) return fail('record expects a plain object');
+    const checked = {};
+    for (const field of type.fields) {
+        const child = field.type.tag === 'ref' ? enterRef(field.type, depth) : field.type;
+        const level = child === field.type ? depth : depth + 1;
+        defineValue(checked, field.name, ASSERT[child.tag](child, recordField(value, field.name), level));
+    }
+    for (const key of Object.getOwnPropertyNames(value))
+        if (!type.fields.some((field) => field.name === key))
+            return fail('record has an unexpected field ' + JSON.stringify(key));
+    return checked;
+}
+
+function assertUnion(type, value, depth) {
+    if (!isPlainObject(value)) return fail('union expects { tag, items }');
+    const tag = value.tag;
+    const items = value.items;
+    if (typeof tag !== 'string') return fail('union expects a string tag');
+    const found = type.cases.find((entry) => entry.name === tag);
+    if (!found) return fail('union tag ' + JSON.stringify(tag) + ' is not a declared case');
+    if (!found.payload.length) {
+        if (items !== undefined && !(Array.isArray(items) && items.length === 0))
+            return fail('nullary union case ' + JSON.stringify(tag) + ' carries no items');
+        return { tag: tag };
+    }
+    if (!Array.isArray(items))
+        return fail('union case ' + JSON.stringify(tag) + ' expects ' + found.payload.length + ' items');
+    if (items.length !== found.payload.length)
+        return fail(
+            'union case ' +
+                JSON.stringify(tag) +
+                ' expects ' +
+                found.payload.length +
+                ' items, got ' +
+                items.length,
+        );
+    const checked = [];
+    for (let index = 0; index < items.length; index++) {
+        if (!(index in items))
+            return fail('union case ' + JSON.stringify(tag) + ' has a hole in items');
+        const payload = found.payload[index];
+        const child = payload.tag === 'ref' ? enterRef(payload, depth) : payload;
+        checked.push(ASSERT[child.tag](child, items[index], child === payload ? depth : depth + 1));
+    }
+    return { tag: tag, items: checked };
+}
+
+function assertVector(type, value, depth) {
+    if (!Array.isArray(value)) return fail('vector expects an array');
+    const checked = [];
+    const element = type.element;
+    const child = element.tag === 'ref' ? enterRef(element, depth) : element;
+    const level = child === element ? depth : depth + 1;
+    const assertChild = ASSERT[child.tag];
+    for (let index = 0; index < value.length; index++) {
+        if (!(index in value)) return fail('vector array has a hole');
+        checked.push(assertChild(child, value[index], level));
+    }
+    return checked;
+}
+
+const ASSERT = {
+    scalar: assertLeaf,
+    string: assertLeaf,
+    bytes: assertLeaf,
+    record: assertRecord,
+    union: assertUnion,
+    vector: assertVector,
+};
 
 function checkedLength(size, what) {
     if (!Number.isSafeInteger(size) || size < 0 || size > MAX_FRAME_BYTES)
@@ -280,7 +333,12 @@ function checkedLength(size, what) {
 }
 
 // Encoded size of an already-checked value.
-function sizeChecked(type, checked) {
+function sizeChecked(type, checked, depth) {
+    const target = type.tag === 'ref' ? enterRef(type, depth) : type;
+    return SIZE[target.tag](target, checked, type === target ? depth : depth + 1);
+}
+
+function sizeLeaf(type, checked) {
     switch (type.tag) {
         case 'scalar':
             return scalarWidth(type.scalar);
@@ -288,36 +346,57 @@ function sizeChecked(type, checked) {
             return 4 + utf8(checked).length;
         case 'bytes':
             return 4 + checked.length;
-        case 'record': {
-            let total = 0;
-            for (const field of type.fields)
-                total += sizeChecked(field.type, recordField(checked, field.name));
-            return total;
-        }
-        case 'union': {
-            const found = type.cases.find((entry) => entry.name === checked.tag);
-            let total = 4;
-            found.payload.forEach((payload, index) => {
-                total += sizeChecked(payload, checked.items[index]);
-            });
-            return total;
-        }
-        case 'vector': {
-            let total = 4;
-            for (const element of checked) {
-                total += sizeChecked(type.element, element);
-                if (total > MAX_FRAME_BYTES)
-                    fail('encoded vector exceeds the ' + MAX_FRAME_BYTES + '-byte frame limit');
-            }
-            return total;
-        }
         default:
             return fail('unknown wire type ' + String(type.tag));
     }
 }
 
+function sizeRecord(type, checked, depth) {
+    let total = 0;
+    for (const field of type.fields) {
+        const child = field.type.tag === 'ref' ? enterRef(field.type, depth) : field.type;
+        const level = child === field.type ? depth : depth + 1;
+        total += SIZE[child.tag](child, recordField(checked, field.name), level);
+    }
+    return total;
+}
+
+function sizeUnion(type, checked, depth) {
+    const found = type.cases.find((entry) => entry.name === checked.tag);
+    let total = 4;
+    for (let index = 0; index < found.payload.length; index++) {
+        const payload = found.payload[index];
+        const child = payload.tag === 'ref' ? enterRef(payload, depth) : payload;
+        total += SIZE[child.tag](child, checked.items[index], child === payload ? depth : depth + 1);
+    }
+    return total;
+}
+
+function sizeVector(type, checked, depth) {
+    let total = 4;
+    const element = type.element;
+    const child = element.tag === 'ref' ? enterRef(element, depth) : element;
+    const level = child === element ? depth : depth + 1;
+    const sizeChild = SIZE[child.tag];
+    for (const item of checked) {
+        total += sizeChild(child, item, level);
+        if (total > MAX_FRAME_BYTES)
+            fail('encoded vector exceeds the ' + MAX_FRAME_BYTES + '-byte frame limit');
+    }
+    return total;
+}
+
+const SIZE = {
+    scalar: sizeLeaf,
+    string: sizeLeaf,
+    bytes: sizeLeaf,
+    record: sizeRecord,
+    union: sizeUnion,
+    vector: sizeVector,
+};
+
 function encodedSize(type, value) {
-    return checkedLength(sizeChecked(type, assertWireValue(type, value)), 'encoded value');
+    return checkedLength(sizeChecked(type, assertWireValue(type, value, 0), 0), 'encoded value');
 }
 
 function bounds(view, offset, length, what) {
@@ -340,7 +419,12 @@ function bounds(view, offset, length, what) {
         );
 }
 
-function writeChecked(type, checked, view, offset) {
+function writeChecked(type, checked, view, offset, depth) {
+    const target = type.tag === 'ref' ? enterRef(type, depth) : type;
+    return WRITE[target.tag](target, checked, view, offset, type === target ? depth : depth + 1);
+}
+
+function writeLeaf(type, checked, view, offset) {
     switch (type.tag) {
         case 'scalar': {
             const width = scalarWidth(type.scalar);
@@ -377,42 +461,72 @@ function writeChecked(type, checked, view, offset) {
             new Uint8Array(view.buffer, view.byteOffset + offset + 4, bytes.length).set(bytes);
             return 4 + bytes.length;
         }
-        case 'record': {
-            let cursor = offset;
-            for (const field of type.fields)
-                cursor += writeChecked(field.type, recordField(checked, field.name), view, cursor);
-            return cursor - offset;
-        }
-        case 'union': {
-            const found = type.cases.find((entry) => entry.name === checked.tag);
-            bounds(view, offset, 4, 'union');
-            view.setUint32(offset, found.discriminator, true);
-            let cursor = offset + 4;
-            found.payload.forEach((payload, index) => {
-                cursor += writeChecked(payload, checked.items[index], view, cursor);
-            });
-            return cursor - offset;
-        }
-        case 'vector': {
-            bounds(view, offset, 4, 'vector');
-            view.setUint32(offset, checked.length, true);
-            let cursor = offset + 4;
-            for (const element of checked)
-                cursor += writeChecked(type.element, element, view, cursor);
-            return cursor - offset;
-        }
         default:
             return fail('unknown wire type ' + String(type.tag));
     }
 }
 
+function writeRecord(type, checked, view, offset, depth) {
+    let cursor = offset;
+    for (const field of type.fields) {
+        const child = field.type.tag === 'ref' ? enterRef(field.type, depth) : field.type;
+        const level = child === field.type ? depth : depth + 1;
+        cursor += WRITE[child.tag](child, recordField(checked, field.name), view, cursor, level);
+    }
+    return cursor - offset;
+}
+
+function writeUnion(type, checked, view, offset, depth) {
+    const found = type.cases.find((entry) => entry.name === checked.tag);
+    bounds(view, offset, 4, 'union');
+    view.setUint32(offset, found.discriminator, true);
+    let cursor = offset + 4;
+    for (let index = 0; index < found.payload.length; index++) {
+        const payload = found.payload[index];
+        const child = payload.tag === 'ref' ? enterRef(payload, depth) : payload;
+        const level = child === payload ? depth : depth + 1;
+        cursor += WRITE[child.tag](child, checked.items[index], view, cursor, level);
+    }
+    return cursor - offset;
+}
+
+function writeVector(type, checked, view, offset, depth) {
+    bounds(view, offset, 4, 'vector');
+    view.setUint32(offset, checked.length, true);
+    let cursor = offset + 4;
+    const element = type.element;
+    const child = element.tag === 'ref' ? enterRef(element, depth) : element;
+    const level = child === element ? depth : depth + 1;
+    const writeChild = WRITE[child.tag];
+    for (const item of checked) cursor += writeChild(child, item, view, cursor, level);
+    return cursor - offset;
+}
+
+const WRITE = {
+    scalar: writeLeaf,
+    string: writeLeaf,
+    bytes: writeLeaf,
+    record: writeRecord,
+    union: writeUnion,
+    vector: writeVector,
+};
+
 function writeWireValue(type, value, view, offset) {
-    return writeChecked(type, assertWireValue(type, value), view, offset);
+    return writeChecked(type, assertWireValue(type, value, 0), view, offset, 0);
 }
 
 function readWireValue(type, view, offset, limit) {
     if (!Number.isInteger(limit) || limit < offset || limit > view.byteLength)
         fail('invalid frame limit ' + limit + ' for offset ' + offset);
+    return readValue(type, view, offset, limit, 0);
+}
+
+function readValue(type, view, offset, limit, depth) {
+    const target = type.tag === 'ref' ? enterRef(type, depth) : type;
+    return READ[target.tag](target, view, offset, limit, type === target ? depth : depth + 1);
+}
+
+function readLeaf(type, view, offset, limit) {
     switch (type.tag) {
         case 'scalar': {
             const width = scalarWidth(type.scalar);
@@ -464,60 +578,77 @@ function readWireValue(type, view, offset, limit) {
             value.set(new Uint8Array(view.buffer, view.byteOffset + offset + 4, count));
             return { value: value, next: offset + 4 + count };
         }
-        case 'record': {
-            const value = {};
-            let cursor = offset;
-            for (const field of type.fields) {
-                const read = readWireValue(field.type, view, cursor, limit);
-                defineValue(value, field.name, read.value);
-                cursor = read.next;
-            }
-            return { value: value, next: cursor };
-        }
-        case 'union': {
-            bounds(view, offset, 4, 'union discriminator');
-            if (offset + 4 > limit) fail('value exceeds the frame limit');
-            const discriminator = view.getUint32(offset, true);
-            const found = type.cases.find((entry) => entry.discriminator === discriminator);
-            if (!found) return fail('union discriminator ' + discriminator + ' is not a declared case');
-            let cursor = offset + 4;
-            if (!found.payload.length) return { value: { tag: found.name }, next: cursor };
-            const items = [];
-            for (const payload of found.payload) {
-                const read = readWireValue(payload, view, cursor, limit);
-                items.push(read.value);
-                cursor = read.next;
-            }
-            return { value: { tag: found.name, items: items }, next: cursor };
-        }
-        case 'vector': {
-            bounds(view, offset, 4, 'vector count');
-            if (offset + 4 > limit) fail('value exceeds the frame limit');
-            const count = view.getUint32(offset, true);
-            const minimum = minimumWidth(type.element);
-            const remaining = limit - (offset + 4);
-            if (minimum === 0) {
-                if (count > ZERO_WIDTH_ELEMENT_CAP)
-                    return fail(
-                        'vector of zero-width elements exceeds the ' +
-                            ZERO_WIDTH_ELEMENT_CAP +
-                            '-element cap',
-                    );
-            } else if (count > Math.floor(remaining / minimum))
-                return fail('vector element count exceeds the frame limit');
-            const value = [];
-            let cursor = offset + 4;
-            for (let index = 0; index < count; index++) {
-                const read = readWireValue(type.element, view, cursor, limit);
-                value.push(read.value);
-                cursor = read.next;
-            }
-            return { value: value, next: cursor };
-        }
         default:
             return fail('unknown wire type ' + String(type.tag));
     }
 }
+
+function readRecord(type, view, offset, limit, depth) {
+    const value = {};
+    let cursor = offset;
+    for (const field of type.fields) {
+        const child = field.type.tag === 'ref' ? enterRef(field.type, depth) : field.type;
+        const level = child === field.type ? depth : depth + 1;
+        const read = READ[child.tag](child, view, cursor, limit, level);
+        defineValue(value, field.name, read.value);
+        cursor = read.next;
+    }
+    return { value: value, next: cursor };
+}
+
+function readUnion(type, view, offset, limit, depth) {
+    bounds(view, offset, 4, 'union discriminator');
+    if (offset + 4 > limit) fail('value exceeds the frame limit');
+    const discriminator = view.getUint32(offset, true);
+    const found = type.cases.find((entry) => entry.discriminator === discriminator);
+    if (!found) return fail('union discriminator ' + discriminator + ' is not a declared case');
+    let cursor = offset + 4;
+    if (!found.payload.length) return { value: { tag: found.name }, next: cursor };
+    const items = [];
+    for (const payload of found.payload) {
+        const child = payload.tag === 'ref' ? enterRef(payload, depth) : payload;
+        const read = READ[child.tag](child, view, cursor, limit, child === payload ? depth : depth + 1);
+        items.push(read.value);
+        cursor = read.next;
+    }
+    return { value: { tag: found.name, items: items }, next: cursor };
+}
+
+function readVector(type, view, offset, limit, depth) {
+    bounds(view, offset, 4, 'vector count');
+    if (offset + 4 > limit) fail('value exceeds the frame limit');
+    const count = view.getUint32(offset, true);
+    const minimum = minimumWidth(type.element, []);
+    const remaining = limit - (offset + 4);
+    if (minimum === 0) {
+        if (count > ZERO_WIDTH_ELEMENT_CAP)
+            return fail(
+                'vector of zero-width elements exceeds the ' + ZERO_WIDTH_ELEMENT_CAP + '-element cap',
+            );
+    } else if (count > Math.floor(remaining / minimum))
+        return fail('vector element count exceeds the frame limit');
+    const value = [];
+    let cursor = offset + 4;
+    const element = type.element;
+    const child = element.tag === 'ref' ? enterRef(element, depth) : element;
+    const level = child === element ? depth : depth + 1;
+    const readChild = READ[child.tag];
+    for (let index = 0; index < count; index++) {
+        const read = readChild(child, view, cursor, limit, level);
+        value.push(read.value);
+        cursor = read.next;
+    }
+    return { value: value, next: cursor };
+}
+
+const READ = {
+    scalar: readLeaf,
+    string: readLeaf,
+    bytes: readLeaf,
+    record: readRecord,
+    union: readUnion,
+    vector: readVector,
+};
 
 function readArguments(parameters, view, offset, limit) {
     const values = [];
@@ -533,28 +664,28 @@ function readArguments(parameters, view, offset, limit) {
 function writeArgumentFrame(parameters, values) {
     if (values.length !== parameters.length)
         fail('expected ' + parameters.length + ' arguments, got ' + values.length);
-    const checked = parameters.map((parameter, index) => assertWireValue(parameter, values[index]));
+    const checked = parameters.map((parameter, index) => assertWireValue(parameter, values[index], 0));
     let size = 0;
     parameters.forEach((parameter, index) => {
-        size = checkedLength(size + sizeChecked(parameter, checked[index]), 'argument frame');
+        size = checkedLength(size + sizeChecked(parameter, checked[index], 0), 'argument frame');
     });
     const bytes = new Uint8Array(size);
     const view = new DataView(bytes.buffer);
     let offset = 0;
     parameters.forEach((parameter, index) => {
-        offset += writeChecked(parameter, checked[index], view, offset);
+        offset += writeChecked(parameter, checked[index], view, offset, 0);
     });
     return bytes;
 }
 
 function outcomeFrame(status, type, value) {
-    const checked = assertWireValue(type, value);
-    const payloadLength = checkedLength(sizeChecked(type, checked), 'outcome payload');
+    const checked = assertWireValue(type, value, 0);
+    const payloadLength = checkedLength(sizeChecked(type, checked, 0), 'outcome payload');
     const bytes = new Uint8Array(HEADER_BYTES + payloadLength);
     const view = new DataView(bytes.buffer);
     view.setUint32(0, payloadLength, true);
     view.setUint32(4, status, true);
-    writeChecked(type, checked, view, HEADER_BYTES);
+    writeChecked(type, checked, view, HEADER_BYTES, 0);
     return bytes;
 }
 
@@ -858,6 +989,14 @@ ${
             error instanceof WebAssembly.RuntimeError
         ) {
             const trapCode = recordedTrapCode;
+            // The guest refused (or could not build) a value nested past the wire depth cap: the
+            // same invalid-value the loader reports for a host value past it.
+            if (trapCode === TRAP_WIRE_DEPTH)
+                return makeError(
+                    'invalid-value',
+                    'guest value nests deeper than the ' + MAX_DEPTH + '-level wire depth cap',
+                    { trapCode: trapCode, cause: error },
+                );
             const diagnostic = trapCode === undefined ? undefined : diagnostics[trapCode - 10];
             const message =
                 String(error) +
@@ -1017,8 +1156,24 @@ const wireTsType = (type: WasmWireType): string => {
             return type.cases.length ? type.cases.map(unionCaseType).join(' | ') : 'never';
         case 'vector':
             return `ReadonlyArray<${wireTsType(type.element)}>`;
+        case 'ref':
+            // A recursive nominal is a named, self-referential alias (see `definitionAliases`).
+            return definitionName(type.id);
     }
 };
+
+const definitionName = (id: number): string => `WireType${id}`;
+
+/** One exported alias per recursive nominal definition; a body may name itself or another. */
+const definitionAliases = (boundary: WasmBoundary): string =>
+    boundary.definitions.length
+        ? `/** Recursive nominal wire types, named by definition index. */\n${boundary.definitions
+              .map(
+                  (definition, id) =>
+                      `export type ${definitionName(id)} = ${wireTsType(definition)};`,
+              )
+              .join('\n')}\n\n`
+        : '';
 
 const unionCaseType = (entry: WasmWireUnion['cases'][number]): string =>
     entry.payload.length
@@ -1092,7 +1247,7 @@ export type HostError<E extends string, Items extends readonly unknown[] = never
         : { readonly tag: E; readonly items: Items };
 };
 
-/** Hosted operation implementations. Every declared operation must be supplied. */
+${definitionAliases(boundary)}/** Hosted operation implementations. Every declared operation must be supplied. */
 export interface ProgramOperations {
 ${hosts}
 }

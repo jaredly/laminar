@@ -360,7 +360,7 @@ impl Console {
     putTree :: (Tree) => ()
     fn putTree(value) { () }
 }`;
-    it('accepts record, bytes and List wire shapes and refuses a recursive nominal, including unused declarations', () => {
+    it('accepts record, bytes, List and recursive nominal wire shapes, including unused declarations', () => {
         const result = validate({
             root: '/app/main.lm',
             modules: { '/app/Console.lm': mixedSource, '/app/main.lm': 'import Console\n()' },
@@ -372,22 +372,8 @@ impl Console {
             ],
             exports: [],
         });
-        // Stage 3 carries `List(t)` too; only the recursive nominal is still refused, by name,
-        // even though the application never calls any of them.
-        expect(result.ok).toBe(false);
-        if (result.ok) return;
-        const wire = result.diagnostics.filter(
-            (entry) => entry.code === 'boundary/wasm-wire-recursive',
-        );
-        expect(wire).toHaveLength(1);
-        expect(wire[0]?.message).toContain('putTree parameter 0 is a recursive nominal');
-        expect(result.diagnostics.some((entry) => entry.code === 'boundary/wasm-wire-list')).toBe(
-            false,
-        );
-        const refused = result.diagnostics.map((entry) => entry.message).join('\n');
-        expect(refused).not.toContain('putRecord');
-        expect(refused).not.toContain('putBytes');
-        expect(refused).not.toContain('putList');
+        // Stage 3 carries `List(t)` and recursive nominals (named definitions with a depth cap).
+        expect(result.ok).toBe(true);
     });
 
     it('accepts an exported entry with a checked error', () => {

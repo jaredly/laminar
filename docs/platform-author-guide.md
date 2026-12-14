@@ -86,13 +86,14 @@ Everything here is a declaration edit. See the adapter conventions below for how
 spells it.
 
 The direct Wasm profile (`wasm-direct-node`) is narrower: it accepts unit, `Bool`, `U8`, `U32`,
-`Int`, `U64`, `Float`, `String`, `Vector(U8)` bytes, closed records, closed unions, `Vector(t)`
-vectors, `List(t)` lists and checked-error payloads, even when nothing calls the declaration. A
-recursive nominal is `boundary/wasm-wire-recursive` and a resource is
-`boundary/wasm-wire-resource` (stage 3 / ABI 2); any other compound shape is
-`boundary/wasm-wire-unsupported`. A `List(t)` crosses as the same wire list as a `Vector(t)` (an
-`Array`; `List(U8)` is a `number[]`); the guest converts its nil/cons chain with loops, so a list's
-length costs arena memory but no stack.
+`Int`, `U64`, `Float`, `String`, `Vector(U8)` bytes, closed and nominal records, closed unions and
+nominal sums (including recursive ones, to the 1000-level depth cap), `Vector(t)` vectors,
+`List(t)` lists and checked-error payloads, even when nothing calls the declaration. A resource is
+`boundary/wasm-wire-resource` (ABI 2); any other compound shape is `boundary/wasm-wire-unsupported`.
+A `List(t)` crosses as the same wire list as a `Vector(t)` (an `Array`; `List(U8)` is a `number[]`);
+the guest converts its nil/cons chain with loops, so a list's length costs arena memory but no
+stack. A recursive type costs stack per level of nesting (one frame in the guest, one in the
+loader), which is why the depth cap exists and was measured against the engines' stacks.
 
 | Type at a hosted signature | C / Go / `ts-node` | `wasm-direct-node` (JavaScript value) |
 | --- | --- | --- |
@@ -105,7 +106,8 @@ length costs arena memory but no stack.
 | closed record (structural) | yes | yes (plain object) |
 | nominal record or non-recursive nominal sum (`type T := ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) |
-| recursive type, resource | yes | no, stage 3 / ABI 2 |
+| recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) |
+| resource | yes | no, ABI 2 |
 
 On the direct Wasm profile an entry with a non-empty checked-error row returns
 `{ status: 'ok', value }` or `{ status: 'declared-error', error: { tag, items? } }`; an entry
