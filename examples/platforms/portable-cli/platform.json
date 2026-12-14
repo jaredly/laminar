@@ -64,6 +64,23 @@
         "entry": "driver.ts",
         "operations": "host.ts"
       }
+    },
+    {
+      "id": "local:portable-cli/wasm-direct-node",
+      "profile": "wasm-direct-node",
+      "abiVersion": 1,
+      "operations": {
+        "Console.line": "line"
+      },
+      "exports": {
+        "platformRun": "platformRun"
+      },
+      "product": "executable",
+      "assembly": {
+        "module": "host/wasm",
+        "entry": "driver.mjs",
+        "operations": "host.mjs"
+      }
     }
   ]
 }

@@ -1,6 +1,7 @@
 # Plan: explicit platforms on the direct Wasm backend
 
-Status: proposed. Follow-up to the [direct Wasm codegen plan](wasm-codegen-plan.md).
+Status: Stage 1 (the direct Node vertical slice) is implemented as of 2026-12-13; stages 2–3
+remain proposed. Follow-up to the [direct Wasm codegen plan](wasm-codegen-plan.md).
 
 ## Goal and first release
 

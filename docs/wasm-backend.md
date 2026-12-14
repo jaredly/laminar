@@ -17,9 +17,116 @@ bun run test:wasm
 `emit` and `build` both write the binary directly. The bundled `laminar:default` platform
 (inferred for headerless apps) supports `Console.print` and `Console.write` here. It returns an
 `i32` exit status and does not write a result-protocol line. Standalone mode retains the result
-protocol. Synchronous stdin, files, tasks/channels, foreign platform operations, and public
-library exports are not implemented. Custom platforms use their own adapters; there is no
-custom direct Wasm adapter.
+protocol. Synchronous stdin, files, tasks/channels, and public library exports are not
+implemented. Explicit platforms can select the `wasm-direct-node` profile described below; its
+hosted operations, program arguments and exit policy belong to an authored Node host.
+
+## Explicit platforms: `wasm-direct-node`
+
+An application with `app { pf: platform "../path" }` keeps its checked platform contract and can
+run on the direct backend through a manifest adapter. `--target wasm` selects the adapter whose
+`"profile"` is `"wasm-direct-node"` (this is separate from standalone `--target wasm`, which
+still emits a raw module and prints the result protocol).
+
+```json
+{
+  "id": "local:portable-cli/wasm-direct-node",
+  "profile": "wasm-direct-node",
+  "abiVersion": 1,
+  "operations": { "Console.line": "line" },
+  "exports": { "platformRun": "platformRun" },
+  "product": "executable",
+  "assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
+}
+```
+
+`assembly.module` is the package-relative host directory. `entry` and `operations` are paths
+**inside** that module. Both are authored ESM `.mjs` files: nothing compiles the host, so adding an
+operation is a declaration, a `platform.json` and a host edit. `emit` stages the complete
+inventory without running the host; `build` adds only an executable bit and shebang; neither
+needs C, Go, `tsc` or `emcc`. `run` needs Node, but only to execute the authored host.
+
+The operations module exports one function per declared operation symbol. The entry reads the
+generated loader and `program.wasm` from `laminar_generated/` and owns startup and the exit
+status, exactly like the C/Go/TypeScript drivers:
+
+```js
+// host/wasm/host.mjs
+export function line(text) {
+    if (process.argv.includes('--fail-output'))
+        return { status: 'declared-error', error: { tag: 'OutputFailed' } };
+    process.stdout.write(`${text}\n`);
+    return { status: 'ok', value: null };
+}
+
+// host/wasm/driver.mjs
+import { readFileSync } from 'node:fs';
+import { createProgram } from '../../laminar_generated/loader.mjs';
+import * as operations from './host.mjs';
+
+const program = createProgram(
+    readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url)),
+    operations,
+);
+try {
+    process.exitCode = Number(program.platformRun());
+} catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 70; // fatal, host fault, invalid value or lifecycle refusal
+}
+```
+
+`createProgram(source, operations, options?)` accepts the `.wasm` bytes, an `ArrayBuffer` or a
+compiled `WebAssembly.Module`. It returns one synchronous method per exported entry and one
+`bridgeVersion` property; it never exposes the instance, memory, allocator, table indices or
+boxed values. Before instantiating an entry it checks that every declared operation symbol,
+including unused ones, is an own callable property of `operations`. A successful entry returns
+its decoded value; a failure throws `Error & {status}`.
+
+Public data mapping:
+
+| Laminar | JavaScript |
+| --- | --- |
+| unit | `null` |
+| `Bool` | `boolean` |
+| `U8`, `U32`, `Float` | `number` |
+| `Int`, `U64` | `bigint` (a `number` is rejected, never rounded) |
+| `String` | `string` (unpaired surrogates are rejected) |
+
+A hosted implementation returns `{ status: 'ok', value }` or
+`{ status: 'declared-error', error: { tag: '<CanonicalCase>' } }`. The tag is the Laminar case
+name; the loader maps it to the boundary's one-based discriminator, so the numbers need not
+agree. A malformed result, an undeclared tag, a thenable or an invalid value is `invalid-value`.
+A thrown host exception is `host-fault` (with the original as `cause`); a guest trap is `fatal`;
+calling an entry again after completion or failure is `lifecycle`. The platform driver decides
+what each failure means. The `portable-cli` driver catches a hosted `OutputFailed` inside
+Laminar and returns 74, and maps every thrown loader error to 70, matching the C/Go/TS hosts.
+
+The private bridge is versioned independently of boundary ABI 1. The module imports
+`laminar_host.host_call(operationId, argsPointer, argsLength)`, and exports `memory`,
+`allocate`, `reset`, `bridge_version` and one `entry_<n>` thunk per manifest root. The loader
+supplies the instance's `laminar` formatting/printing plumbing and the private host import; a
+bridge-version mismatch or missing export fails before any entry runs. Frames are bounded,
+little-endian, length-prefixed UTF-8; malformed or out-of-bounds frames trap with code 7 and
+poison the instance.
+
+The stage-1 wire subset is `()`, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`, and
+nullary checked-error cases raised by hosted operations. Compound shapes and checked errors
+returned from a public entry are rejected at boundary validation
+(`boundary/wasm-wire-unsupported`, `boundary/wasm-entry-error`), including declarations the
+program never calls, rather than failing later during lowering. Stage 2 extends this to byte
+vectors, records, unions and error payloads.
+
+```sh
+bun cli/laminar.ts check examples/platforms/hello-cli/main.lm --target wasm
+bun cli/laminar.ts emit examples/platforms/hello-cli/main.lm --target wasm -o /tmp/hello-emit
+bun cli/laminar.ts build examples/platforms/hello-cli/main.lm --target wasm -o /tmp/hello-build
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target wasm
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target wasm -- --fail-output   # exit 74
+```
+
+`examples/platforms/portable-cli` supplies this adapter in `host/wasm`; its C, Go and TypeScript
+adapters are unchanged.
 
 ## Compiler and runner APIs
 
@@ -147,13 +254,13 @@ is not excluded. The principal remaining language/runtime gap is concurrency:
 
 - **Tasks and channels:** spawn/detached calls, sleep, and channel creation/send/receive
   have no implementation. There is no scheduler or suspension/resumption protocol.
-- **Host services:** only stdout is provided. Effectful host operations (`getInput`,
-  `waitKey`, files, network/handles) are platform operations, and there is no direct Wasm
-  platform adapter: `demo-io` provides C, Go and TypeScript/Node adapters and `demo-net`
-  provides a Go adapter, but neither has a Wasm adapter. Those operations are unsupported
-  here. Random numbers are implemented, with the seed policy described above. Unsupported
-  imports fail during compilation; they do not fall back to another backend or the reference
-  evaluator.
+- **Host services:** the bundled platform provides only stdout. Effectful host operations
+  (`getInput`, files, network/handles) are platform operations. Explicit platforms can add them
+  through `wasm-direct-node`, but the stage-1 wire subset is scalar/string only, so `demo-io`'s
+  byte vectors and `Vector(Int)` (and therefore its file/input adapter) wait for stage 2;
+  `demo-net` still has only a Go adapter. Random numbers are implemented, with the seed policy
+  described above. Unsupported imports fail during compilation; they do not fall back to another
+  backend or the reference evaluator.
 
 The acceptance corpus exercises these synchronous features; it is not a claim that every
 program accepted by the frontend has been tested on Wasm. In particular, the stdin/file
@@ -170,13 +277,14 @@ fixtures check rejection rather than execution.
 - **Recursion is partly stack-bounded.** A self tail call becomes a loop, but other source
   recursion uses engine calls and can overflow the engine stack. Some generated copy,
   equality, and disposal helpers also recurse through data.
-- **The ABI is internal.** There are no parameterized public entries, library exports,
-  foreign callbacks, or direct platform adapters. A function-valued result is printed as
-  `"<function>"`, not returned as a callable host handle. The boxed layout is not compatible
-  with C/Emscripten layouts, and `call_indirect` checks core signatures by arity rather
-  than distinguishing every Laminar layout. Layout compatibility relies on concrete-IR
-  verification. The encoder caps signatures at 1,000 parameters/results; the hidden
-  environment consumes one parameter, leaving at most 999 source arguments.
+- **The ABI is internal.** `wasm-direct-node` exposes parameterized platform entries through
+  the generated loader, but there are no library exports, foreign callbacks, retained handles
+  or direct browser adapters yet. A function-valued result is printed as `"<function>"`, not
+  returned as a callable host handle. The boxed layout is not compatible with C/Emscripten
+  layouts, and `call_indirect` checks core signatures by arity rather than distinguishing every
+  Laminar layout. Layout compatibility relies on concrete-IR verification. The encoder caps
+  signatures at 1,000 parameters/results; the hidden environment consumes one parameter,
+  leaving at most 999 source arguments.
 - **The binary needs its host adapter.** It is not a self-contained WASI executable.
   Formatting, UTF-8 output, string equality, and Float remainder use `laminar` imports.
   Parsed JSON results can lose precision for large integers, although the protocol text
@@ -200,9 +308,10 @@ fixtures check rejection rather than execution.
    remains is reclaiming the storage a looped pass allocates during execution (item 2), so a
    very deep loop does not exhaust the arena, and engine compatibility tests for the loop
    shape.
-4. **Define a public host boundary.** Add parameter/result marshalling, owned handles,
-   callbacks, lifetime and re-entry rules, and direct platform adapters. Version the host
-   import contract; a WASI profile would be a separate target/runtime choice.
+4. **Broaden the public host boundary.** Stage 2 adds byte vectors, records, unions and error
+   payloads (then non-byte vectors and checked errors from public entries), followed by owned
+   handles, callbacks and a distinct direct browser profile. Version the host import contract;
+   a WASI profile would be a separate target/runtime choice.
 5. **Add services and concurrency deliberately.** Extend declared host capabilities for
    stdin/files/network, then provide the scheduler and channel/task operations needed for
    suspending programs while preserving lens restoration and checked-error propagation.
@@ -215,9 +324,17 @@ or a commitment to its original phase ordering.
 
 The `laminar` import module supplies scalar/UTF-8 printing and formatting, string equality,
 Float remainder, and trap reporting. Formatting helpers allocate their UTF-8 results through
-the instance's allocator; they perform no Laminar evaluation. The instance exports `main`,
-`memory`, `heap`, `rng`, and the internal `allocate` helper. These are runner plumbing,
-not a stable foreign-library ABI.
+the instance's allocator; they perform no Laminar evaluation. In standalone mode the instance
+exports `main`, `memory`, `heap`, `rng`, and the internal `allocate` helper. These are runner
+plumbing, not a stable foreign-library ABI.
+
+In the `wasm-direct-node` platform mode the generated loader, not the standalone runner, owns
+that plumbing and adds the private `laminar_host.host_call` import. The instance exports
+`entry_<n>` thunks plus `memory`, `allocate`, `reset` and `bridge_version` instead of `main`;
+each thunk reads an argument frame and publishes an outcome frame. The loader validates the
+bridge version and required exports before any entry runs, and it supplies no output sink,
+because the authored host owns I/O through hosted operations. The `.wasm` is still not a
+self-contained WASI executable.
 
 The required `test/wasm` gate checks the shared execution corpus against both the reference
 interpreter and directly generated modules on Bun, then runs the same binaries under Node

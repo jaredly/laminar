@@ -85,6 +85,12 @@ At a hosted signature the boundary accepts:
 Everything here is a declaration edit. See the adapter conventions below for how each backend
 spells it.
 
+The direct Wasm profile (`wasm-direct-node`) is narrower at stage 1: it accepts unit, `Bool`,
+`U8`, `U32`, `Int`, `U64`, `Float`, `String`, and nullary checked-error cases raised by hosted
+operations. A compound shape is `boundary/wasm-wire-unsupported`, and a checked error returned
+from a public entry is `boundary/wasm-entry-error` until stage 2, even when nothing calls the
+declaration.
+
 ### Adapter conventions
 
 | | C (`c-native`) | Go (`go-native`) | TypeScript (`ts-node`) |
@@ -129,6 +135,60 @@ Rules every adapter must follow:
   test checks every manifest symbol against the TypeScript host's exports for this reason.
 - **Trust model.** Hosts are trusted foreign code. Handle checks catch mistakes and are not a
   sandbox.
+
+The direct Wasm profile (`wasm-direct-node`, selected by `--target wasm` on an explicit
+platform) uses authored ESM instead of a compiled language. An operation is an
+`export function f(...)` returning `{ status: 'ok', value }` or
+`{ status: 'declared-error', error: { tag: 'Case' } }`; any other exception is a host fault.
+Unit is `null`, `Int`/`U64` are `bigint`, and adding an operation is still a declaration plus
+`platform.json` plus a host edit, with no compiler change.
+
+#### Direct Wasm adapter layout
+
+```text
+host/wasm/
+  driver.mjs    # entry: reads laminar_generated/, owns exit status
+  host.mjs      # operations: one export per declared symbol
+laminar_generated/
+  program.wasm  # emitted binary
+  loader.mjs    # generated createProgram(bytes, operations)
+```
+
+```js
+// host/wasm/host.mjs
+export function line(text) {
+    process.stdout.write(`${text}\n`);
+    return { status: 'ok', value: null };
+}
+
+// host/wasm/driver.mjs
+import { readFileSync } from 'node:fs';
+import { createProgram } from '../../laminar_generated/loader.mjs';
+import * as operations from './host.mjs';
+
+const program = createProgram(
+    readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url)),
+    operations,
+);
+try {
+    process.exitCode = Number(program.platformRun());
+} catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 70;
+}
+```
+
+The manifest names the host directory and the two files inside it:
+
+```json
+"assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
+```
+
+`emit` and `build` do not import the host or need C, Go, `tsc` or `emcc`; `run` needs Node only
+to execute it. A missing operation symbol fails when `createProgram` is called, before any
+entry, including symbols the program never uses. See the
+[direct Wasm backend](wasm-backend.md#explicit-platforms-wasm-direct-node) for the value
+mapping, the `ok`/`declared-error` protocol and the lifecycle/fatal exit policy.
 
 ### Linking details that surprised the walkthrough
 

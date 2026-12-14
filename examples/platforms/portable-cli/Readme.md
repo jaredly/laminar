@@ -1,9 +1,9 @@
 # Local CLI platform (platforms phases 1–4)
 
 One application, one checked public `Console` module and one synchronous entry run on C/native,
-Go/native and TypeScript/Node. The local bridge uses the completed host-boundary validator,
-generators, assembler and artifact runner. Run these commands from `ts/`, with clang and Go
-installed respectively:
+Go/native, TypeScript/Node and the direct Wasm backend. The local bridge uses the completed
+host-boundary validator, generators, assembler and artifact runner. Run these commands from
+`ts/`, with clang and Go installed respectively:
 
 ```sh
 bun examples/platforms/portable-cli/run.ts c-native /tmp/laminar-cli-c
@@ -80,9 +80,11 @@ operations, and every selected adapter must bind all of them. Existing boundary 
 C/Go wrapper lowering supply ownership, checked errors, effects and generated foreign bindings.
 `buildBoundaryFixture` remains only for boundary-specific tests.
 
-C/native, Go/native and TypeScript/Node (`ts-node`) adapters are available here. The TypeScript
-adapter imports hosted operations from its host module and compiles with the checkout's pinned
-TypeScript compiler. Emscripten Node has a separate profile and product path but is not advertised
+C/native, Go/native, TypeScript/Node (`ts-node`) and direct Wasm (`wasm-direct-node`) adapters
+are available here. The TypeScript adapter imports hosted operations from its host module and
+compiles with the checkout's pinned TypeScript compiler. The direct Wasm adapter uses authored
+ESM in `host/wasm/`: no host compilation is involved, and only Node is needed to run the host.
+Emscripten Node has a separate profile and product path but is not advertised
 by this example until a usable local `emcc` can run the shared corpus; application-type derivation
 remains the next phase of the parent plan.
 
@@ -114,11 +116,21 @@ bun cli/laminar.ts emit examples/platforms/hello-cli/main.lm --target native -o 
 bun cli/laminar.ts build examples/platforms/hello-cli/main.lm --target go -o /tmp/hello-build
 bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target ts --optimize
 bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target ts -- --fail-output     # exit 74
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target wasm
+bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target wasm -- --fail-output   # exit 74
+bun cli/laminar.ts emit examples/platforms/hello-cli/main.lm --target wasm -o /tmp/hello-wasm-emit
+bun cli/laminar.ts build examples/platforms/hello-cli/main.lm --target wasm -o /tmp/hello-wasm-build
 ```
 
 `--target ts` emits `laminar_generated/program.ts`, snapshots the TypeScript host module and
 compiles both with the pinned compiler; the resulting `dist/` script runs under Node. The
 application and checked-error behavior match the C and Go adapters.
+
+`--target wasm` selects the direct Wasm adapter. `emit` and `build` write
+`laminar_generated/program.wasm` plus the generated loader and stage the authored
+`host/wasm/*.mjs` files; neither compiles host code nor needs clang, Go, `tsc` or `emcc`. Only
+`run` needs Node, to execute the host. The driver maps a hosted `OutputFailed` to 74 and every
+unexpected loader failure to 70, matching the other adapters.
 
 `../async-cli` is a TypeScript-only platform whose contract requires a task-using `main`. Its
 runtime service table authorizes `spawn`, channels and `sleep`, and exported wrappers drive the
