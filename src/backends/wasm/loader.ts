@@ -5,7 +5,13 @@
 // The generated codec mirrors `bridge.ts` byte-for-byte; `test/wasm/platform.test.ts` cross-checks
 // the two so they cannot drift. Keep the frame layout (little-endian scalars, u32-length UTF-8 and
 // the `[u32 payloadLength][u32 status]` header) in lockstep with `bridge.ts`.
-import { BRIDGE_VERSION, type WasmBoundary, type WasmWireValue } from './bridge.ts';
+import {
+    BRIDGE_VERSION,
+    MAX_BRIDGE_FRAME_BYTES,
+    type WasmBoundary,
+    type WasmWireType,
+    type WasmWireUnion,
+} from './bridge.ts';
 
 export type WasmLoaderFiles = {
     /** ESM `.mjs` source, standalone (no imports). */
@@ -36,7 +42,7 @@ const STATUS_DECLARED_ERROR = 1;
 const HEADER_BYTES = 8;
 // A frame this large cannot be a legitimate argument, result or response. The arena limit
 // (maxMemoryPages) is a different, later failure: a valid encoding may still exhaust it.
-const MAX_FRAME_BYTES = 64 * 1024 * 1024;
+const MAX_FRAME_BYTES = ${MAX_BRIDGE_FRAME_BYTES};
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
 const U64_MAX = 2n ** 64n - 1n;
@@ -59,7 +65,7 @@ function fail(message) {
     throw makeError('invalid-value', message);
 }
 
-function fixedWidth(kind) {
+function scalarWidth(kind) {
     switch (kind) {
         case 'unit':
             return 0;
@@ -72,12 +78,38 @@ function fixedWidth(kind) {
         case 'u64':
         case 'float':
             return 8;
-        case 'string':
-            return undefined;
         default:
-            return fail('unknown wire kind ' + String(kind));
+            return fail('unknown wire scalar ' + String(kind));
     }
 }
+
+// The smallest encoded width of one element; bounds a claimed vector count by the bytes left.
+function minimumWidth(type) {
+    switch (type.tag) {
+        case 'scalar':
+            return scalarWidth(type.scalar);
+        case 'string':
+        case 'bytes':
+        case 'vector':
+            return 4;
+        case 'record':
+            return type.fields.reduce((total, field) => total + minimumWidth(field.type), 0);
+        case 'union': {
+            let best = Infinity;
+            for (const entry of type.cases) {
+                let total = 4;
+                for (const payload of entry.payload) total += minimumWidth(payload);
+                if (total < best) best = total;
+            }
+            return best === Infinity ? fail('union has no cases') : best;
+        }
+        default:
+            return fail('unknown wire type ' + String(type.tag));
+    }
+}
+
+// A vector whose elements have zero encoded width is capped at this many elements.
+const ZERO_WIDTH_ELEMENT_CAP = 2 ** 24;
 
 function assertInteger(kind, value, min, max) {
     if (typeof value !== 'number' || !Number.isInteger(value))
@@ -111,16 +143,28 @@ function utf8(value) {
     return ENCODER.encode(assertWellFormed(value));
 }
 
-// The flat codec below encodes scalars and strings; a recursive wire type is refused until the
-// per-type generated codecs land (stage 2). Boundary validation refuses compound shapes first,
-// so this is defense in depth.
-function kindOf(type) {
-    if (type.tag === 'scalar') return type.scalar;
-    if (type.tag === 'string') return 'string';
-    return fail('wire type ' + type.tag + ' needs the per-type generated codec');
+// A field named __proto__ must be an own property, not a prototype write.
+function defineValue(target, key, value) {
+    Object.defineProperty(target, key, {
+        value: value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    });
 }
 
-function assertWireValue(kind, value) {
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function recordField(value, name) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, name);
+    if (!descriptor || !('value' in descriptor))
+        return fail('record is missing field ' + JSON.stringify(name));
+    return descriptor.value;
+}
+
+function assertScalar(kind, value) {
     switch (kind) {
         case 'unit':
             if (value !== null && value !== undefined) return fail('unit expects null');
@@ -139,11 +183,79 @@ function assertWireValue(kind, value) {
         case 'float':
             if (typeof value !== 'number') return fail('float expects a number');
             return value;
+        default:
+            return fail('unknown wire scalar ' + String(kind));
+    }
+}
+
+// Validate a host value for a wire type and return a fresh checked copy: records become new
+// objects keyed by field name, unions { tag, items } (items omitted when nullary), vectors new
+// arrays. Bytes stay the caller's Uint8Array here; the writer copies them into the frame at once.
+function assertWireValue(type, value) {
+    switch (type.tag) {
+        case 'scalar':
+            return assertScalar(type.scalar, value);
         case 'string':
             if (typeof value !== 'string') return fail('string expects a string');
             return assertWellFormed(value);
+        case 'bytes':
+            if (!(value instanceof Uint8Array))
+                return fail('bytes expects a Uint8Array, not a number array');
+            return value;
+        case 'record': {
+            if (!isPlainObject(value)) return fail('record expects a plain object');
+            const checked = {};
+            for (const field of type.fields)
+                defineValue(checked, field.name, assertWireValue(field.type, recordField(value, field.name)));
+            for (const key of Object.getOwnPropertyNames(value))
+                if (!type.fields.some((field) => field.name === key))
+                    return fail('record has an unexpected field ' + JSON.stringify(key));
+            return checked;
+        }
+        case 'union': {
+            if (!isPlainObject(value)) return fail('union expects { tag, items }');
+            const tag = value.tag;
+            const items = value.items;
+            if (typeof tag !== 'string') return fail('union expects a string tag');
+            const found = type.cases.find((entry) => entry.name === tag);
+            if (!found) return fail('union tag ' + JSON.stringify(tag) + ' is not a declared case');
+            if (!found.payload.length) {
+                if (items !== undefined && !(Array.isArray(items) && items.length === 0))
+                    return fail('nullary union case ' + JSON.stringify(tag) + ' carries no items');
+                return { tag: tag };
+            }
+            if (!Array.isArray(items))
+                return fail(
+                    'union case ' + JSON.stringify(tag) + ' expects ' + found.payload.length + ' items',
+                );
+            if (items.length !== found.payload.length)
+                return fail(
+                    'union case ' +
+                        JSON.stringify(tag) +
+                        ' expects ' +
+                        found.payload.length +
+                        ' items, got ' +
+                        items.length,
+                );
+            const checked = [];
+            for (let index = 0; index < items.length; index++) {
+                if (!(index in items))
+                    return fail('union case ' + JSON.stringify(tag) + ' has a hole in items');
+                checked.push(assertWireValue(found.payload[index], items[index]));
+            }
+            return { tag: tag, items: checked };
+        }
+        case 'vector': {
+            if (!Array.isArray(value)) return fail('vector expects an array');
+            const checked = [];
+            for (let index = 0; index < value.length; index++) {
+                if (!(index in value)) return fail('vector array has a hole');
+                checked.push(assertWireValue(type.element, value[index]));
+            }
+            return checked;
+        }
         default:
-            return fail('unknown wire kind ' + String(kind));
+            return fail('unknown wire type ' + String(type.tag));
     }
 }
 
@@ -153,10 +265,45 @@ function checkedLength(size, what) {
     return size;
 }
 
-function encodedSize(kind, value) {
-    const checked = assertWireValue(kind, value);
-    if (kind === 'string') return checkedLength(4 + utf8(checked).length, 'encoded string');
-    return checkedLength(fixedWidth(kind), 'encoded value');
+// Encoded size of an already-checked value.
+function sizeChecked(type, checked) {
+    switch (type.tag) {
+        case 'scalar':
+            return scalarWidth(type.scalar);
+        case 'string':
+            return 4 + utf8(checked).length;
+        case 'bytes':
+            return 4 + checked.length;
+        case 'record': {
+            let total = 0;
+            for (const field of type.fields)
+                total += sizeChecked(field.type, recordField(checked, field.name));
+            return total;
+        }
+        case 'union': {
+            const found = type.cases.find((entry) => entry.name === checked.tag);
+            let total = 4;
+            found.payload.forEach((payload, index) => {
+                total += sizeChecked(payload, checked.items[index]);
+            });
+            return total;
+        }
+        case 'vector': {
+            let total = 4;
+            for (const element of checked) {
+                total += sizeChecked(type.element, element);
+                if (total > MAX_FRAME_BYTES)
+                    fail('encoded vector exceeds the ' + MAX_FRAME_BYTES + '-byte frame limit');
+            }
+            return total;
+        }
+        default:
+            return fail('unknown wire type ' + String(type.tag));
+    }
+}
+
+function encodedSize(type, value) {
+    return checkedLength(sizeChecked(type, assertWireValue(type, value)), 'encoded value');
 }
 
 function bounds(view, offset, length, what) {
@@ -179,84 +326,182 @@ function bounds(view, offset, length, what) {
         );
 }
 
-function writeWireValue(kind, value, view, offset) {
-    const checked = assertWireValue(kind, value);
-    if (kind === 'string') {
-        const bytes = utf8(checked);
-        bounds(view, offset, 4 + bytes.length, 'string');
-        view.setUint32(offset, bytes.length, true);
-        new Uint8Array(view.buffer, view.byteOffset + offset + 4, bytes.length).set(bytes);
-        return 4 + bytes.length;
+function writeChecked(type, checked, view, offset) {
+    switch (type.tag) {
+        case 'scalar': {
+            const width = scalarWidth(type.scalar);
+            bounds(view, offset, width, type.scalar);
+            switch (type.scalar) {
+                case 'unit':
+                    break;
+                case 'bool':
+                    view.setUint8(offset, checked ? 1 : 0);
+                    break;
+                case 'u8':
+                    view.setUint8(offset, checked);
+                    break;
+                case 'u32':
+                    view.setUint32(offset, checked, true);
+                    break;
+                case 'int':
+                    view.setBigInt64(offset, checked, true);
+                    break;
+                case 'u64':
+                    view.setBigUint64(offset, checked, true);
+                    break;
+                case 'float':
+                    view.setFloat64(offset, checked, true);
+                    break;
+            }
+            return width;
+        }
+        case 'string':
+        case 'bytes': {
+            const bytes = type.tag === 'string' ? utf8(checked) : checked;
+            bounds(view, offset, 4 + bytes.length, type.tag);
+            view.setUint32(offset, bytes.length, true);
+            new Uint8Array(view.buffer, view.byteOffset + offset + 4, bytes.length).set(bytes);
+            return 4 + bytes.length;
+        }
+        case 'record': {
+            let cursor = offset;
+            for (const field of type.fields)
+                cursor += writeChecked(field.type, recordField(checked, field.name), view, cursor);
+            return cursor - offset;
+        }
+        case 'union': {
+            const found = type.cases.find((entry) => entry.name === checked.tag);
+            bounds(view, offset, 4, 'union');
+            view.setUint32(offset, found.discriminator, true);
+            let cursor = offset + 4;
+            found.payload.forEach((payload, index) => {
+                cursor += writeChecked(payload, checked.items[index], view, cursor);
+            });
+            return cursor - offset;
+        }
+        case 'vector': {
+            bounds(view, offset, 4, 'vector');
+            view.setUint32(offset, checked.length, true);
+            let cursor = offset + 4;
+            for (const element of checked)
+                cursor += writeChecked(type.element, element, view, cursor);
+            return cursor - offset;
+        }
+        default:
+            return fail('unknown wire type ' + String(type.tag));
     }
-    const width = fixedWidth(kind);
-    bounds(view, offset, width, kind);
-    switch (kind) {
-        case 'unit':
-            break;
-        case 'bool':
-            view.setUint8(offset, checked ? 1 : 0);
-            break;
-        case 'u8':
-            view.setUint8(offset, checked);
-            break;
-        case 'u32':
-            view.setUint32(offset, checked, true);
-            break;
-        case 'int':
-            view.setBigInt64(offset, checked, true);
-            break;
-        case 'u64':
-            view.setBigUint64(offset, checked, true);
-            break;
-        case 'float':
-            view.setFloat64(offset, checked, true);
-            break;
-    }
-    return width;
 }
 
-function readWireValue(kind, view, offset, limit) {
+function writeWireValue(type, value, view, offset) {
+    return writeChecked(type, assertWireValue(type, value), view, offset);
+}
+
+function readWireValue(type, view, offset, limit) {
     if (!Number.isInteger(limit) || limit < offset || limit > view.byteLength)
         fail('invalid frame limit ' + limit + ' for offset ' + offset);
-    const width = fixedWidth(kind);
-    if (width === undefined) {
-        bounds(view, offset, 4, 'string length');
-        const length = view.getUint32(offset, true);
-        bounds(view, offset + 4, length, 'string payload');
-        if (offset + 4 + length > limit) fail('string payload exceeds the frame limit');
-        const bytes = new Uint8Array(view.buffer, view.byteOffset + offset + 4, length);
-        let value;
-        try {
-            // ignoreBOM keeps a leading U+FEFF: a UTF-8 BOM is string content here, not a
-            // transport marker.
-            value = DECODER.decode(bytes);
-        } catch (error) {
-            return fail('string payload is not valid UTF-8');
+    switch (type.tag) {
+        case 'scalar': {
+            const width = scalarWidth(type.scalar);
+            bounds(view, offset, width, type.scalar);
+            if (offset + width > limit) fail('value exceeds the frame limit');
+            switch (type.scalar) {
+                case 'unit':
+                    return { value: null, next: offset };
+                case 'bool': {
+                    const byte = view.getUint8(offset);
+                    if (byte !== 0 && byte !== 1) fail('bool byte must be 0 or 1, got ' + byte);
+                    return { value: byte === 1, next: offset + 1 };
+                }
+                case 'u8':
+                    return { value: view.getUint8(offset), next: offset + 1 };
+                case 'u32':
+                    return { value: view.getUint32(offset, true), next: offset + 4 };
+                case 'int':
+                    return { value: view.getBigInt64(offset, true), next: offset + 8 };
+                case 'u64':
+                    return { value: view.getBigUint64(offset, true), next: offset + 8 };
+                default:
+                    return { value: view.getFloat64(offset, true), next: offset + 8 };
+            }
         }
-        return { value: value, next: offset + 4 + length };
-    }
-    bounds(view, offset, width, kind);
-    if (offset + width > limit) fail('value exceeds the frame limit');
-    switch (kind) {
-        case 'unit':
-            return { value: null, next: offset };
-        case 'bool': {
-            const byte = view.getUint8(offset);
-            if (byte !== 0 && byte !== 1) fail('bool byte must be 0 or 1, got ' + byte);
-            return { value: byte === 1, next: offset + 1 };
+        case 'string': {
+            bounds(view, offset, 4, 'string length');
+            const length = view.getUint32(offset, true);
+            bounds(view, offset + 4, length, 'string payload');
+            if (offset + 4 + length > limit) fail('string payload exceeds the frame limit');
+            const bytes = new Uint8Array(view.buffer, view.byteOffset + offset + 4, length);
+            let value;
+            try {
+                // ignoreBOM keeps a leading U+FEFF: a UTF-8 BOM is string content here, not a
+                // transport marker. decode() copies, so the result owns its storage.
+                value = DECODER.decode(bytes);
+            } catch (error) {
+                return fail('string payload is not valid UTF-8');
+            }
+            return { value: value, next: offset + 4 + length };
         }
-        case 'u8':
-            return { value: view.getUint8(offset), next: offset + 1 };
-        case 'u32':
-            return { value: view.getUint32(offset, true), next: offset + 4 };
-        case 'int':
-            return { value: view.getBigInt64(offset, true), next: offset + 8 };
-        case 'u64':
-            return { value: view.getBigUint64(offset, true), next: offset + 8 };
-        case 'float':
-            return { value: view.getFloat64(offset, true), next: offset + 8 };
+        case 'bytes': {
+            bounds(view, offset, 4, 'bytes length');
+            const count = view.getUint32(offset, true);
+            bounds(view, offset + 4, count, 'bytes payload');
+            if (offset + 4 + count > limit) fail('bytes payload exceeds the frame limit');
+            // Always a fresh copy, never a view of the frame or of linear memory.
+            const value = new Uint8Array(count);
+            value.set(new Uint8Array(view.buffer, view.byteOffset + offset + 4, count));
+            return { value: value, next: offset + 4 + count };
+        }
+        case 'record': {
+            const value = {};
+            let cursor = offset;
+            for (const field of type.fields) {
+                const read = readWireValue(field.type, view, cursor, limit);
+                defineValue(value, field.name, read.value);
+                cursor = read.next;
+            }
+            return { value: value, next: cursor };
+        }
+        case 'union': {
+            bounds(view, offset, 4, 'union discriminator');
+            if (offset + 4 > limit) fail('value exceeds the frame limit');
+            const discriminator = view.getUint32(offset, true);
+            const found = type.cases.find((entry) => entry.discriminator === discriminator);
+            if (!found) return fail('union discriminator ' + discriminator + ' is not a declared case');
+            let cursor = offset + 4;
+            if (!found.payload.length) return { value: { tag: found.name }, next: cursor };
+            const items = [];
+            for (const payload of found.payload) {
+                const read = readWireValue(payload, view, cursor, limit);
+                items.push(read.value);
+                cursor = read.next;
+            }
+            return { value: { tag: found.name, items: items }, next: cursor };
+        }
+        case 'vector': {
+            bounds(view, offset, 4, 'vector count');
+            if (offset + 4 > limit) fail('value exceeds the frame limit');
+            const count = view.getUint32(offset, true);
+            const minimum = minimumWidth(type.element);
+            const remaining = limit - (offset + 4);
+            if (minimum === 0) {
+                if (count > ZERO_WIDTH_ELEMENT_CAP)
+                    return fail(
+                        'vector of zero-width elements exceeds the ' +
+                            ZERO_WIDTH_ELEMENT_CAP +
+                            '-element cap',
+                    );
+            } else if (count > Math.floor(remaining / minimum))
+                return fail('vector element count exceeds the frame limit');
+            const value = [];
+            let cursor = offset + 4;
+            for (let index = 0; index < count; index++) {
+                const read = readWireValue(type.element, view, cursor, limit);
+                value.push(read.value);
+                cursor = read.next;
+            }
+            return { value: value, next: cursor };
+        }
         default:
-            return fail('unknown wire kind ' + String(kind));
+            return fail('unknown wire type ' + String(type.tag));
     }
 }
 
@@ -264,7 +509,7 @@ function readArguments(parameters, view, offset, limit) {
     const values = [];
     let cursor = offset;
     for (const parameter of parameters) {
-        const read = readWireValue(kindOf(parameter), view, cursor, limit);
+        const read = readWireValue(parameter, view, cursor, limit);
         values.push(read.value);
         cursor = read.next;
     }
@@ -274,42 +519,40 @@ function readArguments(parameters, view, offset, limit) {
 function writeArgumentFrame(parameters, values) {
     if (values.length !== parameters.length)
         fail('expected ' + parameters.length + ' arguments, got ' + values.length);
+    const checked = parameters.map((parameter, index) => assertWireValue(parameter, values[index]));
     let size = 0;
     parameters.forEach((parameter, index) => {
-        size = checkedLength(
-            size + encodedSize(kindOf(parameter), values[index]),
-            'argument frame',
-        );
+        size = checkedLength(size + sizeChecked(parameter, checked[index]), 'argument frame');
     });
     const bytes = new Uint8Array(size);
     const view = new DataView(bytes.buffer);
     let offset = 0;
     parameters.forEach((parameter, index) => {
-        offset += writeWireValue(kindOf(parameter), values[index], view, offset);
+        offset += writeChecked(parameter, checked[index], view, offset);
     });
     return bytes;
 }
 
-function writeOutcomeFrame(kind, value) {
-    if (kind === 'declared-error') {
-        const discriminator = assertInteger('u32', value, 1, 0xffffffff);
-        const bytes = new Uint8Array(HEADER_BYTES + 4);
-        const view = new DataView(bytes.buffer);
-        view.setUint32(0, 4, true);
-        view.setUint32(4, STATUS_DECLARED_ERROR, true);
-        view.setUint32(8, discriminator, true);
-        return bytes;
-    }
-    const payloadLength = encodedSize(kind, value);
+function outcomeFrame(status, type, value) {
+    const checked = assertWireValue(type, value);
+    const payloadLength = checkedLength(sizeChecked(type, checked), 'outcome payload');
     const bytes = new Uint8Array(HEADER_BYTES + payloadLength);
     const view = new DataView(bytes.buffer);
     view.setUint32(0, payloadLength, true);
-    view.setUint32(4, STATUS_OK, true);
-    writeWireValue(kind, value, view, HEADER_BYTES);
+    view.setUint32(4, status, true);
+    writeChecked(type, checked, view, HEADER_BYTES);
     return bytes;
 }
 
-function readOutcomeFrame(kind, view, offset, limit) {
+function writeOutcomeFrame(result, value) {
+    return outcomeFrame(STATUS_OK, result, value);
+}
+
+function writeErrorOutcomeFrame(errors, error) {
+    return outcomeFrame(STATUS_DECLARED_ERROR, errors, error);
+}
+
+function readOutcomeFrame(result, errors, view, offset, limit) {
     if (offset + HEADER_BYTES > limit) fail('outcome frame is shorter than its header');
     const payloadLength = view.getUint32(offset, true);
     const status = view.getUint32(offset + 4, true);
@@ -317,27 +560,29 @@ function readOutcomeFrame(kind, view, offset, limit) {
     if (payload + payloadLength > limit) fail('outcome payload exceeds the frame limit');
     const end = payload + payloadLength;
     if (status === STATUS_OK) {
-        const read = readWireValue(kind, view, payload, end);
+        const read = readWireValue(result, view, payload, end);
         if (read.next !== end)
             fail('outcome payload length does not match the declared result kind');
         return { status: status, value: read.value };
     }
     if (status === STATUS_DECLARED_ERROR) {
-        if (payloadLength !== 4) fail('declared-error outcome must carry one u32 discriminator');
-        const discriminator = view.getUint32(payload, true);
-        if (discriminator < 1) fail('declared-error discriminator is one-based');
-        return { status: status, discriminator: discriminator };
+        if (!errors) return fail('declared-error outcome but the signature declares no error row');
+        const read = readWireValue(errors, view, payload, end);
+        if (read.next !== end) fail('declared-error payload does not match the declared error row');
+        return { status: status, error: read.value };
     }
     return fail('invalid outcome status ' + status);
 }
 
 /** The private codec, exported only so the compiler's tests can cross-check it with bridge.ts. */
 export const __bridge = {
-    fixedWidth: fixedWidth,
     encodedSize: encodedSize,
+    writeWireValue: writeWireValue,
+    readWireValue: readWireValue,
     writeArgumentFrame: writeArgumentFrame,
     readArguments: readArguments,
     writeOutcomeFrame: writeOutcomeFrame,
+    writeErrorOutcomeFrame: writeErrorOutcomeFrame,
     readOutcomeFrame: readOutcomeFrame,
 };
 
@@ -516,26 +761,15 @@ export function createProgram(source, operations, options = {}) {
 
         let response;
         if (result.status === 'ok')
-            response = writeOutcomeFrame(kindOf(host.result), result.value);
+            response = writeOutcomeFrame(host.result, result.value);
         else if (result.status === 'declared-error') {
-            const error = result.error;
-            if (
-                error === null ||
-                typeof error !== 'object' ||
-                Array.isArray(error) ||
-                typeof error.tag !== 'string'
-            )
-                fail('hosted operation ' + host.symbol + ' returned a malformed declared error');
-            const declared =
-                host.errors && host.errors.cases.find((entry) => entry.name === error.tag);
-            if (!declared)
+            // A declared error is a { tag, items } union value over the operation's error row; an
+            // unknown tag, wrong arity or a malformed value is invalid-value.
+            if (!host.errors || !host.errors.cases.length)
                 fail(
-                    'hosted operation ' +
-                        host.symbol +
-                        ' returned undeclared error ' +
-                        JSON.stringify(error.tag),
+                    'hosted operation ' + host.symbol + ' declares no errors but returned one',
                 );
-            response = writeOutcomeFrame('declared-error', declared.discriminator);
+            response = writeErrorOutcomeFrame(host.errors, result.error);
         } else
             fail(
                 'hosted operation ' +
@@ -661,20 +895,18 @@ export function createProgram(source, operations, options = {}) {
             copy.set(new Uint8Array(memory.buffer, outcomePointer, total));
             instance.exports.reset();
             const outcome = readOutcomeFrame(
-                kindOf(entry.result),
+                entry.result,
+                entry.errors,
                 new DataView(copy.buffer),
                 0,
                 total,
             );
-            if (outcome.status === STATUS_OK) {
-                phase = 'finished';
-                return outcome.value;
-            }
-            throw makeError(
-                'declared-error',
-                entry.symbol + ' returned a declared error',
-                { entry: entry.symbol, discriminator: outcome.discriminator },
-            );
+            // A declared error is a normal outcome: the instance is finished, not poisoned.
+            phase = 'finished';
+            if (!entry.errors || !entry.errors.cases.length) return outcome.value;
+            return outcome.status === STATUS_OK
+                ? { status: 'ok', value: outcome.value }
+                : { status: 'declared-error', error: outcome.error };
         } catch (error) {
             phase = 'failed';
             throw classify(error);
@@ -705,59 +937,115 @@ export function createProgram(source, operations, options = {}) {
 }
 `;
 
-/** The JavaScript type of a wire type in declarations (`Int` and `U64` are bigints). */
-const wireTsType = (type: WasmWireValue): string => {
-    if (type.tag === 'scalar') {
-        switch (type.scalar) {
-            case 'unit':
-                return 'null';
-            case 'bool':
-                return 'boolean';
-            case 'u8':
-            case 'u32':
-            case 'float':
-                return 'number';
-            case 'int':
-            case 'u64':
-                return 'bigint';
-        }
+/**
+ * The TypeScript type of a wire type in declarations. Structural and inline: `Int`/`U64` are
+ * bigints, `Vector(U8)` is a `Uint8Array`, other vectors are `ReadonlyArray<T>`, records are readonly
+ * objects keyed by field name and unions are discriminated `{ tag, items }` (items omitted for a
+ * nullary case, mirroring the public JS data).
+ */
+const propertyKey = (name: string): string =>
+    /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name);
+
+const wireTsType = (type: WasmWireType): string => {
+    switch (type.tag) {
+        case 'scalar':
+            switch (type.scalar) {
+                case 'unit':
+                    return 'null';
+                case 'bool':
+                    return 'boolean';
+                case 'u8':
+                case 'u32':
+                case 'float':
+                    return 'number';
+                case 'int':
+                case 'u64':
+                    return 'bigint';
+            }
+            return 'never';
+        case 'string':
+            return 'string';
+        case 'bytes':
+            return 'Uint8Array';
+        case 'record':
+            return type.fields.length
+                ? `{ ${type.fields
+                      .map(
+                          (field) =>
+                              `readonly ${propertyKey(field.name)}: ${wireTsType(field.type)}`,
+                      )
+                      .join('; ')} }`
+                : '{}';
+        case 'union':
+            return type.cases.length ? type.cases.map(unionCaseType).join(' | ') : 'never';
+        case 'vector':
+            return `ReadonlyArray<${wireTsType(type.element)}>`;
     }
-    if (type.tag === 'string') return 'string';
-    throw Error(`wire type ${type.tag} needs the per-type generated declarations`);
 };
 
-const parametersDeclaration = (parameters: readonly WasmWireValue[]): string =>
+const unionCaseType = (entry: WasmWireUnion['cases'][number]): string =>
+    entry.payload.length
+        ? `{ readonly tag: ${JSON.stringify(entry.name)}; readonly items: ${itemsType(entry.payload)} }`
+        : `{ readonly tag: ${JSON.stringify(entry.name)} }`;
+
+const itemsType = (payload: readonly WasmWireType[]): string =>
+    `readonly [${payload.map(wireTsType).join(', ')}]`;
+
+/** `HostError<Tag, Items>` alternatives for an error row; `undefined` when the row is empty. */
+const errorRowType = (errors: WasmWireUnion | undefined): string | undefined =>
+    errors && errors.cases.length
+        ? errors.cases
+              .map((entry) =>
+                  entry.payload.length
+                      ? `HostError<${JSON.stringify(entry.name)}, ${itemsType(entry.payload)}>`
+                      : `HostError<${JSON.stringify(entry.name)}>`,
+              )
+              .join(' | ')
+        : undefined;
+
+const outcomeType = (result: WasmWireType, errors: WasmWireUnion | undefined): string => {
+    const row = errorRowType(errors);
+    return row === undefined
+        ? `HostOk<${wireTsType(result)}>`
+        : `HostOk<${wireTsType(result)}> | ${row}`;
+};
+
+const parametersDeclaration = (parameters: readonly WasmWireType[]): string =>
     parameters.map((parameter, index) => `parameter${index}: ${wireTsType(parameter)}`).join(', ');
 
 const declarationsFor = (boundary: WasmBoundary): string => {
     const hosts = boundary.hosts
-        .map((host) => {
-            const outcome =
-                !host.errors || host.errors.cases.length === 0
-                    ? `HostOk<${wireTsType(host.result)}>`
-                    : `HostOk<${wireTsType(host.result)}> | HostError<${host.errors.cases
-                          .map((entry) => JSON.stringify(entry.name))
-                          .join(' | ')}>`;
-            return `    /** ${host.definition} */\n    ${host.symbol}(${parametersDeclaration(
-                host.parameters,
-            )}): ${outcome};`;
-        })
-        .join('\n');
-    const entries = boundary.entries
         .map(
-            (entry) =>
-                `    ${entry.symbol}(${parametersDeclaration(
-                    entry.parameters,
-                )}): ${wireTsType(entry.result)};`,
+            (host) =>
+                `    /** ${host.definition} */\n    ${host.symbol}(${parametersDeclaration(
+                    host.parameters,
+                )}): ${outcomeType(host.result, host.errors)};`,
         )
+        .join('\n');
+    // An entry with an empty error row returns its value; a non-empty row returns the same
+    // outcome object as a hosted operation, so a checked error is a value, not an exception.
+    const entries = boundary.entries
+        .map((entry) => {
+            const result = errorRowType(entry.errors)
+                ? outcomeType(entry.result, entry.errors)
+                : wireTsType(entry.result);
+            return `    ${entry.symbol}(${parametersDeclaration(entry.parameters)}): ${result};`;
+        })
         .join('\n');
     return `// Generated by Laminar's direct Wasm platform backend. Do not edit.
 export declare const BRIDGE_VERSION: ${BRIDGE_VERSION};
 
+/** A successful hosted-operation result, or an entry's success when it declares errors. */
 export type HostOk<T> = { readonly status: 'ok'; readonly value: T };
-export type HostError<E extends string> = {
+/**
+ * A declared (checked) error: the case name and, for a case with payloads, its positional items.
+ * Hosted operations return it; an entry with a non-empty error row resolves to it as a value.
+ */
+export type HostError<E extends string, Items extends readonly unknown[] = never> = {
     readonly status: 'declared-error';
-    readonly error: { readonly tag: E };
+    readonly error: [Items] extends [never]
+        ? { readonly tag: E }
+        : { readonly tag: E; readonly items: Items };
 };
 
 /** Hosted operation implementations. Every declared operation must be supplied. */
@@ -766,8 +1054,10 @@ ${hosts}
 }
 
 /**
- * One method per exported entry, named by its foreign symbol. A lifecycle, fatal, invalid-value
- * or host-fault outcome is thrown as \`Error & { status: 'lifecycle' | 'fatal' | 'invalid-value' | 'host-fault' | 'declared-error' }\`.
+ * One method per exported entry, named by its foreign symbol. An entry whose error row is empty
+ * returns its value; an entry with checked errors returns \`HostOk<T> | HostError<...>\` and a
+ * declared error finishes the instance normally. A lifecycle, fatal, invalid-value or host-fault
+ * outcome is thrown as \`Error & { status: 'lifecycle' | 'fatal' | 'invalid-value' | 'host-fault' }\`.
  */
 export interface Program {
     readonly bridgeVersion: ${BRIDGE_VERSION};
