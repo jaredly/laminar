@@ -64,6 +64,7 @@ export {
     isBrowserProfile,
     abiAvailableOnProfile,
     isCProfile,
+    isDirectWasmProfile,
     isReferenceAbi,
     isTsProfile,
 } from './types.ts';

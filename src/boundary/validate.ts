@@ -34,6 +34,7 @@ import {
     abiAvailableOnProfile,
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
+    isDirectWasmProfile,
     isReferenceAbi,
     listContainerKey,
     REFERENCE_ABI_VERSION,
@@ -65,10 +66,13 @@ const checkTargetProfile = (
     target: TargetConfig,
     diagnostics: BoundaryDiagnostic[],
 ): void => {
-    if (profile === 'wasm-direct-node') {
+    if (isDirectWasmProfile(profile)) {
+        // Both direct profiles share the wasm32 ABI and compiler; only the runtime identity
+        // differs, and it is part of the target key so the two never share a cache entry.
+        const runtime = profile === 'wasm-direct-browser' ? 'wasm-direct-browser' : 'wasm-node';
         if (
             target.abi !== 'wasm' ||
-            target.runtime !== 'wasm-node' ||
+            target.runtime !== runtime ||
             target.toolchain.compiler !== 'laminar-wasm' ||
             target.triple !== 'wasm32-unknown-unknown' ||
             target.pointerBits !== 32 ||
@@ -77,7 +81,7 @@ const checkTargetProfile = (
             diagnostics.push(
                 diag(
                     'boundary/profile-target',
-                    `Profile wasm-direct-node needs the 32-bit little-endian direct Wasm ABI, wasm-node runtime and laminar-wasm compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
+                    `Profile ${profile} needs the 32-bit little-endian direct Wasm ABI, ${runtime} runtime and laminar-wasm compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
                 ),
             );
         return;
@@ -344,18 +348,18 @@ export function validateBoundary(
         );
     // The direct Wasm profile has one wire convention: ABI 1 (data only). Resources (ABI 2) and
     // the TypeScript reference interface (ABI 3) are separate designs and are refused by name.
-    if (spec.profile === 'wasm-direct-node' && spec.abiVersion !== SUPPORTED_ABI_VERSION)
+    if (isDirectWasmProfile(spec.profile) && spec.abiVersion !== SUPPORTED_ABI_VERSION)
         diagnostics.push(
             diag(
                 'boundary/unsupported-abi',
-                `Profile wasm-direct-node supports only boundary ABI ${SUPPORTED_ABI_VERSION}, not ${String(spec.abiVersion)}`,
+                `Profile ${spec.profile} supports only boundary ABI ${SUPPORTED_ABI_VERSION}, not ${String(spec.abiVersion)}`,
             ),
         );
     // The reference interface exists only where the program's values are the host's values, which
     // is the TypeScript profiles; any other profile refuses it by name rather than silently
     // falling back to the copying wire format.
     if (
-        spec.profile !== 'wasm-direct-node' &&
+        !isDirectWasmProfile(spec.profile) &&
         (SUPPORTED_ABI_VERSIONS as readonly number[]).includes(spec.abiVersion) &&
         !abiAvailableOnProfile(spec.abiVersion, spec.profile)
     )
@@ -400,11 +404,11 @@ export function validateBoundary(
     if (target) checkTargetProfile(spec.profile, target, diagnostics);
     // There is no scheduler in the direct Wasm runtime; admit the declaration's effect only as a
     // clear rejection rather than letting a reachable task silently pass the synchronous contract.
-    if (spec.profile === 'wasm-direct-node' && spec.scheduler)
+    if (isDirectWasmProfile(spec.profile) && spec.scheduler)
         diagnostics.push(
             diag(
                 'boundary/wasm-scheduler',
-                'Profile wasm-direct-node has no scheduler; remove the adapter scheduler declaration',
+                `Profile ${spec.profile} has no scheduler; remove the adapter scheduler declaration`,
             ),
         );
 
@@ -621,7 +625,7 @@ export function validateBoundary(
 
     // The direct Wasm profile's wire subset. Walk the complete declared operation table
     // (including operations the program never calls) and every selected wrapper.
-    if (spec.profile === 'wasm-direct-node') {
+    if (isDirectWasmProfile(spec.profile)) {
         for (const operation of spec.operations) {
             const check = operationChecks.get(operation.id);
             if (check)
@@ -630,7 +634,7 @@ export function validateBoundary(
                 diagnostics.push(
                     diag(
                         'boundary/wasm-suspending',
-                        `Hosted operation ${definitionDisplayName(operation.id)} declares a suspending convention; wasm-direct-node is synchronous`,
+                        `Hosted operation ${definitionDisplayName(operation.id)} declares a suspending convention; ${spec.profile} is synchronous`,
                         operation.loc,
                     ),
                 );

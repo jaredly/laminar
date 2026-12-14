@@ -17,7 +17,7 @@ import type {
     ValidatedAssemblySection,
     Validation,
 } from '../types.ts';
-import { invalid, valid } from '../types.ts';
+import { invalid, isDirectWasmProfile, valid } from '../types.ts';
 import {
     findPathCollisions,
     isPathProblem,
@@ -350,13 +350,13 @@ const goSection = (
 const tsSection = (
     table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
-    kind: 'ts-node' | 'ts-browser' | 'wasm-direct-node' = 'ts-node',
+    kind: 'ts-node' | 'ts-browser' | 'wasm-direct-node' | 'wasm-direct-browser' = 'ts-node',
 ): AssemblyTSNodeSection | AssemblyTSBrowserSection | AssemblyWasmDirectNodeSection => {
     const where = `the ${kind} assembly`;
     diagnostics.push(
         ...unknownFields(
             table,
-            kind === 'wasm-direct-node'
+            kind === 'wasm-direct-node' || kind === 'wasm-direct-browser'
                 ? ['module', 'entry', 'operations', 'maxMemoryPages', 'assets']
                 : ['module', 'entry', 'operations', 'assets'],
             where,
@@ -495,8 +495,8 @@ export function validateAssemblyDeclaration(
                       diagnostics,
                       profile === 'ts-browser'
                           ? 'ts-browser'
-                          : profile === 'wasm-direct-node'
-                            ? 'wasm-direct-node'
+                          : isDirectWasmProfile(profile)
+                            ? (profile as 'wasm-direct-node' | 'wasm-direct-browser')
                             : 'ts-node',
                   );
     if (diagnostics.length) return invalid(...diagnostics);
@@ -557,12 +557,12 @@ export function defaultAssemblySection(
                 assets: [...assets],
             },
         };
-    if (profile === 'wasm-direct-node')
+    if (profile === 'wasm-direct-node' || profile === 'wasm-direct-browser')
         return {
             schemaVersion: 1,
             profile,
             section: {
-                kind: 'wasm-direct-node',
+                kind: profile,
                 module: '.',
                 entry: 'main.mjs',
                 assets: [...assets],

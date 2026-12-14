@@ -26,6 +26,24 @@
                 "entry": "index.mjs",
                 "maxMemoryPages": 8
             }
+        },
+        {
+            "id": "local:stepper/wasm-direct-browser",
+            "profile": "wasm-direct-browser",
+            "abiVersion": 1,
+            "operations": {},
+            "exports": {
+                "platformInit": "platformInit",
+                "platformStep": "platformStep",
+                "platformDescribe": "platformDescribe"
+            },
+            "product": "embedded",
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "module": "host/wasm",
+                "entry": "index.mjs",
+                "maxMemoryPages": 8
+            }
         }
     ]
 }

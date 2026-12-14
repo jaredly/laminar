@@ -158,6 +158,30 @@ bun cli/laminar.ts run examples/platforms/hello-cli/main.lm --target wasm -- --f
 `examples/platforms/portable-cli` supplies this adapter in `host/wasm`; its C, Go and TypeScript
 adapters are unchanged.
 
+### Browser product: `wasm-direct-browser`
+
+`--target wasm-direct-browser` (`emit` and `build` only) selects an adapter whose `"profile"` is
+`"wasm-direct-browser"`. It is the same ABI-1 bridge, codec and generated loader as
+`wasm-direct-node`, built as an **embedded module a page imports**: the product is always
+`embedded` (so `run` refuses it and the default entry policy is `repeatable`), the artifact kind is
+`browser-module`, and no host file is made runnable. The adapter declares `assembly` like the Node
+profile (`module`, `entry`, optional `operations` and `maxMemoryPages`); the staged directory is the
+importable result. The default platform has no browser host, so an explicit platform is required.
+
+It has its own target runtime, `wasm-direct-browser`, which keys the build cache apart from
+`wasm-node`, the standalone `--target wasm` and the Emscripten `wasm-browser` profile. That runtime
+provides no `stdin`, `stdout` or file capability: a program that reaches the native console is
+refused at compile time instead of being silently discarded, and the loader's `read_line` yields
+an empty line.
+
+The generated `loader.mjs` imports nothing and touches no Node feature. Besides
+`createProgram(source, operations)` it exports `instantiate(source, operations?)` (also the default
+export), where `source` is the `program.wasm` bytes, an `ArrayBuffer` or a compiled
+`WebAssembly.Module`. The loader never fetches: the page decides how bytes arrive (for example
+`WebAssembly.compileStreaming`) and every call makes an independent instance. Host `.mjs` modules
+for a browser product follow the same rules as for Node but must be browser-safe: no `process`,
+`require`, `Buffer` or `node:` imports.
+
 ## Compiler and runner APIs
 
 ```ts

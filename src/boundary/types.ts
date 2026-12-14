@@ -51,11 +51,21 @@ export type BoundaryProfile =
      * side is JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
      * interface: it supports only boundary ABI 1.
      */
-    | 'wasm-direct-node';
+    | 'wasm-direct-node'
+    /**
+     * The direct Wasm backend as an embedded product a page imports: the same ABI-1 bridge and
+     * generated loader as `wasm-direct-node`, with a browser-safe loader (no stdin, no Node
+     * features) and no launcher. The page passes the `.wasm` bytes or a compiled module.
+     */
+    | 'wasm-direct-browser';
 
 /** Browser profiles produce embedded modules a page imports; they are never run directly. */
 export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'ts-browser' || profile === 'wasm-browser';
+    profile === 'ts-browser' || profile === 'wasm-browser' || profile === 'wasm-direct-browser';
+
+/** The direct (non-Emscripten) Wasm profiles: one backend, one bridge, two host environments. */
+export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
+    profile === 'wasm-direct-node' || profile === 'wasm-direct-browser';
 
 /** The TypeScript profiles; the only ones that can pass runtime values by reference (ABI 3). */
 export const isTsProfile = (profile: BoundaryProfile): boolean =>
@@ -158,13 +168,14 @@ export type AssemblyWasmBrowserSection = Omit<AssemblyCNativeSection, 'kind'> & 
 };
 
 /**
- * A validated wasm-direct-node assembly declaration. Like ts-node, the host `module` is a
- * directory of authored ESM sources staged into the artifact; `entry` names the host-owned
- * driver inside it and `operations` the module exporting foreign hosted-operation
- * implementations. No TypeScript compilation is involved: the files are authored `.mjs`.
+ * A validated wasm-direct-node or wasm-direct-browser assembly declaration. Like ts-node, the
+ * host `module` is a directory of authored ESM sources staged into the artifact; `entry` names
+ * the host-owned driver inside it and `operations` the module exporting foreign hosted-operation
+ * implementations. No TypeScript compilation is involved: the files are authored `.mjs`. The
+ * `kind` is the profile name; a browser section is never made runnable.
  */
 export type AssemblyWasmDirectNodeSection = {
-    readonly kind: 'wasm-direct-node';
+    readonly kind: 'wasm-direct-node' | 'wasm-direct-browser';
     /** Host `.mjs` directory staged into the artifact, relative to the assembly root. */
     readonly module: string;
     /** The authored `.mjs` driver inside `module`. */

@@ -640,6 +640,9 @@ export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostC
     native: ['stdout', 'stdin', 'files'],
     'wasm-node': ['stdout', 'stdin'],
     'wasm-browser': ['stdout'],
+    // An embedded page product: its host owns all I/O through hosted operations, so a program
+    // that reaches the native console, stdin or files is refused rather than silently discarded.
+    'wasm-direct-browser': [],
     go: ['stdout', 'stdin', 'files', 'threads', 'network'],
     // The JS/TS runtime provides cooperative tasks and channels, not OS threads.
     js: ['stdout', 'stdin', 'files', 'network', 'threads'],

@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { stableHash } from '../../stable-hash.ts';
 import type { BoundaryDiagnostic } from '../types.ts';
+import { isDirectWasmProfile } from '../types.ts';
 import { canonicalJson, compareCodePoints } from '../fingerprint.ts';
 import type { EmittedBoundary } from '../emit/types.ts';
 import {
@@ -369,7 +370,7 @@ function materialize(
                 }
             }
         }
-    } else if (recipe.kind === 'wasm-direct-node') {
+    } else if (recipe.kind === 'wasm-direct-node' || recipe.kind === 'wasm-direct-browser') {
         const inputs = recipe.inputs;
         const moduleRoot = inputs?.module;
         const moduleStage = recipe.module;
@@ -1101,7 +1102,7 @@ function runtimeRequirement(emitted: EmittedBoundary): readonly string[] {
 function defaultToolchainId(emitted: EmittedBoundary): string {
     if (emitted.profile === 'c-native') return emitted.target.toolchain.compiler;
     if (emitted.profile === 'emscripten-node' || emitted.profile === 'wasm-browser') return 'emcc';
-    if (emitted.profile === 'wasm-direct-node') return 'laminar-wasm';
+    if (isDirectWasmProfile(emitted.profile)) return 'laminar-wasm';
     return emitted.profile === 'go-native' ? 'go' : 'tsc';
 }
 
@@ -1121,7 +1122,8 @@ function wasmDirectToolchainIdentity(emitted: EmittedBoundary): {
                 loweringFingerprint: emitted.loweringFingerprint,
                 generatorVersion: emitted.generatorVersion,
                 bridgeVersion:
-                    emitted.recipe.kind === 'wasm-direct-node'
+                    emitted.recipe.kind === 'wasm-direct-node' ||
+                    emitted.recipe.kind === 'wasm-direct-browser'
                         ? emitted.recipe.bridgeVersion
                         : undefined,
                 files: emitted.inventory.map((entry) => ({
@@ -1179,7 +1181,7 @@ function assembleInternal(
 
     // 2. Resolve the toolchain. Emission never probes; build requires a real fingerprint. The
     // direct Wasm profile compiles nothing, so it neither resolves nor probes a toolchain.
-    const toolFree = emitted.profile === 'wasm-direct-node';
+    const toolFree = isDirectWasmProfile(emitted.profile);
     let toolchain: ResolvedToolchain | undefined;
     let toolchainIdentity: { id: string; fingerprint: string | null };
     let sdk: { id: string; fingerprint: string | null } | null = null;
@@ -1286,7 +1288,8 @@ function assembleInternal(
         ownerId: emitted.ownerId,
         adapterId: emitted.adapterId,
         exports: emitted.exports,
-        ...(emitted.recipe.kind === 'wasm-direct-node'
+        ...(emitted.recipe.kind === 'wasm-direct-node' ||
+        emitted.recipe.kind === 'wasm-direct-browser'
             ? { bridgeVersion: emitted.recipe.bridgeVersion }
             : {}),
     });
@@ -1394,7 +1397,7 @@ function assembleInternal(
                               stage,
                               materialized.vendored,
                           )
-                        : emitted.profile === 'wasm-direct-node'
+                        : isDirectWasmProfile(emitted.profile)
                           ? browserProduct
                               ? undefined
                               : invokeWasmDirect(emitted, stage)

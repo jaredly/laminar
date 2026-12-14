@@ -35,6 +35,7 @@ import {
     type AssemblyFile,
     type AssemblyResult,
     isBrowserProfile,
+    isDirectWasmProfile,
     type BoundaryProfile,
     type CachePolicy,
     type EmittedBoundary,
@@ -82,9 +83,11 @@ export function profileForTarget(target: string): BoundaryProfile {
     if (target === 'wasm-browser') return 'wasm-browser';
     // The direct (non-Emscripten) Wasm backend, with an authored Node host module.
     if (target === 'wasm') return 'wasm-direct-node';
+    // The same backend as an embedded browser product: a page imports it and passes the bytes.
+    if (target === 'wasm-direct-browser') return 'wasm-direct-browser';
     throw failure(
         'unsupported-target',
-        `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser or wasm, not ${target}`,
+        `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser, wasm or wasm-direct-browser, not ${target}`,
     );
 }
 
@@ -154,7 +157,7 @@ export const GENERATED_SCHEMA_DIRECTORY = 'laminar_generated/schema';
  */
 function schemaModuleExtension(profile: BoundaryProfile): 'ts' | 'js' | undefined {
     if (profile === 'ts-node' || profile === 'ts-browser') return 'ts';
-    if (profile === 'wasm-browser' || profile === 'wasm-direct-node') return 'js';
+    if (profile === 'wasm-browser' || isDirectWasmProfile(profile)) return 'js';
     return undefined;
 }
 
@@ -424,6 +427,8 @@ export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
         case 'wasm-direct-node':
             // No host probing: the direct Wasm target is a fixed compiler identity.
             return wasmTarget();
+        case 'wasm-direct-browser':
+            return wasmTarget({ runtime: 'wasm-direct-browser' });
         case 'c-native':
             return targetConfig({
                 schemaVersion: 1,
@@ -460,6 +465,10 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
             // The direct Wasm profile resolves to the fixed Wasm target; it never probes a host
             // toolchain and never falls back to Emscripten.
             return wasmTarget();
+        case 'wasm-direct-browser':
+            // Its own runtime identity: it keys the cache apart from wasm-node and from the
+            // Emscripten wasm-browser profile.
+            return wasmTarget({ runtime: 'wasm-direct-browser' });
         default:
             throw Error(`Profile ${profile} has no tool-probing target`);
     }

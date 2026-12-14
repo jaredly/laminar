@@ -152,7 +152,7 @@ export type AssemblyRecipe = {
            * resolved or invoked: `entry` is relative to `module`, and `executable` is
            * `joinRelative(module, entry)`.
            */
-          readonly kind: 'wasm-direct-node';
+          readonly kind: 'wasm-direct-node' | 'wasm-direct-browser';
           /** Staged host module directory, e.g. `host/wasm`. */
           readonly module: string;
           /** Authored host driver inside `module`. */

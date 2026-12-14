@@ -13,7 +13,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  * Laminar compiler command.
  *
  *   laminar check <file> [--published]
- *   laminar emit  <file> [--target native|wasm32|wasm|go|ts|ts-browser|wasm-browser] [-o <path>]
+ *   laminar emit  <file> [--target native|wasm32|wasm|go|ts|ts-browser|wasm-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
@@ -102,9 +102,9 @@ import {
 } from '../src/platform-project.ts';
 
 const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm32|wasm|go|linear|js|ts|ts-browser|wasm-browser] [-o <path>]
+       laminar emit <file> [--target native|wasm32|wasm|go|linear|js|ts|ts-browser|wasm-browser|wasm-direct-browser] [-o <path>]
        laminar run <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize]
-       laminar build <file> [--target native|wasm32|wasm|go|js|ts|ts-browser|wasm-browser] -o <path> [--optimize]
+       laminar build <file> [--target native|wasm32|wasm|go|js|ts|ts-browser|wasm-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
@@ -263,7 +263,7 @@ function parseArgs(argv: string[]) {
                   ...(command === 'check' ? ['ts'] : []),
                   // Browser products exist only for platform applications.
                   ...(command === 'emit' || command === 'build'
-                      ? ['ts-browser', 'wasm-browser']
+                      ? ['ts-browser', 'wasm-browser', 'wasm-direct-browser']
                       : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
@@ -475,12 +475,14 @@ async function main(argv: string[]): Promise<number> {
                 'wasm-browser',
                 // Direct Wasm with an authored Node host (the wasm-direct-node profile).
                 'wasm',
+                // Direct Wasm as an embedded browser product (the wasm-direct-browser profile).
+                'wasm-direct-browser',
             ];
             if (!bundled && !supported.includes(target))
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser or wasm, not ${target}`,
+                    `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser, wasm or wasm-direct-browser, not ${target}`,
                 );
             const plainRequest: PlatformProjectRequest = {
                 file,
@@ -621,7 +623,11 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (platformApp) return await runPlatformCommand();
-        if (args.target === 'ts-browser' || args.target === 'wasm-browser')
+        if (
+            args.target === 'ts-browser' ||
+            args.target === 'wasm-browser' ||
+            args.target === 'wasm-direct-browser'
+        )
             throw new CompileError(
                 'usage',
                 'usage',

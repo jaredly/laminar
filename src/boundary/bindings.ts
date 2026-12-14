@@ -14,7 +14,13 @@ import type {
     ResolvedBindings,
     Validation,
 } from './types.ts';
-import { BINDING_SCHEMA_VERSION, invalid, isCProfile, valid } from './types.ts';
+import {
+    BINDING_SCHEMA_VERSION,
+    invalid,
+    isCProfile,
+    isDirectWasmProfile,
+    valid,
+} from './types.ts';
 
 export type BindingBackend = 'c' | 'go' | 'ts' | 'js';
 
@@ -23,7 +29,7 @@ export const backendForProfile = (profile: BoundaryProfile): BindingBackend =>
         ? 'c'
         : profile === 'go-native'
           ? 'go'
-          : profile === 'wasm-direct-node'
+          : isDirectWasmProfile(profile)
             ? 'js'
             : 'ts';
 

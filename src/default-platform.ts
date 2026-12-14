@@ -157,8 +157,10 @@ const adapters = {
             operations: 'operations.mjs',
         },
     },
+    // `wasm-direct-browser` has no bundled host: the default platform's console driver needs a
+    // synchronous stdout/stdin, which a page product does not have. Use an explicit platform.
 } satisfies Record<
-    BoundaryProfile,
+    Exclude<BoundaryProfile, 'wasm-direct-browser'>,
     { symbol: string; operations?: Record<string, string>; assembly: object }
 >;
 

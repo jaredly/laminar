@@ -17,7 +17,9 @@ export type TargetConfig = {
         | 'go'
         | 'js'
         | 'wasm-node'
-        | 'wasm-browser';
+        | 'wasm-browser'
+        /** The direct Wasm platform product imported by a page: no stdin, files or Node features. */
+        | 'wasm-direct-browser';
     features: readonly string[];
 };
 
@@ -60,7 +62,7 @@ export function targetConfig(config: TargetConfig): TargetConfig {
             config.triple !== 'wasm32-unknown-unknown' ||
             config.pointerBits !== 32 ||
             config.byteOrder !== 'little' ||
-            !['wasm-node', 'wasm-browser'].includes(config.runtime)
+            !['wasm-node', 'wasm-browser', 'wasm-direct-browser'].includes(config.runtime)
         )
             throw new BackendDiagnostic(
                 'invalid-target',
@@ -174,7 +176,10 @@ export function goTarget(
 /** The version identifies Laminar's binary encoding and physical representation. */
 export const wasmEncoderVersion = '1';
 export function wasmTarget(
-    options: { runtime?: 'wasm-node' | 'wasm-browser'; stdin?: boolean } = {},
+    options: {
+        runtime?: 'wasm-node' | 'wasm-browser' | 'wasm-direct-browser';
+        stdin?: boolean;
+    } = {},
 ): TargetConfig {
     return targetConfig({
         schemaVersion: 1,

@@ -39,6 +39,7 @@ import {
     isReferenceAbi,
     isBrowserProfile,
     isCProfile,
+    isDirectWasmProfile,
     type BoundaryProfile,
 } from './boundary/types.ts';
 import { CompileError } from './frontend.ts';
@@ -321,6 +322,7 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                     'ts-browser',
                     'wasm-browser',
                     'wasm-direct-node',
+                    'wasm-direct-browser',
                 ].includes(x.profile) &&
                 Number.isInteger(x.abiVersion) &&
                 (x.assembly === undefined ||
@@ -1071,7 +1073,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
                         ? 'c'
                         : adapter.profile === 'go-native'
                           ? 'go'
-                          : adapter.profile === 'wasm-direct-node'
+                          : isDirectWasmProfile(adapter.profile)
                             ? 'wasm'
                             : 'ts',
                     input.target,
@@ -1167,7 +1169,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     if (
         (adapter.profile === 'ts-node' ||
             adapter.profile === 'ts-browser' ||
-            adapter.profile === 'wasm-direct-node') &&
+            isDirectWasmProfile(adapter.profile)) &&
         foreignOperations.length &&
         // The reference interface (ABI 3) has no static operations module: the authored host entry
         // constructs the program with `createProgram(operations)`, from wherever it keeps them.

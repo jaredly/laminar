@@ -164,6 +164,11 @@ host fault. Unit is `null`, `Int`/`U64` are `bigint`, `Vector(U8)` is a `Uint8Ar
 plain objects, unions are `{ tag, items }`, and adding an operation is still a declaration plus
 `platform.json` plus a host edit, with no compiler change.
 
+For a page, `wasm-direct-browser` (`--target wasm-direct-browser`) builds the same adapter as an
+embedded module; its operations module must be browser-safe (no `process`, `require`, `Buffer` or
+`node:` imports) because a page imports it directly. See the
+[browser product](wasm-backend.md#browser-product-wasm-direct-browser).
+
 #### Direct Wasm adapter layout
 
 ```text

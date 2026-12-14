@@ -32,7 +32,7 @@ import {
 import { generateWasmLoader } from '../../backends/wasm/loader.ts';
 import { BRIDGE_VERSION } from '../../backends/wasm/bridge.ts';
 import { emitWasm } from '../../backends/wasm/emit.ts';
-import { isReferenceAbi } from '../types.ts';
+import { isDirectWasmProfile, isReferenceAbi } from '../types.ts';
 import { generateTsBindings, generateTsReferenceBindings } from './ts.ts';
 import { referenceExportTypes, referenceValuesSource } from '../../backends/ts/reference.ts';
 import { generateC } from './c.ts';
@@ -105,7 +105,9 @@ export function emitBoundary(
     const section = boundary.assemblySection?.section;
     // Only the direct Wasm profile lowers with an arena bound; it changes the emitted module.
     const maxMemoryPages =
-        section?.kind === 'wasm-direct-node' ? section.maxMemoryPages : undefined;
+        section?.kind === 'wasm-direct-node' || section?.kind === 'wasm-direct-browser'
+            ? section.maxMemoryPages
+            : undefined;
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
             schemaVersion: 1,
@@ -236,17 +238,23 @@ export function emitBoundary(
             ),
             additionalFingerprints: options.additionalFingerprints ?? [],
         };
-    } else if (boundary.profile === 'wasm-direct-node') {
+    } else if (isDirectWasmProfile(boundary.profile)) {
         // Direct Wasm: emit the binary, the self-contained loader, its declarations and the
         // canonical binding map. No host source is compiled, so there is nothing for a toolchain
         // to do; assembly only stages the authored `.mjs` module and makes the entry runnable.
         const planned = planWasmBoundary(boundary, { optimization: options.optimization });
         const wasm = emitWasm(planned.concrete, { boundary: planned.boundary, maxMemoryPages });
+        // A browser profile is always an embedded module a page imports; a Node product is
+        // embedded only when the adapter says so.
+        const browser = boundary.profile === 'wasm-direct-browser';
+        const embedded = browser || options.product === 'embedded';
         const loader = generateWasmLoader(planned.boundary, {
             abiVersion: boundary.abiVersion,
             targetKey: boundary.targetKey,
             generatorVersion: boundary.generatorVersion,
             loweringFingerprint,
+            host: browser ? 'browser' : 'node',
+            embedded,
         });
         files.push(
             binaryFile('laminar_generated/program.wasm', 'source', wasm),
@@ -254,17 +262,19 @@ export function emitBoundary(
             textFile('laminar_generated/loader.d.ts', 'binding', loader.declarations),
             textFile('laminar_generated/program-bindings.json', 'binding', loader.bindings),
         );
-        const w = section?.kind === 'wasm-direct-node' ? section : undefined;
+        const w =
+            section?.kind === 'wasm-direct-node' || section?.kind === 'wasm-direct-browser'
+                ? section
+                : undefined;
         const moduleStage = w ? w.module : 'host';
         const entry = w?.entry ?? 'main.mjs';
         const operations = w?.operations;
         // An embedded product is imported, never launched: no driver is made runnable, and the
         // recipe names the generated loader as its entry point.
-        const embedded = options.product === 'embedded';
         recipe = {
             schemaVersion: 1,
-            kind: 'wasm-direct-node',
-            profile: 'wasm-direct-node',
+            kind: browser ? 'wasm-direct-browser' : 'wasm-direct-node',
+            profile: boundary.profile,
             targetKey: boundary.targetKey,
             abiVersion: boundary.abiVersion,
             generatorVersion: boundary.generatorVersion,
