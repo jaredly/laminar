@@ -130,6 +130,12 @@ export type WasmBoundaryHost = {
 
 export type WasmBoundary = {
     readonly bridgeVersion: typeof BRIDGE_VERSION;
+    /**
+     * The loader's lifecycle: `single` finishes the instance after its first entry; `repeatable`
+     * returns it to Ready after any success or declared error, and still refuses forever after a
+     * fatal, host-fault or invalid-value outcome (a trap runs no cleanup, so nothing is trusted).
+     */
+    readonly entryPolicy: 'single' | 'repeatable';
     readonly entries: readonly WasmBoundaryEntry[];
     readonly hosts: readonly WasmBoundaryHost[];
 };

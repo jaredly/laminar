@@ -2091,7 +2091,15 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             module.exports.push({ name: thunk.name, kind: 'function', value: thunk.name });
             const code = codes.get(program.entries[entry.entry] ?? '');
             if (!code) return unsupported(`Entry ${entry.symbol} has no concrete code`);
-            // The loader has already called reset; the thunk must not reset the arena.
+            // The loader has already called reset; the thunk must not reset the arena. It does own
+            // the per-entry guest state, so a repeatable instance starts every entry from the same
+            // state: no pending error and no stale decoder window from an earlier entry. (`heap` is
+            // the loader's reset; `rng` deliberately continues, as a stream of draws should.)
+            tb.body.push(
+                globalSet('error', i32(0)),
+                globalSet('bridge_cursor', i32(0)),
+                globalSet('bridge_end', i32(0)),
+            );
             guardBridgeFrame(tb, get('p0'), get('p1'));
             requireBridgeCap(tb, get('p1'));
             tb.body.push(...bridgeFrame(get('p0'), get('p1')));

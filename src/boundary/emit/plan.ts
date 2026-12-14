@@ -1472,6 +1472,11 @@ export function planWasmBoundary(
 
     return {
         concrete,
-        boundary: { bridgeVersion: BRIDGE_VERSION, entries, hosts },
+        boundary: {
+            bridgeVersion: BRIDGE_VERSION,
+            entryPolicy: boundary.conventions.entryPolicy,
+            entries,
+            hosts,
+        },
     };
 }

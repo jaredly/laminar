@@ -19,6 +19,7 @@ import type {
     BoundaryProfile,
     BoundarySpec,
     CheckedProgram,
+    EntryPolicy,
     HostedOperationInput,
     SourceMark,
     ValidatedBoundary,
@@ -80,6 +81,8 @@ export type BuildBoundaryFixtureInput = {
     effectAliases?: ReadonlyMap<string, string>;
     adapterId?: string;
     ownerId?: string;
+    /** The adapter's declared entry policy; the profile's default when omitted. */
+    entryPolicy?: EntryPolicy;
     mode?: 'pure' | 'dual';
     typeErrors?: 'strict' | 'defer';
 };
@@ -303,6 +306,7 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
         ...(input.bindings ? { bindings: input.bindings } : {}),
         profile: input.profile,
         target: input.target,
+        ...(input.entryPolicy ? { entryPolicy: input.entryPolicy } : {}),
         abiVersion: input.abiVersion ?? SUPPORTED_ABI_VERSION,
         ...(input.assembly ? { assembly: input.assembly } : {}),
         languagePolicy: {
