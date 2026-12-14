@@ -18,8 +18,9 @@ bun run test:wasm
 (inferred for headerless apps) supports `Console.print` and `Console.write` here. It returns an
 `i32` exit status and does not write a result-protocol line. Standalone mode retains the result
 protocol. Synchronous stdin, files, tasks/channels, and public library exports are not
-implemented. Explicit platforms can select the `wasm-direct-node` profile described below; its
-hosted operations, program arguments and exit policy belong to an authored Node host.
+implemented. Explicit platforms can select the `wasm-direct-node` profile (an authored Node host) or
+the embedded `wasm-direct-browser` profile (a page), described below. Hosted operations, program
+arguments and exit policy belong to the authored host.
 
 ## Explicit platforms: `wasm-direct-node`
 
@@ -160,6 +161,30 @@ non-empty error row (a checked error that can leave the program) returns
 finishes the instance normally. Any other failure is thrown (`fatal`, `invalid-value`,
 `host-fault` or `lifecycle`). The generated `loader.d.ts` types each entry accordingly.
 
+### Embedded and repeatable products
+
+An adapter declares `"product": "embedded"` and `"entryPolicy": "repeatable"` to be called many
+times by a host that owns the process or page. `run` refuses an embedded product; `emit` and
+`build` stage the importable directory. The browser profile defaults to `repeatable`; the Node
+profile needs both fields. A `repeatable` declaration on an executable product is rejected
+(`platform/entry-policy`). The policy is compiled into the loader (`src/backends/wasm/loader.ts`):
+
+- A successful entry or a declared error returns the instance to `ready`.
+- A trap, host fault or invalid value leaves it `failed` for good. Later calls throw a lifecycle
+  error that names the state, and a fresh instance is unaffected. A trap runs no Laminar cleanup, so
+  the guest is not trusted after one.
+- A call made while an entry is running (from a hosted operation that re-enters the program) is a
+  lifecycle error and does not execute.
+- Each entry clears the `error` global, the trap code and the bridge cursor before decoding, so
+  nothing from a completed entry reaches the next one. The loader rewinds the arena before each
+  entry.
+- Two instances share nothing. Linear memory keeps its high-water size, so `maxMemoryPages` is a
+  budget for one entry, not for the lifetime of the instance. A page cannot shrink linear memory;
+  drop the instance to release it.
+
+The stepper fixture (`examples/platforms/stepper/platform`) carries both adapters: `init`/`step`
+with a checked error, a trap case and a small arena, for embedding in Node and in a page.
+
 Limits. Frames are capped at 64 MiB (`MAX_BRIDGE_FRAME_BYTES`); the guest traps with code 8 and
 the loader reports `invalid-value` for a larger payload, and a vector's claimed element count is
 checked against the remaining frame bytes. Separately, the execution arena is bounded by
@@ -167,7 +192,9 @@ checked against the remaining frame bytes. Separately, the execution arena is bo
 Exhausting it is a guest trap (Laminar trap 1, `fatal`), distinct from `invalid-value`, and
 linear memory grows on demand up to that bound. A `Vector(U8)` costs about 22 arena bytes per byte
 through an entry and about 44 through a hosted call (measured), so the default holds roughly
-0.7 MiB or 0.35 MiB respectively; raise the bound for larger payloads. The option is set per
+0.7 MiB or 0.35 MiB respectively; raise the bound for larger payloads. A `List(Int)` element costs about 520 arena bytes with the
+optimizer off and about 265 with it on (measured on a 200 000-element list). The bound applies to each
+entry, as described under embedded products. The option is set per
 adapter in the manifest and is part of the artifact's lowering identity:
 
 ```json
@@ -211,6 +238,21 @@ export), where `source` is the `program.wasm` bytes, an `ArrayBuffer` or a compi
 `WebAssembly.compileStreaming`) and every call makes an independent instance. Host `.mjs` modules
 for a browser product follow the same rules as for Node but must be browser-safe: no `process`,
 `require`, `Buffer` or `node:` imports.
+
+Browser host rules and limits:
+
+- The page owns I/O. Bytes arrive by `fetch` or `compileStreaming` in the page, and the loader reads
+  no file and makes no request. Input has no source: `read_line` yields an empty line, so a page
+  that needs input supplies it through an operation.
+- Operations run synchronously on the page's thread. A slow operation blocks rendering, and there
+  is no suspension or async host operation in this profile.
+- `maxMemoryPages` is per entry (see embedded products). A page that keeps an instance keeps its
+  high-water memory until the instance is dropped.
+- Engines: Chromium (V8) is the advertised browser engine. `test/platforms/wasm-direct-browser.test.ts`
+  runs it in headless Chromium, and the depth cap is measured there with the Node figures. The
+  cap has not been measured on SpiderMonkey (Firefox) or on Safari's JavaScriptCore, so neither is
+  advertised. JavaScriptCore runs the same contract under Bun in the test suite; that is not a
+  browser claim.
 
 ## Compiler and runner APIs
 
@@ -340,9 +382,8 @@ is not excluded. The principal remaining language/runtime gap is concurrency:
   have no implementation. There is no scheduler or suspension/resumption protocol.
 - **Host services:** the bundled platform provides only stdout. Effectful host operations
   (`getInput`, files, network/handles) are platform operations. Explicit platforms can add them
-  through `wasm-direct-node`, but the stage-1 wire subset is scalar/string only, so `demo-io`'s
-  byte vectors and `Vector(Int)` (and therefore its file/input adapter) wait for stage 2;
-  `demo-net` still has only a Go adapter. Random numbers are implemented, with the seed policy
+  through `wasm-direct-node` (the wire subset is listed under that profile; `demo-io` has a
+  direct adapter); `demo-net` still has only a Go adapter. Random numbers are implemented, with the seed policy
   described above. Unsupported imports fail during compilation; they do not fall back to another
   backend or the reference evaluator.
 
@@ -363,7 +404,7 @@ fixtures check rejection rather than execution.
   equality, and disposal helpers also recurse through data.
 - **The ABI is internal.** `wasm-direct-node` exposes parameterized platform entries through
   the generated loader, but there are no library exports, foreign callbacks, retained handles
-  or direct browser adapters yet. A function-valued result is printed as `"<function>"`, not
+  yet. The `wasm-direct-browser` product exposes the same entries to a page. A function-valued result is printed as `"<function>"`, not
   returned as a callable host handle. The boxed layout is not compatible with C/Emscripten
   layouts, and `call_indirect` checks core signatures by arity rather than distinguishing every
   Laminar layout. Layout compatibility relies on concrete-IR verification. The encoder caps
@@ -373,10 +414,9 @@ fixtures check rejection rather than execution.
   Formatting, UTF-8 output, string equality, and Float remainder use `laminar` imports.
   Parsed JSON results can lose precision for large integers, although the protocol text
   retains their digits.
-- **Browser support is a compilation/runner API.** Selecting `wasm-browser` in
-  `wasmTarget` does not create a browser application or platform adapter. The current gate
-  runs the same binaries on Bun and Node; it does not run a real-browser integration
-  suite. There is no playground UI or Wasm GC profile.
+- **Browser support.** The Emscripten `wasm-browser` target is a compilation API; it does not create
+  a browser application or platform adapter. The direct browser product (`wasm-direct-browser`) is
+  gated in headless Chromium, but there is no playground UI, and no Wasm GC profile.
 
 ### Future work
 
@@ -394,7 +434,8 @@ fixtures check rejection rather than execution.
    shape.
 4. **Broaden the public host boundary.** Stage 2 adds byte vectors, records, unions and error
    payloads (then non-byte vectors and checked errors from public entries), followed by owned
-   handles, callbacks and a distinct direct browser profile. Version the host import contract;
+   handles and callbacks. Stage 3 added lists, nominal and recursive shapes and the direct browser
+   profile. Version the host import contract;
    a WASI profile would be a separate target/runtime choice.
 5. **Add services and concurrency deliberately.** Extend declared host capabilities for
    stdin/files/network, then provide the scheduler and channel/task operations needed for

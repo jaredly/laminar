@@ -1,8 +1,9 @@
 # Plan: embedded, repeatable and browser direct Wasm platforms (stage 3)
 
-Status: proposed. Stage 3 of the [Wasm platform integration plan](wasm-platform-integration-plan.md).
+Status: done (2026-12-14), with the results and follow-ups in the last section. Stage 3 of the
+[Wasm platform integration plan](../plans/wasm-platform-integration-plan.md).
 Builds on stage 1 (`wasm-direct-node`, scalars and strings) and
-[stage 2](../done/wasm-platform-compound-data-plan.md) (bridge version 2: `Vector(U8)`, closed
+[stage 2](wasm-platform-compound-data-plan.md) (bridge version 2: `Vector(U8)`, closed
 records, closed payload unions, non-byte vectors, checked errors with payloads, `demo-io`).
 
 ## Goal and exit gate
@@ -55,7 +56,7 @@ Gate (Bun/Node lane unless noted):
   recursion is expressible. A `List` is the boxed recursive prelude union `nil | cons(a, List(a))`.
 - **Depth contract.** `LM_WIRE_MAX_DEPTH = 1000` in `src/backend/boundary-wire.ts` (level counted
   per recursive nominal hop; list length is **not** depth), already enforced by the TS, C and Go
-  adapters and defined in [platform-unions-04](../done/platform-unions-04-boundary-recursive-types.md).
+  adapters and defined in [platform-unions-04](platform-unions-04-boundary-recursive-types.md).
 - **CI.** `.github/workflows/backend.yml` has a `direct-wasm` job (Bun + Node 24, `bun run test:wasm`)
   and a `browser-platforms` job that builds the browser profiles but compares pixels without a
   browser. No Playwright/Puppeteer is installed; Chrome and Firefox exist on the dev machine.
@@ -110,7 +111,7 @@ Gate (Bun/Node lane unless noted):
    declaration, not the layout, decides the shape. A nominal sum is a union (`{ tag, items }`). Their
    `nominalId` is not observable, as in stage 2.
 9. **`Option(t)` is out of scope and keeps its own diagnostic.** It matches the position taken by
-   [platform unions 03](../done/platform-unions-03-boundary-lists.md): a nominal sum with a different
+   [platform unions 03](platform-unions-03-boundary-lists.md): a nominal sum with a different
    public mapping; if `tea-ui` needs it, add it as a separate conformance step later.
 10. **Browser gate uses a real browser through Playwright (`playwright-core` + system/`chromium`).**
     This is the only way to meet "a real browser" honestly. It is a dev dependency used by exactly one
@@ -271,3 +272,58 @@ Phase order is chosen so each lands independently and the first two need no brow
 Resources and lending (ABI 2), retained values (ABI 3), host callbacks, tasks/channels, async or
 suspending host operations in the browser, a packed `Vector(U8)`, an allocator rewrite, Wasm GC,
 `Option(t)` (separate step), and the `tea-ui` adapter itself.
+
+## Results and follow-ups
+
+Measurements. Each figure is pinned by a test or a spike comment in this tree, or is marked as not
+measured.
+
+- **Arena per list element.** A 200 000-element `List(Int)` peaks at about 520 arena bytes per element
+  with the optimizer off and about 265 on (`test/wasm/platform-compound.test.ts`, asserted under 600).
+  Repeated entries do not raise the peak.
+- **Recursion headroom.** Node 24.13 (V8 13.6, default 984 KiB stack, optimizer on) and Chromium 158
+  run the same ladder (`test/boundary/recursive-conformance.test.ts`, `test/wasm/recursion-probe.ts`).
+  The last level count that completes, against the cap of 1000:
+
+  | shape | side | Wasm/JS frames per level | holds |
+  | --- | --- | --- | --- |
+  | Chain (union) | guest | 1 | 3375 |
+  | Chain (union) | loader (JS) | 1 | 2250 |
+  | Tree (union + list) | guest | 2 | 3375 |
+  | Tree (union + list) | loader (JS) | 2 | 1500 |
+
+  The worst shape keeps 1.5x headroom on the loader. A loader with one large function per operation held
+  about 1250 Tree levels (1.25x), which is why the codec is one small function per shape.
+- **Engines advertised.** Node (V8) and Chromium only. SpiderMonkey (Firefox) has not been measured and
+  is not advertised. JavaScriptCore runs the full contract under Bun in the Bun lane, but Safari is not
+  advertised.
+- **Long lists and guest recursion.** The stage brief records that a guest recursion over a long list
+  overflows at about 5000 elements. No test in this tree reproduces that figure. The shipped list path
+  loops instead, and a 200 000-element list round-trips with no stack growth.
+- **Per-call latency.** Not measured. No test records `step` timing in Node or Chromium, and none is
+  claimed.
+
+Depth contract. `LM_WIRE_MAX_DEPTH = 1000` applies unchanged to the direct profiles. The lowered cap
+(`DIRECT_WIRE_MAX_DEPTH`) was not needed, because every shape holds at least 1500 levels on the loader
+and 3375 in the guest.
+
+Browser gate. `test/platforms/wasm-direct-browser.test.ts` runs in the `direct-wasm-browser` CI job,
+which sets `LAMINAR_REQUIRE_BROWSER=1`, so a missing Chromium fails rather than skips.
+
+### tea-ui checklist (follow-up, not part of this stage)
+
+`tea-ui` ([example](../../examples/platforms/tea-ui/Readme.md)) cannot move to a direct Wasm profile until
+these are settled:
+
+- [ ] **Model copies or retained values.** Under ABI 1 every update copies `Model` in and out. Either
+      accept that cost (measure it against the per-element and depth figures above) or adopt retained
+      values, which are ABI 3 and a separate calling convention. See
+      [platform-retained-value-bindings.md](platform-retained-value-bindings.md).
+- [ ] **`Option(t)`.** `tea-ui`'s `Model` holds options. `Option` is out of scope here (design 9), so the
+      direct profiles reject it with its own diagnostic. It needs a separate conformance step.
+- [ ] **Recursive `Node(Msg)` view.** Recursive nominals and generic nominal sums are supported, so the
+      view itself is accepted. Its depth is bounded by the 1000-level cap, and each step copies it.
+- [ ] **Snapshot codecs.** `tea-ui` saves and loads through `derives schema` and the snapshot byte
+      format. Neither is wired for the direct profiles.
+- [ ] **Browser host.** The DOM host (`platform/host/*/dom.ts`) is TypeScript. A direct browser adapter
+      needs a browser-safe `.mjs` host with the same operations, and must not rely on `process`.

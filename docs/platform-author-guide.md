@@ -95,19 +95,28 @@ the guest converts its nil/cons chain with loops, so a list's length costs arena
 stack. A recursive type costs stack per level of nesting (one frame in the guest, one in the
 loader), which is why the depth cap exists and was measured against the engines' stacks.
 
-| Type at a hosted signature | C / Go / `ts-node` | `wasm-direct-node` (JavaScript value) |
-| --- | --- | --- |
-| unit, `Bool`, `U8`, `U32`, `Float` | yes | yes (`null`, `boolean`, `number`) |
-| `Int`, `U64` | yes | yes (`bigint`) |
-| `String` | yes | yes |
-| `Vector(U8)` | yes | yes (`Uint8Array`) |
-| `Vector(t)` | yes | yes (`Array`) |
-| `List(t)` | yes | yes (`Array`; `List(U8)` is a `number[]`) |
-| closed record (structural) | yes | yes (plain object) |
-| nominal record or non-recursive nominal sum (`type T := ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) |
-| closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) |
-| recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) |
-| resource | yes | no, ABI 2 |
+Per profile, at a hosted signature (the first column covers `c-native`, `go-native` and `ts-node`; the
+two direct Wasm profiles take the same JavaScript values):
+
+| Type at a hosted signature | C / Go / `ts-node` | `wasm-direct-node` (JavaScript value) | `wasm-direct-browser` (JavaScript value) |
+| --- | --- | --- | --- |
+| unit, `Bool`, `U8`, `U32`, `Float` | yes | yes (`null`, `boolean`, `number`) | yes (same) |
+| `Int`, `U64` | yes | yes (`bigint`) | yes (same) |
+| `String` | yes | yes | yes (same) |
+| `Vector(U8)` | yes | yes (`Uint8Array`) | yes (same) |
+| `Vector(t)` | yes | yes (`Array`) | yes (same) |
+| `List(t)` | yes | yes (`Array`; `List(U8)` is a `number[]`) | yes (same) |
+| closed record (structural) | yes | yes (plain object) | yes (same) |
+| nominal record or non-recursive nominal sum (`type T := ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
+| closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) | yes (same) |
+| recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) | yes (same; the cap is measured on V8 only) |
+| `Option(t)` | no (`boundary/unsupported-nominal`); a nominal sum on `ts-node` | no (`boundary/unsupported-nominal`) | no (same) |
+| resource | yes | no, ABI 2 | no, ABI 2 |
+
+The direct profiles' defaults differ in one place: `wasm-direct-browser` is always `embedded` and
+`repeatable`, while `wasm-direct-node` needs `"product": "embedded"` and `"entryPolicy": "repeatable"`
+for a host that calls it more than once. See
+[embedded and repeatable products](wasm-backend.md#embedded-and-repeatable-products).
 
 On the direct Wasm profile an entry with a non-empty checked-error row returns
 `{ status: 'ok', value }` or `{ status: 'declared-error', error: { tag, items? } }`; an entry
@@ -170,8 +179,12 @@ plain objects, unions are `{ tag, items }`, and adding an operation is still a d
 
 For a page, `wasm-direct-browser` (`--target wasm-direct-browser`) builds the same adapter as an
 embedded module; its operations module must be browser-safe (no `process`, `require`, `Buffer` or
-`node:` imports) because a page imports it directly. See the
-[browser product](wasm-backend.md#browser-product-wasm-direct-browser).
+`node:` imports) because a page imports it directly. The product is `embedded` and `repeatable`, so a
+page makes many calls to one instance; after a trap that instance is failed for good and the page
+should create another. `read_line` yields an empty line, and the page, not the loader, fetches the
+bytes. See the [browser product](wasm-backend.md#browser-product-wasm-direct-browser), including its
+host rules, and [embedded products](wasm-backend.md#embedded-and-repeatable-products) for the
+lifecycle and the per-entry memory budget.
 
 #### Direct Wasm adapter layout
 
@@ -446,7 +459,11 @@ with no way out (`type T := {next: T}`) has no finite value and stays `boundary/
   lists are converted iteratively). Exceeding it is an ordinary validation failure at a path: the fatal
   `invalid-value` in C and Go, an error with that `code` in TypeScript. It applies to what a host passes in, to
   what a hosted operation returns, to a checked-error payload and to a result the program itself grew past
-  the cap. An Emscripten (Wasm) build of a recursive boundary links with a larger stack so 1000 levels fit.
+  the cap. An Emscripten (Wasm) build of a recursive boundary links with a larger stack so 1000 levels fit. The
+direct Wasm profiles keep the cap and fit it on V8's default stack: in Node 24 and Chromium the worst
+shape holds at least 1500 levels in the JavaScript loader and 3375 in the guest. SpiderMonkey and
+JavaScriptCore in a browser are not measured, so the cap is not advertised for them (see
+[the stage 3 results](done/wasm-platform-stage3-plan.md#results-and-follow-ups)).
 - **Copy cost.** For ABI 1 and 2 the policy is `deep-copy-at-boundary`: inputs are borrowed and copied, outputs are
   copied into producer-owned storage (the outcome arena in C, fresh slices and pointees in Go, new objects in
   TypeScript), so each crossing is O(size of the value). For the structural tea-ui that was O(model + view) per

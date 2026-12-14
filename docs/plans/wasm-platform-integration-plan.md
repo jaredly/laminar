@@ -1,7 +1,8 @@
 # Plan: explicit platforms on the direct Wasm backend
 
 Status: Stage 1 (the direct Node vertical slice) is implemented as of 2026-12-13; stage 2
-(compound data) is done as of 2026-12-14; stage 3 remains proposed. Follow-up to the [direct Wasm codegen plan](wasm-codegen-plan.md).
+(compound data) is done as of 2026-12-14; stage 3 (embedded, browser and nominal/recursive shapes) is
+done as of 2026-12-14. Follow-up to the [direct Wasm codegen plan](wasm-codegen-plan.md).
 
 ## Goal and first release
 
@@ -186,7 +187,9 @@ hosts that want overlapping calls use separate instances.
    Extend boundary conformance
    for malformed nested values and mutation/aliasing in both directions; add
    the new profile only to the suites it actually passes.
-3. **Embedded and browser.** Add explicit `embedded`/`repeatable` support and
+3. **Embedded and browser** (done; see the [stage 3 plan](../done/wasm-platform-stage3-plan.md), with
+   the browser product in [the backend reference](../wasm-backend.md#browser-product-wasm-direct-browser)).
+   Add explicit `embedded`/`repeatable` support and
    the distinct direct browser profile. Accept bytes (or a compiled module)
    in the browser-safe loader; keep file loading, URL fetching and UI in host
    code. `build`/`emit` stage an importable module; `run` still rejects embedded
@@ -210,7 +213,7 @@ and [platform author guide](../platform-author-guide.md).
 
 No resource handles or lending (ABI 2), retained/by-reference values, arbitrary
 library export API, host callbacks, tasks/channels, allocator rewrite, or Wasm
-GC. In particular, the [TypeScript retained-value plan](platform-retained-value-bindings.md)
+GC. In particular, the [TypeScript retained-value plan](../done/platform-retained-value-bindings.md)
 is a separate calling convention: an arena address cannot stand in for a
 value kept between entries. Measure copies, peak pages and runtime on the
 compound and repeated-entry fixtures before pursuing a different representation.
