@@ -45,10 +45,14 @@
 //
 //     laminar_host.host_call(operationId i32, argsPtr i32, argsLen i32) -> responsePtr i32
 //
-// Trap code 7 means an invalid bridge frame, status or limits violation. Codes 1-6 keep their
-// existing meanings.
+// Trap code 7 means an invalid bridge frame, status or limits violation. Trap code 8 means an
+// oversized frame (a size beyond MAX_BRIDGE_FRAME_BYTES). Codes 1-6 keep their existing meanings.
+// The loader indexes its per-program diagnostics at `trapCode - 10`, so codes below 10 are
+// reserved for these built-in traps and never collide with a program diagnostic.
 
 export const BRIDGE_VERSION = 2;
+/** Largest argument or outcome payload; the generated loader enforces the same 64 MiB cap. */
+export const MAX_BRIDGE_FRAME_BYTES = 64 * 1024 * 1024;
 export const HOST_IMPORT_MODULE = 'laminar_host';
 export const HOST_IMPORT_NAME = 'host_call';
 export const STATUS_OK = 0;
