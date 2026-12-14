@@ -155,7 +155,7 @@ export type AssemblyRecipe = {
           /** Authored module exporting foreign hosted-operation implementations, inside `module`. */
           readonly operations?: string;
           /** The private loader/guest bridge version, independent of the public boundary ABI. */
-          readonly bridgeVersion: 1;
+          readonly bridgeVersion: 2;
       }
 );
 

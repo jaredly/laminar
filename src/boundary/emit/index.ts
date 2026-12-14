@@ -30,6 +30,7 @@ import {
     planWasmBoundary,
 } from './plan.ts';
 import { generateWasmLoader } from '../../backends/wasm/loader.ts';
+import { BRIDGE_VERSION } from '../../backends/wasm/bridge.ts';
 import { emitWasm } from '../../backends/wasm/emit.ts';
 import { isReferenceAbi } from '../types.ts';
 import { generateTsBindings, generateTsReferenceBindings } from './ts.ts';
@@ -268,7 +269,7 @@ export function emitBoundary(
             ...(operations ? { operations } : {}),
             bindings: 'laminar_generated/program-bindings.json',
             executable: joinRelative(moduleStage, entry),
-            bridgeVersion: 1,
+            bridgeVersion: BRIDGE_VERSION,
             assets,
             ...(w
                 ? {

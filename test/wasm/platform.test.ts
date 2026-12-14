@@ -14,9 +14,11 @@ import { generateWasmLoader } from '../../src/backends/wasm/loader.ts';
 import {
     readOutcomeFrame,
     writeArgumentFrame,
+    writeErrorOutcomeFrame,
     writeOutcomeFrame,
     type WasmBoundary,
-    type WasmWireKind,
+    type WasmScalarKind,
+    type WasmWireUnion,
     type WasmWireValue,
 } from '../../src/backends/wasm/bridge.ts';
 import {
@@ -195,20 +197,16 @@ type LoaderModule = {
         operations: Record<string, (...args: unknown[]) => unknown>,
         options?: { stdin?: () => string | Uint8Array },
     ) => ProgramInstance;
+    /** The generated loader keeps a flat scalar/string codec; `kindOf` maps a wire type to it. */
     readonly __bridge: {
-        fixedWidth(kind: WasmWireKind): number | undefined;
-        encodedSize(kind: WasmWireKind, value: unknown): number;
+        fixedWidth(kind: string): number | undefined;
+        encodedSize(kind: string, value: unknown): number;
         writeArgumentFrame(
             parameters: readonly WasmWireValue[],
             values: readonly unknown[],
         ): Uint8Array;
-        writeOutcomeFrame(kind: WasmWireKind | 'declared-error', value: unknown): Uint8Array;
-        readOutcomeFrame(
-            kind: WasmWireKind,
-            view: DataView,
-            offset?: number,
-            limit?: number,
-        ): unknown;
+        writeOutcomeFrame(kind: string, value: unknown): Uint8Array;
+        readOutcomeFrame(kind: string, view: DataView, offset?: number, limit?: number): unknown;
     };
 };
 
@@ -299,7 +297,7 @@ describe('wasm-direct-node: emitted inventory', () => {
         expect(emitted.recipe.operations).toBe('host.mjs');
         expect(emitted.recipe.executable).toBe('host/wasm/driver.mjs');
         expect(emitted.recipe.bindings).toBe('laminar_generated/program-bindings.json');
-        expect(emitted.recipe.bridgeVersion).toBe(1);
+        expect(emitted.recipe.bridgeVersion).toBe(2);
         expect(emitted.recipe.inputs).toEqual({ module: 'host/wasm' });
 
         const bindings = JSON.parse(
@@ -311,7 +309,7 @@ describe('wasm-direct-node: emitted inventory', () => {
             exports: { symbol: string; thunk: string; entry: number }[];
         };
         expect(bindings.abiVersion).toBe(1);
-        expect(bindings.bridgeVersion).toBe(1);
+        expect(bindings.bridgeVersion).toBe(2);
         expect(bindings.exports[0]).toEqual({ symbol: 'answer', thunk: 'entry_0', entry: 0 });
 
         const declarations = emitted.files.find(
@@ -536,35 +534,45 @@ fn run() {
     it('keeps the generated codec byte-for-byte with bridge.ts', async () => {
         const factory = await factoryFor(echoBoundary());
         const parameters: WasmWireValue[] = [
-            { kind: 'string', layout: 's' },
-            { kind: 'u64', layout: 'u' },
-            { kind: 'float', layout: 'f' },
-            { kind: 'u8', layout: 'b' },
+            { tag: 'string', layout: 's' },
+            { tag: 'scalar', scalar: 'u64', layout: 'u' },
+            { tag: 'scalar', scalar: 'float', layout: 'f' },
+            { tag: 'scalar', scalar: 'u8', layout: 'b' },
         ];
         const values = ['hé\0﻿', 2n ** 64n - 1n, -0, 255];
         const generated = factory.mod.__bridge.writeArgumentFrame(parameters, values);
         const reference = writeArgumentFrame(parameters, values);
         expect(Buffer.from(generated).equals(Buffer.from(reference))).toBe(true);
 
-        const cases: [WasmWireKind, unknown][] = [
-            ['unit', null],
-            ['bool', true],
-            ['bool', false],
-            ['u8', 0],
-            ['u8', 255],
-            ['u32', 0xffffffff],
-            ['int', -(2n ** 63n)],
-            ['int', 2n ** 63n - 1n],
-            ['u64', 2n ** 64n - 1n],
-            ['float', -0],
-            ['float', Infinity],
-            ['float', -Infinity],
-            ['float', NaN],
-            ['string', '﻿x\u0000y'],
+        // The generated loader's flat codec is keyed by the stage-1 wire kinds; bridge.ts is
+        // type-directed. The cross-check maps each node to the kind the loader encodes.
+        const kindOf = (type: WasmWireValue): string =>
+            type.tag === 'scalar' ? type.scalar : 'string';
+        const scalar = (scalar: WasmScalarKind): WasmWireValue => ({
+            tag: 'scalar',
+            scalar,
+            layout: '',
+        });
+        const cases: [WasmWireValue, unknown][] = [
+            [scalar('unit'), null],
+            [scalar('bool'), true],
+            [scalar('bool'), false],
+            [scalar('u8'), 0],
+            [scalar('u8'), 255],
+            [scalar('u32'), 0xffffffff],
+            [scalar('int'), -(2n ** 63n)],
+            [scalar('int'), 2n ** 63n - 1n],
+            [scalar('u64'), 2n ** 64n - 1n],
+            [scalar('float'), -0],
+            [scalar('float'), Infinity],
+            [scalar('float'), -Infinity],
+            [scalar('float'), NaN],
+            [{ tag: 'string', layout: '' }, '﻿x\u0000y'],
         ];
-        for (const [kind, value] of cases) {
+        for (const [type, value] of cases) {
+            const kind = kindOf(type);
             const got = factory.mod.__bridge.writeOutcomeFrame(kind, value);
-            const want = writeOutcomeFrame(kind, value);
+            const want = writeOutcomeFrame(type, value);
             expect(Buffer.from(got).equals(Buffer.from(want))).toBe(true);
             const decoded = factory.mod.__bridge.readOutcomeFrame(
                 kind,
@@ -573,11 +581,18 @@ fn run() {
                 want.length,
             );
             expect(decoded).toEqual(
-                readOutcomeFrame(kind, new DataView(want.buffer), 0, want.length),
+                readOutcomeFrame(type, undefined, new DataView(want.buffer), 0, want.length),
             );
         }
+        // A nullary declared error encodes as just its four-byte discriminator, exactly as the
+        // loader's flat 'declared-error' frame does.
+        const errors: WasmWireUnion = {
+            tag: 'union',
+            cases: [{ name: 'Boom', discriminator: 1, payload: [] }],
+            layout: '',
+        };
         const declared = factory.mod.__bridge.writeOutcomeFrame('declared-error', 1);
-        const wantDeclared = writeOutcomeFrame('declared-error', 1);
+        const wantDeclared = writeErrorOutcomeFrame(errors, { tag: 'Boom' });
         expect(Buffer.from(declared).equals(Buffer.from(wantDeclared))).toBe(true);
     });
 

@@ -17,6 +17,7 @@ import {
     readArgumentFrame,
     readOutcomeFrame,
     writeArgumentFrame,
+    writeErrorOutcomeFrame,
     writeOutcomeFrame,
     type WasmBoundary,
     type WireJsValue,
@@ -75,12 +76,12 @@ function instantiate(plan: WasmPlan, host: HostImpl = () => ({ status: 'ok', val
         );
         const outcome = host(operationId, values, frame);
         let response: Uint8Array;
-        if (outcome.status === 'ok')
-            response = writeOutcomeFrame(hostPlan.result.kind, outcome.value);
+        if (outcome.status === 'ok') response = writeOutcomeFrame(hostPlan.result, outcome.value);
         else if (outcome.status === 'declared-error') {
-            const error = hostPlan.errors.find((entry) => entry.name === outcome.tag);
-            if (!error) throw new Error(`bridge: undeclared error ${outcome.tag}`);
-            response = writeOutcomeFrame('declared-error', error.discriminator);
+            const error = hostPlan.errors?.cases.find((entry) => entry.name === outcome.tag);
+            if (!error || !hostPlan.errors)
+                throw new Error(`bridge: undeclared error ${outcome.tag}`);
+            response = writeErrorOutcomeFrame(hostPlan.errors, { tag: outcome.tag });
         } else response = outcome.bytes;
         const ptr = allocate(Math.max(response.length, 1));
         region(ptr, response.length).set(response);
@@ -124,7 +125,8 @@ function instantiate(plan: WasmPlan, host: HostImpl = () => ({ status: 'ok', val
             frame.length,
         );
         const outcome = readOutcomeFrame(
-            entry.result.kind,
+            entry.result,
+            entry.errors,
             new DataView(memory.buffer),
             outcomePtr,
         );
@@ -246,8 +248,8 @@ describe('wasm-direct-node: entry thunks and the bridge', () => {
     it('round-trips a parameterized string entry and can be reset and called again', () => {
         const plan = echoPlan();
         const loader = instantiate(plan);
-        expect(plan.boundary.entries[0]!.parameters[0]!.kind).toBe('string');
-        expect(plan.boundary.entries[0]!.result.kind).toBe('string');
+        expect(plan.boundary.entries[0]!.parameters[0]!.tag).toBe('string');
+        expect(plan.boundary.entries[0]!.result.tag).toBe('string');
         const first = 'héllo ☃ \u{1F600} x';
         expect(loader.call(0, [first])).toEqual({ status: 0, value: first });
         // The loader resets the arena between calls; a second entry still works.
@@ -307,9 +309,10 @@ fn run() {
 `,
             true,
         );
-        expect(plan.boundary.hosts[0]!.errors).toEqual([
-            { name: 'OutputFailed', discriminator: 1 },
-        ]);
+        expect(plan.boundary.hosts[0]!.errors).toMatchObject({
+            tag: 'union',
+            cases: [{ name: 'OutputFailed', discriminator: 1, payload: [] }],
+        });
         const loader = instantiate(plan, () => ({ status: 'declared-error', tag: 'OutputFailed' }));
         expect(loader.call(0, [])).toEqual({ status: 0, value: 74n });
     });

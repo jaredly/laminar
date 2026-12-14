@@ -986,9 +986,23 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     }
 
     // ---- Private bridge (boundary mode) -------------------------------------------------------
+    /**
+     * The flat wire kind a bridge wire type encodes as. Stage 1 lowers scalars and strings only;
+     * a compound wire type (stage 2) needs the generated per-type helper codecs and cannot reach
+     * here, because boundary validation refuses compound shapes first.
+     */
+    const bridgeValueKind = (
+        wire: WasmWireValue,
+    ): 'unit' | 'bool' | 'u8' | 'u32' | 'int' | 'u64' | 'float' | 'string' => {
+        if (wire.tag === 'scalar') return wire.scalar;
+        if (wire.tag === 'string') return 'string';
+        return unsupported(`wire type ${wire.tag} needs generated per-type bridge codecs`);
+    };
+
     /** Encoded size of one bridge value, read from the boxed source. */
     const bridgeValueSize = (wire: WasmWireValue, pointer: I): I => {
-        const width = fixedWidth(wire.kind);
+        bridgeValueKind(wire);
+        const width = fixedWidth(wire);
         return width === undefined ? add(i32(4), load(pointer, 4)) : i32(width);
     };
 
@@ -1028,7 +1042,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     /** Write one boxed value at `cursor`, then advance the cursor. */
     function encodeBridgeValue(b: Builder, wire: WasmWireValue, source: I, cursor: string): void {
         const at = () => get(cursor);
-        switch (wire.kind) {
+        switch (bridgeValueKind(wire)) {
             case 'unit':
                 return;
             case 'bool':
@@ -1069,7 +1083,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     /** Read one boxed value from `[cursor, end)`, then advance the cursor. */
     function decodeBridgeValue(b: Builder, wire: WasmWireValue, cursor: string, end: string): I {
         const at = () => get(cursor);
-        switch (wire.kind) {
+        switch (bridgeValueKind(wire)) {
             case 'unit':
                 return unit;
             case 'bool':
@@ -1152,7 +1166,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         const result = b.local();
 
         const ok = new Builder(b.fn, []);
-        const width = fixedWidth(host.result.kind);
+        const width = fixedWidth(host.result);
         if (width !== undefined)
             ok.body.push(iff(op('i32.ne', payloadLength, i32(width)), trap(7)));
         else {
@@ -1169,7 +1183,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         const declared = new Builder(b.fn, []);
         declared.body.push(iff(op('i32.ne', payloadLength, i32(4)), trap(7)));
         const discriminator = declared.save(load(payload));
-        for (const error of host.errors) {
+        for (const error of host.errors?.cases ?? []) {
             const branch = new Builder(b.fn, []);
             branch.body.push(
                 globalSet('error', call('make_union', i32(constructorTag(error.name)), unit)),

@@ -3,13 +3,14 @@
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { prepareProgram } from '../../optimized-ir/optimize.ts';
 import { compileOptimizedConcreteProgram } from '../../concrete-ir/lower-concrete.ts';
-import type { ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
+import type { ConcreteField, ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
 import {
     BRIDGE_VERSION,
     type WasmBoundary,
     type WasmBoundaryEntry,
     type WasmBoundaryHost,
-    type WasmWireKind,
+    type WasmWireType,
+    type WasmWireUnion,
     type WasmWireValue,
 } from '../../backends/wasm/bridge.ts';
 import type { SemanticType } from '../../frontend/elaborated.ts';
@@ -1159,25 +1160,8 @@ export function compileBoundary(
 
 export { goWireType, goErrorType, cErrorType, suffixOf, utf8Hex, goPascal };
 
-/** The bridge's wire kind for a word-style plan, or undefined when the shape is unsupported. */
-const wasmWireKind = (plan: WireValuePlan): WasmWireKind | undefined => {
-    switch (plan.kind) {
-        case 'unit':
-        case 'bool':
-        case 'u8':
-        case 'u32':
-        case 'int':
-        case 'u64':
-        case 'float':
-        case 'string':
-            return plan.kind;
-        default:
-            return undefined;
-    }
-};
-
-/** The concrete layout kind each wire kind must have. */
-const WASM_LAYOUT_KIND: Readonly<Record<WasmWireKind, string>> = {
+/** The concrete layout kind each scalar wire kind must have. */
+const WASM_LAYOUT_KIND: Readonly<Record<string, string>> = {
     unit: 'unit',
     bool: 'bool',
     u8: 'u8',
@@ -1188,9 +1172,24 @@ const WASM_LAYOUT_KIND: Readonly<Record<WasmWireKind, string>> = {
     string: 'string',
 };
 
+/** The data layout id of a concrete field, or undefined when the field holds no data. */
+const concreteFieldLayout = (field: ConcreteField | undefined): string | undefined =>
+    field && field.kind !== 'code' && field.kind !== 'tag' ? field.layout : undefined;
+
+/** The element layout of a concrete vector layout, found by the `elements` field's name. */
+const vectorElementLayout = (concrete: ConcreteProgram, layoutId: string): string | undefined => {
+    const layout = concrete.layouts.find((entry) => entry.id === layoutId);
+    const elements = layout?.fields.find((field) => field.name === 'elements');
+    const elementLayout = concreteFieldLayout(elements);
+    return elementLayout;
+};
+
 /**
- * Convert one wire plan and its concrete ABI layout into a bridge value. Validation has already
- * refused unsupported shapes; this re-checks as defense in depth and never guesses a layout.
+ * Convert one wire plan and its concrete ABI layout into a bridge wire type. Validation has
+ * already refused unsupported shapes; this re-checks as defense in depth and never guesses a
+ * layout. `layoutId` is undefined for an unreachable declared operation, which gets an empty
+ * layout and no concrete checks. `List`, recursive nominals (`ref`) and resources are stage 3 /
+ * ABI 2; the bridge refuses them here rather than misencoding them.
  */
 function wasmWireValue(
     concrete: ConcreteProgram,
@@ -1199,25 +1198,178 @@ function wasmWireValue(
     symbol: string,
     path: string,
 ): WasmWireValue {
-    const kind = wasmWireKind(plan);
-    if (!kind)
+    const unsupported = (what: string): never => {
+        throw new BackendDiagnostic('unsupported-wasm', `${symbol} ${path}: ${what}`);
+    };
+    const layout =
+        layoutId === undefined
+            ? undefined
+            : concrete.layouts.find((entry) => entry.id === layoutId);
+    if (layoutId !== undefined && !layout) unsupported(`missing concrete layout ${layoutId}`);
+    const checkKind = (kind: string): void => {
+        if (layout && layout.kind !== kind)
+            unsupported(`wire ${kind} does not match concrete layout ${layout.kind} (${layoutId})`);
+    };
+    const child = (
+        childPlan: WireValuePlan,
+        childLayout: string | undefined,
+        ...segments: string[]
+    ): WasmWireValue =>
+        wasmWireValue(
+            concrete,
+            childPlan,
+            layoutId === undefined ? undefined : childLayout,
+            symbol,
+            segments.length ? `${path} ${segments.join(' ')}` : path,
+        );
+    switch (plan.kind) {
+        case 'unit':
+        case 'bool':
+        case 'u8':
+        case 'u32':
+        case 'int':
+        case 'u64':
+        case 'float':
+        case 'string': {
+            checkKind(WASM_LAYOUT_KIND[plan.kind]!);
+            return plan.kind === 'string'
+                ? { tag: 'string', layout: layoutId ?? '' }
+                : { tag: 'scalar', scalar: plan.kind, layout: layoutId ?? '' };
+        }
+        case 'bytes': {
+            // `Vector(U8)` crosses as bytes; its concrete layout is a vector of boxed `u8` slots.
+            checkKind('vector');
+            if (layout) {
+                const element = vectorElementLayout(concrete, layoutId!);
+                const elementLayout = element
+                    ? concrete.layouts.find((entry) => entry.id === element)
+                    : undefined;
+                if (!elementLayout || elementLayout.kind !== 'u8')
+                    unsupported(
+                        `bytes expects a Vector(U8) concrete layout, got ${elementLayout?.kind ?? 'none'}`,
+                    );
+            }
+            return { tag: 'bytes', layout: layoutId ?? '' };
+        }
+        case 'record': {
+            checkKind('record');
+            const fields = plan.fields.map((field) => {
+                const fieldLayout = layout
+                    ? concreteFieldLayout(layout.fields[field.concreteIndex])
+                    : undefined;
+                return {
+                    name: field.name,
+                    type: child(field.plan, fieldLayout, `field ${JSON.stringify(field.name)}`),
+                };
+            });
+            return { tag: 'record', fields, layout: layoutId ?? '' };
+        }
+        case 'union': {
+            checkKind('union');
+            const cases = plan.cases.map((entry) => {
+                const casePath = `case ${JSON.stringify(entry.name)}`;
+                let items: readonly (string | undefined)[] = [];
+                if (entry.payload.length && layout) {
+                    const mapped = mapConcreteCase(
+                        (id) => concrete.layouts.find((candidate) => candidate.id === id),
+                        layoutId!,
+                        entry,
+                    );
+                    if (!mapped)
+                        throw new BackendDiagnostic(
+                            'unsupported-wasm',
+                            `${symbol} ${path}: ${casePath} has no concrete storage for its ${entry.payload.length} payload(s)`,
+                        );
+                    items = mapped.items;
+                }
+                return {
+                    name: entry.name,
+                    discriminator: entry.discriminator,
+                    payload: entry.payload.map((payload, index) =>
+                        child(payload, items[index], `${casePath} payload ${index}`),
+                    ),
+                };
+            });
+            return { tag: 'union', cases, layout: layoutId ?? '' };
+        }
+        case 'list': {
+            // A `List(t)` position is a nil/cons chain in the guest; crossing it needs the
+            // iterative conversion stage 3 owns. A `Vector(t)` position is a vector layout.
+            if (plan.container !== 'vector')
+                unsupported('List stays out of the direct Wasm bridge until stage 3 (ABI 2)');
+            checkKind('vector');
+            const elementLayout = layout ? vectorElementLayout(concrete, layoutId!) : undefined;
+            return {
+                tag: 'vector',
+                element: child(plan.element, elementLayout, 'element'),
+                layout: layoutId ?? '',
+            };
+        }
+        case 'ref':
+            return unsupported(
+                'recursive nominals stay out of the direct Wasm bridge until stage 3 (ABI 2)',
+            );
+        case 'resource':
+            return unsupported('resources stay out of the direct Wasm bridge (ABI 2)');
+    }
+}
+
+/**
+ * The declared error row as a union wire type, or undefined when the row is empty. The row's
+ * concrete layout is a union; each case's payload layouts come from `mapConcreteCase` by case
+ * name. An unreachable declaration (no concrete ABI) has an empty layout and no checks.
+ */
+function wasmWireErrors(
+    concrete: ConcreteProgram,
+    cases: readonly BoundaryErrorCasePlan[],
+    errorLayoutId: string | undefined,
+    symbol: string,
+): WasmWireUnion | undefined {
+    if (!cases.length) return undefined;
+    const errorLayout =
+        errorLayoutId === undefined
+            ? undefined
+            : concrete.layouts.find((entry) => entry.id === errorLayoutId);
+    if (errorLayoutId !== undefined && !errorLayout)
         throw new BackendDiagnostic(
             'unsupported-wasm',
-            `${symbol} ${path}: wire kind ${plan.kind} is not supported by the direct Wasm bridge`,
+            `${symbol}: missing concrete error layout ${errorLayoutId}`,
         );
-    if (layoutId === undefined) return { kind, layout: '' };
-    const layout = concrete.layouts.find((entry) => entry.id === layoutId);
-    if (!layout)
+    if (errorLayout && errorLayout.kind !== 'union')
         throw new BackendDiagnostic(
             'unsupported-wasm',
-            `${symbol} ${path}: missing concrete layout ${layoutId}`,
+            `${symbol}: error row is not a concrete union layout (${errorLayout.kind})`,
         );
-    if (layout.kind !== WASM_LAYOUT_KIND[kind])
-        throw new BackendDiagnostic(
-            'unsupported-wasm',
-            `${symbol} ${path}: wire kind ${kind} does not match concrete layout ${layout.kind} (${layoutId})`,
-        );
-    return { kind, layout: layoutId };
+    const converted = cases.map((entry) => {
+        let items: readonly (string | undefined)[] = [];
+        if (entry.payload.length && errorLayout) {
+            const mapped = mapConcreteCase(
+                (id) => concrete.layouts.find((candidate) => candidate.id === id),
+                errorLayoutId!,
+                entry,
+            );
+            if (!mapped)
+                throw new BackendDiagnostic(
+                    'unsupported-wasm',
+                    `${symbol}: checked error case ${JSON.stringify(entry.name)} has no concrete storage for its ${entry.payload.length} payload(s)`,
+                );
+            items = mapped.items;
+        }
+        return {
+            name: entry.name,
+            discriminator: entry.discriminator,
+            payload: entry.payload.map((payload, index) =>
+                wasmWireValue(
+                    concrete,
+                    payload,
+                    errorLayoutId === undefined ? undefined : items[index],
+                    symbol,
+                    `errors.case ${JSON.stringify(entry.name)} payload ${index}`,
+                ),
+            ),
+        };
+    });
+    return { tag: 'union', cases: converted, layout: errorLayoutId ?? '' };
 }
 
 /**
@@ -1274,6 +1426,7 @@ export function planWasmBoundary(
                 ),
             ),
             result: wasmWireValue(concrete, signature.result, abi.result, symbol, 'result'),
+            errors: wasmWireErrors(concrete, signature.errors.cases, abi.error, symbol),
         };
     });
 
@@ -1296,14 +1449,6 @@ export function planWasmBoundary(
                 'unsupported-wasm',
                 `Hosted operation ${operation.id} lost a parameter during lowering`,
             );
-        const errors = operation.errors.cases.map((entry) => {
-            if (entry.payload.length)
-                throw new BackendDiagnostic(
-                    'unsupported-wasm',
-                    `${symbol}: checked error case ${JSON.stringify(entry.name)} has a payload; stage 1 supports nullary cases only`,
-                );
-            return { name: entry.name, discriminator: entry.discriminator };
-        });
         return {
             definition: operation.id,
             symbol,
@@ -1320,7 +1465,7 @@ export function planWasmBoundary(
             // An unused declaration has no concrete wrapper (and so no ABI); it is never called,
             // but the loader still inventories it. Its wire kind is enough.
             result: wasmWireValue(concrete, signature.result, abi?.result, symbol, 'result'),
-            errors,
+            errors: wasmWireErrors(concrete, signature.errors.cases, abi?.error, symbol),
         };
     });
 

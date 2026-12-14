@@ -172,7 +172,7 @@ describe('wasm-direct-node: real portable-cli package', () => {
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
         expect(recipe.kind).toBe('wasm-direct-node');
         expect(recipe.output).toBe('executable');
-        expect(recipe.bridgeVersion).toBe(1);
+        expect(recipe.bridgeVersion).toBe(2);
         expect(recipe.executable).toBe('host/wasm/driver.mjs');
     });
 
