@@ -33,12 +33,17 @@ The [architecture guide](docs/architecture.md) links phase contracts and describ
 
 How to write a plan:
 - plans go in docs/plans/[slug].md
-- plans should contain concrete implementation phases
+- plans should contain concrete implementation phases, marked by difficulty (see below)
 - call out any design decisions made
 - in a choice between a clean design and backwards compatability, choose the clean design
 - performance is important, but not so much that it should lead to a convoluted design
 
+Difficulty estimates for different phases:
+- mark each phase as "simple" or "complex", based on the amount of complexity involved. An easy phase can be executed by a less-powerful (and far less expensive) model. This isn't strictly about "the amount of time it will take"; there can be simple but lengthy phases, or complex but short phases.
+- If you can break one complex phase into multiple simple phases, that's great. Don't go so far that you're basically implementing the phase yourself though.
+
 How to implement a plan:
 - use a new worktree based off of local main unless otherwise specified
 - use a clean, no-context subagent to implement and commit each phase
+- for phases marked 'simple', use the `sub-cheap` model alias. for unmarked phases, and phases marked 'complex', use the default subagent model.
 - once complete, move the plan to docs/done/
