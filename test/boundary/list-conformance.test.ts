@@ -1,6 +1,6 @@
-// wasm-direct-node is deliberately absent: `List` is a nil/cons chain in the guest and crosses the
-// direct Wasm bridge only in stage 3 (ABI 2).
-// Platform unions 03 stage 6: one small corpus, one transcript, six profiles, for lists and vectors.
+// Platform unions 03 stage 6: one small corpus, one transcript, seven profiles, for lists and vectors.
+// `wasm-direct-node` joined in wasm platform stage 3 phase 5: a `List` is a nil/cons chain in the
+// guest and crosses its bridge as one wire list, converted by loops.
 //
 // A real host for each profile (a C program, a Go program, a TypeScript driver, and the C and
 // JavaScript hosts of the two Emscripten profiles) builds the same Laminar module through the
@@ -16,7 +16,7 @@
 //   - `Vector(Float)` in and a union that carries a list (`Found(List(String))`) out;
 //   - a list of unions, a list of lists, and `Vector(U8)` (bytes) beside `List(U8)` (a list).
 //
-// Each host prints the same transcript, which is compared against one expected text, so the six
+// Each host prints the same transcript, which is compared against one expected text, so the seven
 // profiles are compared with one another and not merely each with itself. Browser profiles have no
 // executable: `ts-browser` imports the built ES module and `wasm-browser` instantiates the
 // Emscripten module and asks it for the transcript (the repository's existing browser harness).
@@ -27,9 +27,9 @@
 // Emscripten pair) run with the Laminar optimizer off and on; C also runs under the address and
 // undefined-behavior sanitizers with the matching C optimization level.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
     assembleArtifact,
@@ -46,6 +46,7 @@ import {
     detectTsTarget,
     detectWasmBrowserTarget,
 } from '../../src/backend/host.ts';
+import { wasmTarget } from '../../src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { spawnSync } from 'node:child_process';
 
@@ -58,6 +59,7 @@ const PROFILES = [
     'emscripten-node',
     'ts-browser',
     'wasm-browser',
+    'wasm-direct-node',
 ] as const;
 type Profile = (typeof PROFILES)[number];
 
@@ -167,6 +169,7 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         'emscripten-node': () => detectTarget('wasm32'),
         'ts-browser': () => detectTsBrowserTarget(),
         'wasm-browser': () => detectWasmBrowserTarget(),
+        'wasm-direct-node': () => wasmTarget(),
     }[profile]();
     const assembly = {
         'c-native': { sources: ['host/c/main.c'] },
@@ -175,6 +178,8 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         'ts-node': { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
         'ts-browser': { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
         'wasm-browser': { sources: ['host/c/wasm.c'], module: 'host/js', entry: 'index.js' },
+        // The direct profile has no assembly in this in-process fixture: the loader is imported.
+        'wasm-direct-node': undefined,
     }[profile];
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
@@ -187,7 +192,7 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         exports: NAMES.map((name) => ({ name: `app${pascal(name)}` })),
         profile,
         target,
-        assembly: { root: '/assembly', profile, declaration: assembly },
+        ...(assembly ? { assembly: { root: '/assembly', profile, declaration: assembly } } : {}),
     });
     const isC =
         profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
@@ -1114,6 +1119,8 @@ function hostFiles(profile: Profile, emitted: EmittedBoundary) {
                 file('host/go/main.go', GO_MAIN(types)),
             ];
         }
+        case 'wasm-direct-node':
+            return [];
         case 'ts-node':
         case 'ts-browser':
             return [
@@ -1148,8 +1155,172 @@ function build(profile: Profile, optimize: boolean) {
     return { emitted, artifact: result.value, destination };
 }
 
+// The direct Wasm host: the generated Node loader, driven in process. An instance runs one entry,
+// so every probe gets a fresh program. `Int` is a bigint and `Vector(U8)` a `Uint8Array`.
+type DirectRow = { id: bigint; name: string };
+type DirectLoose = { tag: string; items?: readonly any[] };
+
+async function directTranscript(optimize: boolean): Promise<string> {
+    const root = temp('list-conformance-wasm-direct-');
+    for (const entry of emit('wasm-direct-node', optimize).files) {
+        const path = join(root, entry.path);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, entry.bytes);
+    }
+    const loader = await import(pathToFileURL(join(root, 'laminar_generated/loader.mjs')).href);
+    const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
+    const stats: { received?: readonly DirectRow[]; given?: DirectRow[] } = {};
+    const operations = {
+        hostSearch: (key: string) => {
+            if (key === 'hit')
+                return {
+                    status: 'ok',
+                    value: [
+                        { id: 1n, name: 'héllo ✓' },
+                        { id: 2n, name: 'wörld' },
+                    ],
+                };
+            if (key === 'none') return { status: 'ok', value: [] };
+            if (key === 'broken')
+                return { status: 'declared-error', error: { tag: 'Broken', items: ['boom'] } };
+            return {
+                status: 'declared-error',
+                error: { tag: 'Listed', items: [['one', 'two', 'three']] },
+            };
+        },
+        hostScore: (values: readonly number[]) => ({
+            status: 'ok',
+            value: values.length
+                ? { tag: 'Found', items: [values.map((value) => String(value * 2))] }
+                : { tag: 'Missing' },
+        }),
+        hostStep: (rows: readonly DirectRow[]) => {
+            stats.received = rows;
+            stats.given = rows.map((row) => ({ id: row.id + 1n, name: row.name + '!' }));
+            return { status: 'ok', value: stats.given };
+        },
+        hostFound: (values: readonly DirectLoose[]) => ({
+            status: 'ok',
+            value: values.map((value) =>
+                value.tag === 'Found' ? { tag: 'Missing' } : { tag: 'Found', items: ['filled'] },
+            ),
+        }),
+        hostGrid: (rows: readonly (readonly bigint[])[]) => ({
+            status: 'ok',
+            value: rows.map((row) => row.map((n) => n + 1n)).reverse(),
+        }),
+        hostMixed: (bytes: readonly Uint8Array[], list: readonly number[]) => ({
+            status: 'ok',
+            value: [...bytes.map((entry) => Uint8Array.from(entry)), Uint8Array.from(list)],
+        }),
+    };
+    const fresh = (): Record<string, (...args: any[]) => any> =>
+        loader.createProgram(wasm, operations);
+    const hex = (bytes: Uint8Array): string =>
+        Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const showRows = (rows: readonly DirectRow[]): string =>
+        '[' + rows.map((row) => row.id + ' ' + row.name).join(', ') + ']';
+    const lines: string[] = [];
+
+    for (const key of ['hit', 'none', 'broken', 'listed']) {
+        const value = fresh().appSearch!(key) as DirectLoose;
+        const shown =
+            value.tag === 'Hits'
+                ? 'Hits(' + showRows(value.items![0]) + ')'
+                : value.tag === 'Broke'
+                  ? 'Broke(' + value.items![0] + ')'
+                  : 'Names([' + value.items![0].join(', ') + '])';
+        lines.push('search ' + key + ' -> ' + shown);
+    }
+
+    const input: DirectRow[] = [
+        { id: 1n, name: 'a' },
+        { id: 2n, name: 'b' },
+        { id: 3n, name: 'c' },
+    ];
+    const result = fresh().appStep!(input) as DirectRow[];
+    if (stats.received === input) throw new Error('the program saw the caller array itself');
+    if (result === stats.given) throw new Error('the result is the host array itself');
+    for (const row of input) {
+        row.id = -1n;
+        row.name = 'X';
+    }
+    input.length = 0;
+    for (const row of stats.given!) {
+        row.id = -2n;
+        row.name = 'X';
+    }
+    stats.given!.length = 0;
+    lines.push('step [1 a, 2 b, 3 c] -> ' + showRows(result));
+    lines.push('step input and producer storage clobbered after the call: result intact');
+    lines.push('step [] -> ' + showRows(fresh().appStep!([])));
+
+    const many: DirectRow[] = Array.from({ length: 20000 }, (_, id) => ({
+        id: BigInt(id),
+        name: 'row-' + id,
+    }));
+    const stepped = fresh().appStep!(many) as DirectRow[];
+    const first = stepped[0]!;
+    const last = stepped[stepped.length - 1]!;
+    lines.push(
+        'step 20000 rows -> ' +
+            stepped.length +
+            ' rows, first ' +
+            first.id +
+            ' ' +
+            first.name +
+            ', last ' +
+            last.id +
+            ' ' +
+            last.name,
+    );
+
+    for (const [label, values] of [
+        ['[1.5, -2, 0.25]', [1.5, -2, 0.25]],
+        ['[]', []],
+    ] as const) {
+        const score = fresh().appScore!(values) as DirectLoose;
+        lines.push(
+            'score ' +
+                label +
+                ' -> ' +
+                (score.tag === 'Found' ? 'Found([' + score.items![0].join(', ') + '])' : 'Missing'),
+        );
+    }
+
+    const found = fresh().appFound!([
+        { tag: 'Found', items: ['a'] },
+        { tag: 'Missing' },
+        { tag: 'Found', items: ['b'] },
+    ]) as DirectLoose[];
+    lines.push(
+        'found [Found(a), Missing, Found(b)] -> [' +
+            found
+                .map((value) =>
+                    value.tag === 'Found' ? 'Found(' + value.items![0] + ')' : 'Missing',
+                )
+                .join(', ') +
+            ']',
+    );
+
+    const grid = fresh().appGrid!([[1n, 2n], [], [3n]]) as bigint[][];
+    lines.push(
+        'grid [[1, 2], [], [3]] -> [' +
+            grid.map((inner) => '[' + inner.join(', ') + ']').join(', ') +
+            ']',
+    );
+
+    const mixed = fresh().appMixed!(
+        [Uint8Array.of(0x00, 0xff, 0x10), new Uint8Array(0)],
+        [1, 2],
+    ) as Uint8Array[];
+    lines.push('mixed [00ff10, empty] + list 0102 -> [' + mixed.map(hex).join(', ') + ']');
+    return lines.join('\n') + '\n';
+}
+
 /** The transcript one profile's host produces from a built artifact. */
 async function transcriptOf(profile: Profile, optimize: boolean): Promise<string> {
+    if (profile === 'wasm-direct-node') return directTranscript(optimize);
     const { artifact, destination } = build(profile, optimize);
     if (profile === 'ts-browser') {
         const module = await import(

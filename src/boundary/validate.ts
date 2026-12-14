@@ -36,7 +36,6 @@ import {
     DEFAULT_GENERATOR_VERSION,
     isDirectWasmProfile,
     isReferenceAbi,
-    listContainerKey,
     REFERENCE_ABI_VERSION,
     SUPPORTED_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
@@ -276,28 +275,11 @@ export const checkWasmWireSubset = (
                         ),
                     );
                 return;
-            case 'list': {
-                // The wire graph shares one list shape between `List(t)` and `Vector(t)`; the
-                // position's container is the only record of which one it is. A position with no
-                // recorded container is treated as a `List`, the conservative reading.
-                const container = check.containers.get(listContainerKey(path)) ?? 'list';
-                if (container === 'list') {
-                    diagnostics.push(
-                        diag(
-                            'boundary/wasm-wire-list',
-                            `${label} ${display} ${where} is a List position; lists cross the direct Wasm bridge in stage 3 (ABI 2)`,
-                            loc,
-                            [
-                                'A guest List is a nil/cons chain; use a Vector(t) position, which the bridge carries as a vector',
-                            ],
-                            [...path],
-                        ),
-                    );
-                    return;
-                }
+            case 'list':
+                // `List(t)` and `Vector(t)` share one wire shape and one wire encoding; the guest
+                // converts a `List`'s nil/cons chain iteratively (see `container` in the plan).
                 visit(shape.element, [...path, 'element'], `${where}.element`);
                 return;
-            }
             default:
                 diagnostics.push(
                     diag(

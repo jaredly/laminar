@@ -52,7 +52,12 @@ type HostImpl = (name: string, values: readonly WireJsValue[]) => HostOutcome;
 
 const HOSTED = ['echoRow', 'ints', 'sum', 'pick', 'pair', 'bytes', 'failing'] as const;
 
-function instantiate(plan: WasmPlan, host: HostImpl, maxMemoryPages?: number) {
+function instantiate(
+    plan: WasmPlan,
+    host: HostImpl,
+    maxMemoryPages?: number,
+    hosted: readonly string[] = HOSTED,
+) {
     const bytes = emitWasm(plan.concrete, { boundary: plan.boundary, maxMemoryPages });
     const module = new WebAssembly.Module(bytes);
     let instance!: WebAssembly.Instance;
@@ -79,7 +84,7 @@ function instantiate(plan: WasmPlan, host: HostImpl, maxMemoryPages?: number) {
             argsPtr,
             argsPtr + argsLen,
         );
-        const outcome = host(HOSTED[operationId]!, values);
+        const outcome = host(hosted[operationId]!, values);
         let response: Uint8Array;
         if (outcome.status === 'ok') response = writeOutcomeFrame(hostPlan.result, outcome.value);
         else if (outcome.status === 'declared-error')
@@ -120,11 +125,11 @@ function instantiate(plan: WasmPlan, host: HostImpl, maxMemoryPages?: number) {
         if (found < 0) throw new Error(`no entry ${symbol}`);
         return found;
     };
-    const call = (symbol: string, values: readonly unknown[]) => {
+    const call = (symbol: string, values: readonly unknown[], rawFrame?: Uint8Array) => {
         const n = index(symbol);
         const entry = plan.boundary.entries[n]!;
         (instance.exports.reset as () => void)();
-        const frame = writeArgumentFrame(entry.parameters, values);
+        const frame = rawFrame ?? writeArgumentFrame(entry.parameters, values);
         const ptr = allocate(Math.max(frame.length, 1));
         region(ptr, frame.length).set(frame);
         const outcomePtr = (instance.exports[`entry_${n}`] as (p: number, n: number) => number)(
@@ -534,6 +539,264 @@ for (const optimize of [false, true]) {
                 expect(() => loader.call('make_ints', [over])).toThrow();
                 expect(loader.lastTrap()).toBe(8);
             }, 60_000);
+        });
+    });
+}
+
+// Stage 3 phase 5: `List(t)` crosses as the same wire list as `Vector(t)`; the guest converts the
+// prelude nil/cons chain with loops, so length never costs stack.
+const LIST_ROW = '{id: Int, name: String}';
+const LIST_FOUND = '[Found(List(String)), Missing]';
+const LIST_HOSTED = ['rows', 'total', 'found', 'failing'] as const;
+const LIST_EXPORTS = [
+    'echo_ints',
+    'echo_rows',
+    'echo_grid',
+    'echo_found',
+    'echo_mixed',
+    'echo_units',
+    'make_list',
+    'sum_list',
+    'run_rows',
+    'run_total',
+    'run_found',
+    'run_failing',
+];
+
+const LIST_MODULE = `type HostError = [Broken(String), Listed(Vector(String))]
+type Lookup := {}
+impl Lookup {
+    rows :: (Int) => List(${LIST_ROW})
+    fn rows(n) { [] }
+    total :: (List(Int)) => Int
+    fn total(values) { 0 }
+    found :: (${LIST_FOUND}) => ${LIST_FOUND}
+    fn found(value) { value }
+    failing :: (Int) ={HostError}> List(Int)
+    fn failing(n) { [] }
+}
+
+echo_ints :: (List(Int)) => List(Int)
+fn echo_ints(values) { values }
+echo_rows :: (List(${LIST_ROW})) => List(${LIST_ROW})
+fn echo_rows(values) { values }
+echo_grid :: (List(List(Int))) => List(List(Int))
+fn echo_grid(values) { values }
+echo_found :: (List(${LIST_FOUND})) => List(${LIST_FOUND})
+fn echo_found(values) { values }
+echo_mixed :: (List(Vector(U8)), List(U8)) => List(Vector(U8))
+fn echo_mixed(a, b) { a }
+echo_units :: (List(())) => List(())
+fn echo_units(values) { values }
+
+build :: (Int, List(Int)) => List(Int)
+fn build(n, acc) {
+    if (!n == 0) { acc } else { build(!n - 1, [!n, ...acc]) }
+}
+make_list :: (Int) => List(Int)
+fn make_list(n) { build(n, []) }
+sum_acc :: (List(Int), Int) => Int
+fn sum_acc(xs, acc) {
+    match xs {
+        [] -> acc
+        [head, ...tail] -> sum_acc(tail, acc + head)
+    }
+}
+sum_list :: (List(Int)) => Int
+fn sum_list(values) { sum_acc(values, 0) }
+
+run_rows :: (Int) => List(${LIST_ROW})
+fn run_rows(n) { Lookup.rows(n) }
+run_total :: (List(Int)) => Int
+fn run_total(values) { Lookup.total(values) }
+run_found :: (${LIST_FOUND}) => ${LIST_FOUND}
+fn run_found(value) { Lookup.found(value) }
+run_failing :: (Int) ={HostError}> List(Int)
+fn run_failing(n) { Lookup.failing(n) }
+`;
+
+const listPlanFor = (optimize: boolean): WasmPlan =>
+    planWasmBoundary(
+        accepted({
+            root: '/main.lm',
+            modules: { '/main.lm': 'import Lookup\n()', '/Lookup.lm': LIST_MODULE },
+            operations: LIST_HOSTED.map((name) => ({
+                module: '/Lookup.lm',
+                name: `Lookup.${name}`,
+                ownerId: 'fixture',
+            })),
+            exports: LIST_EXPORTS.map((name) => ({ name })),
+            effectAliases: boundaryEffectAliases,
+        }),
+        { optimization: { optimize } },
+    );
+
+const intsFrom = (n: number): bigint[] => Array.from({ length: n }, (_, k) => BigInt(k + 1));
+const listRows = (n: number) =>
+    Array.from({ length: n }, (_, k) => ({ id: BigInt(k), name: `row ${k} ☃` }));
+
+const listHost: HostImpl = (name, values) => {
+    switch (name) {
+        case 'rows':
+            return { status: 'ok', value: listRows(Number(values[0])) };
+        case 'total':
+            return { status: 'ok', value: (values[0] as bigint[]).reduce((a, n) => a + n, 0n) };
+        case 'failing':
+            return values[0] === -1n
+                ? { status: 'declared-error', error: { tag: 'Listed', items: [['a', 'b']] } }
+                : { status: 'ok', value: intsFrom(Number(values[0])) };
+        default:
+            return { status: 'ok', value: values[0] };
+    }
+};
+
+for (const optimize of [false, true]) {
+    describe(`wasm-direct-node List(t) (optimize ${optimize})`, () => {
+        const plan = listPlanFor(optimize);
+        const make = (host: HostImpl = listHost, pages?: number) =>
+            instantiate(plan, host, pages, LIST_HOSTED);
+
+        it('plans a List as a list-container wire vector over the nil/cons union layout', () => {
+            const entry = plan.boundary.entries.find((e) => e.symbol === 'echo_ints')!;
+            const wire = entry.parameters[0]!;
+            expect(wire).toMatchObject({ tag: 'vector', container: 'list' });
+            expect(entry.result).toMatchObject({ tag: 'vector', container: 'list' });
+            const mixed = plan.boundary.entries.find((e) => e.symbol === 'echo_mixed')!;
+            // `Vector(U8)` stays bytes; `List(U8)` is a list of u8 scalars.
+            expect(mixed.parameters[0]).toMatchObject({
+                tag: 'vector',
+                container: 'list',
+                element: { tag: 'bytes' },
+            });
+            expect(mixed.parameters[1]).toMatchObject({
+                tag: 'vector',
+                container: 'list',
+                element: { tag: 'scalar', scalar: 'u8' },
+            });
+        });
+
+        it('round-trips lists of scalars, records, unions, bytes and lists', () => {
+            const loader = make();
+            for (const ints of [[], [1n], intsFrom(5)])
+                expect(loader.call('echo_ints', [ints])).toEqual({ status: 0, value: ints });
+            const rows = listRows(4);
+            expect(loader.call('echo_rows', [rows])).toEqual({ status: 0, value: rows });
+            expect(loader.call('echo_rows', [[]])).toEqual({ status: 0, value: [] });
+            const grid = [[1n, 2n], [], [3n], intsFrom(3)];
+            expect(loader.call('echo_grid', [grid])).toEqual({ status: 0, value: grid });
+            expect(loader.call('echo_grid', [[[]]])).toEqual({ status: 0, value: [[]] });
+            const found: WireJsValue[] = [
+                { tag: 'Found', items: [['x', 'yy', '']] },
+                { tag: 'Missing' },
+                { tag: 'Found', items: [[]] },
+            ];
+            expect(loader.call('echo_found', [found])).toEqual({ status: 0, value: found });
+            const bytes = [new Uint8Array([0, 255]), new Uint8Array(0), new Uint8Array([7])];
+            expect(loader.call('echo_mixed', [bytes, [1, 2, 3]])).toEqual({
+                status: 0,
+                value: bytes,
+            });
+            // Zero-width elements keep their count.
+            expect(loader.call('echo_units', [[null, null, null]])).toEqual({
+                status: 0,
+                value: [null, null, null],
+            });
+        });
+
+        it('keeps the order of a guest-built list and consumes a host list in the guest', () => {
+            const loader = make();
+            expect(loader.call('make_list', [4n])).toEqual({
+                status: 0,
+                value: [1n, 2n, 3n, 4n],
+            });
+            expect(loader.call('make_list', [0n])).toEqual({ status: 0, value: [] });
+            expect(loader.call('sum_list', [intsFrom(100)])).toEqual({ status: 0, value: 5050n });
+        });
+
+        it('crosses a list through hosted calls in both directions', () => {
+            const loader = make();
+            expect(loader.call('run_rows', [3n])).toEqual({ status: 0, value: listRows(3) });
+            expect(loader.call('run_rows', [0n])).toEqual({ status: 0, value: [] });
+            expect(loader.call('run_total', [intsFrom(10)])).toEqual({ status: 0, value: 55n });
+            expect(loader.call('run_total', [[]])).toEqual({ status: 0, value: 0n });
+            const found = { tag: 'Found', items: [['a', 'b']] };
+            expect(loader.call('run_found', [found])).toEqual({ status: 0, value: found });
+            expect(loader.call('run_failing', [3n])).toEqual({ status: 0, value: intsFrom(3) });
+            expect(loader.call('run_failing', [-1n])).toEqual({
+                status: 1,
+                error: { tag: 'Listed', items: [['a', 'b']] },
+            });
+        });
+
+        describe('size', () => {
+            const LARGE = 200_000;
+            it(`round-trips a ${LARGE}-element List(Int) with no stack growth`, () => {
+                const loader = make(listHost, 4096);
+                const ints = intsFrom(LARGE);
+                expect(loader.call('echo_ints', [ints])).toEqual({ status: 0, value: ints });
+                const built = loader.call('make_list', [BigInt(LARGE)]) as unknown as {
+                    value: bigint[];
+                };
+                expect(built.value.length).toBe(LARGE);
+                expect(built.value[0]).toBe(1n);
+                expect(built.value[LARGE - 1]).toBe(BigInt(LARGE));
+                // Through a hosted call (the guest encodes the argument and decodes the result).
+                expect(loader.call('run_total', [ints])).toEqual({
+                    status: 0,
+                    value: (BigInt(LARGE) * BigInt(LARGE + 1)) / 2n,
+                });
+                // The arena resets per entry, so repeats do not raise the peak.
+                const peak = loader.pages();
+                loader.call('echo_ints', [ints]);
+                loader.call('run_total', [ints]);
+                expect(loader.pages()).toBe(peak);
+                // Measured peak: about 520 arena bytes per element with the optimizer off and 265 on.
+                expect((peak * 65536) / LARGE).toBeLessThan(600);
+            });
+
+            it('exhausts a small arena with trap 1', () => {
+                const loader = make(listHost, 8);
+                expect(() => loader.call('echo_ints', [intsFrom(200_000)])).toThrow();
+                expect(loader.lastTrap()).toBe(1);
+            });
+        });
+
+        describe('corrupted frames', () => {
+            const frame = (status: number, payload: number[]): HostOutcome => ({
+                status: 'raw',
+                bytes: new Uint8Array([payload.length, 0, 0, 0, status, 0, 0, 0, ...payload]),
+            });
+            const u32 = (n: number) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, n >>> 24];
+            it('traps 7 when a host list claims more elements than the frame holds', () => {
+                const cases: HostOutcome[] = [
+                    frame(0, u32(1000)),
+                    frame(0, u32(0xffffffff)),
+                    // Two elements claimed, one present.
+                    frame(0, [...u32(2), ...u32(1), ...u32(0), ...u32(7), ...u32(0)]),
+                    // Trailing bytes after a complete list.
+                    frame(0, [...u32(0), 1]),
+                ];
+                for (const response of cases) {
+                    const loader = make(() => response);
+                    expect(() => loader.call('run_rows', [1n])).toThrow();
+                    expect(loader.lastTrap()).toBe(7);
+                }
+            });
+
+            it('traps 7 when an entry argument list claims more elements than the frame holds', () => {
+                const loader = make();
+                const lies = new Uint8Array([...u32(5), ...u32(0), ...u32(0)]);
+                expect(() => loader.call('echo_ints', [], lies)).toThrow();
+                expect(loader.lastTrap()).toBe(7);
+            });
+
+            it('a nested list whose inner count lies is trap 7', () => {
+                const loader = make();
+                // One row, whose id is 1 and whose name claims 99 bytes in a 4-byte tail.
+                const bytes = new Uint8Array([...u32(1), 1, 0, 0, 0, 0, 0, 0, 0, ...u32(99)]);
+                expect(() => loader.call('echo_rows', [], bytes)).toThrow();
+                expect(loader.lastTrap()).toBe(7);
+            });
         });
     });
 }

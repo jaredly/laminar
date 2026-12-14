@@ -1188,8 +1188,8 @@ const vectorElementLayout = (concrete: ConcreteProgram, layoutId: string): strin
  * Convert one wire plan and its concrete ABI layout into a bridge wire type. Validation has
  * already refused unsupported shapes; this re-checks as defense in depth and never guesses a
  * layout. `layoutId` is undefined for an unreachable declared operation, which gets an empty
- * layout and no concrete checks. `List`, recursive nominals (`ref`) and resources are stage 3 /
- * ABI 2; the bridge refuses them here rather than misencoding them.
+ * layout and no concrete checks. Recursive nominals (`ref`) and resources are stage 3 / ABI 2;
+ * the bridge refuses them here rather than misencoding them.
  */
 function wasmWireValue(
     concrete: ConcreteProgram,
@@ -1294,15 +1294,35 @@ function wasmWireValue(
             return { tag: 'union', cases, layout: layoutId ?? '' };
         }
         case 'list': {
-            // A `List(t)` position is a nil/cons chain in the guest; crossing it needs the
-            // iterative conversion stage 3 owns. A `Vector(t)` position is a vector layout.
-            if (plan.container !== 'vector')
-                unsupported('List stays out of the direct Wasm bridge until stage 3 (ABI 2)');
-            checkKind('vector');
-            const elementLayout = layout ? vectorElementLayout(concrete, layoutId!) : undefined;
+            if (plan.container === 'vector') {
+                checkKind('vector');
+                const elementLayout = layout ? vectorElementLayout(concrete, layoutId!) : undefined;
+                return {
+                    tag: 'vector',
+                    element: child(plan.element, elementLayout, 'element'),
+                    container: 'vector',
+                    layout: layoutId ?? '',
+                };
+            }
+            // A `List(t)` position is the prelude `nil | cons(head, tail)` union; the guest
+            // converts it iteratively. The head is the first item of the `cons` case.
+            checkKind('union');
+            let headLayout: string | undefined;
+            if (layout) {
+                const layouts = (id: string) => concrete.layouts.find((entry) => entry.id === id);
+                const cons = mapConcreteCase(layouts, layoutId!, {
+                    name: 'cons',
+                    payload: [0, 1],
+                });
+                const nil = mapConcreteCase(layouts, layoutId!, { name: 'nil', payload: [] });
+                if (!cons || !nil || !cons.items[0])
+                    unsupported(`a List needs a nil/cons union layout (${layoutId})`);
+                headLayout = cons!.items[0];
+            }
             return {
                 tag: 'vector',
-                element: child(plan.element, elementLayout, 'element'),
+                element: child(plan.element, headLayout, 'element'),
+                container: 'list',
                 layout: layoutId ?? '',
             };
         }

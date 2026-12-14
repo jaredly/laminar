@@ -409,8 +409,8 @@ describe('wasm-direct-node: reproducibility and validation', () => {
         writeFileSync(manifestPath, JSON.stringify(json));
     };
 
-    test('a hosted operation with a List position is rejected at boundary validation', () => {
-        // A guest `List` is a nil/cons chain; stage 3 (ABI 2) owns crossing it.
+    test('a hosted operation with a List position validates and emits', () => {
+        // Stage 3: a guest `List` is a nil/cons chain the bridge converts iteratively.
         const w = workspace();
         addHostedOperation(
             w,
@@ -418,19 +418,15 @@ describe('wasm-direct-node: reproducibility and validation', () => {
             'Console.putList',
         );
         const project = prepare(w);
-        const validated = project.validate();
-        expect(validated.ok).toBe(false);
-        if (!validated.ok) {
-            expect(validated.diagnostics[0]?.code).toBe('boundary/wasm-wire-list');
-            expect(validated.diagnostics[0]?.message).toContain(
-                'Console.putList parameter 0 is a List position',
-            );
-        }
-        const destination = w.destination('wire-list');
-        expect(() => emitArtifact(project, { destination, cache: noCache })).toThrow(
-            /wasm-wire-list/,
+        expect(project.validate().ok).toBe(true);
+        const destination = w.destination('wire-list-ok');
+        emitArtifact(project, { destination, cache: noCache });
+        const declarations = readFileSync(
+            join(destination, 'laminar_generated/loader.d.ts'),
+            'utf8',
         );
-        expect(existsSync(destination)).toBe(false);
+        // A `List(Int)` is a plain readonly array in the public declarations.
+        expect(declarations).toContain('ReadonlyArray<bigint>');
     });
 
     test('a hosted operation with a recursive nominal is rejected at boundary validation', () => {

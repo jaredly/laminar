@@ -350,14 +350,17 @@ describe('wasm-direct-node: validation rejections', () => {
 
     const mixedSource = `type Console := {}
 impl Console {
+    type Tree := {value: Int, kids: List(Tree)}
     putRecord :: ({a: Int}) => ()
     fn putRecord(value) { () }
     putList :: (List(Int)) => ()
     fn putList(value) { () }
     putBytes :: (Vector(U8)) => ()
     fn putBytes(value) { () }
+    putTree :: (Tree) => ()
+    fn putTree(value) { () }
 }`;
-    it('accepts record and bytes wire shapes and refuses a List position, including unused declarations', () => {
+    it('accepts record, bytes and List wire shapes and refuses a recursive nominal, including unused declarations', () => {
         const result = validate({
             root: '/app/main.lm',
             modules: { '/app/Console.lm': mixedSource, '/app/main.lm': 'import Console\n()' },
@@ -365,19 +368,26 @@ impl Console {
                 { module: '/app/Console.lm', name: 'Console.putRecord', ownerId: 'fixture' },
                 { module: '/app/Console.lm', name: 'Console.putList', ownerId: 'fixture' },
                 { module: '/app/Console.lm', name: 'Console.putBytes', ownerId: 'fixture' },
+                { module: '/app/Console.lm', name: 'Console.putTree', ownerId: 'fixture' },
             ],
             exports: [],
         });
-        // Stage 2 carries records and `Vector(U8)` bytes; only the `List(Int)` position is
-        // still refused, by name, even though the application never calls any of them.
+        // Stage 3 carries `List(t)` too; only the recursive nominal is still refused, by name,
+        // even though the application never calls any of them.
         expect(result.ok).toBe(false);
         if (result.ok) return;
-        const wire = result.diagnostics.filter((entry) => entry.code === 'boundary/wasm-wire-list');
+        const wire = result.diagnostics.filter(
+            (entry) => entry.code === 'boundary/wasm-wire-recursive',
+        );
         expect(wire).toHaveLength(1);
-        expect(wire[0]?.message).toContain('putList parameter 0 is a List position');
+        expect(wire[0]?.message).toContain('putTree parameter 0 is a recursive nominal');
+        expect(result.diagnostics.some((entry) => entry.code === 'boundary/wasm-wire-list')).toBe(
+            false,
+        );
         const refused = result.diagnostics.map((entry) => entry.message).join('\n');
         expect(refused).not.toContain('putRecord');
         expect(refused).not.toContain('putBytes');
+        expect(refused).not.toContain('putList');
     });
 
     it('accepts an exported entry with a checked error', () => {

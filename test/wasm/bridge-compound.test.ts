@@ -63,7 +63,12 @@ const union = (
     })),
     layout: '',
 });
-const vector = (element: WasmWireType): WasmWireType => ({ tag: 'vector', element, layout: '' });
+const vector = (element: WasmWireType): WasmWireType => ({
+    tag: 'vector',
+    element,
+    container: 'vector',
+    layout: '',
+});
 
 /** Encode one value through an argument frame and decode it back. */
 const roundTrip = (type: WasmWireType, value: unknown): WireJsValue => {

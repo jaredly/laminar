@@ -85,12 +85,14 @@ At a hosted signature the boundary accepts:
 Everything here is a declaration edit. See the adapter conventions below for how each backend
 spells it.
 
-The direct Wasm profile (`wasm-direct-node`) is narrower at stage 2: it accepts unit, `Bool`,
-`U8`, `U32`, `Int`, `U64`, `Float`, `String`, `Vector(U8)` bytes, closed records, closed unions,
-`Vector(t)` vectors and checked-error payloads, even when nothing calls the declaration. A
-`List(t)` position is `boundary/wasm-wire-list`, a recursive nominal is
-`boundary/wasm-wire-recursive` and a resource is `boundary/wasm-wire-resource` (stage 3 /
-ABI 2); any other compound shape is `boundary/wasm-wire-unsupported`.
+The direct Wasm profile (`wasm-direct-node`) is narrower: it accepts unit, `Bool`, `U8`, `U32`,
+`Int`, `U64`, `Float`, `String`, `Vector(U8)` bytes, closed records, closed unions, `Vector(t)`
+vectors, `List(t)` lists and checked-error payloads, even when nothing calls the declaration. A
+recursive nominal is `boundary/wasm-wire-recursive` and a resource is
+`boundary/wasm-wire-resource` (stage 3 / ABI 2); any other compound shape is
+`boundary/wasm-wire-unsupported`. A `List(t)` crosses as the same wire list as a `Vector(t)` (an
+`Array`; `List(U8)` is a `number[]`); the guest converts its nil/cons chain with loops, so a list's
+length costs arena memory but no stack.
 
 | Type at a hosted signature | C / Go / `ts-node` | `wasm-direct-node` (JavaScript value) |
 | --- | --- | --- |
@@ -99,7 +101,7 @@ ABI 2); any other compound shape is `boundary/wasm-wire-unsupported`.
 | `String` | yes | yes |
 | `Vector(U8)` | yes | yes (`Uint8Array`) |
 | `Vector(t)` | yes | yes (`Array`) |
-| `List(t)` | yes | no, stage 3 (`boundary/wasm-wire-list`) |
+| `List(t)` | yes | yes (`Array`; `List(U8)` is a `number[]`) |
 | closed record (structural) | yes | yes (plain object) |
 | nominal record or sum (`type T := ...`) | yes | no, stage 3 |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) |

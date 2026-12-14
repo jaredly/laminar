@@ -73,7 +73,7 @@ export type WasmScalarKind = 'unit' | 'bool' | 'u8' | 'u32' | 'int' | 'u64' | 'f
  * unreachable declared operation has no concrete ABI and uses an empty string. The layout is
  * informational to the loader — the wire encoding is determined by `tag` — but the plan checks
  * it against the wire shape, so a mismatch can never reach the wire. Types are finite and
- * non-recursive in this stage: every codec walk has static depth.
+ * non-recursive in this stage: every codec walk has static depth (a list's length is not depth).
  */
 export type WasmWireType =
     | { readonly tag: 'scalar'; readonly scalar: WasmScalarKind; readonly layout: string }
@@ -95,7 +95,18 @@ export type WasmWireType =
           }[];
           readonly layout: string;
       }
-    | { readonly tag: 'vector'; readonly element: WasmWireType; readonly layout: string };
+    | {
+          readonly tag: 'vector';
+          readonly element: WasmWireType;
+          /**
+           * Which guest container the position is. The wire bytes (a `u32` count, then the
+           * elements) and the public JS shape (an `Array`) are identical; only the guest's
+           * conversion differs: a `Vector` is a contiguous slot array, a `List` is the prelude
+           * `nil | cons` chain, converted by loops.
+           */
+          readonly container: 'list' | 'vector';
+          readonly layout: string;
+      };
 
 export type WasmWireRecord = Extract<WasmWireType, { readonly tag: 'record' }>;
 export type WasmWireUnion = Extract<WasmWireType, { readonly tag: 'union' }>;

@@ -647,7 +647,13 @@ function genType(rng: Rng, depth: number): WasmWireValue {
             };
         }
         default:
-            return { tag: 'vector', element: genType(rng, depth - 1), layout: 'l' };
+            // The container never reaches the wire or the loader's JS codec; both must agree.
+            return {
+                tag: 'vector',
+                element: genType(rng, depth - 1),
+                container: rng.int(2) ? 'list' : 'vector',
+                layout: 'l',
+            };
     }
 }
 
@@ -925,16 +931,27 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
         const types: WasmWireValue[] = [
             { tag: 'string', layout: 'l' },
             { tag: 'bytes', layout: 'l' },
-            { tag: 'vector', element: scalar('u8'), layout: 'l' },
-            { tag: 'vector', element: scalar('int'), layout: 'l' },
-            { tag: 'vector', element: record, layout: 'l' },
-            { tag: 'vector', element: scalar('unit'), layout: 'l' },
+            { tag: 'vector', element: scalar('u8'), container: 'vector', layout: 'l' },
+            { tag: 'vector', element: scalar('int'), container: 'vector', layout: 'l' },
+            { tag: 'vector', element: record, container: 'vector', layout: 'l' },
+            { tag: 'vector', element: scalar('unit'), container: 'vector', layout: 'l' },
             {
                 tag: 'vector',
+                container: 'vector',
                 layout: 'l',
-                element: { tag: 'vector', element: scalar('unit'), layout: 'l' },
+                element: {
+                    tag: 'vector',
+                    element: scalar('unit'),
+                    container: 'vector',
+                    layout: 'l',
+                },
             },
-            { tag: 'vector', element: { tag: 'record', fields: [], layout: 'l' }, layout: 'l' },
+            {
+                tag: 'vector',
+                element: { tag: 'record', fields: [], layout: 'l' },
+                container: 'vector',
+                layout: 'l',
+            },
         ];
         for (const type of types)
             for (const claim of [0xffffffff, 0x7fffffff, 2 ** 24 + 1, 1000, 3]) {
@@ -952,8 +969,9 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
         // A nested claim: a vector of vectors whose inner count lies about the remaining bytes.
         const nested: WasmWireValue = {
             tag: 'vector',
+            container: 'vector',
             layout: 'l',
-            element: { tag: 'vector', element: scalar('int'), layout: 'l' },
+            element: { tag: 'vector', element: scalar('int'), container: 'vector', layout: 'l' },
         };
         const frame = new Uint8Array(12);
         new DataView(frame.buffer).setUint32(0, 1, true);

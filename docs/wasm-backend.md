@@ -114,12 +114,14 @@ bridge-version mismatch or missing export fails before any entry runs. Frames ar
 little-endian, length-prefixed UTF-8; malformed or out-of-bounds frames trap with code 7 and
 poison the instance.
 
-The stage-2 wire subset is `()`, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`,
-`Vector(U8)` bytes, closed records, closed unions, `Vector(t)` vectors and checked-error
-payloads, in parameters, results and declared error rows. `List(t)` positions, recursive
-nominals and resources are rejected at boundary validation by name
-(`boundary/wasm-wire-list`, `boundary/wasm-wire-recursive`, `boundary/wasm-wire-resource`,
-with `boundary/wasm-wire-unsupported` for anything else), including declarations the
+The wire subset is `()`, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`,
+`Vector(U8)` bytes, closed records, closed unions, `Vector(t)` vectors, `List(t)` lists and
+checked-error payloads, in parameters, results and declared error rows. A `List(t)` has the
+wire encoding of a `Vector(t)` (a `u32` count, then the elements) and the public shape of an
+`Array`; the guest builds and walks its nil/cons chain with loops, so its length is not stack
+depth. Recursive nominals and resources are rejected at boundary validation by name
+(`boundary/wasm-wire-recursive`, `boundary/wasm-wire-resource`, with
+`boundary/wasm-wire-unsupported` for anything else), including declarations the
 program never calls, rather than failing later during lowering; they belong to stage 3 / ABI 2.
 A nominal record or sum (`type T := ...`) is a union layout and is also outside the subset until
 stage 3; declare wire records structurally (`type T = {...}`).

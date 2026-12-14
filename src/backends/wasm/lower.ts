@@ -325,6 +325,34 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             then: [{ op: 'loop', args: [], immediate: label, then: body }],
         });
     }
+    /**
+     * Loop over the `cons` cells of a guest `List` (the prelude `nil | cons(head, tail)` union:
+     * a union box `[tag, pair]` whose pair is `[head, tail]`), calling `emit` with the pair's
+     * reference. It is a plain loop, never a recursive call, so stack use is independent of the
+     * list's length.
+     */
+    function eachCons(b: Builder, head: I, emit: (pair: I) => void): void {
+        const node = b.local(),
+            pair = b.local(),
+            saved = b.body,
+            body: I[] = [],
+            label = `chain${b.fn.locals.length}`;
+        saved.push(set(node, head));
+        b.body = body;
+        body.push(
+            ins('br_if', [op('i32.ne', load(get(node)), i32(tag('cons')))], label + 'end'),
+            set(pair, load(get(node), 4)),
+        );
+        emit(get(pair));
+        body.push(set(node, load(get(pair), 4)), ins('br', [], label));
+        b.body = saved;
+        saved.push({
+            op: 'block',
+            args: [],
+            immediate: label + 'end',
+            then: [{ op: 'loop', args: [], immediate: label, then: body }],
+        });
+    }
     const element = (id: string) => (layout(id).fields[0] as { layout: string }).layout;
     function printer(id: string): string {
         const existing = printerNames.get(id);
@@ -936,6 +964,22 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         }
         return unsupported(`Native import ${definition}`);
     }
+    /**
+     * The head layout when `id` is the prelude `nil | cons(head, tail)` list union (a `cons`
+     * pair `[head, tail]` whose tail is the same layout), otherwise undefined.
+     */
+    function consList(id: string): string | undefined {
+        const l = layout(id);
+        if (l.kind !== 'union' || l.fields.length !== 2) return undefined;
+        const cons = l.fields.find((f) => f.name === 'cons');
+        if (!cons || !l.fields.some((f) => f.name === 'nil')) return undefined;
+        const pairId = 'layout' in cons ? cons.layout : undefined;
+        const pair = pairId ? layout(pairId) : undefined;
+        if (!pairId || !pair || pair.kind !== 'record' || pair.fields.length !== 2)
+            return undefined;
+        const [head, tail] = children(pairId);
+        return tail === id ? head : undefined;
+    }
     const disposeNames = new Map<string, string>();
     function disposer(id: string): string {
         const old = disposeNames.get(id);
@@ -962,6 +1006,28 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 children(id).forEach((c, n) =>
                     b.body.push(drop(call('drop_value', load(p, n * 4), i32(table(disposer(c)))))),
                 );
+        } else if (consList(id)) {
+            // A `nil | cons(head, List)` chain is disposed by a loop: recursing through the tail
+            // would bound a list's length by the Wasm call stack.
+            const head = consList(id)!;
+            const node = b.local();
+            b.body.push(set(node, p));
+            const saved = b.body,
+                body: I[] = [];
+            b.body = body;
+            body.push(
+                ins('br_if', [op('i32.ne', load(get(node)), i32(tag('cons')))], 'disposeEnd'),
+                drop(call('drop_value', load(load(get(node), 4)), i32(table(disposer(head))))),
+                set(node, load(load(get(node), 4), 4)),
+                ins('br', [], 'disposeLoop'),
+            );
+            b.body = saved;
+            saved.push({
+                op: 'block',
+                args: [],
+                immediate: 'disposeEnd',
+                then: [{ op: 'loop', args: [], immediate: 'disposeLoop', then: body }],
+            });
         } else if (l.kind === 'union')
             for (const f of l.fields)
                 b.body.push(
@@ -1084,12 +1150,18 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 return name;
             case 'vector':
                 b.body.push(set(total, i64(4n)));
-                each(b, load(p, 4), (k) =>
-                    grow(
-                        b,
-                        bridgeSizeOf(wire.element, load(add(load(p), op('i32.mul', k, i32(4))))),
-                    ),
-                );
+                if (wire.container === 'list')
+                    eachCons(b, p, (pair) => grow(b, bridgeSizeOf(wire.element, load(pair))));
+                else
+                    each(b, load(p, 4), (k) =>
+                        grow(
+                            b,
+                            bridgeSizeOf(
+                                wire.element,
+                                load(add(load(p), op('i32.mul', k, i32(4)))),
+                            ),
+                        ),
+                    );
                 break;
             case 'record':
                 b.body.push(set(total, i64(0n)));
@@ -1172,6 +1244,17 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 break;
             }
             case 'vector': {
+                if (wire.container === 'list') {
+                    // The count prefix comes first on the wire, so count the chain, then write it.
+                    const count = b.local();
+                    b.body.push(set(count, i32(0)));
+                    eachCons(b, p, () => b.body.push(set(count, add(get(count), i32(1)))));
+                    b.body.push(store(bridgeCursor(), get(count)), bridgeAdvance(i32(4)));
+                    eachCons(b, p, (pair) =>
+                        b.body.push(call(bridgeWrite(wire.element), load(pair))),
+                    );
+                    break;
+                }
                 const count = b.save(load(p, 4));
                 b.body.push(store(bridgeCursor(), count), bridgeAdvance(i32(4)));
                 each(b, count, (k) =>
@@ -1297,6 +1380,25 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                         trap(7),
                     ),
                 );
+                if (wire.container === 'list') {
+                    // Build the chain front to back: each new cell is linked through the previous
+                    // cell's tail slot, so a list of any length decodes in O(1) stack. The tail
+                    // slot starts at the root and ends holding a fresh `nil`.
+                    const root = b.words([i32(0)]);
+                    const tail = b.local();
+                    b.body.push(set(tail, root));
+                    each(b, count, () => {
+                        const head = bridgeReadOf(b, wire.element);
+                        const pair = b.words([head, i32(0)]);
+                        const cell = b.save(call('make_union', i32(tag('cons')), pair));
+                        b.body.push(store(get(tail), cell), set(tail, add(pair, i32(4))));
+                    });
+                    b.body.push(
+                        store(get(tail), call('make_union', i32(tag('nil')), unit)),
+                        load(root),
+                    );
+                    break;
+                }
                 const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
                 each(b, count, (k) =>
                     b.body.push(
