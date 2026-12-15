@@ -1,9 +1,9 @@
-// Local platform packages the playground can host. The browser has no filesystem, so a package's
-// source files are registered up front (see `bundled-platform-files.ts`) and checked through an
-// in-memory module host, exactly as the CLI checks the same directory on disk.
+// The playground mounts compiler inputs from `bundled-platform-files.ts`. Availability in this
+// virtual filesystem does not imply that a platform has a browser runtime.
 import { tsTarget } from '../src/backend/target.ts';
 import { assemblePromptRoot, type PromptSource } from '../src/default-platform.ts';
 import { decodeDeclarationIdentity } from '../src/frontend/identity.ts';
+import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { parseSource } from '../src/parse.ts';
 import {
@@ -18,31 +18,122 @@ import type { SourceUnit } from '../src/sources.ts';
 /** A package's files by name relative to its directory: `platform.json`, `Console.lm`, … */
 export type PlatformFiles = Readonly<Record<string, string>>;
 
-/** Where application sources sit in the playground; `./platforms/<name>` resolves from here. */
 export const playgroundRoot = '/playground';
-const registry = new Map<string, PlatformFiles>();
+export const playgroundMainPath = `${playgroundRoot}/main.lm`;
+const examplesPlatformRoot = `${playgroundRoot}/platforms/`;
+const files = new Map<string, string>();
+const platformRoots = new Map<string, string>();
+// Workers that have not been wired to virtual document paths still use the in-process runtime.
+const legacyPlatforms = new Set(['demo-io']);
+let moduleHost: MemoryModuleHost | undefined;
 
-/** Make a package available to apps that name `platform "./platforms/<name>"`. */
-export function registerBundledPlatform(name: string, files: PlatformFiles) {
-    registry.set(name, files);
+/** Map an example catalog ID to its authored path, or use main.lm for a starter/custom source. */
+export function playgroundSourcePath(exampleId?: string): string {
+    const [group, ...parts] = exampleId?.split('/') ?? [];
+    const directory =
+        group === 'examples'
+            ? playgroundRoot
+            : group === 'benchmarks'
+              ? `${playgroundRoot}/bench/algorithms/laminar`
+              : undefined;
+    if (!directory || !parts.length) return playgroundMainPath;
+    const path = normalizeModulePath(`${directory}/${parts.join('/')}`);
+    return path.startsWith(`${directory}/`) ? path : playgroundMainPath;
 }
 
-/** The registered files of a package, as the playground would check it. */
-export const bundledPlatformFiles = (name: string) => registry.get(name);
-
-/** The bundled package a header path names, if any. */
-export function bundledPlatformName(path: string): string | undefined {
-    const name = /^\.\/platforms\/([^/]+)\/?$/.exec(path)?.[1];
-    return name !== undefined && registry.has(name) ? name : undefined;
+function platformName(packageRoot: string): string {
+    return packageRoot.startsWith(examplesPlatformRoot)
+        ? packageRoot.slice(examplesPlatformRoot.length)
+        : packageRoot.slice(playgroundRoot.length + 1);
 }
 
-/** The bundled package this source's `app` header selects. */
-export function selectedBundledPlatform(text: string): string | undefined {
+/** Mount the generated inventory by absolute virtual path. */
+export function registerPlaygroundFiles(inventory: PlatformFiles) {
+    for (const [file, text] of Object.entries(inventory)) {
+        const path = normalizeModulePath(file);
+        files.set(path, text);
+        if (path.endsWith('/platform.json')) {
+            const directory = moduleDirectory(path);
+            platformRoots.set(platformName(directory), directory);
+        }
+    }
+    moduleHost = undefined;
+}
+
+/** Add a package to the legacy in-process checker (also used by hosted test fixtures). */
+export function registerBundledPlatform(name: string, packageFiles: PlatformFiles) {
+    const prefix = `${examplesPlatformRoot}${name}/`;
+    registerPlaygroundFiles(
+        Object.fromEntries(
+            Object.entries(packageFiles).map(([file, text]) => [prefix + file, text]),
+        ),
+    );
+    legacyPlatforms.add(name);
+}
+
+/** The registered files inside a package directory, by package-relative path. */
+export function bundledPlatformFiles(name: string): PlatformFiles | undefined {
+    const directory = platformRoots.get(name);
+    if (directory === undefined) return undefined;
+    const prefix = `${directory}/`;
+    return Object.fromEntries(
+        [...files]
+            .filter(([path]) => path.startsWith(prefix))
+            .map(([path, text]) => [path.slice(prefix.length), text]),
+    );
+}
+
+/** Source modules across the whole playground tree, including app-side siblings. */
+export function playgroundModuleHost(): MemoryModuleHost {
+    return (moduleHost ??= new MemoryModuleHost(
+        Object.fromEntries([...files].filter(([path]) => path.endsWith('.lm'))),
+    ));
+}
+
+/** The bundled package a local header path names, relative to the authored document. */
+export function bundledPlatformName(
+    path: string,
+    applicationPath = playgroundMainPath,
+): string | undefined {
+    if (!path.startsWith('./') && !path.startsWith('../')) return undefined;
+    const directory = normalizeModulePath(`${moduleDirectory(applicationPath)}/${path}`);
+    const name = platformName(directory);
+    return platformRoots.get(name) === directory ? name : undefined;
+}
+
+/** With an authored path, select any bundled package. Pathless workers still select only hosts. */
+export function selectedBundledPlatform(
+    text: string,
+    applicationPath?: string,
+): string | undefined {
     const report = parseSource(text);
-    for (const item of report.items)
-        if (item.kind === 'valid' && item.value.type === 'app-header')
-            return bundledPlatformName(item.value.path);
+    for (const item of report.items) {
+        if (item.kind !== 'valid' || item.value.type !== 'app-header') continue;
+        const name = bundledPlatformName(item.value.path, applicationPath);
+        return name !== undefined && (applicationPath !== undefined || legacyPlatforms.has(name))
+            ? name
+            : undefined;
+    }
     return undefined;
+}
+
+/** Compiler inputs for a discovered package, independent of any backend or browser host. */
+export function bundledPlatformProject(name: string) {
+    const packageRoot = platformRoots.get(name);
+    if (packageRoot === undefined) throw new Error(`Unknown bundled platform: ${name}`);
+    const source = (file: string): SourceUnit => {
+        const path = normalizeModulePath(`${packageRoot}/${file}`);
+        const text = path.startsWith(`${packageRoot}/`) ? files.get(path) : undefined;
+        if (text === undefined) throw new Error(`Missing bundled platform file: ${path}`);
+        return { id: path, path, text };
+    };
+    return {
+        packageRoot,
+        source,
+        config: source('platform.json'),
+        contract: source('platform.lm'),
+        host: playgroundModuleHost(),
+    };
 }
 
 /**
@@ -51,12 +142,7 @@ export function selectedBundledPlatform(text: string): string | undefined {
  * checking throws.
  */
 export function assembleBundledPrompt(application: SourceUnit, name: string, prompt: PromptSource) {
-    const files = registry.get(name)!;
-    const config: SourceUnit = {
-        id: `${playgroundRoot}/platforms/${name}/platform.json`,
-        path: `${playgroundRoot}/platforms/${name}/platform.json`,
-        text: files['platform.json']!,
-    };
+    const { config } = bundledPlatformProject(name);
     const configured = loadPlatformConfig(config);
     const header = headerItems(application).find((h) => h.type === 'app-header')!;
     const linkImports = (configured.link?.imports ?? [])
@@ -75,13 +161,7 @@ export function prepareBundledPlatform(
         prompt?: PromptSource;
     } = {},
 ) {
-    const files = registry.get(name)!;
-    const packageRoot = `${playgroundRoot}/platforms/${name}`;
-    const unit = (file: string): SourceUnit => {
-        const path = `${packageRoot}/${file}`;
-        return { id: path, path, text: files[file]! };
-    };
-    const config = unit('platform.json');
+    const { config, contract, host, source } = bundledPlatformProject(name);
     const configured = loadPlatformConfig(config);
     // The reference evaluator and the compiled TypeScript run in-process; both use ts-node's
     // operation names, as the CLI's reference target does.
@@ -93,7 +173,7 @@ export function prepareBundledPlatform(
     // visible, and the link comes last.
     const assembled = assembleBundledPrompt(application, name, options.prompt ?? {});
     const text = assembled.text;
-    const link = configured.link ? files[configured.link.source]! : '';
+    const link = configured.link ? source(configured.link.source).text : '';
     // The in-process runners execute the root's final expression, so call the entry there; native
     // hosts reach the same entry through their own `main`.
     const entry = configured.entries?.[0];
@@ -102,17 +182,10 @@ export function prepareBundledPlatform(
         text: text + (link ? `\n${link}\n` : '') + (entry ? `${entry}()\n` : ''),
     };
 
-    const host = new MemoryModuleHost(
-        Object.fromEntries(
-            Object.entries(files)
-                .filter(([file]) => file.endsWith('.lm'))
-                .map(([file, source]) => [`${packageRoot}/${file}`, source]),
-        ),
-    );
     return {
         ...preparePlatformProject({
             root,
-            contract: unit('platform.lm'),
+            contract,
             config,
             host,
             profile,

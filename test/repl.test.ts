@@ -458,9 +458,17 @@ describe('formatting', () => {
 
 describe('playground help example', () => {
     it('works as a REPL cell, and its const is kept while its let is not', () => {
-        const s = new Session();
+        // The starter is a default-platform document, so its cell prints under that platform.
+        const checker = playgroundPromptChecker('fn main() { Console.print("x") }');
+        let output = '';
+        const s = new Session({
+            check: checker,
+            runtime: { stdout: (text) => (output += text) },
+        });
         const outcome = s.submit(starterExamples.repl.source);
-        expect(value(outcome)).toBe('81 : Int');
+        expect(value(outcome)).toBe('() : ()');
+        // The starter prints under the platform whether it runs as a document or a cell.
+        expect(output).toBe('81\n');
         expect(s.ledger).toHaveLength(1);
         expect(value(s.submit('inc(base)'))).toBe('41 : Int');
         expect(codes(s.submit('doubled'))).not.toEqual([]);
@@ -1012,7 +1020,7 @@ fn main() { Console.print("hosted") }
         );
         expect(hosted.kind).toBe('expression');
         if (hosted.kind !== 'expression') return;
-        expect(hosted.hosted?.platform).toBe('demo-io');
+        expect(hosted.hosted?.platform).toBe('local:demo-io');
         // Only the prompt root is compiled, so a platform document still runs its plain cells.
         expect(
             value(

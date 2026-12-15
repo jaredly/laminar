@@ -15,11 +15,13 @@ it('starts the browser compiler worker and inspects a program without native dep
     };
     new Function('self', await build.outputs[0].text())(worker);
     expect(worker.onmessage).toBeFunction();
-    worker.onmessage!({ data: { id: 1, source: '42', backend: 'c' } });
+    // The default platform's contract is unit-returning, so the document prints and returns ().
+    worker.onmessage!({ data: { id: 1, source: 'Console.print("a")', backend: 'c' } });
     expect(responses).toHaveLength(1);
     expect(responses[0].error).toBeUndefined();
     expect(responses[0].linearError).toBeUndefined();
     expect(responses[0].typed).toContain('typed-ir 1');
+    expect(responses[0].items.map((item) => item.name)).toEqual(['main']);
     expect(responses[0].linear).not.toBe('');
     expect(responses[0].code).toContain('#include');
 });

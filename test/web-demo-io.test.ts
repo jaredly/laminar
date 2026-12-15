@@ -1,6 +1,7 @@
 // The playground hosts the `demo-io` platform: its examples check in the browser's module host,
 // and both runners give programs the same in-memory files.
 import { expect, it } from 'bun:test';
+import { browserPlatform, defaultPlatformId, demoIoPlatformId } from '../web/browser-platforms.ts';
 import { readFileSync } from 'node:fs';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { registerBundledPlatform } from '../web/bundled-platforms.ts';
@@ -46,7 +47,14 @@ for (const name of demoIoExamples)
         const checked = checkPlaygroundSource(example(name));
         expect(checked.platform).toBe(true);
         expect(checked.hosted?.hostOperations.size).toBe(8);
+        expect(checked.hosted?.platform).toBe(demoIoPlatformId);
     });
+
+it('registers browser hosts by manifest ID with explicit engine support', () => {
+    expect(browserPlatform(defaultPlatformId)?.id).toBe('laminar:default');
+    expect(browserPlatform(demoIoPlatformId)?.engines).toEqual(['reference', 'ts']);
+    expect(browserPlatform('demo-io')).toBeUndefined();
+});
 
 it('runs mandelbrot on the reference evaluator and writes a bitmap to memory', () => {
     const checked = checkPlaygroundSource(small('mandelbrot.lm'));

@@ -10,7 +10,7 @@ import type {
 } from '../web/repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
-import { MemoryFiles } from '../web/demo-io-host.ts';
+import { demoIoFiles, demoIoPlatformId } from '../web/browser-platform-state.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import { formatWasmDocumentValue } from '../web/wasm-program.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
@@ -75,7 +75,7 @@ function simulatedWorker(bundle: string) {
         onmessageerror: null,
         postMessage(request) {
             requests.push(request);
-            if (!stopped) self.onmessage?.({ data: request });
+            if (!stopped) self.onmessage?.({ data: structuredClone(request) });
         },
         terminate() {
             stopped = true;
@@ -84,9 +84,10 @@ function simulatedWorker(bundle: string) {
     const self = {
         onmessage: null as ((event: { data: ReplWorkerRequest }) => void) | null,
         postMessage(message: ReplWorkerMessage) {
-            messages.push(message);
+            const cloned = structuredClone(message);
+            messages.push(cloned);
             // Messages already posted are delivered even if the worker is then terminated.
-            queueMicrotask(() => worker.onmessage?.({ data: message }));
+            queueMicrotask(() => worker.onmessage?.({ data: cloned }));
         },
     };
     new Function('self', bundle)(self);
@@ -105,6 +106,108 @@ function rawWorker(bundle: string) {
     return { send, messages };
 }
 
+const dialogId = 'local:worker-test-dialog';
+const dialogFixture = `
+import { registerBundledPlatform } from './bundled-platforms.ts';
+import { registerBrowserPlatform } from './browser-platforms.ts';
+
+registerBundledPlatform('dialog-fixture', {
+    'platform.json': JSON.stringify({
+        schemaVersion: 1, id: '${dialogId}', root: '.', modules: ['Panel'], entries: ['platformRun'],
+        link: { imports: [], source: 'entry.lm' },
+        adapters: [{
+            id: '${dialogId}/ts-node', profile: 'ts-node', abiVersion: 1,
+            operations: { 'Panel.choose': 'choose' }, exports: { platformRun: 'platformRun' },
+            assembly: { operations: 'host.ts' },
+        }],
+    }),
+    'platform.lm': 'platform "${dialogId}"\\nrequires { main :: () ={!Panel.Dialog}> Int }\\nexposes [Panel]\\n',
+    'Panel.lm': 'type Panel := {}\\nimpl Panel {\\n effect Dialog\\n hosted choose :: () ={!Dialog}> Int\\n}',
+    'entry.lm': 'fn platformRun() { main() }',
+});
+registerBrowserPlatform({
+    id: '${dialogId}',
+    createHost({ args, emit, operations, suspend }) {
+        function* choose() {
+            emit({ options: args.options });
+            const reply = yield suspend('choose-option', { options: args.options });
+            emit({ chosen: reply.choice });
+            return reply.choice.length;
+        }
+        return {
+            foreign: new Map([[operations[0].id, function* () { return BigInt(yield* choose()); }]]),
+            hostOperations: { choose },
+        };
+    },
+});
+`;
+
+it('routes arbitrary events and replies for a host selected by its canonical manifest ID', async () => {
+    const path = new URL('../web/repl.worker.ts', import.meta.url).pathname;
+    const bundle = await Bun.build({
+        entrypoints: [path],
+        target: 'browser',
+        format: 'iife',
+        plugins: [
+            {
+                name: 'fake-browser-platform',
+                setup(build) {
+                    build.onLoad({ filter: /repl\.worker\.ts$/ }, async ({ path }) => ({
+                        loader: 'ts',
+                        contents: (await Bun.file(path).text()) + dialogFixture,
+                    }));
+                },
+            },
+        ],
+    });
+    expect(bundle.success).toBe(true);
+    const code = await bundle.outputs[0]!.text();
+    const session = new ReplSession({
+        createWorker: () => simulatedWorker(code).worker,
+        platformReducer: (id) =>
+            id === dialogId
+                ? {
+                      initial: () => [],
+                      begin: () => [],
+                      reduce: (state, event) => [...(state as unknown[]), event],
+                  }
+                : undefined,
+    });
+    const source =
+        'app { pf: platform "./platforms/dialog-fixture" }\nimport pf.Panel\nfn main() { Panel.choose() }';
+    const args = { options: ['one', 'three'] };
+    let oldToken: NonNullable<ReturnType<typeof session.getState>['suspension']> | undefined;
+    for (const engine of ['reference', 'ts'] as const) {
+        expect(await session.runDocument(source, { engine, args })).toMatchObject({
+            kind: 'activated',
+        });
+        await until(() => session.getState().status === 'suspended');
+        const { suspension } = session.getState();
+        expect(session.getState()).toMatchObject({
+            platform: dialogId,
+            platformState: [{ options: args.options }],
+        });
+        expect(suspension).toMatchObject({ kind: 'choose-option', payload: args });
+        if (oldToken) session.send(oldToken, { choice: 'wrong operation' });
+        expect(session.getState().status).toBe('suspended');
+        session.send(suspension!, { choice: 'three' });
+        await until(() => session.getState().status === 'idle');
+        expect(session.getState()).toMatchObject({
+            document: {
+                status: 'finished',
+                result: { kind: 'platform' },
+                typeErrors: '',
+            },
+            platformState: [{ options: args.options }, { chosen: 'three' }],
+        });
+        oldToken = suspension;
+    }
+    session.dispose();
+});
+
+const documentCompletion = (worker: ReturnType<typeof simulatedWorker>) =>
+    worker.messages.find((message) => message.kind === 'document-complete');
+
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** Wait for a driver condition, allowing worker messages and timers to run. */
@@ -116,7 +219,7 @@ async function until(condition: () => boolean, message = 'condition') {
     throw new Error(`timed out waiting for ${message}`);
 }
 
-const driverFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
+const driverFor = async (timeoutMs = 5_000) => {
     const bundle = await workerBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
     const driver = new ReplDriver({
@@ -125,10 +228,9 @@ const driverFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
             workers.push(made);
             return made.worker;
         },
-        files,
         timeoutMs,
     });
-    return { driver, files, workers };
+    return { driver, workers };
 };
 
 // --- Phase 1: the cell session on the shared protocol -----------------------------------------
@@ -149,8 +251,11 @@ it('starts the REPL worker bundle and runs a cell without native dependencies', 
             cell: { id: '1', text: '1 + 2' },
         },
     });
-    expect(responses).toHaveLength(1);
-    const response = responses[0]!;
+    expect(responses.map((message) => message.kind)).toEqual([
+        'platform-selected',
+        'cell-complete',
+    ]);
+    const response = responses[1]!;
     expect(response.kind).toBe('cell-complete');
     if (response.kind !== 'cell-complete') return;
     expect(response.operation).toBe(7);
@@ -161,8 +266,11 @@ it('commits declarations from a matching success and reuses them in later cells'
     const { session } = sessionWith(true);
     expect(await session.submit('fn inc(n) { n + 1 }')).toBe('accepted');
     expect(await session.submit('inc(41)')).toBe('accepted');
-    const last = session.getState().entries.at(-1)!.result;
-    expect(last).toMatchObject({ kind: 'outcome', outcome: { kind: 'value', value: '42' } });
+    const last = session.getState().cells.at(-1)!.result;
+    expect(last).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '42' },
+    });
     expect(session.ledger).toHaveLength(1);
     // An error commits nothing.
     expect(await session.submit('fn bad(')).toBe('rejected');
@@ -182,7 +290,10 @@ it('terminates the worker on Stop, and the next cell sees the old declarations o
     expect(heldWorkers[0].terminated).toBe(true);
     expect(held.getState().running).toBe(false);
     expect(held.ledger).toHaveLength(0);
-    expect(held.getState().entries[0].result).toEqual({ kind: 'stopped', reason: 'stop' });
+    expect(held.getState().cells[0].result).toEqual({
+        kind: 'stopped',
+        reason: 'stop',
+    });
     // A late reply from the terminated worker is ignored.
     heldWorkers[0].reply(heldWorkers[0].requests[0]!);
     expect(held.ledger).toHaveLength(0);
@@ -206,7 +317,7 @@ it('drops stale replies after Reset and mismatched operation IDs', async () => {
     expect(await first).toBe('rejected');
     workers[0]!.reply(request);
     expect(session.ledger).toHaveLength(0);
-    expect(session.getState().entries).toHaveLength(0);
+    expect(session.getState().cells).toHaveLength(0);
     expect(session.generation).toBe(1);
     // The new session accepts a cell under the new generation.
     const second = session.submit('const a = 1');
@@ -222,12 +333,14 @@ it('does not commit when the worker crashes or the wall-clock limit passes', asy
     expect(await crashed).toBe('rejected');
     expect(crash.workers[0]!.terminated).toBe(true);
     expect(crash.session.ledger).toHaveLength(0);
-    expect(crash.session.getState().entries[0]!.result).toMatchObject({ kind: 'failed' });
+    expect(crash.session.getState().cells[0]!.result).toMatchObject({
+        kind: 'failed',
+    });
 
     const slow = sessionWith(false, 10);
     expect(await slow.session.submit('const a = 1')).toBe('rejected');
     expect(slow.workers[0]!.terminated).toBe(true);
-    expect(slow.session.getState().entries[0]!.result).toEqual({
+    expect(slow.session.getState().cells[0]!.result).toEqual({
         kind: 'stopped',
         reason: 'timeout',
     });
@@ -246,7 +359,7 @@ it('disposes the worker on unmount and bounds the transcript', async () => {
         maxEntries: 2,
     });
     for (const text of ['1', '2', '3']) await small.submit(text);
-    expect(small.getState().entries.map((e) => e.text)).toEqual(['2', '3']);
+    expect(small.getState().cells.map((e) => e.text)).toEqual(['2', '3']);
     expect(small.getState().omitted).toBe(1);
 });
 
@@ -268,7 +381,7 @@ it('streams stdout from the document and finishes with an idle console', async (
     expect(driver.getState().status).toBe('running');
     await until(() => driver.getState().status === 'idle', 'the run to finish');
     expect(driver.getState().output).toBe('hello\n');
-    expect(driver.getState().result).toBe('');
+    expect(driver.getState().platformState).toMatchObject({ exitStatus: 0 });
     driver.dispose();
 });
 
@@ -284,14 +397,18 @@ it('applies clear-screen output and keeps the visible screen', async () => {
     driver.dispose();
 });
 
-it('keeps completed writes and seeds the next run with them', async () => {
-    const { driver, files } = await driverFor();
+it('persists completed writes across runs and clears them on Reset', async () => {
+    const { driver } = await driverFor();
     driver.startDocument(
         demoDocument('    File.writeBytes("note.txt", [:104, 105:])\n    Console.print("written")'),
     );
     await until(() => driver.getState().status === 'idle', 'the write to finish');
     expect(driver.getState().output).toBe('written\n');
-    expect(new TextDecoder().decode(files.read('note.txt'))).toBe('hi');
+    expect(
+        new TextDecoder().decode(
+            demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('note.txt'),
+        ),
+    ).toBe('hi');
 
     driver.startDocument(
         demoDocument(
@@ -300,6 +417,10 @@ it('keeps completed writes and seeds the next run with them', async () => {
     );
     await until(() => driver.getState().status === 'idle', 'the read to finish');
     expect(driver.getState().output).toBe('2\n');
+    driver.reset();
+    expect(demoIoFiles(driver.getState().platformState).size).toBe(0);
+    expect(driver.getState().output).toBe('');
+    expect(driver.getState().platformState).not.toHaveProperty('exitStatus');
     driver.dispose();
 });
 
@@ -334,8 +455,11 @@ it('buffers keys pressed before waitKey and delivers them on demand', async () =
     driver.startDocument(
         demoDocument('    let key = Console.waitKey(5)\n    Console.print("key:[${key}]")'),
     );
+    // A stale terminal callback cannot queue input in the next operation.
+    const operation = driver.getState().operation!;
+    driver.sendKey('z', operation - 1);
     // A key pressed while still computing is buffered, as a terminal would.
-    driver.sendKey('x');
+    driver.sendKey('x', operation);
     await until(() => driver.getState().status === 'idle', 'the run to finish');
     expect(driver.getState().output).toBe('key:[x]\n');
     driver.dispose();
@@ -343,18 +467,24 @@ it('buffers keys pressed before waitKey and delivers them on demand', async () =
 
 it('stops a run suspended at input, releasing the console', async () => {
     const { driver, workers } = await driverFor();
+    const settle = jest.fn();
     driver.startDocument(
         demoDocument('    let name = Console.getInput("name? ")\n    Console.print(name)'),
+        settle,
     );
     await until(() => driver.getState().status === 'input', 'the input request');
     driver.stop();
     expect(driver.getState().status).toBe('idle');
-    expect(driver.getState().result).toBe('Stopped');
     expect(workers[0]!.terminated()).toBe(true);
     // The console owns input again; sending a line does nothing.
     driver.sendLine('ignored');
     await tick();
-    expect(driver.getState().result).toBe('Stopped');
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledWith({
+        kind: 'stopped',
+        reason: 'stop',
+        message: 'Stopped',
+    });
     expect(driver.getState().output).toBe('name? ');
     driver.dispose();
 });
@@ -374,8 +504,7 @@ it('clears a pending key timer on Stop', async () => {
                             kind: 'suspended',
                             operation: request.operation,
                             request: 1,
-                            suspension: 'key',
-                            milliseconds: 30,
+                            suspension: { kind: 'key', payload: { milliseconds: 30 } },
                         },
                     }),
                 );
@@ -383,14 +512,38 @@ it('clears a pending key timer on Stop', async () => {
         },
         terminate() {},
     };
-    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
+    const driver = new ReplDriver({ createWorker: () => worker });
     driver.startDocument('fn main() { () }');
     await until(() => driver.getState().status === 'key', 'the key request');
     driver.stop();
     await new Promise((resolve) => setTimeout(resolve, 60));
     // The 30ms terminal timer was cleared: no reply resumed the stopped operation.
     expect(replies.filter((request) => request.kind === 'reply')).toEqual([]);
-    expect(driver.getState().result).toBe('Stopped');
+    driver.dispose();
+});
+
+it('keeps already-posted files on Stop even if platform selection is still queued', async () => {
+    const { driver, workers } = await driverFor();
+    driver.startDocument(demoDocument('    File.writeFile("note.txt", [:65:])'));
+    const deliver = workers[0]!.worker.onmessage!;
+    // The worker has posted its messages, but none have reached the client yet.
+    driver.stop();
+    await tick();
+    expect(demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('note.txt')).toEqual(
+        Uint8Array.of(65),
+    );
+    driver.startDocument(demoDocument('    File.writeFile("note.txt", [:66:])'));
+    await until(() => driver.getState().status === 'idle');
+    deliver({
+        data: {
+            kind: 'platform',
+            operation: 1,
+            event: { kind: 'file', path: 'note.txt', bytes: Uint8Array.of(65) },
+        },
+    });
+    expect(demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('note.txt')).toEqual(
+        Uint8Array.of(66),
+    );
     driver.dispose();
 });
 
@@ -405,14 +558,15 @@ it('ignores duplicate suspensions and late replies in the driver', async () => {
         },
         terminate() {},
     };
-    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
-    driver.startDocument('fn main() { () }');
+    const driver = new ReplDriver({ createWorker: () => worker });
+    const settle = jest.fn();
+    driver.startDocument('fn main() { () }', settle);
     const operation = 1;
     const suspension = {
         kind: 'suspended' as const,
         operation,
         request: 1,
-        suspension: 'input' as const,
+        suspension: { kind: 'input' },
     };
     worker.onmessage?.({ data: suspension });
     // A duplicate suspension for the same request is ignored, not shown twice.
@@ -426,14 +580,29 @@ it('ignores duplicate suspensions and late replies in the driver', async () => {
     expect(replies.filter((request) => request.kind === 'reply')).toHaveLength(1);
     // A completion for a previous operation is ignored.
     worker.onmessage?.({
-        data: { kind: 'document-complete', operation: 2, result: 'x', typeErrors: '' },
+        data: {
+            kind: 'document-complete',
+            operation: 2,
+            result: { kind: 'value', value: 'x' },
+            typeErrors: '',
+        },
     });
     expect(driver.getState().status).toBe('running');
     worker.onmessage?.({
-        data: { kind: 'document-complete', operation, result: 'done', typeErrors: '' },
+        data: {
+            kind: 'document-complete',
+            operation,
+            result: { kind: 'value', value: 'done' },
+            typeErrors: '',
+        },
     });
     expect(driver.getState().status).toBe('idle');
-    expect(driver.getState().result).toBe('done');
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledWith({
+        kind: 'document',
+        result: { kind: 'value', value: 'done' },
+        typeErrors: '',
+    });
     driver.dispose();
 });
 
@@ -451,19 +620,25 @@ it('pauses the compute watchdog while waiting for input, then re-arms it', async
     // A 10ms compute limit: waiting for the user must not count against it.
     const driver = new ReplDriver({
         createWorker: () => worker,
-        files: new MemoryFiles(),
         timeoutMs: 10,
     });
-    driver.startDocument('fn main() { () }');
+    const settle = jest.fn();
+    driver.startDocument('fn main() { () }', settle);
     worker.onmessage?.({
-        data: { kind: 'suspended', operation: 1, request: 1, suspension: 'input' },
+        data: { kind: 'suspended', operation: 1, request: 1, suspension: { kind: 'input' } },
     });
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(driver.getState().status).toBe('input');
     driver.sendLine('ada');
     // Resumed, the watchdog runs again and ends a worker that never replies.
     await until(() => driver.getState().status === 'idle', 'the compute timeout');
-    expect(driver.getState().result).toContain('ran past');
+    expect(settle).toHaveBeenCalledWith(
+        expect.objectContaining({
+            kind: 'stopped',
+            reason: 'timeout',
+            message: expect.stringContaining('ran past'),
+        }),
+    );
     expect(stopped).toBe(true);
     driver.dispose();
 });
@@ -505,7 +680,7 @@ fn main() {
     });
     expect(
         messages.filter((message) => message.operation === 22).map((message) => message.kind),
-    ).toEqual(['output', 'cell-complete']);
+    ).toEqual(['platform-selected', 'output', 'cell-complete']);
     const printed = messages.find(
         (message) => message.operation === 22 && message.kind === 'output',
     );
@@ -525,14 +700,17 @@ it('accepts exactly one reply for a pending input request in the worker', async 
         source: demoDocument(
             '    let name = Console.getInput("name? ")\n    Console.print("hi ${name}")',
         ),
-        files: {},
     };
     send(request);
-    expect(messages.map((message) => message.kind)).toEqual(['output', 'suspended']);
-    const suspended = messages[1]!;
+    expect(messages.map((message) => message.kind)).toEqual([
+        'platform-selected',
+        'output',
+        'suspended',
+    ]);
+    const suspended = messages[2]!;
     if (suspended.kind !== 'suspended') return;
     expect(suspended.operation).toBe(11);
-    expect(suspended.suspension).toBe('input');
+    expect(suspended.suspension).toEqual({ kind: 'input', payload: { prompt: 'name? ' } });
     expect(suspended.request).toBe(1);
 
     // A wrong operation, a wrong request, and a duplicate answer change nothing.
@@ -544,6 +722,7 @@ it('accepts exactly one reply for a pending input request in the worker', async 
     send({ kind: 'reply', operation: 11, request: suspended.request, value: 'again' });
     expect(messages.slice(before).map((message) => message.kind)).toEqual([
         'output',
+        'platform',
         'document-complete',
     ]);
     const output = messages
@@ -571,14 +750,13 @@ it('runs snake through key waits and stops it while suspended', async () => {
     await until(() => driver.getState().status === 'key', 'snake to wait for a key');
     driver.stop();
     expect(driver.getState().status).toBe('idle');
-    expect(driver.getState().result).toBe('Stopped');
     expect(workers.at(-1)!.terminated()).toBe(true);
     driver.dispose();
 });
 
 // --- Phase 3: the unified session --------------------------------------------------------------
 
-const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000, debounceMs = 500) => {
+const sessionFor = async (timeoutMs = 5_000, debounceMs = 500) => {
     const bundle = await workerBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
     const session = new ReplSession({
@@ -587,11 +765,10 @@ const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000, debounce
             workers.push(made);
             return made.worker;
         },
-        files,
         timeoutMs,
         debounceMs,
     });
-    return { session, files, workers };
+    return { session, workers };
 };
 
 /** A default-platform document with an explicit entry, so a Run really executes it once. */
@@ -619,6 +796,112 @@ it('Run activates a document and runs its entry once', async () => {
     session.dispose();
 });
 
+it('replaces document errors on each attempt without replaying or trimming prompt history', async () => {
+    const { session, workers } = await sessionFor(5_000, 0);
+    await session.runDocument(defaultDocument, { engine: 'ts' });
+    await until(() => session.getState().document.status === 'finished');
+    expect(await session.submit('const retained = 21', 'ts')).toBe('accepted');
+    const cells = session.getState().cells;
+
+    const hosted = demoDocument('    Console.print("not run on Wasm")');
+    const run = session.runDocument(hosted, { engine: 'wasm' });
+    expect(session.getState().document).toEqual({
+        result: null,
+        typeErrors: '',
+        status: 'preparing',
+    });
+    expect(await run).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().document.status === 'failed');
+    expect(session.getState().document.result).toMatchObject({ kind: 'error' });
+    expect(session.getState().output).toBe('');
+    expect(session.getState().platformState).not.toHaveProperty('exitStatus');
+    const engineFailure = session.getState().document;
+
+    session.setEditorSource('fn main() {', 'ts');
+    await until(
+        () =>
+            session.getState().document.status === 'failed' &&
+            session.getState().document !== engineFailure,
+    );
+    expect(session.getState().document.result).toEqual({
+        kind: 'error',
+        message: expect.stringContaining('expected `}`'),
+    });
+    expect(session.getState().activeSource).toBe(hosted);
+    expect(session.getState().cells).toBe(cells);
+
+    session.setEditorSource(defaultDocument, 'ts');
+    await until(() => session.getState().document.status === 'finished');
+    const finished = session.getState().document;
+    expect(finished).toEqual({
+        result: { kind: 'platform' },
+        typeErrors: '',
+        status: 'finished',
+    });
+    expect(session.getState().platformState).toMatchObject({ exitStatus: 0 });
+    expect(session.getState().output).toBe('editor ran\n');
+    expect(session.getState().cells).toBe(cells);
+    expect(session.getState().omitted).toBe(0);
+    expect(cellRequests(workers)).toHaveLength(1);
+    expect(await session.submit('retained * 2', 'ts')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'value',
+        value: '42',
+        type: 'Int',
+    });
+    expect(session.getState().document).toBe(finished);
+    session.dispose();
+});
+
+it('keeps deferred errors and document values separate and clears both at the next Run', async () => {
+    const { session, workers } = sessionWith(false);
+    const run = (operation: number) => {
+        const activating = session.runDocument('()');
+        workers[operation - 1]!.onmessage!({
+            data: {
+                kind: 'prepared',
+                operation,
+                document: { entry: true, items: [] },
+                survivors: [],
+                declared: [],
+                drops: [],
+            },
+        });
+        return activating;
+    };
+    await run(1);
+    const value = { kind: 'value', value: '"Runtime error"' } as const;
+    workers[1]!.onmessage!({
+        data: {
+            kind: 'document-complete',
+            operation: 2,
+            result: value,
+            typeErrors: 'deferred error',
+        },
+    });
+    expect(session.getState().document).toEqual({
+        result: value,
+        typeErrors: 'deferred error',
+        status: 'finished',
+    });
+    await run(3);
+    expect(session.getState().document).toEqual({
+        result: null,
+        typeErrors: '',
+        status: 'running',
+    });
+    workers[3]!.onmessage!({
+        data: { kind: 'document-complete', operation: 4, result: { kind: 'unit' }, typeErrors: '' },
+    });
+    expect(session.getState().document).toEqual({
+        result: { kind: 'unit' },
+        typeErrors: '',
+        status: 'finished',
+    });
+    expect(session.getState().cells).toEqual([]);
+    session.dispose();
+});
+
 it('a declarations-only document changes scope without running anything', async () => {
     const { session, workers } = await sessionFor();
     const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n');
@@ -628,12 +911,16 @@ it('a declarations-only document changes scope without running anything', async 
     expect(workers[0]!.messages.every((message) => message.kind === 'prepared')).toBe(true);
     expect(session.getState().status).toBe('idle');
     expect(session.getState().scope.document).toMatchObject([{ name: 'helper', kind: 'function' }]);
-    expect(session.getState().entries.at(-1)?.kind).toBe('document');
-    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'scope' });
+    expect(session.getState().cells).toEqual([]);
+    expect(session.getState().document).toEqual({
+        result: null,
+        typeErrors: '',
+        status: 'idle',
+    });
 
     // The new scope is usable from the prompt.
     expect(await session.submit('helper(41)')).toBe('accepted');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '42' },
     });
@@ -650,14 +937,17 @@ it('a failed strict check keeps the old document, ledger and scope usable', asyn
     const bad = 'fn helper(n: Int) { n +\n';
     const rejected = await session.runDocument(bad);
     expect(rejected.kind).toBe('rejected');
-    expect(session.getState().runError).toBeTruthy();
+    expect(session.getState().document).toMatchObject({
+        status: 'failed',
+        result: { kind: 'error' },
+    });
     // The snapshot was not activated, and the previous scope and ledger still work.
     expect(session.getState().activeSource).toBe(good);
     expect(session.ledger).toHaveLength(1);
     expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({ kind: 'rejected' });
+    expect(session.getState().cells).toHaveLength(1);
     expect(await session.submit('twice(3)')).toBe('accepted');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '8' },
     });
@@ -685,13 +975,11 @@ it('a Run drops only the prompt cells the new document breaks', async () => {
     expect(session.getState().activeSource).toBe(after);
     expect(session.ledger.map((fragment) => fragment.id)).toEqual(['2']);
     expect(session.getState().scope.prompt.map((item) => item.name)).toEqual(['mouseName']);
-    expect(session.getState().entries.find((entry) => entry.kind === 'cell')?.removed).toEqual([
-        'june',
-    ]);
+    expect(session.getState().cells.map((cell) => cell.cell)).toEqual(['1', '2']);
     // The removed name is gone, while the compatible cell still works.
     expect(await session.submit('june')).toBe('rejected');
     expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})')).toBe('accepted');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '"Ada"' },
     });
@@ -707,7 +995,7 @@ it('Reset clears the prompt ledger and history but keeps the document scope', as
 
     session.reset();
     expect(session.ledger).toEqual([]);
-    expect(session.getState().entries).toEqual([]);
+    expect(session.getState().cells).toEqual([]);
     expect(session.getState().scope.prompt).toEqual([]);
     // The active document is untouched, and its definitions remain usable.
     expect(session.getState().activeSource).toBe(document);
@@ -727,16 +1015,19 @@ it('shares one execution slot between document runs and prompt cells', async () 
     expect(await session.submit('1 + 2')).toBe('rejected');
     expect(session.getState().status).toBe('key');
     // Nothing was appended for the rejected submissions.
-    expect(session.getState().entries.filter((entry) => entry.kind === 'cell')).toHaveLength(0);
+    expect(session.getState().cells).toHaveLength(0);
 
     session.stop();
     await until(() => session.getState().status === 'idle', 'the run to stop');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({ kind: 'stopped' });
+    expect(session.getState().document).toMatchObject({
+        status: 'stopped',
+        result: { kind: 'error', message: 'Stopped' },
+    });
     expect(await session.submit('1 + 2')).toBe('accepted');
     session.dispose();
 });
 
-it('suspends a prompt cell at waitKey and resumes it with a key', async () => {
+it.each(['reference', 'ts'] as const)('suspends a %s prompt cell at waitKey', async (engine) => {
     const { session } = await sessionFor();
     const document = `// laminar: dual
 app { pf: platform "./platforms/demo-io" }
@@ -746,20 +1037,22 @@ fn main() {
     ()
 }
 `;
-    // Load the platform scope without running the entry.
-    expect(await session.runDocument(document, { execute: false })).toEqual({
+    expect(await session.runDocument(document, { engine })).toEqual({
         kind: 'activated',
         entry: true,
     });
-    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'loaded' });
+    await until(() => session.getState().status === 'idle', 'the document to finish');
 
-    const pending = session.submit('try { Console.waitKey(5000) } catch { IoError(_) -> "" }');
+    const pending = session.submit(
+        'try { Console.waitKey(5000) } catch { IoError(_) -> "" }',
+        engine,
+    );
     await until(() => session.getState().status === 'key', 'the cell to wait for a key');
     // The key answers the suspension; keys never reach the prompt draft.
     session.sendKey('q');
     expect(await pending).toBe('accepted');
     await until(() => session.getState().status === 'idle', 'the cell to finish');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '"q"' },
     });
@@ -785,7 +1078,7 @@ it('runs snake from the prompt after a document Run', async () => {
     session.sendKey('q');
     expect(await pending).toBe('accepted');
     await until(() => session.getState().status === 'idle', 'the prompt game to finish');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '0', type: 'Int' },
     });
@@ -870,17 +1163,8 @@ it('prepares a proposal without running the candidate, then Continue applies it 
         'mouseName',
         'marker',
     ]);
-    // Each removed cell shows every name it declared.
-    expect(
-        session
-            .getState()
-            .entries.flatMap((entry) =>
-                entry.kind === 'cell' && entry.removed ? [[entry.cell, entry.removed]] : [],
-            ),
-    ).toEqual([
-        ['3', ['veryBig']],
-        ['4', ['june']],
-    ]);
+    // The declaration ledger changes, not the history of what the user already ran.
+    expect(session.getState().cells.map((cell) => cell.text)).toEqual(reloadCells);
 
     await until(() => session.getState().status === 'idle', 'the reloaded document run');
     // The candidate entry ran exactly once, and no old prompt expression re-ran.
@@ -889,12 +1173,12 @@ it('prepares a proposal without running the candidate, then Continue applies it 
 
     // Survivors were refreshed from the new check: bigtwo returns a record, mouseName fits.
     expect(await session.submit('bigtwo(1)')).toBe('accepted');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', type: '{amount: Int, value: Int}' },
     });
     expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})')).toBe('accepted');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '"Ada"', type: 'String' },
     });
@@ -905,7 +1189,7 @@ it('Cancel leaves the scope, transcript and draft untouched and never runs the c
     const { session, workers } = await sessionFor();
     await loadReloadFixture(session);
     session.setDraft('// not submitted yet');
-    const entries = session.getState().entries;
+    const entries = session.getState().cells;
     const ledger = [...session.ledger];
 
     expect(await session.runDocument(reloadAfter)).toEqual({ kind: 'proposed' });
@@ -915,14 +1199,14 @@ it('Cancel leaves the scope, transcript and draft untouched and never runs the c
 
     expect(session.getState().proposal).toBeUndefined();
     expect(session.getState().draft).toBe('// not submitted yet');
-    expect(session.getState().entries).toBe(entries);
+    expect(session.getState().cells).toBe(entries);
     expect(session.ledger).toEqual(ledger);
     expect(session.getState().activeSource).toBe(reloadBefore);
     expect(outputCount(workers, 'RELOAD-ENTRY')).toBe(1);
 
     // The old document and its cells still work.
     expect(await session.submit('bigtwo(1)')).toBe('accepted');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '8', type: 'Int' },
     });
@@ -1039,12 +1323,12 @@ it('a same-type edit applies directly and the next prompt call sees the new beha
     expect(await session.runDocument(sameType)).toEqual({ kind: 'activated', entry: false });
     // No warning: everything checked, so there was no proposal and no rejection.
     expect(session.getState().proposal).toBeUndefined();
-    expect(session.getState().runError).toBeUndefined();
+    expect(session.getState().document.result).toBeNull();
     expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2', '3', '4']);
     expect(session.getState().activeSource).toBe(sameType);
 
     expect(await session.submit('bigger(1)')).toBe('accepted');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '4', type: 'Int' },
     });
@@ -1083,7 +1367,7 @@ const preparedSources = (workers: ReturnType<typeof simulatedWorker>[]) =>
     );
 
 it('debounces rapid edits and prepares only the newest snapshot', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const first = 'fn first(n: Int) { n + 1 }\n';
@@ -1113,13 +1397,13 @@ it('debounces rapid edits and prepares only the newest snapshot', async () => {
 });
 
 it('an invalid edit leaves the last good document active and runs nothing', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const good = 'fn helper(n: Int) { n + 1 }\n';
         expect(await session.runDocument(good)).toEqual({ kind: 'activated', entry: false });
         await flushMicrotasks();
-        const entries = session.getState().entries.length;
+        const entries = session.getState().cells.length;
         const before = workers.length;
 
         session.setEditorSource('fn helper(n: Int) { n +\n');
@@ -1129,8 +1413,11 @@ it('an invalid edit leaves the last good document active and runs nothing', asyn
         // The last good document, scope and transcript are untouched; no run was attempted.
         expect(session.getState().activeSource).toBe(good);
         expect(session.getState().scope.document.map((item) => item.name)).toEqual(['helper']);
-        expect(session.getState().entries).toHaveLength(entries);
-        expect(session.getState().runError).toBeUndefined();
+        expect(session.getState().cells).toHaveLength(entries);
+        expect(session.getState().document).toMatchObject({
+            status: 'failed',
+            result: { kind: 'error' },
+        });
         expect(session.getState().status).toBe('idle');
         // Only a check-only preparation ran against the invalid candidate.
         expect(
@@ -1150,7 +1437,7 @@ it('an invalid edit leaves the last good document active and runs nothing', asyn
 });
 
 it('holds an edit made during waitKey until Stop, then prepares the newest revision', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const waiting = keyDocument('WAITING');
@@ -1188,7 +1475,7 @@ it('holds an edit made during waitKey until Stop, then prepares the newest revis
 });
 
 it('does not reopen a cancelled revision until another edit or an explicit Run', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const before = 'type Mouse := {name: String}\n';
@@ -1209,7 +1496,6 @@ it('does not reopen a cancelled revision until another edit or an explicit Run',
         // Re-reporting the same text is not a new edit, and nothing else reopens the popover.
         session.setEditorSource(after);
         jest.advanceTimersByTime(1_000);
-        session.notifyExternalIdle();
         await flushMicrotasks();
         expect(session.getState().proposal).toBeUndefined();
         expect(workers).toHaveLength(cancelled);
@@ -1232,7 +1518,7 @@ it('does not reopen a cancelled revision until another edit or an explicit Run',
 });
 
 it('an explicit Run bypasses the debounce and reruns the active document', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const document = 'fn main() {\n    Console.print("RUN")\n}\n';
@@ -1261,15 +1547,14 @@ it('an explicit Run bypasses the debounce and reruns the active document', async
 });
 
 it('marks automatic runs so the panel can avoid stealing focus', async () => {
-    const { session } = await sessionFor(undefined, 60_000, 400);
+    const { session } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const explicit = keyDocument('EXPLICIT');
         expect(await session.runDocument(explicit)).toEqual({ kind: 'activated', entry: true });
         await flushUntil(() => session.getState().status === 'key', 'the explicit key wait');
         expect(session.getState().runAutomatic).toBe(false);
-        const explicitEntry = session.getState().entries.at(-1)!;
-        expect(explicitEntry.kind === 'document' && explicitEntry.automatic).toBe(false);
+        expect(session.getState().document.status).toBe('running');
         session.stop();
         expect(session.getState().status).toBe('idle');
         expect(session.getState().runAutomatic).toBe(false);
@@ -1281,8 +1566,7 @@ it('marks automatic runs so the panel can avoid stealing focus', async () => {
         await flushUntil(() => session.getState().status === 'key', 'the automatic key wait');
         expect(session.getState().runAutomatic).toBe(true);
         expect(session.getState().output).toContain('AUTOMATIC');
-        const automaticEntry = session.getState().entries.at(-1)!;
-        expect(automaticEntry.kind === 'document' && automaticEntry.automatic).toBe(true);
+        expect(session.getState().document.status).toBe('running');
 
         // Stop uses the same ownership path and releases the automatic run.
         session.stop();
@@ -1294,19 +1578,21 @@ it('marks automatic runs so the panel can avoid stealing focus', async () => {
     }
 });
 
-it('runs compiled documents in the worker and reports the completed bitmap', async () => {
-    const { driver, files, workers } = await driverFor();
+it('runs TS documents in the worker and reports the completed bitmap', async () => {
+    const { driver, workers } = await driverFor();
     const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
         .replace('fn width() { 2050 }', 'fn width() { 20 }')
         .replace('fn height() { 2020 }', 'fn height() { 12 }');
-    driver.startDocument(source, undefined, 'compiled');
+    driver.startDocument(source, undefined, 'ts');
     await until(() => driver.getState().status === 'idle');
-    expect(workers[0].requests[0]).toMatchObject({ kind: 'document', engine: 'compiled' });
+    expect(workers[0].requests[0]).toMatchObject({ kind: 'document', engine: 'ts' });
     expect(driver.getState().output).toBe('wrote mandelbrot.bmp, 20 x 12\n');
-    expect(files.read('mandelbrot.bmp')?.length).toBe(54 + 60 * 12);
+    expect(
+        demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('mandelbrot.bmp')?.length,
+    ).toBe(54 + 60 * 12);
 });
 
-it('suspends compiled demo-io for terminal input and keys', async () => {
+it('suspends TS demo-io for terminal input and keys', async () => {
     const { driver } = await driverFor();
     driver.startDocument(
         `// laminar: dual
@@ -1318,11 +1604,14 @@ fn main() {
     Console.print("${'$'}{line} ${'$'}{key}")
 }`,
         undefined,
-        'compiled',
+        'ts',
     );
     await until(() => driver.getState().status !== 'running');
+    const line = driver.getState().suspension!;
+    expect(line).toMatchObject({ kind: 'input', payload: { prompt: 'name? ' } });
+    driver.send({ ...line, request: line.request - 1 }, 'stale');
     expect(driver.getState().status).toBe('input');
-    driver.sendLine('Ada');
+    driver.send(line, 'Ada');
     await until(() => driver.getState().status !== 'running');
     expect(driver.getState().status).toBe('key');
     driver.sendKey('x');
@@ -1367,7 +1656,7 @@ const documentRequests = (workers: ReturnType<typeof simulatedWorker>[]) =>
         worker.requests.flatMap((request) => (request.kind === 'document' ? [request] : [])),
     );
 
-it('runs Hello on direct Wasm, streaming stdout and leaving the status quiet', async () => {
+it('runs Hello on direct Wasm, streaming stdout and reporting a successful exit', async () => {
     const { driver, workers } = await driverFor();
     const { count } = await countingInstances(async () => {
         driver.startDocument(helloDocument, undefined, 'wasm');
@@ -1377,21 +1666,25 @@ it('runs Hello on direct Wasm, streaming stdout and leaving the status quiet', a
     expect(count).toBe(1);
     expect(workers[0]!.requests[0]).toMatchObject({ kind: 'document', engine: 'wasm' });
     expect(driver.getState().output).toBe('Hello, world!\n');
-    expect(driver.getState().result).toBe('');
+    expect(documentCompletion(workers[0]!)?.result).toEqual({ kind: 'platform' });
+    expect(driver.getState().platformState).toMatchObject({ exitStatus: 0 });
     // The synchronous engine never suspends or touches the generator loop.
     expect(workers[0]!.messages.map((message) => message.kind)).toEqual([
+        'platform-selected',
         'output',
+        'platform',
         'document-complete',
     ]);
     driver.dispose();
 });
 
 it('reports a nonzero exit status and keeps the output written before it', async () => {
-    const { driver } = await driverFor();
+    const { driver, workers } = await driverFor();
     driver.startDocument(exitDocument, undefined, 'wasm');
     await until(() => driver.getState().status === 'idle', 'the Wasm run to finish');
     expect(driver.getState().output).toBe('before\n');
-    expect(driver.getState().result).toBe('Program exited with status 74');
+    expect(driver.getState().platformState).toMatchObject({ exitStatus: 74 });
+    expect(documentCompletion(workers[0]!)?.result).toEqual({ kind: 'platform' });
     driver.dispose();
 });
 
@@ -1400,7 +1693,10 @@ it('flushes output written before a trap and ends in one terminal failure', asyn
     driver.startDocument(trapDocument, undefined, 'wasm');
     await until(() => driver.getState().status === 'idle', 'the Wasm run to finish');
     expect(driver.getState().output).toBe('before\n');
-    expect(driver.getState().result).toContain('Laminar trap');
+    expect(documentCompletion(workers[0]!)?.result).toEqual({
+        kind: 'error',
+        message: expect.stringContaining('Laminar trap'),
+    });
     expect(
         workers[0]!.messages.filter((message) => message.kind === 'document-complete'),
     ).toHaveLength(1);
@@ -1409,7 +1705,7 @@ it('flushes output written before a trap and ends in one terminal failure', asyn
     driver.startDocument(helloDocument, undefined, 'wasm');
     await until(() => driver.getState().status === 'idle', 'the next run to finish');
     expect(driver.getState().output).toBe('Hello, world!\n');
-    expect(driver.getState().result).toBe('');
+    expect(documentCompletion(workers[1]!)?.result).toEqual({ kind: 'platform' });
     driver.dispose();
 });
 
@@ -1418,25 +1714,34 @@ it('refuses a hosted platform before lowering, and never runs another engine', a
     driver.startDocument(demoDocument('    Console.print("hosted")'), undefined, 'wasm');
     await until(() => driver.getState().status === 'idle', 'the refusal');
     expect(driver.getState().output).toBe('');
-    expect(driver.getState().result).toContain('Direct Wasm cannot run the `demo-io` platform');
-    expect(workers[0]!.messages.map((message) => message.kind)).toEqual(['document-complete']);
+    expect(documentCompletion(workers[0]!)?.result).toEqual({
+        kind: 'error',
+        message: expect.stringContaining('Direct Wasm cannot run the `local:demo-io` platform'),
+    });
+    expect(workers[0]!.messages.map((message) => message.kind)).toEqual([
+        'platform-selected',
+        'document-complete',
+    ]);
     driver.dispose();
 });
 
 it('reports a missing WebAssembly engine, a validation failure and exhausted memory', async () => {
-    const { driver } = await driverFor();
+    const { driver, workers } = await driverFor();
     const run = async () => {
         driver.startDocument(helloDocument, undefined, 'wasm');
         await until(() => driver.getState().status === 'idle', 'the failed run');
-        return driver.getState();
+        return documentCompletion(workers.at(-1)!)?.result;
     };
 
     const real = globalThis.WebAssembly;
     try {
         (globalThis as { WebAssembly?: unknown }).WebAssembly = undefined;
         const missing = await run();
-        expect(missing.result).toContain('needs WebAssembly');
-        expect(missing.output).toBe('');
+        expect(missing).toEqual({
+            kind: 'error',
+            message: expect.stringContaining('needs WebAssembly'),
+        });
+        expect(driver.getState().output).toBe('');
     } finally {
         globalThis.WebAssembly = real;
     }
@@ -1448,7 +1753,10 @@ it('reports a missing WebAssembly engine, a validation failure and exhausted mem
                 throw new WebAssembly.CompileError('bad section');
             }
         } as unknown as typeof WebAssembly.Module;
-        expect((await run()).result).toContain('bad section');
+        expect(await run()).toEqual({
+            kind: 'error',
+            message: expect.stringContaining('bad section'),
+        });
     } finally {
         WebAssembly.Module = RealModule;
     }
@@ -1460,31 +1768,32 @@ it('reports a missing WebAssembly engine, a validation failure and exhausted mem
                 throw new RangeError('WebAssembly.Memory(): could not allocate memory');
             }
         } as unknown as typeof WebAssembly.Instance;
-        expect((await run()).result).toContain('could not allocate memory');
+        expect(await run()).toEqual({
+            kind: 'error',
+            message: expect.stringContaining('could not allocate memory'),
+        });
     } finally {
         WebAssembly.Instance = RealInstance;
     }
 
     // Every failure above left the session ready for the next run.
-    const ok = await run();
-    expect(ok.output).toBe('Hello, world!\n');
-    expect(ok.result).toBe('');
+    expect(await run()).toEqual({ kind: 'platform' });
+    expect(driver.getState().output).toBe('Hello, world!\n');
     driver.dispose();
 });
 
-it('stops a Wasm document run from the watchdog without retaining state', async () => {
-    const { driver } = await driverFor(new MemoryFiles(), 5_000);
+it('stops a Wasm document run before completion and runs the next without retaining state', async () => {
+    const { driver } = await driverFor(5_000);
     driver.startDocument(helloDocument, undefined, 'wasm');
     driver.stop();
     expect(driver.getState().status).toBe('idle');
-    expect(driver.getState().result).toBe('Stopped');
     driver.startDocument(helloDocument, undefined, 'wasm');
     await until(() => driver.getState().status === 'idle', 'the next run');
     expect(driver.getState().output).toBe('Hello, world!\n');
     driver.dispose();
 });
 
-it('runs a session Run on Wasm, labels the engine, and keeps prompt cells on reference', async () => {
+it('runs a session Run on Wasm and keeps subsequent prompt cells on reference', async () => {
     const { session, workers } = await sessionFor();
     expect(await session.runDocument(helloDocument, { engine: 'wasm' })).toEqual({
         kind: 'activated',
@@ -1493,15 +1802,18 @@ it('runs a session Run on Wasm, labels the engine, and keeps prompt cells on ref
     await until(() => session.getState().status === 'idle', 'the Wasm document run');
     expect(session.getState().output).toBe('Hello, world!\n');
     expect(session.getState().engine).toBe('wasm');
-    const entry = session.getState().entries.at(-1);
-    expect(entry).toMatchObject({ kind: 'document', ran: true, engine: 'wasm' });
-    expect(entry?.result).toMatchObject({ kind: 'done', result: '' });
+    expect(session.getState().cells).toEqual([]);
+    expect(session.getState().document).toEqual({
+        result: { kind: 'platform' },
+        typeErrors: '',
+        status: 'finished',
+    });
     expect(documentRequests(workers).map((request) => request.engine)).toEqual(['wasm']);
 
     // The document's scope serves the prompt, which still evaluates on the reference engine.
     expect(await session.submit('greet("REPL")')).toBe('accepted');
     expect(session.getState().engine).toBe('reference');
-    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+    expect(session.getState().cells.at(-1)?.result).toMatchObject({
         kind: 'outcome',
         outcome: { kind: 'value', value: '"Hello, REPL!"' },
     });
@@ -1520,11 +1832,11 @@ it('activates a declarations-only document on Wasm without starting an entry', a
     const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n', { engine: 'wasm' });
     expect(result).toEqual({ kind: 'activated', entry: false });
     expect(documentRequests(workers)).toHaveLength(0);
-    expect(session.getState().entries.at(-1)).toMatchObject({
-        kind: 'document',
-        ran: false,
-        engine: 'wasm',
-        result: { kind: 'scope' },
+    expect(session.getState().cells).toEqual([]);
+    expect(session.getState().document).toEqual({
+        result: null,
+        typeErrors: '',
+        status: 'idle',
     });
     // A scope-only activation does not claim the terminal for Wasm.
     expect(session.getState().engine).toBe('reference');
@@ -1563,7 +1875,7 @@ it('carries the Wasm engine through a reload proposal to Continue, and Cancel ru
 });
 
 it('captures the engine with each editor revision for automatic reloads', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const first = helloDocument;
@@ -1575,10 +1887,8 @@ it('captures the engine with each editor revision for automatic reloads', async 
         await flushUntil(() => session.getState().status === 'idle', 'the first run');
         expect(documentRequests(workers).map((request) => request.engine)).toEqual(['wasm']);
         expect(session.getState().output).toBe('Hello, world!\n');
-        expect(session.getState().entries.at(-1)).toMatchObject({
-            engine: 'wasm',
-            automatic: true,
-        });
+        expect(session.getState().cells).toEqual([]);
+        expect(session.getState().document.status).toBe('finished');
 
         // A held revision keeps the engine it was edited under, even after the slot frees up.
         expect(await session.runDocument(keyDocument('WAITING'))).toEqual({
@@ -1627,21 +1937,178 @@ it('formats a standalone Wasm document value with exact integer tokens', () => {
     );
 });
 
-// --- Phase 4: prompt cells on direct Wasm -------------------------------------------------------
-
 const cellRequests = (workers: ReturnType<typeof simulatedWorker>[]) =>
     workers.flatMap((worker) =>
         worker.requests.flatMap((request) => (request.kind === 'cell' ? [request] : [])),
     );
 
 const lastOutcome = (session: ReplSession) => {
-    const result = session.getState().entries.at(-1)?.result;
+    const result = session.getState().cells.at(-1)?.result;
     return result?.kind === 'outcome' ? result.outcome : undefined;
 };
 
 /** The messages one worker posted, in order, by kind. */
 const kinds = (worker: ReturnType<typeof simulatedWorker>) =>
     worker.messages.map((message) => message.kind);
+
+// --- TypeScript prompt cells and document reloads ----------------------------------------------
+
+it('runs a TS prompt cell against the document and ledger without repeating its entry', async () => {
+    const { session, workers } = await sessionFor();
+    expect(await session.runDocument(helloDocument, { engine: 'ts' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await until(() => session.getState().status === 'idle', 'the TS document run');
+    expect(session.getState().output).toBe('Hello, world!\n');
+    expect(session.getState().document.result).toEqual({ kind: 'platform' });
+    expect(await session.submit('const subject = "REPL"')).toBe('accepted');
+    expect(await session.submit("{greeting: greet(subject), letter: 'x'}", 'ts')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'value',
+        value: '{greeting: "Hello, REPL!", letter: \'x\'}',
+        type: '{greeting: String, letter: Char}',
+    });
+    expect(cellRequests(workers).map((request) => request.engine)).toEqual(['reference', 'ts']);
+    expect(outputCount(workers, 'Hello, world!')).toBe(1);
+    session.dispose();
+});
+
+it('answers getInput from a TS cell and stops a second suspended cell without committing it', async () => {
+    const { session, workers } = await sessionFor();
+    await session.runDocument(demoDocument('    ()'), { engine: 'ts' });
+    await until(() => session.getState().status === 'idle', 'the TS document run');
+    const read = 'try { Console.getInput("name? ") } catch { IoError(_) -> "" }';
+    const input = session.submit(read, 'ts');
+    await until(() => session.getState().status === 'input', 'the TS cell input request');
+    expect(session.getState().output).toBe('name? ');
+    expect(kinds(workers.at(-1)!)).toEqual(['platform-selected', 'output', 'suspended']);
+    const suspension = session.getState().suspension!;
+    session.send(suspension, { invalid: true });
+    expect(session.getState().status).toBe('input');
+    session.send(suspension, 'Ada');
+    expect(session.getState().output).toBe('name? Ada\n');
+    expect(await input).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Ada"' });
+
+    const stopped = session.submit(`const notRetained = 1\n${read}`, 'ts');
+    await until(() => session.getState().status === 'input', 'the second TS cell input request');
+    session.stop();
+    expect(await stopped).toBe('rejected');
+    expect(workers.at(-1)!.terminated()).toBe(true);
+    expect(session.getState().cells.at(-1)?.result).toEqual({
+        kind: 'stopped',
+        reason: 'stop',
+    });
+    expect(session.getState().output).toBe('name? ');
+    expect(session.ledger).toEqual([]);
+    expect(await session.submit('1 + 2', 'ts')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '3' });
+    session.dispose();
+});
+
+it('streams output before a TS prompt fault and does not retain its declarations', async () => {
+    const { session, workers } = await sessionFor();
+    await session.runDocument(demoDocument('    ()'), { engine: 'ts' });
+    await until(() => session.getState().status === 'idle', 'the TS document run');
+    const cell = `fn divide(z: Int): Int { 1 / z }
+{
+    try { Console.print("before") } catch { IoError(_) -> () }
+    divide(0)
+}`;
+    expect(await session.submit(cell, 'ts')).toBe('rejected');
+    expect(kinds(workers.at(-1)!)).toEqual(['platform-selected', 'output', 'cell-complete']);
+    expect(session.getState().output).toBe('before\n');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'error',
+        phase: 'runtime',
+        diagnostics: [{ message: expect.stringContaining('DivisionByZero') }],
+    });
+    expect(session.ledger).toEqual([]);
+    session.dispose();
+});
+
+it('streams TS document output before a reached deferred type error', async () => {
+    const { driver, workers } = await driverFor();
+    driver.startDocument(
+        `fn bad(n: Int): Int { "not an Int" }
+fn main() {
+    Console.print("before")
+    let n = bad(1)
+    Console.print("after")
+}`,
+        undefined,
+        'ts',
+    );
+    await until(() => driver.getState().status === 'idle', 'the TS document trap');
+    expect(kinds(workers[0]!)).toEqual(['platform-selected', 'output', 'document-complete']);
+    expect(driver.getState().output).toBe('before\n');
+    expect(documentCompletion(workers[0]!)).toMatchObject({
+        typeErrors: expect.stringContaining('type error [type-mismatch]'),
+        result: {
+            kind: 'error',
+            message: expect.stringContaining('Trap [type-mismatch]'),
+        },
+    });
+    driver.dispose();
+});
+
+it('keeps the longer TS compute budget in the shared driver', () => {
+    const worker = new FakeWorker(false);
+    const driver = new ReplDriver({ createWorker: () => worker });
+    jest.useFakeTimers();
+    try {
+        const settle = jest.fn();
+        driver.startDocument('fn main() { () }', settle, 'ts');
+        jest.advanceTimersByTime(20_000);
+        expect(driver.getState().status).toBe('running');
+        jest.advanceTimersByTime(100_000);
+        expect(driver.getState().status).toBe('idle');
+        expect(settle).toHaveBeenCalledWith(
+            expect.objectContaining({
+                kind: 'stopped',
+                reason: 'timeout',
+                message: expect.stringContaining('120 seconds'),
+            }),
+        );
+        expect(worker.terminated).toBe(true);
+    } finally {
+        driver.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('automatically reloads and runs a TS editor revision exactly once on TS', async () => {
+    const { session, workers } = await sessionFor(60_000, 400);
+    jest.useFakeTimers();
+    try {
+        expect(await session.runDocument(helloDocument, { engine: 'ts' })).toEqual({
+            kind: 'activated',
+            entry: true,
+        });
+        await flushUntil(() => session.getState().status === 'idle', 'the TS document run');
+        expect(await session.submit('fn sayHello() { greet("editor") }', 'ts')).toBe('accepted');
+
+        const edited = helloDocument.replace('Hello', 'Hi');
+        session.setEditorSource(edited, 'ts');
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().activeSource === edited, 'the TS reload');
+        await flushUntil(() => session.getState().status === 'idle', 'the automatic TS run');
+        expect(documentRequests(workers).map((request) => request.engine)).toEqual(['ts', 'ts']);
+        expect(session.getState().cells.map((cell) => cell.text)).toEqual([
+            'fn sayHello() { greet("editor") }',
+        ]);
+        expect(session.getState().output).toBe('Hi, world!\n');
+        expect(outputCount(workers, 'Hi, world!')).toBe(1);
+        expect(await session.submit('sayHello()', 'ts')).toBe('accepted');
+        expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Hi, editor!"' });
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+// --- Phase 4: prompt cells on direct Wasm -------------------------------------------------------
 
 it('runs the Hello walkthrough: document on Wasm, then greet("REPL") without repeating stdout', async () => {
     const { session, workers } = await sessionFor();
@@ -1657,7 +2124,7 @@ it('runs the Hello walkthrough: document on Wasm, then greet("REPL") without rep
     });
     // One worker, one real instantiation, and no suspension or evaluator generator loop.
     expect(count).toBe(1);
-    expect(kinds(workers.at(-1)!)).toEqual(['cell-complete']);
+    expect(kinds(workers.at(-1)!)).toEqual(['platform-selected', 'cell-complete']);
     expect(cellRequests(workers).map((request) => request.engine)).toEqual(['wasm']);
     expect(lastOutcome(session)).toMatchObject({
         kind: 'value',
@@ -1668,7 +2135,7 @@ it('runs the Hello walkthrough: document on Wasm, then greet("REPL") without rep
     expect(session.getState().output).toBe('');
     expect(outputCount(workers, 'Hello, world!')).toBe(1);
     expect(session.getState().engine).toBe('wasm');
-    expect(session.getState().entries.at(-1)).toMatchObject({ kind: 'cell', engine: 'wasm' });
+    expect(session.getState().cells.at(-1)?.text).toBe('greet("REPL")');
     session.dispose();
 });
 
@@ -1798,7 +2265,7 @@ it('keeps declarations independent of WebAssembly and reports a missing engine f
         // Checking and declarations never need it.
         expect(await session.submit('fn inc(n: Int): Int { n + 1 }', 'wasm')).toBe('accepted');
         expect(await session.submit('inc(1)', 'wasm')).toBe('rejected');
-        const result = session.getState().entries.at(-1)?.result;
+        const result = session.getState().cells.at(-1)?.result;
         expect(result).toMatchObject({ kind: 'failed' });
         expect(result?.kind === 'failed' && result.message).toContain('needs WebAssembly');
     } finally {

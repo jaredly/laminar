@@ -80,6 +80,13 @@ export const equal = (a: unknown, b: unknown): boolean => {
     return a === b;
 };
 
+/** A backend ran successfully, but its returned value has no supported REPL representation. */
+export class UnsupportedReplValue extends BackendDiagnostic {
+    constructor(message: string) {
+        super('repl-value-unsupported', message);
+    }
+}
+
 /** Result values: vectors are reported as arrays, as the result protocol prints them. */
 export function report(value: unknown): unknown {
     const marker = reportedMarker(value);

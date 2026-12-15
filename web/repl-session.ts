@@ -1,8 +1,7 @@
 // The client side of the web REPL, free of React and of the `Worker` global so it can be tested
 // with a fake worker. It owns the active document revision, the accepted declaration ledger, the
-// transcript and one execution slot shared by document runs and prompt cells. `ReplDriver` owns
-// the worker, output, input/key ownership, Stop and file synchronization; this session decides
-// what is in scope and what the transcript records.
+// latest document outcome and a bounded history of prompt cells. `ReplDriver` owns the shared
+// worker slot, output, input/key ownership, Stop and platform state.
 import {
     defaultReplLimits,
     describeReplPrelude,
@@ -14,11 +13,13 @@ import {
 } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
-import type { ReplCellEngine } from './repl-protocol.ts';
-import { MemoryFiles } from './demo-io-host.ts';
+import type { ReplCellEngine, ReplDocumentOutcome, ReplSuspensionToken } from './repl-protocol.ts';
+import { defaultPlatformId } from '../src/platform.ts';
 import {
     ReplDriver,
     type ReplDriverEnd,
+    type ReplDriverOptions,
+    type ReplDriverState,
     type ReplDriverStatus,
     type ReplDriverWorker,
 } from './repl-driver.ts';
@@ -32,50 +33,30 @@ export type ReplEntryResult =
     | { kind: 'stopped'; reason: 'stop' | 'timeout' }
     | { kind: 'failed'; message: string };
 
-/** What a Run recorded in the transcript. */
-export type ReplDocumentResult =
-    | ReplEntryResult
-    /** The document activated, but has no authored entry to run. */
-    | { kind: 'scope' }
-    /** The document activated; a caller's compiled adapter will run its entry. */
-    | { kind: 'loaded' }
-    | { kind: 'done'; result: string; typeErrors: string }
-    | { kind: 'rejected'; message: string };
-
 export type ReplCellEntry = {
-    kind: 'cell';
     /** Unique for the life of the session object, for React keys. */
     key: number;
     /** The cell's ID within the session; diagnostics name cells by it. */
     cell: string;
     text: string;
-    /** The engine that ran, or is running, the cell's expression. */
-    engine: ReplCellEngine;
     /** Absent while the cell is in flight. */
     result?: ReplEntryResult;
-    /** Names this cell declared that a confirmed reload removed from the session. */
-    removed?: string[];
     /** Rough retained size, for the transcript bound. */
     size: number;
 };
 
-export type ReplDocumentEntry = {
-    kind: 'document';
-    key: number;
-    /** A short label; the transcript never repeats the whole document. */
-    text: string;
-    /** Whether the authored entry was started. */
-    ran: boolean;
-    /** The engine that ran the entry, or that would have: reference unless Wasm was chosen. */
-    engine: ReplCellEngine;
-    /** Whether an editor edit (rather than an explicit Run) started this load or run. */
-    automatic?: boolean;
-    /** Absent while the document's entry is running. */
-    result?: ReplDocumentResult;
-    size: number;
+/** The latest document attempt, never part of cell history. */
+export type ReplDocumentState = {
+    result: ReplDocumentOutcome | null;
+    typeErrors: string;
+    status: 'idle' | 'preparing' | 'running' | 'finished' | 'failed' | 'stopped';
 };
 
-export type ReplEntry = ReplCellEntry | ReplDocumentEntry;
+const emptyDocument: ReplDocumentState = {
+    result: null,
+    typeErrors: '',
+    status: 'idle',
+};
 
 /** A checked definition or import the active scope exposes. */
 export type ReplScopeItem = {
@@ -112,19 +93,19 @@ export type ReplProposal = {
     /** The survivors' declarations, with types refreshed from the candidate check. */
     declared: ReplDeclared[];
     drops: ReplReplayDrop[];
-    /** Whether Continue should start the document entry (`false` for the compiled adapter). */
-    execute: boolean;
     /** The engine Continue runs the entry on, captured when the reload was requested. */
     engine: ReplCellEngine;
+    args?: unknown;
     /** Whether the proposal came from an editor edit, so its run should not take focus. */
     automatic: boolean;
 };
 
 export type ReplState = {
-    entries: readonly ReplEntry[];
+    document: ReplDocumentState;
+    cells: readonly ReplCellEntry[];
     /** The prompt draft. Cancel and reload never clear it; only a successful submit or Reset. */
     draft: string;
-    /** Older entries dropped to stay within the transcript limits. */
+    /** Older cells dropped to stay within the transcript limits. */
     omitted: number;
     running: boolean;
     /** Characters of source retained by the session, and its limit. */
@@ -132,16 +113,19 @@ export type ReplState = {
     sessionLimit: number;
     /** Plain text for a status live region: running, finished, stopped, failed. */
     announcement: string;
-    /** The active terminal, streamed from the worker. */
+    /** The platform console's screen, streamed from the worker. */
     output: string;
-    /** The last operation's final value or error. */
-    result: string;
-    /** Deferred type errors from the last document run. */
-    typeErrors: string;
     /** The execution slot's state: idle, computing, or waiting for input or a key. */
     status: ReplDriverStatus;
-    /** The engine of the latest document run or prompt cell, which labels the terminal. */
-    engine: ReplCellEngine;
+    platform: string;
+    platformState: unknown;
+    operation?: number;
+    suspension: ReplDriverState['suspension'];
+    /**
+     * The engine of the latest document run or prompt cell, or `undefined` when the selected
+     * backend has no in-browser runner.
+     */
+    engine: ReplCellEngine | undefined;
     /**
      * Whether the running document entry was started by an editor edit rather than an explicit
      * Run. An automatic run never takes focus from someone typing in the source editor.
@@ -153,14 +137,11 @@ export type ReplState = {
     proposal?: ReplProposal;
     /** The source activated by the last successful Run, if there has been one. */
     activeSource?: string;
-    /** Why the last Run was rejected, if it was. */
-    runError?: string;
 };
 
 export type ReplSessionOptions = {
     createWorker: () => ReplWorkerLike;
-    /** The one authoritative file store, shown in the Files panel. */
-    files?: MemoryFiles;
+    platformReducer?: ReplDriverOptions['platformReducer'];
     /** Wall-clock limit on one compute stretch, paused while waiting for input. */
     timeoutMs?: number;
     maxOutputChars?: number;
@@ -171,11 +152,6 @@ export type ReplSessionOptions = {
      * the timer, so only the newest snapshot is ever prepared.
      */
     debounceMs?: number;
-    /**
-     * Whether an operation outside this session (the compiled document adapter) is running.
-     * Auto-reload waits for it, so a reference run never overlaps a compiled one.
-     */
-    externalBusy?: () => boolean;
 };
 
 /** `accepted`: the cell succeeded, so a draft can be cleared. `rejected`: keep it for editing. */
@@ -199,14 +175,13 @@ type Preparing = {
     source: string;
     editorRevision: number;
     ledgerVersion: number;
-    execute: boolean;
     engine: ReplCellEngine;
-    /** An editor edit started this preparation, so failures stay out of the transcript. */
+    args?: unknown;
+    /** Whether the preparation came from an editor edit rather than Run. */
     automatic: boolean;
     resolve: (result: ReplRunResult) => void;
 };
 
-export const defaultReplTimeoutMs = 20_000;
 export const defaultMaxTranscriptEntries = 200;
 export const defaultMaxTranscriptChars = 400_000;
 export const defaultReloadDebounceMs = 500;
@@ -226,7 +201,7 @@ function parseImports(source: string): ReplScopeImport[] {
 }
 
 export class ReplSession {
-    readonly #options: Required<ReplSessionOptions>;
+    readonly #options: Required<Omit<ReplSessionOptions, 'timeoutMs' | 'platformReducer'>>;
     readonly #driver: ReplDriver;
     readonly #unsubscribe: () => void;
     readonly #prelude: ReplPrelude;
@@ -238,11 +213,11 @@ export class ReplSession {
     #documentImports: ReplScopeImport[] = [];
     #documentItems: ReplScopeItem[] = [];
     #activeSource: string | undefined;
-    #runError: string | undefined;
+    #document = emptyDocument;
     #generation = 0;
     #nextCell = 1;
     #nextKey = 1;
-    #entries: ReplEntry[] = [];
+    #cells: ReplCellEntry[] = [];
     #omitted = 0;
     #announcement = '';
     #cell?: InFlightCell;
@@ -262,7 +237,12 @@ export class ReplSession {
     #dismissedRevision: number | undefined;
     /** Whether the running document entry came from an editor edit. */
     #automaticRun = false;
-    #engine: ReplCellEngine = 'reference';
+    /**
+     * The engine of the latest operation, or `undefined` when the selected backend has no
+     * in-browser runner. Operations capture their engine with the call, so this only records
+     * what ran last and what queued automatic work may still follow.
+     */
+    #engine: ReplCellEngine | undefined = 'reference';
     /** Bumped when the ledger gains or loses a fragment, and on Reset. */
     #ledgerVersion = 0;
     #proposal: ReplProposal | undefined;
@@ -270,20 +250,17 @@ export class ReplSession {
 
     constructor(options: ReplSessionOptions) {
         this.#options = {
-            files: new MemoryFiles(),
-            timeoutMs: defaultReplTimeoutMs,
             maxOutputChars: 1_000_000,
             maxEntries: defaultMaxTranscriptEntries,
             maxTranscriptChars: defaultMaxTranscriptChars,
             debounceMs: defaultReloadDebounceMs,
-            externalBusy: () => false,
             ...options,
         };
         this.#prelude = describeReplPrelude();
         this.#driver = new ReplDriver({
             createWorker: options.createWorker,
-            files: this.#options.files,
-            timeoutMs: this.#options.timeoutMs,
+            platformReducer: options.platformReducer,
+            timeoutMs: options.timeoutMs,
             maxOutputChars: this.#options.maxOutputChars,
         });
         this.#state = this.#snapshot();
@@ -309,7 +286,8 @@ export class ReplSession {
     #snapshot(): ReplState {
         const driver = this.#driver.getState();
         return {
-            entries: this.#entries,
+            document: this.#document,
+            cells: this.#cells,
             draft: this.#draft,
             omitted: this.#omitted,
             running: driver.status !== 'idle',
@@ -317,15 +295,16 @@ export class ReplSession {
             sessionLimit: defaultReplLimits.maxSessionChars,
             announcement: this.#announcement,
             output: driver.output,
-            result: driver.result,
-            typeErrors: driver.typeErrors,
             status: driver.status,
+            platform: driver.platform,
+            platformState: driver.platformState,
+            operation: driver.operation,
+            suspension: driver.suspension,
             engine: this.#engine,
             runAutomatic: this.#automaticRun,
             scope: this.#scope(),
             ...(this.#proposal !== undefined ? { proposal: this.#proposal } : {}),
             ...(this.#activeSource !== undefined ? { activeSource: this.#activeSource } : {}),
-            ...(this.#runError !== undefined ? { runError: this.#runError } : {}),
         };
     }
     #publish(announcement?: string) {
@@ -367,16 +346,29 @@ export class ReplSession {
         this.#publish();
     }
 
+    /**
+     * Record the engine the UI has selected for future operations. Switching never reruns,
+     * discards or re-queues anything already running or already prepared, and the session keeps
+     * its ledger. A queued automatic reload is dropped when the new selection has no in-browser
+     * runner; one held under a runnable engine keeps the engine its edit captured.
+     */
+    setEngine = (engine: ReplCellEngine | undefined) => {
+        if (engine === this.#engine) return;
+        this.#engine = engine;
+        if (engine === undefined) {
+            // Nothing can run on the selected backend: a debounced or held automatic reload
+            // has no engine to wait for.
+            this.#cancelDebounce();
+            this.#pendingAuto = undefined;
+        }
+        this.#publish();
+    };
+
     /** Record an editor revision without a snapshot (tests, and callers that only have a token). */
     noteEditorChange() {
         this.#editorRevision++;
         this.#dismissedRevision = undefined;
         this.#publish();
-    }
-
-    /** The slot became idle outside this session (the compiled adapter finished). */
-    notifyExternalIdle() {
-        this.#drainAuto();
     }
 
     #cancelDebounce() {
@@ -393,9 +385,9 @@ export class ReplSession {
         }, this.#options.debounceMs);
     }
 
-    /** Whether the one execution slot is occupied, including by the compiled adapter. */
+    /** Whether the one execution slot is occupied. */
     #busy() {
-        return this.#driver.getState().status !== 'idle' || this.#options.externalBusy();
+        return this.#driver.getState().status !== 'idle';
     }
 
     /**
@@ -415,7 +407,6 @@ export class ReplSession {
         void this.#prepare({
             source,
             editorRevision: revision,
-            execute: true,
             engine,
             automatic: true,
         });
@@ -436,27 +427,29 @@ export class ReplSession {
         this.#publish();
     }
 
-    #trim() {
-        let chars = this.#entries.reduce((n, e) => n + e.size, 0);
-        let entries = this.#entries;
-        // Never drop the newest entry: it may be in flight.
+    #trimCells() {
+        let chars = this.#cells.reduce((n, cell) => n + cell.size, 0);
+        let first = 0;
+        // Never drop the newest cell: it may be in flight.
         while (
-            entries.length > 1 &&
-            (entries.length > this.#options.maxEntries || chars > this.#options.maxTranscriptChars)
+            this.#cells.length - first > 1 &&
+            (this.#cells.length - first > this.#options.maxEntries ||
+                chars > this.#options.maxTranscriptChars)
         ) {
-            chars -= entries[0]!.size;
-            entries = entries.slice(1);
-            this.#omitted++;
+            chars -= this.#cells[first++]!.size;
         }
-        this.#entries = entries;
+        if (first) {
+            this.#cells = this.#cells.slice(first);
+            this.#omitted += first;
+        }
     }
 
-    #replaceEntry(entry: ReplEntry, result: ReplEntryResult | ReplDocumentResult) {
+    #finishCell(entry: ReplCellEntry, result: ReplEntryResult) {
         const size = entry.text.length + JSON.stringify(result).length;
-        const next = { ...entry, result, size } as ReplEntry;
-        this.#entries = this.#entries.map((e) => (e.key === entry.key ? next : e));
-        this.#trim();
-        return next;
+        this.#cells = this.#cells.map((cell) =>
+            cell.key === entry.key ? { ...entry, result, size } : cell,
+        );
+        this.#trimCells();
     }
 
     #appendFragment(fragment: ReplFragment, declared: readonly ReplDeclared[]) {
@@ -473,20 +466,17 @@ export class ReplSession {
     submit(text: string, engine: ReplCellEngine = 'reference'): Promise<SubmitResult> {
         if (this.#busy() || text.trim() === '') return Promise.resolve('rejected');
         this.#automaticRun = false;
-        // The cell runs on the engine chosen at submission; changing the selector later never
-        // moves it, and the transcript entry keeps the engine that actually ran it.
+        // The cell runs on the engine chosen at submission, even if the selector changes later.
         this.#engine = engine;
         const cell = String(this.#nextCell++);
         const entry: ReplCellEntry = {
-            kind: 'cell',
             key: this.#nextKey++,
             cell,
             text,
-            engine,
             size: text.length,
         };
-        this.#entries = [...this.#entries, entry];
-        this.#trim();
+        this.#cells = [...this.#cells, entry];
+        this.#trimCells();
         this.#publish(`Running cell ${cell}`);
         return new Promise<SubmitResult>((settle) => {
             this.#cell = { entry, settle };
@@ -529,14 +519,12 @@ export class ReplSession {
             result = {
                 kind: 'failed',
                 message:
-                    end.kind === 'document'
-                        ? end.result
-                        : end.kind === 'prepare'
-                          ? 'The worker returned an unexpected result.'
-                          : end.message,
+                    end.kind === 'failed'
+                        ? end.message
+                        : 'The worker returned an unexpected result.',
             };
         }
-        this.#replaceEntry(entry, result);
+        this.#finishCell(entry, result);
         this.#publish(accepted ? `Cell ${entry.cell} finished` : `Cell ${entry.cell} did not run`);
         flight?.settle(accepted ? 'accepted' : 'rejected');
         this.#drainAuto();
@@ -546,15 +534,13 @@ export class ReplSession {
      * Prepare a Run: the candidate document is checked strictly on its own and every retained
      * fragment is then replayed on top, off the main thread. Preparation never runs candidate
      * code. With no drops the snapshot is activated and its entry started; with drops the state
-     * carries a proposal for Continue / Cancel. With `execute: false` the caller runs the entry
-     * (the compiled TypeScript adapter). Otherwise the entry runs on `engine`, which a proposal
+     * carries a proposal for Continue / Cancel. The entry runs on `engine`, which a proposal
      * remembers for Continue.
      */
     runDocument(
         source: string,
-        options: { execute?: boolean; engine?: ReplCellEngine } = {},
+        options: { engine?: ReplCellEngine; args?: unknown } = {},
     ): Promise<ReplRunResult> {
-        const execute = options.execute !== false;
         // An explicit Run bypasses the debounce and supersedes anything automatic in flight.
         this.#cancelDebounce();
         this.#pendingAuto = undefined;
@@ -566,21 +552,21 @@ export class ReplSession {
         return this.#prepare({
             source,
             editorRevision: this.#editorRevision,
-            execute,
             engine: options.engine ?? 'reference',
+            args: options.args,
             automatic: false,
         });
     }
 
     /**
-     * Start one check-only preparation on the shared slot. The caller supplies the versions the
-     * result must still match; an automatic preparation stays out of the transcript on failure.
+     * Start one check-only preparation on the shared slot, replacing the previous document block.
+     * The caller supplies the versions the result must still match.
      */
     #prepare(request: {
         source: string;
         editorRevision: number;
-        execute: boolean;
         engine: ReplCellEngine;
+        args?: unknown;
         automatic: boolean;
     }): Promise<ReplRunResult> {
         const preparing: Preparing = {
@@ -591,7 +577,8 @@ export class ReplSession {
         return new Promise<ReplRunResult>((resolve) => {
             preparing.resolve = resolve;
             this.#preparing = preparing;
-            if (!preparing.automatic) this.#publish('Preparing the document');
+            this.#document = { ...emptyDocument, status: 'preparing' };
+            this.#publish('Preparing the document');
             try {
                 this.#driver.startPrepare(
                     { source: preparing.source, accepted: this.#ledger },
@@ -611,15 +598,22 @@ export class ReplSession {
         if (this.#preparing !== preparing) return;
         this.#preparing = undefined;
 
-        const reject = (message: string, announcement: string): void => {
-            if (!preparing.automatic) {
-                this.#runError = message;
-                this.#appendRejectedDocument(preparing.source, message);
-                this.#publish(announcement);
-            } else {
-                // Quiet: an invalid or stale edit leaves the last good document active and the
-                // panel's out-of-sync hint explains the difference. No transcript entry.
+        const reject = (
+            message: string,
+            announcement: string,
+            status: 'failed' | 'stopped' = 'failed',
+        ): void => {
+            // An obsolete automatic check describes a source the editor no longer has.
+            if (preparing.automatic && preparing.editorRevision !== this.#editorRevision) {
+                this.#document = emptyDocument;
                 this.#publish();
+            } else {
+                this.#document = {
+                    result: { kind: 'error', message },
+                    typeErrors: '',
+                    status,
+                };
+                this.#publish(announcement);
             }
             preparing.resolve({ kind: 'rejected', message });
             this.#drainAuto();
@@ -633,7 +627,11 @@ export class ReplSession {
                     : end.reason === 'timeout'
                       ? 'Preparing the document timed out; the previous scope is unchanged.'
                       : 'Preparation was stopped; the previous scope is unchanged.';
-            reject(message, 'Run aborted: the document was not reloaded');
+            reject(
+                message,
+                'Run aborted: the document was not reloaded',
+                end.kind === 'stopped' ? 'stopped' : 'failed',
+            );
             return;
         }
         if (end.kind !== 'prepare') {
@@ -660,6 +658,7 @@ export class ReplSession {
             );
             return;
         }
+        this.#document = emptyDocument;
         const { document, survivors, declared, drops } = end.prepare;
         if (!drops.length) {
             // Compatible: apply it directly. This starts the entry exactly once.
@@ -668,9 +667,9 @@ export class ReplSession {
                 document,
                 survivors,
                 declared,
-                preparing.execute,
                 preparing.engine,
                 preparing.automatic,
+                preparing.args,
             );
             preparing.resolve({ kind: 'activated', entry });
             this.#drainAuto();
@@ -693,11 +692,10 @@ export class ReplSession {
             survivors,
             declared,
             drops,
-            execute: preparing.execute,
             engine: preparing.engine,
+            args: preparing.args,
             automatic: preparing.automatic,
         };
-        this.#runError = undefined;
         this.#publish(
             `Reload ready: ${drops.length} prompt ${drops.length === 1 ? 'cell' : 'cells'} would be removed`,
         );
@@ -711,9 +709,9 @@ export class ReplSession {
         document: PlaygroundDocumentSummary,
         survivors: readonly ReplFragment[],
         declared: readonly ReplDeclared[],
-        execute: boolean,
         engine: ReplCellEngine,
         automatic: boolean,
+        args?: unknown,
     ): boolean {
         this.#activeSource = source;
         this.#documentItems = document.items;
@@ -721,62 +719,18 @@ export class ReplSession {
         this.#ledger = [...survivors];
         this.#promptDeclared = [...declared];
         this.#promptImports = parseImports(survivors.map((one) => one.text).join('\n'));
-        this.#runError = undefined;
-        this.#automaticRun = automatic && execute && document.entry;
-
-        const entry: ReplDocumentEntry = {
-            kind: 'document',
-            key: this.#nextKey++,
-            text: 'main.lm',
-            ran: false,
-            engine,
-            automatic,
-            size: source.length,
-        };
-        entry.ran = execute && document.entry;
-        this.#entries = [...this.#entries, entry];
-        this.#trim();
-
-        if (execute && document.entry) {
+        this.#automaticRun = automatic && document.entry;
+        this.#document = document.entry ? { ...emptyDocument, status: 'running' } : emptyDocument;
+        this.#driver.setPlatform(document.platform ?? defaultPlatformId);
+        if (document.entry) {
             this.#engine = engine;
             this.#publish(automatic ? 'Running the edited document' : 'Running the document');
-            this.#driver.startDocument(source, (end) => this.#endDocument(entry, end), engine);
+            this.#driver.startDocument(source, (end) => this.#endDocument(end), engine, args);
         } else {
-            entry.result = document.entry ? { kind: 'loaded' } : { kind: 'scope' };
-            this.#publish(
-                document.entry
-                    ? 'Document loaded'
-                    : 'Document scope loaded; it has no entry to run',
-            );
+            this.#driver.clearConsole();
+            this.#publish('Document scope loaded; it has no entry to run');
         }
         return document.entry;
-    }
-
-    /** Record a rejected Run in the transcript. */
-    #appendRejectedDocument(source: string, message: string) {
-        const entry: ReplDocumentEntry = {
-            kind: 'document',
-            key: this.#nextKey++,
-            text: 'main.lm',
-            ran: false,
-            engine: 'reference',
-            result: { kind: 'rejected', message },
-            size: source.length + message.length,
-        };
-        this.#entries = [...this.#entries, entry];
-        this.#trim();
-    }
-
-    /** Mark the transcript cells whose declarations a confirmed reload removed. */
-    #markRemoved(drops: readonly ReplReplayDrop[]) {
-        if (!drops.length) return;
-        const names = new Map(drops.map((drop) => [drop.cell, drop.names]));
-        this.#entries = this.#entries.map((entry) =>
-            entry.kind === 'cell' && names.has(entry.cell)
-                ? { ...entry, removed: names.get(entry.cell)! }
-                : entry,
-        );
-        this.#trim();
     }
 
     /** Why a proposal can no longer be applied, if the editor or ledger changed. */
@@ -796,7 +750,11 @@ export class ReplSession {
         const stale = this.#staleReason(proposal);
         if (stale) {
             this.#proposal = undefined;
-            this.#runError = stale;
+            this.#document = {
+                result: { kind: 'error', message: stale },
+                typeErrors: '',
+                status: 'failed',
+            };
             this.#publish('Reload not applied: the proposal was out of date');
             return { kind: 'rejected', message: stale };
         }
@@ -804,15 +762,14 @@ export class ReplSession {
         this.#proposal = undefined;
         // Replacing the ledger with the survivors removes at least one fragment.
         this.#ledgerVersion++;
-        this.#markRemoved(proposal.drops);
         const entry = this.#applyReload(
             proposal.source,
             proposal.document,
             proposal.survivors,
             proposal.declared,
-            proposal.execute,
             proposal.engine,
             proposal.automatic,
+            proposal.args,
         );
         return { kind: 'activated', entry };
     }
@@ -828,21 +785,32 @@ export class ReplSession {
         this.#drainAuto();
     }
 
-    #endDocument(entry: ReplDocumentEntry, end: ReplDriverEnd) {
-        if (end.kind === 'cell' || end.kind === 'prepare') return;
-        const result: ReplDocumentResult =
-            end.kind === 'document'
-                ? { kind: 'done', result: end.result, typeErrors: end.typeErrors }
-                : end.kind === 'stopped'
-                  ? { kind: 'stopped', reason: end.reason }
-                  : { kind: 'failed', message: end.message };
+    #endDocument(end: ReplDriverEnd) {
         // A runtime failure never rolls back the checked scope.
         this.#automaticRun = false;
-        this.#replaceEntry(entry, result);
+        if (end.kind === 'document') {
+            this.#document = {
+                result: end.result,
+                typeErrors: end.typeErrors,
+                status: end.result.kind === 'error' ? 'failed' : 'finished',
+            };
+        } else {
+            this.#document = {
+                result: {
+                    kind: 'error',
+                    message:
+                        end.kind === 'stopped' || end.kind === 'failed'
+                            ? end.message
+                            : 'The worker returned an unexpected result.',
+                },
+                typeErrors: '',
+                status: end.kind === 'stopped' ? 'stopped' : 'failed',
+            };
+        }
         this.#publish(
-            end.kind === 'document'
+            this.#document.status === 'finished'
                 ? 'The document run finished'
-                : end.kind === 'stopped'
+                : this.#document.status === 'stopped'
                   ? 'The document run was stopped'
                   : 'The document run failed',
         );
@@ -862,10 +830,14 @@ export class ReplSession {
         this.#drainAuto();
     };
 
+    getPlatformState = (id: string) => this.#driver.getPlatformState(id);
+    dispatchPlatform = (id: string, event: unknown) => this.#driver.dispatchPlatform(id, event);
+    send = (token: ReplSuspensionToken, value: unknown) => this.#driver.send(token, value);
+
     /** Answer a `getInput` in the running program. */
     sendLine = (line: string) => this.#driver.sendLine(line);
     /** Answer a `waitKey`; keys pressed before the request are buffered. */
-    sendKey = (key: string) => this.#driver.sendKey(key);
+    sendKey = (key: string, operation?: number) => this.#driver.sendKey(key, operation);
 
     /** Forget the ledger, transcript and terminal; the active document and scope stay. */
     reset() {
@@ -889,11 +861,11 @@ export class ReplSession {
         this.#ledgerVersion++;
         this.#promptDeclared = [];
         this.#promptImports = [];
-        this.#entries = [];
+        this.#cells = [];
         this.#omitted = 0;
         this.#nextCell = 1;
         this.#draft = '';
-        this.#runError = undefined;
+        this.#document = emptyDocument;
         this.#publish('Session reset');
     }
 

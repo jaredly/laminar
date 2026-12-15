@@ -1,7 +1,8 @@
 import { expect, it } from 'bun:test';
 import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
-import { createExampleCatalog } from '../web/example-catalog.ts';
+import { createExampleCatalog, type ExamplePlatformManifest } from '../web/example-catalog.ts';
+import { parseSource } from '../src/parse.ts';
 import { inspectSource } from '../web/inspect.ts';
 import { platformOnlyMessage } from '../web/platform.ts';
 import { checkBenchmarkSource } from '../bench/algorithms/platform-check.ts';
@@ -9,41 +10,98 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import '../web/bundled-platform-files.ts';
 
-const sources = (root: string) =>
+const files = (root: string, pattern: string) =>
     Object.fromEntries(
-        [...new Glob('**/*.lm').scanSync(new URL(root, import.meta.url).pathname)].map((path) => [
+        [...new Glob(pattern).scanSync(new URL(root, import.meta.url).pathname)].map((path) => [
             `${root}${path}`,
             readFileSync(new URL(`${root}${path}`, import.meta.url), 'utf8'),
         ]),
     );
-const examples = sources('../examples/');
-const benchmarks = sources('../bench/algorithms/laminar/');
-const catalog = createExampleCatalog(examples, benchmarks);
+const examples = files('../examples/', '**/*.lm');
+const benchmarks = files('../bench/algorithms/laminar/', '**/*.lm');
+const manifests: Record<string, ExamplePlatformManifest> = Object.fromEntries(
+    Object.entries(files('../examples/', '**/platform.json')).map(([path, source]) => [
+        path,
+        JSON.parse(source),
+    ]),
+);
+const catalog = createExampleCatalog(examples, benchmarks, manifests);
 const benchmarkSamples = Object.values(catalog).filter((sample) => sample.group === 'Benchmarks');
 
-it('includes every repository .lm example verbatim and excludes generated files', () => {
-    const entries = Object.values(catalog).filter((sample) => sample.group === 'Examples');
-    expect(entries).toHaveLength(Object.keys(examples).length);
+it('keeps repository applications verbatim at stable picker IDs, even without a browser host', () => {
     for (const [path, source] of Object.entries(examples)) {
+        if (path.split('/').includes('hostile')) continue;
+        if (
+            !parseSource(source).items.some(
+                (item) => item.kind === 'valid' && item.value.type === 'app-header',
+            )
+        )
+            continue;
         expect(catalog[path.slice(3)]?.source).toBe(source);
     }
+    for (const filename of [
+        'server.lm',
+        'guess-my-number.lm',
+        'unions.lm',
+        'platforms/portable-cli/main.lm',
+    ]) {
+        expect(catalog[`examples/${filename}`]).toMatchObject({
+            source: examples[`../examples/${filename}`],
+            path: `/playground/${filename}`,
+        });
+    }
+    expect(catalog.hello.path).toBe('/playground/main.lm');
     expect(Object.values(catalog).every((sample) => sample.filename.endsWith('.lm'))).toBe(true);
 });
 
-it('explains why platform applications and modules cannot run in the playground', () => {
-    // `demo-io` is hosted by the playground; other platforms still are not.
-    expect(platformOnlyMessage(catalog['examples/guess-my-number.lm'].source)).toBeUndefined();
-    expect(platformOnlyMessage(catalog['examples/server.lm'].source)).toContain('needs a platform');
-    expect(platformOnlyMessage(catalog['examples/platforms/demo-io/platform.lm'].source)).toContain(
-        'platform definition',
+it('hides repository platform parts, imported modules and hostile fixtures from the picker', () => {
+    for (const path of Object.keys(examples)) {
+        if (path.split('/').includes('hostile')) expect(catalog[path.slice(3)]).toBeUndefined();
+    }
+    for (const filename of [
+        'platforms/demo-io/platform.lm',
+        'platforms/demo-io/Driver.lm',
+        'platforms/demo-net/Console.lm',
+        'platforms/demo-net/entry.lm',
+        'platforms/restricted/cross/FsReport.lm',
+        'platforms/restricted/cross/Report.lm',
+        'platforms/tea-ui/apps/todo/Msg.lm',
+    ]) {
+        expect(examples[`../examples/${filename}`]).toBeDefined();
+        expect(catalog[`examples/${filename}`]).toBeUndefined();
+    }
+});
+
+it('classifies picker sources by parsed headers and entries, imports, and manifest paths', () => {
+    const result = createExampleCatalog(
+        {
+            '../examples/sample/app.lm': 'app { pf: platform "./package" }\nimport ./lib/Wrapper',
+            '../examples/sample/main.lm': 'import ./lib/Wrapper\nfn main() { () }',
+            '../examples/sample/script.lm': 'import ./lib/Wrapper\n42',
+            '../examples/sample/lib/Wrapper.lm': 'import Data\ntype Wrapper := Data',
+            '../examples/sample/Data.lm': 'type Data := Int',
+            '../examples/sample/lib/Unused.lm': 'import Missing\nfn helper() { () }',
+            '../examples/sample/package/platform.lm': 'platform "local:sample"',
+            '../examples/sample/package/requires.lm': 'requires {}',
+            '../examples/sample/package/exposes.lm': 'exposes [Inventory]',
+            '../examples/sample/package/Inventory.lm': 'type Inventory := Int',
+            '../examples/sample/package/link/glue.lm': '()',
+            '../examples/sample/package/entry.lm': '42',
+        },
+        {},
+        {
+            '../examples/sample/package/platform.json': {
+                modules: ['Inventory'],
+                link: { source: './link/glue.lm' },
+            },
+        },
     );
-    expect(platformOnlyMessage(catalog['examples/platforms/demo-io/Driver.lm'].source)).toContain(
-        'module host',
-    );
-    expect(platformOnlyMessage(catalog['examples/unions.lm'].source)).toBeUndefined();
-    expect(inspectSource(catalog['examples/server.lm'].source, 'c').error).toContain(
-        'needs a platform',
-    );
+    expect(Object.keys(result).slice(Object.keys(starterExamples).length)).toEqual([
+        'examples/sample/app.lm',
+        'examples/sample/main.lm',
+        'examples/sample/package/entry.lm',
+        'examples/sample/script.lm',
+    ]);
 });
 
 it('discovers new nested examples and keeps duplicate basenames distinct in sorted order', () => {
@@ -65,6 +123,9 @@ it('discovers new nested examples and keeps duplicate basenames distinct in sort
 it('includes each benchmark with shared I/O and a checked entry, excluding the helper itself', () => {
     expect(benchmarkSamples).toHaveLength(Object.keys(benchmarks).length - 1);
     expect(catalog['benchmarks/io.lm']).toBeUndefined();
+    expect(catalog['benchmarks/mergesort.lm'].path).toBe(
+        '/playground/bench/algorithms/laminar/mergesort.lm',
+    );
     for (const sample of benchmarkSamples) {
         expect(sample.source).toContain('fn readInt()');
         expect(sample.source).toContain('CorpusReturned');

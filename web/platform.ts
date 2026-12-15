@@ -1,3 +1,4 @@
+import { defaultPlatformId } from '../src/platform.ts';
 import {
     assemblePromptRoot,
     prepareDefaultPlatform,
@@ -33,6 +34,15 @@ import {
     selectedBundledPlatform,
 } from './bundled-platforms.ts';
 
+/** Bind each hosted definition to its browser adapter symbol. */
+function playgroundHosted(project: ReturnType<typeof prepareBundledPlatform>) {
+    const symbols = project.adapter.operations ?? {};
+    const hostOperations = new Map<string, string>();
+    for (const [name, id] of hostedDefinitions(project.operations))
+        if (symbols[name]) hostOperations.set(id, symbols[name]);
+    return { platform: project.platform.id, operations: project.operations, hostOperations };
+}
+
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
@@ -43,11 +53,6 @@ export function checkPlaygroundSource(
     if (bundled !== undefined) {
         const path = `${playgroundRoot}/main.lm`;
         const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, options);
-        // Hosted operations are foreign: each is bound to the adapter's symbol for it.
-        const symbols = project.adapter.operations ?? {};
-        const hostOperations = new Map<string, string>();
-        for (const [name, id] of hostedDefinitions(project.operations))
-            if (symbols[name]) hostOperations.set(id, symbols[name]);
         return {
             program: project.program,
             platform: true,
@@ -60,7 +65,7 @@ export function checkPlaygroundSource(
                 project.checked.graph.policy.linearTypes,
             ),
             /** What a host needs to run the program's hosted operations. */
-            hosted: { platform: bundled, operations: project.operations, hostOperations },
+            hosted: playgroundHosted(project),
         };
     }
     if (!usesDefaultPlatform(source, defaultPlatform))
@@ -99,6 +104,8 @@ export type PlaygroundDocumentItem = {
 
 /** The document's prompt-visible scope, and whether it authored something to run. */
 export type PlaygroundDocumentSummary = {
+    /** Canonical browser platform ID; omitted by callers without platform metadata. */
+    platform?: string;
     items: PlaygroundDocumentItem[];
     entry: boolean;
 };
@@ -159,7 +166,14 @@ export function checkPlaygroundDocument(
         const known = new Set(items.map((item) => `${item.kind}:${item.name}`));
         for (const item of parseTypeItems(source))
             if (!known.has(`${item.kind}:${item.name}`)) items.push(item);
-        return { ok: true, document: { items, entry: documentHasEntry(items) } };
+        return {
+            ok: true,
+            document: {
+                items,
+                entry: documentHasEntry(items),
+                platform: checked.hosted?.platform ?? defaultPlatformId,
+            },
+        };
     } catch (error) {
         const message =
             error instanceof CompileError
@@ -169,19 +183,6 @@ export function checkPlaygroundDocument(
                   : String(error);
         return { ok: false, message };
     }
-}
-
-/** Default applications report status only on failure, never the final expression. */
-export function playgroundResult(
-    platform: boolean,
-    value: unknown,
-    format: (value: unknown) => string,
-): string {
-    return platform
-        ? Number(value) === 0
-            ? ''
-            : `Program exited with status ${value}`
-        : format(value);
 }
 
 const emptyProgram: TypedProgram = { schemaVersion: 1, imports: [], units: [] };
@@ -272,7 +273,7 @@ function preparePromptProject(
                 checked: project.checked,
                 program: project.program,
                 sources: project.checked.graph.sources,
-                hosted: { platform: bundled, operations: project.operations },
+                hosted: playgroundHosted(project),
             };
         }
         if (usesDefaultPlatform(document, defaultPlatform)) {

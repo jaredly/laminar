@@ -111,7 +111,10 @@ function describeUncaught(value: unknown): string {
 }
 
 /** Host services only the runtime's driver can answer. */
-export type HostRequest = { op: 'input' } | { op: 'key'; milliseconds: number };
+export type HostRequest =
+    | { op: 'input' }
+    | { op: 'key'; milliseconds: number }
+    | { op: 'platform'; kind: string; payload?: unknown };
 /** A host may answer a suspended request with a declared I/O failure. */
 export type HostReply = string | { kind: 'host-error'; message: string };
 /** What a suspending task asks of its scheduler. */
@@ -751,6 +754,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         message: error instanceof Error ? error.message : String(error),
     });
     const driveHost = (request: HostRequest): HostReply => {
+        if (request.op === 'platform')
+            return trap('missing-host', 'Missing host for ' + request.kind);
         if (request.op === 'input') {
             const stdin = service('stdin');
             try {
@@ -771,7 +776,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
     /** Cooperative scheduling in the evaluator's order: ready tasks run first in line. */
     const scheduleProgram = function* scheduleProgramImpl(
         main: Run<unknown>,
-    ): Generator<HostRequest, unknown, HostReply> {
+    ): Generator<HostRequest, unknown, unknown> {
         const first: SchedulerTask = { stack: [main], context: new Map(needs) };
         needs = first.context;
         scheduler = {
@@ -844,6 +849,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
                             break running;
                         case 'input':
                         case 'key':
+                        case 'platform':
                             resume = yield request;
                             break;
                     }
@@ -853,7 +859,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
             scheduler = undefined;
             needs = new Map();
         }
-    } as (main: Run<unknown>) => Generator<HostRequest, unknown, HostReply>;
+    } as (main: Run<unknown>) => Generator<HostRequest, unknown, unknown>;
     const runProgram = (main: Run<unknown>): unknown => {
         const schedule = scheduleProgram(main);
         let reply: HostReply = '';

@@ -1,12 +1,6 @@
-// `emitBoundary`: pure generation of both synchronous native boundaries. It compiles the
-// checked program, emits C or Go source and a declarative assembly recipe, and inventories the
-// bytes. It never writes files, invokes a toolchain or reads a manifest; stage 3 does that.
+// `emitBoundary`: inventory generated code and a declarative assembly recipe. This adapter
+// supplies the TypeScript runtime text from disk; browser callers can use `source.ts` directly.
 import { stableHash, stableHashBytes } from '../../stable-hash.ts';
-import { lowerC } from '../../backends/c/lower.ts';
-import { printC } from '../../backends/c/syntax.ts';
-import { lowerGo } from '../../backends/go/lower.ts';
-import { printGo } from '../../backends/go/syntax.ts';
-import { lowerTs } from '../../backends/ts/lower.ts';
 import { runtimeSource } from '../../backends/ts/build.ts';
 import { LM_WASM_RECURSIVE_STACK_BYTES } from '../../backend/boundary-wire.ts';
 import { canonicalCheckedProgram, canonicalJson, compareCodePoints } from '../fingerprint.ts';
@@ -23,20 +17,12 @@ import {
     stageHostPath,
     stageModulePath,
 } from '../assemble/path.ts';
-import {
-    compileBoundary,
-    planReferenceBoundary,
-    planTsBoundary,
-    planWasmBoundary,
-} from './plan.ts';
+import { planWasmBoundary } from './plan.ts';
 import { generateWasmLoader } from '../../backends/wasm/loader.ts';
 import { BRIDGE_VERSION } from '../../backends/wasm/bridge.ts';
 import { emitWasm } from '../../backends/wasm/emit.ts';
-import { isDirectWasmProfile, isReferenceAbi } from '../types.ts';
-import { generateTsBindings, generateTsReferenceBindings } from './ts.ts';
-import { referenceExportTypes, referenceValuesSource } from '../../backends/ts/reference.ts';
-import { generateC } from './c.ts';
-import { generateGo } from './go.ts';
+import { isCProfile, isDirectWasmProfile } from '../types.ts';
+import { emitCBoundarySource, emitGoBoundarySource, emitTsBoundarySource } from './source.ts';
 import type {
     AssemblyRecipe,
     EmitOptions,
@@ -151,19 +137,13 @@ export function emitBoundary(
     for (const artifact of options.schemaArtifacts ?? [])
         files.push(textFile(artifact.path, 'source', artifact.text));
     let recipe: AssemblyRecipe;
-    if (
-        boundary.profile === 'c-native' ||
-        boundary.profile === 'emscripten-node' ||
-        boundary.profile === 'wasm-browser'
-    ) {
-        const compiled = compileBoundary(boundary, options);
-        const unit = lowerC(compiled.concrete, { boundary: compiled.c });
-        const generated = generateC(boundary, compiled.c);
+    if (isCProfile(boundary.profile)) {
+        const generated = emitCBoundarySource(boundary, options);
         files.push(
             textFile('generated/bindings.h', 'binding', generated.header),
             textFile('generated/bindings_internal.h', 'binding', generated.internalHeader),
             textFile('generated/bindings.c', 'binding', generated.bindings),
-            textFile('generated/program.c', 'source', printC(unit)),
+            textFile('generated/program.c', 'source', generated.program),
             textFile('generated/bindings.json', 'binding', bindingsJson),
         );
         const c =
@@ -205,11 +185,10 @@ export function emitBoundary(
               }
             : { ...common, kind: 'c-native' };
     } else if (boundary.profile === 'go-native') {
-        const compiled = compileBoundary(boundary, options);
-        const goFile = lowerGo(compiled.concrete, { boundary: compiled.go });
+        const generated = emitGoBoundarySource(boundary, options);
         files.push(
-            textFile('laminar_generated/bindings/bindings.go', 'binding', generateGo(compiled.go)),
-            textFile('laminar_generated/bindings/program.go', 'source', printGo(goFile)),
+            textFile('laminar_generated/bindings/bindings.go', 'binding', generated.bindings),
+            textFile('laminar_generated/bindings/program.go', 'source', generated.program),
             textFile('laminar_generated/bindings/bindings.json', 'binding', bindingsJson),
         );
         const g = section?.kind === 'go-native' ? section : undefined;
@@ -310,83 +289,10 @@ export function emitBoundary(
         const moduleStage = ts ? ts.module : 'host';
         const entry = ts?.entry ?? 'main.ts';
         const operations = ts?.operations;
-        // The reference interface (ABI 3) never imports an operations module: authored host entry
-        // code constructs the program and supplies its operations (`createProgram(operations)`).
-        if (boundary.operations.length && !operations && !isReferenceAbi(boundary.abiVersion))
-            throw Error(
-                'A ts-node assembly with hosted operations must declare an operations module',
-            );
-        const hostModule =
-            operations && boundary.operations.length && !isReferenceAbi(boundary.abiVersion)
-                ? `../${joinRelative(moduleStage, operations.replace(/\.tsx?$/, '.js'))}`
-                : undefined;
-        const reference = isReferenceAbi(boundary.abiVersion)
-            ? planReferenceBoundary(boundary)
-            : undefined;
-        const exact = boundary.program.ints === 'exact';
-        // Public structural-union API: a separate generated module the host imports for
-        // constructors and types. The program imports only its types, never the reverse. A
-        // boundary with lists but no union still needs the adapter plan, but no bindings module.
-        // The reference interface (ABI 3) always has a declarations module and no adapters: values
-        // cross unchanged, and the program's wrappers are typed by those declarations.
-        const wireTags = reference
-            ? new Set<string>()
-            : new Set([...boundary.wireTypes.nodes.values()].map((node) => node.shape.tag));
-        const hasUnion = wireTags.has('union');
-        const tsPlan = hasUnion || wireTags.has('list') ? planTsBoundary(boundary) : undefined;
-        const bindingsTs = reference
-            ? generateTsReferenceBindings(reference, exact)
-            : tsPlan
-              ? generateTsBindings(tsPlan)
-              : undefined;
-        const qualifier = 'LmPublic';
-        const referenceSource = reference ? referenceValuesSource(reference, exact) : undefined;
-        const lowered = lowerTs(boundary.program, {
-            ...(tsPlan
-                ? { boundary: tsPlan, ...(bindingsTs ? { bindingsModule: './bindings.js' } : {}) }
-                : {}),
-            ...(reference
-                ? {
-                      bindingsModule: './bindings.js',
-                      reference: {
-                          qualifier,
-                          exports: referenceExportTypes(reference, exact, qualifier),
-                          hostErrors: new Map(
-                              reference.hosts.map((host) => [
-                                  host.definition,
-                                  host.signature.errors.cases.map((entry) => entry.name),
-                              ]),
-                          ),
-                          values: referenceSource!.values,
-                      },
-                  }
-                : {}),
-            ...(options.optimization !== undefined ? { optimization: options.optimization } : {}),
-            entryGuard: true,
-            exports: boundary.roots.map((root) => ({
-                name: root.binding.symbol,
-                definition: root.definition,
-            })),
-            ...(hostModule || (reference && boundary.operations.length)
-                ? {
-                      ...(hostModule ? { hostModule } : {}),
-                      hostOperations: new Map(
-                          boundary.operations.map((operation) => [
-                              operation.id,
-                              operation.binding.symbol,
-                          ]),
-                      ),
-                  }
-                : {}),
-        });
-        const program = `// Generated by Laminar's TypeScript platform backend.\n${runtimeSource()}\n${lowered.code}${
-            referenceSource ? referenceSource.module : ''
-        }`;
+        const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource(), options);
         files.push(
             textFile('laminar_generated/program.ts', 'source', program),
-            ...(bindingsTs
-                ? [textFile('laminar_generated/bindings.ts', 'binding', bindingsTs)]
-                : []),
+            ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
             textFile('laminar_generated/program-bindings.json', 'binding', bindingsJson),
         );
         const stagedEntry = joinRelative(moduleStage, entry);

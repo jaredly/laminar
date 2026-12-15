@@ -263,12 +263,12 @@ const hooks = (
             } catch (error) {
                 return ioError(message(error), 'getInput', 'stdout');
             }
-            const reply: HostReply = yield { op: 'input' };
+            const reply = (yield { op: 'input' }) as HostReply;
             return typeof reply === 'string' ? reply : ioError(reply.message, 'getInput', 'stdin');
         },
         'Console.waitKey': function* (args) {
             const request: HostRequest = { op: 'key', milliseconds: Number(args[0] as bigint) };
-            const reply: HostReply = yield request;
+            const reply = (yield request) as HostReply;
             return typeof reply === 'string' ? reply : ioError(reply.message, 'waitKey', 'stdin');
         },
         'File.readBytes': function* (args) {

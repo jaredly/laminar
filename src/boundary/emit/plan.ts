@@ -2,6 +2,7 @@
 // This is a pure function: it optimizes/specializes/lowers the checked program deterministically.
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { prepareProgram } from '../../optimized-ir/optimize.ts';
+import type { OptimizedProgram } from '../../optimized-ir/optimized-ir.ts';
 import { compileOptimizedConcreteProgram } from '../../concrete-ir/lower-concrete.ts';
 import type { ConcreteField, ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
 import {
@@ -850,8 +851,12 @@ export function planReferenceBoundary(boundary: ValidatedBoundary): ReferenceBou
     };
 }
 
-export type CompiledBoundary = {
+type LoweredConcreteBoundary = {
+    readonly optimized: OptimizedProgram;
     readonly concrete: ConcreteProgram;
+};
+
+export type CompiledBoundary = LoweredConcreteBoundary & {
     readonly c: CBoundaryOptions;
     readonly go: GoBoundaryOptions;
 };
@@ -955,16 +960,17 @@ function findBytesLayout(
 function lowerConcreteBoundary(
     boundary: ValidatedBoundary,
     optimization: EmitOptions['optimization'],
-): ConcreteProgram {
+): LoweredConcreteBoundary {
     const optimized = prepareProgram(boundary.program, optimization);
     const roots = boundary.roots.map((root) => ({
         unit: root.unitId,
         arguments: [],
         parameters: wrapperParameters(root.signature),
     }));
-    return compileOptimizedConcreteProgram(optimized, boundary.target, roots, {
+    const concrete = compileOptimizedConcreteProgram(optimized, boundary.target, roots, {
         hostOperations: boundary.operations.map((operation) => operation.id),
     });
+    return { optimized, concrete };
 }
 
 /**
@@ -979,7 +985,7 @@ export function compileBoundary(
         throw Error(
             'Boundary ABI 3 exists only on the TypeScript profiles; there is no concrete lowering',
         );
-    const concrete = lowerConcreteBoundary(boundary, options.optimization);
+    const { optimized, concrete } = lowerConcreteBoundary(boundary, options.optimization);
     const wires = new WirePlans(boundary.wireTypes);
     const errors = new Map<string, BoundaryErrorPlan>();
     const rememberError = (plan: BoundaryErrorPlan) => errors.set(plan.fingerprint, plan);
@@ -1138,6 +1144,7 @@ export function compileBoundary(
     );
 
     return {
+        optimized,
         concrete,
         c: {
             headers: ['bindings.h', 'bindings_internal.h'],
@@ -1494,7 +1501,7 @@ export function planWasmBoundary(
         throw Error(
             'Boundary ABI 3 exists only on the TypeScript profiles; the direct Wasm bridge uses ABI 1',
         );
-    const concrete = lowerConcreteBoundary(boundary, options.optimization);
+    const { concrete } = lowerConcreteBoundary(boundary, options.optimization);
     const wires = new WirePlans(boundary.wireTypes);
     const wireBuild: WasmWireBuild = { concrete, wires, definitions: [], keys: new Map() };
 

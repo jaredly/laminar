@@ -134,14 +134,14 @@ export type ForeignOperationHost = { readonly stdout: (text: string) => void };
 /**
  * A host implementation of one selected platform operation, keyed by its canonical definition
  * identity in `ReferenceOptions.foreign`. It runs on the evaluator's generator, so it can yield
- * `input` or `key` requests and receive the driver's reply, exactly as a built-in host operation
- * does. The evaluator stays platform-neutral: it only supplies the operation's arguments and a
+ * `input`, `key`, or an embedding-specific `platform` request and receive the driver's reply.
+ * The evaluator stays platform-neutral: it only supplies the operation's arguments and a
  * host stdout channel, and interprets whatever value the operation returns.
  */
 export type ForeignOperation = (
     args: readonly Argument[],
     host: ForeignOperationHost,
-) => Generator<HostRequest, Argument | Raised, HostReply>;
+) => Generator<HostRequest, Argument | Raised, unknown>;
 /** Raise a checked error by case name from a foreign operation, with its named payload fields. */
 export function foreignError(name: string, fields: Readonly<Record<string, Data>>): Raised {
     const names = Object.keys(fields).sort();
@@ -245,7 +245,7 @@ const wraps = (v: Data, step: Step) =>
 export type { HostRequest, HostReply } from './eval-tasks.ts';
 
 /** A paused or running program. Pass `next` the answer to the request it last yielded. */
-export type Execution = Generator<HostRequest, ReferenceValue, HostReply>;
+export type Execution = Generator<HostRequest, ReferenceValue, unknown>;
 
 /** Run to completion, answering input requests immediately from `stdin` and `key`. */
 export function executeTypedProgram(
@@ -262,6 +262,7 @@ export function executeTypedProgram(
                 `The host does not provide \`${service}\``,
             );
         };
+        if (request.op === 'platform') return missing(request.kind);
         if (request.op === 'input' ? !options.stdin : !options.key)
             missing(request.op === 'input' ? 'stdin' : 'key');
         let reply: HostReply;

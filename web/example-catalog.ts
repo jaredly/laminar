@@ -1,4 +1,12 @@
 import { checkedEntry } from '../src/entry-boundary.ts';
+import { isHeader, isTypeDecl, type TopItem } from '../src/frontend/ast.ts';
+import {
+    importFilename,
+    ModuleHostError,
+    moduleDirectory,
+    normalizeModulePath,
+} from '../src/module-path.ts';
+import { parseSource } from '../src/parse.ts';
 import { starterExamples } from './starter-examples.ts';
 
 export const exampleGroups = ['Getting started', 'Examples', 'Benchmarks'] as const;
@@ -6,21 +14,112 @@ export type PlaygroundExample = {
     name: string;
     source: string;
     filename: string;
+    path: string;
     group: (typeof exampleGroups)[number];
 };
+
+export type ExamplePlatformManifest = {
+    modules?: readonly string[];
+    link?: { source: string };
+};
+
+function isEntryItem(item: TopItem): boolean {
+    if (isHeader(item)) return item.type === 'app-header';
+    if (isTypeDecl(item)) return false;
+    switch (item.type) {
+        case 'fn':
+            return item.name === 'main';
+        case 'decl':
+            return item.name.text === 'main';
+        case 'impl':
+        case 'const':
+        case 'derive':
+        case 'test':
+        case 'rejects':
+        case 'import':
+            return false;
+        default:
+            return true; // A top-level expression, including a let.
+    }
+}
+
+function pickerExamples(
+    examples: Record<string, string>,
+    manifests: Record<string, ExamplePlatformManifest>,
+): Set<string> {
+    // Some inventory modules have no imports, and link files can end with an expression.
+    const packageParts = new Set<string>();
+    for (const [path, { modules, link }] of Object.entries(manifests)) {
+        const directory = moduleDirectory(path);
+        for (const name of modules ?? []) packageParts.add(`${directory}/${name}.lm`);
+        if (link) packageParts.add(normalizeModulePath(`${directory}/${link.source}`));
+    }
+
+    const parsed = new Map<string, { entry: boolean; imports: string[] }>();
+    for (const [path, source] of Object.entries(examples)) {
+        if (path.split('/').includes('hostile') || packageParts.has(path)) continue;
+        const items = parseSource(source).items.flatMap((item) =>
+            item.kind === 'valid' ? [item.value] : [],
+        );
+        if (items.some((item) => isHeader(item) && item.type !== 'app-header')) continue;
+        parsed.set(path, {
+            entry: items.some(isEntryItem),
+            imports: items.flatMap((item) => (item.type === 'import' ? [item.path] : [])),
+        });
+    }
+
+    // Find local dependencies that do not themselves import anything (e.g. a model type).
+    // Bare import paths are relative to the entry directory, even in transitive modules.
+    const imported = new Set<string>();
+    const visited = new Set<string>();
+    const visit = (path: string, sourceRoot: string) => {
+        const key = `${sourceRoot}\0${path}`;
+        if (visited.has(key)) return;
+        visited.add(key);
+        for (const specifier of parsed.get(path)!.imports) {
+            let dependency: string;
+            try {
+                dependency = importFilename(specifier, path, sourceRoot);
+            } catch (error) {
+                // Qualified platform imports are covered by the package inventory above.
+                if (error instanceof ModuleHostError) continue;
+                throw error;
+            }
+            if (!parsed.has(dependency)) continue;
+            imported.add(dependency);
+            visit(dependency, sourceRoot);
+        }
+    };
+    for (const path of parsed.keys()) visit(path, moduleDirectory(path));
+
+    return new Set(
+        [...parsed]
+            .filter(
+                ([path, { entry, imports }]) => entry || (!imports.length && !imported.has(path)),
+            )
+            .map(([path]) => path),
+    );
+}
 
 /** Paths form stable IDs, including subdirectories so duplicate basenames stay distinct. */
 export function createExampleCatalog(
     examples: Record<string, string>,
     benchmarks: Record<string, string>,
+    manifests: Record<string, ExamplePlatformManifest> = {},
 ): Record<string, PlaygroundExample> {
     const catalog: Record<string, PlaygroundExample> = {};
+    const included = pickerExamples(examples, manifests);
     for (const [id, example] of Object.entries(starterExamples)) {
-        catalog[id] = { ...example, filename: 'main.lm', group: 'Getting started' };
+        catalog[id] = {
+            ...example,
+            filename: 'main.lm',
+            path: '/playground/main.lm',
+            group: 'Getting started',
+        };
     }
     const add = (files: Record<string, string>, root: string, group: 'Examples' | 'Benchmarks') => {
         for (const path of Object.keys(files).sort()) {
-            if (group === 'Benchmarks' && path === `${root}io.lm`) continue;
+            if (group === 'Examples' ? !included.has(path) : path === `${root}io.lm`) continue;
             const filename = path.slice(root.length);
             const source =
                 group === 'Benchmarks'
@@ -29,6 +128,7 @@ export function createExampleCatalog(
             catalog[`${group.toLowerCase()}/${filename}`] = {
                 name: filename,
                 filename,
+                path: `/playground/${group === 'Benchmarks' ? 'bench/algorithms/laminar/' : ''}${filename}`,
                 source,
                 group,
             };

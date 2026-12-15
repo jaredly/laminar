@@ -84,6 +84,11 @@ export function inspectSource(
                 result.linearError = error instanceof CompileError ? error.render() : String(error);
             }
         }
+        if (backend === 'reference') {
+            // The reference interpreter evaluates the checked program directly: there is no
+            // lowering and no generated code, so the checked views above are all it has.
+            return result;
+        }
         if (backend === 'ts') {
             const lowered = lowerTs(program, {
                 ...(checked.hosted && { hostOperations: checked.hosted.hostOperations }),

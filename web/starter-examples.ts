@@ -16,9 +16,9 @@ Console.print(greet("world"))
     repl: {
         name: 'Using the REPL',
         source: `// Run the document to load its definitions, then use them in the prompt below.
-// Paste a cell there and press Ctrl/Cmd+Enter. Plain Enter adds a new line, so
-// multiline functions work. A cell is any declarations followed by at most one
-// expression.
+// Paste a cell there and press Enter (or Ctrl/Cmd+Enter) to submit.
+// Shift+Enter always adds a new line; Enter also adds one if the cell is incomplete.
+// A cell is any declarations followed by at most one expression.
 //
 // const vs let:
 //   const is literal data at the top level. The REPL keeps it for later cells.
@@ -33,7 +33,12 @@ fn inc(n) { n + 1 }
 
 {
     let doubled = base * 2
-    inc(doubled)
+    // A prompt expression must catch the console itself; a document run does not need to.
+    try {
+        Console.print("\${inc(doubled)}")
+    } catch {
+        IoError(_) -> ()
+    }
 }
 `,
     },
