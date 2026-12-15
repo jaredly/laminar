@@ -33,6 +33,15 @@ import {
     selectedBundledPlatform,
 } from './bundled-platforms.ts';
 
+/** Bind each hosted definition to its browser adapter symbol. */
+function playgroundHosted(platform: string, project: ReturnType<typeof prepareBundledPlatform>) {
+    const symbols = project.adapter.operations ?? {};
+    const hostOperations = new Map<string, string>();
+    for (const [name, id] of hostedDefinitions(project.operations))
+        if (symbols[name]) hostOperations.set(id, symbols[name]);
+    return { platform, operations: project.operations, hostOperations };
+}
+
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
@@ -43,11 +52,6 @@ export function checkPlaygroundSource(
     if (bundled !== undefined) {
         const path = `${playgroundRoot}/main.lm`;
         const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, options);
-        // Hosted operations are foreign: each is bound to the adapter's symbol for it.
-        const symbols = project.adapter.operations ?? {};
-        const hostOperations = new Map<string, string>();
-        for (const [name, id] of hostedDefinitions(project.operations))
-            if (symbols[name]) hostOperations.set(id, symbols[name]);
         return {
             program: project.program,
             platform: true,
@@ -60,7 +64,7 @@ export function checkPlaygroundSource(
                 project.checked.graph.policy.linearTypes,
             ),
             /** What a host needs to run the program's hosted operations. */
-            hosted: { platform: bundled, operations: project.operations, hostOperations },
+            hosted: playgroundHosted(bundled, project),
         };
     }
     if (!usesDefaultPlatform(source, defaultPlatform))
@@ -272,7 +276,7 @@ function preparePromptProject(
                 checked: project.checked,
                 program: project.program,
                 sources: project.checked.graph.sources,
-                hosted: { platform: bundled, operations: project.operations },
+                hosted: playgroundHosted(bundled, project),
             };
         }
         if (usesDefaultPlatform(document, defaultPlatform)) {

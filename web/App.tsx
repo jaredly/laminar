@@ -1,7 +1,6 @@
 import { Tabs } from './Tabs.tsx';
 import React from 'react';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
-import { useProgram } from './useProgram.ts';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
 import { backends, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
@@ -16,7 +15,8 @@ import {
 import { declaredOnlyLabel, leafLabel, siteLabel, type CaseKind } from './throw-labels.ts';
 import { formatSource } from './format-source.ts';
 import { useRepl } from './useRepl.ts';
-import { ReplPanel, type ReplRunnerView, type RunMode } from './ReplPanel.tsx';
+import { ReplPanel } from './ReplPanel.tsx';
+import type { ReplCellEngine } from './repl-protocol.ts';
 import { MemoryFiles } from './demo-io-host.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
@@ -41,14 +41,10 @@ export function App() {
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
-    const [runMode, setRunMode] = React.useState<RunMode>('reference');
+    const [runMode, setRunMode] = React.useState<ReplCellEngine>('reference');
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const files = React.useMemo(() => new MemoryFiles(), []);
-    const compiled = useProgram(files, 'compiled');
-    /** The compiled adapter has its own runner; auto-reload must wait for it. */
-    const compiledBusy = React.useRef(false);
-    compiledBusy.current = compiled.status !== 'idle';
-    const repl = useRepl(files, { externalBusy: () => compiledBusy.current });
+    const repl = useRepl(files);
     /**
      * Every editor source change is fed to the session, which debounces and prepares only the
      * newest snapshot. Autoformat and example selection take the same path as typing.
@@ -56,7 +52,7 @@ export function App() {
     const changeCode = (source: string) => {
         setCode(source);
         // The engine is captured with the revision; the selector alone never starts a run.
-        repl.setEditorSource(source, runMode === 'wasm' ? 'wasm' : 'reference');
+        repl.setEditorSource(source, runMode);
     };
     const autoformat = () => {
         try {
@@ -66,71 +62,10 @@ export function App() {
             setFormatError(error instanceof Error ? error.message : String(error));
         }
     };
-    /** Which runner's terminal is shown: the session (reference or Wasm) or the compiled adapter. */
-    const [execution, setExecution] = React.useState<'reference' | 'compiled'>('reference');
-    // An automatic run never uses the compiled adapter, so show the session's terminal.
-    React.useEffect(() => {
-        if (repl.state.runAutomatic && repl.state.status !== 'idle') setExecution('reference');
-    }, [repl.state.runAutomatic, repl.state.status]);
-    // The compiled adapter released the slot: prepare the newest edit held during its run.
-    React.useEffect(() => {
-        if (compiled.status === 'idle') repl.notifyExternalIdle();
-    }, [compiled.status]);
-    const busy = repl.state.running || compiled.status !== 'idle';
-    const stop = () => {
-        if (compiled.status !== 'idle') compiled.stop();
-        else repl.stop();
+    const busy = repl.state.running;
+    const run = () => {
+        if (!busy) void repl.runDocument(code, { engine: runMode });
     };
-    const run = async () => {
-        if (busy) return;
-        setExecution(runMode === 'compiled' ? 'compiled' : 'reference');
-        if (runMode !== 'compiled') {
-            await repl.runDocument(code, { engine: runMode });
-        } else {
-            // Activate the same checked scope, then run the entry through the compiled adapter.
-            const activated = await repl.runDocument(code, { execute: false });
-            if (activated.kind === 'activated' && activated.entry) compiled.start(code);
-            else if (activated.kind !== 'proposed') compiled.reset();
-            // A proposal defers activation; Continue starts the compiled entry.
-        }
-    };
-    /** Confirm the pending reload; the compiled adapter starts after its scope is applied. */
-    const continueReload = () => {
-        // An automatic reload always runs on the reference worker, which the session starts.
-        // Only an explicit compiled Run leaves the entry for `compiled.start` below.
-        if (repl.state.proposal?.automatic) {
-            repl.continueProposal();
-            return;
-        }
-        const result = repl.continueProposal();
-        if (result.kind !== 'activated' || execution !== 'compiled') return;
-        if (result.entry) compiled.start(code);
-        else compiled.reset();
-    };
-    const reset = () => {
-        repl.reset();
-        compiled.reset();
-    };
-    const runner: ReplRunnerView =
-        execution === 'compiled'
-            ? {
-                  output: compiled.output,
-                  result: compiled.result,
-                  typeErrors: compiled.typeErrors,
-                  status: compiled.status,
-                  automatic: false,
-                  sendLine: compiled.sendLine,
-                  sendKey: compiled.sendKey,
-              }
-            : {
-                  output: repl.state.output,
-                  result: repl.state.result,
-                  typeErrors: repl.state.typeErrors,
-                  status: repl.state.status,
-                  automatic: repl.state.runAutomatic,
-                  sendLine: repl.sendLine,
-                  sendKey: repl.sendKey,
-              };
     const inspection = useInspection(code, backend);
     const editor = React.useRef<SourceEditorHandle>(null);
     const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set());
@@ -182,7 +117,7 @@ export function App() {
                 </div>
                 <div className="header-actions">
                     <span className="shortcut">⌘ / Ctrl + Enter to run</span>
-                    <button onClick={stop} disabled={!busy}>
+                    <button onClick={repl.stop} disabled={!busy}>
                         Stop
                     </button>
                     <button className="primary" onClick={run} disabled={busy}>
@@ -203,7 +138,7 @@ export function App() {
                                 value={sample}
                                 onChange={(event) => {
                                     const key = event.target.value as keyof typeof samples;
-                                    reset();
+                                    repl.reset();
                                     setSample(key);
                                     changeCode(samples[key].source);
                                 }}
@@ -252,21 +187,13 @@ export function App() {
                     <ReplPanel
                         repl={repl}
                         source={code}
-                        runner={runner}
-                        runnerKind={execution === 'compiled' ? 'compiled' : repl.state.engine}
-                        busy={busy}
                         runMode={runMode}
-                        onRunMode={(mode) => {
-                            if (mode === runMode) return;
-                            compiled.reset();
-                            setRunMode(mode);
-                        }}
+                        onRunMode={setRunMode}
                         onRun={run}
-                        onStop={stop}
-                        onReset={reset}
-                        onPromptRun={() => setExecution('reference')}
-                        onReloadContinue={continueReload}
-                        onReloadCancel={() => repl.cancelProposal()}
+                        onStop={repl.stop}
+                        onReset={repl.reset}
+                        onReloadContinue={repl.continueProposal}
+                        onReloadCancel={repl.cancelProposal}
                         files={files}
                     />
                 </section>

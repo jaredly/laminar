@@ -2,6 +2,7 @@ import { Tabs } from './Tabs.tsx';
 import React from 'react';
 import type { ReplDeclared, ReplDiagnostic, ReplOutcome, ReplSpan } from '../src/repl.ts';
 import type { ReplDriverStatus } from './repl-driver.ts';
+import type { ReplCellEngine } from './repl-protocol.ts';
 import type {
     ReplCellEntry,
     ReplDocumentEntry,
@@ -15,17 +16,6 @@ import { FilesPanel } from './FilesPanel.tsx';
 import type { MemoryFiles } from './demo-io-host.ts';
 
 const kindLabel = { function: 'fn', constant: 'const', type: 'type', entry: 'expr' } as const;
-
-export type ReplRunnerView = {
-    output: string;
-    result: string;
-    typeErrors: string;
-    status: ReplDriverStatus;
-    /** Whether an editor edit started the running document entry. */
-    automatic: boolean;
-    sendLine: (line: string) => void;
-    sendKey: (key: string) => void;
-};
 
 /** Whether focus is in the source editor, so a background run must not take it away. */
 function editingSource() {
@@ -114,12 +104,16 @@ function Outcome({ outcome, cell }: { outcome: ReplOutcome; cell: string }) {
 }
 
 /** The engine that actually ran an entry, shown even in the default mode so none is ambiguous. */
-function engineLabel(engine: 'reference' | 'wasm'): string {
-    return engine === 'wasm' ? ' · Direct Wasm' : ' · Reference';
+function engineLabel(engine: ReplCellEngine): string {
+    return engine === 'wasm'
+        ? ' · Direct Wasm'
+        : engine === 'ts'
+          ? ' · TypeScript'
+          : ' · Reference';
 }
 
 /** What the selected mode means for documents, prompt cells and automatic runs. */
-function runModeNote(mode: RunMode): string {
+function runModeNote(mode: ReplCellEngine): string {
     switch (mode) {
         case 'wasm':
             return (
@@ -127,12 +121,8 @@ function runModeNote(mode: RunMode): string {
                 'Synchronous default-platform programs only: no input or key waits, and hosted or ' +
                 'demo I/O is rejected. Memory is arena-bounded; Stop ends the worker.'
             );
-        case 'compiled':
-            return (
-                'Compiled TypeScript applies only to the Run button. Prompt cells and automatic ' +
-                'reloads still use the Reference interpreter, and their entries are labelled ' +
-                'Reference.'
-            );
+        case 'ts':
+            return 'Compiled TypeScript runs documents, prompt cells and automatic reloads.';
         default:
             return 'Reference interpreter runs documents, prompt cells and automatic reloads.';
     }
@@ -198,12 +188,6 @@ function DocumentResultView({ result }: { result: ReplDocumentResult }) {
             return (
                 <div className="repl-note">
                     Declarations only — the scope was updated, and nothing ran.
-                </div>
-            );
-        case 'loaded':
-            return (
-                <div className="repl-note">
-                    Loaded into scope. The compiled TypeScript adapter runs the entry.
                 </div>
             );
         case 'done':
@@ -411,31 +395,16 @@ function ReloadPopover({
     );
 }
 
-/**
- * How a document run executes, and, for `wasm`, how prompt cells and automatic runs execute.
- * `wasm` runs through the session like the reference engine; `compiled` is the TypeScript adapter,
- * which only serves the Run button.
- */
-export type RunMode = 'reference' | 'compiled' | 'wasm';
-
 export type ReplPanelProps = {
     repl: Repl;
     /** The editor's current source, to compare with the active document. */
     source: string;
-    /** The runner whose terminal is shown: the reference session or the compiled adapter. */
-    runner: ReplRunnerView;
-    /** Which adapter produced the shown terminal. */
-    runnerKind: RunMode;
-    /** Whether any document run or prompt cell is in flight. */
-    busy: boolean;
-    runMode: RunMode;
-    onRunMode: (mode: RunMode) => void;
+    runMode: ReplCellEngine;
+    onRunMode: (mode: ReplCellEngine) => void;
     onRun: () => void;
     onStop: () => void;
     /** Clear the prompt ledger and history; the active document stays. */
     onReset: () => void;
-    /** Called as a prompt cell is submitted, before it runs. */
-    onPromptRun: () => void;
     /** Confirm the pending reload proposal. */
     onReloadContinue: () => void;
     /** Dismiss the pending reload proposal without changing anything. */
@@ -448,20 +417,17 @@ type SessionView = 'terminal' | 'transcript' | 'scope' | 'files';
 export function ReplPanel({
     repl,
     source,
-    runner,
-    runnerKind,
-    busy,
     runMode,
     onRunMode,
     onRun,
     onStop,
     onReset,
-    onPromptRun,
     onReloadContinue,
     onReloadCancel,
     files,
 }: ReplPanelProps) {
     const { state, draft } = repl;
+    const busy = state.running;
     /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
     const promptBlocked = busy || state.proposal !== undefined;
     const [view, setView] = React.useState<SessionView>('terminal');
@@ -473,8 +439,8 @@ export function ReplPanel({
         if (last?.kind === 'document' && !last.automatic) setView('terminal');
     }, [last?.key]);
     React.useEffect(() => {
-        if (runner.status === 'input' || runner.status === 'key') setView('terminal');
-    }, [runner.status]);
+        if (state.status === 'input' || state.status === 'key') setView('terminal');
+    }, [state.status]);
 
     const [line, setLine] = React.useState('');
     const prompt = React.useRef<HTMLTextAreaElement>(null);
@@ -494,17 +460,17 @@ export function ReplPanel({
     // takes it; an automatic run leaves it with someone typing in the source editor and points
     // them at the terminal instead (the focus button below).
     React.useEffect(() => {
-        if (view !== 'terminal' || runner.status !== 'key') return;
-        if (runner.automatic && editingSource()) return;
+        if (view !== 'terminal' || state.status !== 'key') return;
+        if (state.runAutomatic && editingSource()) return;
         terminal.current?.focus();
-    }, [view, runner.status, runner.automatic]);
+    }, [view, state.status, state.runAutomatic]);
 
     // `getInput` follows the same rule: a background run never pulls focus out of the editor.
     React.useEffect(() => {
-        if (view !== 'terminal' || runner.status !== 'input') return;
-        if (runner.automatic && editingSource()) return;
+        if (view !== 'terminal' || state.status !== 'input') return;
+        if (state.runAutomatic && editingSource()) return;
         input.current?.focus();
-    }, [view, runner.status, runner.automatic]);
+    }, [view, state.status, state.runAutomatic]);
 
     // Release input ownership when anything finishes, and put the prompt back in reach.
     React.useEffect(() => {
@@ -518,10 +484,7 @@ export function ReplPanel({
     const submitPrompt = () => {
         if (promptBlocked) return;
         setView('transcript');
-        onPromptRun();
-        // A prompt cell runs on Direct Wasm only when that mode is selected; Compiled TypeScript
-        // has no prompt mode, so its cells stay on the reference evaluator.
-        void repl.submit(runMode === 'wasm' ? 'wasm' : 'reference');
+        void repl.submit(runMode);
     };
 
     return (
@@ -541,14 +504,14 @@ export function ReplPanel({
                         value={runMode}
                         aria-describedby="run-mode-note"
                         disabled={busy}
-                        onChange={(event) => onRunMode(event.target.value as RunMode)}
+                        onChange={(event) => onRunMode(event.target.value as ReplCellEngine)}
                     >
                         <option value="reference">Reference interpreter</option>
-                        <option value="compiled">Compiled TypeScript</option>
+                        <option value="ts">Compiled TypeScript</option>
                         <option value="wasm">Direct Wasm</option>
                     </select>
                 </label>
-                <span className="console-status">{statusLabel(runner.status)}</span>
+                <span className="console-status">{statusLabel(state.status)}</span>
                 <button type="button" onClick={onStop} disabled={!busy}>
                     Stop
                 </button>
@@ -581,11 +544,9 @@ export function ReplPanel({
                         {
                             id: 'terminal',
                             label:
-                                runnerKind === 'compiled'
-                                    ? 'Terminal · compiled'
-                                    : runnerKind === 'wasm'
-                                      ? 'Terminal · Direct Wasm'
-                                      : 'Terminal',
+                                state.engine === 'reference'
+                                    ? 'Terminal'
+                                    : `Terminal${engineLabel(state.engine)}`,
                         },
                         { id: 'transcript', label: `Transcript (${state.entries.length})` },
                         { id: 'scope', label: outOfSync ? 'Scope · stale' : 'Scope' },
@@ -642,17 +603,17 @@ export function ReplPanel({
                     )}
                 </div>
                 <div className="session-terminal" hidden={view !== 'terminal'}>
-                    {runner.automatic && (runner.status === 'key' || runner.status === 'input') && (
+                    {state.runAutomatic && (state.status === 'key' || state.status === 'input') && (
                         <div className="repl-note" role="status">
                             A background run is waiting for{' '}
-                            {runner.status === 'key' ? 'keys' : 'input'}.{' '}
+                            {state.status === 'key' ? 'keys' : 'input'}.{' '}
                             <button
                                 type="button"
                                 onClick={() =>
-                                    (runner.status === 'key' ? terminal : input).current?.focus()
+                                    (state.status === 'key' ? terminal : input).current?.focus()
                                 }
                             >
-                                Focus the {runner.status === 'key' ? 'terminal' : 'input'}
+                                Focus the {state.status === 'key' ? 'terminal' : 'input'}
                             </button>{' '}
                             to answer it. Stop still releases the run.
                         </div>
@@ -664,7 +625,7 @@ export function ReplPanel({
                         aria-label="Program terminal"
                         onKeyDown={(event) => {
                             if (
-                                runner.status !== 'key' ||
+                                state.status !== 'key' ||
                                 event.metaKey ||
                                 event.ctrlKey ||
                                 event.altKey
@@ -675,28 +636,28 @@ export function ReplPanel({
                             // Keys belong to the program, never to the prompt draft.
                             event.preventDefault();
                             event.stopPropagation();
-                            runner.sendKey(key);
+                            repl.sendKey(key);
                         }}
                     >
-                        {runner.output ||
-                            (runner.status === 'running'
+                        {state.output ||
+                            (state.status === 'running'
                                 ? 'Running…'
-                                : runner.result
+                                : state.result
                                   ? ''
                                   : 'Run the document or submit a prompt cell to see its output here.')}
                     </pre>
-                    {runner.typeErrors && (
+                    {state.typeErrors && (
                         <pre className="diagnostic session-type-errors" role="alert">
-                            {runner.typeErrors}
+                            {state.typeErrors}
                         </pre>
                     )}
-                    {runner.result && <pre className="run-result">{runner.result}</pre>}
-                    {runner.status === 'input' && (
+                    {state.result && <pre className="run-result">{state.result}</pre>}
+                    {state.status === 'input' && (
                         <form
                             className="console-input"
                             onSubmit={(event) => {
                                 event.preventDefault();
-                                runner.sendLine(line);
+                                repl.sendLine(line);
                                 setLine('');
                             }}
                         >

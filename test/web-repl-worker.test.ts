@@ -736,7 +736,7 @@ it('shares one execution slot between document runs and prompt cells', async () 
     session.dispose();
 });
 
-it('suspends a prompt cell at waitKey and resumes it with a key', async () => {
+it.each(['reference', 'ts'] as const)('suspends a %s prompt cell at waitKey', async (engine) => {
     const { session } = await sessionFor();
     const document = `// laminar: dual
 app { pf: platform "./platforms/demo-io" }
@@ -746,14 +746,16 @@ fn main() {
     ()
 }
 `;
-    // Load the platform scope without running the entry.
-    expect(await session.runDocument(document, { execute: false })).toEqual({
+    expect(await session.runDocument(document, { engine })).toEqual({
         kind: 'activated',
         entry: true,
     });
-    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'loaded' });
+    await until(() => session.getState().status === 'idle', 'the document to finish');
 
-    const pending = session.submit('try { Console.waitKey(5000) } catch { IoError(_) -> "" }');
+    const pending = session.submit(
+        'try { Console.waitKey(5000) } catch { IoError(_) -> "" }',
+        engine,
+    );
     await until(() => session.getState().status === 'key', 'the cell to wait for a key');
     // The key answers the suspension; keys never reach the prompt draft.
     session.sendKey('q');
@@ -1209,7 +1211,6 @@ it('does not reopen a cancelled revision until another edit or an explicit Run',
         // Re-reporting the same text is not a new edit, and nothing else reopens the popover.
         session.setEditorSource(after);
         jest.advanceTimersByTime(1_000);
-        session.notifyExternalIdle();
         await flushMicrotasks();
         expect(session.getState().proposal).toBeUndefined();
         expect(workers).toHaveLength(cancelled);
@@ -1294,19 +1295,19 @@ it('marks automatic runs so the panel can avoid stealing focus', async () => {
     }
 });
 
-it('runs compiled documents in the worker and reports the completed bitmap', async () => {
+it('runs TS documents in the worker and reports the completed bitmap', async () => {
     const { driver, files, workers } = await driverFor();
     const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
         .replace('fn width() { 2050 }', 'fn width() { 20 }')
         .replace('fn height() { 2020 }', 'fn height() { 12 }');
-    driver.startDocument(source, undefined, 'compiled');
+    driver.startDocument(source, undefined, 'ts');
     await until(() => driver.getState().status === 'idle');
-    expect(workers[0].requests[0]).toMatchObject({ kind: 'document', engine: 'compiled' });
+    expect(workers[0].requests[0]).toMatchObject({ kind: 'document', engine: 'ts' });
     expect(driver.getState().output).toBe('wrote mandelbrot.bmp, 20 x 12\n');
     expect(files.read('mandelbrot.bmp')?.length).toBe(54 + 60 * 12);
 });
 
-it('suspends compiled demo-io for terminal input and keys', async () => {
+it('suspends TS demo-io for terminal input and keys', async () => {
     const { driver } = await driverFor();
     driver.startDocument(
         `// laminar: dual
@@ -1318,7 +1319,7 @@ fn main() {
     Console.print("${'$'}{line} ${'$'}{key}")
 }`,
         undefined,
-        'compiled',
+        'ts',
     );
     await until(() => driver.getState().status !== 'running');
     expect(driver.getState().status).toBe('input');
@@ -1627,8 +1628,6 @@ it('formats a standalone Wasm document value with exact integer tokens', () => {
     );
 });
 
-// --- Phase 4: prompt cells on direct Wasm -------------------------------------------------------
-
 const cellRequests = (workers: ReturnType<typeof simulatedWorker>[]) =>
     workers.flatMap((worker) =>
         worker.requests.flatMap((request) => (request.kind === 'cell' ? [request] : [])),
@@ -1642,6 +1641,144 @@ const lastOutcome = (session: ReplSession) => {
 /** The messages one worker posted, in order, by kind. */
 const kinds = (worker: ReturnType<typeof simulatedWorker>) =>
     worker.messages.map((message) => message.kind);
+
+// --- TypeScript prompt cells and document reloads ----------------------------------------------
+
+it('runs a TS prompt cell against the document and ledger without repeating its entry', async () => {
+    const { session, workers } = await sessionFor();
+    expect(await session.runDocument(helloDocument, { engine: 'ts' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await until(() => session.getState().status === 'idle', 'the TS document run');
+    expect(session.getState().output).toBe('Hello, world!\n');
+    expect(session.getState().result).toBe('');
+    expect(await session.submit('const subject = "REPL"')).toBe('accepted');
+    expect(await session.submit("{greeting: greet(subject), letter: 'x'}", 'ts')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'value',
+        value: '{greeting: "Hello, REPL!", letter: \'x\'}',
+        type: '{greeting: String, letter: Char}',
+    });
+    expect(cellRequests(workers).map((request) => request.engine)).toEqual(['reference', 'ts']);
+    expect(outputCount(workers, 'Hello, world!')).toBe(1);
+    session.dispose();
+});
+
+it('answers getInput from a TS cell and stops a second suspended cell without committing it', async () => {
+    const { session, workers } = await sessionFor();
+    await session.runDocument(demoDocument('    ()'), { engine: 'ts' });
+    await until(() => session.getState().status === 'idle', 'the TS document run');
+    const read = 'try { Console.getInput("name? ") } catch { IoError(_) -> "" }';
+    const input = session.submit(read, 'ts');
+    await until(() => session.getState().status === 'input', 'the TS cell input request');
+    expect(session.getState().output).toBe('name? ');
+    expect(kinds(workers.at(-1)!)).toEqual(['output', 'suspended']);
+    session.sendLine('Ada');
+    expect(await input).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Ada"' });
+
+    const stopped = session.submit(`const notRetained = 1\n${read}`, 'ts');
+    await until(() => session.getState().status === 'input', 'the second TS cell input request');
+    session.stop();
+    expect(await stopped).toBe('rejected');
+    expect(workers.at(-1)!.terminated()).toBe(true);
+    expect(session.getState().entries.at(-1)?.result).toEqual({ kind: 'stopped', reason: 'stop' });
+    expect(session.getState().output).toBe('name? ');
+    expect(session.ledger).toEqual([]);
+    expect(await session.submit('1 + 2', 'ts')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '3' });
+    session.dispose();
+});
+
+it('streams output before a TS prompt fault and does not retain its declarations', async () => {
+    const { session, workers } = await sessionFor();
+    await session.runDocument(demoDocument('    ()'), { engine: 'ts' });
+    await until(() => session.getState().status === 'idle', 'the TS document run');
+    const cell = `fn divide(z: Int): Int { 1 / z }
+{
+    try { Console.print("before") } catch { IoError(_) -> () }
+    divide(0)
+}`;
+    expect(await session.submit(cell, 'ts')).toBe('rejected');
+    expect(kinds(workers.at(-1)!)).toEqual(['output', 'cell-complete']);
+    expect(session.getState().output).toBe('before\n');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'error',
+        phase: 'runtime',
+        diagnostics: [{ message: expect.stringContaining('DivisionByZero') }],
+    });
+    expect(session.ledger).toEqual([]);
+    session.dispose();
+});
+
+it('streams TS document output before a reached deferred type error', async () => {
+    const { driver, workers } = await driverFor();
+    driver.startDocument(
+        `fn bad(n: Int): Int { "not an Int" }
+fn main() {
+    Console.print("before")
+    let n = bad(1)
+    Console.print("after")
+}`,
+        undefined,
+        'ts',
+    );
+    await until(() => driver.getState().status === 'idle', 'the TS document trap');
+    expect(kinds(workers[0]!)).toEqual(['output', 'document-complete']);
+    expect(driver.getState().output).toBe('before\n');
+    expect(driver.getState().typeErrors).toContain('type error [type-mismatch]');
+    expect(driver.getState().result).toContain('Trap [type-mismatch]');
+    driver.dispose();
+});
+
+it('keeps the longer TS compute budget in the shared driver', () => {
+    const worker = new FakeWorker(false);
+    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
+    jest.useFakeTimers();
+    try {
+        driver.startDocument('fn main() { () }', undefined, 'ts');
+        jest.advanceTimersByTime(20_000);
+        expect(driver.getState().status).toBe('running');
+        jest.advanceTimersByTime(100_000);
+        expect(driver.getState().status).toBe('idle');
+        expect(driver.getState().result).toContain('120 seconds');
+        expect(worker.terminated).toBe(true);
+    } finally {
+        driver.dispose();
+        jest.useRealTimers();
+    }
+});
+
+it('automatically reloads and runs a TS editor revision exactly once on TS', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        expect(await session.runDocument(helloDocument, { engine: 'ts' })).toEqual({
+            kind: 'activated',
+            entry: true,
+        });
+        await flushUntil(() => session.getState().status === 'idle', 'the TS document run');
+        expect(await session.submit('fn sayHello() { greet("editor") }', 'ts')).toBe('accepted');
+
+        const edited = helloDocument.replace('Hello', 'Hi');
+        session.setEditorSource(edited, 'ts');
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().activeSource === edited, 'the TS reload');
+        await flushUntil(() => session.getState().status === 'idle', 'the automatic TS run');
+        expect(documentRequests(workers).map((request) => request.engine)).toEqual(['ts', 'ts']);
+        expect(session.getState().entries.at(-1)).toMatchObject({ automatic: true, engine: 'ts' });
+        expect(session.getState().output).toBe('Hi, world!\n');
+        expect(outputCount(workers, 'Hi, world!')).toBe(1);
+        expect(await session.submit('sayHello()', 'ts')).toBe('accepted');
+        expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Hi, editor!"' });
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
+});
+
+// --- Phase 4: prompt cells on direct Wasm -------------------------------------------------------
 
 it('runs the Hello walkthrough: document on Wasm, then greet("REPL") without repeating stdout', async () => {
     const { session, workers } = await sessionFor();

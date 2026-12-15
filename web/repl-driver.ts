@@ -1,4 +1,4 @@
-// The client side of a reference program run, free of React and of the `Worker` global so it can
+// The client side of a playground run, free of React and of the `Worker` global so it can
 // be tested with a fake worker. It owns one in-flight operation and a worker per operation,
 // streams output, answers input and key suspensions, applies completed file writes to the
 // authoritative store, and enforces Stop and the compute watchdog.
@@ -13,7 +13,6 @@ import type { MemoryFiles } from './demo-io-host.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 import type {
     ReplCellEngine,
-    ReplDocumentEngine,
     ReplFileMessage,
     ReplSuspendedMessage,
     ReplWorkerMessage,
@@ -91,7 +90,9 @@ export type ReplDriverOptions = {
 
 const clearScreen = '\x1b[H\x1b[2J';
 
-export const defaultReplComputeTimeoutMs = 20_000;
+const defaultReplComputeTimeoutMs = 20_000;
+// Large compiled renders can take longer than the interactive interpreter budget.
+const tsComputeTimeoutMs = 120_000;
 export const defaultMaxOutputChars = 1_000_000;
 
 type Suspension = {
@@ -109,6 +110,7 @@ type Active = {
     suspension?: Suspension;
     /** Highest suspension request seen, to drop duplicate or late suspensions. */
     lastRequest: number;
+    timeoutMs: number;
     computeTimer?: ReturnType<typeof setTimeout>;
     keyTimer?: ReturnType<typeof setTimeout>;
     /** Told once how the operation ended; absent for a caller that only reads the state. */
@@ -116,7 +118,7 @@ type Active = {
 };
 
 export class ReplDriver {
-    readonly #options: Required<ReplDriverOptions>;
+    readonly #options: ReplDriverOptions & { maxOutputChars: number };
     #listeners = new Set<() => void>();
     #state: ReplDriverState = { output: '', result: '', typeErrors: '', status: 'idle' };
     #nextOperation = 1;
@@ -130,7 +132,6 @@ export class ReplDriver {
 
     constructor(options: ReplDriverOptions) {
         this.#options = {
-            timeoutMs: defaultReplComputeTimeoutMs,
             maxOutputChars: defaultMaxOutputChars,
             ...options,
         };
@@ -152,9 +153,9 @@ export class ReplDriver {
     startDocument = (
         source: string,
         settle?: ReplDriverSettle,
-        engine: ReplDocumentEngine = 'reference',
+        engine: ReplCellEngine = 'reference',
     ) => {
-        this.#begin('document', settle, (worker, operation) =>
+        this.#begin('document', engine, settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'document',
                 engine,
@@ -167,7 +168,7 @@ export class ReplDriver {
 
     /** Check and run one prompt cell, inheriting the active document when one is given. */
     startCell = (request: ReplCellRun, settle?: ReplDriverSettle) => {
-        this.#begin('cell', settle, (worker, operation) =>
+        this.#begin('cell', request.engine, settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'cell',
                 engine: request.engine,
@@ -185,7 +186,7 @@ export class ReplDriver {
      * compute watchdog bound it, but it never touches the visible terminal.
      */
     startPrepare = (request: ReplPrepareRun, settle?: ReplDriverSettle) => {
-        this.#begin('prepare', settle, (worker, operation) =>
+        this.#begin('prepare', undefined, settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'prepare',
                 operation,
@@ -198,6 +199,7 @@ export class ReplDriver {
     /** Shared operation setup: one fresh worker, one watchdog, one settle callback. */
     #begin(
         kind: 'document' | 'cell' | 'prepare',
+        engine: ReplCellEngine | undefined,
         settle: ReplDriverSettle | undefined,
         post: (worker: ReplDriverWorker, operation: number) => void,
     ) {
@@ -223,6 +225,9 @@ export class ReplDriver {
             screen: '',
             keys: [],
             lastRequest: 0,
+            timeoutMs:
+                this.#options.timeoutMs ??
+                (engine === 'ts' ? tsComputeTimeoutMs : defaultReplComputeTimeoutMs),
             settle,
         };
         this.#active = active;
@@ -337,13 +342,13 @@ export class ReplDriver {
         clearTimeout(active.computeTimer);
         active.computeTimer = setTimeout(() => {
             if (this.#active !== active) return;
-            const seconds = this.#options.timeoutMs / 1000;
+            const seconds = active.timeoutMs / 1000;
             this.#halt(
                 active,
                 `Stopped: the program ran past ${seconds} seconds without pausing for input`,
                 'timeout',
             );
-        }, this.#options.timeoutMs);
+        }, active.timeoutMs);
     }
 
     #suspend(active: Active, message: ReplSuspendedMessage) {

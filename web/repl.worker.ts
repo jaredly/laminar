@@ -4,20 +4,25 @@
 // terminated. Output is streamed in bounded chunks. A `getInput` or `waitKey` pauses the program
 // with a suspension request that the client answers; Stop simply terminates the worker.
 import './bundled-platform-files.ts';
+import { BackendDiagnostic } from '../src/backend/target.ts';
 import { CompileError } from '../src/frontend.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
-import { resultProtocol } from '../src/backends/ts/runtime.ts';
+import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
+import { LaminarTrap } from '../src/backends/ts/runtime.ts';
 import { runWasmStatus, runWasmValue, type WasmValue } from '../src/backends/wasm/run.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
 import type { HostRequest, HostReply } from '../src/eval-tasks.ts';
 import {
+    formatReplValue,
     prepareReplCell,
     replayReplLedger,
     startReplCell,
+    type ReplHosted,
     type ReplPreparedExpression,
     type ReplOutcome,
     type ReplRuntimeOptions,
 } from '../src/repl.ts';
+import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { demoIoForeign, demoIoHostOperations, MemoryFiles } from './demo-io-host.ts';
 import {
     checkPlaygroundDocument,
@@ -28,7 +33,6 @@ import {
 } from './platform.ts';
 import type {
     ReplCellRequest,
-    ReplDocumentEngine,
     ReplDocumentRequest,
     ReplFileSnapshot,
     ReplPrepareRequest,
@@ -66,8 +70,8 @@ type RunState = {
     kind: 'document' | 'cell';
     operation: number;
     execution?: Generator<HostRequest, unknown, HostReply>;
-    /** The engine that produced a document's value, which decides how it is formatted. */
-    engine?: ReplDocumentEngine;
+    /** How to show a standalone document's final value. Platform apps return a status instead. */
+    formatDocumentValue?: (value: unknown) => string;
     platform: boolean;
     typeErrors: string;
     /** Output produced but not yet posted as a message. */
@@ -117,22 +121,16 @@ function endRun(state: RunState) {
 
 /** A document run's final value, or a cell run's formatted result. */
 function completeValue(state: RunState, value: unknown) {
-    endRun(state);
-    if (state.kind === 'document')
-        send({
-            kind: 'document-complete',
-            operation: state.operation,
-            result: playgroundResult(state.platform, value, (result) =>
-                JSON.stringify(state.engine === 'compiled' ? resultProtocol(result) : result),
-            ),
-            typeErrors: state.typeErrors,
-        });
-    else
-        send({
-            kind: 'cell-complete',
-            operation: state.operation,
-            outcome: state.cell!.finish(value),
-        });
+    if (state.kind === 'document') {
+        completeDocument(
+            state,
+            playgroundResult(state.platform, value, state.formatDocumentValue ?? JSON.stringify),
+        );
+    } else {
+        const outcome = state.cell!.finish(value);
+        endRun(state);
+        send({ kind: 'cell-complete', operation: state.operation, outcome });
+    }
 }
 
 /** A runtime fault: a document reports it as text, a cell as its own diagnostic outcome. */
@@ -176,12 +174,12 @@ function advance(state: RunState, answer?: HostReply) {
     let step;
     try {
         step = answer === undefined ? execution.next() : execution.next(answer);
+        if (step.done) {
+            completeValue(state, step.value);
+            return;
+        }
     } catch (error) {
         completeError(state, error);
-        return;
-    }
-    if (step.done) {
-        completeValue(state, step.value);
         return;
     }
     flush(state);
@@ -214,7 +212,7 @@ function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygr
     if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
         completeDocument(
             state,
-            'Direct Wasm needs WebAssembly, which this browser does not provide. Choose Reference or Compiled TypeScript.',
+            'Direct Wasm needs WebAssembly, which this browser does not provide. Choose Reference or TypeScript.',
         );
         return;
     }
@@ -230,7 +228,7 @@ function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygr
         const options = {
             stdin: () => {
                 throw new Error(
-                    'Direct Wasm cannot read input yet. Choose Reference or Compiled TypeScript.',
+                    'Direct Wasm cannot read input yet. Choose Reference or TypeScript.',
                 );
             },
             stdout: (text: string) => emit(state, text),
@@ -240,13 +238,7 @@ function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygr
             : playgroundResult(false, runWasmValue(bytes, options).value, (value) =>
                   formatWasmDocumentValue(value as WasmValue),
               );
-        endRun(state);
-        send({
-            kind: 'document-complete',
-            operation: state.operation,
-            result,
-            typeErrors: state.typeErrors,
-        });
+        completeDocument(state, result);
     } catch (error) {
         // Output written before a trap is real and has already streamed.
         completeError(state, error);
@@ -257,7 +249,6 @@ function startDocument(request: ReplDocumentRequest) {
     const state: RunState = {
         kind: 'document',
         operation: request.operation,
-        engine: request.engine,
         platform: false,
         typeErrors: '',
         buffered: '',
@@ -291,29 +282,16 @@ function startDocument(request: ReplDocumentRequest) {
         return;
     }
 
-    const files = new WorkerFiles((path, bytes) =>
-        send({
-            kind: 'file',
-            operation: request.operation,
-            path,
-            ...(bytes === undefined ? {} : { bytes }),
-        }),
-    );
-    seed(files, request.files);
-    files.reporting = true;
+    const files = filesFor(state, request.files);
     try {
         const stdout = (text: string) => emit(state, text);
-        if (request.engine === 'compiled') {
-            const compiled = compileTsJavaScript(
-                checked.program,
-                { suspending: true, hostOperations: checked.hosted?.hostOperations },
-                checked.hosted ? demoIoHostOperations(stdout, files) : {},
-            );
-            state.execution = compiled.program.startProgram({ stdout }) as Generator<
-                HostRequest,
-                unknown,
-                HostReply
-            >;
+        if (request.engine === 'ts') {
+            const { execution, decode } = startTs(checked.program, checked.hosted, stdout, files);
+            state.execution = execution;
+            state.formatDocumentValue = (value) => {
+                const { decoded, type } = decode(value);
+                return formatReplValue(decoded, type).text;
+            };
         } else
             state.execution = startTypedProgram(checked.program, {
                 // Input and keys arrive as `input`/`key` suspension requests, not blocking callbacks.
@@ -332,6 +310,57 @@ function startDocument(request: ReplDocumentRequest) {
         return;
     }
     active = state;
+    advance(state);
+}
+
+/** Start TS with the same adapters and suspension loop for either executable root. */
+function startTs(
+    program: TypedProgram,
+    hosted: ReplHosted | undefined,
+    stdout: (text: string) => void,
+    files: MemoryFiles,
+) {
+    const compiled = compileTsJavaScript(
+        program,
+        { suspending: true, hostOperations: hosted?.hostOperations },
+        hosted ? demoIoHostOperations(stdout, files) : {},
+    );
+    // A document may have several expression roots; TS returns the last one's value.
+    const { units, imports } = compiled.optimized.body;
+    const type = units.findLast((unit) => !unit.definition)!.signature.type;
+    return {
+        execution: compiled.program.startProgram({ stdout }) as Generator<
+            HostRequest,
+            unknown,
+            HostReply
+        >,
+        decode: (value: unknown) => ({ decoded: tsValueToReplValue(value, type, imports), type }),
+    };
+}
+
+function runTsCell(state: RunState, prepared: ReplPreparedExpression, files: MemoryFiles) {
+    state.cell = { finish: prepared.finish, fault: prepared.fault };
+    try {
+        const { execution, decode } = startTs(
+            prepared.program,
+            prepared.hosted,
+            (text) => emit(state, text),
+            files,
+        );
+        state.execution = execution;
+        state.cell = {
+            finish: (value) => prepared.finish(decode(value).decoded),
+            fault: (error) =>
+                prepared.fault(
+                    error instanceof LaminarTrap
+                        ? new BackendDiagnostic(error.code, error.message, undefined, error.source)
+                        : error,
+                ),
+        };
+    } catch (error) {
+        completeError(state, compileRefusal(error, 'ts', prepared));
+        return;
+    }
     advance(state);
 }
 
@@ -356,7 +385,7 @@ function runWasmCell(state: RunState, prepared: ReplPreparedExpression) {
             'value',
         ).bytes;
     } catch (error) {
-        completeError(state, compileRefusal(error, prepared));
+        completeError(state, compileRefusal(error, 'wasm', prepared));
         return;
     }
     try {
@@ -379,11 +408,18 @@ function runWasmCell(state: RunState, prepared: ReplPreparedExpression) {
  * A refusal to compile says what to do next, and a hosted platform names the adapter that is
  * missing. The backend's own code and message are kept.
  */
-function compileRefusal(error: unknown, prepared: ReplPreparedExpression): unknown {
+function compileRefusal(
+    error: unknown,
+    engine: 'ts' | 'wasm',
+    prepared: ReplPreparedExpression,
+): unknown {
+    if (error instanceof BackendDiagnostic)
+        error = new CompileError('backend', error.code, error.message);
     if (!(error instanceof CompileError)) return error;
+    const label = engine === 'ts' ? 'TypeScript' : 'Direct Wasm';
     const notes = [
-        'Direct Wasm could not compile this cell; choose Reference to run it',
-        ...(prepared.hosted?.operations.length
+        `${label} could not compile this cell; choose Reference to run it`,
+        ...(engine === 'wasm' && prepared.hosted?.operations.length
             ? [
                   `the \`${prepared.hosted.platform}\` platform's hosted operations have no direct Wasm adapter yet`,
               ]
@@ -397,6 +433,21 @@ function compileRefusal(error: unknown, prepared: ReplPreparedExpression): unkno
         ...(error.sources && { sources: error.sources }),
         omitted: error.omitted,
     });
+}
+
+/** Seed the files before reporting changes, so only completed program writes are sent. */
+function filesFor(state: RunState, snapshot: ReplFileSnapshot = {}) {
+    const files = new WorkerFiles((path, bytes) =>
+        send({
+            kind: 'file',
+            operation: state.operation,
+            path,
+            ...(bytes === undefined ? {} : { bytes }),
+        }),
+    );
+    seed(files, snapshot);
+    files.reporting = true;
+    return files;
 }
 
 function startCell(request: ReplCellRequest) {
@@ -417,8 +468,8 @@ function startCell(request: ReplCellRequest) {
             ? { check: playgroundPromptChecker(request.document, { typeErrors: 'defer' }) }
             : {};
 
-    if (request.engine === 'wasm') {
-        // Checking, declarations and no-ops never need WebAssembly; only running an expression does.
+    if (request.engine !== 'reference') {
+        // Checking, declarations and no-ops never need a backend; only expressions do.
         let prepared;
         try {
             prepared = prepareReplCell(request.accepted, request.cell, checker());
@@ -438,6 +489,11 @@ function startCell(request: ReplCellRequest) {
             });
             return;
         }
+        if (request.engine === 'ts') {
+            active = state;
+            runTsCell(state, prepared, filesFor(state, request.files));
+            return;
+        }
         if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
             send({ kind: 'failed', operation: request.operation, message: wasmUnavailable });
             return;
@@ -447,17 +503,7 @@ function startCell(request: ReplCellRequest) {
         return;
     }
 
-    const files = new WorkerFiles((path, bytes) =>
-        send({
-            kind: 'file',
-            operation: request.operation,
-            path,
-            ...(bytes === undefined ? {} : { bytes }),
-        }),
-    );
-    seed(files, request.files ?? {});
-    files.reporting = true;
-
+    const files = filesFor(state, request.files);
     let runtime: ReplRuntimeOptions | undefined;
     if (request.document !== undefined) {
         let documentCheck;

@@ -17,16 +17,13 @@ import type { PlaygroundDocumentSummary } from './platform.ts';
 /** One operation's in-memory files, by path. The client owns the authoritative copy. */
 export type ReplFileSnapshot = Readonly<Record<string, Uint8Array>>;
 
-/** Engines that can run a prompt cell. Prepare and reply messages never name an engine. */
-export type ReplCellEngine = 'reference' | 'wasm';
-
-/** Engines that can run a playground document. Compiled TypeScript has no prompt-cell mode. */
-export type ReplDocumentEngine = ReplCellEngine | 'compiled';
+/** Engines that can run both prompt cells and documents. */
+export type ReplCellEngine = 'reference' | 'ts' | 'wasm';
 
 /** Run the playground document and its platform entry on one engine. */
 export type ReplDocumentRequest = {
     kind: 'document';
-    engine: ReplDocumentEngine;
+    engine: ReplCellEngine;
     operation: number;
     source: string;
     /** The authoritative file state at the moment the operation starts. */
@@ -36,7 +33,7 @@ export type ReplDocumentRequest = {
 /** Check and run one prompt cell, optionally against a playground document. */
 export type ReplCellRequest = {
     kind: 'cell';
-    /** The engine that runs the cell's expression; checking is the same on both. */
+    /** The engine that runs the cell's expression; checking is engine-independent. */
     engine: ReplCellEngine;
     operation: number;
     accepted: ReplFragment[];
