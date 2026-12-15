@@ -82,7 +82,7 @@ the running system and the old definitions. Anything that is not checkable (a ba
 support) is also a full-reload prompt, never a silent divergence.
 
 Note that a call whose callee's signature changed resolves the old entry automatically. The
-agreement check exists to avoid *silently running old behavior* in that case, and to name the
+agreement check exists to avoid _silently running old behavior_ in that case, and to name the
 state whose type disagrees.
 
 ### 3. Poll hook
@@ -182,13 +182,13 @@ terminal; there is no network listener.
   state (files, console, exit status) survives swaps, and submitting a cell never stops the
   program.
 - An editor change no longer prepares in a separate worker and restarts. It sends `swap-check`.
-  - compatible and no REPL drops: `swap-apply`, then update the session's active source/scope
-    without clearing the console or the platform pane;
-  - compatible but some REPL cells would drop: the existing reload popover lists those cells;
-    Continue applies the hot swap with the survivors;
-  - type disagreement: the popover names the state/types that disagree, states that a full reload
-    discards state, and Continue performs a **full reload** (fresh runtime, ledger survivors
-    replayed) while Cancel keeps the running system and the old definitions.
+    - compatible and no REPL drops: `swap-apply`, then update the session's active source/scope
+      without clearing the console or the platform pane;
+    - compatible but some REPL cells would drop: the existing reload popover lists those cells;
+      Continue applies the hot swap with the survivors;
+    - type disagreement: the popover names the state/types that disagree, states that a full reload
+      discards state, and Continue performs a **full reload** (fresh runtime, ledger survivors
+      replayed) while Cancel keeps the running system and the old definitions.
 - `Stop` stops the program (a full stop), not just a cell. Reset clears tables and platform state.
 - TS cells still work as today until phase 6; requesting a hot swap on TS/Wasm shows the explicit
   unsupported-hot message and offers a full reload.
@@ -330,21 +330,49 @@ Implementation notes (deviations from the sketch above):
   covered by `test/hot-cli.test.ts`; no asynchronous swap test was added to the spawned-CLI file
   because a blocking terminal and a debounced mtime poll make it timing-dependent.
 
-### 4. Browser persistent reference worker — **complex**
+### 4a. Persistent browser hot worker and driver — **complex** — **done**
 
-- `src/hot/browser-host.ts` (or reuse `web/browser-platforms.ts` from the worker): bridge the
-  existing browser platform hosts to a hot session.
-- `web/repl.worker.ts` (or a new `web/hot.worker.ts`): persistent mode using the hot session;
-  `load`, `eval`, `swap-check`, `swap-apply`, `reply`, `stop`; output and platform events; cells
-  queued at safe points.
-- `web/repl-protocol.ts`: add the hot messages; keep the existing ones for TS/Wasm.
-- `web/repl-driver.ts`: persistent-worker path; cells share the running worker; console appends;
-  Stop/Reset semantics; full reload creates a new worker/runtime.
-- Tests: `test/web-hot-worker.test.ts` with the fake-worker pattern — a cell sees document state,
-  output appends, a swap keeps platform state, a disagreement refuses, a cell fault keeps the
-  program.
+- `src/hot/protocol.ts`: `load` carries platform snapshots and an engine; replies carry the
+  operation's `request`; document completion reports a `HotProgramOutcome`, whether the document
+  is a platform application and its deferred type errors; `reloaded` reports a full reload's
+  survivors and drops.
+- `web/hot.worker.ts`: one persistent reference session per worker. `load` checks the document
+  through the playground checker (cached by source and path, so the first load checks once),
+  mounts the browser platform host with its operations and snapshots, and drives the session with
+  `advance` at poll safe points. Output is chunked, and a platform event flushes it first.
+  `eval`, `swap-check`, `swap-apply`, `reply`, `stop` and `reset` operate on the live session. A
+  load replaces the session and bumps a generation so a stale pump timer stops; the worker never
+  terminates itself.
+- `web/hot-driver.ts`: the React-free client. `start`, `evalCell`, `checkSwap`, `applySwap` and
+  `reload`; output appends across cells and is cleared only by start/reload (or Reset); platform
+  state and terminal suspensions share the REPL driver's reducers; Stop releases the worker while
+  still applying durable platform events.
+- Tests: `test/web-hot-worker.test.ts` with the fake-worker pattern. A demo-io tick program keeps
+  running while a cell declares and calls a function; output appends; a body swap keeps the
+  suspended frame and prints the new body at `n + 1`; a Float parameter is refused with a
+  disagreement naming `tick`; a cell fault leaves the program usable; a completing document
+  settles with its output; the raw protocol's load/suspension/reply/eval shapes are asserted, and
+  a non-reference load fails with the explicit diagnostic.
 
-### 5. Browser session and UI — **complex**
+Implementation notes (deviations from the sketch above):
+
+- Phase 4b below owns the session and UI integration; it replaces the former phase 5. Later
+  phases keep their numbers.
+- The hot messages live in the transport-neutral `src/hot/protocol.ts` and travel directly over
+  `postMessage`; `web/repl-protocol.ts` is unchanged and still serves TS/Wasm. The worker reuses
+  `web/browser-platforms.ts` for hosts rather than adding `src/hot/browser-host.ts`.
+- The driver's `cell-complete` restores the status it had before the cell (the last `ready` or
+  suspension status), so a cell run against a program suspended at a key leaves it suspended.
+- A full reload is a fresh worker plus a `load` with `full: true`, as the plan requires. Within a
+  worker the platform host is reused when its ID is unchanged, so files survive a raw full load.
+- `document-complete` reports `platform` from the checker's own platform flag (the boolean the REPL
+  worker passes to `finishDocument`), not from `entry`. The worker posts `exit` after it for a
+  finite numeric value; the driver uses `exit` only when no document result has settled.
+- The worker test uses `fn twice(n) { n * 2 }` (Laminar values are linear, so `n + n` is a
+  use-after-move) and a 60-second `waitKey` so the tick program stays suspended while cells and
+  swaps run; the swapped body then prints `step 1` deterministically after one key.
+
+### 4b. Browser session and UI — **complex**
 
 - `web/repl-session.ts`: hot-aware reload flow: auto swap without restart, proposal kinds
   (`hot` with REPL drops vs `full` with type disagreements), confirmation, active source/scope

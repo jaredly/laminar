@@ -51,6 +51,13 @@ export type HotLoadRequest = {
     accepted?: ReplFragment[];
     /** Arguments for a document entry that takes them, when an adapter supplies any. */
     args?: unknown;
+    /**
+     * Structured-cloneable platform snapshots, keyed by canonical platform ID. The adapter
+     * reads the selected platform's entry to seed its host.
+     */
+    snapshots?: unknown;
+    /** The engine to run; only `reference` is hot in this landing. */
+    engine?: HotEngine;
 };
 
 /** Check a candidate document against the running program without changing anything. */
@@ -94,10 +101,18 @@ export type HotRequest =
 /** A session that has a document and may be run. */
 export type HotReadyEvent = {
     kind: 'ready';
+    request: number;
     platform?: string;
     entry: boolean;
     status: HotStatus;
 };
+
+/** How a document entry ended, as a client displays it. */
+export type HotProgramOutcome =
+    | { kind: 'platform' }
+    | { kind: 'unit' }
+    | { kind: 'value'; value: string }
+    | { kind: 'error'; message: string };
 
 /** The program wrote to its stdout. `cell` names the REPL cell when a cell wrote it. */
 export type HotOutputEvent = { kind: 'output'; text: string; cell?: string };
@@ -118,6 +133,7 @@ export type HotSuspendedEvent = {
 /** A candidate was checked: what changed, what would drop, and every disagreement. */
 export type HotSwapCheckedEvent = {
     kind: 'swap-checked';
+    request: number;
     token: number;
     changed: string[];
     drops: ReplReplayDrop[];
@@ -127,6 +143,7 @@ export type HotSwapCheckedEvent = {
 /** A candidate was committed while the program kept running. */
 export type HotSwappedEvent = {
     kind: 'swapped';
+    request: number;
     token: number;
     changed: string[];
     survivors: ReplFragment[];
@@ -134,18 +151,36 @@ export type HotSwappedEvent = {
 };
 
 /** The candidate did not check, or its replay failed; nothing was adopted. */
-export type HotSwapRejectedEvent = { kind: 'swap-rejected'; message: string };
+export type HotSwapRejectedEvent = { kind: 'swap-rejected'; request: number; message: string };
 
 /** One REPL cell finished, however it ended. */
-export type HotCellCompleteEvent = { kind: 'cell-complete'; outcome: ReplOutcome };
+export type HotCellCompleteEvent = {
+    kind: 'cell-complete';
+    request: number;
+    /** The cell the outcome belongs to. */
+    cell?: string;
+    outcome: ReplOutcome;
+};
 
 /** The document's entry returned or threw, for adapters that report a program outcome. */
 export type HotDocumentCompleteEvent = {
     kind: 'document-complete';
-    value?: unknown;
-    message?: string;
+    /** The load request that started this document. */
+    request: number;
+    result: HotProgramOutcome;
+    /** Whether the document is a platform application rather than a standalone value. */
+    platform: boolean;
     /** Deferred type errors the run accepted, rendered; empty when there were none. */
     typeErrors: string;
+};
+
+/** A full reload was adopted: a fresh runtime replayed the surviving REPL fragments. */
+export type HotReloadedEvent = {
+    kind: 'reloaded';
+    request: number;
+    survivors: ReplFragment[];
+    declared: ReplDeclared[];
+    drops: ReplReplayDrop[];
 };
 
 /** The program stopped. */
@@ -154,8 +189,11 @@ export type HotExitEvent = { kind: 'exit'; status?: number };
 /** The session's current status, in reply to a `status` request. */
 export type HotStatusEvent = { kind: 'status'; status: HotStatus };
 
-/** The session could not carry out a request. */
-export type HotFailedEvent = { kind: 'failed'; message: string };
+/**
+ * The session could not carry out a request. `request` names the failed operation when there is
+ * one; an adapter-level failure with no operation fails the current document.
+ */
+export type HotFailedEvent = { kind: 'failed'; request?: number; message: string };
 
 /** Every session-to-client message. */
 export type HotEvent =
@@ -169,6 +207,7 @@ export type HotEvent =
     | HotSwapRejectedEvent
     | HotCellCompleteEvent
     | HotDocumentCompleteEvent
+    | HotReloadedEvent
     | HotExitEvent
     | HotStatusEvent
     | HotFailedEvent;
