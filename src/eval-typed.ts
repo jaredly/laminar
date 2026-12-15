@@ -47,6 +47,13 @@ import {
     type Run,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
+import type { DefinitionTable } from './hot/table.ts';
+import {
+    flowFingerprint,
+    programDefinitionFingerprints,
+    typeFingerprint,
+    unitSchemeFingerprint,
+} from './hot/fingerprint.ts';
 import {
     charList,
     construct,
@@ -64,7 +71,7 @@ import {
 
 const EMPTY = Symbol('empty-place');
 type Variant = { kind: 'variant'; name: string; items: Data[] };
-type FunctionValue = {
+export type FunctionValue = {
     kind: 'function';
     unit: IRUnit;
     fn: IRFunction;
@@ -171,7 +178,34 @@ const frame = (): Frame => ({
     held: new Map(),
     needs: new Map(),
 });
+/**
+ * What a hot session observes while a program runs. Active frames enter and leave by defining
+ * unit; closures report their defining unit; produced value types are recorded against the
+ * frame's defining unit. Optional everywhere: a plain run never calls it.
+ */
+export type LiveTracker = {
+    enter(definition: string): void;
+    leave(definition: string): void;
+    closure(definition: string): void;
+    type(scope: string, fingerprint: string): void;
+};
+/**
+ * Resolve and register definitions through a table instead of the program's own map, and report
+ * liveness. Absent, the evaluator behaves exactly as a plain run does.
+ */
+export type RuntimeLink = {
+    table: DefinitionTable;
+    /** Definitions of this program to evaluate and register; absent means every one. */
+    definitions?: ReadonlySet<string>;
+    /** Evaluate definitions only, not the program's expression units. */
+    definitionsOnly?: boolean;
+    live?: LiveTracker;
+};
 export type ReferenceOptions = {
+    /** Resolve and register definitions through a hot-reload table. */
+    link?: RuntimeLink;
+    /** In hot mode, yield a `poll` host request every this many instructions. */
+    pollEvery?: number;
     /** Execution trace is useful for checking sequencing and diagnosing reference failures. */
     onStep?: (origin: string, operation: Instruction['op']) => void;
     /** Reporting metadata after a checked error's unwind; never changes its source payload. */
@@ -256,6 +290,11 @@ export function executeTypedProgram(
     let step = execution.next();
     while (!step.done) {
         const request = step.value;
+        // A hot session's safe point needs no host input; keep running.
+        if (request.op === 'poll') {
+            step = execution.next(undefined);
+            continue;
+        }
         const missing = (service: string): never => {
             throw new BackendDiagnostic(
                 'reference-runtime',
@@ -313,7 +352,9 @@ function* runTypedProgram(
         IRUnit,
         Map<string, import('./frontend/elaborated.ts').SemanticFlow>
     >();
-    for (const unit of program.units) {
+    const indexUnitTypes = (
+        unit: IRUnit,
+    ): Map<string, import('./frontend/elaborated.ts').SemanticFlow> => {
         const types = new Map<string, import('./frontend/elaborated.ts').SemanticFlow>();
         const index = (b: IRBlock): void =>
             b.instructions.forEach((i) => {
@@ -324,7 +365,19 @@ function* runTypedProgram(
         index(unit.entry);
         unit.functions.forEach((f) => index(f.body));
         valueTypes.set(unit, types);
-    }
+        return types;
+    };
+    for (const unit of program.units) indexUnitTypes(unit);
+    // A closure registered by an earlier program carries that program's unit, which this run
+    // did not index; its code still needs the call contracts its own instructions name.
+    const typesFor = (unit: IRUnit) => valueTypes.get(unit) ?? indexUnitTypes(unit);
+    const link = options.link;
+    const live = link?.live;
+    const pollEvery = options.pollEvery;
+    // A `global` instance of a program definition resolves with that definition's own scheme
+    // fingerprint, not the instantiated call type, so generic code shares one table entry.
+    const definitionFingerprints = link ? programDefinitionFingerprints(program) : undefined;
+    let sincePoll = 0;
     let steps = 0;
     const error = (message: string, origin?: string): never => {
         throw new BackendDiagnostic('reference-runtime', message, origin);
@@ -1156,7 +1209,15 @@ function* runTypedProgram(
             else if (p.lensPlace) f.places.set(p.lensPlace, lens(args[i]));
             else bind(f, p.pattern, owned(data(args[i])));
         });
-        const result = yield* enter(executeBlock(callee.unit, callee.fn.body, f));
+        const frameDefinition = live ? callee.unit.definition : undefined;
+        if (live && frameDefinition) live.enter(frameDefinition);
+        let result: Argument | Raised;
+        try {
+            result = yield* enter(executeBlock(callee.unit, callee.fn.body, f));
+        } finally {
+            // Balanced even when the call suspends and later resumes, or throws.
+            if (live && frameDefinition) live.leave(frameDefinition);
+        }
         const settled = () => {
             if (f.held.size) error('A function kept an owned lens without ending it');
         };
@@ -1185,6 +1246,7 @@ function* runTypedProgram(
     };
     const executeBlock = function* (u: IRUnit, b: IRBlock, f: Frame): Run<Argument | Raised> {
         const oldPlaces = new Set(f.places.keys());
+        const liveScope = live ? (u.definition ?? u.id) : undefined;
         /**
          * Call an already-read callable. A direct native call uses this same path, so its
          * arguments finish, checked errors unwind, and a computed lens result scopes alike.
@@ -1276,8 +1338,15 @@ function* runTypedProgram(
                     i.origin,
                 );
             options.onStep?.(i.origin, i.op);
+            // A hot session's safe point; it is not a language step of its own.
+            if (pollEvery && ++sincePoll >= pollEvery) {
+                sincePoll = 0;
+                yield { op: 'poll' };
+            }
             if (i.op === 'bind') {
                 bind(f, i.pattern, owned(data(take(f, i.value))));
+                if (live && liveScope)
+                    live.type(liveScope, typeFingerprint(i.pattern.type, u.signature.quantified));
                 continue;
             }
             if (i.op === 'borrow') {
@@ -1367,15 +1436,26 @@ function* runTypedProgram(
                         };
                     else {
                         const foreign = options.foreign?.get(i.instance.definition);
-                        result = foreign
-                            ? {
-                                  kind: 'native',
-                                  name: i.instance.definition,
-                                  throws,
-                                  foreign,
-                              }
-                            : (definitions.get(i.instance.definition) ??
-                              error('Unavailable definition', i.origin));
+                        if (foreign)
+                            result = {
+                                kind: 'native',
+                                name: i.instance.definition,
+                                throws,
+                                foreign,
+                            };
+                        else if (link && definitionFingerprints) {
+                            // The table matches the signature this code was compiled against.
+                            const fingerprint = definitionFingerprints.get(i.instance.definition);
+                            const entry = fingerprint
+                                ? link.table.resolve(i.instance.definition, fingerprint)
+                                : undefined;
+                            result = entry
+                                ? (entry.value as FunctionValue)
+                                : error('Unavailable definition', i.origin);
+                        } else
+                            result =
+                                definitions.get(i.instance.definition) ??
+                                error('Unavailable definition', i.origin);
                     }
                     break;
                 }
@@ -1435,12 +1515,13 @@ function* runTypedProgram(
                         reusable: false,
                         used: false,
                     };
+                    if (live) live.closure(u.definition ?? u.id);
                     break;
                 }
                 case 'call': {
                     const fn = data(take(f, i.callee)),
                         args = i.args.map((id) => take(f, id));
-                    const sourceCallType = valueTypes.get(u)!.get(i.callee)!;
+                    const sourceCallType = typesFor(u).get(i.callee)!;
                     if (sourceCallType.tag !== 'plain' || sourceCallType.value.tag !== 'fn')
                         return error('Missing concrete call contract');
                     const returned = yield* performCall(
@@ -1538,6 +1619,11 @@ function* runTypedProgram(
                         for (const key of f.places.keys())
                             if (!before.has(key)) f.places.delete(key);
                         f.values.set(i.caught.id, inner.error);
+                        if (live && liveScope)
+                            live.type(
+                                liveScope,
+                                flowFingerprint(i.caught.type, u.signature.quantified),
+                            );
                         inner = yield* enter(executeBlock(u, i.handler, f));
                         if (isRaised(inner)) return inner;
                     }
@@ -1623,6 +1709,8 @@ function* runTypedProgram(
             }
             if (i.out.type.tag === 'plain') mark(result, i.out.type.value);
             f.values.set(i.out.id, result);
+            if (live && liveScope)
+                live.type(liveScope, flowFingerprint(i.out.type, u.signature.quantified));
         }
         const result = take(f, b.result);
         const retire = () => {
@@ -1651,6 +1739,7 @@ function* runTypedProgram(
         }
         for (const u of program.units) {
             if (!u.definition) continue;
+            if (link?.definitions && !link.definitions.has(u.definition)) continue;
             const value = data(yield* run(u));
             if (
                 !value ||
@@ -1662,13 +1751,17 @@ function* runTypedProgram(
                 return error('A reusable definition must be a closed function');
             value.reusable = true;
             definitions.set(u.definition, value);
+            // The table is keyed by what this definition *is*, not by its source text.
+            if (link) link.table.register(u.definition, unitSchemeFingerprint(u), value);
         }
         // The result is the last expression's, which is the entry a compiled program runs,
         // or in a file with none, the last definition.
-        const expressions = program.units.filter((u) => !u.definition);
+        const expressions = link?.definitionsOnly ? [] : program.units.filter((u) => !u.definition);
         const last = program.units.at(-1);
         let result: Argument =
-            !expressions.length && last ? definitions.get(last.definition!)! : null;
+            !expressions.length && last?.definition
+                ? (definitions.get(last.definition) ?? null)
+                : null;
         for (const u of expressions) {
             // Earlier expression roots are affine results discarded by this last-result test runner.
             // Reusable definitions own no captures and are not disposed here.

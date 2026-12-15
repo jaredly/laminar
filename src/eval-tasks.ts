@@ -18,7 +18,12 @@
 export type HostRequest =
     | { op: 'input' }
     | { op: 'key'; milliseconds: number }
-    | { op: 'platform'; kind: string; payload?: unknown };
+    | { op: 'platform'; kind: string; payload?: unknown }
+    /**
+     * A safe point a hot session asked for: the host may apply a pending swap or run a queued
+     * cell before answering. It carries no data; any answer resumes the program.
+     */
+    | { op: 'poll' };
 /** Reply to a built-in line or key request, which can fail with a declared I/O error. */
 export type HostReply = string | { kind: 'host-error'; message: string };
 
@@ -119,6 +124,7 @@ export function* schedule<T>(
                 case 'input':
                 case 'key':
                 case 'platform':
+                case 'poll':
                     resume = yield request;
                     break;
             }
