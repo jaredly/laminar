@@ -129,12 +129,15 @@ export function runHotCommand(request: HotCommandRequest): number {
 
     /** One map for the session's lifetime; its entries change only when the platform does. */
     const foreign = new Map<string, ForeignOperation>();
-    let foreignPlatform: string | undefined;
+    let foreignKey: string | undefined;
 
     const selectForeign = (platform: string, operations?: readonly { id: string }[]): void => {
         // The same host keeps its random stream across a swap; its file store lives in `files`.
-        if (platform === foreignPlatform) return;
-        foreignPlatform = platform;
+        // A contract edit that adds or removes an operation does rebuild it, because the map is
+        // keyed by canonical operation identity.
+        const key = `${platform}\0${(operations ?? []).map((one) => one.id).join(',')}`;
+        if (key === foreignKey) return;
+        foreignKey = key;
         foreign.clear();
         if (platform !== demoIoPlatformId || !operations) return;
         for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))

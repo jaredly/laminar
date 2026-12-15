@@ -167,7 +167,7 @@ class CompiledTsHotSession implements HotSession {
             });
             this.#rt = started.rt;
             this.#programDefs = started.defs;
-            this.#replRt = createTsRuntime();
+            this.#replRt = this.#newReplRuntime();
             this.#replDefs = Object.create(this.#programDefs);
             this.#execution = started.execution;
             this.#status = this.#statusOf(this.#entry ? 'running' : 'idle');
@@ -329,7 +329,7 @@ class CompiledTsHotSession implements HotSession {
         );
         // Rebuild the REPL table above the new program table and replay the survivors' definitions
         // in order, so a later cell resolves them at the candidate's fingerprints.
-        this.#replRt = createTsRuntime();
+        this.#replRt = this.#newReplRuntime();
         this.#replDefs = Object.create(this.#programDefs);
         const replay = this.#replaySurvivors(pending.source, pending.path, pending.survivors);
         if (!replay.ok) return replay;
@@ -479,6 +479,16 @@ class CompiledTsHotSession implements HotSession {
             }
         }
         return found;
+    }
+
+    /**
+     * The long-lived runtime REPL definitions are compiled against. It needs the host too: a
+     * definition that prints runs with this runtime when a later cell calls it.
+     */
+    #newReplRuntime(): TsRuntime {
+        const rt = createTsRuntime();
+        rt.setHost(this.#options.stdout ? { stdout: this.#options.stdout } : {});
+        return rt;
     }
 
     /** Re-check survivors against the current document and register their definitions in order. */
