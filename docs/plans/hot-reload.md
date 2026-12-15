@@ -416,7 +416,7 @@ Implementation notes (deviations from the sketch above):
 - `bun run format:check` reports a pre-existing, unrelated issue in
   `examples/platforms/stepper/platform/host/wasm/index.html`; every touched file was formatted.
 
-### 6. Compiled TypeScript hot reload — **complex**
+### 6. Compiled TypeScript hot reload — **complex** — **done**
 
 - `src/backends/ts/lower.ts`: optional hot mode emits a definition object keyed by
   definition + scheme fingerprint, resolves `global` call sites through it, accepts an external
@@ -428,6 +428,41 @@ Implementation notes (deviations from the sketch above):
 - `web/repl.worker.ts`: TS documents and cells run on the live TS runtime in hot mode.
 - Tests: `test/hot-ts.test.ts` and the web worker test — body swap keeps a counter; a signature
   change refuses; a cell sees and updates state.
+
+Implementation notes (deviations from the sketch above):
+
+- The helpers live in `src/hot/ts-runtime.ts` (compilation against a caller runtime/table, document
+  start, definition registration, cell evaluation) and `src/hot/ts-session.ts` (`TsHotSession`,
+  which implements the reference `HotSession` control surface). `web/hot.worker.ts` chooses it for
+  `engine: 'ts'`; the protocol, driver and UI are unchanged. The driver still requests
+  `reference`; selecting TS hot in the UI is the backend-policy phase.
+- Hot emission is strictly gated by `TsOptions.hot`/`registerOnly`; the non-hot path is unchanged.
+  A hot module takes `rt` and `__lm_defs` as factory parameters, resolves every program definition
+  as `__lm_defs[definitionTableKey(...)]`, and emits `__lm_register(only)`. Hot lowering keeps every
+  definition (no entry-reachability pruning) so a REPL cell can call any document definition.
+- Self tail calls keep their loop. Each iteration first checks whether the table entry still names
+  the running function; after a body swap it delegates the current parameters to the new body, so a
+  suspended frame's next iteration runs the swapped code. Live frames still finish the body they
+  are already executing.
+- Agreement is conservative, not live-tracked: every definition in the current program must still
+  exist in the candidate with the same scheme fingerprint. A body edit agrees; a signature change
+  or a removal is a `definition` disagreement. Hosted schemes and the platform are compared as in
+  the reference session.
+- A cell's declarations are compiled against a long-lived REPL runtime and installed in
+  `replDefs = Object.create(programDefs)`; its expression then runs on a fresh scheduler runtime
+  over that table. Document functions called from a cell keep the live document runtime. A swap
+  rebuilds both the REPL table and its runtime and replays the survivors' definitions in order;
+  declaration-only survivors are registered lazily by the next expression cell, as in the
+  reference session.
+- A definitions-only document is hot-compiled without an entry and stays idle; `start` never runs
+  expressions, so the worker pumps the entry at the first safe point.
+- Tests: `test/hot-ts.test.ts` covers registration/table lookup, register-only filtering, an old
+  call site resolving a swapped body, a changed signature creating a second key, and a suspended
+  self-tail loop delegating to the new body. `test/web-hot-worker.test.ts` drives the real worker
+  bundle with `engine: 'ts'`: a demo-io tick program suspends for a key, declaration and expression
+  cells work, a body swap prints the new body after a key while output is retained, a Float
+  parameter is refused with a disagreement naming `tick`, and a cell fault keeps the program
+  suspended and usable.
 
 ### 7. Backend policy, docs and acceptance — **simple**
 

@@ -46,6 +46,7 @@ import {
 } from './wire.ts';
 import { countUses } from '../../optimized-ir/native.ts';
 import { nativeNamesInCategory } from '../../native-semantics.ts';
+import { definitionTableKey, unitSchemeFingerprint } from '../../hot/fingerprint.ts';
 import {
     identifier,
     printExpression,
@@ -130,6 +131,15 @@ export type TsOptions = {
          */
         readonly values: string;
     };
+    /**
+     * Hot-reload emission (docs/plans/hot-reload.md): the caller supplies the runtime and the
+     * definition table as the factory parameters `rt` and `__lm_defs`. Every program definition
+     * resolves through that table by definition + scheme fingerprint, and the module also emits
+     * `__lm_register(only)` to install its definitions without running the entry.
+     */
+    hot?: true;
+    /** Hot mode: emit definitions and `__lm_register` only, with no program entry. */
+    registerOnly?: true;
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
 
@@ -230,6 +240,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const descriptors = reportingDescriptors(program.nominalTypes);
     const exact = (program.ints ?? options.ints) === 'exact';
     const js = options.javascript ?? false;
+    const hot = options.hot === true;
+    if (options.registerOnly && !hot)
+        throw new BackendDiagnostic('ts-hot', 'registerOnly requires hot emission');
     let castCount = 0;
     const cast = (value: string, type: string, erased = false): string => {
         castCount += erased ? 2 : 1;
@@ -275,6 +288,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
               })
             : undefined;
     const units = new Map(program.units.filter((u) => u.definition).map((u) => [u.definition!, u]));
+    if (hot && (library || options.reference))
+        throw new BackendDiagnostic(
+            'ts-hot',
+            'Hot emission supports neither library exports nor the reference interface',
+        );
+    /** The definition table key of an emitted definition unit. */
+    const tableKey = (unit: IRUnit): string =>
+        definitionTableKey(unit.definition!, unitSchemeFingerprint(unit));
     const roots: IRUnit[] = [];
     if (library) {
         const seen = new Set<string>();
@@ -307,7 +328,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             }
     };
     roots.forEach(visit);
-    for (const id of units.keys()) if (!reached.has(id)) units.delete(id);
+    // A hot session registers every definition so a REPL cell may call any of them, even one the
+    // document's entry does not reach. The non-hot emitters keep pruning to the entry's cones.
+    if (!hot) for (const id of units.keys()) if (!reached.has(id)) units.delete(id);
     const helperCount = Math.max(
         0,
         ...program.imports.map((i) => i.quantified.length),
@@ -332,6 +355,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         moduleNames.taken.add('createProgram');
         moduleNames.taken.add('hostOperations');
         moduleNames.taken.add(options.reference.qualifier);
+    }
+    // The factory parameters and registration entry a hot module closes over.
+    if (hot) {
+        moduleNames.taken.add('__lm_defs');
+        moduleNames.taken.add('__lm_register');
     }
     for (const u of [...units.values(), ...(library ? [] : roots)]) {
         if (u.definition) {
@@ -717,9 +745,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         );
         // Instantiation expressions retain the Instance even when contextual inference
         // would choose a different generic instantiation. JavaScript needs only the name.
-        if (!ds.length) return name(i.definition) + typeArgs(ts);
+        // Hot mode resolves the entry through the caller's definition table, so a call site
+        // compiled in an earlier generation reaches the current body for its fingerprint.
+        const entry = hot ? `__lm_defs[${q(tableKey(u))}]` : name(i.definition);
+        if (!ds.length) return entry + typeArgs(ts);
         const captured = ds.map((_, k) => `dict${k}`);
-        const reference = `((${t.args.map((a, k) => `a${k}${annotation(flow(a))}`).join(',')}) => ${name(i.definition)}${typeArgs(ts)}(${[...captured, ...t.args.map((_, k) => `a${k}`)].join(',')}))`;
+        const reference = `((${t.args.map((a, k) => `a${k}${annotation(flow(a))}`).join(',')}) => ${entry}${typeArgs(ts)}(${[...captured, ...t.args.map((_, k) => `a${k}`)].join(',')}))`;
         return `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}${annotation(`Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`)}`).join(',')})=>${reference})(${ds})`;
     };
     type FunctionPlan = {
@@ -2467,7 +2498,30 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
               ? `const pending${annotation('{ok:()=>Run<void>;lens:()=>Run<void>;prepare:()=>Run<void>;raised:()=>Run<void>}[]')}=[]; const drain=function* (raised${annotation('boolean')},lens=false){while(pending.length){const step=pending.pop()${nonNull};if(raised)yield* step.raised();else if(lens)yield* step.lens();else yield* step.ok();}};const settle=function* (result${annotation(flow(f.type.result))})${annotation(`Run<${flow(f.type.result)}>`)}{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)yield* pending[k]${nonNull}.prepare();return rt.scoped(result,function*(){yield* drain(false,true);});` : 'yield* drain(false);return result;'}};`
               : `const pending${annotation('{ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]')}=[]; const drain=(raised${annotation('boolean')},lens=false)=>{while(pending.length){const step=pending.pop()${nonNull};if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result${annotation(flow(f.type.result))})${annotation(flow(f.type.result))}=>{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)pending[k]${nonNull}.prepare();return rt.scoped(result,()=>drain(false,true));` : 'drain(false);return result;'}};`;
         const guarded = plan.pending || plan.context;
-        const prologue = `${plan.context ? 'const entryContext=rt.context();' : ''}${continuation}${guarded ? 'try {' : ''}${plan.tail ? 'tail: while(true) {' : ''}`;
+        // Hot mode keeps the self-tail loop, but a swap must reach the next iteration: when the
+        // table entry for this definition no longer names this function, the loop delegates the
+        // rest of the computation to the current body with the already-rebound parameters. An
+        // unchanged entry loops as usual, so the optimization is unchanged when nothing swapped.
+        const dispatch =
+            hot && plan.tail && declaration
+                ? (() => {
+                      const key = q(tableKey(u));
+                      const arguments_ = [
+                          ...[...(required.get(declaration) ?? [])].map((p) => 'num_' + name(p)),
+                          ...parameterNames,
+                      ];
+                      const invoke = suspending
+                          ? `yield* rt.call(__lm_defs[${key}],[${arguments_.join(',')}])`
+                          : `__lm_defs[${key}](${arguments_.join(',')})`;
+                      const result = plan.pending
+                          ? suspending
+                              ? `yield* settle(${invoke})`
+                              : `settle(${invoke})`
+                          : invoke;
+                      return `if(__lm_defs[${key}]!==${name(declaration)}){return ${result};}`;
+                  })()
+                : '';
+        const prologue = `${plan.context ? 'const entryContext=rt.context();' : ''}${continuation}${guarded ? 'try {' : ''}${plan.tail ? 'tail: while(true) {' : ''}${dispatch}`;
         const epilogue = `${plan.tail ? '}' : ''}${guarded ? '}' : ''}${plan.pending ? `catch(error){if(error instanceof LaminarThrow)${suspending ? 'yield* ' : ''}drain(true);throw error;}` : ''}${plan.context ? 'finally{rt.restoreContext(entryContext);}' : ''}`;
         // Place cells live inside each loop iteration: deferred continuations must
         // retain that iteration's storage rather than observe the next parameters.
@@ -2487,7 +2541,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         })
         .join('\n');
     const expressions = library ? [] : program.units.filter((u) => !u.definition);
-    if (!library && !expressions.length)
+    // A hot document may be definitions-only: the session registers them and stays idle, and a
+    // register-only module never runs an entry even when one exists.
+    if (!hot && !library && !expressions.length)
         throw new BackendDiagnostic('missing-entry', 'No top-level expression');
     const mains = expressions.map((u) =>
         functionCode(
@@ -2512,11 +2568,23 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         .join('\n');
     const hostType = annotation('TsHost');
     const entry =
-        expressions.length > 0
-            ? suspending
-                ? `${expressions.length === 1 ? mains[0] : `function* program() {${steps}}`}\n\n${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return rt.runProgram(program());}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return yield* rt.scheduleProgram(program());}`
-                : `${expressions.length === 1 ? mains[0] : `function program() {${steps}}`}\n\n${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return program();}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return program();}`
-            : '';
+        hot && (options.registerOnly || !expressions.length)
+            ? ''
+            : expressions.length > 0
+              ? suspending
+                  ? `${expressions.length === 1 ? mains[0] : `function* program() {${steps}}`}\n\n${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return rt.runProgram(program());}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return yield* rt.scheduleProgram(program());}`
+                  : `${expressions.length === 1 ? mains[0] : `function program() {${steps}}`}\n\n${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return program();}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return program();}`
+              : '';
+    // Installs this module's definitions into the caller's table without running anything. A
+    // module may be compiled just for this (registerOnly), or as a full hot module.
+    const registration = hot
+        ? `function __lm_register(only) {${[...units.values()]
+              .map((u) => {
+                  const key = q(tableKey(u));
+                  return `if(!only||only.includes(${key}))__lm_defs[${key}]=${name(u.definition!)};`;
+              })
+              .join('')}}`
+        : '';
     const declarationsPart = js
         ? ''
         : `${declarations()}\n${expressions
@@ -2599,6 +2667,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             optimized,
         };
     }
-    const code = `${typeImport}${hostImport}${declarationsPart}${adapters}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
+    const code = hot
+        ? `${definitions}\n${registration}\n${entry}`
+        : `${typeImport}${hostImport}${declarationsPart}${adapters}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${guardState}${wrappers.join('\n')}\n${entry}\n${libraryEntry}`;
     return { code, castCount, optimized };
 }

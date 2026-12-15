@@ -166,6 +166,118 @@ it('keeps one worker, appends cell output and hot-swaps a running body', async (
     driver.dispose();
 });
 
+it('hot-reloads the compiled TypeScript engine: cells, body swaps and agreement', async () => {
+    const { send, messages } = rawWorker(await workerBundle);
+    const output = () =>
+        messages.flatMap((message) => (message.kind === 'output' ? [message.text] : [])).join('');
+    send({
+        kind: 'load',
+        request: 1,
+        source: tickSource('tick'),
+        path: tickPath,
+        engine: 'ts',
+    });
+    await tick();
+
+    expect(messages.find((message) => message.kind === 'ready')).toMatchObject({
+        kind: 'ready',
+        request: 1,
+        platform: demoIoPlatformId,
+        entry: true,
+        status: { kind: 'running', platform: demoIoPlatformId, entry: true },
+    });
+    expect(output()).toContain('tick 0');
+    const first = messages.find((message) => message.kind === 'suspended');
+    expect(first).toMatchObject({
+        kind: 'suspended',
+        suspension: { kind: 'key', payload: { milliseconds: 60_000 } },
+    });
+    if (first?.kind !== 'suspended') return;
+
+    // The running document keeps going while cells and swaps run on the same table.
+    send({
+        kind: 'eval',
+        request: 9,
+        accepted: [],
+        cell: { id: 'twice', text: 'fn twice(n) { n * 2 }' },
+    });
+    const declared = messages.at(-1);
+    expect(declared).toMatchObject({
+        kind: 'cell-complete',
+        request: 9,
+        outcome: { kind: 'declared' },
+    });
+    const ledger =
+        declared?.kind === 'cell-complete' && declared.outcome.kind === 'declared'
+            ? [declared.outcome.fragment]
+            : [];
+    send({ kind: 'eval', request: 10, accepted: ledger, cell: { id: 'call', text: 'twice(21)' } });
+    expect(messages.at(-1)).toMatchObject({
+        kind: 'cell-complete',
+        request: 10,
+        outcome: { kind: 'value', value: '42', type: 'Int' },
+    });
+    expect(output()).toContain('tick 0');
+
+    // A body-only edit agrees. Applying it keeps the suspended frame; its next iteration
+    // resolves the swapped entry and prints the new body.
+    send({
+        kind: 'swap-check',
+        request: 11,
+        source: tickSource('step'),
+        path: tickPath,
+        accepted: ledger,
+    });
+    const checked = messages.at(-1);
+    expect(checked).toMatchObject({
+        kind: 'swap-checked',
+        request: 11,
+        disagreements: [],
+    });
+    if (checked?.kind !== 'swap-checked') return;
+    send({ kind: 'swap-apply', request: 12, token: checked.token });
+    expect(messages.at(-1)).toMatchObject({ kind: 'swapped', request: 12 });
+
+    send({ kind: 'reply', request: first.request, value: 'b' });
+    await tick();
+    expect(output()).toContain('step 1');
+    expect(output()).toContain('tick 0');
+
+    // A parameter-type change disagrees conservatively and names the definition.
+    send({
+        kind: 'swap-check',
+        request: 13,
+        source: floatTickSource('step'),
+        path: tickPath,
+        accepted: ledger,
+    });
+    expect(messages.at(-1)).toMatchObject({
+        kind: 'swap-checked',
+        request: 13,
+        disagreements: [expect.objectContaining({ kind: 'definition', name: 'tick' })],
+    });
+
+    // A cell fault leaves the document suspended and usable.
+    send({
+        kind: 'eval',
+        request: 14,
+        accepted: ledger,
+        cell: { id: 'boom', text: 'panic("boom")' },
+    });
+    expect(messages.at(-1)).toMatchObject({
+        kind: 'cell-complete',
+        request: 14,
+        outcome: { kind: 'error' },
+    });
+    send({ kind: 'status', request: 15 });
+    expect(messages.at(-1)).toMatchObject({
+        kind: 'status',
+        status: { kind: 'suspended', platform: demoIoPlatformId, entry: true },
+    });
+    send({ kind: 'stop', request: 16 });
+    expect(messages.at(-1)).toEqual({ kind: 'exit' });
+});
+
 it('reports a cell fault and keeps the program and its definitions usable', async () => {
     const { driver } = await driverFor();
     driver.start(tickSource('tick'), undefined, { path: tickPath });

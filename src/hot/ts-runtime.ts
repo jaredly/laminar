@@ -1,0 +1,220 @@
+/**
+ * Compiled-TypeScript hot runtime (docs/plans/hot-reload.md, design decision 7).
+ *
+ * A hot module never allocates a runtime or a definition table of its own: `compileHotTs` passes
+ * the caller's runtime and table as free parameters and returns `register`, which installs the
+ * module's definitions without running its entry. A document keeps one runtime and table for its
+ * swaps; a cell gets a fresh scheduler runtime but registers its declarations in the long-lived
+ * REPL runtime, so a later cell can still call them.
+ *
+ * This module is browser-safe: it imports the compiler and the TS runtime, never Node.
+ */
+import { lowerTs } from '../backends/ts/lower.ts';
+import * as numeric from '../backends/ts/numeric.ts';
+import * as runtime from '../backends/ts/runtime.ts';
+import { tsValueToReplValue } from '../backends/ts/repl-value.ts';
+import { BackendDiagnostic } from '../backend/target.ts';
+import { definitionTableKey, unitSchemeFingerprint } from './fingerprint.ts';
+import type { ReplPreparedExpression } from '../repl.ts';
+import type { TypedProgram } from '../typed-ir/typed-ir.ts';
+
+export type TsRuntime = ReturnType<typeof runtime.createRuntime>;
+/** Definitions resolve by `definitionTableKey`, so a null prototype object is enough. */
+export type HotTsDefinitions = Record<string, unknown>;
+
+export type HotTsHost = {
+    /** The platform host's operation record, by adapter symbol. */
+    hostOperationsRecord?: Record<string, (...args: any[]) => unknown>;
+    /** Hosted operation definition id -> adapter symbol. */
+    hostOperationsMap?: ReadonlyMap<string, string>;
+};
+
+/** A hot-compiled module: definition installation plus, for a document, its entry. */
+export type HotTsCompiled = {
+    /** Install definitions; `only` limits installation to the given table keys. */
+    register(only?: readonly string[]): void;
+    definitions: HotTsDefinitions;
+    main?(host?: unknown): unknown;
+    startProgram?(host?: unknown): Generator<runtime.HostRequest, unknown, unknown>;
+    optimized: ReturnType<typeof lowerTs>['optimized'];
+};
+
+export type CompileHotTsOptions = HotTsHost & {
+    rt: TsRuntime;
+    defs: HotTsDefinitions;
+    registerOnly?: boolean;
+};
+
+/** A fresh suspending runtime for the browser TS engine. */
+export function createTsRuntime(): TsRuntime {
+    return runtime.createRuntime({ suspending: true });
+}
+
+/**
+ * Lower a program in hot mode and instantiate it against the caller's runtime and table. The
+ * generated factory parameters are `rt`, `__lm_defs` and the host operation record; the numeric
+ * and runtime helpers are ordinary free variables, exactly as `compileTsJavaScript` supplies them.
+ */
+export function compileHotTs(program: TypedProgram, options: CompileHotTsOptions): HotTsCompiled {
+    const lowered = lowerTs(program, {
+        javascript: true,
+        suspending: true,
+        hot: true,
+        ...(options.registerOnly ? { registerOnly: true as const } : {}),
+        ...(options.hostOperationsMap ? { hostOperations: options.hostOperationsMap } : {}),
+    });
+    const hasEntry =
+        !options.registerOnly && lowered.optimized.body.units.some((unit) => !unit.definition);
+    const values: Record<string, unknown> = { ...runtime, ...numeric };
+    const names = Object.keys(values);
+    const factory = new Function(
+        'rt',
+        '__lm_defs',
+        '__laminar_host',
+        ...names,
+        `${lowered.code}\nreturn {register: __lm_register, definitions: __lm_defs${
+            hasEntry ? ', main, startProgram' : ''
+        }};`,
+    ) as (...args: unknown[]) => {
+        register(only?: readonly string[]): void;
+        definitions: HotTsDefinitions;
+        main?(host?: unknown): unknown;
+        startProgram?(host?: unknown): Generator<runtime.HostRequest, unknown, unknown>;
+    };
+    const module = factory(
+        options.rt,
+        options.defs,
+        options.hostOperationsRecord ?? {},
+        ...names.map((name) => values[name]),
+    );
+    return {
+        register: module.register,
+        definitions: module.definitions,
+        optimized: lowered.optimized,
+        ...(module.main ? { main: module.main } : {}),
+        ...(module.startProgram ? { startProgram: module.startProgram } : {}),
+    };
+}
+
+export type HotTsDocument = {
+    rt: TsRuntime;
+    defs: HotTsDefinitions;
+    /** The paused entry, absent for a definitions-only document. */
+    execution?: Generator<runtime.HostRequest, unknown, unknown>;
+};
+
+/** Start a document: one runtime, one table, and the entry paused before its first step. */
+export function startHotTsDocument(
+    program: TypedProgram,
+    options: HotTsHost & { stdout?: (text: string) => void } = {},
+): HotTsDocument {
+    const rt = createTsRuntime();
+    const defs: HotTsDefinitions = Object.create(null);
+    const compiled = compileHotTs(program, { ...options, rt, defs });
+    compiled.register();
+    return {
+        rt,
+        defs,
+        ...(compiled.startProgram
+            ? { execution: compiled.startProgram(options.stdout ? { stdout: options.stdout } : {}) }
+            : {}),
+    };
+}
+
+/** Install a program's definitions into an existing runtime and table. */
+export function registerHotTsProgram(
+    program: TypedProgram,
+    options: HotTsHost & {
+        rt: TsRuntime;
+        defs: HotTsDefinitions;
+        only?: readonly string[];
+    },
+): void {
+    const compiled = compileHotTs(program, { ...options, registerOnly: true });
+    compiled.register(options.only ? [...options.only] : undefined);
+}
+
+/** The table keys a cell should install: its own and its ledger's, never the document's. */
+export function promptDefinitionKeys(
+    program: TypedProgram,
+    documentDefinitions: ReadonlySet<string>,
+): string[] {
+    return program.units.flatMap((unit) =>
+        unit.definition && !documentDefinitions.has(unit.definition)
+            ? [definitionTableKey(unit.definition, unitSchemeFingerprint(unit))]
+            : [],
+    );
+}
+
+export type EvalHotTsCellOptions = HotTsHost & {
+    /** The long-lived runtime REPL definitions are compiled against. */
+    replRt: TsRuntime;
+    /** The REPL table layered over the document table. */
+    replDefs: HotTsDefinitions;
+    /** Definitions the running document owns; a cell never registers them in the REPL table. */
+    documentDefinitions?: ReadonlySet<string>;
+    stdout?: (text: string) => void;
+};
+
+const cellError = (error: unknown): unknown =>
+    error instanceof runtime.LaminarTrap
+        ? new BackendDiagnostic(error.code, error.message, undefined, error.source)
+        : error;
+
+/**
+ * Run one checked cell against the live REPL table. Its declarations are registered first (by a
+ * register-only module compiled against the long-lived REPL runtime), then the expression runs on
+ * a fresh scheduler runtime. A cell may not suspend for input, key or a platform operation: the
+ * running program owns them.
+ */
+export function evalHotTsCell(
+    prepared: ReplPreparedExpression,
+    options: EvalHotTsCellOptions,
+): ReturnType<ReplPreparedExpression['fault']> {
+    const hostOperationsMap = prepared.hosted?.hostOperations ?? options.hostOperationsMap;
+    const host: HotTsHost = {
+        ...(options.hostOperationsRecord
+            ? { hostOperationsRecord: options.hostOperationsRecord }
+            : {}),
+        ...(hostOperationsMap ? { hostOperationsMap } : {}),
+    };
+    try {
+        registerHotTsProgram(prepared.program, {
+            ...host,
+            rt: options.replRt,
+            defs: options.replDefs,
+            only: promptDefinitionKeys(
+                prepared.program,
+                options.documentDefinitions ?? new Set<string>(),
+            ),
+        });
+        const cellRt = createTsRuntime();
+        const compiled = compileHotTs(prepared.program, {
+            ...host,
+            rt: cellRt,
+            defs: options.replDefs,
+        });
+        if (!compiled.startProgram) return prepared.finish(undefined);
+        const execution = compiled.startProgram(options.stdout ? { stdout: options.stdout } : {});
+        for (;;) {
+            const step = execution.next();
+            if (step.done) {
+                const body = compiled.optimized.body;
+                const root = body.units.findLast((unit) => !unit.definition)!;
+                return prepared.finish(
+                    tsValueToReplValue(step.value, root.signature.type, body.imports),
+                );
+            }
+            // The TS engine yields only host requests; there is no poll operation.
+            if ((step.value as { op: string }).op === 'poll') continue;
+            return prepared.fault(
+                new BackendDiagnostic(
+                    'hot-cell-suspends',
+                    'A REPL cell cannot wait for input; the running program owns input',
+                ),
+            );
+        }
+    } catch (error) {
+        return prepared.fault(cellError(error));
+    }
+}

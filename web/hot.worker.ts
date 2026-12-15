@@ -11,6 +11,8 @@ import {
     type HotSession,
     type HotStep,
 } from '../src/hot/session.ts';
+import { createTsHotSession } from '../src/hot/ts-session.ts';
+import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
 import type {
     HotDocumentSummary,
     HotEvent,
@@ -92,6 +94,8 @@ let buffered = '';
 let currentCell: string | undefined;
 /** The suspension request waiting for a reply, if any. */
 let awaiting: number | undefined;
+/** The engine running the current document, so its final value is decoded the same way. */
+let engine: 'reference' | 'ts' = 'reference';
 
 /** The document's diagnostics, rendered the way the playground renders them. */
 function renderDiagnostics(
@@ -141,7 +145,13 @@ function checkProgram(source: string, path: string | undefined): Precheck {
                     sources: checked.sources,
                     platform: selected,
                     ...(checked.hosted
-                        ? { hosted: { platform: selected, operations: checked.hosted.operations } }
+                        ? {
+                              hosted: {
+                                  platform: selected,
+                                  operations: checked.hosted.operations,
+                                  hostOperations: checked.hosted.hostOperations,
+                              },
+                          }
                         : {}),
                     entry,
                     summary: playgroundDocumentSummary(source, checked),
@@ -245,12 +255,22 @@ function completeDocument(value: unknown): void {
         return;
     }
     const type = info?.program.units.findLast((unit) => !unit.definition)?.signature.type;
+    // The compiled engine returns its own runtime values; decode the same way the REPL does.
+    let shown = value;
+    if (engine === 'ts' && type) {
+        try {
+            shown = tsValueToReplValue(value, type, info?.program.imports ?? []);
+        } catch (error) {
+            fail(documentRequest, messageOf(error));
+            return;
+        }
+    }
     const result: HotProgramOutcome =
         value === null || value === undefined
             ? { kind: 'unit' }
             : platformDocument
               ? { kind: 'platform' }
-              : { kind: 'value', value: formatReplValue(value, type).text };
+              : { kind: 'value', value: formatReplValue(shown, type).text };
     flushOutput();
     send({
         kind: 'document-complete',
@@ -264,9 +284,9 @@ function completeDocument(value: unknown): void {
 }
 
 function handleLoad(request: HotLoadRequest): void {
-    const engine = request.engine ?? 'reference';
-    if (engine !== 'reference') {
-        fail(request.request, `hot reload is not supported on ${engine} in this landing`);
+    const requested = request.engine ?? 'reference';
+    if (requested !== 'reference' && requested !== 'ts') {
+        fail(request.request, `hot reload is not supported on ${requested} in this landing`);
         return;
     }
     // A load replaces any previous session; the bumped generation retires its pump timer.
@@ -283,6 +303,7 @@ function handleLoad(request: HotLoadRequest): void {
     currentCell = undefined;
     awaiting = undefined;
     documentRequest = request.request;
+    engine = requested;
 
     const checked = checkProgram(request.source, request.path);
     typeErrors = checked.typeErrors;
@@ -300,8 +321,8 @@ function handleLoad(request: HotLoadRequest): void {
         fail(request.request, noBrowserHostMessage(selected));
         return;
     }
-    if (hostInfo.engines && !hostInfo.engines.includes('reference')) {
-        fail(request.request, `The \`${selected}\` platform cannot run on reference.`);
+    if (hostInfo.engines && !hostInfo.engines.includes(requested)) {
+        fail(request.request, `The \`${selected}\` platform cannot run on ${requested}.`);
         return;
     }
 
@@ -322,14 +343,27 @@ function handleLoad(request: HotLoadRequest): void {
             hostPlatform = selected;
         }
         send({ kind: 'platform-selected', platform: selected });
-        session = createHotSession({
-            loadDocument: cachedLoader,
-            makeCellChecker: (source, path) =>
-                playgroundPromptChecker(source, { typeErrors: 'defer', path }),
-            ...(host.foreign ? { foreign: host.foreign } : {}),
-            stdout: emit,
-            pollEvery: 1_000,
-        });
+        const makeCellChecker = (source: string, path?: string) =>
+            playgroundPromptChecker(source, { typeErrors: 'defer', path });
+        // Both engines expose the same control surface; only the implementation differs.
+        session =
+            requested === 'ts'
+                ? createTsHotSession({
+                      loadDocument: cachedLoader,
+                      makeCellChecker,
+                      hostOperations: host.hostOperations ?? {},
+                      ...(loaded.hosted?.hostOperations
+                          ? { hostOperationsMap: loaded.hosted.hostOperations }
+                          : {}),
+                      stdout: emit,
+                  })
+                : createHotSession({
+                      loadDocument: cachedLoader,
+                      makeCellChecker,
+                      ...(host.foreign ? { foreign: host.foreign } : {}),
+                      stdout: emit,
+                      pollEvery: 1_000,
+                  });
         if (request.full) {
             const reloaded = session.fullReload(
                 request.source,
@@ -506,6 +540,7 @@ function handleReset(): void {
     awaiting = undefined;
     documentRequest = undefined;
     precheck = undefined;
+    engine = 'reference';
     send({ kind: 'status', status: { kind: 'idle', entry: false } });
 }
 

@@ -52,7 +52,12 @@ export type HotProgramInfo = {
     sources?: string | SourceRegistry;
     platform?: string;
     /** The hosted operations a platform document links, so their schemes join the contract. */
-    hosted?: { platform: string; operations: readonly { id: string }[] };
+    hosted?: {
+        platform: string;
+        operations: readonly { id: string }[];
+        /** Hosted definition id -> adapter symbol, for a compiled engine that binds a host record. */
+        hostOperations?: ReadonlyMap<string, string>;
+    };
     /** Whether the document has an entry expression to run; defaults to whether it has one. */
     entry?: boolean;
     /**
@@ -174,7 +179,7 @@ export type HotSession = {
     reset(): void;
 };
 
-type HostedFingerprints = {
+export type HostedFingerprints = {
     platform: string;
     operations: Map<string, { fingerprint: string; scheme: IRScheme }>;
 };
@@ -206,7 +211,7 @@ const unitMap = (program: TypedProgram): Map<string, IRUnit> => {
 };
 
 /** The hosted operations' scheme fingerprints, matched against the program's imports. */
-function hostedFingerprints(info: HotProgramInfo): HostedFingerprints | undefined {
+export function hostedFingerprints(info: HotProgramInfo): HostedFingerprints | undefined {
     const platform = info.hosted?.platform ?? info.platform;
     if (!platform && !info.hosted) return undefined;
     const operations = new Map<string, { fingerprint: string; scheme: IRScheme }>();
@@ -219,7 +224,7 @@ function hostedFingerprints(info: HotProgramInfo): HostedFingerprints | undefine
 }
 
 /** `Console.print` for a hosted operation's canonical identity, or its last path segment. */
-function hostedDisplayName(definition: string): string {
+export function hostedDisplayName(definition: string): string {
     const encoded = definition.split('/definition/')[1];
     if (encoded) {
         try {
@@ -237,7 +242,7 @@ function hostedDisplayName(definition: string): string {
  * session outcome rather than a host checker result, so this adapter carries the declaration and
  * expression inventory across; the outer check recomputes its ledger from those items.
  */
-const standaloneChecker: ReplChecker = (request) => {
+export const standaloneReplChecker: ReplChecker = (request) => {
     const checked = checkReplCell(request.accepted, request.cell);
     if (checked.kind === 'error')
         return { program: emptyProgram(), items: [], diagnostics: [...checked.diagnostics] };
@@ -584,7 +589,7 @@ class ReferenceHotSession implements HotSession {
     }
 
     #checker(source: string, path: string | undefined): ReplChecker {
-        return this.#options.makeCellChecker?.(source, path) ?? standaloneChecker;
+        return this.#options.makeCellChecker?.(source, path) ?? standaloneReplChecker;
     }
 
     #startProgram(program: TypedProgram, definitions: ReadonlySet<string>): Execution {
