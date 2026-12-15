@@ -1,0 +1,11 @@
+Some improvements for the web repl:
+
+- currently if you select 'compiled typescript', that only applies to the initial run; auto reloads and repl items use the reference interpreter. Let's fix this. Once it's fixed, we can drop the per-cell labels too as they'll be redundant.
+- the 'scope' tab has the prelude collapsed by default, but this isn't helpful now that scope is in its own tab. Don't make it be in a <details> at all
+- let's combine the "inspect" pane and the "repl" pane, and only have one dropdown for backend. If the backend supports a REPL, then the repl tab is enabled. if not, then it's disabled with a message. the REPL tab is selected by default if the backend supports a repl, otherwise the "generated source" is selected by default. The default backend is "Typescript"
+- once those panes are combined, then the "scope" and "inferred types" panes should combine, using the current 'inferred types' rendering format. The prelude items wouldn't be clickable, obviously.
+- There should be only one "IR" tab. When the tab is selected, there's a dropdown for selecting the kind of IR you want to view (one of the 4 kinds)
+- get rid of the 'copy' button
+- the "transcript" tab is super weird. Why is it separate from the "terminal" tab? And the "document run" cells are pretty useless. they all say "no output value", annnnd that's because main has a return type of (), what else is it going to be?? And hanging on to previous errors in the transcript is just confusing. The "cell" items in the transcript are also super weird. This is supposed to be a REPL. Please make it like one. No "recall" button. no "added to this session" garbage logs.
+- The "document picker" dropdown has a ton of the docs listed are unrunnable in the playground (and uncompileable) because of the platform they use. Why are we refusing to compile these? Just because they can't be run, I don't understand why we can't compile them. The web compiler should be able to compile anything the node compiler can handle. Right?
+- there's also a bunch of documents listed that are themselves part of platforms, and so produce the error "this example imports `console`, which needs a module host". We should probably just hide those from the dropdown?
