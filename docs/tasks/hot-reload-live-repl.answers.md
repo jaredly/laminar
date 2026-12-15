@@ -1,0 +1,13 @@
+
+- what is the unit of swap?
+    - top-level definitions. In --hot-reload mode (or --repl mode, which is hot-reload plus the cli repl), toplevel calls indirect through a definition table.
+- what is 'state'? I'd like more detail on this question, which proposed alternaties
+- how does a cell run in the live system?
+    - honestly platforms probably need to be a part of this. A platform should maybe be in charge of 'checking & working through a queue of repl fns to run', and then the platform can decide when is the best time to do it. That way we don't need to come up with some sort of thread-stealing protocol
+- cross-cell bindings
+    - yeah they should become definitions, but probably in a separate table not accessible by the normally-run code. REPL-defined things should only be accessible by other REPL-defined things.
+- per-engine story: yeah that looks good
+- control channel: love it
+- platform host participation: I'm not sure I understand the question here. If *platform code* changes, I'm fine with a full reload. If platform code doesn't change, there shouldn't be a way for hot-swapping other stuff to impact it.
+- cli surface: --hot-reload turns on hot reloading without doing the cli repl interface. --repl does both.
+- safety: yup
