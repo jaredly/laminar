@@ -73,6 +73,8 @@ export function App() {
                         if (
                             (event.metaKey || event.ctrlKey) &&
                             event.key === 'Enter' &&
+                            !event.nativeEvent.isComposing &&
+                            event.keyCode !== 229 &&
                             event.target instanceof Element &&
                             event.target.closest('.source-editor')
                         ) {

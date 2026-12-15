@@ -8,7 +8,7 @@ import { createRuntime } from '../../src/backends/js/runtime.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { runWasm } from '../../src/backends/wasm/run.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { checkPlaygroundSource, playgroundResult } from '../../web/platform.ts';
+import { checkPlaygroundSource } from '../../web/platform.ts';
 import { inspectSource } from '../../web/inspect.ts';
 import { starterExamples } from '../../web/starter-examples.ts';
 import { backendAvailable } from '../backend/backends.ts';
@@ -277,19 +277,13 @@ it('checks and runs the unflagged Hello starter using both playground engines', 
     expect(checkPlaygroundSource('1', {}, false).platform).toBe(false);
     let output = '';
     const host = { stdout: (text: string) => (output += text) };
-    expect(
-        playgroundResult(
-            checked.platform,
-            executeTypedProgram(checked.program, host),
-            JSON.stringify,
-        ),
-    ).toBe('');
+    expect(Number(executeTypedProgram(checked.program, host))).toBe(0);
     expect(output).toBe('Hello, world!\n');
     output = '';
     const compiled = compileTsJavaScript(checked.program, { suspending: true });
     const done = compiled.program.startProgram(host).next();
     expect(done.done).toBe(true);
-    expect(playgroundResult(checked.platform, done.value, JSON.stringify)).toBe('');
+    expect(Number(done.value)).toBe(0);
     expect(output).toBe('Hello, world!\n');
     const inspected = inspectSource(source, 'ts');
     expect(inspected.error).toBeUndefined();

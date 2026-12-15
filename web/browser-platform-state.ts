@@ -89,15 +89,6 @@ export const demoIoPlatformReducer: BrowserPlatformReducer<
     },
 };
 
-/** Platform applications report status to the console; standalone code displays its value. */
-export function consoleResult(
-    hasPlatform: boolean,
-    value: unknown,
-    format: (value: unknown) => string,
-): string {
-    return hasPlatform ? '' : format(value);
-}
-
 const reducers = new Map<string, BrowserPlatformReducer>([
     [defaultPlatformId, consolePlatformReducer],
     [demoIoPlatformId, demoIoPlatformReducer],

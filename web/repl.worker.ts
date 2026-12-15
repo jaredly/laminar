@@ -18,6 +18,7 @@ import {
     type ReplPreparedExpression,
     type ReplOutcome,
 } from '../src/repl.ts';
+import type { SemanticType } from '../src/frontend/elaborated.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import {
     browserPlatform,
@@ -32,6 +33,7 @@ import {
 } from './platform.ts';
 import type {
     ReplCellRequest,
+    ReplDocumentOutcome,
     ReplDocumentRequest,
     ReplPrepareRequest,
     ReplWorkerMessage,
@@ -49,8 +51,8 @@ type RunState = {
     kind: 'document' | 'cell';
     operation: number;
     execution?: Generator<HostRequest, unknown, unknown>;
-    /** How to show a standalone document's final value. Platform apps return a status instead. */
-    formatDocumentValue?: (value: unknown) => string;
+    /** How to report a standalone document's final value. Platform apps return a status instead. */
+    documentValue?: (value: unknown) => ReplDocumentOutcome;
     platform: boolean;
     host?: BrowserPlatformRun;
     typeErrors: string;
@@ -63,7 +65,10 @@ type RunState = {
     awaiting?: number;
     done: boolean;
     /** A cell run's outcome formatters; a document run formats its own value. */
-    cell?: { finish(value: unknown): ReplOutcome; fault(error: unknown): ReplOutcome };
+    cell?: {
+        finish(value: unknown): ReplOutcome;
+        fault(error: unknown): ReplOutcome;
+    };
 };
 
 const send = (message: ReplWorkerMessage) => self.postMessage(message);
@@ -131,9 +136,11 @@ function endRun(state: RunState) {
 /** A document run's final value, or a cell run's formatted result. */
 function completeValue(state: RunState, value: unknown) {
     if (state.kind === 'document') {
-        const format = state.formatDocumentValue ?? JSON.stringify;
-        const finish = state.host?.finishDocument;
-        completeDocument(state, finish ? finish(value, format, state.platform) : format(value));
+        const result = state.platform
+            ? ({ kind: 'platform' } as const)
+            : state.documentValue!(value);
+        state.host?.finishDocument?.(value, state.platform);
+        completeDocument(state, result);
     } else {
         const outcome = state.cell!.finish(value);
         endRun(state);
@@ -143,24 +150,23 @@ function completeValue(state: RunState, value: unknown) {
 
 /** A runtime fault: a document reports it as text, a cell as its own diagnostic outcome. */
 function completeError(state: RunState, error: unknown) {
-    endRun(state);
-    if (state.kind === 'document')
-        send({
-            kind: 'document-complete',
-            operation: state.operation,
-            result: runtimeError(error),
-            typeErrors: state.typeErrors,
-        });
-    else
+    if (state.kind === 'document') {
+        documentError(state, runtimeError(error));
+    } else {
+        endRun(state);
         send({
             kind: 'cell-complete',
             operation: state.operation,
             outcome: state.cell!.fault(error),
         });
+    }
 }
 
-/** A document that could not even start, such as a module the playground cannot host. */
-function completeDocument(state: RunState, result: string) {
+function documentError(state: RunState, message: string) {
+    completeDocument(state, { kind: 'error', message });
+}
+
+function completeDocument(state: RunState, result: ReplDocumentOutcome) {
     endRun(state);
     send({
         kind: 'document-complete',
@@ -210,6 +216,13 @@ function advance(state: RunState, answer?: { value: unknown }) {
     });
 }
 
+/** Unit is an empty tuple, not an empty record, collection, or text rendering. */
+function documentValue(type: SemanticType | undefined, format: () => string): ReplDocumentOutcome {
+    return !type || (type.tag === 'tuple' && type.items.length === 0)
+        ? { kind: 'unit' }
+        : { kind: 'value', value: format() };
+}
+
 /** What a failed compile, trap or missing engine says, as one terminal document result. */
 function describeFailure(error: unknown): string {
     if (error instanceof CompileError) return error.render();
@@ -225,7 +238,7 @@ function describeFailure(error: unknown): string {
  */
 function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygroundSource>) {
     if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
-        completeDocument(
+        documentError(
             state,
             'Direct Wasm needs WebAssembly, which this browser does not provide. Choose Reference or TypeScript.',
         );
@@ -235,7 +248,7 @@ function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygr
     try {
         bytes = compileWebWasm(checked, checked.platform ? 'status' : 'value').bytes;
     } catch (error) {
-        completeDocument(state, describeFailure(error));
+        documentError(state, describeFailure(error));
         return;
     }
     try {
@@ -248,7 +261,9 @@ function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygr
             },
             stdout: (text: string) => emit(state, text),
         };
-        state.formatDocumentValue = (value) => formatWasmDocumentValue(value as WasmValue);
+        const type = checked.program.units.findLast((unit) => !unit.definition)?.signature.type;
+        state.documentValue = (value) =>
+            documentValue(type, () => formatWasmDocumentValue(value as WasmValue));
         completeValue(
             state,
             checked.platform
@@ -289,7 +304,7 @@ function startDocument(request: ReplDocumentRequest) {
                   : error instanceof Error
                     ? error.message
                     : String(error);
-        completeDocument(state, message);
+        documentError(state, message);
         return;
     }
     state.platform = checked.platform;
@@ -300,6 +315,7 @@ function startDocument(request: ReplDocumentRequest) {
             return;
         }
         const stdout = (text: string) => emit(state, text);
+        const type = checked.program.units.findLast((unit) => !unit.definition)?.signature.type;
         if (request.engine === 'ts') {
             const { execution, decode } = startTs(
                 checked.program,
@@ -308,11 +324,11 @@ function startDocument(request: ReplDocumentRequest) {
                 state.host,
             );
             state.execution = execution;
-            state.formatDocumentValue = (value) => {
-                const { decoded, type } = decode(value);
-                return formatReplValue(decoded, type).text;
-            };
-        } else
+            state.documentValue = (value) =>
+                documentValue(type, () => formatReplValue(decode(value).decoded, type).text);
+        } else {
+            state.documentValue = (value) =>
+                documentValue(type, () => formatReplValue(value, type).text);
             state.execution = startTypedProgram(checked.program, {
                 // Input and keys arrive as `input`/`key` suspension requests, not blocking callbacks.
                 stdout,
@@ -323,6 +339,7 @@ function startDocument(request: ReplDocumentRequest) {
                         throw new Error('Stopped: too many steps without pausing for input');
                 },
             });
+        }
     } catch (error) {
         completeError(state, error);
         return;

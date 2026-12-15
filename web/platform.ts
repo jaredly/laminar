@@ -185,8 +185,6 @@ export function checkPlaygroundDocument(
     }
 }
 
-export { consoleResult as playgroundResult } from './browser-platform-state.ts';
-
 const emptyProgram: TypedProgram = { schemaVersion: 1, imports: [], units: [] };
 
 type PromptImport = {

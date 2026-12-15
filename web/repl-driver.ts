@@ -19,6 +19,7 @@ import {
 import type { PlaygroundDocumentSummary } from './platform.ts';
 import type {
     ReplCellEngine,
+    ReplDocumentOutcome,
     ReplSuspendedMessage,
     ReplSuspensionToken,
     ReplWorkerMessage,
@@ -65,10 +66,10 @@ export type ReplPrepareOutcome =
 
 /** How an operation ended, reported to its owner exactly once. */
 export type ReplDriverEnd =
-    | { kind: 'document'; result: string; typeErrors: string }
+    | { kind: 'document'; result: ReplDocumentOutcome; typeErrors: string }
     | { kind: 'cell'; outcome: ReplOutcome }
     | { kind: 'prepare'; prepare: ReplPrepareOutcome }
-    | { kind: 'stopped'; reason: 'stop' | 'timeout' }
+    | { kind: 'stopped'; reason: 'stop' | 'timeout'; message: string }
     | { kind: 'failed'; message: string };
 
 export type ReplDriverSettle = (end: ReplDriverEnd) => void;
@@ -76,10 +77,6 @@ export type ReplDriverSettle = (end: ReplDriverEnd) => void;
 export type ReplDriverState = {
     /** The visible screen: streamed output with clear-screen sequences applied. */
     output: string;
-    /** The final value or error, once the operation ends. */
-    result: string;
-    /** Deferred type errors reported while checking the document. */
-    typeErrors: string;
     status: ReplDriverStatus;
     platform: string;
     platformState: unknown;
@@ -145,8 +142,6 @@ export class ReplDriver {
         };
         this.#state = {
             output: '',
-            result: '',
-            typeErrors: '',
             status: 'idle',
             platform: defaultPlatformId,
             platformState: this.getPlatformState(defaultPlatformId),
@@ -182,6 +177,22 @@ export class ReplDriver {
         if (platform !== this.#state.platform)
             this.#publish({ platform, platformState: this.getPlatformState(platform) });
     };
+
+    /** A scope-only reload has no worker to clear the console. Keep persistent platform data. */
+    clearConsole() {
+        this.#publish({
+            output: '',
+            platformState: this.#beginPlatform(this.#state.platform),
+        });
+    }
+
+    #beginPlatform(platform: string): unknown {
+        const reducer = this.#reducer(platform);
+        const current = this.getPlatformState(platform);
+        const next = reducer?.begin ? reducer.begin(current) : current;
+        this.#platformStates.set(platform, next);
+        return next;
+    }
 
     dispatchPlatform = (id: string, event: unknown) => {
         const reducer = this.#reducer(id);
@@ -251,22 +262,22 @@ export class ReplDriver {
     ) {
         this.#discard();
         const operation = this.#nextOperation++;
+        const platform = this.#state.platform;
+        const consolePatch =
+            kind === 'prepare'
+                ? {}
+                : {
+                      output: '',
+                      ...(kind === 'document' && {
+                          platformState: this.#beginPlatform(platform),
+                      }),
+                  };
         let worker: ReplDriverWorker;
         try {
             worker = this.#options.createWorker();
         } catch (error) {
             const message = `Could not start the program worker: ${String(error)}`;
-            this.#publish(
-                kind === 'prepare'
-                    ? { status: 'idle', suspension: undefined }
-                    : {
-                          output: '',
-                          result: message,
-                          typeErrors: '',
-                          status: 'idle',
-                          suspension: undefined,
-                      },
-            );
+            this.#publish({ ...consolePatch, status: 'idle', suspension: undefined });
             settle?.({ kind: 'failed', message });
             return;
         }
@@ -276,7 +287,7 @@ export class ReplDriver {
             kind,
             screen: '',
             keys: [],
-            platform: this.#state.platform,
+            platform,
             lastRequest: 0,
             timeoutMs:
                 this.#options.timeoutMs ??
@@ -284,12 +295,11 @@ export class ReplDriver {
             settle,
         };
         this.#active = active;
-        // Preparation is invisible: it must not clear the terminal the user is looking at.
-        this.#publish(
-            kind === 'prepare'
-                ? { status: 'preparing' }
-                : { output: '', result: '', typeErrors: '', status: 'running' },
-        );
+        // Preparation is check-only: it must not clear the terminal the user is looking at.
+        this.#publish({
+            ...consolePatch,
+            status: kind === 'prepare' ? 'preparing' : 'running',
+        });
         worker.onmessage = (event) => this.#receive(active, event.data);
         worker.onerror = (event) =>
             this.#fail(active, `The program worker failed: ${event.message || 'no details'}`);
@@ -355,12 +365,15 @@ export class ReplDriver {
         }
         switch (message.kind) {
             case 'platform-selected': {
-                active.platform = message.platform;
-                const reducer = this.#reducer(message.platform);
-                const current = this.getPlatformState(message.platform);
-                const state = reducer?.begin ? reducer.begin(current) : current;
-                this.#platformStates.set(message.platform, state);
-                this.#publish({ platform: message.platform, platformState: state });
+                const { platform } = message;
+                // A document already cleared its expected console, but the worker may pick another.
+                if (active.kind !== 'document' || platform !== active.platform) {
+                    active.platform = platform;
+                    this.#publish({
+                        platform,
+                        platformState: this.#beginPlatform(platform),
+                    });
+                }
                 break;
             }
             case 'output':
@@ -370,22 +383,32 @@ export class ReplDriver {
                 this.#suspend(active, message);
                 break;
             case 'document-complete':
-                this.#completeDocument(active, message.result, message.typeErrors);
+                this.#complete(active, {
+                    kind: 'document',
+                    result: message.result,
+                    typeErrors: message.typeErrors,
+                });
                 break;
             case 'cell-complete':
-                this.#completeCell(active, message.outcome);
+                this.#complete(active, { kind: 'cell', outcome: message.outcome });
                 break;
             case 'prepared':
-                this.#completePrepare(active, {
-                    kind: 'prepared',
-                    document: message.document,
-                    survivors: message.survivors,
-                    declared: message.declared,
-                    drops: message.drops,
+                this.#complete(active, {
+                    kind: 'prepare',
+                    prepare: {
+                        kind: 'prepared',
+                        document: message.document,
+                        survivors: message.survivors,
+                        declared: message.declared,
+                        drops: message.drops,
+                    },
                 });
                 break;
             case 'prepare-rejected':
-                this.#completePrepare(active, { kind: 'rejected', message: message.message });
+                this.#complete(active, {
+                    kind: 'prepare',
+                    prepare: { kind: 'rejected', message: message.message },
+                });
                 break;
             case 'failed':
                 this.#fail(active, message.message);
@@ -504,80 +527,30 @@ export class ReplDriver {
         }
     };
 
-    #completeDocument(active: Active, result: string, typeErrors: string) {
-        if (this.#active !== active) return;
-        this.#release(active, false);
-        this.#active = undefined;
-        this.#retained = undefined;
-        this.#publish({
-            output: active.screen,
-            result,
-            typeErrors,
-            status: 'idle',
-            suspension: undefined,
-        });
-        active.settle?.({ kind: 'document', result, typeErrors });
-    }
-
-    #completeCell(active: Active, outcome: ReplOutcome) {
-        if (this.#active !== active) return;
-        this.#release(active, false);
-        this.#active = undefined;
-        this.#retained = undefined;
-        this.#publish({
-            output: active.screen,
-            result: '',
-            typeErrors: '',
-            status: 'idle',
-            suspension: undefined,
-        });
-        active.settle?.({ kind: 'cell', outcome });
-    }
-
-    /** Preparation ends silently: the terminal and result stay exactly as they were. */
-    #completePrepare(active: Active, prepare: ReplPrepareOutcome) {
+    #complete(active: Active, end: ReplDriverEnd) {
         if (this.#active !== active) return;
         this.#release(active, false);
         this.#active = undefined;
         this.#retained = undefined;
         this.#publish({ status: 'idle', suspension: undefined });
-        active.settle?.({ kind: 'prepare', prepare });
+        active.settle?.(end);
     }
 
     /**
      * End an operation without waiting for it. Already-posted durable events may still arrive,
      * so the handler survives worker termination until another operation starts.
      */
-    #halt(active: Active, result: string, reason: 'stop' | 'timeout') {
+    #halt(active: Active, message: string, reason: 'stop' | 'timeout') {
         if (this.#active !== active) return;
         this.#release(active, true);
         this.#active = undefined;
         this.#retained = active;
-        this.#publish(
-            active.kind === 'prepare'
-                ? { status: 'idle', suspension: undefined }
-                : { output: active.screen, result, status: 'idle', suspension: undefined },
-        );
-        active.settle?.({ kind: 'stopped', reason });
+        this.#publish({ status: 'idle', suspension: undefined });
+        active.settle?.({ kind: 'stopped', reason, message });
     }
 
     #fail(active: Active, message: string) {
-        if (this.#active !== active) return;
-        this.#release(active, false);
-        this.#active = undefined;
-        this.#retained = undefined;
-        this.#publish(
-            active.kind === 'prepare'
-                ? { status: 'idle', suspension: undefined }
-                : {
-                      output: active.screen,
-                      result: message,
-                      typeErrors: this.#state.typeErrors,
-                      status: 'idle',
-                      suspension: undefined,
-                  },
-        );
-        active.settle?.({ kind: 'failed', message });
+        this.#complete(active, { kind: 'failed', message });
     }
 
     /** Terminate the running operation. Its completed durable events are kept. */
@@ -593,8 +566,6 @@ export class ReplDriver {
         this.#publish({
             platformState: this.getPlatformState(this.#state.platform),
             output: '',
-            result: '',
-            typeErrors: '',
             status: 'idle',
             suspension: undefined,
         });

@@ -545,14 +545,6 @@ pre {
     font-size: 12px;
     line-height: 1.4;
 }
-.session-run-error {
-    margin: 0;
-    padding: 8px 14px;
-    border-bottom: 1px solid #283344;
-    max-height: 120px;
-    overflow: auto;
-    white-space: pre-wrap;
-}
 .repl-reload-popover {
     margin: 8px 12px 0;
     padding: 10px 12px;
@@ -622,10 +614,6 @@ pre {
 .repl-scope-name {
     color: #a5e5c8;
 }
-.repl-document .repl-where {
-    text-transform: none;
-    letter-spacing: 0;
-}
 .repl-transcript {
     flex: 1;
     min-height: 0;
@@ -661,6 +649,13 @@ pre {
 .repl-prelude-name {
     color: #a5e5c8;
 }
+.repl-document > .repl-value,
+.repl-omitted {
+    padding: 6px 12px;
+}
+.repl-document pre + pre {
+    margin-top: 8px;
+}
 .repl-entries {
     list-style: none;
     margin: 0;
@@ -669,19 +664,6 @@ pre {
 .repl-entry {
     padding: 8px 0;
     border-bottom: 1px solid #283344;
-}
-.repl-entry-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    color: #93a4b8;
-    font-size: 10px;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-}
-.repl-recall {
-    padding: 2px 6px;
-    font-size: 10px;
 }
 .repl-input,
 .repl-value {
@@ -713,9 +695,6 @@ pre {
     text-transform: uppercase;
     color: #93a4b8;
 }
-.repl-error .repl-label {
-    color: #ffbdc1;
-}
 .repl-diagnostic {
     margin: 4px 0;
     overflow-wrap: anywhere;
@@ -733,12 +712,6 @@ pre {
 }
 .repl-note {
     padding: 6px 0;
-}
-.repl-declared {
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .repl-form {
     border-top: 1px solid #283344;

@@ -22,7 +22,7 @@ export function ReplStatus({ status, busy }: { status: ReplDriverStatus; busy: b
     );
 }
 
-export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'onFocusPlatform'>) {
+export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'platformFocus'>) {
     const { repl, visible, source, engine } = props;
     const { state } = repl;
     const { suspension, platform } = state;
@@ -41,11 +41,6 @@ export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'on
             <div className="visually-hidden" role="status">
                 {state.announcement}
             </div>
-            {state.runError && (
-                <pre className="diagnostic session-run-error" role="alert">
-                    {state.runError}
-                </pre>
-            )}
             {state.proposal && (
                 <ReloadPopover
                     proposal={state.proposal}
@@ -87,7 +82,9 @@ export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'on
                 >
                     <ReplPanel
                         {...props}
-                        onFocusPlatform={view ? () => pane.current?.focus() : undefined}
+                        platformFocus={
+                            view && { label: view.label, focus: () => pane.current?.focus() }
+                        }
                     />
                 </PlatformPane>
             </div>

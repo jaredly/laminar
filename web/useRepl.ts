@@ -40,14 +40,13 @@ export function useRepl() {
     };
     /** Step through submitted cells: -1 older, +1 newer (past the newest, an empty prompt). */
     const recall = (direction: -1 | 1) => {
-        const cells = session.getState().entries.filter((entry) => entry.kind === 'cell');
+        const cells = session.getState().cells;
         if (!cells.length) return;
         const from = recalling.current ?? cells.length;
         const to = Math.min(cells.length, Math.max(0, from + direction));
         recalling.current = to === cells.length ? undefined : to;
         session.setDraft(cells[to]?.text ?? '');
     };
-    const recallText = (text: string) => edit(text);
 
     return {
         state,
@@ -57,7 +56,6 @@ export function useRepl() {
         stop: session.stop,
         reset,
         recall,
-        recallText,
         runDocument: (source: string, options?: { engine?: ReplCellEngine; args?: unknown }) =>
             session.runDocument(source, options),
         /** Record the selected backend's engine; `undefined` when it has no in-browser runner. */

@@ -5,7 +5,6 @@ import type { ForeignOperation } from '../src/eval-typed.ts';
 import { defaultPlatformId } from '../src/platform.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
 import {
-    consoleResult,
     demoIoPlatformId,
     type ConsolePlatformEvent,
     type DemoIoPlatformEvent,
@@ -28,12 +27,8 @@ export interface BrowserPlatformContext {
 export interface BrowserPlatformRun {
     foreign?: ReadonlyMap<string, ForeignOperation>;
     hostOperations?: Record<string, (...args: any[]) => unknown>;
-    /** Publish a document's completion state and return its text for the legacy transcript. */
-    finishDocument?(
-        value: unknown,
-        format: (value: unknown) => string,
-        hasPlatform: boolean,
-    ): string;
+    /** Publish platform-owned completion state; the REPL formats standalone values itself. */
+    finishDocument?(value: unknown, hasPlatform: boolean): void;
 }
 
 export interface BrowserPlatformHost {
@@ -44,12 +39,11 @@ export interface BrowserPlatformHost {
 }
 
 const consoleHost = ({ emit }: BrowserPlatformContext): BrowserPlatformRun => ({
-    finishDocument(value, format, hasPlatform) {
+    finishDocument(value, hasPlatform) {
         emit({
             kind: 'exit',
             status: hasPlatform ? Number(value) : 0,
         } satisfies ConsolePlatformEvent);
-        return consoleResult(hasPlatform, value, format);
     },
 });
 

@@ -99,11 +99,17 @@ export type ReplSuspendedMessage = ReplSuspensionToken & {
     suspension: BrowserPlatformSuspension;
 };
 
+/** A platform entry reports its exit status separately through platform events. */
+export type ReplDocumentOutcome =
+    | { kind: 'platform' }
+    | { kind: 'unit' }
+    | { kind: 'value'; value: string }
+    | { kind: 'error'; message: string };
+
 export type ReplDocumentCompleteMessage = {
     kind: 'document-complete';
     operation: number;
-    /** The final value, or the error that ended the run. */
-    result: string;
+    result: ReplDocumentOutcome;
     /** Deferred type errors reported while checking. */
     typeErrors: string;
 };

@@ -1,15 +1,9 @@
 import { Tabs } from './Tabs.tsx';
 import React from 'react';
 import type { ReplDeclared, ReplDiagnostic, ReplOutcome, ReplSpan } from '../src/repl.ts';
+import { parseSource } from '../src/parse.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
-import type {
-    ReplCellEntry,
-    ReplDocumentEntry,
-    ReplDocumentResult,
-    ReplEntry,
-    ReplProposal,
-    ReplScope,
-} from './repl-session.ts';
+import type { ReplCellEntry, ReplDocumentState, ReplProposal, ReplScope } from './repl-session.ts';
 import type { Repl } from './useRepl.ts';
 
 const kindLabel = { function: 'fn', constant: 'const', type: 'type', entry: 'expr' } as const;
@@ -44,176 +38,66 @@ function Diagnostic({ diagnostic, cell }: { diagnostic: ReplDiagnostic; cell: st
     );
 }
 
-const phaseLabel: Record<string, string> = {
-    limit: 'Limit reached',
-    parse: 'Syntax error',
-    unsupported: 'Not supported in the REPL',
-    check: 'Type error',
-    runtime: 'Runtime error',
-    internal: 'Internal error',
-};
-
 function Outcome({ outcome, cell }: { outcome: ReplOutcome; cell: string }) {
-    if (outcome.kind === 'noop') return <div className="repl-note">Nothing to run.</div>;
     if (outcome.kind === 'error')
         return (
             <div className="repl-result repl-error">
-                <div className="repl-label">{phaseLabel[outcome.phase] ?? 'Error'}</div>
                 {outcome.diagnostics.map((diagnostic, index) => (
                     <Diagnostic key={index} diagnostic={diagnostic} cell={cell} />
                 ))}
             </div>
         );
-    const declared = outcome.declared.length > 0 && (
-        <ul className="repl-declared" aria-label="Added to the session">
-            {outcome.declared.map((item) => (
-                <li key={`${item.kind}:${item.name}`}>
-                    <span className="repl-kind">{kindLabel[item.kind]}</span> {item.name}
-                    {item.type ? <span className="repl-type"> : {item.type}</span> : null}
-                </li>
-            ))}
-        </ul>
-    );
-    if (outcome.kind === 'declared')
-        return (
-            <div className="repl-result">
-                <div className="repl-label">Added to the session</div>
-                {declared}
-            </div>
-        );
+    if (outcome.kind !== 'value') return null;
     return (
         <div className="repl-result">
-            <div className="repl-label">Value</div>
             <pre className="repl-value">
                 {outcome.value}
                 <span className="repl-type"> : {outcome.type}</span>
             </pre>
             {outcome.truncated && <div className="repl-note">The display was shortened.</div>}
-            {declared}
         </div>
     );
 }
 
-function CellEntry({
-    entry,
-    onRecall,
-}: {
-    entry: ReplCellEntry;
-    onRecall: (text: string) => void;
-}) {
+function CellEntry({ entry }: { entry: ReplCellEntry }) {
     const { result } = entry;
     return (
         <li className="repl-entry">
-            <div className="repl-entry-head">
-                <span className="repl-prompt">cell {entry.cell}</span>
-                <button
-                    className="repl-recall"
-                    onClick={() => onRecall(entry.text)}
-                    aria-label={`Recall cell ${entry.cell} into the prompt`}
-                >
-                    Recall
-                </button>
-            </div>
-            <pre className="repl-input">{entry.text}</pre>
-            {!result ? (
-                <div className="repl-note">Running…</div>
-            ) : result.kind === 'outcome' ? (
-                <Outcome outcome={result.outcome} cell={entry.cell} />
-            ) : result.kind === 'stopped' ? (
+            <pre className="repl-input">
+                <span aria-hidden="true">› </span>
+                {entry.text}
+            </pre>
+            {result?.kind === 'outcome' && <Outcome outcome={result.outcome} cell={entry.cell} />}
+            {result?.kind === 'stopped' && (
                 <div className="repl-result repl-error">
-                    <div className="repl-label">Stopped</div>
                     {result.reason === 'timeout'
-                        ? 'The cell ran past its compute limit and its worker was terminated.'
-                        : 'The cell was stopped and its worker was terminated.'}{' '}
-                    The session is unchanged.
-                </div>
-            ) : (
-                <div className="repl-result repl-error">
-                    <div className="repl-label">Failed</div>
-                    {result.message}
+                        ? 'Stopped: the cell ran past its compute limit.'
+                        : 'Stopped'}
                 </div>
             )}
-            {entry.removed?.length ? (
-                <div className="repl-result repl-error" role="status">
-                    <div className="repl-label">Removed by reload</div>
-                    {entry.removed.join(', ')} {entry.removed.length === 1 ? 'was' : 'were'} removed
-                    because the reloaded document no longer supports{' '}
-                    {entry.removed.length === 1 ? 'it' : 'them'}.
-                </div>
-            ) : null}
+            {result?.kind === 'failed' && (
+                <div className="repl-result repl-error">{result.message}</div>
+            )}
         </li>
     );
 }
 
-function DocumentResultView({ result }: { result: ReplDocumentResult }) {
-    switch (result.kind) {
-        case 'scope':
-            return (
-                <div className="repl-note">
-                    Declarations only — the scope was updated, and nothing ran.
-                </div>
-            );
-        case 'done':
-            return (
-                <div className="repl-result">
-                    <div className="repl-label">Finished</div>
-                    {result.result ? (
-                        <pre className="repl-value">{result.result}</pre>
-                    ) : (
-                        <div className="repl-note">No output value.</div>
-                    )}
-                    {result.typeErrors && (
-                        <pre className="repl-diagnostic" role="alert">
-                            {result.typeErrors}
-                        </pre>
-                    )}
-                </div>
-            );
-        case 'rejected':
-            return (
-                <div className="repl-result repl-error">
-                    <div className="repl-label">Not loaded</div>
-                    <pre className="repl-diagnostic">{result.message}</pre>
-                </div>
-            );
-        case 'stopped':
-            return (
-                <div className="repl-result repl-error">
-                    <div className="repl-label">Stopped</div>
-                    {result.reason === 'timeout'
-                        ? 'The run passed its compute limit and was stopped.'
-                        : 'The run was stopped.'}{' '}
-                    The checked scope is unchanged.
-                </div>
-            );
-        case 'failed':
-            return (
-                <div className="repl-result repl-error">
-                    <div className="repl-label">Failed</div>
-                    {result.message}
-                </div>
-            );
-        case 'outcome':
-            return <Outcome outcome={result.outcome} cell="document" />;
-    }
-}
+const hasDocumentContent = ({ result, typeErrors }: ReplDocumentState) =>
+    !!typeErrors || result?.kind === 'error' || result?.kind === 'value';
 
-function DocumentEntry({ entry }: { entry: ReplDocumentEntry }) {
+function DocumentBlock({ document }: { document: ReplDocumentState }) {
+    const { result, typeErrors } = document;
+    if (!hasDocumentContent(document)) return null;
     return (
-        <li className="repl-entry repl-document">
-            <div className="repl-entry-head">
-                <span className="repl-prompt">
-                    {entry.ran ? 'document run' : 'document load'}
-                    {entry.automatic ? ' · auto' : ''}
-                </span>
-                <span className="repl-where">{entry.text}</span>
-            </div>
-            {!entry.result ? (
-                <div className="repl-note">Running…</div>
-            ) : (
-                <DocumentResultView result={entry.result} />
+        <div className="repl-document">
+            {(typeErrors || result?.kind === 'error') && (
+                <div className="diagnostic" role="alert">
+                    {typeErrors && <pre>{typeErrors}</pre>}
+                    {result?.kind === 'error' && <pre>{result.message}</pre>}
+                </div>
             )}
-        </li>
+            {result?.kind === 'value' && <pre className="repl-value">{result.value}</pre>}
+        </div>
     );
 }
 
@@ -222,7 +106,12 @@ function ScopeList({
     entries,
 }: {
     label: string;
-    entries: readonly { name: string; kind?: string; type?: string; from?: string }[];
+    entries: readonly {
+        name: string;
+        kind?: string;
+        type?: string;
+        from?: string;
+    }[];
 }) {
     if (!entries.length) return null;
     return (
@@ -346,27 +235,44 @@ export function ReloadPopover({
     );
 }
 
-type SessionView = 'transcript' | 'scope';
+type SessionView = 'log' | 'scope';
+
+/** The tolerant parser can inspect all input even when it inserts a closing delimiter at EOF. */
+function isCompleteDraft(text: string) {
+    const { complete, recoveries } = parseSource(text);
+    return (
+        complete &&
+        !recoveries.some(
+            (recovery) =>
+                recovery.kind === 'missing' &&
+                recovery.at === text.length &&
+                !recoveries.some(
+                    (other) =>
+                        other.kind === 'skipped' && other.diagnosticId === recovery.diagnosticId,
+                ),
+        )
+    );
+}
 
 export function ReplPanel({
     repl,
     source,
     engine,
     visible,
-    onFocusPlatform,
+    platformFocus,
 }: {
     repl: Repl;
     /** The editor's current source, to compare with the active document. */
     source: string;
     engine?: ReplCellEngine;
     visible: boolean;
-    onFocusPlatform?: () => void;
+    platformFocus?: { label: string; focus: () => void };
 }) {
     const { state, draft } = repl;
     const busy = state.running;
     /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
     const promptBlocked = busy || state.proposal !== undefined;
-    const [view, setView] = React.useState<SessionView>('transcript');
+    const [view, setView] = React.useState<SessionView>('log');
     const prompt = React.useRef<HTMLTextAreaElement>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
@@ -376,7 +282,12 @@ export function ReplPanel({
     React.useEffect(() => {
         const element = transcript.current;
         if (element) element.scrollTop = element.scrollHeight;
-    }, [state.entries, view, visible]);
+    }, [state.cells, view, visible]);
+
+    React.useEffect(() => {
+        if (transcript.current && hasDocumentContent(state.document))
+            transcript.current.scrollTop = 0;
+    }, [state.document, view, visible]);
 
     // Release input ownership when anything finishes, and put the prompt back in reach.
     React.useEffect(() => {
@@ -389,7 +300,7 @@ export function ReplPanel({
 
     const submitPrompt = () => {
         if (promptBlocked || engine === undefined) return;
-        setView('transcript');
+        setView('log');
         void repl.submit(engine);
     };
 
@@ -402,7 +313,7 @@ export function ReplPanel({
                     view={view}
                     setView={setView}
                     views={[
-                        { id: 'transcript', label: `Transcript (${state.entries.length})` },
+                        { id: 'log', label: 'Log' },
                         { id: 'scope', label: outOfSync ? 'Scope · stale' : 'Scope' },
                     ]}
                 />
@@ -416,49 +327,43 @@ export function ReplPanel({
             >
                 {view === 'scope' && <ScopeView scope={state.scope} outOfSync={outOfSync} />}
                 <div
-                    hidden={view !== 'transcript'}
+                    hidden={view !== 'log'}
                     className="repl-transcript"
                     ref={transcript}
                     tabIndex={0}
-                    aria-label="Session transcript"
+                    aria-label="REPL log"
                     aria-busy={busy}
                 >
+                    <DocumentBlock document={state.document} />
                     {state.omitted > 0 && (
-                        <div className="repl-note">
+                        <div className="repl-note repl-omitted">
                             {state.omitted} earlier{' '}
-                            {state.omitted === 1 ? 'entry was' : 'entries were'} hidden to keep the
-                            transcript small. Accepted declarations are still in the session.
+                            {state.omitted === 1 ? 'cell was' : 'cells were'} hidden to keep the log
+                            small. Accepted declarations are still in the session.
                         </div>
                     )}
-                    {state.entries.length === 0 ? (
+                    {state.cells.length === 0 ? (
                         <div className="empty-state">
                             Run the document to load its definitions, then use them here.
-                            Declarations (fn, type, const) and one final expression per cell. Submit
-                            with Ctrl/Cmd+Enter.
                         </div>
                     ) : (
                         <ol className="repl-entries">
-                            {state.entries.map((entry: ReplEntry) =>
-                                entry.kind === 'cell' ? (
-                                    <CellEntry
-                                        key={entry.key}
-                                        entry={entry}
-                                        onRecall={repl.recallText}
-                                    />
-                                ) : (
-                                    <DocumentEntry key={entry.key} entry={entry} />
-                                ),
-                            )}
+                            {state.cells.map((entry) => (
+                                <CellEntry key={entry.key} entry={entry} />
+                            ))}
                         </ol>
                     )}
                 </div>
             </div>
-            {state.suspension && onFocusPlatform && (
-                <div className="repl-platform-wait">
-                    The program is waiting in the platform pane.
-                    <button type="button" onClick={onFocusPlatform}>
-                        Focus platform
-                    </button>
+            {state.suspension && (
+                <div className="repl-platform-wait" role="status">
+                    {state.status === 'key' ? 'Waiting for keys' : 'Waiting for input'} in the{' '}
+                    {platformFocus?.label ?? 'platform'} pane.
+                    {platformFocus && (
+                        <button type="button" onClick={platformFocus.focus}>
+                            Focus platform
+                        </button>
+                    )}
                 </div>
             )}
             <form
@@ -482,14 +387,20 @@ export function ReplPanel({
                     value={draft}
                     onChange={(event) => repl.setDraft(event.target.value)}
                     onKeyDown={(event) => {
-                        // The prompt shortcut submits a cell, never the document.
-                        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                        // Some browsers report the IME's final Enter with keyCode 229 only.
+                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                        if (
+                            event.key === 'Enter' &&
+                            !event.shiftKey &&
+                            !event.altKey &&
+                            (event.metaKey ||
+                                event.ctrlKey ||
+                                (draft.trim() !== '' && isCompleteDraft(draft)))
+                        ) {
+                            // Prompt shortcuts submit a cell, never the document.
                             event.preventDefault();
                             event.stopPropagation();
                             submitPrompt();
-                        } else if (event.key === 'Escape' && busy) {
-                            event.preventDefault();
-                            repl.stop();
                         } else if (event.altKey && event.key === 'ArrowUp') {
                             event.preventDefault();
                             repl.recall(-1);
@@ -501,7 +412,7 @@ export function ReplPanel({
                 />
                 <div className="repl-actions">
                     <span id="repl-hint" className="repl-hint">
-                        Ctrl/Cmd+Enter submits · Enter adds a line · Alt+↑/↓ recalls
+                        Enter or Ctrl/Cmd+Enter submits · Shift+Enter adds a line · Alt+↑/↓ recalls
                         {state.sessionChars > 0
                             ? ` · ${state.sessionChars}/${state.sessionLimit} characters retained`
                             : ''}
