@@ -15,7 +15,7 @@ import { tagOf, typeOf } from './frontend/identity.ts';
 import { builtinTypeArity } from './frontend/type-names.ts';
 import { printSchemeSpans } from './frontend/types.ts';
 import { parseSource, type ParsedItem } from './parse.ts';
-import { report } from './runtime-values.ts';
+import { report, UnsupportedReplValue } from './runtime-values.ts';
 import { startTypedProgram, type Execution } from './eval-typed.ts';
 import type { SourceRegistry } from './sources.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -998,16 +998,21 @@ function prepareCheckedCell(
     }
     const root = checked.program.units.find((u) => !u.definition)!;
     const fault = (error: unknown): ReplOutcome =>
-        // A backend that refuses to compile the cell has not run it: the cell is unsupported there.
-        failure(error instanceof CompileError ? 'unsupported' : 'runtime', [
-            runtimeFault(error, {
-                program: checked.program,
-                segments: checked.segments,
-                source: checked.source,
-                maxSteps: limits.maxSteps,
-                placeRuntime: checked.placeRuntime,
-            }),
-        ]);
+        // A backend refusal (to compile or to display a result) leaves the session unchanged.
+        failure(
+            error instanceof CompileError || error instanceof UnsupportedReplValue
+                ? 'unsupported'
+                : 'runtime',
+            [
+                runtimeFault(error, {
+                    program: checked.program,
+                    segments: checked.segments,
+                    source: checked.source,
+                    maxSteps: limits.maxSteps,
+                    placeRuntime: checked.placeRuntime,
+                }),
+            ],
+        );
     return {
         kind: 'expression',
         program: checked.program,
