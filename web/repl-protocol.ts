@@ -27,6 +27,8 @@ export type ReplDocumentRequest = {
     engine: ReplCellEngine;
     operation: number;
     source: string;
+    /** The document's authored virtual path; omitted for custom source. */
+    path?: string;
     snapshots?: ReplPlatformSnapshots;
     /** Opaque platform startup arguments supplied by the view. */
     args?: unknown;
@@ -42,6 +44,8 @@ export type ReplCellRequest = {
     cell: ReplCell;
     /** The document whose platform, policy and definitions the cell inherits. */
     document?: string;
+    /** The authored virtual path of `document`. */
+    documentPath?: string;
     snapshots?: ReplPlatformSnapshots;
 };
 
@@ -54,6 +58,8 @@ export type ReplPrepareRequest = {
     operation: number;
     /** The candidate document, checked strictly on its own before anything is replayed. */
     source: string;
+    /** The candidate's authored virtual path; omitted for custom source. */
+    path?: string;
     /** The retained ledger snapshot to recheck, in submission order. */
     accepted: ReplFragment[];
 };

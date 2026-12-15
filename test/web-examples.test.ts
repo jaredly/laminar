@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createExampleCatalog, type ExamplePlatformManifest } from '../web/example-catalog.ts';
 import { parseSource } from '../src/parse.ts';
 import { inspectSource } from '../web/inspect.ts';
-import { platformOnlyMessage } from '../web/platform.ts';
+import { checkPlaygroundSource } from '../web/platform.ts';
+import { browserPlatform } from '../web/browser-platforms.ts';
 import { checkBenchmarkSource } from '../bench/algorithms/platform-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { starterExamples } from '../web/starter-examples.ts';
@@ -133,12 +134,23 @@ it('includes each benchmark with shared I/O and a checked entry, excluding the h
 });
 
 for (const sample of benchmarkSamples)
-    for (const backend of ['c', 'go'] as const)
-        it(`classifies benchmark ${sample.filename} as platform-only with ${backend}`, () => {
-            // The corpus reads input through its platform, so the playground cannot run it. It
-            // still parses and is catalogued verbatim; inspection says which host is missing.
-            expect(inspectSource(sample.source, backend).error).toContain('needs a platform');
-            expect(platformOnlyMessage(sample.source)).toContain('needs a platform');
+    for (const backend of ['ts', 'c', 'go'] as const)
+        it(`compiles benchmark ${sample.filename} with ${backend}, but it is not runnable`, () => {
+            // The corpus reads input through its platform, which has no browser host: it checks
+            // from the virtual project tree, and the registry marks it compile-only.
+            const result = inspectSource(sample.source, backend, true, sample.path);
+            expect(result.typed).toContain('typed-ir 1');
+            expect(result.error ?? '').not.toContain('needs a platform');
+            expect(result.error ?? '').not.toContain('import-loader-required');
+            // The platform declares no entry roots (the harness wraps `main`), so only the
+            // generic TypeScript emitter has code to show, as with the CLI's C and Go targets.
+            if (backend === 'ts') {
+                expect(result.error).toBeUndefined();
+                expect(result.code).not.toBe('');
+            }
+            const checked = checkPlaygroundSource(sample.source, { path: sample.path });
+            expect(checked.hosted).toBeDefined();
+            expect(browserPlatform(checked.hosted!.platform)).toBeUndefined();
         }, 60_000);
 
 it('runs the mergesort benchmark with line-based console input', () => {

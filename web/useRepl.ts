@@ -66,6 +66,8 @@ export function useRepl() {
         setEditorSource: (source: string, engine?: ReplCellEngine) =>
             session.setEditorSource(source, engine),
         noteEditorChange: () => session.noteEditorChange(),
+        /** The authored virtual path of the selected example; omit for custom source. */
+        setDocumentPath: (path: string | undefined) => session.setDocumentPath(path),
         getPlatformState: session.getPlatformState,
         dispatchPlatform: session.dispatchPlatform,
         send: session.send,

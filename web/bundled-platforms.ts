@@ -25,8 +25,6 @@ export const playgroundMainPath = `${playgroundRoot}/main.lm`;
 const examplesPlatformRoot = `${playgroundRoot}/platforms/`;
 const files = new Map<string, string>();
 const platformRoots = new Map<string, string>();
-// Workers that have not been wired to virtual document paths still use the in-process runtime.
-const legacyPlatforms = new Set(['demo-io']);
 let moduleHost: MemoryModuleHost | undefined;
 
 /** Map an example catalog ID to its authored path, or use main.lm for a starter/custom source. */
@@ -62,7 +60,7 @@ export function registerPlaygroundFiles(inventory: PlatformFiles) {
     moduleHost = undefined;
 }
 
-/** Add a package to the legacy in-process checker (also used by hosted test fixtures). */
+/** Add a package at `./platforms/<name>` (used by hosted test fixtures). */
 export function registerBundledPlatform(name: string, packageFiles: PlatformFiles) {
     const prefix = `${examplesPlatformRoot}${name}/`;
     registerPlaygroundFiles(
@@ -70,7 +68,6 @@ export function registerBundledPlatform(name: string, packageFiles: PlatformFile
             Object.entries(packageFiles).map(([file, text]) => [prefix + file, text]),
         ),
     );
-    legacyPlatforms.add(name);
 }
 
 /** The registered files inside a package directory, by package-relative path. */
@@ -103,18 +100,15 @@ export function bundledPlatformName(
     return platformRoots.get(name) === directory ? name : undefined;
 }
 
-/** With an authored path, select any bundled package. Pathless workers still select only hosts. */
+/** The bundled package an application's header names, relative to its authored path. */
 export function selectedBundledPlatform(
     text: string,
-    applicationPath?: string,
+    applicationPath = playgroundMainPath,
 ): string | undefined {
     const report = parseSource(text);
     for (const item of report.items) {
         if (item.kind !== 'valid' || item.value.type !== 'app-header') continue;
-        const name = bundledPlatformName(item.value.path, applicationPath);
-        return name !== undefined && (applicationPath !== undefined || legacyPlatforms.has(name))
-            ? name
-            : undefined;
+        return bundledPlatformName(item.value.path, applicationPath);
     }
     return undefined;
 }
@@ -163,8 +157,9 @@ export function prepareBundledPlatform(
         prompt?: PromptSource;
         /**
          * The boundary profile to select an adapter for. The default is what the in-process
-         * runners use; any other profile prepares the program as the CLI would for that target,
-         * to emit its source text (nothing is assembled or run).
+         * runners use (`ts-node`), or, for a platform with no such adapter, its first adapter's
+         * profile: the program is then only checked and inspected, never run. Any other profile
+         * prepares the program as the CLI would for that target, to emit its source text.
          */
         profile?: BoundaryProfile;
     } = {},
@@ -173,7 +168,11 @@ export function prepareBundledPlatform(
     const configured = loadPlatformConfig(config);
     // The reference evaluator and the compiled TypeScript run in-process; both use ts-node's
     // operation names, as the CLI's reference target does.
-    const profile = options.profile ?? 'ts-node';
+    const profile =
+        options.profile ??
+        (configured.adapters.some((a) => a.profile === 'ts-node')
+            ? 'ts-node'
+            : (configured.adapters[0]?.profile ?? 'ts-node'));
     const inProcess = profile === 'ts-node';
     const adapter = selectPlatformAdapter(configured, config, profile);
 

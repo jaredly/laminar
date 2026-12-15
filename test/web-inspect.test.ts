@@ -7,6 +7,7 @@ import { compileWebWasm } from '../web/wasm-program.ts';
 import { backends, defaultBackend, replEngine } from '../web/backends.ts';
 import type { ReplCellEngine } from '../web/repl-protocol.ts';
 import { runWasm, runWasmValue } from '../src/backends/wasm/run.ts';
+import { playgroundSourcePath } from '../web/bundled-platforms.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import '../web/bundled-platform-files.ts';
 import { readFileSync } from 'node:fs';
@@ -479,5 +480,37 @@ describe('platform applications emit native source', () => {
         expect(result.error).toContain('wasm-direct adapter');
         expect(result.error).toContain('--target wasm');
         expect(result.code).toBe('');
+    });
+});
+
+describe('compile-only platform applications', () => {
+    const path = playgroundSourcePath('examples/server.lm');
+    const server = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+
+    it('check and emit without a browser host, relative to the document path', () => {
+        const ts = inspectApplication(server, 'ts', true, path);
+        expect(ts.error).toBeUndefined();
+        expect(ts.typed).toContain('typed-ir 1');
+        expect(ts.code).not.toBe('');
+        const conformance = readFileSync(
+            new URL('../examples/platforms/demo-net/apps/conformance.lm', import.meta.url),
+            'utf8',
+        );
+        const go = inspectApplication(
+            conformance,
+            'go',
+            true,
+            playgroundSourcePath('examples/platforms/demo-net/apps/conformance.lm'),
+        );
+        expect(go.error).toBeUndefined();
+        expect(go.code).toContain('package ');
+    });
+
+    it('reports a platform or import that is not in the project tree, not a host message', () => {
+        const missing = inspectApplication('app { pf: platform "./nowhere" }\n1', 'ts');
+        expect(missing.error).toContain('not part of the playground');
+        expect(missing.error).not.toContain('needs a platform');
+        const imported = inspectApplication('import Stack\n1', 'ts', false);
+        expect(imported.error).toContain('imports `Stack`');
     });
 });

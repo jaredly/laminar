@@ -21,6 +21,8 @@ function missingRunner(backend: Backend) {
 export function App() {
     const [code, setCode] = React.useState(samples.hello.source);
     const [sample, setSample] = React.useState('hello');
+    // Relative platform headers resolve against the selected example's path, which an edit keeps.
+    const [path, setPath] = React.useState(samples.hello.path);
     const [backend, setBackend] = React.useState<Backend>(defaultBackend);
     const [preferredView, setPreferredView] = React.useState<View>('repl');
     const [formatError, setFormatError] = React.useState('');
@@ -46,10 +48,13 @@ export function App() {
         }
     };
     const busy = repl.state.running;
+    // Compile-only platform applications check and compile, but only registered hosts run.
+    const hostMessage = repl.state.hostMessage;
     const run = () => {
-        if (!busy && engine !== undefined) void repl.runDocument(code, { engine });
+        if (!busy && engine !== undefined && hostMessage === undefined)
+            void repl.runDocument(code, { engine });
     };
-    const inspection = useInspection(code, backend);
+    const inspection = useInspection(code, backend, path);
     const editor = React.useRef<SourceEditorHandle>(null);
     return (
         <main className="workspace">
@@ -98,6 +103,8 @@ export function App() {
                                     const key = event.target.value;
                                     repl.reset();
                                     setSample(key);
+                                    setPath(samples[key].path);
+                                    repl.setDocumentPath(samples[key].path);
                                     changeCode(samples[key].source);
                                 }}
                             >
@@ -174,8 +181,8 @@ export function App() {
                                 type="button"
                                 className="primary"
                                 onClick={run}
-                                disabled={busy || engine === undefined}
-                                title={disabledReason}
+                                disabled={busy || engine === undefined || hostMessage !== undefined}
+                                title={disabledReason ?? hostMessage}
                             >
                                 Run
                             </button>

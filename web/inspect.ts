@@ -8,7 +8,7 @@ import {
     type ThrowProvenanceGraph,
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
-import { checkPlaygroundSource, platformOnlyMessage } from './platform.ts';
+import { checkPlaygroundSource, missingImportMessage } from './platform.ts';
 import { emitPlatformSource } from './platform-emit.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
@@ -36,7 +36,13 @@ export type Inspection = {
     /** The same for each definition's effects. */
     effectProvenance: ThrowProvenanceGraph;
 };
-export type InspectRequest = { id: number; source: string; backend: Backend };
+export type InspectRequest = {
+    id: number;
+    source: string;
+    backend: Backend;
+    /** The document's authored virtual path; omitted for custom source (`/playground/main.lm`). */
+    path?: string;
+};
 export type InspectResponse = Inspection & { id: number };
 
 /** Keep checked IR available even when a backend cannot lower the program. */
@@ -44,6 +50,7 @@ export function inspectSource(
     source: string,
     backend: Backend,
     defaultPlatform = true,
+    path?: string,
 ): Inspection {
     const result: Inspection = {
         typed: '',
@@ -64,6 +71,7 @@ export function inspectSource(
                 onTypeErrors: (errors) => {
                     result.error = errors.render();
                 },
+                path,
             },
             defaultPlatform,
         );
@@ -119,6 +127,7 @@ export function inspectSource(
             // The adapter binds a platform's hosted operations, so the program is prepared for
             // this backend's boundary profile and emitted with its bindings. Text only.
             const emitted = emitPlatformSource(source, backend, {
+                path,
                 typeErrors: 'defer',
                 onTypeErrors: (errors) => {
                     result.error = errors.render();
@@ -138,11 +147,11 @@ export function inspectSource(
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;
     } catch (error) {
-        // A platform program needs a host the playground does not run; say so instead of
+        // A missing module or platform is not in the playground's tree; say so instead of
         // repeating the compiler's module-host diagnostic.
-        const platform = platformOnlyMessage(source);
-        if (platform) {
-            result.error = platform;
+        const missing = missingImportMessage(source, path);
+        if (missing) {
+            result.error = missing;
             return result;
         }
         const message = error instanceof CompileError ? error.render() : String(error);

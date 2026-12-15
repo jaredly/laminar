@@ -5,6 +5,13 @@ import { defaultPlatformId } from '../src/platform.ts';
 
 export const demoIoPlatformId = 'local:demo-io';
 
+/**
+ * Why a platform application cannot run in the browser. The host registry decides which
+ * platforms are runnable; everything else is compile-only.
+ */
+export const noBrowserHostMessage = (platform: string) =>
+    `\`${platform}\` has no browser host; Generated source and the IR tabs still work`;
+
 export type BrowserPlatformSuspension = { kind: string; payload?: unknown };
 export type TerminalSuspension = { kind: 'input' } | { kind: 'key'; milliseconds: number };
 

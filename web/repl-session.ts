@@ -15,6 +15,7 @@ import { parseSource } from '../src/parse.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
 import type { ReplCellEngine, ReplDocumentOutcome, ReplSuspensionToken } from './repl-protocol.ts';
 import { defaultPlatformId } from '../src/platform.ts';
+import { noBrowserHostMessage } from './browser-platform-state.ts';
 import {
     ReplDriver,
     type ReplDriverEnd,
@@ -95,6 +96,8 @@ export type ReplProposal = {
     drops: ReplReplayDrop[];
     /** The engine Continue runs the entry on, captured when the reload was requested. */
     engine: ReplCellEngine;
+    /** The candidate's authored virtual path. */
+    path?: string;
     args?: unknown;
     /** Whether the proposal came from an editor edit, so its run should not take focus. */
     automatic: boolean;
@@ -137,6 +140,11 @@ export type ReplState = {
     proposal?: ReplProposal;
     /** The source activated by the last successful Run, if there has been one. */
     activeSource?: string;
+    /**
+     * Set when the active document's platform has no browser host: it checks and compiles but
+     * cannot run, so Run and the prompt are disabled with this message.
+     */
+    hostMessage?: string;
 };
 
 export type ReplSessionOptions = {
@@ -176,6 +184,7 @@ type Preparing = {
     editorRevision: number;
     ledgerVersion: number;
     engine: ReplCellEngine;
+    path?: string;
     args?: unknown;
     /** Whether the preparation came from an editor edit rather than Run. */
     automatic: boolean;
@@ -213,6 +222,12 @@ export class ReplSession {
     #documentImports: ReplScopeImport[] = [];
     #documentItems: ReplScopeItem[] = [];
     #activeSource: string | undefined;
+    /** The authored virtual path of the active document; `undefined` for custom source. */
+    #activePath: string | undefined;
+    /** The authored virtual path the editor's source belongs to. */
+    #path: string | undefined;
+    /** Why the active document cannot run, when its platform has no browser host. */
+    #hostMessage: string | undefined;
     #document = emptyDocument;
     #generation = 0;
     #nextCell = 1;
@@ -305,6 +320,7 @@ export class ReplSession {
             scope: this.#scope(),
             ...(this.#proposal !== undefined ? { proposal: this.#proposal } : {}),
             ...(this.#activeSource !== undefined ? { activeSource: this.#activeSource } : {}),
+            ...(this.#hostMessage !== undefined ? { hostMessage: this.#hostMessage } : {}),
         };
     }
     #publish(announcement?: string) {
@@ -364,6 +380,19 @@ export class ReplSession {
         this.#publish();
     };
 
+    /**
+     * Record the virtual path the editor's document belongs to (an example's authored path).
+     * Relative platform headers resolve against it, so a new path is a new editor revision;
+     * call it before `setEditorSource` for the same selection.
+     */
+    setDocumentPath(path: string | undefined) {
+        if (path === this.#path) return;
+        this.#path = path;
+        this.#editorSource = undefined;
+        this.#proposal = undefined;
+        this.noteEditorChange();
+    }
+
     /** Record an editor revision without a snapshot (tests, and callers that only have a token). */
     noteEditorChange() {
         this.#editorRevision++;
@@ -406,6 +435,7 @@ export class ReplSession {
         if (source === this.#activeSource) return;
         void this.#prepare({
             source,
+            path: this.#path,
             editorRevision: revision,
             engine,
             automatic: true,
@@ -464,7 +494,8 @@ export class ReplSession {
      * success outcome arrives; a document is checked against the active revision when there is one.
      */
     submit(text: string, engine: ReplCellEngine = 'reference'): Promise<SubmitResult> {
-        if (this.#busy() || text.trim() === '') return Promise.resolve('rejected');
+        if (this.#busy() || text.trim() === '' || this.#hostMessage !== undefined)
+            return Promise.resolve('rejected');
         this.#automaticRun = false;
         // The cell runs on the engine chosen at submission, even if the selector changes later.
         this.#engine = engine;
@@ -488,6 +519,9 @@ export class ReplSession {
                         engine,
                         ...(this.#activeSource !== undefined
                             ? { document: this.#activeSource }
+                            : {}),
+                        ...(this.#activePath !== undefined
+                            ? { documentPath: this.#activePath }
                             : {}),
                     },
                     (end) => this.#endCell(entry, end),
@@ -551,6 +585,7 @@ export class ReplSession {
         if (this.#busy()) return Promise.resolve({ kind: 'busy' });
         return this.#prepare({
             source,
+            path: this.#path,
             editorRevision: this.#editorRevision,
             engine: options.engine ?? 'reference',
             args: options.args,
@@ -564,6 +599,7 @@ export class ReplSession {
      */
     #prepare(request: {
         source: string;
+        path?: string;
         editorRevision: number;
         engine: ReplCellEngine;
         args?: unknown;
@@ -581,7 +617,11 @@ export class ReplSession {
             this.#publish('Preparing the document');
             try {
                 this.#driver.startPrepare(
-                    { source: preparing.source, accepted: this.#ledger },
+                    {
+                        source: preparing.source,
+                        ...(preparing.path !== undefined ? { path: preparing.path } : {}),
+                        accepted: this.#ledger,
+                    },
                     (end) => this.#endPrepare(preparing, end),
                 );
             } catch (error) {
@@ -670,6 +710,7 @@ export class ReplSession {
                 preparing.engine,
                 preparing.automatic,
                 preparing.args,
+                preparing.path,
             );
             preparing.resolve({ kind: 'activated', entry });
             this.#drainAuto();
@@ -693,6 +734,7 @@ export class ReplSession {
             declared,
             drops,
             engine: preparing.engine,
+            ...(preparing.path !== undefined ? { path: preparing.path } : {}),
             args: preparing.args,
             automatic: preparing.automatic,
         };
@@ -712,8 +754,10 @@ export class ReplSession {
         engine: ReplCellEngine,
         automatic: boolean,
         args?: unknown,
+        path?: string,
     ): boolean {
         this.#activeSource = source;
+        this.#activePath = path;
         this.#documentItems = document.items;
         this.#documentImports = parseImports(source);
         this.#ledger = [...survivors];
@@ -722,10 +766,20 @@ export class ReplSession {
         this.#automaticRun = automatic && document.entry;
         this.#document = document.entry ? { ...emptyDocument, status: 'running' } : emptyDocument;
         this.#driver.setPlatform(document.platform ?? defaultPlatformId);
+        if (document.runnable === false) {
+            // Compile-only: the scope is checked and loaded, but nothing can run or be prompted.
+            this.#hostMessage = noBrowserHostMessage(document.platform ?? defaultPlatformId);
+            this.#automaticRun = false;
+            this.#document = emptyDocument;
+            this.#driver.clearConsole();
+            this.#publish(this.#hostMessage);
+            return false;
+        }
+        this.#hostMessage = undefined;
         if (document.entry) {
             this.#engine = engine;
             this.#publish(automatic ? 'Running the edited document' : 'Running the document');
-            this.#driver.startDocument(source, (end) => this.#endDocument(end), engine, args);
+            this.#driver.startDocument(source, (end) => this.#endDocument(end), engine, args, path);
         } else {
             this.#driver.clearConsole();
             this.#publish('Document scope loaded; it has no entry to run');
@@ -770,6 +824,7 @@ export class ReplSession {
             proposal.engine,
             proposal.automatic,
             proposal.args,
+            proposal.path,
         );
         return { kind: 'activated', entry };
     }

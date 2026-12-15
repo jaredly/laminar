@@ -25,11 +25,12 @@ import {
     defaultPlatformId,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
+import { noBrowserHostMessage } from './browser-platform-state.ts';
 import {
     checkPlaygroundDocument,
     checkPlaygroundSource,
     playgroundPromptChecker,
-    platformOnlyMessage,
+    missingImportMessage,
 } from './platform.ts';
 import type {
     ReplCellRequest,
@@ -85,7 +86,7 @@ function selectHost(
     // Wasm cells can use definitions from a hosted document without reaching any hosted operation.
     const hostFreeWasmCell = request.kind === 'cell' && request.engine === 'wasm';
     if (!hostFreeWasmCell) {
-        if (!host) throw new Error(`The \`${platform}\` platform has no browser host.`);
+        if (!host) throw new Error(noBrowserHostMessage(platform));
         if (host.engines && !host.engines.includes(request.engine))
             throw new Error(
                 request.engine === 'wasm'
@@ -294,11 +295,12 @@ function startDocument(request: ReplDocumentRequest) {
             onTypeErrors: (errors: CompileError) => {
                 state.typeErrors = errors.render();
             },
+            path: request.path,
         });
     } catch (error) {
         const message =
             error instanceof CompileError && error.code === 'import-loader-required'
-                ? (platformOnlyMessage(request.source) ?? error.render())
+                ? (missingImportMessage(request.source, request.path) ?? error.render())
                 : error instanceof CompileError
                   ? error.render()
                   : error instanceof Error
@@ -486,7 +488,10 @@ function startCell(request: ReplCellRequest) {
     try {
         const check =
             request.document !== undefined
-                ? playgroundPromptChecker(request.document, { typeErrors: 'defer' })
+                ? playgroundPromptChecker(request.document, {
+                      typeErrors: 'defer',
+                      path: request.documentPath,
+                  })
                 : undefined;
         prepared = prepareReplCell(request.accepted, request.cell, { check });
     } catch (error) {
@@ -530,7 +535,7 @@ function startCell(request: ReplCellRequest) {
  */
 function startPrepare(request: ReplPrepareRequest) {
     try {
-        const candidate = checkPlaygroundDocument(request.source);
+        const candidate = checkPlaygroundDocument(request.source, request.path);
         if (!candidate.ok) {
             send({
                 kind: 'prepare-rejected',
@@ -541,7 +546,10 @@ function startPrepare(request: ReplPrepareRequest) {
         }
         // The same deferred mode under which cells were accepted; the document's own strict
         // check above is what guarantees its types before any fragment is replayed.
-        const checker = playgroundPromptChecker(request.source, { typeErrors: 'defer' });
+        const checker = playgroundPromptChecker(request.source, {
+            typeErrors: 'defer',
+            path: request.path,
+        });
         const replay = replayReplLedger(request.accepted, checker);
         if (replay.kind === 'aborted') {
             send({ kind: 'failed', operation: request.operation, message: replay.message });
@@ -550,7 +558,11 @@ function startPrepare(request: ReplPrepareRequest) {
         send({
             kind: 'prepared',
             operation: request.operation,
-            document: candidate.document,
+            document: {
+                ...candidate.document,
+                runnable:
+                    browserPlatform(candidate.document.platform ?? defaultPlatformId) !== undefined,
+            },
             survivors: replay.survivors,
             declared: replay.declared,
             drops: replay.drops,

@@ -29,7 +29,7 @@ import type {
 import {
     assembleBundledPrompt,
     hostedDefinitions,
-    playgroundRoot,
+    playgroundMainPath,
     prepareBundledPlatform,
     selectedBundledPlatform,
 } from './bundled-platforms.ts';
@@ -43,15 +43,22 @@ function playgroundHosted(project: ReturnType<typeof prepareBundledPlatform>) {
     return { platform: project.platform.id, operations: project.operations, hostOperations };
 }
 
+/**
+ * Check options. `path` is the document's authored virtual path, against which a relative
+ * platform header resolves; custom source is `/playground/main.lm`.
+ */
+export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> & {
+    path?: string;
+};
+
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
-    options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> = {},
+    { path = playgroundMainPath, ...options }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ) {
-    const bundled = selectedBundledPlatform(source);
+    const bundled = selectedBundledPlatform(source, path);
     if (bundled !== undefined) {
-        const path = `${playgroundRoot}/main.lm`;
         const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, options);
         return {
             program: project.program,
@@ -76,7 +83,6 @@ export function checkPlaygroundSource(
             hosted: undefined,
         };
 
-    const path = '/playground/main.lm';
     const project = prepareDefaultPlatform(
         { id: path, path, text: source },
         { ...options, profile: 'ts-browser' },
@@ -106,6 +112,11 @@ export type PlaygroundDocumentItem = {
 export type PlaygroundDocumentSummary = {
     /** Canonical browser platform ID; omitted by callers without platform metadata. */
     platform?: string;
+    /**
+     * Whether the platform has a browser host, as the worker's registry decides. Omitted by
+     * callers without that registry, which means runnable.
+     */
+    runnable?: boolean;
     items: PlaygroundDocumentItem[];
     entry: boolean;
 };
@@ -151,9 +162,10 @@ function renderDiagnostics(
  */
 export function checkPlaygroundDocument(
     source: string,
+    path?: string,
 ): { ok: true; document: PlaygroundDocumentSummary } | { ok: false; message: string } {
     try {
-        const checked = checkPlaygroundSource(source, { typeErrors: 'strict' });
+        const checked = checkPlaygroundSource(source, { typeErrors: 'strict', path });
         if (checked.diagnostics.length)
             return { ok: false, message: renderDiagnostics(source, checked) };
         // The `entry` kind and the implicit `main` are executable; everything else is scope.
@@ -255,8 +267,8 @@ function preparePromptProject(
     prompt: PromptSource,
     options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'>,
     defaultPlatform: boolean,
+    path: string,
 ): PromptProject {
-    const path = `${playgroundRoot}/main.lm`;
     const application: SourceUnit = { id: path, path, text: document };
     const assembled =
         bundled !== undefined
@@ -475,10 +487,10 @@ function promptItems(project: PromptProject): ReplCheckedResult['items'] {
  */
 export function playgroundPromptChecker(
     document: string,
-    options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> = {},
+    { path = playgroundMainPath, ...options }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ): ReplChecker {
-    const bundled = selectedBundledPlatform(document);
+    const bundled = selectedBundledPlatform(document, path);
     return (request) => {
         const { body, importsText, imports } = splitImports(request.source);
         let project: PromptProject;
@@ -489,14 +501,15 @@ export function playgroundPromptChecker(
                 { imports: importsText, body },
                 options,
                 defaultPlatform,
+                path,
             );
         } catch (error) {
             if (!(error instanceof CompileError)) throw error;
             // A malformed document may fail before its layout is known; the prompt has not been
             // joined yet, so its diagnostics point straight into the editor source.
             const source: SourceUnit = {
-                id: `${playgroundRoot}/main.lm`,
-                path: `${playgroundRoot}/main.lm`,
+                id: path,
+                path,
                 text: document,
             };
             const mapping: PromptMapping = {
@@ -585,32 +598,29 @@ export function playgroundPromptChecker(
 }
 
 /**
- * Why the playground cannot run this source, when it is a platform application, platform
- * definition or imported module. Those need a module host the playground does not provide, and
- * the compiler reports them all as `import-loader-required`; this says which host is missing.
+ * Why the playground cannot check this source, when the compiler reported `import-loader-required`:
+ * it imports a module, or names a platform, that the playground's virtual project does not
+ * contain. Platforms that are bundled but have no browser host are not this case; they check and
+ * compile, and the REPL reports them as not runnable.
  *
  * This module must stay free of React and evaluator imports: the compiler worker uses it. (The
  * REPL types it uses are type-only; the evaluator lives in `src/repl.ts`.)
  */
-export function platformOnlyMessage(source: string): string | undefined {
-    if (usesDefaultPlatform(source) || selectedBundledPlatform(source) !== undefined)
+export function missingImportMessage(
+    source: string,
+    path = playgroundMainPath,
+): string | undefined {
+    if (usesDefaultPlatform(source) || selectedBundledPlatform(source, path) !== undefined)
         return undefined;
-    const report = parseSource(source);
     let imported: string | undefined;
-    for (const item of report.items) {
+    for (const item of parseSource(source).items) {
         if (item.kind !== 'valid') continue;
         const value = item.value;
         if (value.type === 'app-header')
-            return `This example needs a platform (app { ${value.alias.text}: platform "${value.path}" }); the playground only hosts laminar:default applications.`;
-        if (
-            value.type === 'platform-header' ||
-            value.type === 'requires-header' ||
-            value.type === 'exposes-header'
-        )
-            return 'This source is part of a platform definition; the playground only hosts laminar:default applications.';
+            return `The platform \`${value.path}\` is not part of the playground's project tree; only laminar:default and bundled example platforms can be used here.`;
         if (value.type === 'import') imported ??= value.path;
     }
     return imported === undefined
         ? undefined
-        : `This example imports \`${imported}\`, which needs a module host; the playground only hosts laminar:default applications.`;
+        : `This source imports \`${imported}\`, which is not part of the playground's project tree.`;
 }

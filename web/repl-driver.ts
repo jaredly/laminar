@@ -45,11 +45,14 @@ export type ReplCellRun = {
     engine: ReplCellEngine;
     /** The active document whose platform, policy and definitions the cell inherits. */
     document?: string;
+    /** The authored virtual path of `document`. */
+    documentPath?: string;
 };
 
 /** A candidate document and the retained ledger to replay against it. Never runs code. */
 export type ReplPrepareRun = {
     source: string;
+    path?: string;
     accepted: readonly ReplFragment[];
 };
 
@@ -210,6 +213,7 @@ export class ReplDriver {
         settle?: ReplDriverSettle,
         engine: ReplCellEngine = 'reference',
         args?: unknown,
+        path?: string,
     ) => {
         this.#begin('document', engine, settle, (worker, operation) =>
             worker.postMessage({
@@ -217,6 +221,7 @@ export class ReplDriver {
                 engine,
                 operation,
                 source,
+                ...(path !== undefined ? { path } : {}),
                 args,
                 snapshots: this.#snapshots(),
             }),
@@ -233,6 +238,9 @@ export class ReplDriver {
                 accepted: [...request.accepted],
                 cell: request.cell,
                 ...(request.document !== undefined ? { document: request.document } : {}),
+                ...(request.documentPath !== undefined
+                    ? { documentPath: request.documentPath }
+                    : {}),
                 snapshots: this.#snapshots(),
             }),
         );
@@ -248,6 +256,7 @@ export class ReplDriver {
                 kind: 'prepare',
                 operation,
                 source: request.source,
+                ...(request.path !== undefined ? { path: request.path } : {}),
                 accepted: [...request.accepted],
             }),
         );

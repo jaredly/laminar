@@ -195,7 +195,7 @@ export function ReplPanel({
     const { state, draft } = repl;
     const busy = state.running;
     /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
-    const promptBlocked = busy || state.proposal !== undefined;
+    const promptBlocked = busy || state.proposal !== undefined || state.hostMessage !== undefined;
     const prompt = React.useRef<HTMLTextAreaElement>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
@@ -228,6 +228,11 @@ export function ReplPanel({
 
     return (
         <div className="repl-panel" ref={panel} data-repl-panel id="repl-panel">
+            {state.hostMessage !== undefined && (
+                <div className="repl-note" role="note">
+                    {state.hostMessage}
+                </div>
+            )}
             {outOfSync && (
                 <div className="repl-stale" role="status">
                     The editor differs from the active document. A valid edit reloads the scope

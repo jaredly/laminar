@@ -9,6 +9,8 @@ import {
     prepareBundledPlatform,
     selectedBundledPlatform,
 } from '../web/bundled-platforms.ts';
+import { browserPlatform } from '../web/browser-platforms.ts';
+import { checkPlaygroundSource } from '../web/platform.ts';
 
 it('embeds the current platform compiler inputs without host assets', () => {
     // Run `bun run web:platforms` after editing a bundled input.
@@ -64,12 +66,25 @@ it('checks a platform example with a sibling module outside the platform package
     expect(checked.diagnostics).toEqual([]);
 });
 
-it('keeps pathless worker selection restricted to existing in-process hosts', () => {
+it('selects any bundled platform, relative to the document path or custom main.lm', () => {
     const demo = 'app { pf: platform "./platforms/demo-io" }';
     const server = 'app { pf: platform "./platforms/demo-net" }';
     expect(selectedBundledPlatform(demo)).toBe('demo-io');
-    expect(selectedBundledPlatform(server)).toBeUndefined();
+    expect(selectedBundledPlatform(server)).toBe('demo-net');
     expect(selectedBundledPlatform(server, playgroundSourcePath('examples/server.lm'))).toBe(
         'demo-net',
     );
+    expect(selectedBundledPlatform('app { pf: platform "./platforms/missing" }')).toBeUndefined();
+});
+
+it('marks a bundled platform runnable only when the browser registry has its host', () => {
+    const path = playgroundSourcePath('examples/server.lm');
+    const text = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+    const checked = checkPlaygroundSource(text, { path });
+    expect(checked.hosted?.platform).toBe('local:demo-net');
+    expect(browserPlatform(checked.hosted!.platform)).toBeUndefined();
+    const demo = checkPlaygroundSource(
+        readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8'),
+    );
+    expect(browserPlatform(demo.hosted!.platform)).toBeDefined();
 });

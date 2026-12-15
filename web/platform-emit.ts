@@ -37,21 +37,26 @@ const banner = (comment: string, file: string, text: string) =>
 export function emitPlatformSource(
     source: string,
     backend: Backend,
-    options: { typeErrors?: TypeErrorMode; onTypeErrors?: (errors: CompileError) => void } = {},
+    options: {
+        typeErrors?: TypeErrorMode;
+        onTypeErrors?: (errors: CompileError) => void;
+        /** The document's authored virtual path; defaults to `/playground/main.lm`. */
+        path?: string;
+    } = {},
 ): PlatformEmission {
     const profile = profiles[backend];
-    const bundled = selectedBundledPlatform(source);
+    const { path = playgroundMainPath, ...prepare } = options;
+    const bundled = selectedBundledPlatform(source, path);
     if (!profile || bundled === undefined)
         throw new CompileError(
             'backend',
             'unsupported-platform',
             `${backend} cannot emit a platform application here`,
         );
-    const project = prepareBundledPlatform(
-        { id: playgroundMainPath, path: playgroundMainPath, text: source },
-        bundled,
-        { ...options, profile },
-    );
+    const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, {
+        ...prepare,
+        profile,
+    });
     const validated = project.validate();
     if (!validated.ok)
         throw new CompileError(

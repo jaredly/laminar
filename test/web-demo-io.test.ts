@@ -246,20 +246,24 @@ it('keeps an imported module as a diagnostic origin', () => {
 });
 
 it(
-    'inspects a demo-io app on every adapter-free backend without a hosted-import error',
+    'inspects a demo-io app on every backend with an adapter without a hosted-import error',
     () => {
         const source = example('mandelbrot.lm');
-        for (const backend of ['ts', 'c', 'go', 'c-wasm32'] as const) {
+        for (const backend of ['ts', 'c', 'go'] as const) {
             const inspected = inspectSource(source, backend);
             expect(inspected.error).toBeUndefined();
             expect(inspected.code).not.toBe('');
         }
+        // There is no Emscripten adapter, as on the CLI; the checked views still show.
+        const wasm32 = inspectSource(source, 'c-wasm32');
+        expect(wasm32.error).toContain('unsupported-adapter');
+        expect(wasm32.typed).toContain('typed-ir 1');
         // Direct Wasm has no demo I/O adapter; it says so and keeps the checked views.
         const direct = inspectSource(source, 'wasm');
         expect(direct.error).toContain('demo-io');
         expect(direct.typed).toContain('typed-ir 1');
         expect(direct.code).toBe('');
     },
-    // Four full backend inspections of mandelbrot sit close to Bun's 5-second default.
+    // Several full backend inspections of mandelbrot sit close to Bun's 5-second default.
     20_000,
 );

@@ -11,6 +11,7 @@ import type {
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
 import { demoIoFiles, demoIoPlatformId } from '../web/browser-platform-state.ts';
+import { playgroundSourcePath } from '../web/bundled-platforms.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import { formatWasmDocumentValue } from '../web/wasm-program.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
@@ -202,6 +203,34 @@ it('routes arbitrary events and replies for a host selected by its canonical man
         });
         oldToken = suspension;
     }
+    session.dispose();
+});
+
+it('loads a compile-only platform document and disables running and prompting', async () => {
+    const bundle = await workerBundle;
+    const session = new ReplSession({ createWorker: () => simulatedWorker(bundle).worker });
+    const path = playgroundSourcePath('examples/server.lm');
+    const source = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+    session.setDocumentPath(path);
+    expect(await session.runDocument(source, { engine: 'ts' })).toEqual({
+        kind: 'activated',
+        entry: false,
+    });
+    const state = session.getState();
+    expect(state.hostMessage).toBe(
+        '`local:demo-net` has no browser host; Generated source and the IR tabs still work',
+    );
+    expect(state).toMatchObject({ platform: 'local:demo-net', running: false, status: 'idle' });
+    expect(state.document).toMatchObject({ status: 'idle', result: null });
+    session.setDraft('1 + 1');
+    expect(await session.submit('1 + 1', 'ts')).toBe('rejected');
+    expect(session.getState().cells).toEqual([]);
+    // A runnable document clears the message again.
+    session.setDocumentPath(undefined);
+    expect(
+        await session.runDocument(starterExamples.hello!.source, { engine: 'ts' }),
+    ).toMatchObject({ kind: 'activated' });
+    expect(session.getState().hostMessage).toBeUndefined();
     session.dispose();
 });
 
@@ -1716,7 +1745,9 @@ it('refuses a hosted platform before lowering, and never runs another engine', a
     expect(driver.getState().output).toBe('');
     expect(documentCompletion(workers[0]!)?.result).toEqual({
         kind: 'error',
-        message: expect.stringContaining('Direct Wasm cannot run the `local:demo-io` platform'),
+        message: expect.stringContaining(
+            'Direct Wasm cannot be shown for the `local:demo-io` platform',
+        ),
     });
     expect(workers[0]!.messages.map((message) => message.kind)).toEqual([
         'platform-selected',

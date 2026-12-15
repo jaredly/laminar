@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Backend } from './backends.ts';
-import type { Inspection, InspectResponse } from './inspect.ts';
+import type { Inspection, InspectRequest, InspectResponse } from './inspect.ts';
 
 type State = {
     source: string;
@@ -8,7 +8,11 @@ type State = {
     result?: Inspection;
     pending: boolean;
 };
-export function useInspection(source: string, backend: Backend): Pick<State, 'pending' | 'result'> {
+export function useInspection(
+    source: string,
+    backend: Backend,
+    path?: string,
+): Pick<State, 'pending' | 'result'> {
     const [state, setState] = React.useState<State>({
         source,
         backend,
@@ -52,7 +56,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                     });
                     worker?.terminate();
                 };
-                worker.postMessage({ id: 0, source, backend });
+                worker.postMessage({ id: 0, source, backend, path } satisfies InspectRequest);
             } catch (error) {
                 publish({
                     typed: '',
@@ -72,7 +76,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
             clearTimeout(timer);
             worker?.terminate();
         };
-    }, [source, backend]);
+    }, [source, backend, path]);
     // Effects run after render; never display old output under a new backend/source label.
     return state.source === source && state.backend === backend ? state : { pending: true };
 }
