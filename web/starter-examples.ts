@@ -33,7 +33,12 @@ fn inc(n) { n + 1 }
 
 {
     let doubled = base * 2
-    inc(doubled)
+    // A prompt expression must catch the console itself; a document run does not need to.
+    try {
+        Console.print("\${inc(doubled)}")
+    } catch {
+        IoError(_) -> ()
+    }
 }
 `,
     },

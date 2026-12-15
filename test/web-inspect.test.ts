@@ -4,7 +4,8 @@ import { siteLabel } from '../web/throw-labels.ts';
 import { inspectSource as inspectApplication } from '../web/inspect.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { compileWebWasm } from '../web/wasm-program.ts';
-import { backends } from '../web/backends.ts';
+import { backends, defaultBackend, replEngine } from '../web/backends.ts';
+import type { ReplCellEngine } from '../web/repl-protocol.ts';
 import { runWasm, runWasmValue } from '../src/backends/wasm/run.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import '../web/bundled-platform-files.ts';
@@ -13,6 +14,33 @@ import { readFileSync } from 'node:fs';
 // These compiler fixtures inspect raw result expressions, not application entry points.
 const inspectSource = (source: string, backend: Parameters<typeof inspectApplication>[1]) =>
     inspectApplication(source, backend, false);
+
+it('selects TypeScript by default and runs only the REPL-capable backends', () => {
+    expect(defaultBackend).toBe('ts');
+    expect(Object.keys(backends)).toEqual(['reference', 'c', 'ts', 'go', 'wasm', 'c-wasm32']);
+    const capable = (Object.keys(backends) as (keyof typeof backends)[]).filter(
+        (backend): backend is ReplCellEngine => backends[backend].replCapable,
+    );
+    expect(capable).toEqual(['reference', 'ts', 'wasm']);
+    expect(backends.reference).toMatchObject({ label: 'Reference interpreter' });
+    for (const backend of capable) expect(replEngine(backend)).toBe(backend);
+    for (const backend of ['c', 'go', 'c-wasm32'] as const)
+        expect(replEngine(backend)).toBeUndefined();
+});
+
+it('inspects on the reference backend without lowering or generated code', () => {
+    const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
+    const result = inspectSource(source, 'reference');
+    expect(result.error).toBeUndefined();
+    expect(result.typed).toStartWith('typed-ir 1');
+    expect(result.typed).toContain('unit unit/definition/identity');
+    expect(result.linear).toContain('identity');
+    expect(result.linearError).toBeUndefined();
+    // The evaluator runs the checked program directly: no optimized or concrete IR, no code.
+    expect(result.optimized).toBe('');
+    expect(result.concrete).toBe('');
+    expect(result.code).toBe('');
+});
 
 it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
     const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
@@ -53,13 +81,16 @@ it('retains checked IR when a backend has no entry to emit', () => {
 import { starterExamples as playgroundExamples } from '../web/starter-examples.ts';
 for (const [name, sample] of Object.entries(playgroundExamples)) {
     it(`checks the ${name} playground example under every backend`, () => {
-        for (const backend of ['c', 'go', 'c-wasm32', 'wasm'] as const) {
+        for (const backend of ['reference', 'c', 'go', 'c-wasm32', 'wasm', 'ts'] as const) {
             const result = inspectApplication(sample.source, backend);
             expect(result.error).toBeUndefined();
-            expect(result.items.map((item) => item.name)).toEqual([
-                name === 'hello' ? 'greet' : 'identity',
-                'main',
-            ]);
+            expect(result.items.map((item) => item.name)).toEqual(
+                name === 'hello'
+                    ? ['greet', 'main']
+                    : name === 'repl'
+                      ? ['base', 'inc', 'main']
+                      : ['identity', 'main'],
+            );
             const main = result.items.find((item) => item.name === 'main')!;
             expect(main.effects).toEqual(['Console.Stdout']);
             expect(result.effectProvenance.definitions).toContainEqual(
@@ -305,7 +336,6 @@ describe('Direct Wasm inspection', () => {
     const hello = starterExamples.hello.source;
 
     it('keeps the two Wasm selectors apart', () => {
-        expect(Object.keys(backends)).toEqual(['c', 'ts', 'go', 'wasm', 'c-wasm32']);
         expect(backends.wasm).toMatchObject({ label: 'Direct Wasm', extension: 'wat' });
         expect(backends['c-wasm32']).toMatchObject({ label: 'C · Wasm32', extension: 'c' });
         expect(backends.wasm.target.abi).toBe('wasm');

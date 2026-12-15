@@ -575,7 +575,7 @@ pre {
 .session-heading .console-status {
     margin-left: auto;
 }
-.run-mode-note {
+.backend-note {
     margin: 0;
     padding: 6px 14px;
     border-bottom: 1px solid #283344;

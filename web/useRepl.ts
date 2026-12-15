@@ -61,6 +61,8 @@ export function useRepl(files: MemoryFiles) {
         recallText,
         runDocument: (source: string, options?: { engine?: ReplCellEngine }) =>
             session.runDocument(source, options),
+        /** Record the selected backend's engine; `undefined` when it has no in-browser runner. */
+        setEngine: session.setEngine,
         continueProposal: () => session.continueProposal(),
         cancelProposal: () => session.cancelProposal(),
         /** Feed every editor change; the session debounces and only prepares the newest. */

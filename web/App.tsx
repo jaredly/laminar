@@ -2,7 +2,7 @@ import { Tabs } from './Tabs.tsx';
 import React from 'react';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
-import { backends, type Backend } from './backends.ts';
+import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
 import './editor.css';
 import { declaredMode } from '../src/frontend/mode.ts';
@@ -16,7 +16,6 @@ import { declaredOnlyLabel, leafLabel, siteLabel, type CaseKind } from './throw-
 import { formatSource } from './format-source.ts';
 import { useRepl } from './useRepl.ts';
 import { ReplPanel } from './ReplPanel.tsx';
-import type { ReplCellEngine } from './repl-protocol.ts';
 import { MemoryFiles } from './demo-io-host.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
@@ -35,24 +34,26 @@ const wasmViews = views.map((v) => (v.id === 'code' ? { ...v, label: 'WAT (diagn
 export function App() {
     const [code, setCode] = React.useState(samples.hello.source);
     const [sample, setSample] = React.useState('hello');
-    const [backend, setBackend] = React.useState<Backend>('c');
+    const [backend, setBackend] = React.useState<Backend>(defaultBackend);
     const [view, setView] = React.useState<View>('types');
     const [copied, setCopied] = React.useState(false);
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
-    const [runMode, setRunMode] = React.useState<ReplCellEngine>('reference');
+    /** The engine the selected backend runs on, or undefined when it has no in-browser runner. */
+    const engine = replEngine(backend);
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const files = React.useMemo(() => new MemoryFiles(), []);
     const repl = useRepl(files);
     /**
      * Every editor source change is fed to the session, which debounces and prepares only the
-     * newest snapshot. Autoformat and example selection take the same path as typing.
+     * newest snapshot. Autoformat and example selection take the same path as typing. A backend
+     * without an in-browser runner schedules nothing: the session stays as it was.
      */
     const changeCode = (source: string) => {
         setCode(source);
         // The engine is captured with the revision; the selector alone never starts a run.
-        repl.setEditorSource(source, runMode);
+        if (engine !== undefined) repl.setEditorSource(source, engine);
     };
     const autoformat = () => {
         try {
@@ -64,7 +65,7 @@ export function App() {
     };
     const busy = repl.state.running;
     const run = () => {
-        if (!busy) void repl.runDocument(code, { engine: runMode });
+        if (!busy && engine !== undefined) void repl.runDocument(code, { engine });
     };
     const inspection = useInspection(code, backend);
     const editor = React.useRef<SourceEditorHandle>(null);
@@ -120,7 +121,16 @@ export function App() {
                     <button onClick={repl.stop} disabled={!busy}>
                         Stop
                     </button>
-                    <button className="primary" onClick={run} disabled={busy}>
+                    <button
+                        className="primary"
+                        onClick={run}
+                        disabled={busy || engine === undefined}
+                        title={
+                            engine === undefined
+                                ? 'The selected backend has no in-browser runner.'
+                                : undefined
+                        }
+                    >
                         ▶ Run
                     </button>
                 </div>
@@ -187,8 +197,7 @@ export function App() {
                     <ReplPanel
                         repl={repl}
                         source={code}
-                        runMode={runMode}
-                        onRunMode={setRunMode}
+                        engine={engine}
                         onRun={run}
                         onStop={repl.stop}
                         onReset={repl.reset}
@@ -207,7 +216,13 @@ export function App() {
                             Backend
                             <select
                                 value={backend}
-                                onChange={(event) => setBackend(event.target.value as Backend)}
+                                onChange={(event) => {
+                                    const next = event.target.value as Backend;
+                                    setBackend(next);
+                                    // The selection alone never reruns or discards the session;
+                                    // queued automatic work follows the new capability inside it.
+                                    repl.setEngine(replEngine(next));
+                                }}
                             >
                                 {Object.entries(backends).map(([key, value]) => (
                                     <option key={key} value={key}>

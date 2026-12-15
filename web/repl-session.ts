@@ -136,8 +136,11 @@ export type ReplState = {
     typeErrors: string;
     /** The execution slot's state: idle, computing, or waiting for input or a key. */
     status: ReplDriverStatus;
-    /** The engine of the latest document run or prompt cell, which labels the terminal. */
-    engine: ReplCellEngine;
+    /**
+     * The engine of the latest document run or prompt cell, or `undefined` when the selected
+     * backend has no in-browser runner.
+     */
+    engine: ReplCellEngine | undefined;
     /**
      * Whether the running document entry was started by an editor edit rather than an explicit
      * Run. An automatic run never takes focus from someone typing in the source editor.
@@ -251,7 +254,12 @@ export class ReplSession {
     #dismissedRevision: number | undefined;
     /** Whether the running document entry came from an editor edit. */
     #automaticRun = false;
-    #engine: ReplCellEngine = 'reference';
+    /**
+     * The engine of the latest operation, or `undefined` when the selected backend has no
+     * in-browser runner. Operations capture their engine with the call, so this only records
+     * what ran last and what queued automatic work may still follow.
+     */
+    #engine: ReplCellEngine | undefined = 'reference';
     /** Bumped when the ledger gains or loses a fragment, and on Reset. */
     #ledgerVersion = 0;
     #proposal: ReplProposal | undefined;
@@ -353,6 +361,24 @@ export class ReplSession {
         this.#scheduleAuto(source, this.#editorRevision, engine);
         this.#publish();
     }
+
+    /**
+     * Record the engine the UI has selected for future operations. Switching never reruns,
+     * discards or re-queues anything already running or already prepared, and the session keeps
+     * its ledger. A queued automatic reload is dropped when the new selection has no in-browser
+     * runner; one held under a runnable engine keeps the engine its edit captured.
+     */
+    setEngine = (engine: ReplCellEngine | undefined) => {
+        if (engine === this.#engine) return;
+        this.#engine = engine;
+        if (engine === undefined) {
+            // Nothing can run on the selected backend: a debounced or held automatic reload
+            // has no engine to wait for.
+            this.#cancelDebounce();
+            this.#pendingAuto = undefined;
+        }
+        this.#publish();
+    };
 
     /** Record an editor revision without a snapshot (tests, and callers that only have a token). */
     noteEditorChange() {

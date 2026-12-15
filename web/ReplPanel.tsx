@@ -103,31 +103,6 @@ function Outcome({ outcome, cell }: { outcome: ReplOutcome; cell: string }) {
     );
 }
 
-/** The engine that actually ran an entry, shown even in the default mode so none is ambiguous. */
-function engineLabel(engine: ReplCellEngine): string {
-    return engine === 'wasm'
-        ? ' · Direct Wasm'
-        : engine === 'ts'
-          ? ' · TypeScript'
-          : ' · Reference';
-}
-
-/** What the selected mode means for documents, prompt cells and automatic runs. */
-function runModeNote(mode: ReplCellEngine): string {
-    switch (mode) {
-        case 'wasm':
-            return (
-                'Direct Wasm runs documents, prompt cells and automatic reloads in a fresh worker. ' +
-                'Synchronous default-platform programs only: no input or key waits, and hosted or ' +
-                'demo I/O is rejected. Memory is arena-bounded; Stop ends the worker.'
-            );
-        case 'ts':
-            return 'Compiled TypeScript runs documents, prompt cells and automatic reloads.';
-        default:
-            return 'Reference interpreter runs documents, prompt cells and automatic reloads.';
-    }
-}
-
 function CellEntry({
     entry,
     onRecall,
@@ -139,10 +114,7 @@ function CellEntry({
     return (
         <li className="repl-entry">
             <div className="repl-entry-head">
-                <span className="repl-prompt">
-                    cell {entry.cell}
-                    {engineLabel(entry.engine)}
-                </span>
+                <span className="repl-prompt">cell {entry.cell}</span>
                 <button
                     className="repl-recall"
                     onClick={() => onRecall(entry.text)}
@@ -241,7 +213,6 @@ function DocumentEntry({ entry }: { entry: ReplDocumentEntry }) {
             <div className="repl-entry-head">
                 <span className="repl-prompt">
                     {entry.ran ? 'document run' : 'document load'}
-                    {entry.ran ? engineLabel(entry.engine) : ''}
                     {entry.automatic ? ' · auto' : ''}
                 </span>
                 <span className="repl-where">{entry.text}</span>
@@ -399,8 +370,11 @@ export type ReplPanelProps = {
     repl: Repl;
     /** The editor's current source, to compare with the active document. */
     source: string;
-    runMode: ReplCellEngine;
-    onRunMode: (mode: ReplCellEngine) => void;
+    /**
+     * The engine the selected backend runs documents and prompt cells on, or `undefined` when
+     * the backend has no in-browser runner.
+     */
+    engine?: ReplCellEngine;
     onRun: () => void;
     onStop: () => void;
     /** Clear the prompt ledger and history; the active document stays. */
@@ -417,8 +391,7 @@ type SessionView = 'terminal' | 'transcript' | 'scope' | 'files';
 export function ReplPanel({
     repl,
     source,
-    runMode,
-    onRunMode,
+    engine,
     onRun,
     onStop,
     onReset,
@@ -482,9 +455,9 @@ export function ReplPanel({
     }, [busy]);
 
     const submitPrompt = () => {
-        if (promptBlocked) return;
+        if (promptBlocked || engine === undefined) return;
         setView('transcript');
-        void repl.submit(runMode);
+        void repl.submit(engine);
     };
 
     return (
@@ -498,19 +471,6 @@ export function ReplPanel({
                     <span className={`status-dot ${busy ? 'active' : ''}`} aria-hidden="true" />
                     {busy && <span className="visually-hidden"> (running)</span>}
                 </h2>
-                <label className="select-label">
-                    Document run
-                    <select
-                        value={runMode}
-                        aria-describedby="run-mode-note"
-                        disabled={busy}
-                        onChange={(event) => onRunMode(event.target.value as ReplCellEngine)}
-                    >
-                        <option value="reference">Reference interpreter</option>
-                        <option value="ts">Compiled TypeScript</option>
-                        <option value="wasm">Direct Wasm</option>
-                    </select>
-                </label>
                 <span className="console-status">{statusLabel(state.status)}</span>
                 <button type="button" onClick={onStop} disabled={!busy}>
                     Stop
@@ -519,9 +479,12 @@ export function ReplPanel({
                     Run
                 </button>
             </div>
-            <p className="run-mode-note" id="run-mode-note" data-run-mode={runMode}>
-                {runModeNote(runMode)}
-            </p>
+            {engine === undefined && (
+                <p className="backend-note" role="note">
+                    The selected backend has no in-browser runner. Choose Reference, TypeScript or
+                    Direct Wasm to run the document and use the REPL.
+                </p>
+            )}
             {state.runError && (
                 <pre className="diagnostic session-run-error" role="alert">
                     {state.runError}
@@ -541,13 +504,7 @@ export function ReplPanel({
                     view={view}
                     setView={setView}
                     views={[
-                        {
-                            id: 'terminal',
-                            label:
-                                state.engine === 'reference'
-                                    ? 'Terminal'
-                                    : `Terminal${engineLabel(state.engine)}`,
-                        },
+                        { id: 'terminal', label: 'Terminal' },
                         { id: 'transcript', label: `Transcript (${state.entries.length})` },
                         { id: 'scope', label: outOfSync ? 'Scope · stale' : 'Scope' },
                         {
@@ -690,7 +647,7 @@ export function ReplPanel({
                     autoCapitalize="off"
                     autoComplete="off"
                     autoCorrect="off"
-                    disabled={promptBlocked}
+                    disabled={promptBlocked || engine === undefined}
                     value={draft}
                     onChange={(event) => repl.setDraft(event.target.value)}
                     onKeyDown={(event) => {
@@ -733,7 +690,7 @@ export function ReplPanel({
                     <button
                         type="submit"
                         className="primary"
-                        disabled={promptBlocked || draft.trim() === ''}
+                        disabled={promptBlocked || engine === undefined || draft.trim() === ''}
                     >
                         Submit
                     </button>
