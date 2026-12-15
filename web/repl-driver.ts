@@ -12,6 +12,7 @@ import type {
 import type { MemoryFiles } from './demo-io-host.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 import type {
+    ReplDocumentEngine,
     ReplFileMessage,
     ReplSuspendedMessage,
     ReplWorkerMessage,
@@ -144,12 +145,16 @@ export class ReplDriver {
         for (const listener of [...this.#listeners]) listener();
     }
 
-    /** Start a document run, replacing any previous one. */
-    startDocument = (source: string, settle?: ReplDriverSettle, compiled = false) => {
+    /** Start a document run on one engine, replacing any previous one. */
+    startDocument = (
+        source: string,
+        settle?: ReplDriverSettle,
+        engine: ReplDocumentEngine = 'reference',
+    ) => {
         this.#begin('document', settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'document',
-                ...(compiled && { compiled }),
+                engine,
                 operation,
                 source,
                 files: this.#snapshot(),

@@ -229,6 +229,7 @@ function DocumentEntry({ entry }: { entry: ReplDocumentEntry }) {
             <div className="repl-entry-head">
                 <span className="repl-prompt">
                     {entry.ran ? 'document run' : 'document load'}
+                    {entry.ran && entry.engine === 'wasm' ? ' · Direct Wasm' : ''}
                     {entry.automatic ? ' · auto' : ''}
                 </span>
                 <span className="repl-where">{entry.text}</span>
@@ -382,6 +383,12 @@ function ReloadPopover({
     );
 }
 
+/**
+ * How a document run executes. `wasm` runs through the session like the reference engine; it has
+ * no entry in the selector until prompt cells can run on it too.
+ */
+export type RunMode = 'reference' | 'compiled' | 'wasm';
+
 export type ReplPanelProps = {
     repl: Repl;
     /** The editor's current source, to compare with the active document. */
@@ -389,11 +396,11 @@ export type ReplPanelProps = {
     /** The runner whose terminal is shown: the reference session or the compiled adapter. */
     runner: ReplRunnerView;
     /** Which adapter produced the shown terminal. */
-    runnerKind: 'reference' | 'compiled';
+    runnerKind: RunMode;
     /** Whether any document run or prompt cell is in flight. */
     busy: boolean;
-    runMode: 'reference' | 'compiled';
-    onRunMode: (mode: 'reference' | 'compiled') => void;
+    runMode: RunMode;
+    onRunMode: (mode: RunMode) => void;
     onRun: () => void;
     onStop: () => void;
     /** Clear the prompt ledger and history; the active document stays. */
@@ -502,9 +509,7 @@ export function ReplPanel({
                     <select
                         value={runMode}
                         disabled={busy}
-                        onChange={(event) =>
-                            onRunMode(event.target.value as 'reference' | 'compiled')
-                        }
+                        onChange={(event) => onRunMode(event.target.value as RunMode)}
                     >
                         <option value="reference">Reference interpreter</option>
                         <option value="compiled">Compiled TypeScript</option>
@@ -539,7 +544,12 @@ export function ReplPanel({
                     views={[
                         {
                             id: 'terminal',
-                            label: runnerKind === 'compiled' ? 'Terminal · compiled' : 'Terminal',
+                            label:
+                                runnerKind === 'compiled'
+                                    ? 'Terminal · compiled'
+                                    : runnerKind === 'wasm'
+                                      ? 'Terminal · Direct Wasm'
+                                      : 'Terminal',
                         },
                         { id: 'transcript', label: `Transcript (${state.entries.length})` },
                         { id: 'scope', label: outOfSync ? 'Scope · stale' : 'Scope' },

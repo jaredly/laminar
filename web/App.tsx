@@ -16,7 +16,7 @@ import {
 import { declaredOnlyLabel, leafLabel, siteLabel, type CaseKind } from './throw-labels.ts';
 import { formatSource } from './format-source.ts';
 import { useRepl } from './useRepl.ts';
-import { ReplPanel, type ReplRunnerView } from './ReplPanel.tsx';
+import { ReplPanel, type ReplRunnerView, type RunMode } from './ReplPanel.tsx';
 import { MemoryFiles } from './demo-io-host.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
@@ -41,10 +41,11 @@ export function App() {
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
-    const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
+    // `wasm` is wired through the session but not offered by the selector until cells run on it.
+    const [runMode, setRunMode] = React.useState<RunMode>('reference');
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const files = React.useMemo(() => new MemoryFiles(), []);
-    const compiled = useProgram(files, true);
+    const compiled = useProgram(files, 'compiled');
     /** The compiled adapter has its own runner; auto-reload must wait for it. */
     const compiledBusy = React.useRef(false);
     compiledBusy.current = compiled.status !== 'idle';
@@ -55,7 +56,8 @@ export function App() {
      */
     const changeCode = (source: string) => {
         setCode(source);
-        repl.setEditorSource(source);
+        // The engine is captured with the revision; the selector alone never starts a run.
+        repl.setEditorSource(source, runMode === 'wasm' ? 'wasm' : 'reference');
     };
     const autoformat = () => {
         try {
@@ -65,9 +67,9 @@ export function App() {
             setFormatError(error instanceof Error ? error.message : String(error));
         }
     };
-    /** Which runner's terminal is shown: prompt cells always use the reference worker. */
+    /** Which runner's terminal is shown: the session (reference or Wasm) or the compiled adapter. */
     const [execution, setExecution] = React.useState<'reference' | 'compiled'>('reference');
-    // An automatic run always uses the reference worker, so show that terminal while it runs.
+    // An automatic run never uses the compiled adapter, so show the session's terminal.
     React.useEffect(() => {
         if (repl.state.runAutomatic && repl.state.status !== 'idle') setExecution('reference');
     }, [repl.state.runAutomatic, repl.state.status]);
@@ -82,9 +84,9 @@ export function App() {
     };
     const run = async () => {
         if (busy) return;
-        setExecution(runMode);
-        if (runMode === 'reference') {
-            await repl.runDocument(code);
+        setExecution(runMode === 'compiled' ? 'compiled' : 'reference');
+        if (runMode !== 'compiled') {
+            await repl.runDocument(code, { engine: runMode });
         } else {
             // Activate the same checked scope, then run the entry through the compiled adapter.
             const activated = await repl.runDocument(code, { execute: false });
@@ -252,7 +254,7 @@ export function App() {
                         repl={repl}
                         source={code}
                         runner={runner}
-                        runnerKind={execution}
+                        runnerKind={execution === 'compiled' ? 'compiled' : repl.state.engine}
                         busy={busy}
                         runMode={runMode}
                         onRunMode={(mode) => {

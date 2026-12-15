@@ -11,6 +11,7 @@ import type {
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
 import { MemoryFiles } from '../web/demo-io-host.ts';
+import { starterExamples } from '../web/starter-examples.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
 import '../web/bundled-platform-files.ts';
 
@@ -515,6 +516,7 @@ it('accepts exactly one reply for a pending input request in the worker', async 
     const { send, messages } = rawWorker(await workerBundle);
     const request: ReplDocumentRequest = {
         kind: 'document',
+        engine: 'reference',
         operation: 11,
         source: demoDocument(
             '    let name = Console.getInput("name? ")\n    Console.print("hi ${name}")',
@@ -1293,9 +1295,9 @@ it('runs compiled documents in the worker and reports the completed bitmap', asy
     const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
         .replace('fn width() { 2050 }', 'fn width() { 20 }')
         .replace('fn height() { 2020 }', 'fn height() { 12 }');
-    driver.startDocument(source, undefined, true);
+    driver.startDocument(source, undefined, 'compiled');
     await until(() => driver.getState().status === 'idle');
-    expect(workers[0].requests[0]).toMatchObject({ kind: 'document', compiled: true });
+    expect(workers[0].requests[0]).toMatchObject({ kind: 'document', engine: 'compiled' });
     expect(driver.getState().output).toBe('wrote mandelbrot.bmp, 20 x 12\n');
     expect(files.read('mandelbrot.bmp')?.length).toBe(54 + 60 * 12);
 });
@@ -1312,7 +1314,7 @@ fn main() {
     Console.print("${'$'}{line} ${'$'}{key}")
 }`,
         undefined,
-        true,
+        'compiled',
     );
     await until(() => driver.getState().status !== 'running');
     expect(driver.getState().status).toBe('input');
@@ -1322,4 +1324,280 @@ fn main() {
     driver.sendKey('x');
     await until(() => driver.getState().status === 'idle');
     expect(driver.getState().output).toBe('name? Ada\nAda x\n');
+});
+
+// --- Direct Wasm documents through the session -------------------------------------------------
+
+const helloDocument = starterExamples.hello.source;
+const exitDocument = `fn main() {
+    Console.print("before")
+    throw IoError({message: "x", operation: "y", resource: "z"})
+}
+`;
+const trapDocument = `fn main() {
+    Console.print("before")
+    let z = 0
+    Console.print("\${1 / z}")
+}
+`;
+
+/** Count Wasm instantiations made while a block runs, to prove the engine really executed. */
+async function countingInstances<T>(body: () => Promise<T>): Promise<{ value: T; count: number }> {
+    const Real = WebAssembly.Instance;
+    let count = 0;
+    WebAssembly.Instance = class extends Real {
+        constructor(module: WebAssembly.Module, imports?: WebAssembly.Imports) {
+            super(module, imports);
+            count++;
+        }
+    } as typeof WebAssembly.Instance;
+    try {
+        return { value: await body(), count };
+    } finally {
+        WebAssembly.Instance = Real;
+    }
+}
+
+const documentRequests = (workers: ReturnType<typeof simulatedWorker>[]) =>
+    workers.flatMap((worker) =>
+        worker.requests.flatMap((request) => (request.kind === 'document' ? [request] : [])),
+    );
+
+it('runs Hello on direct Wasm, streaming stdout and leaving the status quiet', async () => {
+    const { driver, workers } = await driverFor();
+    const { count } = await countingInstances(async () => {
+        driver.startDocument(helloDocument, undefined, 'wasm');
+        expect(driver.getState().status).toBe('running');
+        await until(() => driver.getState().status === 'idle', 'the Wasm run to finish');
+    });
+    expect(count).toBe(1);
+    expect(workers[0]!.requests[0]).toMatchObject({ kind: 'document', engine: 'wasm' });
+    expect(driver.getState().output).toBe('Hello, world!\n');
+    expect(driver.getState().result).toBe('');
+    // The synchronous engine never suspends or touches the generator loop.
+    expect(workers[0]!.messages.map((message) => message.kind)).toEqual([
+        'output',
+        'document-complete',
+    ]);
+    driver.dispose();
+});
+
+it('reports a nonzero exit status and keeps the output written before it', async () => {
+    const { driver } = await driverFor();
+    driver.startDocument(exitDocument, undefined, 'wasm');
+    await until(() => driver.getState().status === 'idle', 'the Wasm run to finish');
+    expect(driver.getState().output).toBe('before\n');
+    expect(driver.getState().result).toBe('Program exited with status 74');
+    driver.dispose();
+});
+
+it('flushes output written before a trap and ends in one terminal failure', async () => {
+    const { driver, workers } = await driverFor();
+    driver.startDocument(trapDocument, undefined, 'wasm');
+    await until(() => driver.getState().status === 'idle', 'the Wasm run to finish');
+    expect(driver.getState().output).toBe('before\n');
+    expect(driver.getState().result).toContain('Laminar trap');
+    expect(
+        workers[0]!.messages.filter((message) => message.kind === 'document-complete'),
+    ).toHaveLength(1);
+
+    // The slot is usable for the very next run.
+    driver.startDocument(helloDocument, undefined, 'wasm');
+    await until(() => driver.getState().status === 'idle', 'the next run to finish');
+    expect(driver.getState().output).toBe('Hello, world!\n');
+    expect(driver.getState().result).toBe('');
+    driver.dispose();
+});
+
+it('refuses a hosted platform before lowering, and never runs another engine', async () => {
+    const { driver, workers } = await driverFor();
+    driver.startDocument(demoDocument('    Console.print("hosted")'), undefined, 'wasm');
+    await until(() => driver.getState().status === 'idle', 'the refusal');
+    expect(driver.getState().output).toBe('');
+    expect(driver.getState().result).toContain('Direct Wasm cannot run the `demo-io` platform');
+    expect(workers[0]!.messages.map((message) => message.kind)).toEqual(['document-complete']);
+    driver.dispose();
+});
+
+it('reports a missing WebAssembly engine, a validation failure and exhausted memory', async () => {
+    const { driver } = await driverFor();
+    const run = async () => {
+        driver.startDocument(helloDocument, undefined, 'wasm');
+        await until(() => driver.getState().status === 'idle', 'the failed run');
+        return driver.getState();
+    };
+
+    const real = globalThis.WebAssembly;
+    try {
+        (globalThis as { WebAssembly?: unknown }).WebAssembly = undefined;
+        const missing = await run();
+        expect(missing.result).toContain('needs WebAssembly');
+        expect(missing.output).toBe('');
+    } finally {
+        globalThis.WebAssembly = real;
+    }
+
+    const RealModule = WebAssembly.Module;
+    try {
+        WebAssembly.Module = class {
+            constructor() {
+                throw new WebAssembly.CompileError('bad section');
+            }
+        } as unknown as typeof WebAssembly.Module;
+        expect((await run()).result).toContain('bad section');
+    } finally {
+        WebAssembly.Module = RealModule;
+    }
+
+    const RealInstance = WebAssembly.Instance;
+    try {
+        WebAssembly.Instance = class {
+            constructor() {
+                throw new RangeError('WebAssembly.Memory(): could not allocate memory');
+            }
+        } as unknown as typeof WebAssembly.Instance;
+        expect((await run()).result).toContain('could not allocate memory');
+    } finally {
+        WebAssembly.Instance = RealInstance;
+    }
+
+    // Every failure above left the session ready for the next run.
+    const ok = await run();
+    expect(ok.output).toBe('Hello, world!\n');
+    expect(ok.result).toBe('');
+    driver.dispose();
+});
+
+it('stops a Wasm document run from the watchdog without retaining state', async () => {
+    const { driver } = await driverFor(new MemoryFiles(), 5_000);
+    driver.startDocument(helloDocument, undefined, 'wasm');
+    driver.stop();
+    expect(driver.getState().status).toBe('idle');
+    expect(driver.getState().result).toBe('Stopped');
+    driver.startDocument(helloDocument, undefined, 'wasm');
+    await until(() => driver.getState().status === 'idle', 'the next run');
+    expect(driver.getState().output).toBe('Hello, world!\n');
+    driver.dispose();
+});
+
+it('runs a session Run on Wasm, labels the engine, and keeps prompt cells on reference', async () => {
+    const { session, workers } = await sessionFor();
+    expect(await session.runDocument(helloDocument, { engine: 'wasm' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await until(() => session.getState().status === 'idle', 'the Wasm document run');
+    expect(session.getState().output).toBe('Hello, world!\n');
+    expect(session.getState().engine).toBe('wasm');
+    const entry = session.getState().entries.at(-1);
+    expect(entry).toMatchObject({ kind: 'document', ran: true, engine: 'wasm' });
+    expect(entry?.result).toMatchObject({ kind: 'done', result: '' });
+    expect(documentRequests(workers).map((request) => request.engine)).toEqual(['wasm']);
+
+    // The document's scope serves the prompt, which still evaluates on the reference engine.
+    expect(await session.submit('greet("REPL")')).toBe('accepted');
+    expect(session.getState().engine).toBe('reference');
+    expect(session.getState().entries.at(-1)?.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '"Hello, REPL!"' },
+    });
+    // An explicit default stays reference.
+    expect(await session.runDocument(helloDocument)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'idle', 'the reference run');
+    expect(documentRequests(workers).map((request) => request.engine)).toEqual([
+        'wasm',
+        'reference',
+    ]);
+    session.dispose();
+});
+
+it('activates a declarations-only document on Wasm without starting an entry', async () => {
+    const { session, workers } = await sessionFor();
+    const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n', { engine: 'wasm' });
+    expect(result).toEqual({ kind: 'activated', entry: false });
+    expect(documentRequests(workers)).toHaveLength(0);
+    expect(session.getState().entries.at(-1)).toMatchObject({
+        kind: 'document',
+        ran: false,
+        engine: 'wasm',
+        result: { kind: 'scope' },
+    });
+    // A scope-only activation does not claim the terminal for Wasm.
+    expect(session.getState().engine).toBe('reference');
+    expect(await session.submit('helper(41)')).toBe('accepted');
+    session.dispose();
+});
+
+it('carries the Wasm engine through a reload proposal to Continue, and Cancel runs nothing', async () => {
+    const { session, workers } = await sessionFor();
+    await loadReloadFixture(session);
+    const before = documentRequests(workers).length;
+
+    expect(await session.runDocument(reloadAfter, { engine: 'wasm' })).toEqual({
+        kind: 'proposed',
+    });
+    expect(session.getState().proposal?.engine).toBe('wasm');
+    session.cancelProposal();
+    expect(session.getState().proposal).toBeUndefined();
+    expect(documentRequests(workers)).toHaveLength(before);
+    expect(session.getState().activeSource).toBe(reloadBefore);
+
+    expect(await session.runDocument(reloadAfter, { engine: 'wasm' })).toEqual({
+        kind: 'proposed',
+    });
+    // The selector can move on while the proposal waits; Continue keeps its captured engine.
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'idle', 'the Wasm reload run');
+    expect(
+        documentRequests(workers)
+            .slice(before)
+            .map((request) => request.engine),
+    ).toEqual(['wasm']);
+    expect(session.getState().output).toBe('RELOAD-ENTRY\n');
+    expect(session.getState().engine).toBe('wasm');
+    session.dispose();
+});
+
+it('captures the engine with each editor revision for automatic reloads', async () => {
+    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    jest.useFakeTimers();
+    try {
+        const first = helloDocument;
+        session.setEditorSource(first, 'wasm');
+        // Moving the selector without editing is not a new revision: nothing is queued or run.
+        session.setEditorSource(first, 'reference');
+        jest.advanceTimersByTime(400);
+        await flushUntil(() => session.getState().activeSource === first, 'the first reload');
+        await flushUntil(() => session.getState().status === 'idle', 'the first run');
+        expect(documentRequests(workers).map((request) => request.engine)).toEqual(['wasm']);
+        expect(session.getState().output).toBe('Hello, world!\n');
+        expect(session.getState().entries.at(-1)).toMatchObject({
+            engine: 'wasm',
+            automatic: true,
+        });
+
+        // A held revision keeps the engine it was edited under, even after the slot frees up.
+        expect(await session.runDocument(keyDocument('WAITING'))).toEqual({
+            kind: 'activated',
+            entry: true,
+        });
+        await flushUntil(() => session.getState().status === 'key', 'the key wait');
+        const edited = helloDocument.replace('world', 'again');
+        session.setEditorSource(edited, 'wasm');
+        jest.advanceTimersByTime(400);
+        await flushMicrotasks();
+        expect(session.getState().status).toBe('key');
+        session.stop();
+        await flushUntil(() => session.getState().activeSource === edited, 'the held revision');
+        await flushUntil(() => session.getState().status === 'idle', 'the held run');
+        expect(documentRequests(workers).map((request) => request.engine)).toEqual([
+            'wasm',
+            'reference',
+            'wasm',
+        ]);
+        expect(session.getState().output).toBe('Hello, again!\n');
+    } finally {
+        session.dispose();
+        jest.useRealTimers();
+    }
 });

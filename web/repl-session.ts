@@ -14,6 +14,7 @@ import {
 } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
+import type { ReplCellEngine } from './repl-protocol.ts';
 import { MemoryFiles } from './demo-io-host.ts';
 import {
     ReplDriver,
@@ -63,6 +64,8 @@ export type ReplDocumentEntry = {
     text: string;
     /** Whether the authored entry was started. */
     ran: boolean;
+    /** The engine that ran the entry, or that would have: reference unless Wasm was chosen. */
+    engine: ReplCellEngine;
     /** Whether an editor edit (rather than an explicit Run) started this load or run. */
     automatic?: boolean;
     /** Absent while the document's entry is running. */
@@ -109,6 +112,8 @@ export type ReplProposal = {
     drops: ReplReplayDrop[];
     /** Whether Continue should start the document entry (`false` for the compiled adapter). */
     execute: boolean;
+    /** The engine Continue runs the entry on, captured when the reload was requested. */
+    engine: ReplCellEngine;
     /** Whether the proposal came from an editor edit, so its run should not take focus. */
     automatic: boolean;
 };
@@ -133,6 +138,8 @@ export type ReplState = {
     typeErrors: string;
     /** The execution slot's state: idle, computing, or waiting for input or a key. */
     status: ReplDriverStatus;
+    /** The engine of the latest document run or prompt cell, which labels the terminal. */
+    engine: ReplCellEngine;
     /**
      * Whether the running document entry was started by an editor edit rather than an explicit
      * Run. An automatic run never takes focus from someone typing in the source editor.
@@ -191,6 +198,7 @@ type Preparing = {
     editorRevision: number;
     ledgerVersion: number;
     execute: boolean;
+    engine: ReplCellEngine;
     /** An editor edit started this preparation, so failures stay out of the transcript. */
     automatic: boolean;
     resolve: (result: ReplRunResult) => void;
@@ -247,11 +255,12 @@ export class ReplSession {
      * The newest revision that arrived while the execution slot was busy. Only one is kept: the
      * latest edit wins, and it is prepared as soon as the slot is idle again.
      */
-    #pendingAuto: { source: string; revision: number } | undefined;
+    #pendingAuto: { source: string; revision: number; engine: ReplCellEngine } | undefined;
     /** A revision the user cancelled, so an unchanged edit is not offered again. */
     #dismissedRevision: number | undefined;
     /** Whether the running document entry came from an editor edit. */
     #automaticRun = false;
+    #engine: ReplCellEngine = 'reference';
     /** Bumped when the ledger gains or loses a fragment, and on Reset. */
     #ledgerVersion = 0;
     #proposal: ReplProposal | undefined;
@@ -309,6 +318,7 @@ export class ReplSession {
             result: driver.result,
             typeErrors: driver.typeErrors,
             status: driver.status,
+            engine: this.#engine,
             runAutomatic: this.#automaticRun,
             scope: this.#scope(),
             ...(this.#proposal !== undefined ? { proposal: this.#proposal } : {}),
@@ -339,9 +349,10 @@ export class ReplSession {
     /**
      * The UI calls this on every editor source change, whether or not the text checks: typing,
      * Autoformat, and example selection all come through here. Only the newest revision survives
-     * the debounce, and it is prepared as soon as the execution slot is idle.
+     * the debounce, and it is prepared as soon as the execution slot is idle. The engine is
+     * captured with the revision: changing the selector alone never runs or re-queues anything.
      */
-    setEditorSource(source: string) {
+    setEditorSource(source: string, engine: ReplCellEngine = 'reference') {
         if (source === this.#editorSource) return;
         this.#editorSource = source;
         this.#editorRevision++;
@@ -350,7 +361,7 @@ export class ReplSession {
         // A newer edit makes any visible proposal stale; replace it rather than leave a
         // Continue button that can only reject.
         this.#proposal = undefined;
-        this.#scheduleAuto(source, this.#editorRevision);
+        this.#scheduleAuto(source, this.#editorRevision, engine);
         this.#publish();
     }
 
@@ -372,11 +383,11 @@ export class ReplSession {
         this.#debounceTimer = undefined;
     }
 
-    #scheduleAuto(source: string, revision: number) {
+    #scheduleAuto(source: string, revision: number, engine: ReplCellEngine) {
         this.#cancelDebounce();
         this.#debounceTimer = setTimeout(() => {
             this.#debounceTimer = undefined;
-            this.#considerAutoReload(source, revision);
+            this.#considerAutoReload(source, revision, engine);
         }, this.#options.debounceMs);
     }
 
@@ -390,11 +401,11 @@ export class ReplSession {
      * the slot is busy the revision is held, not applied: an edit never interrupts a run or a
      * pending input/key wait.
      */
-    #considerAutoReload(source: string, revision: number) {
+    #considerAutoReload(source: string, revision: number, engine: ReplCellEngine) {
         if (revision !== this.#editorRevision || source !== this.#editorSource) return;
         if (revision === this.#dismissedRevision) return;
         if (this.#busy()) {
-            this.#pendingAuto = { source, revision };
+            this.#pendingAuto = { source, revision, engine };
             return;
         }
         // An explicit Run may already have activated this exact document.
@@ -403,6 +414,7 @@ export class ReplSession {
             source,
             editorRevision: revision,
             execute: true,
+            engine,
             automatic: true,
         });
     }
@@ -412,7 +424,7 @@ export class ReplSession {
         const pending = this.#pendingAuto;
         if (!pending || this.#busy()) return;
         this.#pendingAuto = undefined;
-        this.#considerAutoReload(pending.source, pending.revision);
+        this.#considerAutoReload(pending.source, pending.revision, pending.engine);
     }
 
     /** Update the prompt draft; the session owns it so Cancel can leave it untouched. */
@@ -459,6 +471,8 @@ export class ReplSession {
     submit(text: string): Promise<SubmitResult> {
         if (this.#busy() || text.trim() === '') return Promise.resolve('rejected');
         this.#automaticRun = false;
+        // Prompt cells run on the reference engine until Wasm cells exist.
+        this.#engine = 'reference';
         const cell = String(this.#nextCell++);
         const entry: ReplCellEntry = {
             kind: 'cell',
@@ -528,9 +542,13 @@ export class ReplSession {
      * fragment is then replayed on top, off the main thread. Preparation never runs candidate
      * code. With no drops the snapshot is activated and its entry started; with drops the state
      * carries a proposal for Continue / Cancel. With `execute: false` the caller runs the entry
-     * (the compiled TypeScript adapter).
+     * (the compiled TypeScript adapter). Otherwise the entry runs on `engine`, which a proposal
+     * remembers for Continue.
      */
-    runDocument(source: string, options: { execute?: boolean } = {}): Promise<ReplRunResult> {
+    runDocument(
+        source: string,
+        options: { execute?: boolean; engine?: ReplCellEngine } = {},
+    ): Promise<ReplRunResult> {
         const execute = options.execute !== false;
         // An explicit Run bypasses the debounce and supersedes anything automatic in flight.
         this.#cancelDebounce();
@@ -544,6 +562,7 @@ export class ReplSession {
             source,
             editorRevision: this.#editorRevision,
             execute,
+            engine: options.engine ?? 'reference',
             automatic: false,
         });
     }
@@ -556,6 +575,7 @@ export class ReplSession {
         source: string;
         editorRevision: number;
         execute: boolean;
+        engine: ReplCellEngine;
         automatic: boolean;
     }): Promise<ReplRunResult> {
         const preparing: Preparing = {
@@ -644,6 +664,7 @@ export class ReplSession {
                 survivors,
                 declared,
                 preparing.execute,
+                preparing.engine,
                 preparing.automatic,
             );
             preparing.resolve({ kind: 'activated', entry });
@@ -668,6 +689,7 @@ export class ReplSession {
             declared,
             drops,
             execute: preparing.execute,
+            engine: preparing.engine,
             automatic: preparing.automatic,
         };
         this.#runError = undefined;
@@ -685,6 +707,7 @@ export class ReplSession {
         survivors: readonly ReplFragment[],
         declared: readonly ReplDeclared[],
         execute: boolean,
+        engine: ReplCellEngine,
         automatic: boolean,
     ): boolean {
         this.#activeSource = source;
@@ -701,6 +724,7 @@ export class ReplSession {
             key: this.#nextKey++,
             text: 'main.lm',
             ran: false,
+            engine,
             automatic,
             size: source.length,
         };
@@ -709,8 +733,9 @@ export class ReplSession {
         this.#trim();
 
         if (execute && document.entry) {
+            this.#engine = engine;
             this.#publish(automatic ? 'Running the edited document' : 'Running the document');
-            this.#driver.startDocument(source, (end) => this.#endDocument(entry, end));
+            this.#driver.startDocument(source, (end) => this.#endDocument(entry, end), engine);
         } else {
             entry.result = document.entry ? { kind: 'loaded' } : { kind: 'scope' };
             this.#publish(
@@ -729,6 +754,7 @@ export class ReplSession {
             key: this.#nextKey++,
             text: 'main.lm',
             ran: false,
+            engine: 'reference',
             result: { kind: 'rejected', message },
             size: source.length + message.length,
         };
@@ -780,6 +806,7 @@ export class ReplSession {
             proposal.survivors,
             proposal.declared,
             proposal.execute,
+            proposal.engine,
             proposal.automatic,
         );
         return { kind: 'activated', entry };

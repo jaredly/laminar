@@ -1,5 +1,6 @@
 import React from 'react';
 import type { MemoryFiles } from './demo-io-host.ts';
+import type { ReplCellEngine } from './repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from './repl-session.ts';
 
 /** A fresh module worker per operation: Stop and timeouts terminate it. */
@@ -58,12 +59,13 @@ export function useRepl(files: MemoryFiles, options: { externalBusy?: () => bool
         reset,
         recall,
         recallText,
-        runDocument: (source: string, options?: { execute?: boolean }) =>
+        runDocument: (source: string, options?: { execute?: boolean; engine?: ReplCellEngine }) =>
             session.runDocument(source, options),
         continueProposal: () => session.continueProposal(),
         cancelProposal: () => session.cancelProposal(),
         /** Feed every editor change; the session debounces and only prepares the newest. */
-        setEditorSource: (source: string) => session.setEditorSource(source),
+        setEditorSource: (source: string, engine?: ReplCellEngine) =>
+            session.setEditorSource(source, engine),
         noteEditorChange: () => session.noteEditorChange(),
         /** The compiled adapter finished, so a held editor revision may be prepared. */
         notifyExternalIdle: () => session.notifyExternalIdle(),

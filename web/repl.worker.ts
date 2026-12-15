@@ -1,5 +1,5 @@
-// Runs one web REPL operation per worker: a playground document (reference or compiled) or a prompt
-// cell. The client seeds the in-memory file store and receives every file the program completes
+// Runs one web REPL operation per worker: a playground document (reference, compiled TypeScript or
+// direct Wasm) or a prompt cell. The client seeds the in-memory file store and receives every file the program completes
 // writing, so the authoritative store on the main thread stays current even if this worker is
 // terminated. Output is streamed in bounded chunks. A `getInput` or `waitKey` pauses the program
 // with a suspension request that the client answers; Stop simply terminates the worker.
@@ -7,6 +7,7 @@ import './bundled-platform-files.ts';
 import { CompileError } from '../src/frontend.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { resultProtocol } from '../src/backends/ts/runtime.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
 import type { HostRequest, HostReply } from '../src/eval-tasks.ts';
 import {
@@ -25,6 +26,7 @@ import {
 } from './platform.ts';
 import type {
     ReplCellRequest,
+    ReplDocumentEngine,
     ReplDocumentRequest,
     ReplFileSnapshot,
     ReplPrepareRequest,
@@ -32,6 +34,7 @@ import type {
     ReplWorkerRequest,
 } from './repl-protocol.ts';
 import { runtimeError } from './runtime-error.ts';
+import { compileWebWasm } from './wasm-program.ts';
 
 /** The page no longer freezes, but a long non-yielding stretch must still end. */
 const maxStepsBetweenPauses = 5_000_000;
@@ -61,7 +64,8 @@ type RunState = {
     kind: 'document' | 'cell';
     operation: number;
     execution?: Generator<HostRequest, unknown, HostReply>;
-    compiled?: boolean;
+    /** The engine that produced a document's value, which decides how it is formatted. */
+    engine?: ReplDocumentEngine;
     platform: boolean;
     typeErrors: string;
     /** Output produced but not yet posted as a message. */
@@ -117,7 +121,7 @@ function completeValue(state: RunState, value: unknown) {
             kind: 'document-complete',
             operation: state.operation,
             result: playgroundResult(state.platform, value, (result) =>
-                JSON.stringify(state.compiled ? resultProtocol(result) : result),
+                JSON.stringify(state.engine === 'compiled' ? resultProtocol(result) : result),
             ),
             typeErrors: state.typeErrors,
         });
@@ -191,21 +195,69 @@ function advance(state: RunState, answer?: HostReply) {
     });
 }
 
-function startDocument(request: ReplDocumentRequest) {
-    const files = new WorkerFiles((path, bytes) =>
-        send({
-            kind: 'file',
-            operation: request.operation,
-            path,
-            ...(bytes === undefined ? {} : { bytes }),
-        }),
-    );
-    seed(files, request.files);
-    files.reporting = true;
+/** What a failed compile, trap or missing engine says, as one terminal document result. */
+function describeFailure(error: unknown): string {
+    if (error instanceof CompileError) return error.render();
+    return error instanceof Error ? runtimeError(error) : String(error);
+}
 
+/**
+ * Run a checked document on the direct Wasm emitter, to completion. A platform document is a
+ * status entry: its stdout streams as the program writes it and its status is the result. A
+ * standalone document is a value entry; until the single-value mode exists its stdout is held
+ * back, because the legacy protocol appends the result to the same stream. Every failure is one
+ * terminal result, and the worker never retains the instance, so the next run starts clean.
+ */
+function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygroundSource>) {
+    if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
+        completeDocument(
+            state,
+            'Direct Wasm needs WebAssembly, which this browser does not provide. Choose Reference or Compiled TypeScript.',
+        );
+        return;
+    }
+    let bytes;
+    try {
+        bytes = compileWebWasm(checked, checked.platform ? 'status' : 'value').bytes;
+    } catch (error) {
+        completeDocument(state, describeFailure(error));
+        return;
+    }
+    let held = '';
+    try {
+        const run = runWasm(bytes, {
+            // Input is never answered with EOF: a program that reads gets an actionable failure.
+            stdin: () => {
+                throw new Error(
+                    'Direct Wasm cannot read input yet. Choose Reference or Compiled TypeScript.',
+                );
+            },
+            stdout: (text) => (checked.platform ? emit(state, text) : void (held += text)),
+        });
+        if (!checked.platform) emit(state, run.output);
+        endRun(state);
+        send({
+            kind: 'document-complete',
+            operation: state.operation,
+            result: playgroundResult(
+                checked.platform,
+                checked.platform ? run.status : run.results.at(-1),
+                (value) => JSON.stringify(value),
+            ),
+            typeErrors: state.typeErrors,
+        });
+    } catch (error) {
+        // Output written before a trap is real; the result protocol is never reached after one.
+        if (!checked.platform) emit(state, held);
+        completeError(state, error);
+    }
+}
+
+function startDocument(request: ReplDocumentRequest) {
     const state: RunState = {
         kind: 'document',
         operation: request.operation,
+        engine: request.engine,
         platform: false,
         typeErrors: '',
         buffered: '',
@@ -234,10 +286,24 @@ function startDocument(request: ReplDocumentRequest) {
         return;
     }
     state.platform = checked.platform;
+    if (request.engine === 'wasm') {
+        runWasmDocument(state, checked);
+        return;
+    }
+
+    const files = new WorkerFiles((path, bytes) =>
+        send({
+            kind: 'file',
+            operation: request.operation,
+            path,
+            ...(bytes === undefined ? {} : { bytes }),
+        }),
+    );
+    seed(files, request.files);
+    files.reporting = true;
     try {
         const stdout = (text: string) => emit(state, text);
-        if (request.compiled) {
-            state.compiled = true;
+        if (request.engine === 'compiled') {
             const compiled = compileTsJavaScript(
                 checked.program,
                 { suspending: true, hostOperations: checked.hosted?.hostOperations },
