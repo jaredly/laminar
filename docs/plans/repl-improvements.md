@@ -85,13 +85,13 @@ Why the current limits exist, from reading the code:
 
 10. **Platforms own a pane.** A document that links a platform gets a *platform pane* beside the
     REPL, stacked top/bottom inside the combined pane (REPL on top; the column is narrow and a
-    terminal wants width; collapsible, with a drag handle). A "browser platform" is one module pair
+    terminal wants width; collapsible, with a drag handle). The pane exists only when the
+    document's platform registers a view. A "browser platform" is one module pair
     registered by platform id: a worker-side **host** (the foreign operations; no React) and a
     main-thread **view** (a React component plus a reducer). The host emits opaque, structured-clone
     events; the view's reducer folds them into pane state and the view calls `send` to answer
-    suspended requests or start work. `laminar:default` is registered as a minimal console platform
-    (output and exit status only), so every runnable document has a pane and stdout has exactly one
-    home. `demo-io` is the first full platform: a small terminal emulator (output of `print`/`write`,
+    suspended requests or start work. `laminar:default` has no pane at all (decision 12): its
+    document's value is shown in the REPL log. `demo-io` is the first full platform: a small terminal emulator (output of `print`/`write`,
     inline `getInput` line, `waitKey` capture), the exit status, and the file list (today's Files
     tab, which is removed). Files outlive runs, as today.
 11. **`image-draw` and `tea-ui` must fit the interface, not ship.** `image-draw` needs a form for its
@@ -102,16 +102,86 @@ Why the current limits exist, from reading the code:
     No code for those two platforms in this plan; the design is validated by writing their view
     signatures in a doc comment and checking nothing in the worker protocol is demo-io-specific.
 
-Out of scope: browser hosts for platforms other than `laminar:default` and `demo-io`; running C/Go in the browser;
+12. **`laminar:default` has no `Console`; `main` may return any value, and that value is
+    displayed.** The default platform stops exposing `Console` (so no `print`/`write`) and no longer
+    needs an `IoError` exit-code driver: a successful run exits 0 and reports `main`'s value, the way
+    the no-platform `--target reference` path and Direct Wasm's single-value entry already do. The
+    REPL log shows the value as `value : type` (nothing for `()`), so default-platform documents
+    need no pane and stdout exists only for platforms that provide it (`demo-io`). This is a
+    compiler and CLI change, not a playground one; see Prerequisite phases A1–A4. Anything that
+    wants console I/O selects `demo-io`. (If the blast radius found by A1 is unacceptable, the
+    fallback is a playground-only variant: keep `Console` in the CLI but have the playground link
+    the no-platform value mode. I recommend against it because it makes the playground diverge
+    from `check`/`run`.)
+
+Out of scope: browser hosts for platforms other than `demo-io`; running C/Go in the browser;
 Direct Wasm input/key waits (still the follow-up recorded in `web-direct-wasm.md`).
 
 ## Phases
 
-Phases 1–2 are independent of the UI work and unblock it. Phases 3–8 are UI and protocol changes
+Prerequisite phases A1–A4 change the default platform in the compiler and must land first, so
+the web work is written once against its final shape. Phases 1–2 are independent of the UI work
+and unblock it. Phases 3–8 are UI and protocol changes
 that touch `App.tsx`/`ReplPanel.tsx` and should be done in order (9 only needs 4). Phase 10 is
 independent except for step 4, which uses phase 5's registry. Each phase lands as its own commit. Run only targeted tests, e.g.
 `bun test ./test/web-repl-worker.test.ts -t '<name>'`; finish each phase with `bun run typecheck`
 and `bun run format:check`.
+
+### A1. Spike: what the default platform's value mode needs — **complex** (read-only)
+
+Answer these, with file/line evidence, in a short `## Findings` section appended to this phase:
+
+1. **Contract.** Can `platform.lm` express `requires { main :: () ={}> a }` with any return type
+   (an unconstrained type variable, or a special case in `preparePlatformProject`)? What does the
+   boundary validator (`src/boundary/`) do with an unconstrained `main` return? Which effects may
+   `main` still have once `Console.Stdout` is gone (none, presumably)?
+2. **Value reporting per target.** Reference, compiled TS (`resultProtocol`) and Direct Wasm
+   (`singleValue`, `formatWasmDocumentValue`) already report a final value in-process. What do C,
+   Go and Wasm32 native programs do with `main`'s value today under `--no-default-platform`? If
+   they discard it, decide between (a) discarding it on native targets and documenting that, or (b)
+   generating a display routine. Recommend (a) unless (b) is small; the playground and `run
+   --target reference|ts|wasm` are the display surfaces.
+3. **Blast radius.** Enumerate every consumer of default-platform `Console.print`/`write`: the 16
+   test files that mention them, ~24 example/doc/bench files, `starter-examples.ts`, the host
+   sources the default platform ships (`host/c/main.c`, Go, wasm, TS adapters), `runtimeServices`
+   (`runtime.print`/`runtime.write`) and the schema/fingerprint fixtures that include them. Sort
+   each into "headerless program that prints" (migrate), "already uses `demo-io`" (no change) or
+   "tests the default platform itself" (rewrite).
+4. **CLI/exit semantics.** A pure value is not an exit code. Settle: exit 0 and print the value
+   (format: the existing reference JSON display) on `run`; no output on `build`/`emit`.
+
+Output: findings plus a go/no-go on decision 12. Nothing is edited.
+
+### A2. Default platform without `Console` — **complex**
+
+In `src/default-platform.ts`: replace the contract with the A1 form, delete `consoleModule`,
+`driverModule`'s `IoError` mapping and the `Console.*` entries in `runtimeServices`, the adapter
+operation tables and `modules: ['Console','Driver']`, and drop the shipped host print/write
+sources. The link becomes `fn <entry>() { main() }` (or whatever A1 settled on) with `main`'s value
+returned to the host. `usesDefaultPlatform`, headerless selection and the implicit-`main` folding
+(`linkStart`, prompt layout) stay as they are, and the prompt/REPL assembly keeps working because
+it only inserts text before the link. Update the targeted tests that describe the platform itself
+(`test/platforms/default-platform.test.ts`, `implicit-main-characterization.test.ts`). The CLI
+`run` path displays the value for `reference`, `js`/`ts` and `wasm`; native targets follow A1's
+decision. `docs/language-guide.md` (~l.891), `docs/language-cheatsheet.md` (~l.188) and
+`docs/wasm-backend.md` (~l.17) are rewritten: "A headerless application's `main` may return any
+value, which `run` displays; use `demo-io` for console I/O."
+
+### A3. Migrate tests that print through the default platform — **simple**
+
+For each file A1 marked "migrate" under `test/`, replace `Console.print(x)` programs with a final
+expression `x` (or a `demo-io` app where the test is genuinely about stdout) and assert the
+reported value instead of captured stdout. Do it in batches of ≤4 files per commit, running only
+those files' tests (`bun test ./test/<file>.test.ts`). No behaviour changes in `src/`.
+
+### A4. Migrate examples, docs and starters — **simple**
+
+Same rewrite for the A1 list under `examples/`, `docs/`, `bench/` and `web/starter-examples.ts`
+(Hello returns `greet("world")`; Generic returns `"${identity(42)}, ${identity(true)}"`; the REPL
+starter is already value-shaped). Programs that need to print move to the `demo-io` header. Keep
+`examples/*.lm.{c,go,ts}` golden outputs in step by regenerating them with the repo's existing
+script (name it in the commit); run `test/web-examples.test.ts` and the example corpus tests that
+name those files.
 
 ### 1. TS values display like reference values — **complex**
 
@@ -141,7 +211,8 @@ In `repl-protocol.ts` replace `ReplDocumentEngine` with `ReplCellEngine = 'refer
   derives it from `checked.hosted`.
 - `startDocument` drops its `compiled` special case in favour of the same engine switch.
 - `completeValue` stops using `resultProtocol` JSON for documents; a document's final value is
-  displayed through the same decoder (needed for phase 7's "show the value if not unit").
+  displayed through the same decoder, with its type (needed for phase 7's document `value : type`,
+  which is how default-platform output now reaches the user, since there is no `Console`).
 
 `ReplSession`: `setEditorSource` and `runDocument` already take an engine; widen the type, make the
 engine part of the revision (as `wasm` is today), and delete `execute: false` and the `loaded`
@@ -196,8 +267,10 @@ Introduce the registry from decision 10 without changing what the user sees yet.
   `demo-io`). `ReplDriver` gains a per-platform state it feeds through `reduce`; `MemoryFiles`
   becomes part of the `demo-io` platform state instead of a global in `App.tsx`.
 - Port `demoIoForeign`/`demoIoHostOperations` into the `demo-io` host (file moves; behaviour
-  identical) and `playgroundResult` status handling into the default platform's. Platform choice
-  comes from `checked.hosted?.platform` (`'demo-io'`, bundled) or the default platform.
+  identical). Platform choice comes from `checked.hosted?.platform` (`'demo-io'`, bundled);
+  a document with no hosted platform (the default platform after A2, or none) has no host and no
+  pane. `playgroundResult`'s status-vs-value split shrinks: only a hosted platform reports an exit
+  status; everything else reports the value.
 - Tests: `web-demo-io.test.ts` and `web-repl-worker.test.ts` keep passing unchanged except for
   message names; add a unit test that a fake platform registered in the test harness receives
   events and replies, proving the worker protocol has no demo-io assumptions.
@@ -205,10 +278,10 @@ Introduce the registry from decision 10 without changing what the user sees yet.
 ### 6. Platform pane and the `demo-io` view — **complex**
 
 Add the stacked layout inside the REPL tab: REPL on top, platform pane below when the active
-document's platform has a registered view (always, given the default console), collapsible and
+document's platform has a registered view (a default-platform document has none), collapsible and
 resizable, remembered in `localStorage` (guarded). Write the `demo-io` view:
 
-- **Console**: a scrolling `<pre>` fed by `output` events, a status line (Running / Waiting for
+- **Console** (for `demo-io`): a scrolling `<pre>` fed by `output` events, a status line (Running / Waiting for
   input / Waiting for keys / Exited with status N). `getInput` shows an inline input with the
   program's prompt text; submit calls `send`. `waitKey`: the console takes focus and forwards
   printable ASCII and Enter; focus is not taken from the source editor when the run was automatic
@@ -218,7 +291,6 @@ resizable, remembered in `localStorage` (guarded). Write the `demo-io` view:
 - Exit status renders here: `Exited with status N`, and "Exited" for 0.
 - A reload or Run clears the console and resets the status; files persist; Reset session also
   clears files, as the old Files tab's behaviour (preserve whatever `reset()` does today).
-- Keep the `laminar:default` view to console plus status only.
 
 Acceptance: `snake.lm` playable with the pane focused and the REPL prompt disabled; `guess-my-number.lm`
 answers inline; a program that writes `out.txt` lists it live.
@@ -236,8 +308,9 @@ Rewrite the REPL tab of `ReplPanel.tsx` (the file shrinks substantially) and the
   entries, `removed`, and the transcript size accounting for document entries.
 - Render a single log: for each cell `› input` (preformatted), then either `value : type`, a
   diagnostic block (existing `Diagnostic` component, cell-relative positions kept), or "Stopped".
-  Document block at the top: deferred type errors and runtime errors only (the exit status
-  belongs to the platform pane); show a value only when it is not unit. Never show "No output
+  Document block at the top: deferred type errors and runtime errors, then the document's `main`
+  value as `value : type` (default-platform documents; nothing when it is `()`). A hosted
+  platform's exit status belongs to its pane. The type comes from the checked `main` signature. Never show "No output
   value" or "Finished". A rejected/failed reload shows one
   replaceable error banner at the top of the log, not a log entry, and clears on the next reload.
 - Input line per decision 7. While the program is suspended the prompt is disabled with a "waiting
@@ -329,8 +402,8 @@ bun test ./test/repl.test.ts ./test/web-repl-worker.test.ts ./test/web-worker.te
 bun test ./test/repl-ts-value.test.ts
 ```
 
-Then serve the production build and drive it with `test/browser/chromium.ts`: (a) Hello on TS,
-submit `greet("REPL")`, no engine label anywhere; (b) edit the document and watch the auto-reload
+Then serve the production build and drive it with `test/browser/chromium.ts`: (a) Hello on TS: the log
+shows `"Hello, world!" : String` from the document, then submit `greet("REPL")`; no engine label anywhere; (b) edit the document and watch the auto-reload
 run on TS (add a `print` and check it appears once in the log); (c) `snake.lm`: the REPL
 prompt is disabled, the platform pane takes focus and arrow/WASD keys reach the game; `guess-my-number.lm`
 answers inline; files written by a program appear in the pane; (d) the hot-reload scenario from
@@ -354,3 +427,7 @@ Update `docs/plans/web-repl.md` status (it still says compiled TS is Run-only) a
   explicit run capability) first, since they do not need step 3.
 - **Enter-to-submit** changes muscle memory; Ctrl/Cmd+Enter keeps working, and the hint line says
   both.
+- **Default platform change** (A1–A4) reaches the CLI, native targets, tests and goldens, not just
+  the playground. A1 is a read-only spike so the cost is known before anything is edited; A3/A4 are
+  mechanical and batched so a failure is easy to bisect. If native targets cannot display a value,
+  they simply discard it, which A2 must document rather than leave surprising.
