@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import { emitBoundary } from '../../src/boundary/index.ts';
 import { compileBoundary } from '../../src/boundary/emit/plan.ts';
+import {
+    emitCBoundarySource,
+    emitGoBoundarySource,
+    emitTsBoundarySource,
+} from '../../src/boundary/emit/source.ts';
+import { runtimeSource } from '../../src/backends/ts/build.ts';
+import { MemoryModuleHost } from '../../src/modules.ts';
+import { preparePlatformProject } from '../../src/platform.ts';
+import { contractCheckTarget, profileForTarget } from '../../src/platform-target.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';
 
@@ -13,6 +22,99 @@ const validate = (profile: 'c-native' | 'go-native') => {
 
 const file = (files: readonly { path: string; text: string }[], path: string) =>
     files.find((entry) => entry.path === path)?.text;
+
+describe('boundary source preview with only virtual compiler inputs', () => {
+    it.each([
+        ['native', 'host_read', 'app_run', { sources: ['host/main.c'] }, 'generated/program.c'],
+        ['go', 'Read', 'Run', { module: 'host/go' }, 'laminar_generated/bindings/program.go'],
+        [
+            'wasm-browser',
+            'host_read',
+            'app_run',
+            { sources: ['host/main.c'], module: 'host/web', entry: 'index.js' },
+            'generated/program.c',
+        ],
+        [
+            'ts',
+            'read',
+            'run',
+            { module: 'host/ts', entry: 'main.ts', operations: 'operations.ts' },
+            'laminar_generated/program.ts',
+        ],
+    ] as const)(
+        'uses the selected %s adapter and emits the CLI program',
+        (command, operation, entry, declaration, path) => {
+            const profile = profileForTarget(command);
+            const target = contractCheckTarget(profile);
+            const source = (path: string, text: string) => ({ id: path, path, text });
+            const root = source(
+                '/playground/main.lm',
+                'app { pf: platform "./pf" }\nimport pf.Host\nfn main() { Host.read() }',
+            );
+            const contract = source(
+                '/playground/pf/platform.lm',
+                'platform "fixture"\nrequires { main :: () => Int }\nexposes [Host]',
+            );
+            const config = source(
+                '/playground/pf/platform.json',
+                JSON.stringify({
+                    schemaVersion: 1,
+                    id: 'fixture',
+                    root: '.',
+                    modules: ['Host'],
+                    entries: ['main'],
+                    adapters: [
+                        {
+                            id: profile,
+                            profile,
+                            abiVersion: 1,
+                            operations: { 'Host.read': operation },
+                            exports: { main: entry },
+                            assembly: declaration,
+                        },
+                    ],
+                }),
+            );
+            const host = new MemoryModuleHost({
+                '/playground/pf/Host.lm': 'type Host := {}\nimpl Host { hosted read :: () => Int }',
+            });
+            const checked = preparePlatformProject({
+                root,
+                contract,
+                config,
+                host,
+                profile,
+                target,
+                assembly: { root: '/playground/pf', profile, declaration },
+            });
+            const result = checked.validate();
+            if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+            const boundary = result.value;
+            const options = { optimization: { optimize: false } };
+            const concreteSource =
+                command === 'ts'
+                    ? undefined
+                    : command === 'go'
+                      ? emitGoBoundarySource(boundary, options)
+                      : emitCBoundarySource(boundary, options);
+            const generated =
+                concreteSource ?? emitTsBoundarySource(boundary, runtimeSource(), options);
+            expect(generated.program).toBe(file(emitBoundary(boundary, options).files, path)!);
+            expect(generated.program).toContain(operation);
+            expect(generated.program).toContain(entry);
+            expect(generated.optimized.passesEnabled).toBe(false);
+            if (concreteSource) {
+                expect(concreteSource.concrete.entries).toHaveLength(1);
+                expect(
+                    concreteSource.concrete.wrappers.some((wrapper) => wrapper.kind === 'host'),
+                ).toBe(true);
+            }
+            if (command === 'wasm-browser')
+                expect(target).toMatchObject({ runtime: 'emscripten-browser', pointerBits: 32 });
+            if (command === 'ts') expect(generated.program).toContain('../host/ts/operations.js');
+        },
+    );
+});
 
 describe('emitBoundary: generated file inventory and recipe', () => {
     it('emits C sources, bindings and a declarative recipe under generated/', () => {

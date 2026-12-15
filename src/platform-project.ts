@@ -14,14 +14,7 @@ import {
     detectTsTarget,
     detectWasmBrowserTarget,
 } from './backend/host.ts';
-import {
-    goTarget,
-    targetConfig,
-    tsTarget,
-    wasm32Emscripten,
-    wasmTarget,
-    type TargetConfig,
-} from './backend/target.ts';
+import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
     assembleArtifact,
     canonicalJson,
@@ -51,6 +44,7 @@ import type { Mode } from './frontend/mode.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
+import { profileForTarget } from './platform-target.ts';
 import {
     headerItems,
     loadPlatformConfig,
@@ -73,23 +67,7 @@ export function isPlatformApplication(text: string): boolean {
     }
 }
 
-/** The boundary profile each command target selects. */
-export function profileForTarget(target: string): BoundaryProfile {
-    if (target === 'native') return 'c-native';
-    if (target === 'go') return 'go-native';
-    if (target === 'ts') return 'ts-node';
-    if (target === 'wasm32') return 'emscripten-node';
-    if (target === 'ts-browser') return 'ts-browser';
-    if (target === 'wasm-browser') return 'wasm-browser';
-    // The direct (non-Emscripten) Wasm backend, with an authored Node host module.
-    if (target === 'wasm') return 'wasm-direct-node';
-    // The same backend as an embedded browser product: a page imports it and passes the bytes.
-    if (target === 'wasm-direct-browser') return 'wasm-direct-browser';
-    throw failure(
-        'unsupported-target',
-        `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser, wasm or wasm-direct-browser, not ${target}`,
-    );
-}
+export { contractCheckTarget, profileForTarget } from './platform-target.ts';
 
 function failure(code: string, message: string, source?: SourceUnit): CompileError {
     if (!source) return new CompileError('usage', `platform/${code}`, message);
@@ -408,43 +386,6 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         modules: moduleSources,
         link,
     });
-}
-
-/** Check the chosen profile's contract without requiring an installed compiler. Never build with this. */
-export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
-    const version = 'check-only';
-    switch (profile) {
-        case 'ts-node':
-            return tsTarget(version);
-        case 'ts-browser':
-            return tsTarget(version, { features: ['browser'] });
-        case 'wasm-browser':
-            return wasm32Emscripten(version, 'emscripten-browser');
-        case 'emscripten-node':
-            return wasm32Emscripten(version);
-        case 'go-native':
-            return goTarget(version);
-        case 'wasm-direct-node':
-            // No host probing: the direct Wasm target is a fixed compiler identity.
-            return wasmTarget();
-        case 'wasm-direct-browser':
-            return wasmTarget({ runtime: 'wasm-direct-browser' });
-        case 'c-native':
-            return targetConfig({
-                schemaVersion: 1,
-                triple: 'x86_64-unknown-linux-gnu',
-                pointerBits: 64,
-                byteOrder: 'little',
-                abi: 'c11',
-                toolchain: { compiler: 'clang', version },
-                runtime: 'native',
-                features: [],
-            });
-        default:
-            throw Error(
-                `Profile ${profile} has no contract-check target until the direct Wasm platform integration lands`,
-            );
-    }
 }
 
 function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
