@@ -7,7 +7,7 @@ import './bundled-platform-files.ts';
 import { CompileError } from '../src/frontend.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { resultProtocol } from '../src/backends/ts/runtime.ts';
-import { runWasm } from '../src/backends/wasm/run.ts';
+import { runWasmStatus, runWasmValue, type WasmValue } from '../src/backends/wasm/run.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
 import type { HostRequest, HostReply } from '../src/eval-tasks.ts';
 import {
@@ -34,7 +34,7 @@ import type {
     ReplWorkerRequest,
 } from './repl-protocol.ts';
 import { runtimeError } from './runtime-error.ts';
-import { compileWebWasm } from './wasm-program.ts';
+import { compileWebWasm, formatWasmDocumentValue } from './wasm-program.ts';
 
 /** The page no longer freezes, but a long non-yielding stretch must still end. */
 const maxStepsBetweenPauses = 5_000_000;
@@ -204,8 +204,8 @@ function describeFailure(error: unknown): string {
 /**
  * Run a checked document on the direct Wasm emitter, to completion. A platform document is a
  * status entry: its stdout streams as the program writes it and its status is the result. A
- * standalone document is a value entry; until the single-value mode exists its stdout is held
- * back, because the legacy protocol appends the result to the same stream. Every failure is one
+ * standalone document is a single-value entry: stdout streams the same way and the returned
+ * value, collected apart from it, is formatted for the document result. Every failure is one
  * terminal result, and the worker never retains the instance, so the next run starts clean.
  */
 function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygroundSource>) {
@@ -223,32 +223,30 @@ function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygr
         completeDocument(state, describeFailure(error));
         return;
     }
-    let held = '';
     try {
-        const run = runWasm(bytes, {
-            // Input is never answered with EOF: a program that reads gets an actionable failure.
+        // Input is never answered with EOF: a program that reads gets an actionable failure.
+        const options = {
             stdin: () => {
                 throw new Error(
                     'Direct Wasm cannot read input yet. Choose Reference or Compiled TypeScript.',
                 );
             },
-            stdout: (text) => (checked.platform ? emit(state, text) : void (held += text)),
-        });
-        if (!checked.platform) emit(state, run.output);
+            stdout: (text: string) => emit(state, text),
+        };
+        const result = checked.platform
+            ? playgroundResult(true, runWasmStatus(bytes, options).status, String)
+            : playgroundResult(false, runWasmValue(bytes, options).value, (value) =>
+                  formatWasmDocumentValue(value as WasmValue),
+              );
         endRun(state);
         send({
             kind: 'document-complete',
             operation: state.operation,
-            result: playgroundResult(
-                checked.platform,
-                checked.platform ? run.status : run.results.at(-1),
-                (value) => JSON.stringify(value),
-            ),
+            result,
             typeErrors: state.typeErrors,
         });
     } catch (error) {
-        // Output written before a trap is real; the result protocol is never reached after one.
-        if (!checked.platform) emit(state, held);
+        // Output written before a trap is real and has already streamed.
         completeError(state, error);
     }
 }

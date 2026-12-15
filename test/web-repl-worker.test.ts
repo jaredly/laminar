@@ -12,6 +12,7 @@ import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
 import { MemoryFiles } from '../web/demo-io-host.ts';
 import { starterExamples } from '../web/starter-examples.ts';
+import { formatWasmDocumentValue } from '../web/wasm-program.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
 import '../web/bundled-platform-files.ts';
 
@@ -1600,4 +1601,25 @@ it('captures the engine with each editor revision for automatic reloads', async 
         session.dispose();
         jest.useRealTimers();
     }
+});
+
+// A standalone document is not reachable through the playground's checker today (every headerless
+// document links the default platform), so its value formatter is exercised directly.
+it('formats a standalone Wasm document value with exact integer tokens', () => {
+    expect(
+        formatWasmDocumentValue([
+            9223372036854775807n,
+            -0,
+            Infinity,
+            1.5,
+            'a"b',
+            null,
+            true,
+            { kind: 'function' },
+            { kind: 'variant', name: 'Some', items: [[18446744073709551615n]] },
+        ]),
+    ).toBe(
+        '[9223372036854775807,{"number":"-0"},{"number":"Infinity"},1.5,"a\\"b",null,true,"<function>",' +
+            '{"kind":"variant","name":"Some","items":[[18446744073709551615]]}]',
+    );
 });

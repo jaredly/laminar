@@ -153,6 +153,14 @@ export type WasmOptions = {
     /** Return a single Int entry as an i32 status instead of writing the result protocol. */
     exitCode?: boolean;
     /**
+     * Report the single entry's value through bracketed `result_begin`/`result_end` imports
+     * instead of the U+001E/newline text protocol, so the host can keep program stdout and the
+     * result apart. The printer's structure is unchanged; the host tags its numeric imports and
+     * the callable placeholder is the object `{"$":"function"}`. Incompatible with `dispatch`,
+     * `exitCode` and `boundary`, and it needs exactly one entry.
+     */
+    singleValue?: boolean;
+    /**
      * An explicit platform boundary. When present, the module exports entry thunks and the private
      * bridge instead of standalone `main`; hosted operations lower through `laminar_host.host_call`.
      */
@@ -174,6 +182,16 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
     if (!Number.isInteger(max) || max < 1 || max > 32767)
         throw new BackendDiagnostic('invalid-wasm-memory', 'maxMemoryPages must be in [1, 32767]');
     const boundary = options.boundary;
+    if (options.singleValue && (options.dispatch || options.exitCode || boundary))
+        throw new BackendDiagnostic(
+            'invalid-wasm-options',
+            'A single result value is incompatible with dispatch, an exit status and a platform boundary',
+        );
+    if (options.singleValue && program.entries.length !== 1)
+        throw new BackendDiagnostic(
+            'invalid-wasm-options',
+            'A single result value requires exactly one entry',
+        );
     const module: WasmModule = {
         imports: [
             { name: 'print_number', params: ['f64'], results: [] },
@@ -191,6 +209,12 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
             { name: 'remainder', params: ['f64', 'f64'], results: ['f64'] },
             { name: 'putchar', params: ['i32'], results: [] },
             { name: 'trap', params: ['i32'], results: [] },
+            ...(options.singleValue
+                ? [
+                      { name: 'result_begin', params: [], results: [] },
+                      { name: 'result_end', params: [], results: [] },
+                  ]
+                : []),
         ].map((i) => ({ ...i, module: 'laminar' })) as WasmModule['imports'],
         functions: [],
         globals: [
@@ -403,7 +427,7 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
         else if (l.kind === 'string') b.body.push(call('print_string', load(p), load(p, 4)));
         else if (l.kind === 'record') {
             if (program.callables.some((c) => c.layout === id)) {
-                emitText(b.body, '"<function>"');
+                emitText(b.body, options.singleValue ? '{"$":"function"}' : '"<function>"');
                 return name;
             }
             emitText(b.body, '[');
@@ -2334,9 +2358,9 @@ export function lowerWasm(program: ConcreteProgram, options: WasmOptions = {}): 
                 body.push(drop(call(disposer(c.body.layout), value)), status);
             } else {
                 body.push(
-                    call('putchar', i32(30)),
+                    options.singleValue ? call('result_begin') : call('putchar', i32(30)),
                     call(printer(c.body.layout), value),
-                    call('putchar', i32(10)),
+                    options.singleValue ? call('result_end') : call('putchar', i32(10)),
                     drop(call(disposer(c.body.layout), value)),
                 );
             }

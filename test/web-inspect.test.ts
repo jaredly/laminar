@@ -5,7 +5,7 @@ import { inspectSource as inspectApplication } from '../web/inspect.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { compileWebWasm } from '../web/wasm-program.ts';
 import { backends } from '../web/backends.ts';
-import { runWasm } from '../src/backends/wasm/run.ts';
+import { runWasm, runWasmValue } from '../src/backends/wasm/run.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import '../web/bundled-platform-files.ts';
 import { readFileSync } from 'node:fs';
@@ -355,9 +355,7 @@ describe('Direct Wasm inspection', () => {
         const checked = checkPlaygroundSource('1 + 2', {}, false);
         const compiled = compileWebWasm(checked, 'value');
         expect(WebAssembly.validate(compiled.bytes)).toBe(true);
-        const run = runWasm(compiled.bytes);
-        expect(run.status).toBeUndefined();
-        expect(run.results).toEqual([3]);
+        expect(runWasmValue(compiled.bytes).value).toBe(3n);
     });
 
     it('does not mistake a value for a status', () => {

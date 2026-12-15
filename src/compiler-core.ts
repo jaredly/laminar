@@ -161,6 +161,7 @@ export function compileWasmProgram(
             maxMemoryPages: options.maxMemoryPages,
             dispatch: !!options.dispatch,
             exitCode: options.exitCode,
+            singleValue: options.singleValue,
             onLowered: options.onLowered,
         });
         return { program, optimized, concrete, language: 'wasm', bytes, diagnostics: [] };
