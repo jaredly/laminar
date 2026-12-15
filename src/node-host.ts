@@ -1,12 +1,7 @@
 import createPrompt from 'prompt-sync';
-import { readFileSync, readSync, writeSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeSync, writeFileSync } from 'node:fs';
 import type { ReferenceOptions } from './eval-typed.ts';
-
-/** One byte of stdin as a string, "" at end of input. Blocks: the timeout is ignored. */
-const readKey = (): string => {
-    const byte = Buffer.alloc(1);
-    return readSync(0, byte, 0, 1, null) === 1 ? String.fromCharCode(byte[0]!) : '';
-};
+import { readKey } from './hot/node-terminal.ts';
 
 /**
  * The reference evaluator's host services on a Node or Bun process: its stdout, an interactive

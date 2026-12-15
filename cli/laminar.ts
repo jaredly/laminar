@@ -20,6 +20,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
+ *   laminar run   <file> --hot-reload | --repl [--target reference]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
@@ -46,7 +47,6 @@ import { typeIdentifier } from '../src/module-path.ts';
  */
 import {
     readFileSync,
-    readSync,
     realpathSync,
     rmSync,
     writeFileSync,
@@ -78,6 +78,7 @@ import {
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { modes, type Mode } from '../src/frontend/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { readLine } from '../src/hot/node-terminal.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { formatReports, runTests } from '../src/test-runner.ts';
@@ -106,6 +107,10 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize]
        laminar build <file> [--target native|wasm32|wasm|go|js|ts|ts-browser|wasm-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
+       laminar run <file> --hot-reload | --repl [--target reference]
+       --hot-reload re-checks and swaps top-level definitions in the running program;
+       --repl also attaches a terminal REPL. Both run in-process and only support the
+       reference target, with the laminar:default and local:demo-io platform hosts.
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
@@ -153,6 +158,8 @@ function parseArgs(argv: string[]) {
         typeErrors: undefined as TypeErrorMode | undefined,
         adapter: undefined as string | undefined,
         defaultPlatform: undefined as boolean | undefined,
+        hotReload: false,
+        repl: false,
         programArgs: [] as string[],
     };
     for (let i = 0; i < rest.length; i++) {
@@ -228,7 +235,9 @@ function parseArgs(argv: string[]) {
                     `Unknown integer mode ${ints}; expected default or exact`,
                 );
             flags.ints = ints;
-        } else if (arg === '--optimize') flags.optimize = true;
+        } else if (arg === '--hot-reload') flags.hotReload = true;
+        else if (arg === '--repl') flags.repl = true;
+        else if (arg === '--optimize') flags.optimize = true;
         else if (arg === '--sanitize') flags.sanitize = true;
         else if (arg === '--specialize-lenses') {
             const names = rest[++i];
@@ -243,6 +252,35 @@ function parseArgs(argv: string[]) {
     }
     if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
         throw new CompileError('usage', 'usage', usage);
+    // `--repl` is hot reload plus a prompt; both run the reference evaluator in this process.
+    if (flags.repl) flags.hotReload = true;
+    if (flags.hotReload) {
+        const hot = flags.repl ? '--repl' : '--hot-reload';
+        if (command !== 'run')
+            throw new CompileError('usage', 'usage', `${hot} needs run\n${usage}`);
+        const rejected = [
+            flags.optimize && '--optimize',
+            flags.sanitize && '--sanitize',
+            flags.time && '--time',
+            flags.adapter !== undefined && '--adapter',
+            flags.output !== undefined && '-o',
+            flags.programArgs.length > 0 && 'program arguments after --',
+            flags.sourceRoot !== undefined && '--source-root',
+            flags.published && '--published',
+            flags.dependencies && '--dependencies',
+            flags.filter !== undefined && '--filter',
+            flags.exports.length > 0 && '--export',
+            flags.runtime !== undefined && '--runtime',
+            flags.ints !== undefined && '--ints',
+            flags.concrete && '--concrete',
+        ].filter((one): one is string => typeof one === 'string');
+        if (rejected.length)
+            throw new CompileError(
+                'usage',
+                'usage',
+                `${hot} takes no ${rejected.join(', ')}\n${usage}`,
+            );
+    }
     if (flags.typeErrors && command === 'check')
         throw new CompileError('usage', 'usage', `check is always strict\n${usage}`);
     if (flags.published && command !== 'check')
@@ -267,13 +305,19 @@ function parseArgs(argv: string[]) {
                       : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
-    let target = flags.target ?? (command === 'test' ? 'reference' : 'native');
+    let target = flags.target ?? (command === 'test' || flags.hotReload ? 'reference' : 'native');
     if (target === 'c') target = 'native';
     if (!targets.includes(target))
         throw new CompileError(
             'usage',
             'usage',
             `Unknown target ${target}; expected ${targets.join(', ')}`,
+        );
+    if (flags.hotReload && target !== 'reference')
+        throw new CompileError(
+            'usage',
+            'usage',
+            `hot reload runs in-process and supports only --target reference in this landing, not ${target}`,
         );
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
@@ -316,14 +360,6 @@ function parseArgs(argv: string[]) {
     if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
         throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
     return { command, file, ...flags, target };
-}
-
-/** One stdin line without its newline, read synchronously; end of input ends the line. */
-function readLine(): string {
-    const bytes: number[] = [],
-        byte = Buffer.alloc(1);
-    while (readSync(0, byte, 0, 1, null) === 1 && byte[0] !== 10) bytes.push(byte[0]!);
-    return Buffer.from(bytes).toString('utf8');
 }
 
 /** A result as a JSON line. */
@@ -408,6 +444,18 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
+        // Hot reload and the REPL run the reference evaluator in this process, with a terminal
+        // host; they never build a platform artifact.
+        if (args.repl || args.hotReload) {
+            const { runHotCommand } = await import('../src/hot/cli-runner.ts');
+            return runHotCommand({
+                file,
+                source,
+                repl: args.repl,
+                standalone: args.defaultPlatform === false,
+                mode: args.mode,
+            });
+        }
         // Type modules are named by their file, not by a header. Published checks and C
         // library exports are also non-application commands, whatever the file is named.
         const standalone =

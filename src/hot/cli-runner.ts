@@ -1,0 +1,213 @@
+/**
+ * The Node side of the CLI's `--hot-reload` and `--repl` (docs/plans/hot-reload.md, phase 3b).
+ *
+ * The hot loop itself lives in `./cli.ts` and is transport-neutral. This module supplies what a
+ * process can: the document's directory mounted into the playground's virtual filesystem, the
+ * playground checker and prompt checker, a foreign host for the platforms the landing supports,
+ * and the blocking terminal. It is Node/Bun-only; nothing else in `src/hot` imports it.
+ */
+import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CompileError } from '../frontend.ts';
+import type { Mode } from '../frontend/mode.ts';
+import type { ForeignOperation } from '../eval-typed.ts';
+import { defaultPlatformId } from '../platform.ts';
+import { checkPlaygroundSource, playgroundPromptChecker } from '../../web/platform.ts';
+import { playgroundRoot, registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
+import { MemoryFiles, demoIoForeign } from '../../web/demo-io-host.ts';
+import { demoIoPlatformId } from '../../web/browser-platform-state.ts';
+import { runHotCli, type HotCliHost } from './cli.ts';
+import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
+import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
+
+export type HotCommandRequest = {
+    /** The document path as the user gave it; re-read at every safe point. */
+    file: string;
+    /** Its initial text. */
+    source: string;
+    repl: boolean;
+    /** `--no-default-platform`: check headerless sources without the default platform. */
+    standalone: boolean;
+    mode?: Mode | undefined;
+};
+
+/** The repository's `examples` directory, whose `platforms/` tree the virtual paths mirror. */
+const examplesRoot = (() => {
+    const path = fileURLToPath(new URL('../../examples/', import.meta.url));
+    try {
+        return realpathSync(path);
+    } catch {
+        return path;
+    }
+})();
+
+/** Files larger than this are not worth mounting into the checker's virtual filesystem. */
+const maxMountedFileBytes = 1024 * 1024;
+
+/**
+ * Every `.lm` and `.json` file under `root`, keyed by its `/playground/<relative>` path. A
+ * platform package's `platform.json` registers it, and an app's relative header resolves against
+ * it exactly as it does in the web playground. Re-read on each load so edited imports are seen.
+ */
+function mountInventory(root: string): Record<string, string> {
+    const inventory: Record<string, string> = {};
+    const visit = (directory: string, prefix: string): void => {
+        let entries;
+        try {
+            entries = readdirSync(directory, { withFileTypes: true });
+        } catch {
+            return;
+        }
+        entries.sort((a, b) => a.name.localeCompare(b.name));
+        for (const entry of entries) {
+            if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+            const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
+            const full = join(directory, entry.name);
+            if (entry.isDirectory()) {
+                visit(full, relativePath);
+                continue;
+            }
+            if (!entry.isFile()) continue;
+            if (!entry.name.endsWith('.lm') && !entry.name.endsWith('.json')) continue;
+            try {
+                if (statSync(full).size > maxMountedFileBytes) continue;
+                inventory[`${playgroundRoot}/${relativePath}`] = readFileSync(full, 'utf8');
+            } catch {
+                // A file that vanished mid-walk is simply not part of this mount.
+            }
+        }
+    };
+    visit(root, '');
+    return inventory;
+}
+
+/** The document's authored diagnostics, rendered the way the web checker renders them. */
+function renderDiagnostics(
+    source: string,
+    checked: ReturnType<typeof checkPlaygroundSource>,
+): string {
+    try {
+        const sources = checked.sources;
+        const error =
+            typeof sources === 'string'
+                ? CompileError.of(source, checked.diagnostics)
+                : CompileError.inSources(sources, checked.diagnostics);
+        return error.render();
+    } catch {
+        return checked.diagnostics.map((one) => one.message).join('\n');
+    }
+}
+
+/**
+ * Run one document with hot reload and, optionally, a terminal REPL. Returns the process status.
+ */
+export function runHotCommand(request: HotCommandRequest): number {
+    const file = resolve(request.file);
+    // The document's own directory is the mount unless it lives under the repository examples,
+    // where the virtual tree mirrors `examples/` so `./platforms/<name>` headers keep working.
+    const canonical = (() => {
+        try {
+            return realpathSync(file);
+        } catch {
+            return file;
+        }
+    })();
+    const underExamples = relative(examplesRoot, canonical);
+    const mountRoot =
+        underExamples && !underExamples.startsWith('..') && !isAbsolute(underExamples)
+            ? examplesRoot
+            : dirname(file);
+    const path =
+        mountRoot === examplesRoot
+            ? `${playgroundRoot}/${underExamples.split('\\').join('/')}`
+            : `${playgroundRoot}/${basename(file)}`;
+
+    const files = new MemoryFiles();
+    const seedText = process.env.LAMINAR_SEED;
+    const seed = seedText === undefined ? undefined : Number(seedText);
+
+    /** One map for the session's lifetime; its entries change only when the platform does. */
+    const foreign = new Map<string, ForeignOperation>();
+    let foreignPlatform: string | undefined;
+
+    const selectForeign = (platform: string, operations?: readonly { id: string }[]): void => {
+        // The same host keeps its random stream across a swap; its file store lives in `files`.
+        if (platform === foreignPlatform) return;
+        foreignPlatform = platform;
+        foreign.clear();
+        if (platform !== demoIoPlatformId || !operations) return;
+        for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))
+            foreign.set(id, operation);
+    };
+
+    const checkOptions = (documentPath: string) => ({
+        typeErrors: 'defer' as const,
+        path: documentPath,
+        onTypeErrors: (errors: CompileError): void => {
+            process.stderr.write(`${errors.render()}\n`);
+        },
+        ...(request.mode ? { mode: request.mode } : {}),
+    });
+
+    const loadDocument: HotDocumentLoader = (source, documentPath) => {
+        const at = documentPath ?? path;
+        registerPlaygroundFiles(mountInventory(mountRoot));
+        let checked: ReturnType<typeof checkPlaygroundSource>;
+        try {
+            checked = checkPlaygroundSource(source, checkOptions(at), !request.standalone);
+        } catch (error) {
+            if (error instanceof CompileError) return { ok: false, message: error.render() };
+            return { ok: false, message: error instanceof Error ? error.message : String(error) };
+        }
+        if (checked.diagnostics.length)
+            return { ok: false, message: renderDiagnostics(source, checked) };
+
+        const platform = checked.hosted?.platform ?? defaultPlatformId;
+        if (platform !== defaultPlatformId && platform !== demoIoPlatformId)
+            return {
+                ok: false,
+                message: `hot reload needs a Node host for ${platform}; only laminar:default and local:demo-io are available in this landing`,
+            };
+        selectForeign(platform, checked.hosted?.operations);
+
+        const entry = checked.program.units.some((unit) => !unit.definition);
+        const info: HotProgramInfo = {
+            program: checked.program,
+            sources: checked.sources,
+            platform,
+            ...(checked.hosted
+                ? { hosted: { platform, operations: checked.hosted.operations } }
+                : {}),
+            entry,
+        };
+        return { ok: true, info };
+    };
+
+    const host: HotCliHost = {
+        loadDocument,
+        makeCellChecker: (source, documentPath) =>
+            playgroundPromptChecker(
+                source,
+                checkOptions(documentPath ?? path),
+                !request.standalone,
+            ),
+        foreign,
+        readSource: () => readFileSync(file, 'utf8'),
+        sourceVersion: () => statSync(file).mtimeMs,
+    };
+
+    return runHotCli({
+        file,
+        path,
+        source: request.source,
+        host,
+        input: { line: readLineOrUndefined, key: readKeyOrUndefined },
+        output: {
+            write: (text) => process.stdout.write(text),
+            error: (text) => process.stderr.write(text),
+        },
+        repl: request.repl,
+        hotReload: true,
+    });
+}

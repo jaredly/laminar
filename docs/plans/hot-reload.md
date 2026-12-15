@@ -292,7 +292,7 @@ Deviations from the sketch above:
   advances the new program instead of resuming the old request.
 - An unsupported platform suspension is answered with a checked `host-error`, not a hang.
 
-### 3b. CLI flag wiring and terminal host — **complex**
+### 3b. CLI flag wiring and terminal host — **complex** — **done**
 
 - `cli/laminar.ts`: flags, target selection/refusal, file watching (`fs.watch` with debounce, or
   mtime polling), terminal prompt and full-reload confirmation, output routing, and passing the
@@ -302,6 +302,33 @@ Deviations from the sketch above:
   routing: a cell sees live state; a body edit is applied without restart; a type edit asks and
   Cancel keeps old definitions; Confirm restarts; a cell fault keeps the program; poll keeps a
   busy loop interruptible.
+
+Implementation notes (deviations from the sketch above):
+
+- `cli/laminar.ts` gains `--hot-reload`/`--repl` (repl implies hot reload). They are valid only
+  with `run`, imply `--target reference`, and reject explicit other targets plus the flags that
+  need a compiled target or a project root (`--optimize`, `--sanitize`, `--time`, `--adapter`,
+  `-o`, `-- <args>`, `--source-root`, `--published`, `--dependencies`, `--filter`, `--export`,
+  `--runtime`, `--ints`, `--concrete`). `--mode` and `--type-errors` are accepted; the hot checker
+  defers type errors, as the run commands do, and `--mode` is forwarded where the playground
+  checker reads it (standalone and `laminar:default`; bundled platforms follow their own policy).
+- `src/hot/cli-runner.ts` (Node-only) replaces the sketched `cli-host.ts`. It mounts the
+  document's directory (or the repository `examples` root, when the file lives there) into the
+  playground virtual filesystem on every load, so edits to imported modules are re-read. It
+  checks through `checkPlaygroundSource` and the prompt checker, and supplies `--no-default-platform`
+  as the standalone fallback. `src/hot/node-terminal.ts` holds the blocking line/key reads; the
+  CLI and `node-host.ts` now share them instead of each keeping a copy.
+- Only `laminar:default` (runtime natives) and `local:demo-io` (the browser foreign hooks with a
+  persistent in-memory file store and `LAMINAR_SEED`) have a CLI host; any other explicit
+  platform is refused with a named-platform message.
+- `--source-root` is rejected for now: the mount root is the document's directory or `examples/`.
+- File watching is mtime polling through the phase 3a loop's `sourceVersion`, checked at `poll`
+  safe points with its 250 ms throttle; there is no `fs.watch`.
+- Tests: `test/hot-cli-runner.test.ts` spawns the real CLI for flag refusal, a definitions-only
+  `--repl` session (`f(41)` → `42 : Int`), and an end-to-end `local:demo-io` hot run (disk mount,
+  bundled platform check, foreign host). Swap, confirmation, and cell-fault semantics remain
+  covered by `test/hot-cli.test.ts`; no asynchronous swap test was added to the spawned-CLI file
+  because a blocking terminal and a debounced mtime poll make it timing-dependent.
 
 ### 4. Browser persistent reference worker — **complex**
 
