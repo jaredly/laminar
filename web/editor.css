@@ -184,6 +184,29 @@ select {
 .workspace-panel {
     grid-area: workspace;
 }
+.types-section + .types-section {
+    border-top: 1px solid #283344;
+}
+.types-heading {
+    margin: 0;
+    padding: 8px 12px 0;
+    color: #93a4b8;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+}
+.types-subhead {
+    padding: 6px 12px 0 21px;
+    color: #7e93aa;
+    font-size: 9px;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+}
+.types-scroll {
+    max-height: 30vh;
+    overflow: auto;
+}
 .types-list {
     margin: 0;
     padding: 6px;
@@ -203,7 +226,6 @@ select {
     border-radius: 6px;
     background: transparent;
     text-align: left;
-    cursor: pointer;
     font:
         12px/1.55 ui-monospace,
         SFMono-Regular,
@@ -223,7 +245,11 @@ select {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-.type-item:hover {
+/* Only document rows jump, so only they look clickable. */
+.type-item.jump {
+    cursor: pointer;
+}
+.type-item.jump:hover {
     background: #172335;
     border-color: #2a3a4e;
 }
@@ -520,13 +546,6 @@ pre {
 .lower-tabs .tabs button {
     padding: 6px 9px;
 }
-.session-view {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: auto;
-}
 .workspace-tabpanel,
 .repl-panel {
     flex: 1;
@@ -580,74 +599,21 @@ pre {
     gap: 8px;
     justify-content: flex-end;
 }
-.repl-scope {
-    background: #0e1621;
-    padding: 10px 12px;
-    overflow: auto;
-    font-size: 11px;
-}
-.repl-scope-stale {
+.repl-stale {
+    flex-shrink: 0;
+    padding: 6px 12px;
+    border-bottom: 1px solid #283344;
+    border-left: 3px solid #ffd479;
+    background: #1b1a12;
     color: #ffd479;
-    font-size: 10px;
-    margin-bottom: 5px;
-}
-.repl-scope-groups {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 22px;
-}
-.repl-scope-group {
-    min-width: 0;
-}
-.repl-scope-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1px 14px;
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-.repl-scope-list li {
-    overflow-wrap: anywhere;
-}
-.repl-scope-name {
-    color: #a5e5c8;
+    font-size: 11px;
+    line-height: 1.5;
 }
 .repl-transcript {
     flex: 1;
     min-height: 0;
     overflow: auto;
     background: #0e1621;
-}
-.repl-prelude {
-    padding: 0;
-    font-size: 11px;
-}
-.repl-prelude summary {
-    cursor: pointer;
-    color: #93a4b8;
-    font-size: 10px;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-}
-.repl-prelude-group {
-    margin-top: 6px;
-}
-.repl-prelude-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 14px;
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-.repl-prelude-list li {
-    overflow-wrap: anywhere;
-}
-.repl-prelude-name {
-    color: #a5e5c8;
 }
 .repl-document > .repl-value,
 .repl-omitted {
@@ -689,18 +655,11 @@ pre {
     border-left-color: #72434a;
     color: #ffbdc1;
 }
-.repl-label {
-    font-size: 10px;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-    color: #93a4b8;
-}
 .repl-diagnostic {
     margin: 4px 0;
     overflow-wrap: anywhere;
 }
-.repl-code,
-.repl-kind {
+.repl-code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     color: #93a4b8;
 }

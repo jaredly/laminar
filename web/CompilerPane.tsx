@@ -1,7 +1,8 @@
 import React from 'react';
 import type { Backend } from './backends.ts';
-import { InferredTypes } from './InferredTypes.tsx';
+import { InferredTypes, ScopeEntries } from './InferredTypes.tsx';
 import type { Inspection } from './inspect.ts';
+import type { ReplScope } from './repl-session.ts';
 import { Tabs } from './Tabs.tsx';
 
 const compilerViews = ['code', 'types', 'ir'] as const;
@@ -29,6 +30,7 @@ export function CompilerPane({
     result,
     pending,
     dualMode,
+    scope,
     onJump,
 }: {
     view?: CompilerView;
@@ -36,6 +38,8 @@ export function CompilerPane({
     result?: Inspection;
     pending: boolean;
     dualMode: boolean;
+    /** The active REPL scope, for the Types tab's Imports, REPL and Prelude sections. */
+    scope: ReplScope;
     onJump: (offset: number) => void;
 }) {
     const [ir, setIr] = React.useState<IrView>('typed');
@@ -93,28 +97,20 @@ export function CompilerPane({
                                         does not generate source.
                                     </div>
                                 ) : view === 'types' ? (
-                                    result?.items.length ? (
-                                        <InferredTypes
-                                            items={result.items}
-                                            throwProvenance={result.throwProvenance}
-                                            effectProvenance={result.effectProvenance}
-                                            expanded={expanded}
-                                            onToggle={(key) =>
-                                                setExpanded((current) => {
-                                                    const next = new Set(current);
-                                                    if (!next.delete(key)) next.add(key);
-                                                    return next;
-                                                })
-                                            }
-                                            onJump={onJump}
-                                        />
-                                    ) : (
-                                        !diagnostic && (
-                                            <div className="empty-state">
-                                                Add a definition to see its inferred type.
-                                            </div>
-                                        )
-                                    )
+                                    <TypesView
+                                        result={result}
+                                        diagnostic={diagnostic}
+                                        scope={scope}
+                                        expanded={expanded}
+                                        onToggle={(key) =>
+                                            setExpanded((current) => {
+                                                const next = new Set(current);
+                                                if (!next.delete(key)) next.add(key);
+                                                return next;
+                                            })
+                                        }
+                                        onJump={onJump}
+                                    />
                                 ) : text ? (
                                     <pre className="generated-code">{text}</pre>
                                 ) : (
@@ -148,4 +144,71 @@ export function CompilerPane({
             )}
         </div>
     ));
+}
+
+/**
+ * The merged Types tab: the active document's inferred types with their provenance and
+ * jump-to-source, then the session's imports, REPL declarations and the prelude. Only the
+ * document rows are clickable; everything else is plain text in the same row layout.
+ */
+function TypesView({
+    result,
+    diagnostic,
+    scope,
+    expanded,
+    onToggle,
+    onJump,
+}: {
+    result?: Inspection;
+    diagnostic?: string;
+    scope: ReplScope;
+    expanded: ReadonlySet<string>;
+    onToggle: (key: string) => void;
+    onJump: (offset: number) => void;
+}) {
+    const { imports, prompt, prelude } = scope;
+    return (
+        <div className="types-sections">
+            <section className="types-section" aria-label="Document">
+                <h3 className="types-heading">Document</h3>
+                {result?.items.length ? (
+                    <InferredTypes
+                        items={result.items}
+                        throwProvenance={result.throwProvenance}
+                        effectProvenance={result.effectProvenance}
+                        expanded={expanded}
+                        onToggle={onToggle}
+                        onJump={onJump}
+                    />
+                ) : (
+                    !diagnostic && (
+                        <div className="empty-state">
+                            Add a definition to see its inferred type.
+                        </div>
+                    )
+                )}
+            </section>
+            {imports.length > 0 && (
+                <section className="types-section" aria-label="Imports">
+                    <h3 className="types-heading">Imports</h3>
+                    <ScopeEntries entries={imports} />
+                </section>
+            )}
+            {prompt.length > 0 && (
+                <section className="types-section" aria-label="REPL">
+                    <h3 className="types-heading">REPL</h3>
+                    <ScopeEntries entries={prompt} />
+                </section>
+            )}
+            <section className="types-section" aria-label="Prelude">
+                <h3 className="types-heading">
+                    Prelude · {prelude.types.length} types · {prelude.terms.length} terms
+                </h3>
+                <div className="types-scroll">
+                    <ScopeEntries label="Types" entries={prelude.types} />
+                    <ScopeEntries label="Terms" entries={prelude.terms} />
+                </div>
+            </section>
+        </div>
+    );
 }

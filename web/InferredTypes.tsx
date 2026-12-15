@@ -20,7 +20,8 @@ export function InferredTypes({
     effectProvenance: ThrowProvenanceGraph;
     expanded: ReadonlySet<string>;
     onToggle: (key: string) => void;
-    onJump: (offset: number) => void;
+    /** Present only for the active document; rows without it are plain text, not buttons. */
+    onJump?: (offset: number) => void;
 }) {
     return (
         <ol className="types-list">
@@ -75,17 +76,21 @@ export function InferredTypes({
                             <div className="type-description">{item.description}</div>
                         )}
                         <div
-                            className="type-item"
-                            role="button"
-                            tabIndex={0}
-                            title={`Jump to ${item.name} in the source`}
-                            onClick={() => onJump(item.loc)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                    event.preventDefault();
-                                    onJump(item.loc);
-                                }
-                            }}
+                            className={`type-item${onJump ? ' jump' : ''}`}
+                            {...(onJump
+                                ? {
+                                      role: 'button',
+                                      tabIndex: 0,
+                                      title: `Jump to ${item.name} in the source`,
+                                      onClick: () => onJump(item.loc),
+                                      onKeyDown: (event: React.KeyboardEvent) => {
+                                          if (event.key === 'Enter' || event.key === ' ') {
+                                              event.preventDefault();
+                                              onJump(item.loc);
+                                          }
+                                      },
+                                  }
+                                : {})}
                         >
                             <span className={`type-kind ${item.kind}`}>
                                 {item.kind === 'entry'
@@ -100,6 +105,7 @@ export function InferredTypes({
                         {lists.map(
                             (list) =>
                                 list.span &&
+                                onJump &&
                                 expanded.has(list.key) && (
                                     <CaseRoutes
                                         key={list.key}
@@ -113,6 +119,62 @@ export function InferredTypes({
                 );
             })}
         </ol>
+    );
+}
+
+/** One name in a REPL scope section: a prompt declaration or a prelude binding. */
+export type ScopeEntry = {
+    name: string;
+    kind?: string;
+    type?: string;
+    /** For an import: the module the alias points at. */
+    from?: string;
+};
+
+const scopeKindLabels: Record<string, string> = {
+    function: 'fn',
+    constant: 'const',
+    type: 'type',
+    entry: 'expr',
+};
+
+/**
+ * A REPL scope section rendered with the same rows as the inferred types, without provenance or
+ * jump-to-source: the rows are plain `div`s, never buttons.
+ */
+export function ScopeEntries({
+    entries,
+    label,
+}: {
+    entries: readonly ScopeEntry[];
+    /** A subheading within the section, e.g. the prelude's Types and Terms. */
+    label?: string;
+}) {
+    return (
+        <div className="type-entries">
+            {label && <div className="types-subhead">{label}</div>}
+            <ol className="types-list">
+                {entries.map((entry, index) => (
+                    <li key={`${index}-${entry.name}`}>
+                        <div className="type-item">
+                            {entry.kind && (
+                                <span className={`type-kind ${entry.kind}`}>
+                                    {scopeKindLabels[entry.kind] ?? entry.kind}
+                                </span>
+                            )}
+                            <span className="type-name">{entry.name}</span>
+                            <span className="type-signature">
+                                {entry.from
+                                    ? `from ${entry.from}`
+                                    : entry.type
+                                      ? `: ${entry.type}`
+                                      : ''}
+                            </span>
+                        </div>
+                    </li>
+                ))}
+            </ol>
+        </div>
     );
 }
 

@@ -218,6 +218,7 @@ export function App() {
                         backend={backend}
                         {...inspection}
                         dualMode={mode === 'dual'}
+                        scope={repl.state.scope}
                         onJump={(loc) => editor.current?.focusAt(loc)}
                     />
                 </section>

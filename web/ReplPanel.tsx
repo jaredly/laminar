@@ -1,12 +1,9 @@
-import { Tabs } from './Tabs.tsx';
 import React from 'react';
-import type { ReplDeclared, ReplDiagnostic, ReplOutcome, ReplSpan } from '../src/repl.ts';
+import type { ReplDiagnostic, ReplOutcome, ReplSpan } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
-import type { ReplCellEntry, ReplDocumentState, ReplProposal, ReplScope } from './repl-session.ts';
+import type { ReplCellEntry, ReplDocumentState, ReplProposal } from './repl-session.ts';
 import type { Repl } from './useRepl.ts';
-
-const kindLabel = { function: 'fn', constant: 'const', type: 'type', entry: 'expr' } as const;
 
 const where = (span: ReplSpan) => `cell ${span.cell}:${span.line}:${span.column}`;
 
@@ -101,77 +98,6 @@ function DocumentBlock({ document }: { document: ReplDocumentState }) {
     );
 }
 
-function ScopeList({
-    label,
-    entries,
-}: {
-    label: string;
-    entries: readonly {
-        name: string;
-        kind?: string;
-        type?: string;
-        from?: string;
-    }[];
-}) {
-    if (!entries.length) return null;
-    return (
-        <div className="repl-scope-group">
-            <div className="repl-label">{label}</div>
-            <ul className="repl-scope-list">
-                {entries.map((entry) => (
-                    <li key={`${label}:${entry.from ?? ''}:${entry.name}`}>
-                        {entry.kind && (
-                            <span className="repl-kind">
-                                {kindLabel[entry.kind as keyof typeof kindLabel] ?? entry.kind}
-                            </span>
-                        )}{' '}
-                        <span className="repl-scope-name">{entry.name}</span>
-                        {entry.from ? (
-                            <span className="repl-type"> from {entry.from}</span>
-                        ) : entry.type && entry.type !== entry.name ? (
-                            <span className="repl-type"> : {entry.type}</span>
-                        ) : null}
-                    </li>
-                ))}
-            </ul>
-        </div>
-    );
-}
-
-/** The definitions and imports in scope. */
-function ScopeView({ scope, outOfSync }: { scope: ReplScope; outOfSync: boolean }) {
-    const { prelude } = scope;
-    const prompt: readonly ReplDeclared[] = scope.prompt;
-    return (
-        <div className="repl-scope">
-            {outOfSync && (
-                <div className="repl-scope-stale" role="status">
-                    The editor differs from the active document. A valid edit reloads the scope
-                    automatically; Run loads it now.
-                </div>
-            )}
-            <div className="repl-scope-groups">
-                <ScopeList label="Document" entries={scope.document} />
-                <ScopeList label="Imports" entries={scope.imports} />
-                <ScopeList label="Prompt" entries={prompt} />
-                <details className="repl-prelude">
-                    <summary>
-                        Prelude · {prelude.types.length} types · {prelude.terms.length} terms
-                    </summary>
-                    <ScopeList
-                        label="Types"
-                        entries={prelude.types.map((one) => ({
-                            name: one.name,
-                            type: one.type,
-                        }))}
-                    />
-                    <ScopeList label="Terms" entries={prelude.terms} />
-                </details>
-            </div>
-        </div>
-    );
-}
-
 /**
  * A reload proposal above the transcript. It is an `alertdialog` so assistive technology
  * announces it; Continue is focused, Enter activates it, and Escape cancels. Each reason is
@@ -235,8 +161,6 @@ export function ReloadPopover({
     );
 }
 
-type SessionView = 'log' | 'scope';
-
 /** The tolerant parser can inspect all input even when it inserts a closing delimiter at EOF. */
 function isCompleteDraft(text: string) {
     const { complete, recoveries } = parseSource(text);
@@ -272,7 +196,6 @@ export function ReplPanel({
     const busy = state.running;
     /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
     const promptBlocked = busy || state.proposal !== undefined;
-    const [view, setView] = React.useState<SessionView>('log');
     const prompt = React.useRef<HTMLTextAreaElement>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
@@ -282,12 +205,12 @@ export function ReplPanel({
     React.useEffect(() => {
         const element = transcript.current;
         if (element) element.scrollTop = element.scrollHeight;
-    }, [state.cells, view, visible]);
+    }, [state.cells, visible]);
 
     React.useEffect(() => {
         if (transcript.current && hasDocumentContent(state.document))
             transcript.current.scrollTop = 0;
-    }, [state.document, view, visible]);
+    }, [state.document, visible]);
 
     // Release input ownership when anything finishes, and put the prompt back in reach.
     React.useEffect(() => {
@@ -300,60 +223,43 @@ export function ReplPanel({
 
     const submitPrompt = () => {
         if (promptBlocked || engine === undefined) return;
-        setView('log');
         void repl.submit(engine);
     };
 
     return (
         <div className="repl-panel" ref={panel} data-repl-panel id="repl-panel">
-            <div className="lower-tabs">
-                <Tabs<SessionView>
-                    label="Session views"
-                    panel="session-view"
-                    view={view}
-                    setView={setView}
-                    views={[
-                        { id: 'log', label: 'Log' },
-                        { id: 'scope', label: outOfSync ? 'Scope · stale' : 'Scope' },
-                    ]}
-                />
-            </div>
-            <div
-                className="session-view"
-                id="session-view"
-                role="tabpanel"
-                aria-labelledby={`tab-${view}`}
-                tabIndex={0}
-            >
-                {view === 'scope' && <ScopeView scope={state.scope} outOfSync={outOfSync} />}
-                <div
-                    hidden={view !== 'log'}
-                    className="repl-transcript"
-                    ref={transcript}
-                    tabIndex={0}
-                    aria-label="REPL log"
-                    aria-busy={busy}
-                >
-                    <DocumentBlock document={state.document} />
-                    {state.omitted > 0 && (
-                        <div className="repl-note repl-omitted">
-                            {state.omitted} earlier{' '}
-                            {state.omitted === 1 ? 'cell was' : 'cells were'} hidden to keep the log
-                            small. Accepted declarations are still in the session.
-                        </div>
-                    )}
-                    {state.cells.length === 0 ? (
-                        <div className="empty-state">
-                            Run the document to load its definitions, then use them here.
-                        </div>
-                    ) : (
-                        <ol className="repl-entries">
-                            {state.cells.map((entry) => (
-                                <CellEntry key={entry.key} entry={entry} />
-                            ))}
-                        </ol>
-                    )}
+            {outOfSync && (
+                <div className="repl-stale" role="status">
+                    The editor differs from the active document. A valid edit reloads the scope
+                    automatically; Run loads it now.
                 </div>
+            )}
+            <div
+                className="repl-transcript"
+                ref={transcript}
+                tabIndex={0}
+                aria-label="REPL log"
+                aria-busy={busy}
+            >
+                <DocumentBlock document={state.document} />
+                {state.omitted > 0 && (
+                    <div className="repl-note repl-omitted">
+                        {state.omitted} earlier {state.omitted === 1 ? 'cell was' : 'cells were'}{' '}
+                        hidden to keep the log small. Accepted declarations are still in the
+                        session.
+                    </div>
+                )}
+                {state.cells.length === 0 ? (
+                    <div className="empty-state">
+                        Run the document to load its definitions, then use them here.
+                    </div>
+                ) : (
+                    <ol className="repl-entries">
+                        {state.cells.map((entry) => (
+                            <CellEntry key={entry.key} entry={entry} />
+                        ))}
+                    </ol>
+                )}
             </div>
             {state.suspension && (
                 <div className="repl-platform-wait" role="status">
