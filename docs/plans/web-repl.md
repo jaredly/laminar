@@ -1,11 +1,13 @@
 # Plan: Web REPL
 
-Status: reference path implemented (`src/repl.ts`, `web/repl.worker.ts`, `web/ReplPanel.tsx`).
-Direct Wasm is selectable under **Document run** and runs documents, automatic reloads and prompt
-cells (see [web-direct-wasm](../done/web-direct-wasm.md)). Compiled TypeScript still serves only the
-Run button: its prompt cells and automatic reloads use the reference evaluator, and transcript
-entries are labelled with the engine that ran them. Interactive input and key waits are
-reference-only.
+Status: implemented. The reference path lives in `src/repl.ts`, `web/repl.worker.ts` and
+`web/ReplPanel.tsx`; Direct Wasm runs documents, automatic reloads and prompt cells (see
+[web-direct-wasm](../done/web-direct-wasm.md)). Persistent runtime state across cells and live hot
+reload are now implemented: the reference and compiled TypeScript engines keep one running program
+and evaluate cells against its live tables and platform host (see
+[hot reload and the live REPL](../hot-reload.md)). Interactive input and key waits are
+reference-only. This supersedes the earlier statement that persistent bindings or mutation across
+cells were deferred.
 
 ## User experience
 
@@ -160,7 +162,7 @@ silent fallback to reference.
 3. **Gate both on parity.** Compare values, types, diagnostics, and failure/Stop behavior on a
    focused cell corpus (including exact integers, compound values, and unsupported shapes). The
    reference semantics are the baseline; document any limits instead of quietly changing the
-   session contract. Cache only if profiling shows a real need. Persistent runtime `let` bindings
-   or mutation across cells deserve a separate design covering ownership, live lenses/closures,
-   rollback, and state transfer across workers or backends. They are not a prerequisite for either
-   compiled path.
+   session contract. Cache only if profiling shows a real need. Persistent runtime `let` bindings,
+   mutation across cells, and live hot reload are implemented by the hot-reload runtime (see
+   [hot reload and the live REPL](../hot-reload.md)); cells run against the live program and its
+   host rather than a fresh worker.

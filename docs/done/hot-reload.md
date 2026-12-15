@@ -3,7 +3,8 @@
 Source brief: [hot-reload-live-repl](../tasks/hot-reload-live-repl.md). Settled decisions there are
 inputs; this plan resolves the remaining design questions and breaks the work into phases.
 
-Status: design.
+Status: implemented (reference web and CLI, TypeScript web; Direct Wasm explicitly unsupported;
+native C/Go out of scope).
 
 ## What this changes
 
@@ -464,7 +465,7 @@ Implementation notes (deviations from the sketch above):
   parameter is refused with a disagreement naming `tick`, and a cell fault keeps the program
   suspended and usable.
 
-### 7. Backend policy, docs and acceptance — **simple**
+### 7. Backend policy, docs and acceptance — **simple** — **done**
 
 - Wasm: `--hot-reload`/`--repl` refused with "not hot-reloadable on this backend"; the web
   reference/hot path falls back to a full reload prompt with the same explicit message. Native
@@ -473,6 +474,53 @@ Implementation notes (deviations from the sketch above):
   the task/plan status. Record the CLI and web verification steps and any scenario that is
   exercised only in the browser.
 - Run the acceptance scenarios that have automated coverage; script the rest.
+
+Implementation notes (deviations from the sketch above):
+
+- The web session now treats TypeScript as a live engine: `#hotEligible`, `#hotSwapEligible` and
+  the prompt's hot branch accept `reference` or `ts`, and the driver carries an engine through
+  `start`/`reload` (default `reference`). The original phase 6 note that the driver still requests
+  `reference` is superseded.
+- Direct Wasm (and any other non-hot engine) is **never** a silent restart. With a persistent hot
+  worker configured, an editor edit on such an engine sets `ReplState.hotUnsupported` and posts
+  nothing; Run is the explicit restart and clears it, as does switching back to reference/TS. The
+  message is rendered as a `.repl-note`. Sessions without a hot worker keep the old automatic
+  reload behavior, so the existing Wasm tests still exercise that path.
+- CLI help text names the backend matrix; CLI behavior is unchanged.
+- User documentation is `docs/hot-reload.md`; the task's browser-only scenarios are scripted
+  below rather than automated.
+
+## Acceptance
+
+The task's six scenarios, mapped to the nearest automated coverage or check:
+
+1. **Web, game.** `test/web-hot-session.test.ts` (reference and TypeScript) runs a demo-io tick
+   program, evaluates declaration and expression cells against it while it is suspended at a key,
+   then hot-swaps a body edit: the same frame and its local survive and the new body prints on the
+   next key while output is retained. `test/web-hot-worker.test.ts` covers the same swap at the raw
+   protocol level. The `snake.lm` board/score check remains a manual browser check (move the game
+   from a cell, edit a body, keep the board); it uses the same session and driver paths.
+2. **Web, files.** The demo-io host is asserted in the worker/session tests through console and key
+   suspensions, but the Files pane rendering is a manual browser check: a program writes
+   `out.txt`, a cell writes another file, and the Files list updates while the console is retained.
+3. **Type change.** Automated in both front ends: `test/web-hot-session.test.ts` (a Float parameter
+   is a `hot-full` proposal naming `tick`; Cancel keeps the program, Continue restarts with a fresh
+   console) and `test/hot-cli.test.ts` (Cancel keeps the old definitions, Confirm restarts).
+4. **Cell fault.** Automated: `test/web-hot-worker.test.ts` and `test/hot-session.test.ts` show a
+   faulting cell reports an error and the program remains suspended and usable.
+5. **CLI server.** Not runnable in-process in this landing: `server.lm` uses `demo-net`, whose only
+   host is Go, so the CLI has no Node host for it. CLI hot reload is instead demonstrated with
+   `laminar:default` and `local:demo-io` programs on the reference engine
+   (`test/hot-cli.test.ts`, `test/hot-cli-runner.test.ts`, and the smoke runs in the phase 7
+   verification). Compiled and native backends are out of scope as documented.
+6. **Backends.** Automated: reference in the web and CLI suites above; TypeScript in the web
+   (`test/web-hot-session.test.ts` and `test/web-hot-worker.test.ts`); Direct Wasm reports the
+   explicit unsupported-hot message (raw load refusal in `test/web-hot-worker.test.ts`, and the
+   edit note/no-restart policy in `test/web-hot-session.test.ts`). Native C/Go are documented as
+   out of scope with the compiled-process reason in `docs/hot-reload.md`.
+
+Final verification (targeted only): the hot runtime/session/CLI/TS/worker suites,
+`bun run typecheck`, `bun run web:build`, and `bun run format:check`.
 
 ## Risks
 

@@ -6,6 +6,10 @@ A linear/flow language, based on the paper [Flow Typing: A New Lens on Linearity
 
 The compiler checks Laminar source and emits C, Go, TypeScript, or WebAssembly. See [compiler usage](docs/done/compiler.md#running-the-compiler) and the [architecture guide](docs/architecture.md). Run `bun cli/laminar.ts --help` for the current targets and options.
 
+See [hot reload and the live REPL](docs/hot-reload.md) for swapping definitions in a running
+program and evaluating REPL cells against it, in the playground and with `run --hot-reload` /
+`--repl`.
+
 **Breaking change: headerless CLI apps and playground programs now use `laminar:default`.**
 End `main` with `()` and use `Console.print(String)` or `Console.write(String)` instead of
 relying on last-value display. An explicit `app` header still wins. Use `--no-default-platform`

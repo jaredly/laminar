@@ -164,6 +164,11 @@ export type ReplState = {
      * cannot run, so Run and the prompt are disabled with this message.
      */
     hostMessage?: string;
+    /**
+     * Set when an editor edit cannot hot-reload the active program on the selected backend
+     * (Direct Wasm): nothing restarts, and Run is the explicit way to reload it.
+     */
+    hotUnsupported?: string;
 };
 
 export type ReplSessionOptions = {
@@ -266,6 +271,8 @@ export class ReplSession {
     #path: string | undefined;
     /** Why the active document cannot run, when its platform has no browser host. */
     #hostMessage: string | undefined;
+    /** Why an editor edit cannot hot-reload the active program on this backend. */
+    #hotUnsupported: string | undefined;
     #document = emptyDocument;
     #generation = 0;
     #nextCell = 1;
@@ -362,11 +369,11 @@ export class ReplSession {
         return this.#hot;
     }
 
-    /** Whether a run of this document can keep a live reference session. */
+    /** Whether a run of this document can keep a live hot session (reference or TS). */
     #hotEligible(document: PlaygroundDocumentSummary, engine: ReplCellEngine): boolean {
         return (
             this.#options.createHotWorker !== undefined &&
-            engine === 'reference' &&
+            (engine === 'reference' || engine === 'ts') &&
             document.entry &&
             document.runnable !== false
         );
@@ -452,6 +459,7 @@ export class ReplSession {
         void hot
             .reload(source, survivors, {
                 ...(path !== undefined ? { path } : {}),
+                engine,
                 args,
             })
             .then((result) => {
@@ -532,6 +540,7 @@ export class ReplSession {
             ...(this.#proposal !== undefined ? { proposal: this.#proposal } : {}),
             ...(this.#activeSource !== undefined ? { activeSource: this.#activeSource } : {}),
             ...(this.#hostMessage !== undefined ? { hostMessage: this.#hostMessage } : {}),
+            ...(this.#hotUnsupported !== undefined ? { hotUnsupported: this.#hotUnsupported } : {}),
         };
     }
     #publish(announcement?: string) {
@@ -582,8 +591,9 @@ export class ReplSession {
     setEngine = (engine: ReplCellEngine | undefined) => {
         if (engine === this.#engine) return;
         this.#engine = engine;
-        if (engine !== 'reference' && this.#hot !== undefined) {
-            // The live program runs only on reference: stop it and let the old path take over.
+        if (engine === 'reference' || engine === 'ts') this.#hotUnsupported = undefined;
+        if (engine !== 'reference' && engine !== 'ts' && this.#hot !== undefined) {
+            // The live program runs only on reference or TS: stop it and let the old path take over.
             this.#forgetHot();
         }
         if (engine === undefined) {
@@ -644,6 +654,19 @@ export class ReplSession {
     #considerAutoReload(source: string, revision: number, engine: ReplCellEngine) {
         if (revision !== this.#editorRevision || source !== this.#editorSource) return;
         if (revision === this.#dismissedRevision) return;
+        if (
+            this.#options.createHotWorker !== undefined &&
+            engine !== 'reference' &&
+            engine !== 'ts' &&
+            this.#activeSource !== undefined
+        ) {
+            // A non-hot backend has no live program to edit: never restart one behind the user's
+            // back. Only an explicit Run reloads it.
+            this.#hotUnsupported =
+                'Direct Wasm has no hot reload; an edit does not reload the running program. Press Run to restart and discard its state.';
+            this.#publish();
+            return;
+        }
         if (this.#busy()) {
             this.#pendingAuto = { source, revision, engine };
             return;
@@ -737,7 +760,7 @@ export class ReplSession {
         return new Promise<SubmitResult>((settle) => {
             this.#cell = { entry, settle };
             try {
-                if (this.#hotActive() && engine === 'reference') {
+                if (this.#hotActive() && (engine === 'reference' || engine === 'ts')) {
                     // Evaluated against the live program and its platform host.
                     this.#hot!.evalCell(this.#ledger, { id: cell, text }, (end) =>
                         this.#endCell(entry, end),
@@ -813,6 +836,8 @@ export class ReplSession {
         this.#cancelDebounce();
         this.#pendingAuto = undefined;
         this.#dismissedRevision = undefined;
+        // Running is how the user asks for a restart the backend could not do by swap.
+        this.#hotUnsupported = undefined;
         // A newer Run supersedes any proposal still waiting for confirmation.
         this.#proposal = undefined;
         // A hot-path automatic check cannot be cancelled the same way; it settles quickly and
@@ -880,7 +905,7 @@ export class ReplSession {
         return (
             preparing.automatic &&
             this.#hotActive() &&
-            preparing.engine === 'reference' &&
+            (preparing.engine === 'reference' || preparing.engine === 'ts') &&
             this.#options.createHotWorker !== undefined
         );
     }
@@ -1199,6 +1224,8 @@ export class ReplSession {
             return false;
         }
         this.#hostMessage = undefined;
+        // A reload was actually applied, so the backend's "edit cannot reload" note is stale.
+        this.#hotUnsupported = undefined;
         if (document.entry) {
             this.#engine = engine;
             if (this.#hotEligible(document, engine)) {
@@ -1211,6 +1238,7 @@ export class ReplSession {
                 this.#publish(automatic ? 'Running the edited document' : 'Running the document');
                 hot.start(source, (end) => this.#endHotDocument(end), {
                     ...(path !== undefined ? { path } : {}),
+                    engine,
                     args,
                 });
                 return true;
@@ -1356,6 +1384,7 @@ export class ReplSession {
         void hot
             .reload(proposal.source, proposal.survivors, {
                 ...(proposal.path !== undefined ? { path: proposal.path } : {}),
+                engine: proposal.engine,
                 args: proposal.args,
             })
             .then((result) => {

@@ -12,6 +12,7 @@ import type {
 import type {
     HotDisagreement,
     HotDocumentSummary,
+    HotEngine,
     HotEvent,
     HotProgramOutcome,
     HotRequest,
@@ -51,6 +52,8 @@ export type HotDriverSettle = (end: HotDriverEnd) => void;
 export type HotStartOptions = {
     args?: unknown;
     path?: string;
+    /** The engine to run; the driver's last engine, or `reference`, when omitted. */
+    engine?: HotEngine;
     /** Structured-cloneable platform snapshots; the driver's own state is used when omitted. */
     snapshots?: unknown;
 };
@@ -132,6 +135,8 @@ export class HotDriver {
     #keys: string[] = [];
     #suspension: { request: number; terminal?: TerminalSuspension } | undefined;
     #keyTimer: ReturnType<typeof setTimeout> | undefined;
+    /** The engine the running document was started on; a reload keeps it unless overridden. */
+    #engine: HotEngine = 'reference';
     /** The program's status, restored when a cell that ran alongside it finishes. */
     #programStatus: ReplDriverStatus = 'idle';
 
@@ -259,6 +264,7 @@ export class HotDriver {
     start = (source: string, settle?: HotDriverSettle, options: HotStartOptions = {}) => {
         const snapshots = options.snapshots ?? this.#snapshots();
         const platform = this.#state.platform;
+        this.#engine = options.engine ?? this.#engine;
         this.#discard();
         const operation = this.#nextRequest++;
         this.#operation = operation;
@@ -294,7 +300,7 @@ export class HotDriver {
                 kind: 'load',
                 request: operation,
                 source,
-                engine: 'reference',
+                engine: this.#engine,
                 ...(options.path !== undefined ? { path: options.path } : {}),
                 args: options.args,
                 snapshots,
@@ -379,6 +385,7 @@ export class HotDriver {
     ): Promise<HotReloadResult> => {
         const snapshots = options.snapshots ?? this.#snapshots();
         const platform = this.#state.platform;
+        this.#engine = options.engine ?? this.#engine;
         this.#discard();
         const request = this.#nextRequest++;
         this.#operation = request;
@@ -411,7 +418,7 @@ export class HotDriver {
                 source,
                 full: true,
                 accepted: [...accepted],
-                engine: 'reference',
+                engine: this.#engine,
                 ...(options.path !== undefined ? { path: options.path } : {}),
                 args: options.args,
                 snapshots,

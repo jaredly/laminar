@@ -919,6 +919,12 @@ callback receives text, and `run` reports the application exit status. For assem
 CLI `emit` and `build` take `-o <artifact-directory>` rather than a filename; direct Wasm and
 JavaScript still write individual files.
 
+While developing, the playground's **Reference interpreter** and **Typescript** backends can
+hot-reload a running program and evaluate REPL cells against its live state; the CLI offers
+`run --hot-reload` (swap edited definitions) and `run --repl` (the same plus a terminal REPL) for
+in-process reference runs. See [hot reload and the live REPL](hot-reload.md) for what hot-swaps,
+the backend support matrix, and its limits.
+
 To run a pure compiler demonstration with the old last-value display, use
 `--no-default-platform`. For instance, `bun run laminar run examples/1-plain-fns.lm --target
 reference --no-default-platform` displays `[25,15]`. In standalone mode a function named `main`

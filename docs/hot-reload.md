@@ -1,0 +1,126 @@
+# Hot reload and the live REPL
+
+Hot reload replaces top-level definitions in a **running** Laminar program. The program keeps its
+platform host state (files, a board, a score, a counter) and its retained values; only the code
+that later calls or iterates through a changed definition changes. The REPL uses the same runtime:
+a prompt cell is checked and run against the live program and its host, not against a fresh copy.
+
+The design and phase history are in the [hot-reload plan](done/hot-reload.md).
+
+## Enabling it
+
+**Playground.** Choose **Reference interpreter** or **Typescript** in the Backend selector, then
+Run a document with an entry. The program keeps one worker and one runtime: prompt cells attach to
+it, and editing the source hot-swaps it. **Direct Wasm** has no hot reload; an edit shows a note
+and only Run restarts the program (see the [support matrix](#backend-support) below).
+
+**CLI.** Two `run` flags:
+
+```sh
+bun cli/laminar.ts run game.lm --hot-reload   # watch the file and swap, no prompt
+bun cli/laminar.ts run server.lm --repl       # the same, plus a terminal REPL
+```
+
+`--repl` implies `--hot-reload`. Both are in-process **reference** runs and imply
+`--target reference`; an explicit compiled target is refused with the reason. Headerless programs
+and `app { pf: platform "laminar:default" }` use the bundled host; `local:demo-io` (the browser
+platform's file and console operations on Node) is also available. Other explicit platforms are
+refused because no Node host exists for them (for example `demo-net`). Programs run with
+`--no-default-platform` work as standalone reference runs. The REPL accepts multiline cells (a
+blank line submits an incomplete multi-line cell); `:help`, `:reload`, `:status` and `:quit` are
+available, and `:reload` re-reads the entry file immediately.
+
+Nothing runs in hot mode unless it is selected: the playground backend choice or the CLI flag. No
+listener, socket or binding is created.
+
+## What a hot swap does
+
+A hot program resolves every top-level definition through a **definition table** keyed by the
+definition's identity and a fingerprint of its scheme type (argument and result types, `needs`,
+`throws`; effects are ignored, and quantified variables are alpha-normalised).
+
+- A body edit with the same types is applied at the next safe point (a host request, or a poll
+  yield in a busy loop). The running program is not restarted.
+- Platform host state and retained program values survive the swap.
+- An **in-flight frame finishes the body it is already running**; later calls and later iterations
+  of a self tail call resolve the new entry. A frame suspended in `getInput`/`waitKey` is live
+  state and survives the swap.
+- Old table entries are **retained for the session**, so a suspended frame or an old closure keeps
+  resolving the code it was compiled against. There is no collection in this landing; the table
+  grows by at most one entry per changed definition per edit.
+- Changing platform code (its manifest or hosted operation schemes) is always a **full reload**,
+  never a swap.
+
+## The REPL as a live client
+
+- A cell is checked against the current document plus the accepted prompt ledger, then its
+  expression runs against the live tables and the live platform host. A cell that calls a
+  function which mutates host state (a game board, a file map) changes what the platform pane
+  shows.
+- Cell output **appends**. Submitting a cell never stops the program and never clears the console;
+  only Run, a full reload, or Reset clears it.
+- A cell may call hosted operations that complete synchronously. It **cannot wait for input or a
+  key** while the program owns input; that is refused with a diagnostic instead of hanging or
+  restarting the program.
+- A cell fault is reported on the cell and leaves the program running.
+
+## Type disagreement
+
+A swap is refused when a live definition's scheme fingerprint changed, when a value type a live
+frame depends on no longer occurs, or when a hosted operation's scheme changed. The confirmation
+names each disagreement (definition, old type → new type):
+
+- **Cancel** keeps the running program, its state and the old definitions.
+- **Continue** performs a **full reload**: a fresh runtime starts the new document and discards the
+  running program's state. Surviving prompt declarations are replayed; prompt cells that no longer
+  check are listed and dropped with the same confirmation.
+
+In the CLI the disagreements are printed and the prompt asks `Restart and discard state? [y/N]`;
+anything other than `y`/`yes` cancels and keeps the old definitions.
+
+## Backend support
+
+| Backend | Playground | CLI |
+| --- | --- | --- |
+| Reference interpreter | hot swap and live REPL | `--hot-reload` / `--repl` (in process) |
+| Compiled TypeScript | hot swap and live REPL | not hot-reloadable here; the CLI flags run reference only |
+| Direct Wasm | no hot reload: the edit shows the explicit note, Run restarts | not hot-reloadable |
+| Native C, Go, Emscripten Wasm | not in-browser | not hot-reloadable |
+
+Native and Go are **out of scope**, not merely unimplemented: a compiled process has no in-process
+evaluator or definition table to indirect through. Hot reload there would need a separate control
+channel plus binary patching (`dlopen`-style), which is a different project. Direct Wasm is
+explicitly unsupported in this landing; asking it to swap reports that it cannot, and never
+silently restarts the program.
+
+## Safety
+
+- Hot reload and the REPL are **local and explicitly enabled**: a playground backend choice or a
+  CLI flag. There is no ambient listener.
+- In the browser, the program runs in a worker on the page; nothing is exposed to the network.
+- In the CLI, the REPL reads and writes the process's own terminal (stdin/stdout). A program's
+  output and the prompt share that terminal.
+- A REPL attached to a running server is a remote-code-execution surface for anyone with access to
+  that terminal. Do not expose an interactive `--repl` session to untrusted users.
+
+## Limits and known issues
+
+- A REPL definition may **not shadow** a program definition, and two cells may not declare the same
+  name. Reset the session to start over.
+- REPL definitions are stored as source fragments and **re-checked** after a program swap. A
+  fragment that no longer checks is dropped only after confirmation.
+- A running frame keeps its own body. A swap changes what the next call or the next iteration
+  runs, not code already executing.
+- Old definition-table entries are retained for the life of the session (see above).
+- Full reloads discard live state, including platform-host state that lives only in the program's
+  runtime; durable platform state represented by the host (for example demo-io's file map) is
+  preserved by the platform snapshot.
+- The CLI watches the **entry file** with mtime polling (checked at safe points, throttled to about
+  250 ms). Imported modules are re-read when a load or swap happens, but editing a dependency alone
+  does not trigger a reload.
+- A busy loop has no host request to pause on; hot mode inserts poll yields (every 1,000 evaluator
+  steps by default), so a swap applies at the next yield.
+- `demo-net` and other compiled-only platforms have no Node host, so CLI hot runs and `--repl`
+  refuse them. The CLI hosts are `laminar:default` and `local:demo-io`.
+- Compiled C, Go and Wasm runs from the CLI are separate processes with no live evaluator; they
+  cannot be hot-reloaded or attached to.

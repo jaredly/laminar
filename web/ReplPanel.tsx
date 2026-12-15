@@ -273,6 +273,11 @@ export function ReplPanel({
                     {state.hostMessage}
                 </div>
             )}
+            {state.hotUnsupported !== undefined && (
+                <div className="repl-note" role="note">
+                    {state.hotUnsupported}
+                </div>
+            )}
             {outOfSync && (
                 <div className="repl-stale" role="status">
                     The editor differs from the active document. A valid edit reloads the scope

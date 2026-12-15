@@ -4,6 +4,7 @@ import type { ReplWorkerMessage, ReplWorkerRequest } from '../web/repl-protocol.
 import type { HotDriverWorker } from '../web/hot-driver.ts';
 import type { ReplDriverWorker } from '../web/repl-driver.ts';
 import { ReplSession } from '../web/repl-session.ts';
+import { starterExamples } from '../web/starter-examples.ts';
 // Registers the bundled platforms the main-thread strict check and both workers resolve.
 import '../web/bundled-platform-files.ts';
 
@@ -295,6 +296,95 @@ it('an explicit Run while the program runs restarts it and keeps the ledger', as
     expect(await session.submit('base + 2')).toBe('accepted');
     expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '42' });
     expect(hotWorkers.length).toBeGreaterThan(before);
+    session.dispose();
+});
+
+it('hot-reloads the compiled TypeScript engine with cells and an automatic body swap', async () => {
+    const { session, hotWorkers } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    expect(await session.runDocument(tickSource('tick'), { engine: 'ts' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(() => liveTick(session), 'the live TS program');
+    expect(session.getState().status).toBe('key');
+    expect(session.getState().engine).toBe('ts');
+    expect(session.getState().hot).toBe(true);
+    expect(hotWorkers).toHaveLength(1);
+
+    // Cells run on the live TS table and append to the program's console.
+    expect(await session.submit('fn twice(n) { n * 2 }', 'ts')).toBe('accepted');
+    expect(await session.submit('twice(21)', 'ts')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '42', type: 'Int' });
+    expect(session.getState().engine).toBe('ts');
+    expect(session.getState().output).toContain('tick 0');
+    expect(session.getState().hot).toBe(true);
+
+    // An automatic body edit swaps in place; the suspended frame prints the new body next.
+    const edited = tickSource('step');
+    session.setEditorSource(edited, 'ts');
+    await waitFor(() => session.getState().activeSource === edited, 'the TS hot swap');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().hot).toBe(true);
+    session.sendKey('a');
+    await waitFor(() => session.getState().output.includes('step 1'), 'the swapped TS body');
+    expect(session.getState().output).toContain('tick 0');
+    expect(hotWorkers).toHaveLength(1);
+
+    // A parameter type change cannot agree with the live definition: it is a full reload proposal.
+    session.setEditorSource(floatTickSource('float'), 'ts');
+    await waitFor(() => session.getState().proposal?.kind === 'hot-full', 'the TS type proposal');
+    expect(session.getState().proposal!.disagreements).toContainEqual(
+        expect.objectContaining({ name: 'tick' }),
+    );
+    expect(session.getState().engine).toBe('ts');
+    session.dispose();
+});
+
+it('does not auto-reload a Wasm document; only an explicit Run restarts it', async () => {
+    const { session, replWorkers } = await sessionFor();
+    const hello = starterExamples.hello.source;
+    expect(await session.runDocument(hello, { engine: 'wasm' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(
+        () => session.getState().status === 'idle' && session.getState().output.includes('world'),
+        'the Wasm run',
+    );
+    const operations = () =>
+        replWorkers.flatMap((worker) =>
+            worker.requests.flatMap((request) =>
+                request.kind === 'document' || request.kind === 'prepare' ? [request.kind] : [],
+            ),
+        );
+    const before = operations().length;
+
+    // An edit on a backend with no hot reload only explains how to restart; nothing is posted.
+    session.setEditorSource(hello.replace('world', 'again'), 'wasm');
+    await waitFor(
+        () => session.getState().hotUnsupported !== undefined,
+        'the unsupported-hot note',
+    );
+    expect(session.getState().hotUnsupported).toBe(
+        'Direct Wasm has no hot reload; an edit does not reload the running program. Press Run to restart and discard its state.',
+    );
+    await Bun.sleep(50);
+    expect(operations()).toHaveLength(before);
+    expect(session.getState().activeSource).toBe(hello);
+    expect(session.getState().output).toContain('Hello, world!');
+
+    // Run is the explicit full reload: it clears the note and starts the edited document.
+    expect(await session.runDocument(hello.replace('world', 'again'), { engine: 'wasm' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(
+        () => session.getState().output.includes('Hello, again!'),
+        'the explicit restart',
+    );
+    expect(session.getState().hotUnsupported).toBeUndefined();
+    expect(operations().length).toBeGreaterThan(before);
     session.dispose();
 });
 
