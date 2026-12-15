@@ -1,0 +1,374 @@
+/**
+ * A synchronous run loop over the hot session, for the CLI's `--hot-reload` and `--repl`
+ * (docs/plans/hot-reload.md, phase 3).
+ *
+ * Every side effect is injected: the document loader, the watched source text and version, the
+ * line and key input, and the output channels. A test scripts those directly; `cli/laminar.ts`
+ * supplies the terminal, the file and the default platform host. Nothing here imports Node or web
+ * APIs, so the loop is equally drivable from a worker adapter.
+ */
+import type { ForeignOperation } from '../eval-typed.ts';
+import type {
+    ReplChecker,
+    ReplDiagnostic,
+    ReplFragment,
+    ReplLimits,
+    ReplOutcome,
+    ReplReplayDrop,
+} from '../repl.ts';
+import type { HotDisagreement, HotStatus } from './protocol.ts';
+import { createHotSession, type HotDocumentLoader } from './session.ts';
+
+/** Where the loop gets the document and its watched file. */
+export type HotCliHost = {
+    loadDocument: HotDocumentLoader;
+    makeCellChecker?: (source: string, path?: string) => ReplChecker | undefined;
+    foreign?: ReadonlyMap<string, ForeignOperation>;
+    /** Current text of the watched file. Called at safe points. */
+    readSource(): string;
+    /** A change token (mtime or a version number); equal tokens mean no re-read. */
+    sourceVersion(): number;
+};
+
+/** Terminal input, one line or one key at a time; `undefined` is end of input. */
+export type HotCliInput = {
+    /** One line without its newline; undefined at end of input. */
+    line(): string | undefined;
+    /** One key as a string; undefined at end of input. */
+    key(): string | undefined;
+};
+
+export type HotCliOutput = { write(text: string): void; error(text: string): void };
+
+export type HotCliOptions = {
+    file: string;
+    path?: string;
+    source: string; // initial source text
+    host: HotCliHost;
+    input: HotCliInput;
+    output: HotCliOutput;
+    repl: boolean;
+    hotReload: boolean; // implied by repl
+    now?: () => number;
+    /** Minimum real-time gap between file checks; default 250 ms. 0 checks every safe point. */
+    reloadIntervalMs?: number;
+    pollEvery?: number;
+    limits?: Partial<ReplLimits>;
+};
+
+/** One declared name, as a declaration-only outcome lists it. */
+const renderDeclared = (declared: { name: string; type?: string }): string =>
+    declared.type ? `${declared.name} : ${declared.type}` : declared.name;
+
+/** A diagnostic as plain terminal lines: code and message, then where and any help. */
+function renderDiagnostic(diagnostic: ReplDiagnostic): string {
+    const lines = [`error [${diagnostic.code}]: ${diagnostic.message}`];
+    const primary = diagnostic.primary;
+    if (primary) {
+        const where = primary.cell
+            ? `cell ${primary.cell}:${primary.line}:${primary.column}`
+            : primary.source
+              ? `${primary.source.path}:${primary.line}:${primary.column}`
+              : `line ${primary.line}:${primary.column}`;
+        lines.push(`  ${where}${primary.label ? ` · ${primary.label}` : ''}`);
+    }
+    for (const related of diagnostic.related) {
+        const where = related.cell
+            ? `cell ${related.cell}:${related.line}:${related.column}`
+            : related.source
+              ? `${related.source.path}:${related.line}:${related.column}`
+              : `line ${related.line}:${related.column}`;
+        lines.push(`  ${related.label} · ${where}`);
+    }
+    for (const help of diagnostic.help) lines.push(`  help: ${help}`);
+    return lines.join('\n');
+}
+
+/** A REPL outcome as terminal text; the empty string is a no-op cell. */
+export function renderOutcome(outcome: ReplOutcome): string {
+    switch (outcome.kind) {
+        case 'noop':
+            return '';
+        case 'declared':
+            return outcome.declared.map(renderDeclared).join('\n');
+        case 'value':
+            return `${outcome.value} : ${outcome.type}`;
+        case 'error':
+            return outcome.diagnostics.map(renderDiagnostic).join('\n');
+    }
+}
+
+/** One line per disagreement, rendered as the types a person can compare. */
+export function renderDisagreements(disagreements: readonly HotDisagreement[]): string {
+    return disagreements
+        .map((disagreement) => {
+            if (disagreement.kind === 'platform') {
+                if (disagreement.oldType && disagreement.newType)
+                    return `platform: ${disagreement.oldType} changed to ${disagreement.newType}`;
+                if (disagreement.oldType) return `platform: ${disagreement.oldType} removed`;
+                return `platform: ${disagreement.newType ?? 'unknown'} added`;
+            }
+            if (disagreement.newType === undefined)
+                return `${disagreement.name}: ${disagreement.oldType ?? '?'} removed`;
+            return `${disagreement.name}: ${
+                disagreement.oldType ?? '(none)'
+            } changed to ${disagreement.newType}`;
+        })
+        .join('\n');
+}
+
+/** One line per dropped ledger cell: `cell N: names`. */
+export function formatDrops(drops: readonly ReplReplayDrop[]): string {
+    return drops.map((drop) => `cell ${drop.cell}: ${drop.names.join(', ')}`).join('\n');
+}
+
+const isYes = (answer: string | undefined): boolean => {
+    const text = answer?.trim().toLowerCase();
+    return text === 'y' || text === 'yes';
+};
+
+/** A status as one short terminal line. */
+function renderStatus(status: HotStatus): string {
+    const where = status.platform ? ` on ${status.platform}` : '';
+    const entry = status.entry ? '' : ' (no entry)';
+    const detail = status.detail ? `: ${status.detail}` : '';
+    return `status: ${status.kind}${where}${entry}${detail}`;
+}
+
+/**
+ * Run one document with optional hot reload and REPL. Returns the process status: a numeric
+ * document value, 0 otherwise, or 1 for a failed load or an uncaught runtime error.
+ */
+export function runHotCli(options: HotCliOptions): number {
+    const hotReload = options.hotReload || options.repl;
+    const write = (text: string): void => options.output.write(text);
+    const fail = (text: string): void => options.output.error(text);
+    const say = (text: string): void => write(text + '\n');
+    const oops = (text: string): void => fail(text + '\n');
+    const now = options.now ?? Date.now;
+    const interval = options.reloadIntervalMs ?? 250;
+
+    const session = createHotSession({
+        loadDocument: options.host.loadDocument,
+        ...(options.host.makeCellChecker ? { makeCellChecker: options.host.makeCellChecker } : {}),
+        ...(options.host.foreign ? { foreign: options.host.foreign } : {}),
+        stdout: write,
+        ...(options.pollEvery !== undefined ? { pollEvery: options.pollEvery } : {}),
+        ...(options.limits ? { limits: options.limits } : {}),
+    });
+
+    const started = session.start(options.source, options.path);
+    if (!started.ok) {
+        oops(started.message);
+        return 1;
+    }
+
+    /** Accepted REPL source, oldest first; a swap replaces it with its survivors. */
+    const ledger: ReplFragment[] = [];
+    let nextCell = 0;
+    let lastVersion = options.host.sourceVersion();
+    let lastCheckedAt = -Infinity;
+    let keyHintShown = false;
+
+    const submitCell = (text: string): void => {
+        const outcome = session.evalCell(ledger, { id: String(nextCell++), text });
+        const rendered = renderOutcome(outcome);
+        if (rendered) {
+            if (outcome.kind === 'error') oops(rendered);
+            else say(rendered);
+        }
+        if (outcome.kind === 'declared') ledger.push(outcome.fragment);
+        else if (outcome.kind === 'value' && outcome.fragment) ledger.push(outcome.fragment);
+    };
+
+    const reportApplied = (changed: readonly string[]): void => {
+        say(
+            changed.length
+                ? `hot reload applied (changed: ${changed.join(', ')})`
+                : 'hot reload applied',
+        );
+    };
+
+    /**
+     * Re-read the watched file at a safe point. Returns `restarted` when a full reload replaced
+     * the running program, so a caller holding a suspension knows it is gone.
+     */
+    const maybeReload = (force: boolean): 'restarted' | undefined => {
+        if (!hotReload) return undefined;
+        const at = now();
+        if (!force && at - lastCheckedAt < interval) return undefined;
+        lastCheckedAt = at;
+        const version = options.host.sourceVersion();
+        if (version === lastVersion) return undefined;
+        const text = options.host.readSource();
+        // The check happened; do not re-read or re-check this text every safe point, whether the
+        // candidate is applied, rejected or declined.
+        lastVersion = version;
+        if (text === session.currentSource) return undefined;
+
+        const checked = session.checkSwap(text, options.path, ledger);
+        if (!checked.ok) {
+            oops(`reload rejected: ${checked.message}`);
+            return undefined;
+        }
+
+        if (checked.disagreements.length) {
+            say(renderDisagreements(checked.disagreements));
+            write('Restart and discard state? [y/N] ');
+            const answer = options.input.line();
+            if (isYes(answer)) {
+                const reloaded = session.fullReload(text, options.path, ledger);
+                if (!reloaded.ok) {
+                    oops(`reload rejected: ${reloaded.message}`);
+                    return undefined;
+                }
+                ledger.splice(0, ledger.length, ...reloaded.survivors);
+                reportApplied(checked.changed);
+                if (reloaded.drops.length) say(formatDrops(reloaded.drops));
+                return 'restarted';
+            }
+            say('kept the running program and its old definitions');
+            return undefined;
+        }
+
+        if (checked.drops.length) {
+            say(formatDrops(checked.drops));
+            write('Apply and drop these prompt cells? [y/N] ');
+            const answer = options.input.line();
+            if (!isYes(answer)) {
+                say('kept the running program and its prompt cells');
+                return undefined;
+            }
+        }
+
+        const applied = session.applySwap(checked.token);
+        if (!applied.ok) {
+            oops(`reload rejected: ${applied.message}`);
+            return undefined;
+        }
+        ledger.splice(0, ledger.length, ...applied.survivors);
+        reportApplied(applied.changed);
+        return undefined;
+    };
+
+    const printHelp = (): void => {
+        say('commands:');
+        say('  :help     show this help');
+        say('  :reload   re-read the source file and hot-swap it');
+        say('  :status   show the session status');
+        say('  :quit     exit (also :q)');
+    };
+
+    const handleCommand = (line: string): 'quit' | 'restarted' | undefined => {
+        const command = line.trim();
+        if (command === ':quit' || command === ':q') return 'quit';
+        if (command === ':help') {
+            printHelp();
+            return undefined;
+        }
+        if (command === ':status') {
+            say(renderStatus(session.status()));
+            return undefined;
+        }
+        if (command === ':reload') {
+            if (!hotReload) {
+                oops('reload is not enabled');
+                return undefined;
+            }
+            return maybeReload(true);
+        }
+        oops(`unknown command: ${command} (try :help)`);
+        return undefined;
+    };
+
+    const promptLoop = (): number => {
+        for (;;) {
+            write('hot> ');
+            const line = options.input.line();
+            if (line === undefined) return 0;
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+            if (trimmed.startsWith(':')) {
+                if (handleCommand(trimmed) === 'quit') return 0;
+                continue;
+            }
+            submitCell(line);
+        }
+    };
+
+    let step = session.advance();
+    for (;;) {
+        if (step.kind === 'poll') {
+            maybeReload(false);
+            step = session.advance();
+            continue;
+        }
+
+        if (step.kind === 'suspended') {
+            const { request, suspension } = step;
+            if (suspension.kind === 'input') {
+                const line = options.input.line();
+                if (line === undefined) return 0;
+                if (line.startsWith(':')) {
+                    const command = handleCommand(line);
+                    if (command === 'quit') return 0;
+                    if (command === 'restarted') step = session.advance();
+                    // Otherwise the program is still waiting: re-handle the same suspension.
+                    continue;
+                }
+                step = session.resume(request, line);
+                continue;
+            }
+            if (suspension.kind === 'key') {
+                if (options.repl && !keyHintShown) {
+                    say("[waiting for keys; ':' for the REPL]");
+                    keyHintShown = true;
+                }
+                const key = options.input.key();
+                if (key === undefined) return 0;
+                if (key === ':') {
+                    const line = options.input.line();
+                    if (line === undefined) return 0;
+                    if (line.startsWith(':')) {
+                        const command = handleCommand(line);
+                        if (command === 'quit') return 0;
+                        if (command === 'restarted') step = session.advance();
+                    } else {
+                        submitCell(line);
+                    }
+                    // A command or cell is a safe point; the program still waits.
+                    continue;
+                }
+                step = session.resume(request, key);
+                continue;
+            }
+            // The CLI has no host for a platform suspension; answer it as a checked I/O error so
+            // a declared error arm can observe it instead of the program hanging.
+            say(`unsupported host request: ${suspension.kind}`);
+            step = session.resume(request, {
+                kind: 'host-error',
+                message: `no CLI host for ${suspension.kind}`,
+            });
+            continue;
+        }
+
+        if (step.kind === 'complete') {
+            const value = step.value;
+            const status =
+                typeof value === 'number' || typeof value === 'bigint' ? Number(value) : NaN;
+            if (Number.isFinite(status)) {
+                say(`exit status ${status}`);
+                return status;
+            }
+            return 0;
+        }
+
+        if (step.kind === 'error') {
+            oops(`runtime error: ${step.message}`);
+            return 1;
+        }
+
+        // No entry to run: the REPL is the whole session in repl mode.
+        return options.repl ? promptLoop() : 0;
+    }
+}

@@ -267,16 +267,41 @@ Implementation notes (deviations from the sketch above):
 - Cells that call a hosted operation must catch its checked error themselves, as in today's REPL;
   a cell that would suspend for `input`/`key` is refused with `hot-cell-suspends`.
 
-### 3. CLI `--hot-reload` / `--repl` — **complex**
+### 3a. Testable CLI run loop — **simple** — **done**
 
-- `cli/laminar.ts`: flags, target selection/refusal, a synchronous run loop around the hot session,
-  file watching (`fs.watch` with debounce, or mtime polling), terminal prompt and full-reload
-  confirmation, `:reload`/`:quit` commands, output routing.
+- `src/hot/cli.ts`: `runHotCli` drives a hot session synchronously over `HotStep` with injected
+  document loader, watched source/version, line/key input and output. It owns the REPL ledger,
+  the reload throttle, the full-reload/REPL-drop confirmations, `:help`/`:reload`/`:status`/`:quit`,
+  the key-wait hint and the prompt loop. Pure helpers render outcomes, disagreements and drops.
+- Tests: `test/hot-cli.test.ts` — scripted input over the test platform: a body edit is applied
+  without restarting the suspended frame; a cell declared and called at a key safe point; a type
+  edit asks and Cancel keeps the old definitions; Confirm restarts; a cell fault keeps the
+  session; a definitions-only document enters the prompt loop; a plain run returns its status.
+
+Deviations from the sketch above:
+
+- The loop checks the watched file only at `poll` safe points, as specified. A safe point between
+  reading a key and resuming does not exist, so the body-swap test passes `pollEvery: 1` and its
+  scripted mutation runs on the first key read (not the second): the swap is then applied before
+  the suspended `tick` frame recurses, which is what proves the local `count` survived.
+- A reload declines with `kept the running program and its prompt cells` when only REPL drops
+  were at stake.
+- `:status` renders one line (`status: <kind> on <platform> (no entry)`), and `renderOutcome`
+  omits a type for a declaration the host checker reports without one.
+- A `:reload` during a suspension may full-reload; the loop drops the stale suspension and
+  advances the new program instead of resuming the old request.
+- An unsupported platform suspension is answered with a checked `host-error`, not a hang.
+
+### 3b. CLI flag wiring and terminal host — **complex**
+
+- `cli/laminar.ts`: flags, target selection/refusal, file watching (`fs.watch` with debounce, or
+  mtime polling), terminal prompt and full-reload confirmation, output routing, and passing the
+  `runHotCli` options through.
 - `src/hot/cli-host.ts`: terminal input (line and key), default-platform and demo-io host wiring.
-- Tests: `test/hot-cli.test.ts` — drive the loop with fake input and a temp source: a cell sees
-  live state; a body edit is applied without restart; a type edit asks and Cancel keeps old
-  definitions; Confirm restarts; a cell fault keeps the program; poll keeps a busy loop
-  interruptible.
+- Tests: extend `test/hot-cli.test.ts` (or a CLI test) with a temp source file and real input
+  routing: a cell sees live state; a body edit is applied without restart; a type edit asks and
+  Cancel keeps old definitions; Confirm restarts; a cell fault keeps the program; poll keeps a
+  busy loop interruptible.
 
 ### 4. Browser persistent reference worker — **complex**
 
