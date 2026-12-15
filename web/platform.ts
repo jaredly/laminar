@@ -59,7 +59,7 @@ export function checkPlaygroundSource(
                 project.checked.graph.policy.linearTypes,
             ),
             /** What a host needs to run the program's hosted operations. */
-            hosted: { operations: project.operations, hostOperations },
+            hosted: { platform: bundled, operations: project.operations, hostOperations },
         };
     }
     if (!usesDefaultPlatform(source, defaultPlatform))

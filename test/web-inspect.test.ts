@@ -2,6 +2,13 @@ import { describe, expect, it } from 'bun:test';
 import { throwProvenancePaths } from './backend/checked-source.ts';
 import { siteLabel } from '../web/throw-labels.ts';
 import { inspectSource as inspectApplication } from '../web/inspect.ts';
+import { checkPlaygroundSource } from '../web/platform.ts';
+import { compileWebWasm } from '../web/wasm-program.ts';
+import { backends } from '../web/backends.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
+import { starterExamples } from '../web/starter-examples.ts';
+import '../web/bundled-platform-files.ts';
+import { readFileSync } from 'node:fs';
 
 // These compiler fixtures inspect raw result expressions, not application entry points.
 const inspectSource = (source: string, backend: Parameters<typeof inspectApplication>[1]) =>
@@ -11,7 +18,7 @@ it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
     const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
     const c = inspectSource(source, 'c');
     const go = inspectSource(source, 'go');
-    const wasm = inspectSource(source, 'wasm');
+    const wasm = inspectSource(source, 'c-wasm32');
     for (const result of [c, go, wasm]) {
         expect(result.error).toBeUndefined();
         expect(result.typed).toStartWith('typed-ir 1');
@@ -46,7 +53,7 @@ it('retains checked IR when a backend has no entry to emit', () => {
 import { starterExamples as playgroundExamples } from '../web/starter-examples.ts';
 for (const [name, sample] of Object.entries(playgroundExamples)) {
     it(`checks the ${name} playground example under every backend`, () => {
-        for (const backend of ['c', 'go', 'wasm'] as const) {
+        for (const backend of ['c', 'go', 'c-wasm32', 'wasm'] as const) {
             const result = inspectApplication(sample.source, backend);
             expect(result.error).toBeUndefined();
             expect(result.items.map((item) => item.name)).toEqual([
@@ -291,5 +298,112 @@ describe('thrown errors that arrive through a function a call is given', () => {
         expect(paths.map((path) => path.end)).toEqual([
             { kind: 'builtin', id: 'native/panic', name: 'panic' },
         ]);
+    });
+});
+
+describe('Direct Wasm inspection', () => {
+    const hello = starterExamples.hello.source;
+
+    it('keeps the two Wasm selectors apart', () => {
+        expect(Object.keys(backends)).toEqual(['c', 'ts', 'go', 'wasm', 'c-wasm32']);
+        expect(backends.wasm).toMatchObject({ label: 'Direct Wasm', extension: 'wat' });
+        expect(backends['c-wasm32']).toMatchObject({ label: 'C · Wasm32', extension: 'c' });
+        expect(backends.wasm.target.abi).toBe('wasm');
+        expect(backends.wasm.target.runtime).toBe('wasm-browser');
+        expect(backends['c-wasm32'].target.abi).toBe('c11');
+        expect(backends['c-wasm32'].target.runtime).toBe('emscripten-browser');
+    });
+
+    it('shows C for one selector and WAT for the other, over the same checked IR', () => {
+        const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
+        const c = inspectSource(source, 'c-wasm32');
+        const wat = inspectSource(source, 'wasm');
+        expect(c.error).toBeUndefined();
+        expect(wat.error).toBeUndefined();
+        expect(c.code).toContain('#include');
+        expect(c.concrete).toContain('c11 emscripten-browser');
+        expect(wat.code).toStartWith('(module');
+        expect(wat.code).toContain('(export "main"');
+        expect(wat.code).not.toContain('#include');
+        expect(wat.concrete).toContain('concrete-ir 1');
+        expect(wat.concrete).toContain('32bit little wasm wasm-browser');
+        expect(wat.typed).toBe(c.typed);
+        expect(wat.optimized).toBe(c.optimized);
+    });
+
+    it('inspects the Hello starter as a status entry and emits valid bytes', () => {
+        const result = inspectApplication(hello, 'wasm');
+        expect(result.error).toBeUndefined();
+        expect(result.items.map((item) => item.name)).toEqual(['greet', 'main']);
+        // A status entry returns an i32 and never writes the result protocol.
+        expect(result.code).toMatch(/\(func \$main[^\n]*\(result i32\)/);
+
+        const checked = checkPlaygroundSource(hello);
+        let wat = '';
+        const compiled = compileWebWasm(checked, 'status', { onLowered: (m) => (wat = 'seen') });
+        expect(wat).toBe('seen');
+        expect(WebAssembly.validate(compiled.bytes)).toBe(true);
+        const run = runWasm(compiled.bytes);
+        expect(run.status).toBe(0);
+        expect(run.text).toBe('Hello, world!\n');
+    });
+
+    it('inspects a raw expression as a value entry', () => {
+        const result = inspectSource('1 + 2', 'wasm');
+        expect(result.error).toBeUndefined();
+        expect(result.code).not.toMatch(/\(func \$main[^\n]*\(result i32\)/);
+        const checked = checkPlaygroundSource('1 + 2', {}, false);
+        const compiled = compileWebWasm(checked, 'value');
+        expect(WebAssembly.validate(compiled.bytes)).toBe(true);
+        const run = runWasm(compiled.bytes);
+        expect(run.status).toBeUndefined();
+        expect(run.results).toEqual([3]);
+    });
+
+    it('does not mistake a value for a status', () => {
+        const checked = checkPlaygroundSource('"text"', {}, false);
+        expect(() => compileWebWasm(checked, 'status')).toThrow();
+        expect(WebAssembly.validate(compileWebWasm(checked, 'value').bytes)).toBe(true);
+    });
+
+    it('reports a missing entry and keeps the checked views', () => {
+        const result = inspectApplication('fn identity(x) {x}', 'wasm', false);
+        expect(result.error).toContain('missing-entry');
+        expect(result.typed).toContain('unit unit/definition/identity');
+        expect(result.linear).toContain('identity');
+        expect(result.code).toBe('');
+    });
+
+    it('keeps checked and optimized IR when lowering rejects the entry', () => {
+        const result = inspectSource('fn f(x) {x}\nf', 'wasm');
+        expect(result.error).toContain('unsupported-representation');
+        expect(result.typed).toContain('unit unit/definition/f');
+        expect(result.linear).toContain('f');
+        expect(result.optimized).not.toBe('');
+        expect(result.code).toBe('');
+    });
+
+    it('rejects a bundled platform before lowering and names it', () => {
+        const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8');
+        const checked = checkPlaygroundSource(source);
+        expect(checked.hosted?.platform).toBe('demo-io');
+        let lowered = false;
+        expect(() =>
+            compileWebWasm(checked, 'status', {
+                onOptimized: () => (lowered = true),
+            }),
+        ).toThrow(/demo-io/);
+        expect(lowered).toBe(false);
+        const result = inspectApplication(source, 'wasm');
+        expect(result.error).toContain('demo-io');
+        expect(result.typed).toContain('typed-ir 1');
+        expect(result.code).toBe('');
+    });
+
+    it('reports invalid source without compiled output', () => {
+        const result = inspectSource('1 +', 'wasm');
+        expect(result.error).toContain('syntax');
+        expect(result.code).toBe('');
+        expect(result.concrete).toBe('');
     });
 });

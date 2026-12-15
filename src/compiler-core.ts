@@ -1,6 +1,5 @@
-import { emitWasm } from './backends/wasm/emit.ts';
+import { emitWasm, type WasmEmitOptions } from './backends/wasm/emit.ts';
 import { wasmTarget } from './backend/target.ts';
-import type { WasmOptions } from './backends/wasm/lower.ts';
 export type { ResolvedPlatformSelection } from './runtime-services.ts';
 import { verifyIR } from './verification.ts';
 import { prepareProgram } from './optimized-ir/optimize.ts';
@@ -121,7 +120,7 @@ export type CompiledWasm = Omit<Compiled, 'language' | 'code'> & {
 export function compileWasmSource(
     source: string,
     options: Omit<CompileOptions, 'target'> &
-        Omit<WasmOptions, 'dispatch'> & { target?: TargetConfig } = {},
+        Omit<WasmEmitOptions, 'dispatch'> & { target?: TargetConfig } = {},
 ): CompiledWasm {
     const checked = checkedInput(source, options);
     return {
@@ -138,7 +137,11 @@ export function compileWasmProgram(
     program: TypedProgram,
     source: string | SourceRegistry,
     options: Omit<CompileOptions, 'target'> &
-        Omit<WasmOptions, 'dispatch'> & { target?: TargetConfig } = {},
+        Omit<WasmEmitOptions, 'dispatch'> & {
+            target?: TargetConfig;
+            /** Inspect the concrete program before binary lowering, which may still reject it. */
+            onConcrete?: (concrete: ConcreteProgram) => void;
+        } = {},
 ): CompiledWasm {
     try {
         const optimized = prepareProgram(program, options.optimization);
@@ -153,10 +156,12 @@ export function compileWasmProgram(
             entries.map((unit) => ({ unit, arguments: [] })),
             { specializeLenses: options.specializeLenses },
         );
+        options.onConcrete?.(concrete);
         const bytes = emitWasm(concrete, {
             maxMemoryPages: options.maxMemoryPages,
             dispatch: !!options.dispatch,
             exitCode: options.exitCode,
+            onLowered: options.onLowered,
         });
         return { program, optimized, concrete, language: 'wasm', bytes, diagnostics: [] };
     } catch (error) {

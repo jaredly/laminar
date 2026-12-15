@@ -13,6 +13,8 @@ import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { lowerTs } from '../src/backends/ts/lower.ts';
+import { printWasm } from '../src/backends/wasm/print.ts';
+import { compileWebWasm } from './wasm-program.ts';
 // @ts-ignore
 import prettier from 'prettier/standalone';
 // @ts-ignore
@@ -88,6 +90,23 @@ export function inspectSource(
             });
             result.optimized = printOptimizedProgram(lowered.optimized);
             result.code = refmt(lowered.code);
+            return result;
+        }
+        if (backend === 'wasm') {
+            // The direct path has its own entry convention and its own text view, so it never
+            // goes through the text-only `compileProgram`. Earlier views stay on a failure.
+            compileWebWasm(checked, checked.platform ? 'status' : 'value', {
+                onOptimized: (optimized) => {
+                    result.optimized = printOptimizedProgram(optimized);
+                },
+                onConcrete: (concrete) => {
+                    result.concrete = printConcreteProgram(concrete);
+                },
+                // Print now: this is the tree that is encoded next, and nothing else needs it.
+                onLowered: (module) => {
+                    result.code = printWasm(module);
+                },
+            });
             return result;
         }
         let compiled;

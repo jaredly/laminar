@@ -29,6 +29,9 @@ const views: { id: View; label: string }[] = [
     { id: 'typed', label: 'Typed IR' },
 ];
 
+// Direct Wasm's text is the lowered module printed as WAT, not the bytes that run.
+const wasmViews = views.map((v) => (v.id === 'code' ? { ...v, label: 'WAT (diagnostic)' } : v));
+
 export function App() {
     const [code, setCode] = React.useState(samples.hello.source);
     const [sample, setSample] = React.useState('hello');
@@ -290,7 +293,7 @@ export function App() {
                         <Tabs
                             label="Compiler views"
                             panel="compiler-view"
-                            views={views}
+                            views={backend === 'wasm' ? wasmViews : views}
                             view={view}
                             setView={setView}
                         />
