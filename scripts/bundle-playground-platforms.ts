@@ -1,35 +1,114 @@
-// Embeds the platform packages the playground hosts into `web/bundled-platform-files.ts`, so the
-// browser, its workers and Bun all read the same sources without a filesystem or a Vite glob.
-// `bun run web:platforms` rewrites the file; test/web-platforms.test.ts fails when it is stale.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Embeds compiler inputs, not adapter host files, so the playground can resolve the same
+// packages and modules from a virtual filesystem. `bun run web:platforms` refreshes the bundle.
+import { Glob } from 'bun';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+    importFilename,
+    ModuleHostError,
+    moduleDirectory,
+    normalizeModulePath,
+} from '../src/module-path.ts';
+import { parseSource } from '../src/parse.ts';
 
 const root = join(import.meta.dir, '..');
-export const hostedPlatforms = ['demo-io'] as const;
+const examples = 'examples';
+const benchmarks = 'bench/algorithms';
 export const outputPath = join(root, 'web/bundled-platform-files.ts');
 
-/** A package's source files by name: its modules, contract and manifest. */
-export function packageFiles(name: string): Record<string, string> {
-    const directory = join(root, 'examples/platforms', name);
-    return Object.fromEntries(
-        readdirSync(directory)
-            .filter((file) => /\.(lm|json)$/.test(file))
-            .sort()
-            .map((file) => [file, readFileSync(join(directory, file), 'utf8')]),
-    );
+const scan = (directory: string, pattern: string) =>
+    Array.from(new Glob(pattern).scanSync({ cwd: join(root, directory), onlyFiles: true }));
+const benchmarkPath = (path: string) => `/playground/${benchmarks}/${path}`;
+
+export function collectPlaygroundFiles(): Record<string, string> {
+    const sources = new Map<string, string>();
+    const text = (file: string) => {
+        let source = sources.get(file);
+        if (source === undefined) {
+            const relative = file.slice('/playground/'.length);
+            source = readFileSync(
+                join(
+                    root,
+                    relative.startsWith(`${benchmarks}/`) ? relative : `${examples}/${relative}`,
+                ),
+                'utf8',
+            );
+            sources.set(file, source);
+        }
+        return source;
+    };
+
+    const exampleModules = scan(examples, '**/*.lm').map((path) => `/playground/${path}`);
+    const benchmarkModules = scan(benchmarks, '**/*.lm').map(benchmarkPath);
+    const candidates = new Set([...exampleModules, ...benchmarkModules]);
+    const manifests = [
+        ...scan(`${examples}/platforms`, '**/platform.json').map(
+            (path) => `/playground/platforms/${path}`,
+        ),
+        benchmarkPath('platform/platform.json'),
+    ];
+    const files = new Set(manifests);
+    for (const manifest of manifests) {
+        const directory = moduleDirectory(manifest);
+        for (const file of candidates) if (file.startsWith(`${directory}/`)) files.add(file);
+        // Unlike adapter assembly inputs, the link source is read by the compiler itself.
+        const link = (JSON.parse(text(manifest)) as { link?: { source: string } }).link;
+        if (link) {
+            const path = normalizeModulePath(`${directory}/${link.source}`);
+            if (!path.startsWith(`${directory}/`))
+                throw new Error(`Link source escapes platform package: ${manifest}`);
+            files.add(path);
+        }
+    }
+
+    // The editor supplies each example's root text. Include its ordinary imported modules, some
+    // of which (e.g. restricted/cross/Report.lm) are outside the selected platform directory.
+    const visited = new Set<string>();
+    const imports = new Map<string, string[]>();
+    const visit = (file: string, sourceRoot: string) => {
+        const key = `${sourceRoot}\0${file}`;
+        if (visited.has(key)) return;
+        visited.add(key);
+        let paths = imports.get(file);
+        if (!paths) {
+            paths = parseSource(text(file)).items.flatMap((item) =>
+                item.kind === 'valid' && item.value.type === 'import' ? [item.value.path] : [],
+            );
+            imports.set(file, paths);
+        }
+        for (const path of paths) {
+            let dependency: string;
+            try {
+                dependency = importFilename(path, file, sourceRoot);
+            } catch (error) {
+                // Qualified platform imports are already provided by the package inventory.
+                // Invalid imports in negative fixtures are still diagnosed when checked.
+                if (error instanceof ModuleHostError) continue;
+                throw error;
+            }
+            if (!candidates.has(dependency)) continue;
+            files.add(dependency);
+            visit(dependency, sourceRoot);
+        }
+    };
+    for (const file of exampleModules) visit(file, moduleDirectory(file));
+    for (const file of benchmarkModules)
+        if (file.startsWith(benchmarkPath('laminar/'))) visit(file, moduleDirectory(file));
+
+    return Object.fromEntries([...files].sort().map((file) => [file, text(file)]));
 }
 
 export function generate(): string {
-    const entries = hostedPlatforms.map((name) => {
-        const files = Object.entries(packageFiles(name)).map(
-            ([file, text]) => `${JSON.stringify(file)}: ${JSON.stringify(text)},`,
-        );
-        return `registerBundledPlatform(${JSON.stringify(name)}, {\n${files.join('\n')}\n});`;
-    });
-    return `// Generated by scripts/bundle-playground-platforms.ts from examples/platforms. Do not edit.
-import { registerBundledPlatform } from './bundled-platforms.ts';
+    const files = Object.entries(collectPlaygroundFiles()).map(
+        ([file, text]) => `${JSON.stringify(file)}: ${JSON.stringify(text)},`,
+    );
+    return `// Generated by scripts/bundle-playground-platforms.ts. Do not edit.
+import { registerPlaygroundFiles } from './bundled-platforms.ts';
 
-${entries.join('\n\n')}
+export const bundledPlaygroundFiles: Readonly<Record<string, string>> = {
+${files.join('\n')}
+};
+registerPlaygroundFiles(bundledPlaygroundFiles);
 `;
 }
 
