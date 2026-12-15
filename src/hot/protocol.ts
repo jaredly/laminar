@@ -12,6 +12,20 @@ import type { ReplCell, ReplDeclared, ReplFragment, ReplOutcome, ReplReplayDrop 
 export type HotEngine = 'reference' | 'ts' | 'wasm';
 
 /**
+ * A transport-neutral summary of a checked document, for a client's scope display. It carries no
+ * compiler types so a worker can post it as-is.
+ */
+export type HotDocumentSummary = {
+    items: { name: string; kind: 'function' | 'constant' | 'type' | 'entry'; type: string }[];
+    /** Whether the document has an entry expression to run. */
+    entry: boolean;
+    /** The selected platform's canonical ID. */
+    platform?: string;
+    /** Whether the platform has a browser host; absent when the client does not know. */
+    runnable?: boolean;
+};
+
+/**
  * What a running program is waiting for. `input` and `key` are the evaluator's built-in host
  * requests; any other kind is a platform operation the embedding host must complete.
  */
@@ -105,6 +119,8 @@ export type HotReadyEvent = {
     platform?: string;
     entry: boolean;
     status: HotStatus;
+    /** The loaded document's scope summary. */
+    document?: HotDocumentSummary;
 };
 
 /** How a document entry ended, as a client displays it. */
@@ -138,6 +154,10 @@ export type HotSwapCheckedEvent = {
     changed: string[];
     drops: ReplReplayDrop[];
     disagreements: HotDisagreement[];
+    survivors: ReplFragment[];
+    declared: ReplDeclared[];
+    /** The candidate's scope summary. */
+    document?: HotDocumentSummary;
 };
 
 /** A candidate was committed while the program kept running. */
@@ -148,6 +168,8 @@ export type HotSwappedEvent = {
     changed: string[];
     survivors: ReplFragment[];
     declared: ReplDeclared[];
+    /** The adopted document's scope summary. */
+    document?: HotDocumentSummary;
 };
 
 /** The candidate did not check, or its replay failed; nothing was adopted. */
@@ -181,6 +203,8 @@ export type HotReloadedEvent = {
     survivors: ReplFragment[];
     declared: ReplDeclared[];
     drops: ReplReplayDrop[];
+    /** The reloaded document's scope summary. */
+    document?: HotDocumentSummary;
 };
 
 /** The program stopped. */

@@ -55,6 +55,11 @@ export type HotProgramInfo = {
     hosted?: { platform: string; operations: readonly { id: string }[] };
     /** Whether the document has an entry expression to run; defaults to whether it has one. */
     entry?: boolean;
+    /**
+     * An opaque, structured-cloneable summary of the checked document, for a client's scope
+     * display. The session only carries it; adapters build and interpret it.
+     */
+    summary?: unknown;
 };
 
 /** Opens (or re-opens) one document for the session. */
@@ -97,12 +102,21 @@ export type HotSwapCheck =
           disagreements: HotDisagreement[];
           survivors: ReplFragment[];
           declared: ReplDeclared[];
+          /** The candidate's opaque document summary, when its loader supplied one. */
+          summary?: unknown;
       }
     | { ok: false; message: string };
 
 /** The outcome of committing the last checked candidate or a full reload. */
 export type HotSwapApply =
-    | { ok: true; changed: string[]; survivors: ReplFragment[]; declared: ReplDeclared[] }
+    | {
+          ok: true;
+          changed: string[];
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+          /** The adopted document's opaque summary, when its loader supplied one. */
+          summary?: unknown;
+      }
     | { ok: false; message: string };
 
 export type HotFullReload =
@@ -112,6 +126,8 @@ export type HotFullReload =
           survivors: ReplFragment[];
           declared: ReplDeclared[];
           drops: ReplReplayDrop[];
+          /** The reloaded document's opaque summary, when its loader supplied one. */
+          summary?: unknown;
       }
     | { ok: false; message: string };
 
@@ -122,6 +138,8 @@ export type HotSession = {
     readonly source: string | undefined;
     readonly program: TypedProgram | undefined;
     readonly platform: string | undefined;
+    /** The current document's opaque summary, when its loader supplied one. */
+    readonly summary: unknown;
     /** Load and register a document. The entry, if any, runs from the next `advance`. */
     start(
         source: string,
@@ -175,6 +193,7 @@ type PendingSwap = {
     disagreements: HotDisagreement[];
     survivors: ReplFragment[];
     declared: ReplDeclared[];
+    summary?: unknown;
 };
 
 const messageOf = (error: unknown): string =>
@@ -272,6 +291,7 @@ class ReferenceHotSession implements HotSession {
     #currentUnits = new Map<string, IRUnit>();
     #currentHosted: HostedFingerprints | undefined;
     #platform: string | undefined;
+    #summary: unknown;
     #entry = false;
 
     #execution: Execution | undefined;
@@ -309,6 +329,9 @@ class ReferenceHotSession implements HotSession {
     get platform(): string | undefined {
         return this.#platform;
     }
+    get summary(): unknown {
+        return this.#summary;
+    }
 
     start(
         source: string,
@@ -327,6 +350,7 @@ class ReferenceHotSession implements HotSession {
         this.#currentUnits = unitMap(info.program);
         this.#currentHosted = hostedFingerprints(info);
         this.#platform = info.hosted?.platform ?? info.platform;
+        this.#summary = info.summary;
         this.#registerDefinitions(info.program);
 
         if (this.#entry) {
@@ -474,6 +498,7 @@ class ReferenceHotSession implements HotSession {
             disagreements,
             survivors: replay.survivors,
             declared: replay.declared,
+            summary: info.summary,
         };
         return {
             ok: true,
@@ -483,6 +508,7 @@ class ReferenceHotSession implements HotSession {
             disagreements,
             survivors: replay.survivors,
             declared: replay.declared,
+            summary: info.summary,
         };
     }
 
@@ -502,6 +528,7 @@ class ReferenceHotSession implements HotSession {
         this.#currentUnits = pending.units;
         this.#currentHosted = pending.hosted;
         this.#platform = pending.platform;
+        this.#summary = pending.summary;
         this.#refreshRepl(pending.source, pending.path, pending.survivors);
 
         return {
@@ -509,6 +536,7 @@ class ReferenceHotSession implements HotSession {
             changed: pending.changed,
             survivors: pending.survivors,
             declared: pending.declared,
+            summary: pending.summary,
         };
     }
 
@@ -528,6 +556,7 @@ class ReferenceHotSession implements HotSession {
             survivors: replay.survivors,
             declared: replay.declared,
             drops: replay.drops,
+            summary: this.#summary,
         };
     }
 
@@ -771,6 +800,7 @@ class ReferenceHotSession implements HotSession {
         this.#currentUnits = new Map();
         this.#currentHosted = undefined;
         this.#platform = undefined;
+        this.#summary = undefined;
         this.#entry = false;
         this.#execution = undefined;
         this.#pendingRequest = undefined;

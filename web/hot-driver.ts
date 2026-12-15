@@ -11,6 +11,7 @@ import type {
 } from '../src/repl.ts';
 import type {
     HotDisagreement,
+    HotDocumentSummary,
     HotEvent,
     HotProgramOutcome,
     HotRequest,
@@ -61,15 +62,30 @@ export type HotSwapCheckResult =
           changed: string[];
           drops: ReplReplayDrop[];
           disagreements: HotDisagreement[];
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+          document?: HotDocumentSummary;
       }
     | { ok: false; message: string };
 
 export type HotSwapApplyResult =
-    | { ok: true; changed: string[]; survivors: ReplFragment[]; declared: ReplDeclared[] }
+    | {
+          ok: true;
+          changed: string[];
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+          document?: HotDocumentSummary;
+      }
     | { ok: false; message: string };
 
 export type HotReloadResult =
-    | { ok: true; survivors: ReplFragment[]; declared: ReplDeclared[]; drops: ReplReplayDrop[] }
+    | {
+          ok: true;
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+          drops: ReplReplayDrop[];
+          document?: HotDocumentSummary;
+      }
     | { ok: false; message: string };
 
 export type HotDriverOptions = {
@@ -470,6 +486,7 @@ export class HotDriver {
                     survivors: message.survivors,
                     declared: message.declared,
                     drops: message.drops,
+                    ...(message.document !== undefined ? { document: message.document } : {}),
                 });
                 break;
             }
@@ -483,6 +500,9 @@ export class HotDriver {
                     changed: message.changed,
                     drops: message.drops,
                     disagreements: message.disagreements,
+                    survivors: message.survivors,
+                    declared: message.declared,
+                    ...(message.document !== undefined ? { document: message.document } : {}),
                 });
                 break;
             }
@@ -502,6 +522,7 @@ export class HotDriver {
                     changed: message.changed,
                     survivors: message.survivors,
                     declared: message.declared,
+                    ...(message.document !== undefined ? { document: message.document } : {}),
                 });
                 break;
             }

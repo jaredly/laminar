@@ -33,6 +33,7 @@ import {
     prepareBundledPlatform,
     selectedBundledPlatform,
 } from './bundled-platforms.ts';
+import { browserPlatform } from './browser-platforms.ts';
 
 /** Bind each hosted definition to its browser adapter symbol. */
 function playgroundHosted(project: ReturnType<typeof prepareBundledPlatform>) {
@@ -139,6 +140,33 @@ const documentHasEntry = (items: readonly PlaygroundDocumentItem[]) =>
         (item) => item.kind === 'entry' || (item.kind === 'function' && item.name === 'main'),
     );
 
+/**
+ * Build a checked document's prompt-visible scope and platform metadata. `runnable` reports
+ * whether the browser has a host for the document's platform, so a client can disable Run.
+ */
+export function playgroundDocumentSummary(
+    source: string,
+    checked: ReturnType<typeof checkPlaygroundSource>,
+): PlaygroundDocumentSummary {
+    // The `entry` kind and the implicit `main` are executable; everything else is scope.
+    const items: PlaygroundDocumentItem[] = checked.items.map((item) => ({
+        name: item.name,
+        kind: item.kind,
+        type: item.type,
+    }));
+    // Executable items do not describe type aliases, so read those from the source.
+    const known = new Set(items.map((item) => `${item.kind}:${item.name}`));
+    for (const item of parseTypeItems(source))
+        if (!known.has(`${item.kind}:${item.name}`)) items.push(item);
+    const platform = checked.hosted?.platform ?? defaultPlatformId;
+    return {
+        items,
+        entry: documentHasEntry(items),
+        platform,
+        runnable: browserPlatform(platform) !== undefined,
+    };
+}
+
 /** Render a checked source's diagnostics when it reports them instead of throwing. */
 function renderDiagnostics(
     source: string,
@@ -168,24 +196,7 @@ export function checkPlaygroundDocument(
         const checked = checkPlaygroundSource(source, { typeErrors: 'strict', path });
         if (checked.diagnostics.length)
             return { ok: false, message: renderDiagnostics(source, checked) };
-        // The `entry` kind and the implicit `main` are executable; everything else is scope.
-        const items: PlaygroundDocumentItem[] = checked.items.map((item) => ({
-            name: item.name,
-            kind: item.kind,
-            type: item.type,
-        }));
-        // Executable items do not describe type aliases, so read those from the source.
-        const known = new Set(items.map((item) => `${item.kind}:${item.name}`));
-        for (const item of parseTypeItems(source))
-            if (!known.has(`${item.kind}:${item.name}`)) items.push(item);
-        return {
-            ok: true,
-            document: {
-                items,
-                entry: documentHasEntry(items),
-                platform: checked.hosted?.platform ?? defaultPlatformId,
-            },
-        };
+        return { ok: true, document: playgroundDocumentSummary(source, checked) };
     } catch (error) {
         const message =
             error instanceof CompileError

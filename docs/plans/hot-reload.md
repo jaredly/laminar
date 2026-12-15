@@ -372,7 +372,7 @@ Implementation notes (deviations from the sketch above):
   use-after-move) and a 60-second `waitKey` so the tick program stays suspended while cells and
   swaps run; the swapped body then prints `step 1` deterministically after one key.
 
-### 4b. Browser session and UI — **complex**
+### 4b. Browser session and UI — **complex** — **done**
 
 - `web/repl-session.ts`: hot-aware reload flow: auto swap without restart, proposal kinds
   (`hot` with REPL drops vs `full` with type disagreements), confirmation, active source/scope
@@ -382,6 +382,39 @@ Implementation notes (deviations from the sketch above):
   refused.
 - Tests: extend `test/web-repl-session.test.ts` (or the worker test) for the three reload paths;
   browser check for snake (move the game, edit a body, keep score/board) and demo-io files.
+
+Implementation notes (deviations from the sketch above):
+
+- A checked document's scope is carried through the hot protocol as an opaque summary. `src/hot`
+  only stores and returns `unknown`; `web/platform.ts` builds `PlaygroundDocumentSummary` with
+  `playgroundDocumentSummary`, and `ready`, `swap-checked`, `swapped` and `reloaded` carry it as
+  `HotDocumentSummary`. The same helper now supplies `checkPlaygroundDocument`, so `runnable`
+  (does `browserPlatform` know the platform?) is reported consistently.
+- Explicit Run while a live program exists is a restart: the prepare worker still performs the
+  strict check and ledger replay, then `HotDriver.reload` starts a fresh worker. An automatic
+  editor edit bypasses the prepare worker and calls `swap-check`/`swap-apply` on the live session.
+- `#busy` for a live session is `cell || preparing || hotBusy`. `hotBusy` guards the async
+  apply/reload that Continue or an explicit Run starts; the UI blocks the prompt only on
+  `cellBusy`, so a cell can be submitted while the program is suspended at input or a key.
+- Stop keeps the last hot screen and scope for display: the driver is stopped, unsubscribed and
+  disposed but retained as a view, and `state.hot` is false. The next non-hot operation releases
+  it. A later Run reuses the same driver with a fresh worker.
+- `HotDriverOptions` has no compute timeout (phase 4a), so the session forwards only
+  `platformReducer` and `maxOutputChars`; live programs have no wall-clock watchdog.
+- The popover keeps the “Continue” label for a `hot-full` restart, and lists the disagreements
+  (name, old → new type) plus any dropped prompt cells. A plain proposal (for example an
+  explicit Run that drops cells) renders the old text and, when confirmed on a live program,
+  restarts it.
+- Tests: `test/web-hot-session.test.ts` builds the one-shot and hot worker bundles and drives
+  them in-process. It covers the initial live run (status `key`, `hot` true), live declaration
+  and expression cells, an automatic body swap (`tick 0` survives, new body prints on the next
+  key), a Float parameter disagreement (Cancel keeps the program, Continue restarts with a fresh
+  console), a dropped prompt cell (program keeps running), an explicit Run restart (console
+  cleared, ledger survivors replayed), and Stop (console/scope retained, later Run resumes a
+  live session). Existing `test/web-repl-worker.test.ts` cases still take the one-worker path
+  because they pass no `createHotWorker`.
+- `bun run format:check` reports a pre-existing, unrelated issue in
+  `examples/platforms/stepper/platform/host/wasm/index.html`; every touched file was formatted.
 
 ### 6. Compiled TypeScript hot reload — **complex**
 

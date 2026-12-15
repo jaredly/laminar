@@ -100,8 +100,9 @@ function DocumentBlock({ document }: { document: ReplDocumentState }) {
 
 /**
  * A reload proposal above the transcript. It is an `alertdialog` so assistive technology
- * announces it; Continue is focused, Enter activates it, and Escape cancels. Each reason is
- * grouped under the cell whose whole fragment would be removed.
+ * announces it; Continue is focused, Enter activates it, and Escape cancels. A hot proposal says
+ * whether continuing keeps the running program (`hot-drop`) or restarts it (`hot-full`); each
+ * dropped reason is grouped under the cell whose whole fragment would be removed.
  */
 export function ReloadPopover({
     proposal,
@@ -114,6 +115,9 @@ export function ReloadPopover({
 }) {
     const confirm = React.useRef<HTMLButtonElement>(null);
     React.useEffect(() => confirm.current?.focus(), []);
+    const hotFull = proposal.kind === 'hot-full';
+    const hotDrop = proposal.kind === 'hot-drop';
+    const disagreements = proposal.disagreements ?? [];
     return (
         <div
             className="repl-reload-popover"
@@ -132,23 +136,52 @@ export function ReloadPopover({
                 }
             }}
         >
-            <h3 id="repl-reload-title">Reload the document?</h3>
+            <h3 id="repl-reload-title">
+                {hotFull
+                    ? 'Restart and discard state?'
+                    : hotDrop
+                      ? 'Apply the new definitions?'
+                      : 'Reload the document?'}
+            </h3>
             <p id="repl-reload-description">
-                These prompt declarations cannot be kept with the new document. Continuing removes
-                their whole cells; cancelling keeps the old document and session.
+                {hotFull
+                    ? 'The new definitions change the type of live state. Continuing restarts the document and discards the running program’s state; cancelling keeps the running program and its old definitions.'
+                    : hotDrop
+                      ? 'The program keeps running with the new definitions. These prompt cells cannot be kept with the new document.'
+                      : 'These prompt declarations cannot be kept with the new document. Continuing removes their whole cells; cancelling keeps the old document and session.'}
             </p>
-            <ul className="repl-reload-drops">
-                {proposal.drops.map((drop) => (
-                    <li key={drop.cell}>
-                        <div className="repl-reload-cell">
-                            cell {drop.cell}: <strong>{drop.names.join(', ')}</strong>
-                        </div>
-                        {drop.diagnostics.map((diagnostic, index) => (
-                            <Diagnostic key={index} diagnostic={diagnostic} cell={drop.cell} />
-                        ))}
-                    </li>
-                ))}
-            </ul>
+            {hotFull && disagreements.length > 0 && (
+                <ul className="repl-reload-drops">
+                    {disagreements.map((disagreement, index) => (
+                        <li key={`${disagreement.kind}:${disagreement.name}:${index}`}>
+                            <div className="repl-reload-cell">
+                                <strong>{disagreement.name}</strong>
+                                {(disagreement.oldType ?? disagreement.newType) && (
+                                    <>
+                                        {': '}
+                                        {disagreement.oldType ?? '—'} →{' '}
+                                        {disagreement.newType ?? '—'}
+                                    </>
+                                )}
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {proposal.drops.length > 0 && (
+                <ul className="repl-reload-drops">
+                    {proposal.drops.map((drop) => (
+                        <li key={drop.cell}>
+                            <div className="repl-reload-cell">
+                                cell {drop.cell}: <strong>{drop.names.join(', ')}</strong>
+                            </div>
+                            {drop.diagnostics.map((diagnostic, index) => (
+                                <Diagnostic key={index} diagnostic={diagnostic} cell={drop.cell} />
+                            ))}
+                        </li>
+                    ))}
+                </ul>
+            )}
             <div className="repl-reload-actions">
                 <button ref={confirm} type="button" className="primary" onClick={onContinue}>
                     Continue
@@ -194,8 +227,15 @@ export function ReplPanel({
 }) {
     const { state, draft } = repl;
     const busy = state.running;
-    /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
-    const promptBlocked = busy || state.proposal !== undefined || state.hostMessage !== undefined;
+    /**
+     * A live program does not block the prompt: only an in-flight cell does, so a cell can run
+     * against the running system. A pending proposal blocks new prompt work, so its versions
+     * cannot change underneath it.
+     */
+    const promptBlocked =
+        (state.hot ? state.cellBusy : busy) ||
+        state.proposal !== undefined ||
+        state.hostMessage !== undefined;
     const prompt = React.useRef<HTMLTextAreaElement>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
@@ -268,8 +308,7 @@ export function ReplPanel({
             </div>
             {state.suspension && (
                 <div className="repl-platform-wait" role="status">
-                    {state.status === 'key' ? 'Waiting for keys' : 'Waiting for input'} in the{' '}
-                    {platformFocus?.label ?? 'platform'} pane.
+                    Waiting for keys/input in the {platformFocus?.label ?? 'platform'} pane.
                     {platformFocus && (
                         <button type="button" onClick={platformFocus.focus}>
                             Focus platform

@@ -12,6 +12,7 @@ import {
     type HotStep,
 } from '../src/hot/session.ts';
 import type {
+    HotDocumentSummary,
     HotEvent,
     HotEvalRequest,
     HotLoadRequest,
@@ -28,7 +29,11 @@ import {
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
 import { noBrowserHostMessage } from './browser-platform-state.ts';
-import { checkPlaygroundSource, playgroundPromptChecker } from './platform.ts';
+import {
+    checkPlaygroundSource,
+    playgroundDocumentSummary,
+    playgroundPromptChecker,
+} from './platform.ts';
 
 /** Largest output message. A bigger write is split, so one message can never be unbounded. */
 const outputChunkChars = 16 * 1024;
@@ -45,6 +50,16 @@ function fail(request: number | undefined, message: string): void {
 /** Structured-cloneable snapshots arrive as a Map; anything else has no entry to read. */
 const snapshotFor = (snapshots: unknown, platform: string): unknown =>
     snapshots instanceof Map ? snapshots.get(platform) : undefined;
+
+/** The session's opaque summary, narrowed for the protocol's document field. */
+const documentOf = (summary: unknown): HotDocumentSummary | undefined =>
+    summary === undefined ? undefined : (summary as HotDocumentSummary);
+
+/** A spreadable `document` field, omitted when the loader supplied no summary. */
+const documentField = (summary: unknown): { document?: HotDocumentSummary } => {
+    const document = documentOf(summary);
+    return document !== undefined ? { document } : {};
+};
 
 type Loaded = { ok: true; info: HotProgramInfo } | { ok: false; message: string };
 
@@ -129,6 +144,7 @@ function checkProgram(source: string, path: string | undefined): Precheck {
                         ? { hosted: { platform: selected, operations: checked.hosted.operations } }
                         : {}),
                     entry,
+                    summary: playgroundDocumentSummary(source, checked),
                 },
             };
         }
@@ -333,6 +349,7 @@ function handleLoad(request: HotLoadRequest): void {
                     : {}),
                 entry: reloaded.status.entry,
                 status: reloaded.status,
+                ...documentField(info.summary),
             });
             send({
                 kind: 'reloaded',
@@ -340,6 +357,7 @@ function handleLoad(request: HotLoadRequest): void {
                 survivors: reloaded.survivors,
                 declared: reloaded.declared,
                 drops: reloaded.drops,
+                ...documentField(reloaded.summary),
             });
             if (reloaded.status.kind === 'running') pump(gen);
             return;
@@ -356,6 +374,7 @@ function handleLoad(request: HotLoadRequest): void {
             ...(started.status.platform !== undefined ? { platform: started.status.platform } : {}),
             entry: started.status.entry,
             status: started.status,
+            ...documentField(info.summary),
         });
         if (started.status.kind === 'running') pump(gen);
     } catch (error) {
@@ -430,6 +449,9 @@ function handleSwapCheck(message: HotSwapCheckRequest): void {
         changed: check.changed,
         drops: check.drops,
         disagreements: check.disagreements,
+        survivors: check.survivors,
+        declared: check.declared,
+        ...documentField(check.summary),
     });
 }
 
@@ -456,6 +478,7 @@ function handleSwapApply(message: HotSwapApplyRequest): void {
         changed: applied.changed,
         survivors: applied.survivors,
         declared: applied.declared,
+        ...documentField(applied.summary),
     });
 }
 

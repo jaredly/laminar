@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ReplCellEngine } from './repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from './repl-session.ts';
+import type { HotDriverWorker } from './hot-driver.ts';
 
 /** A fresh module worker per operation: Stop and timeouts terminate it. */
 const createWorker = () =>
@@ -8,13 +9,19 @@ const createWorker = () =>
         type: 'module',
     }) as unknown as ReplWorkerLike;
 
+/** A persistent worker for the reference engine's live program: cells and edits attach to it. */
+const createHotWorker = () =>
+    new Worker(new URL('./hot.worker.ts', import.meta.url), {
+        type: 'module',
+    }) as unknown as HotDriverWorker;
+
 /**
  * The web REPL session: one execution slot for document runs and prompt cells, a prompt draft,
  * and history recall. The session owns the draft and is independent of React; this hook only
  * subscribes to it and adapts the recall history to the component.
  */
 export function useRepl() {
-    const [session] = React.useState(() => new ReplSession({ createWorker }));
+    const [session] = React.useState(() => new ReplSession({ createWorker, createHotWorker }));
     const state = React.useSyncExternalStore(session.subscribe, session.getState);
     /** Index into the transcript while recalling with the keyboard; undefined when not. */
     const recalling = React.useRef<number | undefined>(undefined);

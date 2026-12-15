@@ -1,0 +1,326 @@
+import { expect, it } from 'bun:test';
+import type { HotEvent, HotRequest } from '../src/hot/protocol.ts';
+import type { ReplWorkerMessage, ReplWorkerRequest } from '../web/repl-protocol.ts';
+import type { HotDriverWorker } from '../web/hot-driver.ts';
+import type { ReplDriverWorker } from '../web/repl-driver.ts';
+import { ReplSession } from '../web/repl-session.ts';
+// Registers the bundled platforms the main-thread strict check and both workers resolve.
+import '../web/bundled-platform-files.ts';
+
+/** The one-shot worker bundle: the prepare path for an explicit Run. */
+const replBundle = Bun.build({
+    entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
+    target: 'browser',
+    format: 'iife',
+}).then((build) => {
+    if (!build.success) throw new Error('the REPL worker bundle failed to build');
+    return build.outputs[0]!.text();
+});
+
+/** The persistent worker bundle: the live reference program. */
+const hotBundle = Bun.build({
+    entrypoints: [new URL('../web/hot.worker.ts', import.meta.url).pathname],
+    target: 'browser',
+    format: 'iife',
+}).then((build) => {
+    if (!build.success) throw new Error('the hot worker bundle failed to build');
+    return build.outputs[0]!.text();
+});
+
+/** A one-shot worker executed in-process: replies arrive as microtasks, like a real one's. */
+function simulatedReplWorker(bundle: string) {
+    let stopped = false;
+    const messages: ReplWorkerMessage[] = [];
+    const requests: ReplWorkerRequest[] = [];
+    const worker: ReplDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(request) {
+            requests.push(request);
+            if (!stopped) self.onmessage?.({ data: structuredClone(request) });
+        },
+        terminate() {
+            stopped = true;
+        },
+    };
+    const self = {
+        onmessage: null as ((event: { data: ReplWorkerRequest }) => void) | null,
+        postMessage(message: ReplWorkerMessage) {
+            const cloned = structuredClone(message);
+            messages.push(cloned);
+            queueMicrotask(() => worker.onmessage?.({ data: cloned }));
+        },
+    };
+    new Function('self', bundle)(self);
+    return { worker, messages, requests, terminated: () => stopped };
+}
+
+/** A persistent hot worker executed in-process, with the same delivery rules. */
+function simulatedHotWorker(bundle: string) {
+    let stopped = false;
+    const messages: HotEvent[] = [];
+    const requests: HotRequest[] = [];
+    const worker: HotDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(request) {
+            requests.push(request);
+            if (!stopped) self.onmessage?.({ data: structuredClone(request) });
+        },
+        terminate() {
+            stopped = true;
+        },
+    };
+    const self = {
+        onmessage: null as ((event: { data: HotRequest }) => void) | null,
+        postMessage(message: HotEvent) {
+            const cloned = structuredClone(message);
+            messages.push(cloned);
+            queueMicrotask(() => worker.onmessage?.({ data: cloned }));
+        },
+    };
+    new Function('self', bundle)(self);
+    return { worker, messages, requests, terminated: () => stopped };
+}
+
+/** Wait for a session condition, letting worker messages, pumps and debounce timers run. */
+async function waitFor(condition: () => boolean, message: string, timeoutMs = 8_000) {
+    const start = Date.now();
+    while (!condition()) {
+        if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${message}`);
+        await Bun.sleep(1);
+    }
+}
+
+const sessionFor = async (debounceMs = 0) => {
+    const repl = await replBundle;
+    const hot = await hotBundle;
+    const replWorkers: ReturnType<typeof simulatedReplWorker>[] = [];
+    const hotWorkers: ReturnType<typeof simulatedHotWorker>[] = [];
+    const session = new ReplSession({
+        createWorker: () => {
+            const made = simulatedReplWorker(repl);
+            replWorkers.push(made);
+            return made.worker;
+        },
+        createHotWorker: () => {
+            const made = simulatedHotWorker(hot);
+            hotWorkers.push(made);
+            return made.worker;
+        },
+        debounceMs,
+        timeoutMs: 5_000,
+    });
+    return { session, replWorkers, hotWorkers };
+};
+
+const tickPath = '/playground/tick.lm';
+
+/** A demo-io program that prints a label and pauses for a key; a long wait keeps it suspended. */
+const tickSource = (label: string) => `app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn tick(n) {
+    Console.print("${label} \${!n}")
+    Console.waitKey(60000)
+    tick(n + 1)
+}
+
+fn main() {
+    tick(0)
+}
+`;
+
+/** The same program with a Float parameter, so its scheme no longer agrees with the live one. */
+const floatTickSource = (label: string) => `app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn tick(n: Float) {
+    Console.print("${label} \${!n}")
+    Console.waitKey(60000)
+    tick(n + 1.0)
+}
+
+fn main() {
+    tick(0.0)
+}
+`;
+
+/** A tick program with an extra document function a prompt cell can reference. */
+const dropSource = (withF: boolean) => `app { pf: platform "./platforms/demo-io" }
+import pf.Console
+${withF ? 'fn f(n) { n + 1 }\n' : ''}
+fn tick(n) {
+    Console.print("tick \${!n}")
+    Console.waitKey(60000)
+    tick(n + 1)
+}
+
+fn main() {
+    tick(0)
+}
+`;
+
+const liveTick = (session: ReplSession) =>
+    session.getState().hot && session.getState().output.includes('tick 0');
+
+const lastOutcome = (session: ReplSession) => {
+    const result = session.getState().cells.at(-1)?.result;
+    return result?.kind === 'outcome' ? result.outcome : undefined;
+};
+
+it('runs a reference document on a persistent worker and evaluates cells against it', async () => {
+    const { session, hotWorkers } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    expect(await session.runDocument(tickSource('tick'), { engine: 'reference' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(() => liveTick(session), 'the live program');
+    expect(session.getState().status).toBe('key');
+    expect(session.getState().document.status).toBe('running');
+    expect(hotWorkers).toHaveLength(1);
+
+    // A declaration, then an expression, both checked and run against the live tables.
+    expect(await session.submit('fn twice(n) { n * 2 }')).toBe('accepted');
+    expect(await session.submit('twice(21)')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '42', type: 'Int' });
+    expect(session.ledger).toHaveLength(1);
+    // Cells append to the console; the running program was not restarted.
+    expect(session.getState().output).toContain('tick 0');
+    expect(session.getState().hot).toBe(true);
+    expect(session.getState().status).toBe('key');
+    session.dispose();
+});
+
+it('hot-swaps an automatic body edit without restarting the program', async () => {
+    const { session, hotWorkers } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    await session.runDocument(tickSource('tick'));
+    await waitFor(() => liveTick(session), 'the live program');
+
+    const edited = tickSource('step');
+    session.setEditorSource(edited);
+    await waitFor(() => session.getState().activeSource === edited, 'the hot swap');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().hot).toBe(true);
+    // The suspended frame resumes into the swapped body on the next iteration.
+    session.sendKey('a');
+    await waitFor(() => session.getState().output.includes('step 1'), 'the swapped body');
+    expect(session.getState().output).toContain('tick 0');
+    expect(hotWorkers).toHaveLength(1);
+    session.dispose();
+});
+
+it('offers a restart on a type change; Cancel keeps the program, Continue restarts it', async () => {
+    const { session, hotWorkers } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    await session.runDocument(tickSource('tick'));
+    await waitFor(() => liveTick(session), 'the live program');
+
+    session.setEditorSource(floatTickSource('float'));
+    await waitFor(() => session.getState().proposal?.kind === 'hot-full', 'the restart proposal');
+    expect(session.getState().proposal!.disagreements).toContainEqual(
+        expect.objectContaining({ name: 'tick' }),
+    );
+    session.cancelProposal();
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().hot).toBe(true);
+    expect(session.getState().status).toBe('key');
+    expect(session.getState().output).toContain('tick 0');
+
+    // A genuinely new revision is offered again; Continue discards state and restarts fresh.
+    session.setEditorSource(floatTickSource('float2'));
+    await waitFor(
+        () => session.getState().proposal?.kind === 'hot-full',
+        'the second restart proposal',
+    );
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    await waitFor(() => session.getState().output.includes('float2'), 'the restarted program');
+    expect(session.getState().output).not.toContain('tick 0');
+    expect(session.getState().status).toBe('key');
+    expect(session.getState().hot).toBe(true);
+    // The restart is a fresh worker; the previous one was released.
+    expect(hotWorkers.length).toBeGreaterThan(1);
+    session.dispose();
+});
+
+it('proposes dropping a prompt cell the new document breaks, then keeps the program running', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath('/playground/drop.lm');
+    await session.runDocument(dropSource(true));
+    await waitFor(() => liveTick(session), 'the live program');
+    expect(await session.submit('fn useF(n) { f(n) }')).toBe('accepted');
+    expect(session.ledger).toHaveLength(1);
+
+    session.setEditorSource(dropSource(false));
+    await waitFor(() => session.getState().proposal?.kind === 'hot-drop', 'the drop proposal');
+    const proposal = session.getState().proposal!;
+    expect(proposal.drops.map((drop) => drop.names)).toContainEqual(['useF']);
+    expect(proposal.disagreements ?? []).toEqual([]);
+    // Until Continue, the running program and both definitions are still active.
+    expect(session.ledger).toHaveLength(1);
+    expect(session.getState().output).toContain('tick 0');
+
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    await waitFor(() => session.ledger.length === 0, 'the dropped ledger');
+    expect(session.getState().hot).toBe(true);
+    expect(session.getState().status).toBe('key');
+    expect(session.getState().output).toContain('tick 0');
+    expect(session.getState().proposal).toBeUndefined();
+    session.dispose();
+});
+
+it('an explicit Run while the program runs restarts it and keeps the ledger', async () => {
+    const { session, hotWorkers } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    await session.runDocument(tickSource('tick'));
+    await waitFor(() => liveTick(session), 'the live program');
+    expect(await session.submit('const base = 40')).toBe('accepted');
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1']);
+    const before = hotWorkers.length;
+
+    expect(await session.runDocument(tickSource('rerun'))).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(() => session.getState().output.includes('rerun 0'), 'the restarted run');
+    // A restart clears the console and runs the new entry once.
+    expect(session.getState().output).not.toContain('tick 0');
+    expect(session.getState().hot).toBe(true);
+    // The surviving prompt declaration was replayed into the fresh runtime.
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1']);
+    expect(await session.submit('base + 2')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '42' });
+    expect(hotWorkers.length).toBeGreaterThan(before);
+    session.dispose();
+});
+
+it('Stop ends the live program but keeps its console and scope', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    await session.runDocument(tickSource('tick'));
+    await waitFor(() => liveTick(session), 'the live program');
+
+    session.stop();
+    await waitFor(
+        () => !session.getState().hot && session.getState().status === 'idle',
+        'the program to stop',
+    );
+    expect(session.getState().output).toContain('tick 0');
+    expect(session.getState().document.status).toBe('stopped');
+    expect(session.getState().scope.document.map((item) => item.name)).toContain('tick');
+
+    // A later Run reattaches a fresh worker to the same driver and starts a new live program.
+    expect(await session.runDocument(tickSource('again'))).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(
+        () => session.getState().hot && session.getState().output.includes('again 0'),
+        'the second live run',
+    );
+    session.dispose();
+});
