@@ -45,5 +45,5 @@ Difficulty estimates for different phases:
 How to implement a plan:
 - use a new worktree based off of local main unless otherwise specified
 - use a clean, no-context subagent to implement and commit each phase
-- for phases marked 'simple', use the `sub-cheap` model alias. for unmarked phases, and phases marked 'complex', use the default subagent model.
+- for phases marked 'simple', use the `haiku` model. for unmarked phases, and phases marked 'complex', use the default subagent model.
 - once complete, move the plan to docs/done/
