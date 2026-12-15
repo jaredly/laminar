@@ -9,6 +9,7 @@ import {
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
 import { checkPlaygroundSource, platformOnlyMessage } from './platform.ts';
+import { emitPlatformSource } from './platform-emit.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
@@ -114,27 +115,26 @@ export function inspectSource(
             });
             return result;
         }
-        let compiled;
-        try {
-            compiled = compileProgram(program, checked.sources, {
-                target: backends[backend].target,
-                onOptimized: (optimized) => {
-                    result.optimized = printOptimizedProgram(optimized);
+        if (checked.hosted) {
+            // The adapter binds a platform's hosted operations, so the program is prepared for
+            // this backend's boundary profile and emitted with its bindings. Text only.
+            const emitted = emitPlatformSource(source, backend, {
+                typeErrors: 'defer',
+                onTypeErrors: (errors) => {
+                    result.error = errors.render();
                 },
             });
-        } catch (error) {
-            // A platform's hosted operations are bound by its adapter, which the playground
-            // does not assemble for native targets.
-            if (
-                checked.hosted &&
-                error instanceof CompileError &&
-                error.code === 'unknown-import'
-            ) {
-                result.code = `// ${backends[backend].label} output for an application with a platform needs that\n// platform's adapter to bind its hosted operations. The playground assembles none;\n// choose the Typescript backend to see this program's generated code.\n`;
-                return result;
-            }
-            throw error;
+            result.optimized = printOptimizedProgram(emitted.optimized);
+            result.concrete = printConcreteProgram(emitted.concrete);
+            result.code = emitted.code;
+            return result;
         }
+        const compiled = compileProgram(program, checked.sources, {
+            target: backends[backend].target,
+            onOptimized: (optimized) => {
+                result.optimized = printOptimizedProgram(optimized);
+            },
+        });
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;
     } catch (error) {

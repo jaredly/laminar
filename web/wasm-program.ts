@@ -28,9 +28,14 @@ export type CheckedWasmInput = {
     hosted?: { platform: string; operations: readonly unknown[] };
 };
 
-/** The message for a program whose hosted operations have no direct Wasm adapter. */
+/**
+ * The message for a program whose hosted operations have no direct Wasm adapter. The Node CLI's
+ * `--target wasm` also needs an adapter for the platform and authored host JavaScript that
+ * `laminar emit` stages beside the module; the playground assembles no host, so it emits no
+ * module either.
+ */
 export const hostedWasmMessage = (platform: string) =>
-    `Direct Wasm cannot run the \`${platform}\` platform: its hosted operations need a browser-safe adapter that the playground does not provide yet. Choose Reference or Compiled TypeScript to run it.`;
+    `Direct Wasm cannot be shown for the \`${platform}\` platform: its hosted operations are bound by a wasm-direct adapter and an authored host module (the Node CLI's \`--target wasm\` needs the same), and the playground assembles neither. Choose Reference or TypeScript to run it, or C or Go to see its generated source.`;
 
 /**
  * Compile an already checked program with Laminar's own binary emitter, for the browser's

@@ -4,6 +4,7 @@ import { tsTarget } from '../src/backend/target.ts';
 import { assemblePromptRoot, type PromptSource } from '../src/default-platform.ts';
 import { decodeDeclarationIdentity } from '../src/frontend/identity.ts';
 import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
+import type { BoundaryProfile } from '../src/boundary/types.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { parseSource } from '../src/parse.ts';
 import {
@@ -12,6 +13,7 @@ import {
     preparePlatformProject,
     selectPlatformAdapter,
 } from '../src/platform.ts';
+import { contractCheckTarget } from '../src/platform-target.ts';
 import type { CompileError, TypeErrorMode } from '../src/frontend.ts';
 import type { SourceUnit } from '../src/sources.ts';
 
@@ -159,13 +161,20 @@ export function prepareBundledPlatform(
         onTypeErrors?: (errors: CompileError) => void;
         /** Prompt source checked on top of the document, but not part of its runnable program. */
         prompt?: PromptSource;
+        /**
+         * The boundary profile to select an adapter for. The default is what the in-process
+         * runners use; any other profile prepares the program as the CLI would for that target,
+         * to emit its source text (nothing is assembled or run).
+         */
+        profile?: BoundaryProfile;
     } = {},
 ) {
     const { config, contract, host, source } = bundledPlatformProject(name);
     const configured = loadPlatformConfig(config);
     // The reference evaluator and the compiled TypeScript run in-process; both use ts-node's
     // operation names, as the CLI's reference target does.
-    const profile = 'ts-node';
+    const profile = options.profile ?? 'ts-node';
+    const inProcess = profile === 'ts-node';
     const adapter = selectPlatformAdapter(configured, config, profile);
 
     // `link.imports`, the prompt's imports and `link.source` are injected into the root, as the
@@ -176,7 +185,7 @@ export function prepareBundledPlatform(
     const link = configured.link ? source(configured.link.source).text : '';
     // The in-process runners execute the root's final expression, so call the entry there; native
     // hosts reach the same entry through their own `main`.
-    const entry = configured.entries?.[0];
+    const entry = inProcess ? configured.entries?.[0] : undefined;
     const root = {
         ...application,
         text: text + (link ? `\n${link}\n` : '') + (entry ? `${entry}()\n` : ''),
@@ -190,7 +199,7 @@ export function prepareBundledPlatform(
             host,
             profile,
             adapterId: adapter.id,
-            target: tsTarget(name),
+            target: inProcess ? tsTarget(name) : contractCheckTarget(profile),
             typeErrors: options.typeErrors,
             onTypeErrors: options.onTypeErrors,
             linkedModules: configured.link?.imports ?? [],

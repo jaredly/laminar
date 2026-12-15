@@ -414,7 +414,7 @@ describe('Direct Wasm inspection', () => {
     it('rejects a bundled platform before lowering and names it', () => {
         const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8');
         const checked = checkPlaygroundSource(source);
-        expect(checked.hosted?.platform).toBe('demo-io');
+        expect(checked.hosted?.platform).toBe('local:demo-io');
         let lowered = false;
         expect(() =>
             compileWebWasm(checked, 'status', {
@@ -433,5 +433,51 @@ describe('Direct Wasm inspection', () => {
         expect(result.error).toContain('syntax');
         expect(result.code).toBe('');
         expect(result.concrete).toBe('');
+    });
+});
+
+describe('platform applications emit native source', () => {
+    const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8');
+
+    it('emits C with the adapter bindings instead of a stub', () => {
+        const result = inspectApplication(source, 'c');
+        expect(result.error).toBeUndefined();
+        expect(result.code).not.toContain('playground assembles none');
+        expect(result.code).toContain('generated/bindings.h');
+        expect(result.code).toContain('generated/program.c');
+        // The demo-io adapter's C symbols are what the generated program calls.
+        expect(result.code).toContain('host_write_bytes');
+        expect(result.code).toContain('#include');
+        expect(result.optimized).not.toBe('');
+        expect(result.concrete).toContain('concrete-ir 1');
+    });
+
+    it('emits Go with the adapter bindings', () => {
+        const result = inspectApplication(source, 'go');
+        expect(result.error).toBeUndefined();
+        expect(result.code).toContain('laminar_generated/bindings/bindings.go');
+        expect(result.code).toContain('package ');
+        expect(result.code).not.toContain('playground assembles none');
+    });
+
+    it('names the profiles a platform supports when it has no adapter for the backend', () => {
+        // demo-io has no Emscripten browser adapter, as on the CLI.
+        const result = inspectApplication(source, 'c-wasm32');
+        expect(result.error).toContain('unsupported-adapter');
+        expect(result.error).toContain('wasm-browser');
+        expect(result.typed).toContain('typed-ir 1');
+    });
+
+    it('still checks and emits TypeScript for the same program', () => {
+        const result = inspectApplication(source, 'ts');
+        expect(result.error).toBeUndefined();
+        expect(result.code).not.toBe('');
+    });
+
+    it('keeps the explicit Direct Wasm refusal, naming the adapter and host limit', () => {
+        const result = inspectApplication(source, 'wasm');
+        expect(result.error).toContain('wasm-direct adapter');
+        expect(result.error).toContain('--target wasm');
+        expect(result.code).toBe('');
     });
 });
