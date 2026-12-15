@@ -1,0 +1,290 @@
+# Plan: Web REPL and playground improvements
+
+Source brief: `docs/tasks/repl-improvements.md`. Builds on [web-repl](web-repl.md) and the finished
+[web-direct-wasm](../done/web-direct-wasm.md).
+
+## Where we are
+
+The playground (`web/App.tsx`) is three panels: **Source**, **Session** (`ReplPanel.tsx`: tabs
+Terminal / Transcript / Scope / Files, plus its own "Document run" selector), and **Inspect** (a
+"Backend" selector and tabs Inferred types / Generated source / Concrete / Linear / Optimized /
+Typed IR, plus a Copy button). Two unrelated selectors choose an "engine":
+
+- **Document run** (`RunMode`: `reference | compiled | wasm`) picks how documents, automatic
+  reloads and prompt cells *execute*.
+- **Backend** (`Backend`: `c | ts | go | wasm | c-wasm32`) picks what Inspect *shows*.
+
+`compiled` (compiled TypeScript) is a special third path: `useProgram(files, 'compiled')` owns a
+separate `ReplDriver`, so `App.tsx` carries `execution`, `compiledBusy`, `externalBusy`,
+`notifyExternalIdle`, and `onPromptRun` glue. Prompt cells and automatic reloads can only run on
+`reference` or `wasm` (`ReplCellEngine`), which is why cells are labelled with their engine.
+
+Why the current limits exist, from reading the code:
+
+- **TS prompt cells do not exist.** `repl.worker.ts` `startCell` runs a prompt via
+  `startReplCell` (reference) or `prepareReplCell` + `compileWebWasm` (Wasm). There is no
+  `compileTsJavaScript` path for a prepared prompt expression, so `compiled` cannot serve cells.
+  The worker's `startDocument` *does* run `compileTsJavaScript(...).startProgram({stdout})`
+  through the same `advance` suspension loop, so the machinery to pause for input/keys is reusable.
+- **Value display is evaluator-shaped.** `ReplPreparedExpression.finish` calls `formatReplValue`,
+  which reads reference-evaluator values. Wasm works because `runWasmValue` decodes to a
+  compatible `WasmValue`. TS values (`Vector`, `Char`, `{tag, items}` variants, positional record
+  arrays; see `resultProtocol` in `src/backends/ts/runtime.ts`) need an equivalent decoder.
+- **Only `demo-io` is bundled.** `scripts/bundle-playground-platforms.ts` hardcodes
+  `hostedPlatforms = ['demo-io']`, and `bundledPlatformName` only accepts the literal path
+  `./platforms/<name>`. Every other `app {…}` example therefore throws
+  `import-loader-required`, which `platformOnlyMessage` rewrites to "needs a platform". Node has no
+  such limit: `prepareProject` reads the platform directory from disk and `emitProject` emits C/Go
+  with the adapter's hosted-operation symbols. `inspect.ts` additionally returns a stub comment for
+  C/Go whenever `checked.hosted` is set. So the answer to "why do we refuse to compile these?" is
+  that nobody wired it up, not that it is impossible. Only *running* needs a browser host.
+- **The example list is a raw glob.** `web/examples.ts` globs `../examples/**/*.lm`, so
+  `examples/platforms/**/platform.lm`, `Console.lm`, `Driver.lm`, hostile fixtures etc. all appear
+  as picker entries.
+
+## Decisions
+
+1. **One backend selector, owned by the combined pane.** `Backend` gains `reference` (the
+   evaluator) and drops nothing else. The default becomes `ts` (it is `c` today). Document run mode
+   disappears as a concept: the backend that is selected is the engine for Run, automatic reloads
+   and prompt cells.
+2. **REPL-capable backends: `reference`, `ts`, `wasm`.** `c`, `go`, `c-wasm32` have no in-browser
+   runner, so their REPL tab is disabled with a one-line reason. The default tab is REPL when
+   supported, else Generated source. Switching to an unsupported backend moves off the REPL tab
+   without discarding session state; switching back restores it.
+3. **`ReplDocumentEngine` collapses into `ReplCellEngine`** (`'reference' | 'ts' | 'wasm'`). The
+   separate compiled adapter (`useProgram`, `compiled*`, `execution`, `externalBusy`,
+   `notifyExternalIdle`, `onPromptRun`) is deleted, not kept as a fallback. Clean design over
+   compatibility. Per-engine timeouts stay (compiled keeps the 120 s budget for large renders).
+4. **Per-cell engine labels are removed**, since every cell now runs on the one selected engine.
+   If the engine is switched mid-session the session keeps its ledger (declarations are source
+   text, engine-independent) and subsequent cells use the new engine.
+5. **Declaration-only cells print nothing** beyond the echoed input. The Types tab shows what was
+   added. (Cheap to revisit: one line in the renderer, if you would rather see `name : type`.)
+6. **A real REPL transcript.** One scrolling log: the current document run's output at the top,
+   then each prompt cell as echoed input followed by its stdout, then `value : type` or the error.
+   No "document run"/"document load" entries, no "No output value", no "Recall" button, no "Added
+   to the session" labels, no `cell N · Engine` headers. The *document block* at the top is
+   replaced on every run or reload, so stale errors never accumulate. History recall stays as the
+   Alt+↑/↓ keyboard shortcut, which is not a button.
+7. **Input.** Enter submits when the draft parses as complete; Shift+Enter always inserts a
+   newline; Enter inside an incomplete parse (`parseSource(...).complete === false`) inserts a
+   newline. Ctrl/Cmd+Enter keeps working. While a program waits on `getInput` the same input line
+   answers it (labelled by the prompt text); while it waits on `waitKey` the input is disabled and
+   keydown events on the REPL pane are captured and forwarded (`snake.lm` is the acceptance
+   case).
+8. **Examples become a virtual project tree**, not a flat glob plus one bundled platform. See
+   phase 7. Platform *building blocks* are hidden from the picker; platform *applications* are
+   shown, compile everywhere the Node compiler can emit, and say precisely why they cannot run
+   when no browser host exists.
+9. **Merged Types tab** reuses the existing `InferredTypes` row rendering. Document items keep
+   jump-to-source and throw/effect provenance; REPL-declared and prelude items use the same row
+   without the click handler.
+
+Out of scope: a browser host for platforms other than `demo-io`; running C/Go in the browser;
+Direct Wasm input/key waits (still the follow-up recorded in `web-direct-wasm.md`).
+
+## Phases
+
+Phases 1–2 are independent of the UI work and unblock it. Phases 3–6 are UI changes that touch
+`App.tsx`/`ReplPanel.tsx` and should be done in order. Phases 7–8 are independent of 3–6 and can run
+in parallel with them. Each phase lands as its own commit. Run only targeted tests, e.g.
+`bun test ./test/web-repl-worker.test.ts -t '<name>'`; finish each phase with `bun run typecheck`
+and `bun run format:check`.
+
+### 1. TS values display like reference values — **complex**
+
+Add a decoder from compiled-TS runtime values to the shape `formatReplValue` already reads, driven
+by the cell's type (`root.signature.type`), because TS records are positional and sorted by field
+name and `Int` may be `number | bigint`. Likely home: `src/backends/ts/repl-value.ts`, exporting
+`tsValueToReplValue(value, type)`; keep it free of Node imports so the worker can use it.
+
+Cover `Int`/`Float`/`U8..U64` (including NaN, ±Infinity, −0, bigints), `Char`, `String`, `Bool`,
+unit, tuples, lists (`cons`/`nil` chains), `Vector`, records, variants with and without payload,
+closures (`<function>`), and nested combinations. Differential test: run a corpus of ~40
+expressions through `evaluateReplCell` and through `compileTsJavaScript` + the decoder +
+`formatReplValue`, and assert identical `value` text. Put it in `test/repl-ts-value.test.ts`.
+Anything that cannot be decoded must fail with an explicit `unsupported` outcome, not `<object>`.
+
+### 2. Prompt cells and reloads on the TS engine — **complex**
+
+In `repl-protocol.ts` replace `ReplDocumentEngine` with `ReplCellEngine = 'reference' | 'ts' | 'wasm'`
+(delete `'compiled'` and the `useProgram` hook). In `repl.worker.ts`:
+
+- `startCell` with `engine === 'ts'`: `prepareReplCell(...)`, then
+  `compileTsJavaScript(prepared.program, { suspending: true, hostOperations }, demoIoHostOperations(stdout, files))`
+  and drive `startProgram({ stdout })` through the existing `advance` loop so `getInput`/`waitKey`
+  work. Complete with `prepared.finish(tsValueToReplValue(...))`; a thrown `LaminarTrap`,
+  `LaminarUncaught`, `RangeError` goes through `prepared.fault`. Compile refusals use the existing
+  `compileRefusal` style. `hostOperations` comes from `prepared.hosted` exactly as `startDocument`
+  derives it from `checked.hosted`.
+- `startDocument` drops its `compiled` special case in favour of the same engine switch.
+- `completeValue` stops using `resultProtocol` JSON for documents; a document's final value is
+  displayed through the same decoder (needed for phase 5's "show the value if not unit").
+
+`ReplSession`: `setEditorSource` and `runDocument` already take an engine; widen the type, make the
+engine part of the revision (as `wasm` is today), and delete `execute: false` and the `loaded`
+result kind, which exist only for the compiled adapter. Tests: extend `web-repl-worker.test.ts`
+(cell on `ts`; Stop; `getInput` suspension; output streaming before a trap; hot reload on `ts`
+runs on `ts`), and `repl.test.ts` for any `src/repl.ts` change.
+
+### 3. One backend selector; delete the compiled adapter UI — **simple**
+
+In `web/backends.ts` add `reference: { label: 'Reference interpreter', extension: undefined }` and
+a `replCapable` flag (`reference`, `ts`, `wasm` true). Default backend `ts`. In `App.tsx` remove
+`runMode`, `RunMode`, `compiled`, `compiledBusy`, `execution`, `continueReload`'s compiled branch,
+`onPromptRun`, and the "Document run" `<select>` + `run-mode-note` in `ReplPanel`. Run/Stop use the
+session only. Delete the per-cell `engineLabel`, `runnerKind`, and "Terminal · …" tab labels.
+`useInspection`/`inspectSource` treat `reference` like `ts` minus generated code (typed IR only).
+Mechanical, but wide; do it right after phase 2 so nothing references `'compiled'`.
+
+### 4. Combine Inspect and REPL into one pane — **complex**
+
+Replace the middle and right panels with one `section` (grid becomes Source | Workspace). Header:
+the single Backend dropdown, status dot, Stop, Run. Tabs, in order: **REPL**, **Generated source**,
+**Types**, **IR**, **Files**.
+
+- REPL tab is `disabled` (still rendered, `aria-disabled`, tooltip and panel text "The C backend
+  has no in-browser runner. Choose Reference, TypeScript or Direct Wasm to use the REPL") when
+  `!backends[backend].replCapable`.
+- Initial/auto tab: REPL if capable else Generated source; changing backend to an incapable one
+  while on REPL selects Generated source, changing to a capable one does *not* steal the tab.
+- Generated source has the Direct Wasm "WAT (diagnostic)" label logic and the existing
+  `diagnostic` rendering; for `reference` it shows an explanatory empty state.
+- Remove the Copy button, `copied` state and `.copy-button` CSS.
+- Extract components into `web/` files as part of this phase so `App.tsx` stops being 630 lines:
+  `InferredTypes.tsx` (move as-is), `CompilerPane.tsx`, `ReplPane.tsx`. The inspection worker
+  stays separate from the run worker; a Wasm/TS run never blocks Inspect.
+
+Verify keyboard behaviour in a real browser (see Verification): Ctrl/Cmd+Enter in the source runs
+the document, in the REPL submits the cell, never both.
+
+### 5. Make the REPL a REPL — **complex**
+
+Rewrite the REPL tab of `ReplPanel.tsx` (the file shrinks substantially) and the matching part of
+`ReplSession` state:
+
+- Replace `entries: (cell | document)[]` with `document: { output, result, typeErrors, status }`
+  (reset at the start of every document run/reload) plus `cells: ReplCellEntry[]`. Each cell holds
+  its echoed text, streamed `output`, and a `result` (`outcome | stopped | failed`). Remove
+  `ReplDocumentEntry`, `ReplDocumentResult` kinds `scope`/`loaded`/`done`/`rejected` as transcript
+  entries, `removed`, and the transcript size accounting for document entries.
+- Render a single log: document output; then for each cell `› input` (preformatted), its stdout,
+  then either `value : type`, a diagnostic block (existing `Diagnostic` component, cell-relative
+  positions kept), or "Stopped". Document block: show stdout, deferred type errors, runtime errors,
+  and "Program exited with status N" for non-zero platform status; show a value only when it is
+  not unit. Never show "No output value" or "Finished". A rejected/failed reload shows one
+  replaceable error banner at the top of the log, not a log entry, and clears on the next reload.
+- Input line per decision 7, including `getInput` (answers go to `sendLine`, and echoed into the
+  log) and `waitKey` capture (disable prompt; `onKeyDown` on the pane forwards printable ASCII and
+  Enter via `sendKey`; keep the existing background-run rule of not stealing focus from the source
+  editor, with the "focus the pane" affordance).
+- Keep: the reload `ReloadPopover` (alertdialog; Continue/Cancel/Escape), Stop, Reset, history
+  recall by Alt+↑/↓, session character budget in the hint.
+- Delete the Terminal/Transcript distinction, the `Recall` button, "Added to the session" labels,
+  and the `repl-scope-*`/`repl-prelude` CSS once phase 6 has landed.
+
+The reload popover's semantics (drop whole cells whose declarations no longer check) do not
+change. Update the empty state text: "Run the document to load its definitions, then use them
+here." plus the one-line submit hint.
+
+### 6. Merge Scope into Types — **simple**
+
+The Types tab renders, top to bottom: **Document** (`inspection.result.items` through
+`InferredTypes`, unchanged: jump-to-source, throw/effect provenance), **Imports** (from
+`state.scope.imports`), **REPL** (`state.scope.prompt`, same row component, no click handler),
+**Prelude** (`state.scope.prelude.types` then `.terms`, same row, no click handler, **not** in a
+`<details>`; use section headings). `InferredTypes` gains an optional `onJump`; rows without it
+render as plain `div`s rather than `role="button"`. The stale-document banner moves to the REPL tab
+header ("The editor differs from the active document…"). Delete `ScopeView`, `ScopeList`, and
+their CSS. If the prelude is long, give the section a bounded scroll region rather than collapsing
+it. Do this after phase 5 so the scope state shape is already settled.
+
+### 7. IR dropdown — **simple**
+
+Collapse the Concrete/Linear/Optimized/Typed tabs into one **IR** tab. Its toolbar has a
+`<select>` labelled "IR": Typed, Optimized, Linear, Concrete (default Typed, remembered per
+session). Each option keeps its current footer description and its empty-state message (Linear
+only in `pure` mode; Concrete not produced by the `ts`/`reference` backends — show "This backend
+does not lower to concrete IR" instead of a blank). Reuses `inspection.result[view]` unchanged.
+Can land any time after phase 4 and is independent of 5–6.
+
+### 8. Virtual project tree and platform example handling — **complex**
+
+Goal: *anything the Node compiler can check and emit, the browser compiler can too*; only running
+is restricted to platforms with a browser host. Split into steps that can be separate commits.
+
+1. **Spike (read-only, half a day).** Confirm `src/platform-project.ts`/`src/boundary/` emission
+   (`preparePlatformProject`, `emitBoundary`) is browser-safe: no `node:fs`, `child_process`,
+   `realpathSync`. `prepareProject` is not (it touches the disk), but `preparePlatformProject`
+   already takes a `MemoryModuleHost` and `bundled-platforms.ts` uses it. Record the result at the
+   top of this phase; if something is not browser-safe, move the offending call behind a host
+   interface in `src/` (never inside `web/`).
+2. **Bundle every platform package, and resolve paths properly.** `scripts/bundle-playground-platforms.ts`
+   emits every directory under `examples/platforms/**` that has a `platform.json` (all `.lm` and
+   `platform.json`, no adapter host sources; `du` says the tree is 21 MB, mostly host code and
+   assets, so measure the generated `.lm`+JSON before committing and lazy-load the bundle in the
+   inspect worker if it is large). Replace `bundledPlatformName`'s `./platforms/<name>` regex with
+   resolution against a virtual filesystem mounted at `/playground`: the document's path comes from
+   the example (`examples/platforms/restricted/cross/x.lm` ⇒ `/playground/platforms/restricted/cross/x.lm`,
+   `examples/snake.lm` ⇒ `/playground/snake.lm`), custom source keeps `/playground/main.lm`. A
+   relative `platform "../platform"` then resolves exactly as on disk. The generated file stays
+   guarded by the stale check in `test/web-platforms.test.ts`.
+3. **Emit C/Go/Wasm32 for platform apps.** In `inspect.ts` replace the "playground assembles none"
+   stub with the boundary emitter's output for the chosen backend's profile (`c-native`,
+   `go-native`, via `contractCheckTarget`), selecting the adapter with `selectPlatformAdapter` the
+   way `prepareProject` does. Direct Wasm keeps its explicit refusal (`hostedWasmMessage`) because
+   Node's wasm target has the same limit; verify parity in the spike and say so in the message.
+   Never invoke a toolchain; this is text emission, same as the playground's other C output.
+4. **Run capability is explicit.** Add `hostCapability(platformId)` in `web/bundled-platforms.ts`:
+   `'demo-io'` is runnable (`demoIoForeign`); everything else is compile-only. Run/Stop and the REPL
+   input are disabled with "`<platform>` has no browser host; Generated source and the IR tabs still
+   work" instead of throwing `import-loader-required`. `platformOnlyMessage` shrinks to the
+   plain-import case or goes away.
+5. **Hide platform building blocks from the picker.** In `createExampleCatalog`, classify each
+   source with the parser: `platform-header`/`requires-header`/`exposes-header` ⇒ platform
+   definition, and any file with `import` but no `app-header` and no top-level expression/`main`
+   ⇒ module. Both are excluded from `catalog` (still read by the virtual tree). Also exclude
+   `**/hostile/**` fixtures, which are negative tests rather than samples (flag in review if you
+   would rather keep them, with their expected error shown). Update
+   `test/web-examples.test.ts`: it currently asserts every repository `.lm` appears verbatim, which
+   becomes "every *application* appears, every *platform part* does not". Benchmarks keep their
+   current treatment but go through the same virtual platform path; their "needs a platform"
+   assertions turn into "compiles, not runnable" assertions.
+
+## Verification
+
+Per phase: the targeted Bun tests named above, `bun run typecheck`, `bun run format:check`.
+Before declaring the whole plan done:
+
+```sh
+bun run web:build
+bun test ./test/web-examples.test.ts ./test/web-inspect.test.ts ./test/web-platforms.test.ts
+bun test ./test/repl.test.ts ./test/web-repl-worker.test.ts ./test/web-worker.test.ts ./test/web-demo-io.test.ts
+bun test ./test/repl-ts-value.test.ts
+```
+
+Then serve the production build and drive it with `test/browser/chromium.ts`: (a) Hello on TS,
+submit `greet("REPL")`, no engine label anywhere; (b) edit the document and watch the auto-reload
+run on TS (add a `print` and check it appears once in the log); (c) `snake.lm`: the input is
+disabled while it waits for a key and arrow/WASD keys reach it; (d) the hot-reload scenario from
+`docs/plans/web-repl.md` (changing `bigger`'s return type drops `veryBig` and `june` but keeps
+`bigtwo` and `mouseName`) shows the popover and Cancel keeps everything; (e) switch to C: REPL tab
+disabled, Generated source selected; switch back: REPL restored with its history; (f) open
+`server.lm` (demo-net): compiles to TS/C/Go, Run is disabled with the host message; (g) the picker
+lists no `platform.lm` or module-only files; (h) no Copy button, one IR tab with a dropdown.
+
+Update `docs/plans/web-repl.md` status (it still says compiled TS is Run-only) and move this plan to
+`docs/done/` when every phase has landed, per the repo's development cycle.
+
+## Risks
+
+- **TS value decoding** (phase 1) is the likeliest source of subtle display bugs; the differential
+  test against the reference evaluator is the mitigation and is deliberately its own phase.
+- **Bundle size** (phase 8): bundling every platform could inflate the inspect worker. Measure
+  before and after, and lazy-load by platform if it matters.
+- **Boundary emission in the browser** may drag in Node-only code; the spike exists to find that
+  before any UI depends on it. If it is deeper than expected, ship phase 8 steps 4–5 (hide parts,
+  explicit run capability) first, since they do not need step 3.
+- **Enter-to-submit** changes muscle memory; Ctrl/Cmd+Enter keeps working, and the hint line says
+  both.
