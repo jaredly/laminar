@@ -200,6 +200,12 @@ export type RuntimeLink = {
     /** Evaluate definitions only, not the program's expression units. */
     definitionsOnly?: boolean;
     live?: LiveTracker;
+    /**
+     * The program generation each unit was loaded with, so old code (a closure or expression
+     * frame from an earlier load) resolves the fingerprints it was compiled against. A hot
+     * session shares one across loads; a single run may omit it.
+     */
+    unitFingerprints?: WeakMap<IRUnit, ReadonlyMap<string, string>>;
 };
 export type ReferenceOptions = {
     /** Resolve and register definitions through a hot-reload table. */
@@ -377,6 +383,14 @@ function* runTypedProgram(
     // A `global` instance of a program definition resolves with that definition's own scheme
     // fingerprint, not the instantiated call type, so generic code shares one table entry.
     const definitionFingerprints = link ? programDefinitionFingerprints(program) : undefined;
+    // Code from an earlier load (a closure, or a frame a path kept alive) must resolve the
+    // fingerprints it was compiled against, so the generation is recorded per unit, not read
+    // from whatever program a later run happens to execute inside.
+    const unitFingerprints = link
+        ? (link.unitFingerprints ??= new WeakMap<IRUnit, ReadonlyMap<string, string>>())
+        : undefined;
+    if (unitFingerprints && definitionFingerprints)
+        for (const unit of program.units) unitFingerprints.set(unit, definitionFingerprints);
     let sincePoll = 0;
     let steps = 0;
     const error = (message: string, origin?: string): never => {
@@ -1443,9 +1457,10 @@ function* runTypedProgram(
                                 throws,
                                 foreign,
                             };
-                        else if (link && definitionFingerprints) {
+                        else if (link && unitFingerprints) {
                             // The table matches the signature this code was compiled against.
-                            const fingerprint = definitionFingerprints.get(i.instance.definition);
+                            const generation = unitFingerprints.get(u) ?? definitionFingerprints;
+                            const fingerprint = generation?.get(i.instance.definition);
                             const entry = fingerprint
                                 ? link.table.resolve(i.instance.definition, fingerprint)
                                 : undefined;

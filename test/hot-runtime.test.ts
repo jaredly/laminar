@@ -199,6 +199,37 @@ it('reports live frames, closures and produced types', () => {
     expect(events).toContain('type unit/definition/double');
 });
 
+it('records each generation so an earlier unit keeps its own fingerprints', () => {
+    const table = new DefinitionTable();
+    const generations = new WeakMap<TypedProgram['units'][number], ReadonlyMap<string, string>>();
+    const v1 = checkSource('fn f(n) { n + 1 }');
+    const v2 = checkSource('fn f(n) { n + 100.0 }');
+    const oldFingerprint = unitSchemeFingerprint(v1.units.find((u) => u.definition)!);
+    const newFingerprint = unitSchemeFingerprint(v2.units.find((u) => u.definition)!);
+    expect(oldFingerprint).not.toBe(newFingerprint);
+
+    for (const program of [v1, v2])
+        drain(
+            startTypedProgram(program, {
+                link: { table, definitionsOnly: true, unitFingerprints: generations },
+            }),
+        );
+    // The evaluator freezes a clone of each program; the values it registers carry those units,
+    // and a frame or closure compiled in the first generation still resolves its own signature.
+    const oldUnit = (
+        table.resolve('unit/definition/f', oldFingerprint)!.value as {
+            unit: TypedProgram['units'][number];
+        }
+    ).unit;
+    const newUnit = (
+        table.resolve('unit/definition/f', newFingerprint)!.value as {
+            unit: TypedProgram['units'][number];
+        }
+    ).unit;
+    expect(generations.get(oldUnit)?.get('unit/definition/f')).toBe(oldFingerprint);
+    expect(generations.get(newUnit)?.get('unit/definition/f')).toBe(newFingerprint);
+});
+
 it('registers only the definitions a link selects', () => {
     const table = new DefinitionTable();
     const program = checkSource('fn f(n) { n + 1 }\nfn g(n) { n + 2 }\n0');
