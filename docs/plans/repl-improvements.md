@@ -74,7 +74,7 @@ Why the current limits exist, from reading the code:
    keydown events on the REPL pane are captured and forwarded (`snake.lm` is the acceptance
    case).
 8. **Examples become a virtual project tree**, not a flat glob plus one bundled platform. See
-   phase 7. Platform *building blocks* are hidden from the picker; platform *applications* are
+   phase 8. Platform *building blocks* are hidden from the picker; platform *applications* are
    shown, compile everywhere the Node compiler can emit, and say precisely why they cannot run
    when no browser host exists.
 9. **Merged Types tab** reuses the existing `InferredTypes` row rendering. Document items keep
@@ -86,9 +86,9 @@ Direct Wasm input/key waits (still the follow-up recorded in `web-direct-wasm.md
 
 ## Phases
 
-Phases 1–2 are independent of the UI work and unblock it. Phases 3–6 are UI changes that touch
-`App.tsx`/`ReplPanel.tsx` and should be done in order. Phases 7–8 are independent of 3–6 and can run
-in parallel with them. Each phase lands as its own commit. Run only targeted tests, e.g.
+Phases 1–2 are independent of the UI work and unblock it. Phases 3–7 are UI changes that touch
+`App.tsx`/`ReplPanel.tsx` and should be done in order (7 only needs 4). Phase 8 is independent and
+can run in parallel with any of them. Each phase lands as its own commit. Run only targeted tests, e.g.
 `bun test ./test/web-repl-worker.test.ts -t '<name>'`; finish each phase with `bun run typecheck`
 and `bun run format:check`.
 
