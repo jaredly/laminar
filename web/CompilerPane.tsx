@@ -3,17 +3,16 @@ import type { Backend } from './backends.ts';
 import { InferredTypes, ScopeEntries } from './InferredTypes.tsx';
 import type { Inspection } from './inspect.ts';
 import type { ReplScope } from './repl-session.ts';
-import { Tabs } from './Tabs.tsx';
 
 const compilerViews = ['code', 'types', 'ir'] as const;
 export type CompilerView = (typeof compilerViews)[number];
 
-type IrView = 'concrete' | 'linear' | 'optimized' | 'typed';
+type IrView = 'typed' | 'optimized' | 'linear' | 'concrete';
 const irViews: readonly { id: IrView; label: string }[] = [
-    { id: 'concrete', label: 'Concrete IR' },
-    { id: 'linear', label: 'Linear IR' },
-    { id: 'optimized', label: 'Optimized IR' },
-    { id: 'typed', label: 'Typed IR' },
+    { id: 'typed', label: 'Typed' },
+    { id: 'optimized', label: 'Optimized' },
+    { id: 'linear', label: 'Linear' },
+    { id: 'concrete', label: 'Concrete' },
 ];
 const descriptions = {
     types: 'Inferred types of top-level definitions',
@@ -64,24 +63,23 @@ export function CompilerPane({
             {view === one && output && (
                 <>
                     {view === 'ir' && (
-                        <div className="lower-tabs">
-                            <Tabs
-                                label="IR views"
-                                panel="ir-view"
-                                views={irViews}
-                                view={ir}
-                                setView={setIr}
-                            />
+                        <div className="ir-toolbar">
+                            <label className="select-label">
+                                IR
+                                <select
+                                    value={ir}
+                                    onChange={(event) => setIr(event.target.value as IrView)}
+                                >
+                                    {irViews.map((option) => (
+                                        <option key={option.id} value={option.id}>
+                                            {option.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
                         </div>
                     )}
-                    <div
-                        className="compiler-content"
-                        id={view === 'ir' ? 'ir-view' : undefined}
-                        role={view === 'ir' ? 'tabpanel' : undefined}
-                        aria-labelledby={view === 'ir' ? `tab-${ir}` : undefined}
-                        tabIndex={0}
-                        aria-busy={pending}
-                    >
+                    <div className="compiler-content" tabIndex={0} aria-busy={pending}>
                         {pending ? (
                             <div className="empty-state">Compiling…</div>
                         ) : (
@@ -116,9 +114,12 @@ export function CompilerPane({
                                 ) : (
                                     !diagnostic && (
                                         <div className="empty-state">
-                                            {output === 'linear' && dualMode
-                                                ? 'Linear IR is available for pure mode programs.'
-                                                : 'Add an expression to inspect its output.'}
+                                            {output === 'concrete' &&
+                                            (backend === 'ts' || backend === 'reference')
+                                                ? 'This backend does not lower to concrete IR.'
+                                                : output === 'linear' && dualMode
+                                                  ? 'Linear IR is available for pure mode programs.'
+                                                  : 'Add an expression to inspect its output.'}
                                         </div>
                                     )
                                 )}

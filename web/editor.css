@@ -538,13 +538,17 @@ pre {
     clip-path: inset(50%);
     white-space: nowrap;
 }
-.lower-tabs {
+.ir-toolbar {
+    display: flex;
+    align-items: center;
     border-bottom: 1px solid #283344;
-    padding: 0 8px;
+    padding: 6px 18px;
     flex-shrink: 0;
 }
-.lower-tabs .tabs button {
-    padding: 6px 9px;
+.ir-toolbar .select-label {
+    flex-direction: row;
+    align-items: center;
+    font-size: 11px;
 }
 .workspace-tabpanel,
 .repl-panel {
