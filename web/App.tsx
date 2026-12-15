@@ -41,7 +41,6 @@ export function App() {
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
-    // `wasm` is wired through the session but not offered by the selector until cells run on it.
     const [runMode, setRunMode] = React.useState<RunMode>('reference');
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const files = React.useMemo(() => new MemoryFiles(), []);

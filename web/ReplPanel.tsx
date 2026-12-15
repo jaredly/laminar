@@ -113,6 +113,31 @@ function Outcome({ outcome, cell }: { outcome: ReplOutcome; cell: string }) {
     );
 }
 
+/** The engine that actually ran an entry, shown even in the default mode so none is ambiguous. */
+function engineLabel(engine: 'reference' | 'wasm'): string {
+    return engine === 'wasm' ? ' · Direct Wasm' : ' · Reference';
+}
+
+/** What the selected mode means for documents, prompt cells and automatic runs. */
+function runModeNote(mode: RunMode): string {
+    switch (mode) {
+        case 'wasm':
+            return (
+                'Direct Wasm runs documents, prompt cells and automatic reloads in a fresh worker. ' +
+                'Synchronous default-platform programs only: no input or key waits, and hosted or ' +
+                'demo I/O is rejected. Memory is arena-bounded; Stop ends the worker.'
+            );
+        case 'compiled':
+            return (
+                'Compiled TypeScript applies only to the Run button. Prompt cells and automatic ' +
+                'reloads still use the Reference interpreter, and their entries are labelled ' +
+                'Reference.'
+            );
+        default:
+            return 'Reference interpreter runs documents, prompt cells and automatic reloads.';
+    }
+}
+
 function CellEntry({
     entry,
     onRecall,
@@ -126,7 +151,7 @@ function CellEntry({
             <div className="repl-entry-head">
                 <span className="repl-prompt">
                     cell {entry.cell}
-                    {entry.engine === 'wasm' ? ' · Direct Wasm' : ''}
+                    {engineLabel(entry.engine)}
                 </span>
                 <button
                     className="repl-recall"
@@ -232,7 +257,7 @@ function DocumentEntry({ entry }: { entry: ReplDocumentEntry }) {
             <div className="repl-entry-head">
                 <span className="repl-prompt">
                     {entry.ran ? 'document run' : 'document load'}
-                    {entry.ran && entry.engine === 'wasm' ? ' · Direct Wasm' : ''}
+                    {entry.ran ? engineLabel(entry.engine) : ''}
                     {entry.automatic ? ' · auto' : ''}
                 </span>
                 <span className="repl-where">{entry.text}</span>
@@ -387,9 +412,9 @@ function ReloadPopover({
 }
 
 /**
- * How a document run executes, and, for `wasm`, how prompt cells execute. `wasm` runs through the
- * session like the reference engine. It has no entry in the selector yet: the option is exposed
- * separately from the plumbing.
+ * How a document run executes, and, for `wasm`, how prompt cells and automatic runs execute.
+ * `wasm` runs through the session like the reference engine; `compiled` is the TypeScript adapter,
+ * which only serves the Run button.
  */
 export type RunMode = 'reference' | 'compiled' | 'wasm';
 
@@ -514,11 +539,13 @@ export function ReplPanel({
                     Document run
                     <select
                         value={runMode}
+                        aria-describedby="run-mode-note"
                         disabled={busy}
                         onChange={(event) => onRunMode(event.target.value as RunMode)}
                     >
                         <option value="reference">Reference interpreter</option>
                         <option value="compiled">Compiled TypeScript</option>
+                        <option value="wasm">Direct Wasm</option>
                     </select>
                 </label>
                 <span className="console-status">{statusLabel(runner.status)}</span>
@@ -529,6 +556,9 @@ export function ReplPanel({
                     Run
                 </button>
             </div>
+            <p className="run-mode-note" id="run-mode-note" data-run-mode={runMode}>
+                {runModeNote(runMode)}
+            </p>
             {state.runError && (
                 <pre className="diagnostic session-run-error" role="alert">
                     {state.runError}

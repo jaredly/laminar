@@ -194,3 +194,22 @@ strategy. A synchronous import cannot wait for the worker's next message.
 Require the existing request-ID, timeout, cancellation and exactly-once
 effect tests before advertising interactive support. Restarting from the
 beginning on every reply would duplicate output and writes.
+
+## Completion notes
+
+Phases 1-5 are implemented. Unfinished or unverified items:
+
+- **Interactive programs** remain the follow-up above: Direct Wasm rejects input, key waits and
+  hosted/demo I/O with an `unsupported-platform` backend error, so every bundled example that uses
+  the demo-io platform (including the guess-my-number game) runs only on Reference or Compiled
+  TypeScript.
+- **Runaway programs** in practice trap on arena exhaustion (`unreachable (Laminar trap 1)`) rather
+  than hang, because loop passes and recursion leak storage until entry completion. The trap message
+  does not yet say the arena was exhausted. Stop and the 20 s watchdog were verified in a real
+  browser by injecting a hanging Wasm import, not with a Laminar program.
+- A rejected or failed document run is recorded in the transcript with status "Finished" and the
+  message in the terminal; a distinct failed status would read better.
+- Not exercised in a browser: very large output (covered by the driver's output-cap tests), file
+  updates after returning to Reference, and a source with a platform other than demo-io.
+- Compile results are not cached; the browser walkthrough measured cold Run at about 250 ms and a
+  prompt at about 200 ms (including worker startup), so caching is not yet justified.

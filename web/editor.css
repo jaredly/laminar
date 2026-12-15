@@ -575,6 +575,14 @@ pre {
 .session-heading .console-status {
     margin-left: auto;
 }
+.run-mode-note {
+    margin: 0;
+    padding: 6px 14px;
+    border-bottom: 1px solid #283344;
+    color: #9aa7b8;
+    font-size: 12px;
+    line-height: 1.4;
+}
 .session-run-error {
     margin: 0;
     padding: 8px 14px;

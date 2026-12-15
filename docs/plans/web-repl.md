@@ -1,6 +1,11 @@
 # Plan: Web REPL
 
-Status: reference path implemented (`src/repl.ts`, `web/repl.worker.ts`, `web/ReplPanel.tsx`); compiled execution is a follow-up.
+Status: reference path implemented (`src/repl.ts`, `web/repl.worker.ts`, `web/ReplPanel.tsx`).
+Direct Wasm is selectable under **Document run** and runs documents, automatic reloads and prompt
+cells (see [web-direct-wasm](../done/web-direct-wasm.md)). Compiled TypeScript still serves only the
+Run button: its prompt cells and automatic reloads use the reference evaluator, and transcript
+entries are labelled with the engine that ran them. Interactive input and key waits are
+reference-only.
 
 ## User experience
 
@@ -145,7 +150,7 @@ silent fallback to reference.
    loader requires an execution policy that allows dynamic JS; a worker alone is not a security
    boundary. Do not relax the playground's page policy just to enable this option. Measure
    check/lower/emit/run latency separately: compiling small cells may cost more than interpreting.
-2. **Direct Wasm next.** [`compileWasmSource`](../../src/compiler-core.ts) and
+2. **Direct Wasm (implemented; see [web-direct-wasm](../done/web-direct-wasm.md)).** [`compileWasmSource`](../../src/compiler-core.ts) and
    [`runWasm`](../../src/backends/wasm/run.ts) are browser-safe. Prototype the direct binary path
    in the worker, not the Emscripten `wasm32`/`wasm-browser` paths. The compiler's current source
    entry point rechecks the source; extract a checked-IR entry only if the prototype justifies it.
