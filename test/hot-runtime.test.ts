@@ -230,6 +230,45 @@ it('records each generation so an earlier unit keeps its own fingerprints', () =
     expect(generations.get(newUnit)?.get('unit/definition/f')).toBe(newFingerprint);
 });
 
+it('tells a live tracker which generation an old frame runs', () => {
+    const table = new DefinitionTable();
+    const generations = new WeakMap<TypedProgram['units'][number], ReadonlyMap<string, string>>();
+    const v1 = checkSource('fn f(n) { n + 1 }');
+    const v2 = checkSource('fn f(n) { n + 100.0 }');
+    const oldFingerprint = unitSchemeFingerprint(v1.units.find((u) => u.definition)!);
+    const newFingerprint = unitSchemeFingerprint(v2.units.find((u) => u.definition)!);
+    for (const program of [v1, v2])
+        drain(
+            startTypedProgram(program, {
+                link: { table, definitionsOnly: true, unitFingerprints: generations },
+            }),
+        );
+
+    const seen: {
+        unit?: TypedProgram['units'][number];
+        generation?: ReadonlyMap<string, string>;
+    }[] = [];
+    // v1's expression calls the v1 entry registered above, even though v2 is the live program.
+    drain(
+        startTypedProgram(checkSource('fn f(n) { n + 1 }\nf(1)'), {
+            link: {
+                table,
+                definitions: new Set(),
+                unitFingerprints: generations,
+                live: {
+                    enter: (_definition, unit, generation) => seen.push({ unit, generation }),
+                    leave: () => {},
+                    closure: () => {},
+                    type: () => {},
+                },
+            },
+        }),
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.generation?.get('unit/definition/f')).toBe(oldFingerprint);
+    expect(seen[0]!.generation?.get('unit/definition/f')).not.toBe(newFingerprint);
+});
+
 it('registers only the definitions a link selects', () => {
     const table = new DefinitionTable();
     const program = checkSource('fn f(n) { n + 1 }\nfn g(n) { n + 2 }\n0');

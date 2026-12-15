@@ -312,9 +312,11 @@ class ReferenceHotSession implements HotSession {
         this.#limits = { ...defaultReplLimits, ...options.limits };
         this.#pollEvery = options.pollEvery ?? 1_000;
         this.#tracker = {
-            enter: (definition) => this.#recordLiveDefinition(definition),
+            enter: (definition, unit, generation) =>
+                this.#recordLiveDefinition(definition, unit, generation),
             leave: () => {},
-            closure: (definition) => this.#recordLiveDefinition(definition),
+            closure: (definition, unit, generation) =>
+                this.#recordLiveDefinition(definition, unit, generation),
             type: (scope, fingerprint) => this.#recordLiveType(scope, fingerprint),
         };
     }
@@ -762,16 +764,23 @@ class ReferenceHotSession implements HotSession {
         return found;
     }
 
-    #recordLiveDefinition(definition: string): void {
+    #recordLiveDefinition(
+        definition: string,
+        unit?: IRUnit,
+        generation?: ReadonlyMap<string, string>,
+    ): void {
         if (this.#loading) return;
-        const fingerprint = this.#currentFingerprints.get(definition);
+        // The caller's generation is authoritative: an old frame still runs the version it was
+        // compiled against, even if the live program has already been swapped.
+        const at = (name: string) => generation?.get(name) ?? this.#currentFingerprints.get(name);
+        const fingerprint = at(definition);
         if (fingerprint === undefined) return;
         addToSet(this.#liveDefinitions, definition, fingerprint);
         // A live frame may resolve any definition its code names on the next iteration.
-        const unit = this.#currentUnits.get(definition);
-        if (!unit) return;
-        for (const reference of referencedDefinitions(unit)) {
-            const referenced = this.#currentFingerprints.get(reference);
+        const running = unit ?? this.#currentUnits.get(definition);
+        if (!running) return;
+        for (const reference of referencedDefinitions(running)) {
+            const referenced = at(reference);
             if (referenced !== undefined) addToSet(this.#liveDefinitions, reference, referenced);
         }
     }

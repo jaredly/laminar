@@ -184,9 +184,13 @@ const frame = (): Frame => ({
  * frame's defining unit. Optional everywhere: a plain run never calls it.
  */
 export type LiveTracker = {
-    enter(definition: string): void;
+    /**
+     * Enter a frame. The unit and its generation let a tracker record the version the code was
+     * compiled against even when the live program has already been swapped.
+     */
+    enter(definition: string, unit?: IRUnit, generation?: ReadonlyMap<string, string>): void;
     leave(definition: string): void;
-    closure(definition: string): void;
+    closure(definition: string, unit?: IRUnit, generation?: ReadonlyMap<string, string>): void;
     type(scope: string, fingerprint: string): void;
 };
 /**
@@ -1224,7 +1228,12 @@ function* runTypedProgram(
             else bind(f, p.pattern, owned(data(args[i])));
         });
         const frameDefinition = live ? callee.unit.definition : undefined;
-        if (live && frameDefinition) live.enter(frameDefinition);
+        if (live && frameDefinition)
+            live.enter(
+                frameDefinition,
+                callee.unit,
+                unitFingerprints?.get(callee.unit) ?? definitionFingerprints,
+            );
         let result: Argument | Raised;
         try {
             result = yield* enter(executeBlock(callee.unit, callee.fn.body, f));
@@ -1530,7 +1539,12 @@ function* runTypedProgram(
                         reusable: false,
                         used: false,
                     };
-                    if (live) live.closure(u.definition ?? u.id);
+                    if (live)
+                        live.closure(
+                            u.definition ?? u.id,
+                            u,
+                            unitFingerprints?.get(u) ?? definitionFingerprints,
+                        );
                     break;
                 }
                 case 'call': {
