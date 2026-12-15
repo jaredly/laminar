@@ -59,8 +59,7 @@ input:focus-visible,
     padding: 23px 0;
     gap: 20px;
 }
-.brand,
-.header-actions {
+.brand {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -106,8 +105,8 @@ button.primary:hover {
 .editor-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    grid-template-areas: 'source inspect' 'source console';
-    grid-template-rows: minmax(0, 1fr) minmax(170px, 0.38fr);
+    grid-template-areas: 'source workspace';
+    grid-template-rows: minmax(0, 1fr);
     gap: 18px;
     flex: 1;
     min-height: 0;
@@ -182,11 +181,8 @@ select {
 .source-panel {
     grid-area: source;
 }
-.compiler-panel {
-    grid-area: inspect;
-}
-.console-panel {
-    grid-area: console;
+.workspace-panel {
+    grid-area: workspace;
 }
 .types-list {
     margin: 0;
@@ -391,12 +387,9 @@ button.type-leaf-toggle:hover {
     border-bottom: 1px solid #283344;
 }
 .output-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     border-bottom: 1px solid #283344;
-    padding: 0 12px 0 8px;
-    gap: 4px;
+    padding: 0 8px;
+    flex-shrink: 0;
 }
 .tabs {
     display: flex;
@@ -405,8 +398,7 @@ button.type-leaf-toggle:hover {
 }
 .tabs button {
     flex-shrink: 0;
-}
-.tabs button {
+    outline-offset: -2px;
     background: transparent;
     border: 0;
     border-radius: 0;
@@ -418,10 +410,6 @@ button.type-leaf-toggle:hover {
 .tabs button[aria-selected='true'] {
     color: #b5ecd4;
     border-bottom-color: #a5e5c8;
-}
-.copy-button {
-    padding: 4px 8px;
-    font-size: 10px;
 }
 .compiler-content {
     flex: 1;
@@ -464,25 +452,25 @@ pre {
 .error-status {
     color: #ffbdc1;
 }
-.console-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 12px 16px;
-    border-bottom: 1px solid #283344;
-    gap: 10px;
+.workspace-toolbar {
+    flex-wrap: wrap;
 }
-.console-heading h2 {
+.workspace-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
-    margin: 0;
 }
 .console-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 120px;
     color: #93a4b8;
     font-size: 10px;
 }
 .status-dot {
+    flex-shrink: 0;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -540,7 +528,6 @@ pre {
 }
 .lower-tabs .tabs button {
     padding: 6px 9px;
-    outline-offset: -2px;
 }
 .session-view {
     flex: 1;
@@ -549,31 +536,15 @@ pre {
     min-height: 0;
     overflow: auto;
 }
-.console-view,
+.workspace-tabpanel,
 .repl-panel {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
 }
-.editor-grid.session-open {
-    grid-template-rows: minmax(0, 0.7fr) minmax(320px, 1fr);
-}
-.session-heading {
-    padding: 6px 12px;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-.session-heading button,
-.session-heading select,
 .repl-actions button {
     padding: 5px 8px;
-}
-.session-heading h2 {
-    margin-right: auto;
-}
-.session-heading .console-status {
-    margin-left: auto;
 }
 .backend-note {
     margin: 0;
@@ -832,9 +803,6 @@ pre {
     font-size: 10px;
 }
 @media (max-width: 850px) {
-    .editor-grid.session-open {
-        grid-template-rows: minmax(300px, 55dvh) 560px 65dvh;
-    }
     .workspace {
         height: auto;
         min-height: 100dvh;
@@ -842,8 +810,8 @@ pre {
     }
     .editor-grid {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-areas: 'source' 'console' 'inspect';
-        grid-template-rows: minmax(300px, 55dvh) 240px 65dvh;
+        grid-template-areas: 'source' 'workspace';
+        grid-template-rows: minmax(300px, 55dvh) minmax(420px, 65dvh);
     }
     .shortcut {
         display: none;
@@ -863,7 +831,7 @@ pre {
     .panel-footer {
         font-size: 9px;
     }
-    .header-actions {
+    .workspace-actions {
         gap: 6px;
     }
 }

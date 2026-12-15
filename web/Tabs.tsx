@@ -8,37 +8,45 @@ export function Tabs<T extends string>({
     setView,
 }: {
     label: string;
-    panel: string;
-    views: readonly { id: T; label: string }[];
+    panel: string | ((view: T) => string);
+    views: readonly { id: T; label: string; disabledReason?: string; describedBy?: string }[];
     view: T;
     setView: (view: T) => void;
 }) {
+    const enabled = views.filter((tab) => !tab.disabledReason);
     return (
         <div className="tabs" role="tablist" aria-label={label}>
-            {views.map((tab, index) => (
+            {views.map((tab) => (
                 <button
+                    type="button"
                     key={tab.id}
                     id={`tab-${tab.id}`}
                     role="tab"
                     aria-selected={view === tab.id}
-                    aria-controls={panel}
+                    aria-controls={typeof panel === 'string' ? panel : panel(tab.id)}
+                    aria-disabled={tab.disabledReason ? true : undefined}
+                    aria-describedby={tab.describedBy}
+                    title={tab.disabledReason}
+                    disabled={!!tab.disabledReason}
                     tabIndex={view === tab.id ? 0 : -1}
                     onClick={() => setView(tab.id)}
                     onKeyDown={(event) => {
+                        const index = enabled.indexOf(tab);
                         const next =
                             event.key === 'ArrowRight'
-                                ? (index + 1) % views.length
+                                ? (index + 1) % enabled.length
                                 : event.key === 'ArrowLeft'
-                                  ? (index + views.length - 1) % views.length
+                                  ? (index + enabled.length - 1) % enabled.length
                                   : event.key === 'Home'
                                     ? 0
                                     : event.key === 'End'
-                                      ? views.length - 1
+                                      ? enabled.length - 1
                                       : -1;
-                        if (next >= 0) {
+                        const nextTab = enabled[next];
+                        if (nextTab) {
                             event.preventDefault();
-                            setView(views[next].id);
-                            document.getElementById(`tab-${views[next].id}`)?.focus();
+                            setView(nextTab.id);
+                            document.getElementById(`tab-${nextTab.id}`)?.focus();
                         }
                     }}
                 >

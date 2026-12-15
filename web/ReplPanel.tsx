@@ -1,7 +1,6 @@
 import { Tabs } from './Tabs.tsx';
 import React from 'react';
 import type { ReplDeclared, ReplDiagnostic, ReplOutcome, ReplSpan } from '../src/repl.ts';
-import type { ReplDriverStatus } from './repl-driver.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
 import type {
     ReplCellEntry,
@@ -12,8 +11,6 @@ import type {
     ReplScope,
 } from './repl-session.ts';
 import type { Repl } from './useRepl.ts';
-import { FilesPanel } from './FilesPanel.tsx';
-import type { MemoryFiles } from './demo-io-host.ts';
 
 const kindLabel = { function: 'fn', constant: 'const', type: 'type', entry: 'expr' } as const;
 
@@ -292,23 +289,12 @@ function ScopeView({ scope, outOfSync }: { scope: ReplScope; outOfSync: boolean 
     );
 }
 
-const statusLabel = (status: ReplDriverStatus) =>
-    status === 'key'
-        ? 'Waiting for keys · focus the terminal'
-        : status === 'input'
-          ? 'Waiting for input'
-          : status === 'running'
-            ? 'Running'
-            : status === 'preparing'
-              ? 'Preparing reload'
-              : 'Idle';
-
 /**
  * A reload proposal above the transcript. It is an `alertdialog` so assistive technology
  * announces it; Continue is focused, Enter activates it, and Escape cancels. Each reason is
  * grouped under the cell whose whole fragment would be removed.
  */
-function ReloadPopover({
+export function ReloadPopover({
     proposal,
     onContinue,
     onCancel,
@@ -366,46 +352,25 @@ function ReloadPopover({
     );
 }
 
-export type ReplPanelProps = {
-    repl: Repl;
-    /** The editor's current source, to compare with the active document. */
-    source: string;
-    /**
-     * The engine the selected backend runs documents and prompt cells on, or `undefined` when
-     * the backend has no in-browser runner.
-     */
-    engine?: ReplCellEngine;
-    onRun: () => void;
-    onStop: () => void;
-    /** Clear the prompt ledger and history; the active document stays. */
-    onReset: () => void;
-    /** Confirm the pending reload proposal. */
-    onReloadContinue: () => void;
-    /** Dismiss the pending reload proposal without changing anything. */
-    onReloadCancel: () => void;
-    files: MemoryFiles;
-};
-
-type SessionView = 'terminal' | 'transcript' | 'scope' | 'files';
+type SessionView = 'terminal' | 'transcript' | 'scope';
 
 export function ReplPanel({
     repl,
     source,
     engine,
-    onRun,
-    onStop,
-    onReset,
-    onReloadContinue,
-    onReloadCancel,
-    files,
-}: ReplPanelProps) {
+    visible,
+}: {
+    repl: Repl;
+    /** The editor's current source, to compare with the active document. */
+    source: string;
+    engine?: ReplCellEngine;
+    visible: boolean;
+}) {
     const { state, draft } = repl;
     const busy = state.running;
     /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
     const promptBlocked = busy || state.proposal !== undefined;
     const [view, setView] = React.useState<SessionView>('terminal');
-    const snapshot = React.useSyncExternalStore(files.subscribe, files.getSnapshot);
-    const showFiles = React.useCallback(() => setView('files'), []);
 
     const last = state.entries.at(-1);
     React.useEffect(() => {
@@ -427,32 +392,32 @@ export function ReplPanel({
     React.useEffect(() => {
         const element = transcript.current;
         if (element) element.scrollTop = element.scrollHeight;
-    }, [state.entries, view]);
+    }, [state.entries, view, visible]);
 
     // While the program waits for a key, the terminal owns the keyboard. An explicit Run always
     // takes it; an automatic run leaves it with someone typing in the source editor and points
     // them at the terminal instead (the focus button below).
     React.useEffect(() => {
-        if (view !== 'terminal' || state.status !== 'key') return;
+        if (!visible || view !== 'terminal' || state.status !== 'key') return;
         if (state.runAutomatic && editingSource()) return;
         terminal.current?.focus();
-    }, [view, state.status, state.runAutomatic]);
+    }, [visible, view, state.status, state.runAutomatic]);
 
     // `getInput` follows the same rule: a background run never pulls focus out of the editor.
     React.useEffect(() => {
-        if (view !== 'terminal' || state.status !== 'input') return;
+        if (!visible || view !== 'terminal' || state.status !== 'input') return;
         if (state.runAutomatic && editingSource()) return;
         input.current?.focus();
-    }, [view, state.status, state.runAutomatic]);
+    }, [visible, view, state.status, state.runAutomatic]);
 
     // Release input ownership when anything finishes, and put the prompt back in reach.
     React.useEffect(() => {
-        if (wasBusy.current && !busy) {
+        if (visible && wasBusy.current && !busy) {
             const focus = document.activeElement;
             if (focus === document.body || panel.current?.contains(focus)) prompt.current?.focus();
         }
         wasBusy.current = busy;
-    }, [busy]);
+    }, [busy, visible]);
 
     const submitPrompt = () => {
         if (promptBlocked || engine === undefined) return;
@@ -462,41 +427,6 @@ export function ReplPanel({
 
     return (
         <div className="repl-panel" ref={panel} data-repl-panel id="repl-panel">
-            <div className="visually-hidden" role="status" aria-live="polite">
-                {state.announcement}
-            </div>
-            <div className="console-heading session-heading">
-                <h2>
-                    Session{' '}
-                    <span className={`status-dot ${busy ? 'active' : ''}`} aria-hidden="true" />
-                    {busy && <span className="visually-hidden"> (running)</span>}
-                </h2>
-                <span className="console-status">{statusLabel(state.status)}</span>
-                <button type="button" onClick={onStop} disabled={!busy}>
-                    Stop
-                </button>
-                <button type="button" className="primary" onClick={onRun} disabled={busy}>
-                    Run
-                </button>
-            </div>
-            {engine === undefined && (
-                <p className="backend-note" role="note">
-                    The selected backend has no in-browser runner. Choose Reference, TypeScript or
-                    Direct Wasm to run the document and use the REPL.
-                </p>
-            )}
-            {state.runError && (
-                <pre className="diagnostic session-run-error" role="alert">
-                    {state.runError}
-                </pre>
-            )}
-            {state.proposal && (
-                <ReloadPopover
-                    proposal={state.proposal}
-                    onContinue={onReloadContinue}
-                    onCancel={onReloadCancel}
-                />
-            )}
             <div className="lower-tabs">
                 <Tabs<SessionView>
                     label="Session views"
@@ -507,10 +437,6 @@ export function ReplPanel({
                         { id: 'terminal', label: 'Terminal' },
                         { id: 'transcript', label: `Transcript (${state.entries.length})` },
                         { id: 'scope', label: outOfSync ? 'Scope · stale' : 'Scope' },
-                        {
-                            id: 'files',
-                            label: snapshot.size ? `Files (${snapshot.size})` : 'Files',
-                        },
                     ]}
                 />
             </div>
@@ -628,7 +554,6 @@ export function ReplPanel({
                         </form>
                     )}
                 </div>
-                <FilesPanel files={files} hidden={view !== 'files'} onWrite={showFiles} />
             </div>
             <form
                 className="repl-form"
@@ -651,14 +576,14 @@ export function ReplPanel({
                     value={draft}
                     onChange={(event) => repl.setDraft(event.target.value)}
                     onKeyDown={(event) => {
-                        // Handled here, and kept from the page's shortcut for the source editor.
+                        // The prompt shortcut submits a cell, never the document.
                         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                             event.preventDefault();
                             event.stopPropagation();
                             submitPrompt();
                         } else if (event.key === 'Escape' && busy) {
                             event.preventDefault();
-                            onStop();
+                            repl.stop();
                         } else if (event.altKey && event.key === 'ArrowUp') {
                             event.preventDefault();
                             repl.recall(-1);
@@ -675,13 +600,10 @@ export function ReplPanel({
                             ? ` · ${state.sessionChars}/${state.sessionLimit} characters retained`
                             : ''}
                     </span>
-                    <button type="button" onClick={onStop} disabled={!busy}>
-                        Stop
-                    </button>
                     <button
                         type="button"
                         onClick={() => {
-                            onReset();
+                            repl.reset();
                             prompt.current?.focus();
                         }}
                     >

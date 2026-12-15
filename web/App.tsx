@@ -1,58 +1,50 @@
-import { Tabs } from './Tabs.tsx';
 import React from 'react';
-import { playgroundExamples as samples, exampleGroups } from './examples.ts';
-import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
-import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
-import { useInspection } from './useInspection.ts';
-import './editor.css';
 import { declaredMode } from '../src/frontend/mode.ts';
-import type { ThrowProvenanceGraph, ThrowSite, TopLevelItem } from '../src/compiler-core.ts';
-import {
-    throwProvenanceLeaves,
-    throwProvenancePaths,
-    throwProvenanceSites,
-} from '../src/compiler-core.ts';
-import { declaredOnlyLabel, leafLabel, siteLabel, type CaseKind } from './throw-labels.ts';
-import { formatSource } from './format-source.ts';
-import { useRepl } from './useRepl.ts';
-import { ReplPanel } from './ReplPanel.tsx';
+import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
+import { FilesPanel } from './FilesPanel.tsx';
+import { ReplPane, ReplStatus } from './ReplPane.tsx';
+import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
+import { Tabs } from './Tabs.tsx';
+import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
 import { MemoryFiles } from './demo-io-host.ts';
+import { playgroundExamples as samples, exampleGroups } from './examples.ts';
+import { formatSource } from './format-source.ts';
+import { useInspection } from './useInspection.ts';
+import { useRepl } from './useRepl.ts';
+import './editor.css';
 
-type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
-const views: { id: View; label: string }[] = [
-    { id: 'types', label: 'Inferred types' },
-    { id: 'code', label: 'Generated source' },
-    { id: 'concrete', label: 'Concrete IR' },
-    { id: 'linear', label: 'Linear IR' },
-    { id: 'optimized', label: 'Optimized IR' },
-    { id: 'typed', label: 'Typed IR' },
-];
+type View = 'repl' | CompilerView | 'files';
 
-// Direct Wasm's text is the lowered module printed as WAT, not the bytes that run.
-const wasmViews = views.map((v) => (v.id === 'code' ? { ...v, label: 'WAT (diagnostic)' } : v));
+function missingRunner(backend: Backend) {
+    const name = backend === 'c' ? 'C' : backend === 'go' ? 'Go' : backends[backend].label;
+    return `The ${name} backend has no in-browser runner. Choose Reference, TypeScript or Direct Wasm to use the REPL.`;
+}
 
 export function App() {
     const [code, setCode] = React.useState(samples.hello.source);
     const [sample, setSample] = React.useState('hello');
     const [backend, setBackend] = React.useState<Backend>(defaultBackend);
-    const [view, setView] = React.useState<View>('types');
-    const [copied, setCopied] = React.useState(false);
+    const [preferredView, setPreferredView] = React.useState<View>('repl');
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';
     React.useEffect(() => setFormatError(''), [code]);
-    /** The engine the selected backend runs on, or undefined when it has no in-browser runner. */
     const engine = replEngine(backend);
+    const disabledReason = engine === undefined ? missingRunner(backend) : undefined;
+    // A forced fallback keeps the REPL preference until the user explicitly chooses a tab.
+    const view = preferredView === 'repl' && disabledReason ? 'code' : preferredView;
+
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const files = React.useMemo(() => new MemoryFiles(), []);
+    const snapshot = React.useSyncExternalStore(files.subscribe, files.getSnapshot);
+    const showFiles = React.useCallback(() => {
+        // Preview newly written files from the REPL without interrupting compiler inspection.
+        if (engine !== undefined)
+            setPreferredView((current) => (current === 'repl' ? 'files' : current));
+    }, [engine]);
     const repl = useRepl(files);
-    /**
-     * Every editor source change is fed to the session, which debounces and prepares only the
-     * newest snapshot. Autoformat and example selection take the same path as typing. A backend
-     * without an in-browser runner schedules nothing: the session stays as it was.
-     */
+    /** Feed the newest editor revision to the session only when its backend can run. */
     const changeCode = (source: string) => {
         setCode(source);
-        // The engine is captured with the revision; the selector alone never starts a run.
         if (engine !== undefined) repl.setEditorSource(source, engine);
     };
     const autoformat = () => {
@@ -69,43 +61,8 @@ export function App() {
     };
     const inspection = useInspection(code, backend);
     const editor = React.useRef<SourceEditorHandle>(null);
-    const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set());
-    const text =
-        view === 'types'
-            ? (inspection.result?.items ?? [])
-                  .map((item) => `${item.name} : ${item.type}`)
-                  .join('\n')
-            : (inspection.result?.[view] ?? '');
-    // Deferred type errors come with output, so the linear view shows them beside its own.
-    const diagnostic =
-        view === 'linear' && inspection.result?.typed
-            ? [inspection.result.error, inspection.result.linearError]
-                  .filter(Boolean)
-                  .join('\n\n') || undefined
-            : inspection.result?.error;
-    React.useEffect(() => {
-        setCopied(false);
-    }, [text]);
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(text);
-            setCopied(true);
-        } catch {
-            setCopied(false);
-        }
-    };
     return (
-        <main
-            className="workspace"
-            onKeyDown={(event) => {
-                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                    // The REPL panel handles its own submit; it must never run the source editor.
-                    if ((event.target as Element).closest('[data-repl-panel]')) return;
-                    event.preventDefault();
-                    run();
-                }
-            }}
-        >
+        <main className="workspace">
             <header className="app-header">
                 <div className="brand">
                     <span className="brand-mark" aria-hidden="true">
@@ -116,27 +73,26 @@ export function App() {
                         <p>Compiler playground</p>
                     </div>
                 </div>
-                <div className="header-actions">
-                    <span className="shortcut">⌘ / Ctrl + Enter to run</span>
-                    <button onClick={repl.stop} disabled={!busy}>
-                        Stop
-                    </button>
-                    <button
-                        className="primary"
-                        onClick={run}
-                        disabled={busy || engine === undefined}
-                        title={
-                            engine === undefined
-                                ? 'The selected backend has no in-browser runner.'
-                                : undefined
-                        }
-                    >
-                        ▶ Run
-                    </button>
-                </div>
+                <span className="shortcut">⌘ / Ctrl + Enter in the editor to run</span>
             </header>
-            <div className="editor-grid session-open">
-                <section className="panel source-panel" aria-label="Source editor">
+            <div className="editor-grid">
+                <section
+                    className="panel source-panel"
+                    aria-label="Source editor"
+                    onKeyDownCapture={(event) => {
+                        if (
+                            (event.metaKey || event.ctrlKey) &&
+                            event.key === 'Enter' &&
+                            event.target instanceof Element &&
+                            event.target.closest('.source-editor')
+                        ) {
+                            // Intercept before CodeJar can handle Enter as a newline.
+                            event.preventDefault();
+                            event.stopPropagation();
+                            run();
+                        }
+                    }}
+                >
                     <div className="panel-toolbar">
                         <div>
                             <span className="eyebrow">01 / SOURCE</span>
@@ -147,7 +103,7 @@ export function App() {
                             <select
                                 value={sample}
                                 onChange={(event) => {
-                                    const key = event.target.value as keyof typeof samples;
+                                    const key = event.target.value;
                                     repl.reset();
                                     setSample(key);
                                     changeCode(samples[key].source);
@@ -193,382 +149,101 @@ export function App() {
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>
-                <section className="panel console-panel" aria-label="Session">
-                    <ReplPanel
-                        repl={repl}
-                        source={code}
-                        engine={engine}
-                        onRun={run}
-                        onStop={repl.stop}
-                        onReset={repl.reset}
-                        onReloadContinue={repl.continueProposal}
-                        onReloadCancel={repl.cancelProposal}
-                        files={files}
-                    />
-                </section>
-                <section className="panel compiler-panel" aria-label="Compiler output">
-                    <div className="panel-toolbar">
+                <section className="panel workspace-panel" aria-label="Workspace">
+                    <div className="panel-toolbar workspace-toolbar">
                         <div>
-                            <span className="eyebrow">02 / INSPECT</span>
-                            <h2>Inside the compiler</h2>
+                            <span className="eyebrow">02 / WORKSPACE</span>
+                            <h2>Workspace</h2>
                         </div>
-                        <label className="select-label">
-                            Backend
-                            <select
-                                value={backend}
-                                onChange={(event) => {
-                                    const next = event.target.value as Backend;
-                                    setBackend(next);
-                                    // The selection alone never reruns or discards the session;
-                                    // queued automatic work follows the new capability inside it.
-                                    repl.setEngine(replEngine(next));
-                                }}
+                        <div className="workspace-actions">
+                            <label className="select-label">
+                                Backend
+                                <select
+                                    value={backend}
+                                    onChange={(event) => {
+                                        const next = event.target.value as Backend;
+                                        setBackend(next);
+                                        // Selection alone never reruns or discards the session.
+                                        repl.setEngine(replEngine(next));
+                                    }}
+                                >
+                                    {Object.entries(backends).map(([key, value]) => (
+                                        <option key={key} value={key}>
+                                            {value.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            <ReplStatus status={repl.state.status} busy={busy} />
+                            <button type="button" onClick={repl.stop} disabled={!busy}>
+                                Stop
+                            </button>
+                            <button
+                                type="button"
+                                className="primary"
+                                onClick={run}
+                                disabled={busy || engine === undefined}
+                                title={disabledReason}
                             >
-                                {Object.entries(backends).map(([key, value]) => (
-                                    <option key={key} value={key}>
-                                        {value.label}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+                                Run
+                            </button>
+                        </div>
                     </div>
                     <div className="output-toolbar">
-                        <Tabs
-                            label="Compiler views"
-                            panel="compiler-view"
-                            views={backend === 'wasm' ? wasmViews : views}
+                        <Tabs<View>
+                            label="Workspace views"
+                            panel={(id) => `workspace-${id}`}
                             view={view}
-                            setView={setView}
+                            setView={setPreferredView}
+                            views={[
+                                {
+                                    id: 'repl',
+                                    label: 'REPL',
+                                    disabledReason,
+                                    describedBy: disabledReason ? 'workspace-repl-note' : undefined,
+                                },
+                                {
+                                    id: 'code',
+                                    // The WAT is a diagnostic view, not the bytes that run.
+                                    label:
+                                        backend === 'wasm'
+                                            ? 'WAT (diagnostic)'
+                                            : 'Generated source',
+                                },
+                                { id: 'types', label: 'Types' },
+                                { id: 'ir', label: 'IR' },
+                                {
+                                    id: 'files',
+                                    label: snapshot.size ? `Files (${snapshot.size})` : 'Files',
+                                },
+                            ]}
                         />
-                        <button
-                            className="copy-button"
-                            disabled={!text || inspection.pending}
-                            onClick={copy}
-                        >
-                            {copied ? 'Copied' : 'Copy'}
-                        </button>
                     </div>
+                    {disabledReason && (
+                        <p className="backend-note" id="workspace-repl-note" role="note">
+                            {disabledReason}
+                        </p>
+                    )}
+                    <ReplPane repl={repl} source={code} engine={engine} visible={view === 'repl'} />
+                    <CompilerPane
+                        view={view === 'repl' || view === 'files' ? undefined : view}
+                        backend={backend}
+                        {...inspection}
+                        dualMode={mode === 'dual'}
+                        onJump={(loc) => editor.current?.focusAt(loc)}
+                    />
                     <div
-                        className="compiler-content"
-                        id="compiler-view"
+                        className="workspace-tabpanel"
+                        id="workspace-files"
                         role="tabpanel"
-                        aria-labelledby={`tab-${view}`}
+                        aria-labelledby="tab-files"
                         tabIndex={0}
-                        aria-busy={inspection.pending}
+                        hidden={view !== 'files'}
                     >
-                        {inspection.pending ? (
-                            <div className="empty-state">Compiling…</div>
-                        ) : view === 'types' ? (
-                            <>
-                                {diagnostic && (
-                                    <pre className="diagnostic" role="alert">
-                                        {diagnostic}
-                                    </pre>
-                                )}
-                                {inspection.result?.items.length ? (
-                                    <InferredTypes
-                                        items={inspection.result.items}
-                                        throwProvenance={inspection.result.throwProvenance}
-                                        effectProvenance={inspection.result.effectProvenance}
-                                        expanded={expanded}
-                                        onToggle={(key) =>
-                                            setExpanded((current) => {
-                                                const next = new Set(current);
-                                                if (!next.delete(key)) next.add(key);
-                                                return next;
-                                            })
-                                        }
-                                        onJump={(loc) => editor.current?.focusAt(loc)}
-                                    />
-                                ) : (
-                                    !diagnostic && (
-                                        <div className="empty-state">
-                                            Add a definition to see its inferred type.
-                                        </div>
-                                    )
-                                )}
-                            </>
-                        ) : (
-                            <>
-                                {diagnostic && (
-                                    <pre className="diagnostic" role="alert">
-                                        {diagnostic}
-                                    </pre>
-                                )}
-                                {text ? (
-                                    <pre className="generated-code">{text}</pre>
-                                ) : (
-                                    !diagnostic && (
-                                        <div className="empty-state">
-                                            {view === 'linear' && mode === 'dual'
-                                                ? 'Linear IR is available for pure mode programs.'
-                                                : 'Add an expression to inspect its output.'}
-                                        </div>
-                                    )
-                                )}
-                            </>
-                        )}
+                        <FilesPanel files={files} hidden={view !== 'files'} onWrite={showFiles} />
                     </div>
-                    <footer className="panel-footer">
-                        <span>
-                            {view === 'types'
-                                ? 'Inferred types of top-level definitions'
-                                : view === 'typed'
-                                  ? 'Generic, typed IR'
-                                  : view === 'optimized'
-                                    ? 'Verified generic optimization IR'
-                                    : view === 'linear'
-                                      ? 'Target-independent linear IR · pure mode'
-                                      : view === 'concrete'
-                                        ? 'Specialized, target-specific IR'
-                                        : 'Emitted source · no native build required'}
-                        </span>
-                        <span
-                            className={diagnostic ? 'error-status' : 'compile-status'}
-                            role="status"
-                        >
-                            {inspection.pending
-                                ? 'Updating…'
-                                : diagnostic
-                                  ? 'Check diagnostics'
-                                  : 'Up to date'}
-                        </span>
-                    </footer>
                 </section>
             </div>
         </main>
-    );
-}
-
-function InferredTypes({
-    items,
-    throwProvenance,
-    effectProvenance,
-    expanded,
-    onToggle,
-    onJump,
-}: {
-    items: TopLevelItem[];
-    throwProvenance: ThrowProvenanceGraph;
-    effectProvenance: ThrowProvenanceGraph;
-    expanded: ReadonlySet<string>;
-    onToggle: (key: string) => void;
-    onJump: (offset: number) => void;
-}) {
-    return (
-        <ol className="types-list">
-            {items.map((item, index) => {
-                const key = `${item.name}:${item.loc}`;
-                const lists: AbbreviatedList[] = [
-                    {
-                        key: `${key}:errors`,
-                        kind: 'error',
-                        span: item.throwsSpan,
-                        title: 'Show thrown errors',
-                        graph: throwProvenance,
-                        cases: item.throws ?? [],
-                    },
-                    {
-                        key: `${key}:effects`,
-                        kind: 'effect',
-                        span: item.effectsSpan,
-                        title: 'Show effects',
-                        graph: effectProvenance,
-                        cases: (item.effects ?? []).map((name) => ({ name, type: name })),
-                    },
-                ];
-                /** The type, with each abbreviation made a button. */
-                const signature: React.ReactNode[] = [];
-                let written = 0;
-                for (const list of lists) {
-                    if (!list.span) continue;
-                    const [start, end] = list.span;
-                    signature.push(
-                        item.type.slice(written, start),
-                        <button
-                            key={list.key}
-                            className={`type-abbreviation ${list.kind}`}
-                            title={list.title}
-                            aria-expanded={expanded.has(list.key)}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                onToggle(list.key);
-                            }}
-                            onKeyDown={(event) => event.stopPropagation()}
-                        >
-                            {item.type.slice(start, end)}
-                        </button>,
-                    );
-                    written = end;
-                }
-                signature.push(item.type.slice(written));
-                return (
-                    <li key={`${index}-${item.loc}`}>
-                        {item.description && (
-                            <div className="type-description">{item.description}</div>
-                        )}
-                        <div
-                            className="type-item"
-                            role="button"
-                            tabIndex={0}
-                            title={`Jump to ${item.name} in the source`}
-                            onClick={() => onJump(item.loc)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                    event.preventDefault();
-                                    onJump(item.loc);
-                                }
-                            }}
-                        >
-                            <span className={`type-kind ${item.kind}`}>
-                                {item.kind === 'entry'
-                                    ? 'expr'
-                                    : item.kind === 'constant'
-                                      ? 'const'
-                                      : 'fn'}
-                            </span>
-                            <span className="type-name">{item.name}</span>
-                            <span className="type-signature">{signature}</span>
-                        </div>
-                        {lists.map(
-                            (list) =>
-                                list.span &&
-                                expanded.has(list.key) && (
-                                    <CaseRoutes
-                                        key={list.key}
-                                        list={list}
-                                        id={item.id}
-                                        onJump={onJump}
-                                    />
-                                ),
-                        )}
-                    </li>
-                );
-            })}
-        </ol>
-    );
-}
-
-/** What one `[N ...]` abbreviation stands for. */
-type AbbreviatedList = {
-    key: string;
-    kind: CaseKind;
-    span?: [number, number];
-    title: string;
-    graph: ThrowProvenanceGraph;
-    cases: { name: string; type: string }[];
-};
-
-/** The cases of an opened abbreviation, each with the routes to where it arises. */
-function CaseRoutes({
-    list: { kind, graph, cases },
-    id,
-    onJump,
-}: {
-    list: AbbreviatedList;
-    id: TopLevelItem['id'];
-    onJump: (offset: number) => void;
-}) {
-    const [expandedCase, setExpandedCase] = React.useState<string | null>(null);
-    /** Whether the open case is showing final sites rather than immediate ones. */
-    const [showLeaves, setShowLeaves] = React.useState(false);
-    const names = new Map(graph.definitions.map((definition) => [definition.id, definition.name]));
-    return (
-        <ul className={`type-cases ${kind}`}>
-            {cases.map((listed) => {
-                const caseOpen = expandedCase === listed.name;
-                const paths = id ? throwProvenancePaths(graph, id, listed.name) : [];
-                const sites = id ? throwProvenanceSites(graph, id, listed.name) : [];
-                const leaves = id ? throwProvenanceLeaves(graph, id, listed.name) : [];
-                const declaredOnly =
-                    paths.length > 0 && paths.every((path) => path.end.kind === 'declared');
-                const count = declaredOnly
-                    ? declaredOnlyLabel(kind)
-                    : `${paths.length} route${paths.length === 1 ? '' : 's'}`;
-                // A toggle only helps when a route leaves this body or ends somewhere other
-                // than the immediate site it shows.
-                const canToggle = paths.some(
-                    (path) =>
-                        path.steps.length > 1 ||
-                        ['declared', 'callback', 'cycle', 'parameter'].includes(path.end.kind),
-                );
-                const siteButton = (
-                    owner: string,
-                    site: ThrowSite,
-                    routes: number = 1,
-                    ending?: string,
-                ) => (
-                    <button
-                        className="type-site"
-                        title="Jump to this site"
-                        onClick={() => onJump(site.loc)}
-                    >
-                        <span className="type-site-line">line {site.line}</span>
-                        {ending ?? siteLabel(owner, site, names)}
-                        {routes > 1 && <span className="type-route-count">×{routes}</span>}
-                    </button>
-                );
-                return (
-                    <li key={listed.name}>
-                        <button
-                            className="type-case"
-                            aria-expanded={caseOpen}
-                            disabled={!id}
-                            onClick={() => {
-                                setShowLeaves(false);
-                                setExpandedCase(caseOpen ? null : listed.name);
-                            }}
-                        >
-                            <span>{listed.type}</span>
-                            {id && <span className="type-site-count">{count}</span>}
-                        </button>
-                        {caseOpen && (
-                            <div className="type-sites">
-                                {showLeaves ? (
-                                    <ul className="type-throw-sites">
-                                        {leaves.map((leaf, at) => (
-                                            <li key={at}>
-                                                {leaf.site ? (
-                                                    siteButton(
-                                                        leaf.owner ?? id!,
-                                                        leaf.site,
-                                                        leaf.count,
-                                                        // A parameter's lens says more than the call that ends it.
-                                                        leaf.end.kind === 'parameter'
-                                                            ? leafLabel(leaf, names, kind)
-                                                            : undefined,
-                                                    )
-                                                ) : (
-                                                    <span className="type-site-end">
-                                                        {leafLabel(leaf, names, kind)}
-                                                    </span>
-                                                )}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                ) : sites.length ? (
-                                    <ul className="type-throw-sites">
-                                        {sites.map((site, at) => (
-                                            <li key={at}>{siteButton(id!, site)}</li>
-                                        ))}
-                                    </ul>
-                                ) : (
-                                    <span className="type-site-end">{declaredOnlyLabel(kind)}</span>
-                                )}
-                                {canToggle && (
-                                    <button
-                                        className="type-leaf-toggle"
-                                        aria-pressed={showLeaves}
-                                        onClick={() => setShowLeaves(!showLeaves)}
-                                    >
-                                        {showLeaves ? 'Show first level' : 'Show final sites'}
-                                    </button>
-                                )}
-                            </div>
-                        )}
-                    </li>
-                );
-            })}
-        </ul>
     );
 }
