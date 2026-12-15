@@ -1,0 +1,21 @@
+<!-- An example host index.html -->
+<html>
+  <body>
+    <script type="module">
+      import { instantiate } from "./laminar_generated/loader.mjs";
+      const source = await WebAssembly.compileStreaming(
+        fetch("./laminar_generated/program.wasm")
+      );
+      console.log(source);
+      const program = instantiate(source);
+      console.log(program);
+      const v = program.platformInit();
+      console.log(v);
+      const v2 = program.platformStep(v, "inc");
+      console.log(v, v2);
+      console.log(program);
+      console.log(program.platformDescribe(v));
+      console.log(program.platformDescribe(v2.value));
+    </script>
+  </body>
+</html>
