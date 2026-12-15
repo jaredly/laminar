@@ -238,7 +238,7 @@ and marked done here. Run targeted tests only (`bun test ./test/<file>.test.ts -
   add a new entry while old code resolves the old one; live agreement accepts a body edit, refuses
   a signature edit, refuses a changed hosted scheme; poll requests appear and can be answered.
 
-### 2. Hot session core and protocol — **complex**
+### 2. Hot session core and protocol — **complex** — **done**
 
 - `src/hot/protocol.ts`: transport-neutral request/event types from section 5.
 - `src/hot/session.ts`: `createHotSession({ load, runtime options, stdout, platform, host })` with
@@ -251,6 +251,21 @@ and marked done here. Run targeted tests only (`bun test ./test/<file>.test.ts -
 - Tests: `test/hot-session.test.ts` — running program state survives a body swap; a cell mutates
   state a later cell observes; type disagreement names the definition; REPL fragment drops are
   reported; cell fault leaves the program running; poll-safe-point draining.
+
+Implementation notes (deviations from the sketch above):
+
+- The adapter owns the run loop and its queues, so `advance` returns `{ kind: 'poll' }` and the
+  host calls it again; `poll()` is a no-op placeholder until an adapter queues work.
+- A declaration-only cell has no program of its own, so `evalCell` registers every definition in
+  the checked program that is not a current document definition — the accepted ledger plus the
+  cell's own declarations — instead of only the new cell's names. Otherwise a later expression
+  cell could not resolve a function declared by an earlier declaration-only cell.
+- Live-type agreement compares only definition scopes. Expression-unit scopes have no counterpart
+  in a candidate document, and a cell's REPL scopes are not part of the program contract.
+- The standalone default cell checker is a `ReplChecker` adapter over `checkReplCell`, because the
+  host-checker interface returns a checked result rather than a REPL outcome.
+- Cells that call a hosted operation must catch its checked error themselves, as in today's REPL;
+  a cell that would suspend for `input`/`key` is refused with `hot-cell-suspends`.
 
 ### 3. CLI `--hot-reload` / `--repl` — **complex**
 

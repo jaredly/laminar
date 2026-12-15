@@ -956,6 +956,10 @@ export type ReplPreparedExpression = {
     kind: 'expression';
     /** Every definition, with the cell's expression as the one executable root. */
     program: TypedProgram;
+    /** The names this cell declared, for a session that registers them in its own table. */
+    declared: ReplDeclared[];
+    /** The source this cell retains, when it declared anything. */
+    fragment?: ReplFragment;
     /** What locates the program's origins for a backend that reports positions. */
     sources: string | SourceRegistry;
     /** The platform whose hosted operations the program may link, when it has one. */
@@ -1021,6 +1025,8 @@ function prepareCheckedCell(
     return {
         kind: 'expression',
         program: checked.program,
+        declared,
+        ...(fragment ? { fragment } : {}),
         sources: checked.sources,
         ...(checked.hosted ? { hosted: checked.hosted } : {}),
         fault,

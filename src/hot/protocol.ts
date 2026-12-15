@@ -1,0 +1,174 @@
+/**
+ * Transport-neutral hot-reload messages (docs/plans/hot-reload.md).
+ *
+ * A browser worker carries these over `postMessage`; the CLI drives the same session directly.
+ * Nothing here names a transport, a DOM type or a Node module. Every request carries a `request`
+ * id, and events report what the session did without echoing it: the client correlates a reply to
+ * a suspension by the suspension's own request id.
+ */
+import type { ReplCell, ReplDeclared, ReplFragment, ReplOutcome, ReplReplayDrop } from '../repl.ts';
+
+/** The engine a session runs. Only `reference` is hot in this landing. */
+export type HotEngine = 'reference' | 'ts' | 'wasm';
+
+/**
+ * What a running program is waiting for. `input` and `key` are the evaluator's built-in host
+ * requests; any other kind is a platform operation the embedding host must complete.
+ */
+export type HotSuspension = { kind: string; payload?: unknown };
+
+/** Where a session is, as a client displays it. */
+export type HotStatus = {
+    kind: 'idle' | 'running' | 'input' | 'key' | 'suspended' | 'exited' | 'failed';
+    /** The selected platform's id, when the document has one. */
+    platform?: string;
+    /** Whether the document has an entry expression to run. */
+    entry: boolean;
+    /** A message for `failed` (and any future diagnostic detail). */
+    detail?: string;
+};
+
+/** One reason a candidate document cannot be hot-swapped onto the running program. */
+export type HotDisagreement = {
+    kind: 'definition' | 'type' | 'platform';
+    /** The definition, hosted operation or platform a message should name. */
+    name: string;
+    /** What the running program has, rendered for a person. */
+    oldType?: string;
+    /** What the candidate would install, rendered for a person. */
+    newType?: string;
+};
+
+/** Open a document, or restart one from scratch. */
+export type HotLoadRequest = {
+    request: number;
+    kind: 'load';
+    source: string;
+    path?: string;
+    /** True when this replaces a running document and discards its state. */
+    full?: boolean;
+    /** The REPL ledger a full reload replays into the new runtime. */
+    accepted?: ReplFragment[];
+    /** Arguments for a document entry that takes them, when an adapter supplies any. */
+    args?: unknown;
+};
+
+/** Check a candidate document against the running program without changing anything. */
+export type HotSwapCheckRequest = {
+    request: number;
+    kind: 'swap-check';
+    source: string;
+    path?: string;
+    accepted: ReplFragment[];
+};
+
+/** Commit the last checked candidate. */
+export type HotSwapApplyRequest = { request: number; kind: 'swap-apply'; token: number };
+
+/** Check and run one REPL cell against the live program and its platform. */
+export type HotEvalRequest = {
+    request: number;
+    kind: 'eval';
+    accepted: ReplFragment[];
+    cell: ReplCell;
+};
+
+/** Answer a suspension. `request` is the id the `suspended` event carried. */
+export type HotReplyRequest = { request: number; kind: 'reply'; value: unknown };
+
+export type HotStatusRequest = { request: number; kind: 'status' };
+export type HotStopRequest = { request: number; kind: 'stop' };
+export type HotResetRequest = { request: number; kind: 'reset' };
+
+/** Every client-to-session message. */
+export type HotRequest =
+    | HotLoadRequest
+    | HotSwapCheckRequest
+    | HotSwapApplyRequest
+    | HotEvalRequest
+    | HotReplyRequest
+    | HotStatusRequest
+    | HotStopRequest
+    | HotResetRequest;
+
+/** A session that has a document and may be run. */
+export type HotReadyEvent = {
+    kind: 'ready';
+    platform?: string;
+    entry: boolean;
+    status: HotStatus;
+};
+
+/** The program wrote to its stdout. `cell` names the REPL cell when a cell wrote it. */
+export type HotOutputEvent = { kind: 'output'; text: string; cell?: string };
+
+/** The checker selected a platform for the document. */
+export type HotPlatformSelectedEvent = { kind: 'platform-selected'; platform: string };
+
+/** A platform operation event the embedding host should observe or forward. */
+export type HotPlatformEvent = { kind: 'platform'; event: unknown };
+
+/** The running program paused at a safe point and needs an answer. */
+export type HotSuspendedEvent = {
+    kind: 'suspended';
+    request: number;
+    suspension: HotSuspension;
+};
+
+/** A candidate was checked: what changed, what would drop, and every disagreement. */
+export type HotSwapCheckedEvent = {
+    kind: 'swap-checked';
+    token: number;
+    changed: string[];
+    drops: ReplReplayDrop[];
+    disagreements: HotDisagreement[];
+};
+
+/** A candidate was committed while the program kept running. */
+export type HotSwappedEvent = {
+    kind: 'swapped';
+    token: number;
+    changed: string[];
+    survivors: ReplFragment[];
+    declared: ReplDeclared[];
+};
+
+/** The candidate did not check, or its replay failed; nothing was adopted. */
+export type HotSwapRejectedEvent = { kind: 'swap-rejected'; message: string };
+
+/** One REPL cell finished, however it ended. */
+export type HotCellCompleteEvent = { kind: 'cell-complete'; outcome: ReplOutcome };
+
+/** The document's entry returned or threw, for adapters that report a program outcome. */
+export type HotDocumentCompleteEvent = {
+    kind: 'document-complete';
+    value?: unknown;
+    message?: string;
+    /** Deferred type errors the run accepted, rendered; empty when there were none. */
+    typeErrors: string;
+};
+
+/** The program stopped. */
+export type HotExitEvent = { kind: 'exit'; status?: number };
+
+/** The session's current status, in reply to a `status` request. */
+export type HotStatusEvent = { kind: 'status'; status: HotStatus };
+
+/** The session could not carry out a request. */
+export type HotFailedEvent = { kind: 'failed'; message: string };
+
+/** Every session-to-client message. */
+export type HotEvent =
+    | HotReadyEvent
+    | HotOutputEvent
+    | HotPlatformSelectedEvent
+    | HotPlatformEvent
+    | HotSuspendedEvent
+    | HotSwapCheckedEvent
+    | HotSwappedEvent
+    | HotSwapRejectedEvent
+    | HotCellCompleteEvent
+    | HotDocumentCompleteEvent
+    | HotExitEvent
+    | HotStatusEvent
+    | HotFailedEvent;

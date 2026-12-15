@@ -9,6 +9,7 @@
  * This module is browser-safe: it reads typed IR and semantic types only.
  */
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { printSemanticType } from '../typed-ir/print-typed.ts';
 import {
     flowKey,
@@ -76,19 +77,59 @@ export function programDefinitionFingerprints(program: TypedProgram): Map<string
 }
 
 /**
- * The fingerprints of every semantic type a unit mentions: its signature, instructions' flow
- * types, patterns, cleanups, bindings and closures (loans carry no type of their own). The
- * live-type agreement check asks whether a type a running frame produced still occurs in the new
- * definition's IR. Origins are ignored.
+ * The definitions a unit names directly through `global` instructions, including inside nested
+ * blocks and every function body. A live frame keeps the definitions it may resolve next alive,
+ * not only the one it is running.
  */
-export function collectTypeFingerprints(unit: IRUnit): Set<string> {
-    const quantified = unit.signature.quantified;
+export function referencedDefinitions(unit: IRUnit): Set<string> {
     const found = new Set<string>();
+    const block = (b: IRBlock): void => {
+        b.instructions.forEach(visit);
+    };
+    const visit = (i: Instruction): void => {
+        if (i.op === 'global') found.add(i.instance.definition);
+        nestedBlocks(i).forEach(block);
+    };
+    block(unit.entry);
+    unit.functions.forEach((fn) => block(fn.body));
+    return found;
+}
+
+/**
+ * A definition's short name for a message: the authored name after `unit/definition/`, or the
+ * last path segment of any other identity.
+ */
+export function definitionDisplayName(definition: string): string {
+    const marker = '/definition/';
+    const at = definition.lastIndexOf(marker);
+    if (at >= 0) {
+        const encoded = definition.slice(at + marker.length);
+        try {
+            const declaration = decodeDeclarationIdentity(decodeURIComponent(encoded));
+            const name = declaration?.path.at(-1);
+            if (name) return name;
+        } catch {
+            // Not a declaration identity this module can decode; show its encoded name.
+        }
+        if (encoded) return encoded;
+    }
+    return definition.split('/').at(-1) ?? definition;
+}
+
+/**
+ * Visit every semantic type a unit mentions: its signature, instructions' flow types, patterns,
+ * cleanups, bindings and closures (loans carry no type of their own). Origins are ignored.
+ */
+function collectTypeUniverse(
+    unit: IRUnit,
+    record: (fingerprint: string, type: SemanticType) => void,
+): void {
+    const quantified = unit.signature.quantified;
     const type = (t: SemanticType) => {
-        found.add(typeFingerprint(t, quantified));
+        record(typeFingerprint(t, quantified), t);
     };
     const flow = (t: SemanticFlow) => {
-        found.add(flowFingerprint(t, quantified));
+        record(flowFingerprint(t, quantified), t.tag === 'flow' ? t.read : t.value);
     };
     const pattern = (p: IRPattern): void => {
         type(p.type);
@@ -182,6 +223,24 @@ export function collectTypeFingerprints(unit: IRUnit): Set<string> {
         block(fn.body);
     });
     block(unit.entry);
+}
+
+/**
+ * The fingerprints of every semantic type a unit mentions. The live-type agreement check asks
+ * whether a type a running frame produced still occurs in the new definition's IR.
+ */
+export function collectTypeFingerprints(unit: IRUnit): Set<string> {
+    const found = new Set<string>();
+    collectTypeUniverse(unit, (fingerprint) => found.add(fingerprint));
+    return found;
+}
+
+/** The same universe rendered as types, so a disagreement can show what a live value had. */
+export function collectTypeFingerprintTypes(unit: IRUnit): Map<string, SemanticType> {
+    const found = new Map<string, SemanticType>();
+    collectTypeUniverse(unit, (fingerprint, type) => {
+        if (!found.has(fingerprint)) found.set(fingerprint, type);
+    });
     return found;
 }
 

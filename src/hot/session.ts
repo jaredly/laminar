@@ -1,0 +1,788 @@
+/**
+ * A transport-neutral hot session for the reference evaluator (docs/plans/hot-reload.md).
+ *
+ * The session owns the program definition table, the REPL table layered above it, the live
+ * tracker and the pending swap. A host drives the running program through `advance`/`resume`;
+ * every suspension and every `poll` is a safe point at which the host may check and apply a swap
+ * or evaluate a cell. Nothing here imports Node or web APIs: a worker, a test or the CLI supplies
+ * the document loader, the host operations and the output channel.
+ */
+import { BackendDiagnostic } from '../backend/target.ts';
+import {
+    startTypedProgram,
+    type Execution,
+    type ForeignOperation,
+    type LiveTracker,
+} from '../eval-typed.ts';
+import type { HostRequest } from '../eval-tasks.ts';
+import { decodeDeclarationIdentity } from '../frontend/identity.ts';
+import {
+    checkReplCell,
+    defaultReplLimits,
+    prepareReplCell,
+    replayReplLedger,
+    type ReplCell,
+    type ReplCheckedItem,
+    type ReplChecker,
+    type ReplDeclared,
+    type ReplFragment,
+    type ReplLimits,
+    type ReplOutcome,
+    type ReplReplayDrop,
+} from '../repl.ts';
+import type { SourceRegistry } from '../sources.ts';
+import type { IRUnit, IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
+import {
+    collectTypeFingerprintTypes,
+    collectTypeFingerprints,
+    definitionDisplayName,
+    programDefinitionFingerprints,
+    readableSignature,
+    readableType,
+    referencedDefinitions,
+    schemeFingerprint,
+} from './fingerprint.ts';
+import type { HotDisagreement, HotStatus, HotSuspension } from './protocol.ts';
+import { DefinitionTable } from './table.ts';
+
+/** What a checked document gives the session. */
+export type HotProgramInfo = {
+    program: TypedProgram;
+    /** Where the program's origins live, for a checker that reports positions. */
+    sources?: string | SourceRegistry;
+    platform?: string;
+    /** The hosted operations a platform document links, so their schemes join the contract. */
+    hosted?: { platform: string; operations: readonly { id: string }[] };
+    /** Whether the document has an entry expression to run; defaults to whether it has one. */
+    entry?: boolean;
+};
+
+/** Opens (or re-opens) one document for the session. */
+export type HotDocumentLoader = (
+    source: string,
+    path?: string,
+) => { ok: true; info: HotProgramInfo } | { ok: false; message: string };
+
+export type HotSessionOptions = {
+    loadDocument: HotDocumentLoader;
+    /**
+     * A checker that sees the document as well as the ledger and the cell. The web playground
+     * supplies its prompt checker; without one a cell is checked as standalone source.
+     */
+    makeCellChecker?: (source: string, path?: string) => ReplChecker | undefined;
+    /** Host implementations of selected platform operations, by canonical identity. */
+    foreign?: ReadonlyMap<string, ForeignOperation>;
+    stdout?: (text: string) => void;
+    limits?: Partial<ReplLimits>;
+    /** In hot mode, how many evaluator instructions may pass between safe points. */
+    pollEvery?: number;
+};
+
+/** What one `advance` or `resume` did. */
+export type HotStep =
+    /** A safe point: the host may do work, then call `advance` again. */
+    | { kind: 'poll' }
+    | { kind: 'suspended'; request: number; suspension: HotSuspension }
+    | { kind: 'complete'; value: unknown }
+    | { kind: 'error'; message: string; diagnostic?: unknown }
+    | { kind: 'idle' };
+
+/** The outcome of checking a candidate without changing the running system. */
+export type HotSwapCheck =
+    | {
+          ok: true;
+          token: number;
+          changed: string[];
+          drops: ReplReplayDrop[];
+          disagreements: HotDisagreement[];
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+      }
+    | { ok: false; message: string };
+
+/** The outcome of committing the last checked candidate or a full reload. */
+export type HotSwapApply =
+    | { ok: true; changed: string[]; survivors: ReplFragment[]; declared: ReplDeclared[] }
+    | { ok: false; message: string };
+
+export type HotFullReload =
+    | {
+          ok: true;
+          status: HotStatus;
+          survivors: ReplFragment[];
+          declared: ReplDeclared[];
+          drops: ReplReplayDrop[];
+      }
+    | { ok: false; message: string };
+
+export type HotSession = {
+    readonly currentSource: string | undefined;
+    readonly currentPath: string | undefined;
+    /** The current document source (the same value as `currentSource`). */
+    readonly source: string | undefined;
+    readonly program: TypedProgram | undefined;
+    readonly platform: string | undefined;
+    /** Load and register a document. The entry, if any, runs from the next `advance`. */
+    start(
+        source: string,
+        path?: string,
+    ): { ok: true; status: HotStatus } | { ok: false; message: string };
+    /** Drive the running program to its next safe point, suspension or end. */
+    advance(answer?: unknown): HotStep;
+    /** Answer a suspension by request id. */
+    resume(request: number, value: unknown): HotStep;
+    /** A safe point for a host that owns a queue; no queue exists yet in this landing. */
+    poll(): HotStep | undefined;
+    /** Check and, when it has an expression, run a cell against the live tables. */
+    evalCell(accepted: readonly ReplFragment[], cell: ReplCell): ReplOutcome;
+    /** Check a candidate and report agreement and REPL drops without mutating anything. */
+    checkSwap(
+        source: string,
+        path: string | undefined,
+        accepted: readonly ReplFragment[],
+    ): HotSwapCheck;
+    /** Register the last checked candidate; the running program keeps its frames and state. */
+    applySwap(token: number): HotSwapApply;
+    /** Discard state, load a document fresh, and replay the REPL ledger's survivors. */
+    fullReload(
+        source: string,
+        path: string | undefined,
+        accepted: readonly ReplFragment[],
+    ): HotFullReload;
+    status(): HotStatus;
+    /** Drop the running program. */
+    stop(): void;
+    /** Clear the tables and all session state. */
+    reset(): void;
+};
+
+type HostedFingerprints = {
+    platform: string;
+    operations: Map<string, { fingerprint: string; scheme: IRScheme }>;
+};
+
+type PendingSwap = {
+    token: number;
+    source: string;
+    path?: string;
+    program: TypedProgram;
+    platform?: string;
+    fingerprints: Map<string, string>;
+    units: Map<string, IRUnit>;
+    hosted?: HostedFingerprints;
+    changed: string[];
+    drops: ReplReplayDrop[];
+    disagreements: HotDisagreement[];
+    survivors: ReplFragment[];
+    declared: ReplDeclared[];
+};
+
+const messageOf = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error);
+
+const unitMap = (program: TypedProgram): Map<string, IRUnit> => {
+    const units = new Map<string, IRUnit>();
+    for (const unit of program.units) if (unit.definition) units.set(unit.definition, unit);
+    return units;
+};
+
+/** The hosted operations' scheme fingerprints, matched against the program's imports. */
+function hostedFingerprints(info: HotProgramInfo): HostedFingerprints | undefined {
+    const platform = info.hosted?.platform ?? info.platform;
+    if (!platform && !info.hosted) return undefined;
+    const operations = new Map<string, { fingerprint: string; scheme: IRScheme }>();
+    for (const operation of info.hosted?.operations ?? []) {
+        const scheme = info.program.imports.find((entry) => entry.definition === operation.id);
+        if (scheme)
+            operations.set(operation.id, { fingerprint: schemeFingerprint(scheme), scheme });
+    }
+    return { platform: platform ?? '', operations };
+}
+
+/** `Console.print` for a hosted operation's canonical identity, or its last path segment. */
+function hostedDisplayName(definition: string): string {
+    const encoded = definition.split('/definition/')[1];
+    if (encoded) {
+        try {
+            const declaration = decodeDeclarationIdentity(decodeURIComponent(encoded));
+            if (declaration) return declaration.path.join('.');
+        } catch {
+            // An identity this module cannot decode still has a short name.
+        }
+    }
+    return definitionDisplayName(definition);
+}
+
+/**
+ * The standalone default: check the ledger and the cell as one source. `checkReplCell` reports a
+ * session outcome rather than a host checker result, so this adapter carries the declaration and
+ * expression inventory across; the outer check recomputes its ledger from those items.
+ */
+const standaloneChecker: ReplChecker = (request) => {
+    const checked = checkReplCell(request.accepted, request.cell);
+    if (checked.kind === 'error')
+        return { program: emptyProgram(), items: [], diagnostics: [...checked.diagnostics] };
+    if (checked.kind === 'noop') return { program: emptyProgram(), items: [], diagnostics: [] };
+    const items: ReplCheckedItem[] = checked.declared.map((declared) => ({
+        name: declared.name,
+        kind: declared.kind,
+        type: declared.type ?? '',
+        loc: Number.MAX_SAFE_INTEGER,
+    }));
+    if (checked.expression)
+        items.push({
+            name: 'entry',
+            kind: 'entry',
+            type: checked.expression.type,
+            loc: Number.MAX_SAFE_INTEGER,
+        });
+    return {
+        program: checked.program,
+        items,
+        diagnostics: [],
+        sources: checked.sources,
+        ...(checked.hosted ? { hosted: checked.hosted } : {}),
+    };
+};
+
+const emptyProgram = (): TypedProgram => ({ schemaVersion: 1, imports: [], units: [] });
+
+const addToSet = <K, V>(map: Map<K, Set<V>>, key: K, value: V): void => {
+    const set = map.get(key);
+    if (set) set.add(value);
+    else map.set(key, new Set([value]));
+};
+
+class ReferenceHotSession implements HotSession {
+    readonly #options: HotSessionOptions;
+    readonly #limits: ReplLimits;
+    readonly #pollEvery: number;
+    readonly #tracker: LiveTracker;
+
+    #programTable = new DefinitionTable();
+    #replTable = this.#programTable.overlay();
+    #unitFingerprints = new WeakMap<IRUnit, ReadonlyMap<string, string>>();
+    #liveDefinitions = new Map<string, Set<string>>();
+    #liveTypes = new Map<string, Set<string>>();
+
+    #currentProgram: TypedProgram | undefined;
+    #currentSource: string | undefined;
+    #currentPath: string | undefined;
+    #currentFingerprints = new Map<string, string>();
+    #currentUnits = new Map<string, IRUnit>();
+    #currentHosted: HostedFingerprints | undefined;
+    #platform: string | undefined;
+    #entry = false;
+
+    #execution: Execution | undefined;
+    #pendingRequest: number | undefined;
+    #pending: PendingSwap | undefined;
+    #requestCounter = 0;
+    #tokenCounter = 0;
+    #loading = false;
+    #status: HotStatus = { kind: 'idle', entry: false };
+
+    constructor(options: HotSessionOptions) {
+        this.#options = options;
+        this.#limits = { ...defaultReplLimits, ...options.limits };
+        this.#pollEvery = options.pollEvery ?? 1_000;
+        this.#tracker = {
+            enter: (definition) => this.#recordLiveDefinition(definition),
+            leave: () => {},
+            closure: (definition) => this.#recordLiveDefinition(definition),
+            type: (scope, fingerprint) => this.#recordLiveType(scope, fingerprint),
+        };
+    }
+
+    get currentSource(): string | undefined {
+        return this.#currentSource;
+    }
+    get currentPath(): string | undefined {
+        return this.#currentPath;
+    }
+    get source(): string | undefined {
+        return this.#currentSource;
+    }
+    get program(): TypedProgram | undefined {
+        return this.#currentProgram;
+    }
+    get platform(): string | undefined {
+        return this.#platform;
+    }
+
+    start(
+        source: string,
+        path?: string,
+    ): { ok: true; status: HotStatus } | { ok: false; message: string } {
+        const loaded = this.#options.loadDocument(source, path);
+        if (!loaded.ok) return { ok: false, message: loaded.message };
+        const info = loaded.info;
+
+        this.#resetState();
+        this.#currentProgram = info.program;
+        this.#currentSource = source;
+        this.#currentPath = path;
+        this.#entry = info.entry ?? info.program.units.some((unit) => !unit.definition);
+        this.#currentFingerprints = programDefinitionFingerprints(info.program);
+        this.#currentUnits = unitMap(info.program);
+        this.#currentHosted = hostedFingerprints(info);
+        this.#platform = info.hosted?.platform ?? info.platform;
+        this.#registerDefinitions(info.program);
+
+        if (this.#entry) {
+            this.#execution = this.#startProgram(info.program, new Set());
+            this.#status = this.#statusOf('running');
+        } else {
+            this.#status = this.#statusOf('idle');
+        }
+        return { ok: true, status: this.status() };
+    }
+
+    advance(answer?: unknown): HotStep {
+        const execution = this.#execution;
+        if (!execution) return { kind: 'idle' };
+        this.#pendingRequest = undefined;
+        let resume = answer;
+        for (;;) {
+            let step: IteratorResult<HostRequest, unknown>;
+            try {
+                step = execution.next(resume);
+            } catch (error) {
+                this.#execution = undefined;
+                this.#status = this.#statusOf('failed', messageOf(error));
+                return { kind: 'error', message: messageOf(error), diagnostic: error };
+            }
+            resume = undefined;
+            if (step.done) {
+                this.#execution = undefined;
+                this.#status = this.#statusOf('exited');
+                return { kind: 'complete', value: step.value };
+            }
+            const request = step.value;
+            // A safe point. Returning to the host lets it process messages or queued work; the
+            // next `advance` continues the same program.
+            if (request.op === 'poll') return { kind: 'poll' };
+            const id = ++this.#requestCounter;
+            this.#pendingRequest = id;
+            const suspension: HotSuspension =
+                request.op === 'platform'
+                    ? {
+                          kind: request.kind,
+                          ...(request.payload !== undefined ? { payload: request.payload } : {}),
+                      }
+                    : { kind: request.op };
+            this.#status = this.#statusOf(
+                request.op === 'input' ? 'input' : request.op === 'key' ? 'key' : 'suspended',
+            );
+            return { kind: 'suspended', request: id, suspension };
+        }
+    }
+
+    resume(request: number, value: unknown): HotStep {
+        if (this.#pendingRequest !== request)
+            return {
+                kind: 'error',
+                message: `No pending request ${request}; the program is not waiting for it`,
+            };
+        return this.advance(value);
+    }
+
+    poll(): HotStep | undefined {
+        // Adapters own their queues in this landing; a future phase will drain one here.
+        return undefined;
+    }
+
+    evalCell(accepted: readonly ReplFragment[], cell: ReplCell): ReplOutcome {
+        const check = this.#checker(this.#currentSource ?? '', this.#currentPath);
+        const prepared = prepareReplCell(accepted, cell, { check, limits: this.#limits });
+        if (prepared.kind === 'done') return prepared.outcome;
+        // A declaration-only cell has no program of its own, so its definitions are registered
+        // by the next expression cell that includes the ledger. Everything in this program that
+        // is not part of the document is the accepted ledger plus this cell's declarations.
+        const definitions = this.#cellDefinitions(prepared.program);
+        let execution: Execution;
+        try {
+            execution = startTypedProgram(prepared.program, {
+                link: {
+                    table: this.#replTable,
+                    definitions,
+                    unitFingerprints: this.#unitFingerprints,
+                    live: this.#tracker,
+                },
+                maxSteps: this.#limits.maxSteps,
+                pollEvery: this.#pollEvery,
+                ...(this.#options.stdout ? { stdout: this.#options.stdout } : {}),
+                ...(this.#options.foreign ? { foreign: this.#options.foreign } : {}),
+            });
+        } catch (error) {
+            return prepared.fault(error);
+        }
+        for (;;) {
+            let step;
+            try {
+                step = execution.next();
+            } catch (error) {
+                return prepared.fault(error);
+            }
+            if (step.done) return prepared.finish(step.value);
+            if (step.value.op === 'poll') continue;
+            // The program owns input and key; a cell that would wait would hang the session.
+            return prepared.fault(
+                new BackendDiagnostic(
+                    'hot-cell-suspends',
+                    'A REPL cell cannot wait for input; the running program owns input',
+                ),
+            );
+        }
+    }
+
+    checkSwap(
+        source: string,
+        path: string | undefined,
+        accepted: readonly ReplFragment[],
+    ): HotSwapCheck {
+        const loaded = this.#options.loadDocument(source, path);
+        if (!loaded.ok) return { ok: false, message: loaded.message };
+        const info = loaded.info;
+        const fingerprints = programDefinitionFingerprints(info.program);
+        const units = unitMap(info.program);
+        const hosted = hostedFingerprints(info);
+        const disagreements = this.#disagreements(fingerprints, units, hosted);
+
+        const changed: string[] = [];
+        const identities = new Set([...this.#currentFingerprints.keys(), ...fingerprints.keys()]);
+        for (const definition of identities)
+            if (this.#currentFingerprints.get(definition) !== fingerprints.get(definition))
+                changed.push(definitionDisplayName(definition));
+        changed.sort();
+
+        const replay = replayReplLedger(accepted, this.#checker(source, path), this.#limits);
+        if (replay.kind === 'aborted') return { ok: false, message: replay.message };
+
+        const token = ++this.#tokenCounter;
+        this.#pending = {
+            token,
+            source,
+            path,
+            program: info.program,
+            platform: info.hosted?.platform ?? info.platform,
+            fingerprints,
+            units,
+            hosted,
+            changed,
+            drops: replay.drops,
+            disagreements,
+            survivors: replay.survivors,
+            declared: replay.declared,
+        };
+        return {
+            ok: true,
+            token,
+            changed,
+            drops: replay.drops,
+            disagreements,
+            survivors: replay.survivors,
+            declared: replay.declared,
+        };
+    }
+
+    applySwap(token: number): HotSwapApply {
+        const pending = this.#pending;
+        if (!pending || pending.token !== token)
+            return { ok: false, message: `No checked candidate ${token} to apply` };
+        this.#pending = undefined;
+
+        // Register the candidate's definitions while nothing new is live: the running frames
+        // keep the fingerprints they were compiled against.
+        this.#registerDefinitions(pending.program);
+        this.#currentProgram = pending.program;
+        this.#currentSource = pending.source;
+        this.#currentPath = pending.path;
+        this.#currentFingerprints = pending.fingerprints;
+        this.#currentUnits = pending.units;
+        this.#currentHosted = pending.hosted;
+        this.#platform = pending.platform;
+        this.#refreshRepl(pending.source, pending.path, pending.survivors);
+
+        return {
+            ok: true,
+            changed: pending.changed,
+            survivors: pending.survivors,
+            declared: pending.declared,
+        };
+    }
+
+    fullReload(
+        source: string,
+        path: string | undefined,
+        accepted: readonly ReplFragment[],
+    ): HotFullReload {
+        const started = this.start(source, path);
+        if (!started.ok) return started;
+        const replay = replayReplLedger(accepted, this.#checker(source, path), this.#limits);
+        if (replay.kind === 'aborted') return { ok: false, message: replay.message };
+        this.#refreshRepl(source, path, replay.survivors);
+        return {
+            ok: true,
+            status: this.status(),
+            survivors: replay.survivors,
+            declared: replay.declared,
+            drops: replay.drops,
+        };
+    }
+
+    status(): HotStatus {
+        return { ...this.#status };
+    }
+
+    stop(): void {
+        this.#execution = undefined;
+        this.#pendingRequest = undefined;
+        this.#status = this.#statusOf(this.#entry ? 'exited' : 'idle');
+    }
+
+    reset(): void {
+        this.#resetState();
+    }
+
+    #statusOf(kind: HotStatus['kind'], detail?: string): HotStatus {
+        return {
+            kind,
+            ...(this.#platform ? { platform: this.#platform } : {}),
+            entry: this.#entry,
+            ...(detail !== undefined ? { detail } : {}),
+        };
+    }
+
+    #checker(source: string, path: string | undefined): ReplChecker {
+        return this.#options.makeCellChecker?.(source, path) ?? standaloneChecker;
+    }
+
+    #startProgram(program: TypedProgram, definitions: ReadonlySet<string>): Execution {
+        return startTypedProgram(program, {
+            link: {
+                table: this.#programTable,
+                definitions,
+                unitFingerprints: this.#unitFingerprints,
+                live: this.#tracker,
+            },
+            pollEvery: this.#pollEvery,
+            ...(this.#options.stdout ? { stdout: this.#options.stdout } : {}),
+            ...(this.#options.foreign ? { foreign: this.#options.foreign } : {}),
+        });
+    }
+
+    /** Every definition in a cell's program that is not part of the current document. */
+    #cellDefinitions(program: TypedProgram): Set<string> {
+        const definitions = new Set<string>();
+        for (const unit of program.units)
+            if (unit.definition && !this.#currentFingerprints.has(unit.definition))
+                definitions.add(unit.definition);
+        return definitions;
+    }
+
+    /** Evaluate a program's definitions into a table, ignoring live events while loading. */
+    #registerDefinitions(program: TypedProgram, table = this.#programTable): void {
+        const previous = this.#loading;
+        this.#loading = true;
+        try {
+            this.#drain(
+                startTypedProgram(program, {
+                    link: {
+                        table,
+                        definitionsOnly: true,
+                        unitFingerprints: this.#unitFingerprints,
+                        live: this.#tracker,
+                    },
+                    maxSteps: this.#limits.maxSteps,
+                }),
+                'A definition suspended while loading',
+            );
+        } finally {
+            this.#loading = previous;
+        }
+    }
+
+    /**
+     * Rebuild the REPL table above the (possibly new) program table. Survivors are re-checked
+     * against the candidate and their definitions registered, so a later cell resolves them at
+     * the candidate's fingerprints. The old table and its entries are left behind unread.
+     */
+    #refreshRepl(
+        source: string,
+        path: string | undefined,
+        survivors: readonly ReplFragment[],
+    ): void {
+        this.#replTable = this.#programTable.overlay();
+        const check = this.#options.makeCellChecker?.(source, path);
+        const prior: ReplFragment[] = [];
+        for (const fragment of survivors) {
+            const prepared = prepareReplCell(
+                prior,
+                { id: fragment.id, text: fragment.text },
+                { ...(check ? { check } : {}), limits: this.#limits },
+            );
+            prior.push(fragment);
+            if (prepared.kind === 'done') continue;
+            this.#drain(
+                startTypedProgram(prepared.program, {
+                    link: {
+                        table: this.#replTable,
+                        definitions: this.#cellDefinitions(prepared.program),
+                        definitionsOnly: true,
+                        unitFingerprints: this.#unitFingerprints,
+                        live: this.#tracker,
+                    },
+                    maxSteps: this.#limits.maxSteps,
+                }),
+                'A REPL definition suspended while loading',
+            );
+        }
+    }
+
+    /** Every reason the candidate cannot replace the running definitions. */
+    #disagreements(
+        fingerprints: Map<string, string>,
+        units: Map<string, IRUnit>,
+        hosted: HostedFingerprints | undefined,
+    ): HotDisagreement[] {
+        const found: HotDisagreement[] = [];
+        const add = (disagreement: HotDisagreement): void => {
+            if (
+                found.some(
+                    (one) =>
+                        one.kind === disagreement.kind &&
+                        one.name === disagreement.name &&
+                        one.oldType === disagreement.oldType &&
+                        one.newType === disagreement.newType,
+                )
+            )
+                return;
+            found.push(disagreement);
+        };
+
+        for (const [definition, live] of this.#liveDefinitions) {
+            const next = fingerprints.get(definition);
+            // Removing a live definition is allowed: old code keeps its old entry.
+            if (next === undefined) continue;
+            for (const old of live) {
+                if (old === next) continue;
+                const oldUnit = this.#currentUnits.get(definition);
+                const newUnit = units.get(definition);
+                add({
+                    kind: 'definition',
+                    name: definitionDisplayName(definition),
+                    ...(oldUnit ? { oldType: readableSignature(oldUnit.signature) } : {}),
+                    ...(newUnit ? { newType: readableSignature(newUnit.signature) } : {}),
+                });
+            }
+        }
+
+        for (const [scope, live] of this.#liveTypes) {
+            const oldUnit = this.#currentUnits.get(scope);
+            const newUnit = units.get(scope);
+            // Only definition scopes: an expression unit has no counterpart to compare with.
+            if (!oldUnit || !newUnit) continue;
+            const universe = collectTypeFingerprints(newUnit);
+            const oldTypes = collectTypeFingerprintTypes(oldUnit);
+            for (const old of live) {
+                if (universe.has(old)) continue;
+                const type = oldTypes.get(old);
+                add({
+                    kind: 'type',
+                    name: definitionDisplayName(scope),
+                    ...(type ? { oldType: readableType(type, oldUnit.signature.quantified) } : {}),
+                });
+            }
+        }
+
+        const current = this.#currentHosted;
+        if (!current || !hosted || current.platform !== hosted.platform) {
+            if ((current?.platform ?? undefined) !== (hosted?.platform ?? undefined))
+                add({
+                    kind: 'platform',
+                    name: 'platform',
+                    ...(current ? { oldType: current.platform } : {}),
+                    ...(hosted ? { newType: hosted.platform } : {}),
+                });
+        } else {
+            for (const [operation, old] of current.operations) {
+                const next = hosted.operations.get(operation);
+                if (!next) {
+                    add({
+                        kind: 'definition',
+                        name: hostedDisplayName(operation),
+                        oldType: readableSignature(old.scheme),
+                    });
+                    continue;
+                }
+                if (next.fingerprint === old.fingerprint) continue;
+                add({
+                    kind: 'definition',
+                    name: hostedDisplayName(operation),
+                    oldType: readableSignature(old.scheme),
+                    newType: readableSignature(next.scheme),
+                });
+            }
+        }
+        return found;
+    }
+
+    #recordLiveDefinition(definition: string): void {
+        if (this.#loading) return;
+        const fingerprint = this.#currentFingerprints.get(definition);
+        if (fingerprint === undefined) return;
+        addToSet(this.#liveDefinitions, definition, fingerprint);
+        // A live frame may resolve any definition its code names on the next iteration.
+        const unit = this.#currentUnits.get(definition);
+        if (!unit) return;
+        for (const reference of referencedDefinitions(unit)) {
+            const referenced = this.#currentFingerprints.get(reference);
+            if (referenced !== undefined) addToSet(this.#liveDefinitions, reference, referenced);
+        }
+    }
+
+    #recordLiveType(scope: string, fingerprint: string): void {
+        if (this.#loading) return;
+        addToSet(this.#liveTypes, scope, fingerprint);
+    }
+
+    /** Run a definitions-only program to completion; polls continue, anything else is an error. */
+    #drain(execution: Execution, message: string): unknown {
+        let step = execution.next();
+        while (!step.done) {
+            if (step.value.op !== 'poll')
+                throw new BackendDiagnostic('hot-definition-suspends', message);
+            step = execution.next(undefined);
+        }
+        return step.value;
+    }
+
+    #resetState(): void {
+        this.#programTable = new DefinitionTable();
+        this.#replTable = this.#programTable.overlay();
+        this.#unitFingerprints = new WeakMap();
+        this.#liveDefinitions = new Map();
+        this.#liveTypes = new Map();
+        this.#currentProgram = undefined;
+        this.#currentSource = undefined;
+        this.#currentPath = undefined;
+        this.#currentFingerprints = new Map();
+        this.#currentUnits = new Map();
+        this.#currentHosted = undefined;
+        this.#platform = undefined;
+        this.#entry = false;
+        this.#execution = undefined;
+        this.#pendingRequest = undefined;
+        this.#pending = undefined;
+        this.#requestCounter = 0;
+        this.#tokenCounter = 0;
+        this.#loading = false;
+        this.#status = { kind: 'idle', entry: false };
+    }
+}
+
+/** Create a hot session. Only the reference engine is hot in this landing. */
+export function createHotSession(options: HotSessionOptions): HotSession {
+    return new ReferenceHotSession(options);
+}
