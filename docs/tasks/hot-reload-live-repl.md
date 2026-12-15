@@ -3,7 +3,7 @@ Design and build **hot reloading** as a runtime architecture, and make the REPL 
 ## The problem today
 
 The web REPL is not connected to the running program. Each prompt cell is checked against the
-accepted declarations and then compiled and run in a *fresh worker*; the previous worker, including
+accepted declarations and then compiled and run in a _fresh worker_; the previous worker, including
 the document run, is discarded first (`#begin` in `web/repl-driver.ts`). Declarations carry across
 cells only as source text. So:
 
@@ -30,12 +30,12 @@ transfer across workers or backends". This task is that design.
    (state is discarded). Cancel keeps the running system and the old definitions. This generalizes
    today's reload popover from "which cells to drop" to "what state would be lost".
 3. **The REPL evaluates in the context of the running system.** A cell is a new definition or
-   expression applied *to the live system*. If it calls a function that calls a stateful
+   expression applied _to the live system_. If it calls a function that calls a stateful
    platform-host function, the platform's state changes, and the platform pane (web) shows it
    immediately. Cell output does not wipe the console; it appends. Submitting a cell does not stop
    the program.
 4. **Usable from the command line, not only the playground.** Any Laminar program can be compiled
-   or run "with repl enabled"; it then starts the platform (server, game, whatever) *and* drops the
+   or run "with repl enabled"; it then starts the platform (server, game, whatever) _and_ drops the
    user into a CLI REPL attached to the same running instance. Hot reload is available from the
    same channel (re-read the file, or accept edits), with the same type-agreement rule and a
    terminal confirmation prompt for a full reload. The web playground is one front end to this
@@ -54,10 +54,10 @@ resolve at least:
 - **What is "state", and how is agreement checked?** Enumerate live state: platform-host state,
   retained values held by the host by reference (ABI 3 / `platform-retained-value-bindings`), top-level
   values, closures and lenses captured by running code, suspended continuations (a program blocked
-  in `getInput`/`waitKey`). Define a *type fingerprint* for each so "types still agree" is a precise,
+  in `getInput`/`waitKey`). Define a _type fingerprint_ for each so "types still agree" is a precise,
   checkable predicate, including transitive agreement for types reachable from state. Decide what
   happens to closures created from old code.
-- **How does a cell run in the live system?** Check it against the *current* definition table, link it
+- **How does a cell run in the live system?** Check it against the _current_ definition table, link it
   into the running instance, call it on the program's own thread of control. Resolve interaction with
   an executing program: is a cell queued until the program yields (at suspension points), run on a
   separate fiber, or interleaved only at safe points? What do `Stop` and traps in a cell do to the
