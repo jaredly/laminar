@@ -71,7 +71,6 @@ export function useRepl() {
         getPlatformState: session.getPlatformState,
         dispatchPlatform: session.dispatchPlatform,
         send: session.send,
-        sendLine: session.sendLine,
         sendKey: session.sendKey,
     };
 }

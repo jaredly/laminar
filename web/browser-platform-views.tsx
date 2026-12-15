@@ -2,6 +2,7 @@
 // import only the host and pure reducer modules, respectively.
 import type { ComponentType } from 'react';
 import { defaultPlatformId } from '../src/platform.ts';
+import { DefaultConsoleView, DemoIoConsoleView } from './PlatformConsole.tsx';
 import {
     consolePlatformReducer,
     demoIoPlatformId,
@@ -20,12 +21,13 @@ export interface BrowserPlatformViewProps<State, Event> {
     state: State;
     status: ReplDriverStatus;
     output: string;
+    operation?: number;
     suspension?: ReplSuspensionToken & BrowserPlatformSuspension;
     send(token: ReplSuspensionToken, value: unknown): void;
     start(args?: unknown): void;
     dispatch(event: Event): void;
     /** Terminal-only convenience: a key can be buffered between suspensions. */
-    sendKey(key: string): void;
+    sendKey(key: string, operation?: number): void;
 }
 
 /**
@@ -43,17 +45,15 @@ export interface BrowserPlatformView<
     View: ComponentType<BrowserPlatformViewProps<State, Event>>;
 }
 
-// The legacy terminal and Files tab still render in this phase; these entries establish the
-// component contract for the platform pane without mounting a second console.
 const consoleView: BrowserPlatformView<ConsolePlatformState, ConsolePlatformEvent> = {
     ...consolePlatformReducer,
     label: 'Console',
-    View: () => null,
+    View: DefaultConsoleView,
 };
 const demoIoView: BrowserPlatformView<DemoIoPlatformState, DemoIoPlatformEvent> = {
     ...demoIoPlatformReducer,
     label: 'Demo I/O',
-    View: () => null,
+    View: DemoIoConsoleView,
 };
 
 const views = new Map<string, BrowserPlatformView<any, any>>([

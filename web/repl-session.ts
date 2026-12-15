@@ -141,6 +141,7 @@ export type ReplState = {
     status: ReplDriverStatus;
     platform: string;
     platformState: unknown;
+    operation?: number;
     suspension: ReplDriverState['suspension'];
     /**
      * The engine of the latest document run or prompt cell, or `undefined` when the selected
@@ -322,6 +323,7 @@ export class ReplSession {
             status: driver.status,
             platform: driver.platform,
             platformState: driver.platformState,
+            operation: driver.operation,
             suspension: driver.suspension,
             engine: this.#engine,
             runAutomatic: this.#automaticRun,
@@ -883,7 +885,7 @@ export class ReplSession {
     /** Answer a `getInput` in the running program. */
     sendLine = (line: string) => this.#driver.sendLine(line);
     /** Answer a `waitKey`; keys pressed before the request are buffered. */
-    sendKey = (key: string) => this.#driver.sendKey(key);
+    sendKey = (key: string, operation?: number) => this.#driver.sendKey(key, operation);
 
     /** Forget the ledger, transcript and terminal; the active document and scope stay. */
     reset() {

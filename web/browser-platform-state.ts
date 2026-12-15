@@ -89,17 +89,13 @@ export const demoIoPlatformReducer: BrowserPlatformReducer<
     },
 };
 
-/** Default applications report status only on failure; standalone code displays its value. */
+/** Platform applications report status to the console; standalone code displays its value. */
 export function consoleResult(
     hasPlatform: boolean,
     value: unknown,
     format: (value: unknown) => string,
 ): string {
-    return hasPlatform
-        ? Number(value) === 0
-            ? ''
-            : `Program exited with status ${value}`
-        : format(value);
+    return hasPlatform ? '' : format(value);
 }
 
 const reducers = new Map<string, BrowserPlatformReducer>([
@@ -109,7 +105,7 @@ const reducers = new Map<string, BrowserPlatformReducer>([
 
 export const browserPlatformReducer = (id: string) => reducers.get(id);
 
-/** Files shown in the compatibility tab and, later, in demo I/O’s pane. */
+/** Files in the demo I/O platform state. */
 export function demoIoFiles(state: unknown): ReadonlyMap<string, Uint8Array> {
     return (state as DemoIoPlatformState).files;
 }

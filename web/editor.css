@@ -487,15 +487,6 @@ pre {
     overflow: auto;
     color: #c3d4cb;
 }
-.run-result {
-    padding: 8px 16px;
-    border-top: 1px solid #283344;
-    color: #a5e5c8;
-    max-height: 100px;
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
 .console-input {
     display: flex;
     gap: 8px;
@@ -630,23 +621,6 @@ pre {
 }
 .repl-scope-name {
     color: #a5e5c8;
-}
-.session-terminal {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    background: #0b1018;
-}
-.session-terminal .console-output {
-    flex: 1 1 auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-.session-type-errors {
-    padding: 6px 14px;
-    max-height: 90px;
-    overflow: auto;
 }
 .repl-document .repl-where {
     text-transform: none;

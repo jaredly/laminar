@@ -14,12 +14,6 @@ import type { Repl } from './useRepl.ts';
 
 const kindLabel = { function: 'fn', constant: 'const', type: 'type', entry: 'expr' } as const;
 
-/** Whether focus is in the source editor, so a background run must not take it away. */
-function editingSource() {
-    const focused = document.activeElement;
-    return focused instanceof Element && focused.closest('.source-editor') !== null;
-}
-
 const where = (span: ReplSpan) => `cell ${span.cell}:${span.line}:${span.column}`;
 
 /** Everything here is rendered as text, never as HTML. */
@@ -352,38 +346,28 @@ export function ReloadPopover({
     );
 }
 
-type SessionView = 'terminal' | 'transcript' | 'scope';
+type SessionView = 'transcript' | 'scope';
 
 export function ReplPanel({
     repl,
     source,
     engine,
     visible,
+    onFocusPlatform,
 }: {
     repl: Repl;
     /** The editor's current source, to compare with the active document. */
     source: string;
     engine?: ReplCellEngine;
     visible: boolean;
+    onFocusPlatform?: () => void;
 }) {
     const { state, draft } = repl;
     const busy = state.running;
     /** A pending proposal blocks new prompt work, so its versions cannot change underneath it. */
     const promptBlocked = busy || state.proposal !== undefined;
-    const [view, setView] = React.useState<SessionView>('terminal');
-
-    const last = state.entries.at(-1);
-    React.useEffect(() => {
-        if (last?.kind === 'document' && !last.automatic) setView('terminal');
-    }, [last?.key]);
-    React.useEffect(() => {
-        if (state.status === 'input' || state.status === 'key') setView('terminal');
-    }, [state.status]);
-
-    const [line, setLine] = React.useState('');
+    const [view, setView] = React.useState<SessionView>('transcript');
     const prompt = React.useRef<HTMLTextAreaElement>(null);
-    const terminal = React.useRef<HTMLPreElement>(null);
-    const input = React.useRef<HTMLInputElement>(null);
     const panel = React.useRef<HTMLDivElement>(null);
     const transcript = React.useRef<HTMLDivElement>(null);
     const wasBusy = React.useRef(false);
@@ -394,30 +378,14 @@ export function ReplPanel({
         if (element) element.scrollTop = element.scrollHeight;
     }, [state.entries, view, visible]);
 
-    // While the program waits for a key, the terminal owns the keyboard. An explicit Run always
-    // takes it; an automatic run leaves it with someone typing in the source editor and points
-    // them at the terminal instead (the focus button below).
-    React.useEffect(() => {
-        if (!visible || view !== 'terminal' || state.status !== 'key') return;
-        if (state.runAutomatic && editingSource()) return;
-        terminal.current?.focus();
-    }, [visible, view, state.status, state.runAutomatic]);
-
-    // `getInput` follows the same rule: a background run never pulls focus out of the editor.
-    React.useEffect(() => {
-        if (!visible || view !== 'terminal' || state.status !== 'input') return;
-        if (state.runAutomatic && editingSource()) return;
-        input.current?.focus();
-    }, [visible, view, state.status, state.runAutomatic]);
-
     // Release input ownership when anything finishes, and put the prompt back in reach.
     React.useEffect(() => {
-        if (visible && wasBusy.current && !busy) {
+        if (visible && wasBusy.current && !busy && !state.runAutomatic) {
             const focus = document.activeElement;
             if (focus === document.body || panel.current?.contains(focus)) prompt.current?.focus();
         }
         wasBusy.current = busy;
-    }, [busy, visible]);
+    }, [busy, visible, state.runAutomatic]);
 
     const submitPrompt = () => {
         if (promptBlocked || engine === undefined) return;
@@ -434,7 +402,6 @@ export function ReplPanel({
                     view={view}
                     setView={setView}
                     views={[
-                        { id: 'terminal', label: 'Terminal' },
                         { id: 'transcript', label: `Transcript (${state.entries.length})` },
                         { id: 'scope', label: outOfSync ? 'Scope · stale' : 'Scope' },
                     ]}
@@ -485,76 +452,15 @@ export function ReplPanel({
                         </ol>
                     )}
                 </div>
-                <div className="session-terminal" hidden={view !== 'terminal'}>
-                    {state.runAutomatic && (state.status === 'key' || state.status === 'input') && (
-                        <div className="repl-note" role="status">
-                            A background run is waiting for{' '}
-                            {state.status === 'key' ? 'keys' : 'input'}.{' '}
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    (state.status === 'key' ? terminal : input).current?.focus()
-                                }
-                            >
-                                Focus the {state.status === 'key' ? 'terminal' : 'input'}
-                            </button>{' '}
-                            to answer it. Stop still releases the run.
-                        </div>
-                    )}
-                    <pre
-                        className="console-output"
-                        ref={terminal}
-                        tabIndex={0}
-                        aria-label="Program terminal"
-                        onKeyDown={(event) => {
-                            if (
-                                state.status !== 'key' ||
-                                event.metaKey ||
-                                event.ctrlKey ||
-                                event.altKey
-                            )
-                                return;
-                            const key = event.key === 'Enter' ? '\n' : event.key;
-                            if (key.length !== 1 || key.charCodeAt(0) > 127) return;
-                            // Keys belong to the program, never to the prompt draft.
-                            event.preventDefault();
-                            event.stopPropagation();
-                            repl.sendKey(key);
-                        }}
-                    >
-                        {state.output ||
-                            (state.status === 'running'
-                                ? 'Running…'
-                                : state.result
-                                  ? ''
-                                  : 'Run the document or submit a prompt cell to see its output here.')}
-                    </pre>
-                    {state.typeErrors && (
-                        <pre className="diagnostic session-type-errors" role="alert">
-                            {state.typeErrors}
-                        </pre>
-                    )}
-                    {state.result && <pre className="run-result">{state.result}</pre>}
-                    {state.status === 'input' && (
-                        <form
-                            className="console-input"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                repl.sendLine(line);
-                                setLine('');
-                            }}
-                        >
-                            <input
-                                ref={input}
-                                aria-label="Program input"
-                                value={line}
-                                onChange={(event) => setLine(event.target.value)}
-                            />
-                            <button type="submit">Send ↵</button>
-                        </form>
-                    )}
-                </div>
             </div>
+            {state.suspension && onFocusPlatform && (
+                <div className="repl-platform-wait">
+                    The program is waiting in the platform pane.
+                    <button type="button" onClick={onFocusPlatform}>
+                        Focus platform
+                    </button>
+                </div>
+            )}
             <form
                 className="repl-form"
                 onSubmit={(event) => {

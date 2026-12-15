@@ -43,14 +43,10 @@ function textPreview(bytes: Uint8Array): string {
 /** The programs' in-memory filesystem: what they wrote, with image and text previews. */
 export function FilesPanel({
     files: snapshot,
-    hidden,
-    onWrite,
     onDelete,
     onClear,
 }: {
     files: ReadonlyMap<string, Uint8Array>;
-    hidden: boolean;
-    onWrite: () => void;
     onDelete: (path: string) => void;
     onClear: () => void;
 }) {
@@ -62,11 +58,8 @@ export function FilesPanel({
         let written: string | undefined;
         for (const [path, bytes] of snapshot) if (seen.current.get(path) !== bytes) written = path;
         seen.current = snapshot;
-        if (written !== undefined) {
-            setChosen(written);
-            onWrite();
-        }
-    }, [snapshot, onWrite]);
+        if (written !== undefined) setChosen(written);
+    }, [snapshot]);
 
     const paths = [...snapshot.keys()].sort();
     const current = chosen !== undefined && snapshot.has(chosen) ? chosen : paths[0];
@@ -92,10 +85,11 @@ export function FilesPanel({
     };
 
     return (
-        <section className="files-panel" aria-label="Files" hidden={hidden}>
-            {bytes && current !== undefined ? (
-                <>
-                    <div className="files-heading">
+        <section className={`files-panel${bytes ? '' : ' empty'}`} aria-label="Files">
+            <div className="files-heading">
+                <h3>Files ({snapshot.size})</h3>
+                {bytes && current !== undefined && (
+                    <>
                         <select
                             aria-label="Preview file"
                             value={current}
@@ -112,15 +106,17 @@ export function FilesPanel({
                             Delete
                         </button>
                         {paths.length > 1 && <button onClick={onClear}>Clear all</button>}
-                    </div>
-                    <div className="file-preview">
-                        {type ? (
-                            url && <img src={url} alt={`Contents of ${current}`} />
-                        ) : (
-                            <pre>{textPreview(bytes)}</pre>
-                        )}
-                    </div>
-                </>
+                    </>
+                )}
+            </div>
+            {bytes && current !== undefined ? (
+                <div className="file-preview">
+                    {type ? (
+                        url && <img src={url} alt={`Contents of ${current}`} />
+                    ) : (
+                        <pre>{textPreview(bytes)}</pre>
+                    )}
+                </div>
             ) : (
                 <div className="files-empty">
                     Files a program writes with <code>File.writeBytes</code> appear here.

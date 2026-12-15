@@ -382,7 +382,7 @@ it('applies clear-screen output and keeps the visible screen', async () => {
     driver.dispose();
 });
 
-it('keeps completed writes and seeds the next run with them', async () => {
+it('persists completed writes across runs and clears them on Reset', async () => {
     const { driver } = await driverFor();
     driver.startDocument(
         demoDocument('    File.writeBytes("note.txt", [:104, 105:])\n    Console.print("written")'),
@@ -402,6 +402,10 @@ it('keeps completed writes and seeds the next run with them', async () => {
     );
     await until(() => driver.getState().status === 'idle', 'the read to finish');
     expect(driver.getState().output).toBe('2\n');
+    driver.reset();
+    expect(demoIoFiles(driver.getState().platformState).size).toBe(0);
+    expect(driver.getState().output).toBe('');
+    expect(driver.getState().platformState).not.toHaveProperty('exitStatus');
     driver.dispose();
 });
 
@@ -436,8 +440,11 @@ it('buffers keys pressed before waitKey and delivers them on demand', async () =
     driver.startDocument(
         demoDocument('    let key = Console.waitKey(5)\n    Console.print("key:[${key}]")'),
     );
+    // A stale terminal callback cannot queue input in the next operation.
+    const operation = driver.getState().operation!;
+    driver.sendKey('z', operation - 1);
     // A key pressed while still computing is buffered, as a terminal would.
-    driver.sendKey('x');
+    driver.sendKey('x', operation);
     await until(() => driver.getState().status === 'idle', 'the run to finish');
     expect(driver.getState().output).toBe('key:[x]\n');
     driver.dispose();
@@ -1453,8 +1460,11 @@ fn main() {
         'ts',
     );
     await until(() => driver.getState().status !== 'running');
+    const line = driver.getState().suspension!;
+    expect(line).toMatchObject({ kind: 'input', payload: { prompt: 'name? ' } });
+    driver.send({ ...line, request: line.request - 1 }, 'stale');
     expect(driver.getState().status).toBe('input');
-    driver.sendLine('Ada');
+    driver.send(line, 'Ada');
     await until(() => driver.getState().status !== 'running');
     expect(driver.getState().status).toBe('key');
     driver.sendKey('x');
@@ -1499,7 +1509,7 @@ const documentRequests = (workers: ReturnType<typeof simulatedWorker>[]) =>
         worker.requests.flatMap((request) => (request.kind === 'document' ? [request] : [])),
     );
 
-it('runs Hello on direct Wasm, streaming stdout and leaving the status quiet', async () => {
+it('runs Hello on direct Wasm, streaming stdout and reporting a successful exit', async () => {
     const { driver, workers } = await driverFor();
     const { count } = await countingInstances(async () => {
         driver.startDocument(helloDocument, undefined, 'wasm');
@@ -1510,6 +1520,7 @@ it('runs Hello on direct Wasm, streaming stdout and leaving the status quiet', a
     expect(workers[0]!.requests[0]).toMatchObject({ kind: 'document', engine: 'wasm' });
     expect(driver.getState().output).toBe('Hello, world!\n');
     expect(driver.getState().result).toBe('');
+    expect(driver.getState().platformState).toMatchObject({ exitStatus: 0 });
     // The synchronous engine never suspends or touches the generator loop.
     expect(workers[0]!.messages.map((message) => message.kind)).toEqual([
         'platform-selected',
@@ -1525,7 +1536,8 @@ it('reports a nonzero exit status and keeps the output written before it', async
     driver.startDocument(exitDocument, undefined, 'wasm');
     await until(() => driver.getState().status === 'idle', 'the Wasm run to finish');
     expect(driver.getState().output).toBe('before\n');
-    expect(driver.getState().result).toBe('Program exited with status 74');
+    expect(driver.getState().platformState).toMatchObject({ exitStatus: 74 });
+    expect(driver.getState().result).toBe('');
     driver.dispose();
 });
 

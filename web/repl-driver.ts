@@ -83,6 +83,8 @@ export type ReplDriverState = {
     status: ReplDriverStatus;
     platform: string;
     platformState: unknown;
+    /** Operation owning this console, including gaps between key requests. */
+    operation?: number;
     suspension?: ReplSuspensionToken & BrowserPlatformSuspension;
 };
 
@@ -159,7 +161,9 @@ export class ReplDriver {
     getState = () => this.#state;
 
     #publish(patch: Partial<ReplDriverState>) {
-        this.#state = { ...this.#state, ...patch };
+        const active = this.#active;
+        const operation = active?.kind !== 'prepare' ? active?.operation : undefined;
+        this.#state = { ...this.#state, ...patch, operation };
         for (const listener of [...this.#listeners]) listener();
     }
 
@@ -479,9 +483,15 @@ export class ReplDriver {
         if (this.#state.status === 'input' && suspension) this.send(suspension, line);
     };
 
-    sendKey = (key: string) => {
+    sendKey = (key: string, operation?: number) => {
         const active = this.#active;
-        if (!active || active.kind === 'prepare' || key.length !== 1 || key.charCodeAt(0) > 127)
+        if (
+            !active ||
+            active.kind === 'prepare' ||
+            (operation !== undefined && active.operation !== operation) ||
+            key.length !== 1 ||
+            key.charCodeAt(0) > 127
+        )
             return;
         const suspension = active.suspension;
         if (suspension?.terminal?.kind === 'key') {
@@ -576,13 +586,12 @@ export class ReplDriver {
         if (active) this.#halt(active, 'Stopped', 'stop');
     };
 
-    /** Forget output and result, and invalidate anything in flight. Files are kept. */
+    /** Reset every platform's state and invalidate anything in flight. */
     reset = () => {
         this.#discard();
-        const { platform, platformState } = this.#state;
-        const reducer = this.#reducer(platform);
-        if (reducer?.begin) this.#setPlatformState(platform, reducer.begin(platformState));
+        this.#platformStates.clear();
         this.#publish({
+            platformState: this.getPlatformState(this.#state.platform),
             output: '',
             result: '',
             typeErrors: '',

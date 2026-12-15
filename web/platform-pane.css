@@ -1,0 +1,151 @@
+.platform-split,
+.platform-split-repl,
+.platform-pane,
+.platform-content,
+.platform-console {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+}
+.platform-split,
+.platform-split-repl,
+.platform-content,
+.platform-console {
+    flex: 1;
+}
+.platform-split-repl {
+    overflow: auto;
+}
+.platform-split-repl > .repl-panel {
+    min-height: 145px;
+}
+.platform-separator {
+    flex: 0 0 12px;
+    display: grid;
+    place-items: center;
+    cursor: ns-resize;
+    touch-action: none;
+    background: #172233;
+    border-block: 1px solid #344154;
+}
+.platform-separator::after {
+    content: '';
+    width: 34px;
+    height: 2px;
+    background: #73839a;
+    border-radius: 2px;
+}
+.platform-separator:hover::after,
+.platform-separator:focus-visible::after {
+    background: #a5e5c8;
+}
+.platform-separator:focus-visible,
+.platform-console .console-output:focus-visible {
+    outline-offset: -2px;
+}
+.platform-pane {
+    flex: 0 0 auto;
+    overflow: hidden;
+}
+.platform-heading,
+.platform-console-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    flex: none;
+    padding: 5px 12px;
+    border-bottom: 1px solid #283344;
+}
+.platform-heading {
+    justify-content: space-between;
+}
+.platform-heading h2 {
+    margin: 0;
+}
+.platform-heading button,
+.platform-console-status button {
+    padding: 3px 8px;
+}
+.platform-content {
+    overflow: auto;
+    background: #0b1018;
+}
+.platform-console {
+    min-height: 45px;
+}
+.platform-console-status {
+    color: #a8bacf;
+    font-size: 11px;
+}
+.platform-console-status button {
+    line-height: 1;
+}
+.platform-console .console-output {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 8px 12px;
+    line-height: 1.5;
+}
+.platform-console .console-input {
+    align-items: center;
+    flex: none;
+    flex-wrap: wrap;
+    padding: 6px 12px;
+    border-top: 1px solid #283344;
+}
+.console-input label {
+    flex: 1;
+    min-width: min(200px, 100%);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    color: #c3d4cb;
+    font:
+        12px/1.5 ui-monospace,
+        SFMono-Regular,
+        Menlo,
+        Consolas,
+        monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.platform-console .console-input input {
+    min-width: 60px;
+}
+.platform-console .files-panel {
+    flex: 0 1 40%;
+    min-height: 56px;
+}
+.platform-console .files-panel.empty {
+    flex: none;
+    min-height: 0;
+}
+.platform-console .files-heading {
+    flex: none;
+    flex-wrap: wrap;
+    font-size: 11px;
+}
+.platform-console .files-heading h3 {
+    margin: 0;
+    font-size: inherit;
+}
+.platform-console .files-empty {
+    padding: 0 10px 6px;
+    font-size: 11px;
+}
+
+.repl-platform-wait {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 8px;
+    padding: 5px 12px;
+    color: #a8bacf;
+    font-size: 11px;
+}
+.repl-platform-wait button {
+    padding: 3px 8px;
+}

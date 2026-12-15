@@ -1,19 +1,17 @@
 import React from 'react';
 import { declaredMode } from '../src/frontend/mode.ts';
 import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
-import { FilesPanel } from './FilesPanel.tsx';
 import { ReplPane, ReplStatus } from './ReplPane.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
 import { Tabs } from './Tabs.tsx';
 import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
-import { demoIoFiles, demoIoPlatformId } from './browser-platform-state.ts';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
 import { formatSource } from './format-source.ts';
 import { useInspection } from './useInspection.ts';
 import { useRepl } from './useRepl.ts';
 import './editor.css';
 
-type View = 'repl' | CompilerView | 'files';
+type View = 'repl' | CompilerView;
 
 function missingRunner(backend: Backend) {
     const name = backend === 'c' ? 'C' : backend === 'go' ? 'Go' : backends[backend].label;
@@ -33,14 +31,7 @@ export function App() {
     // A forced fallback keeps the REPL preference until the user explicitly chooses a tab.
     const view = preferredView === 'repl' && disabledReason ? 'code' : preferredView;
 
-    // The platform's files outlive a run, so a program can read what an earlier one wrote.
     const repl = useRepl();
-    const snapshot = demoIoFiles(repl.getPlatformState(demoIoPlatformId));
-    const showFiles = React.useCallback(() => {
-        // Preview newly written files from the REPL without interrupting compiler inspection.
-        if (engine !== undefined)
-            setPreferredView((current) => (current === 'repl' ? 'files' : current));
-    }, [engine]);
     /** Feed the newest editor revision to the session only when its backend can run. */
     const changeCode = (source: string) => {
         setCode(source);
@@ -211,10 +202,6 @@ export function App() {
                                 },
                                 { id: 'types', label: 'Types' },
                                 { id: 'ir', label: 'IR' },
-                                {
-                                    id: 'files',
-                                    label: snapshot.size ? `Files (${snapshot.size})` : 'Files',
-                                },
                             ]}
                         />
                     </div>
@@ -225,32 +212,12 @@ export function App() {
                     )}
                     <ReplPane repl={repl} source={code} engine={engine} visible={view === 'repl'} />
                     <CompilerPane
-                        view={view === 'repl' || view === 'files' ? undefined : view}
+                        view={view === 'repl' ? undefined : view}
                         backend={backend}
                         {...inspection}
                         dualMode={mode === 'dual'}
                         onJump={(loc) => editor.current?.focusAt(loc)}
                     />
-                    <div
-                        className="workspace-tabpanel"
-                        id="workspace-files"
-                        role="tabpanel"
-                        aria-labelledby="tab-files"
-                        tabIndex={0}
-                        hidden={view !== 'files'}
-                    >
-                        <FilesPanel
-                            files={snapshot}
-                            hidden={view !== 'files'}
-                            onWrite={showFiles}
-                            onDelete={(path) =>
-                                repl.dispatchPlatform(demoIoPlatformId, { kind: 'file', path })
-                            }
-                            onClear={() =>
-                                repl.dispatchPlatform(demoIoPlatformId, { kind: 'clear-files' })
-                            }
-                        />
-                    </div>
                 </section>
             </div>
         </main>

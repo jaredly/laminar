@@ -45,8 +45,10 @@ export interface BrowserPlatformHost {
 
 const consoleHost = ({ emit }: BrowserPlatformContext): BrowserPlatformRun => ({
     finishDocument(value, format, hasPlatform) {
-        if (hasPlatform)
-            emit({ kind: 'exit', status: Number(value) } satisfies ConsolePlatformEvent);
+        emit({
+            kind: 'exit',
+            status: hasPlatform ? Number(value) : 0,
+        } satisfies ConsolePlatformEvent);
         return consoleResult(hasPlatform, value, format);
     },
 });
