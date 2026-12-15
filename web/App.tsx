@@ -6,7 +6,7 @@ import { ReplPane, ReplStatus } from './ReplPane.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
 import { Tabs } from './Tabs.tsx';
 import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
-import { MemoryFiles } from './demo-io-host.ts';
+import { demoIoFiles, demoIoPlatformId } from './browser-platform-state.ts';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
 import { formatSource } from './format-source.ts';
 import { useInspection } from './useInspection.ts';
@@ -34,14 +34,13 @@ export function App() {
     const view = preferredView === 'repl' && disabledReason ? 'code' : preferredView;
 
     // The platform's files outlive a run, so a program can read what an earlier one wrote.
-    const files = React.useMemo(() => new MemoryFiles(), []);
-    const snapshot = React.useSyncExternalStore(files.subscribe, files.getSnapshot);
+    const repl = useRepl();
+    const snapshot = demoIoFiles(repl.getPlatformState(demoIoPlatformId));
     const showFiles = React.useCallback(() => {
         // Preview newly written files from the REPL without interrupting compiler inspection.
         if (engine !== undefined)
             setPreferredView((current) => (current === 'repl' ? 'files' : current));
     }, [engine]);
-    const repl = useRepl(files);
     /** Feed the newest editor revision to the session only when its backend can run. */
     const changeCode = (source: string) => {
         setCode(source);
@@ -240,7 +239,17 @@ export function App() {
                         tabIndex={0}
                         hidden={view !== 'files'}
                     >
-                        <FilesPanel files={files} hidden={view !== 'files'} onWrite={showFiles} />
+                        <FilesPanel
+                            files={snapshot}
+                            hidden={view !== 'files'}
+                            onWrite={showFiles}
+                            onDelete={(path) =>
+                                repl.dispatchPlatform(demoIoPlatformId, { kind: 'file', path })
+                            }
+                            onClear={() =>
+                                repl.dispatchPlatform(demoIoPlatformId, { kind: 'clear-files' })
+                            }
+                        />
                     </div>
                 </section>
             </div>

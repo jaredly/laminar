@@ -14,11 +14,13 @@ import {
 } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
-import type { ReplCellEngine } from './repl-protocol.ts';
-import { MemoryFiles } from './demo-io-host.ts';
+import type { ReplCellEngine, ReplSuspensionToken } from './repl-protocol.ts';
+import { defaultPlatformId } from '../src/platform.ts';
 import {
     ReplDriver,
     type ReplDriverEnd,
+    type ReplDriverOptions,
+    type ReplDriverState,
     type ReplDriverStatus,
     type ReplDriverWorker,
 } from './repl-driver.ts';
@@ -112,6 +114,7 @@ export type ReplProposal = {
     drops: ReplReplayDrop[];
     /** The engine Continue runs the entry on, captured when the reload was requested. */
     engine: ReplCellEngine;
+    args?: unknown;
     /** Whether the proposal came from an editor edit, so its run should not take focus. */
     automatic: boolean;
 };
@@ -136,6 +139,9 @@ export type ReplState = {
     typeErrors: string;
     /** The execution slot's state: idle, computing, or waiting for input or a key. */
     status: ReplDriverStatus;
+    platform: string;
+    platformState: unknown;
+    suspension: ReplDriverState['suspension'];
     /**
      * The engine of the latest document run or prompt cell, or `undefined` when the selected
      * backend has no in-browser runner.
@@ -158,8 +164,7 @@ export type ReplState = {
 
 export type ReplSessionOptions = {
     createWorker: () => ReplWorkerLike;
-    /** The one authoritative file store, shown in the Files panel. */
-    files?: MemoryFiles;
+    platformReducer?: ReplDriverOptions['platformReducer'];
     /** Wall-clock limit on one compute stretch, paused while waiting for input. */
     timeoutMs?: number;
     maxOutputChars?: number;
@@ -194,6 +199,7 @@ type Preparing = {
     editorRevision: number;
     ledgerVersion: number;
     engine: ReplCellEngine;
+    args?: unknown;
     /** An editor edit started this preparation, so failures stay out of the transcript. */
     automatic: boolean;
     resolve: (result: ReplRunResult) => void;
@@ -218,7 +224,7 @@ function parseImports(source: string): ReplScopeImport[] {
 }
 
 export class ReplSession {
-    readonly #options: Required<Omit<ReplSessionOptions, 'timeoutMs'>>;
+    readonly #options: Required<Omit<ReplSessionOptions, 'timeoutMs' | 'platformReducer'>>;
     readonly #driver: ReplDriver;
     readonly #unsubscribe: () => void;
     readonly #prelude: ReplPrelude;
@@ -267,7 +273,6 @@ export class ReplSession {
 
     constructor(options: ReplSessionOptions) {
         this.#options = {
-            files: new MemoryFiles(),
             maxOutputChars: 1_000_000,
             maxEntries: defaultMaxTranscriptEntries,
             maxTranscriptChars: defaultMaxTranscriptChars,
@@ -277,7 +282,7 @@ export class ReplSession {
         this.#prelude = describeReplPrelude();
         this.#driver = new ReplDriver({
             createWorker: options.createWorker,
-            files: this.#options.files,
+            platformReducer: options.platformReducer,
             timeoutMs: options.timeoutMs,
             maxOutputChars: this.#options.maxOutputChars,
         });
@@ -315,6 +320,9 @@ export class ReplSession {
             result: driver.result,
             typeErrors: driver.typeErrors,
             status: driver.status,
+            platform: driver.platform,
+            platformState: driver.platformState,
+            suspension: driver.suspension,
             engine: this.#engine,
             runAutomatic: this.#automaticRun,
             scope: this.#scope(),
@@ -556,7 +564,10 @@ export class ReplSession {
      * carries a proposal for Continue / Cancel. The entry runs on `engine`, which a proposal
      * remembers for Continue.
      */
-    runDocument(source: string, options: { engine?: ReplCellEngine } = {}): Promise<ReplRunResult> {
+    runDocument(
+        source: string,
+        options: { engine?: ReplCellEngine; args?: unknown } = {},
+    ): Promise<ReplRunResult> {
         // An explicit Run bypasses the debounce and supersedes anything automatic in flight.
         this.#cancelDebounce();
         this.#pendingAuto = undefined;
@@ -569,6 +580,7 @@ export class ReplSession {
             source,
             editorRevision: this.#editorRevision,
             engine: options.engine ?? 'reference',
+            args: options.args,
             automatic: false,
         });
     }
@@ -581,6 +593,7 @@ export class ReplSession {
         source: string;
         editorRevision: number;
         engine: ReplCellEngine;
+        args?: unknown;
         automatic: boolean;
     }): Promise<ReplRunResult> {
         const preparing: Preparing = {
@@ -670,6 +683,7 @@ export class ReplSession {
                 declared,
                 preparing.engine,
                 preparing.automatic,
+                preparing.args,
             );
             preparing.resolve({ kind: 'activated', entry });
             this.#drainAuto();
@@ -693,6 +707,7 @@ export class ReplSession {
             declared,
             drops,
             engine: preparing.engine,
+            args: preparing.args,
             automatic: preparing.automatic,
         };
         this.#runError = undefined;
@@ -711,6 +726,7 @@ export class ReplSession {
         declared: readonly ReplDeclared[],
         engine: ReplCellEngine,
         automatic: boolean,
+        args?: unknown,
     ): boolean {
         this.#activeSource = source;
         this.#documentItems = document.items;
@@ -733,10 +749,16 @@ export class ReplSession {
         this.#entries = [...this.#entries, entry];
         this.#trim();
 
+        this.#driver.setPlatform(document.platform ?? defaultPlatformId);
         if (document.entry) {
             this.#engine = engine;
             this.#publish(automatic ? 'Running the edited document' : 'Running the document');
-            this.#driver.startDocument(source, (end) => this.#endDocument(entry, end), engine);
+            this.#driver.startDocument(
+                source,
+                (end) => this.#endDocument(entry, end),
+                engine,
+                args,
+            );
         } else {
             entry.result = { kind: 'scope' };
             this.#publish('Document scope loaded; it has no entry to run');
@@ -804,6 +826,7 @@ export class ReplSession {
             proposal.declared,
             proposal.engine,
             proposal.automatic,
+            proposal.args,
         );
         return { kind: 'activated', entry };
     }
@@ -852,6 +875,10 @@ export class ReplSession {
         // Stop ends the operation, so any revision held during it may now be prepared.
         this.#drainAuto();
     };
+
+    getPlatformState = (id: string) => this.#driver.getPlatformState(id);
+    dispatchPlatform = (id: string, event: unknown) => this.#driver.dispatchPlatform(id, event);
+    send = (token: ReplSuspensionToken, value: unknown) => this.#driver.send(token, value);
 
     /** Answer a `getInput` in the running program. */
     sendLine = (line: string) => this.#driver.sendLine(line);

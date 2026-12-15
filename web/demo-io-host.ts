@@ -9,47 +9,30 @@ import {
     type ForeignOperation,
     type Raised,
 } from '../src/eval-typed.ts';
-import type { HostReply, HostRequest } from '../src/eval-tasks.ts';
+import type { HostRequest } from '../src/eval-tasks.ts';
 import { construct } from '../src/runtime-values.ts';
 import type { WordValue } from '../src/typed-ir/typed-ir.ts';
 import { LaminarThrow, Vector } from '../src/backends/ts/runtime.ts';
 
-/** A flat, in-memory filesystem; paths are exact keys, with no directories. */
+/** The simple in-memory store used by tests that call the adapters directly. */
 export class MemoryFiles {
-    private files = new Map<string, Uint8Array>();
-    private listeners = new Set<() => void>();
-    private snapshot: ReadonlyMap<string, Uint8Array> = new Map();
+    #files = new Map<string, Uint8Array>();
 
-    /** Stable between changes, so it can back `useSyncExternalStore`. */
-    getSnapshot = (): ReadonlyMap<string, Uint8Array> => this.snapshot;
-    subscribe = (listener: () => void) => {
-        this.listeners.add(listener);
-        return () => void this.listeners.delete(listener);
-    };
-    private changed() {
-        this.snapshot = new Map(this.files);
-        for (const listener of this.listeners) listener();
-    }
-
-    has(path: string) {
-        return this.files.has(path);
-    }
     read(path: string): Uint8Array | undefined {
-        return this.files.get(path);
+        return this.#files.get(path);
     }
     write(path: string, bytes: Uint8Array) {
-        this.files.set(path, bytes);
-        this.changed();
+        this.#files.set(path, bytes);
     }
-    delete(path: string) {
-        if (this.files.delete(path)) this.changed();
-    }
-    clear() {
-        if (this.files.size) {
-            this.files.clear();
-            this.changed();
-        }
-    }
+}
+
+type FileStore = Pick<MemoryFiles, 'read' | 'write'>;
+type Suspend = (kind: string, payload?: unknown) => HostRequest;
+
+/** Both legacy adapters and the playground host validate replies at the I/O boundary. */
+function replyError(reply: unknown): string {
+    if (reply && typeof reply === 'object' && 'message' in reply) return String(reply.message);
+    return 'Expected a string response';
 }
 
 const message = (error: unknown): string =>
@@ -88,8 +71,9 @@ function randomSource(seed?: number) {
  */
 export function demoIoForeign(
     operations: readonly { id: string }[],
-    files: MemoryFiles,
+    files: FileStore,
     seed?: number,
+    suspend?: Suspend,
 ): ReadonlyMap<string, ForeignOperation> {
     const below = randomSource(seed);
     const hooks: Record<string, ForeignOperation> = {
@@ -110,18 +94,23 @@ export function demoIoForeign(
             }
         },
         'Console.getInput': function* (args, host) {
+            const prompt = String(args[0]);
             try {
-                host.stdout(String(args[0]));
+                host.stdout(prompt);
             } catch (error) {
                 return ioError(message(error), 'getInput', 'stdout');
             }
-            const reply: HostReply = yield { op: 'input' };
-            return typeof reply === 'string' ? reply : ioError(reply.message, 'getInput', 'stdin');
+            const reply = yield suspend?.('input', { prompt }) ?? { op: 'input' };
+            return typeof reply === 'string'
+                ? reply
+                : ioError(replyError(reply), 'getInput', 'stdin');
         },
         'Console.waitKey': function* (args) {
-            const request: HostRequest = { op: 'key', milliseconds: Number(args[0] as bigint) };
-            const reply: HostReply = yield request;
-            return typeof reply === 'string' ? reply : ioError(reply.message, 'waitKey', 'stdin');
+            const milliseconds = Number(args[0] as bigint);
+            const reply = yield suspend?.('key', { milliseconds }) ?? { op: 'key', milliseconds };
+            return typeof reply === 'string'
+                ? reply
+                : ioError(replyError(reply), 'waitKey', 'stdin');
         },
         'File.readBytes': function* (args) {
             const path = String(args[0]);
@@ -174,8 +163,8 @@ export function demoIoForeign(
  */
 export function demoIoHostOperations(
     stdout: (text: string) => void,
-    files: MemoryFiles,
-    options: { seed?: number } = {},
+    files: FileStore,
+    options: { seed?: number; suspend?: Suspend } = {},
 ): Record<string, (...args: any[]) => unknown> {
     const below = randomSource(options.seed);
     const ioThrow = (error: unknown, operation: string, resource: string): never => {
@@ -184,7 +173,7 @@ export function demoIoHostOperations(
             items: [{ message: message(error), operation, resource }],
         });
     };
-    const save = (operation: string, path: string, bytes: Uint8Array): null => {
+    const save = (path: string, bytes: Uint8Array): null => {
         files.write(path, bytes);
         return null;
     };
@@ -197,14 +186,17 @@ export function demoIoHostOperations(
             stdout(text);
             return null;
         },
-        *getInput(promptText: string) {
-            stdout(promptText);
-            const line: string = yield { op: 'input' };
-            return line;
+        *getInput(prompt: string): Generator<HostRequest, string, unknown> {
+            stdout(prompt);
+            const line = yield options.suspend?.('input', { prompt }) ?? { op: 'input' };
+            return typeof line === 'string' ? line : ioThrow(replyError(line), 'getInput', 'stdin');
         },
-        *waitKey(milliseconds: number) {
-            const key: string = yield { op: 'key', milliseconds: Number(milliseconds) };
-            return key;
+        *waitKey(timeout: number): Generator<HostRequest, string, unknown> {
+            const milliseconds = Number(timeout);
+            const key = yield (
+                options.suspend?.('key', { milliseconds }) ?? { op: 'key', milliseconds }
+            );
+            return typeof key === 'string' ? key : ioThrow(replyError(key), 'waitKey', 'stdin');
         },
         readBytes(path: string) {
             const bytes = files.read(path);
@@ -222,10 +214,10 @@ export function demoIoHostOperations(
                     throw new LaminarThrow({ tag: 'InvalidByte', items: [{ index, value }] });
                 bytes[index] = value;
             }
-            return save('writeFile', path, bytes);
+            return save(path, bytes);
         },
         writeBytes(path: string, bytes: Vector<number>) {
-            return save('writeBytes', path, Uint8Array.from(bytes.items, Number));
+            return save(path, Uint8Array.from(bytes.items, Number));
         },
         below(bound: number) {
             if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)

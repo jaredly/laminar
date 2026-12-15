@@ -1,8 +1,5 @@
-// Runs one web REPL operation per worker: a playground document (reference, compiled TypeScript or
-// direct Wasm) or a prompt cell. The client seeds the in-memory file store and receives every file the program completes
-// writing, so the authoritative store on the main thread stays current even if this worker is
-// terminated. Output is streamed in bounded chunks. A `getInput` or `waitKey` pauses the program
-// with a suspension request that the client answers; Stop simply terminates the worker.
+// Runs one REPL operation per worker. Output is streamed in bounded chunks; platform events and
+// suspensions share the operation ID so the client can drop stale messages after Stop.
 import './bundled-platform-files.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { CompileError } from '../src/frontend.ts';
@@ -11,68 +8,51 @@ import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
 import { LaminarTrap } from '../src/backends/ts/runtime.ts';
 import { runWasmStatus, runWasmValue, type WasmValue } from '../src/backends/wasm/run.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
-import type { HostRequest, HostReply } from '../src/eval-tasks.ts';
+import type { HostRequest } from '../src/eval-tasks.ts';
 import {
+    defaultReplLimits,
     formatReplValue,
     prepareReplCell,
     replayReplLedger,
-    startReplCell,
     type ReplHosted,
     type ReplPreparedExpression,
     type ReplOutcome,
-    type ReplRuntimeOptions,
 } from '../src/repl.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
-import { demoIoForeign, demoIoHostOperations, MemoryFiles } from './demo-io-host.ts';
+import {
+    browserPlatform,
+    defaultPlatformId,
+    type BrowserPlatformRun,
+} from './browser-platforms.ts';
 import {
     checkPlaygroundDocument,
     checkPlaygroundSource,
     playgroundPromptChecker,
-    playgroundResult,
     platformOnlyMessage,
 } from './platform.ts';
 import type {
     ReplCellRequest,
     ReplDocumentRequest,
-    ReplFileSnapshot,
     ReplPrepareRequest,
     ReplWorkerMessage,
     ReplWorkerRequest,
 } from './repl-protocol.ts';
 import { runtimeError } from './runtime-error.ts';
-import { compileWebWasm, formatWasmDocumentValue } from './wasm-program.ts';
+import { compileWebWasm, formatWasmDocumentValue, hostedWasmMessage } from './wasm-program.ts';
 
 /** The page no longer freezes, but a long non-yielding stretch must still end. */
 const maxStepsBetweenPauses = 5_000_000;
 /** Largest output message. A bigger write is split, so one message can never be unbounded. */
 const outputChunkChars = 16 * 1024;
 
-/** The in-memory filesystem, reporting each completed write to the authoritative store. */
-class WorkerFiles extends MemoryFiles {
-    reporting = false;
-    readonly #report: (path: string, bytes: Uint8Array | undefined) => void;
-    constructor(report: (path: string, bytes: Uint8Array | undefined) => void) {
-        super();
-        this.#report = report;
-    }
-    override write(path: string, bytes: Uint8Array) {
-        super.write(path, bytes);
-        if (this.reporting) this.#report(path, bytes);
-    }
-    override delete(path: string) {
-        const had = this.has(path);
-        super.delete(path);
-        if (this.reporting && had) this.#report(path, undefined);
-    }
-}
-
 type RunState = {
     kind: 'document' | 'cell';
     operation: number;
-    execution?: Generator<HostRequest, unknown, HostReply>;
+    execution?: Generator<HostRequest, unknown, unknown>;
     /** How to show a standalone document's final value. Platform apps return a status instead. */
     formatDocumentValue?: (value: unknown) => string;
     platform: boolean;
+    host?: BrowserPlatformRun;
     typeErrors: string;
     /** Output produced but not yet posted as a message. */
     buffered: string;
@@ -88,8 +68,37 @@ type RunState = {
 
 const send = (message: ReplWorkerMessage) => self.postMessage(message);
 
-function seed(files: WorkerFiles, snapshot: ReplFileSnapshot) {
-    for (const [path, bytes] of Object.entries(snapshot)) files.write(path, bytes);
+/** The compiler, not the caller, chooses the platform ID. Create only that platform's host. */
+function selectHost(
+    state: RunState,
+    request: ReplDocumentRequest | ReplCellRequest,
+    hosted?: ReplHosted,
+) {
+    const platform = hosted?.platform ?? defaultPlatformId;
+    send({ kind: 'platform-selected', operation: state.operation, platform });
+    const host = browserPlatform(platform);
+    // Wasm cells can use definitions from a hosted document without reaching any hosted operation.
+    const hostFreeWasmCell = request.kind === 'cell' && request.engine === 'wasm';
+    if (!hostFreeWasmCell) {
+        if (!host) throw new Error(`The \`${platform}\` platform has no browser host.`);
+        if (host.engines && !host.engines.includes(request.engine))
+            throw new Error(
+                request.engine === 'wasm'
+                    ? hostedWasmMessage(platform)
+                    : `The \`${platform}\` platform cannot run on ${request.engine}.`,
+            );
+        state.host = host.createHost({
+            operations: hosted?.operations ?? [],
+            snapshot: request.snapshots?.get(platform),
+            args: request.kind === 'document' ? request.args : undefined,
+            stdout: (text) => emit(state, text),
+            emit(event) {
+                flush(state);
+                send({ kind: 'platform', operation: state.operation, event });
+            },
+            suspend: (kind, payload) => ({ op: 'platform', kind, payload }),
+        });
+    }
 }
 
 /** Post output in bounded chunks, keeping any remainder for the next write or a flush. */
@@ -122,10 +131,9 @@ function endRun(state: RunState) {
 /** A document run's final value, or a cell run's formatted result. */
 function completeValue(state: RunState, value: unknown) {
     if (state.kind === 'document') {
-        completeDocument(
-            state,
-            playgroundResult(state.platform, value, state.formatDocumentValue ?? JSON.stringify),
-        );
+        const format = state.formatDocumentValue ?? JSON.stringify;
+        const finish = state.host?.finishDocument;
+        completeDocument(state, finish ? finish(value, format, state.platform) : format(value));
     } else {
         const outcome = state.cell!.finish(value);
         endRun(state);
@@ -167,13 +175,13 @@ function completeDocument(state: RunState, result: string) {
  * ID; a reply is accepted only while that same request is pending. The client owns key timing:
  * it may answer a `key` request with `""` at the terminal timeout.
  */
-function advance(state: RunState, answer?: HostReply) {
+function advance(state: RunState, answer?: { value: unknown }) {
     const execution = state.execution;
     if (!execution || state.done) return;
     state.steps = 0;
     let step;
     try {
-        step = answer === undefined ? execution.next() : execution.next(answer);
+        step = answer ? execution.next(answer.value) : execution.next();
         if (step.done) {
             completeValue(state, step.value);
             return;
@@ -190,8 +198,15 @@ function advance(state: RunState, answer?: HostReply) {
         kind: 'suspended',
         operation: state.operation,
         request: id,
-        suspension: request.op,
-        ...(request.op === 'key' ? { milliseconds: request.milliseconds } : {}),
+        suspension:
+            request.op === 'platform'
+                ? { kind: request.kind, payload: request.payload }
+                : {
+                      kind: request.op,
+                      ...(request.op === 'key' && {
+                          payload: { milliseconds: request.milliseconds },
+                      }),
+                  },
     });
 }
 
@@ -233,12 +248,13 @@ function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygr
             },
             stdout: (text: string) => emit(state, text),
         };
-        const result = checked.platform
-            ? playgroundResult(true, runWasmStatus(bytes, options).status, String)
-            : playgroundResult(false, runWasmValue(bytes, options).value, (value) =>
-                  formatWasmDocumentValue(value as WasmValue),
-              );
-        completeDocument(state, result);
+        state.formatDocumentValue = (value) => formatWasmDocumentValue(value as WasmValue);
+        completeValue(
+            state,
+            checked.platform
+                ? runWasmStatus(bytes, options).status
+                : runWasmValue(bytes, options).value,
+        );
     } catch (error) {
         // Output written before a trap is real and has already streamed.
         completeError(state, error);
@@ -277,16 +293,20 @@ function startDocument(request: ReplDocumentRequest) {
         return;
     }
     state.platform = checked.platform;
-    if (request.engine === 'wasm') {
-        runWasmDocument(state, checked);
-        return;
-    }
-
-    const files = filesFor(state, request.files);
     try {
+        selectHost(state, request, checked.hosted);
+        if (request.engine === 'wasm') {
+            runWasmDocument(state, checked);
+            return;
+        }
         const stdout = (text: string) => emit(state, text);
         if (request.engine === 'ts') {
-            const { execution, decode } = startTs(checked.program, checked.hosted, stdout, files);
+            const { execution, decode } = startTs(
+                checked.program,
+                checked.hosted,
+                stdout,
+                state.host,
+            );
             state.execution = execution;
             state.formatDocumentValue = (value) => {
                 const { decoded, type } = decode(value);
@@ -297,9 +317,7 @@ function startDocument(request: ReplDocumentRequest) {
                 // Input and keys arrive as `input`/`key` suspension requests, not blocking callbacks.
                 stdout,
                 maxSteps: Infinity,
-                ...(checked.hosted && {
-                    foreign: demoIoForeign(checked.hosted.operations, files),
-                }),
+                foreign: state.host?.foreign,
                 onStep: () => {
                     if (++state.steps > maxStepsBetweenPauses)
                         throw new Error('Stopped: too many steps without pausing for input');
@@ -318,12 +336,12 @@ function startTs(
     program: TypedProgram,
     hosted: ReplHosted | undefined,
     stdout: (text: string) => void,
-    files: MemoryFiles,
+    host: BrowserPlatformRun | undefined,
 ) {
     const compiled = compileTsJavaScript(
         program,
         { suspending: true, hostOperations: hosted?.hostOperations },
-        hosted ? demoIoHostOperations(stdout, files) : {},
+        host?.hostOperations ?? {},
     );
     // A document may have several expression roots; TS returns the last one's value.
     const { units, imports } = compiled.optimized.body;
@@ -332,20 +350,20 @@ function startTs(
         execution: compiled.program.startProgram({ stdout }) as Generator<
             HostRequest,
             unknown,
-            HostReply
+            unknown
         >,
         decode: (value: unknown) => ({ decoded: tsValueToReplValue(value, type, imports), type }),
     };
 }
 
-function runTsCell(state: RunState, prepared: ReplPreparedExpression, files: MemoryFiles) {
+function runTsCell(state: RunState, prepared: ReplPreparedExpression) {
     state.cell = { finish: prepared.finish, fault: prepared.fault };
     try {
         const { execution, decode } = startTs(
             prepared.program,
             prepared.hosted,
             (text) => emit(state, text),
-            files,
+            state.host,
         );
         state.execution = execution;
         state.cell = {
@@ -435,21 +453,6 @@ function compileRefusal(
     });
 }
 
-/** Seed the files before reporting changes, so only completed program writes are sent. */
-function filesFor(state: RunState, snapshot: ReplFileSnapshot = {}) {
-    const files = new WorkerFiles((path, bytes) =>
-        send({
-            kind: 'file',
-            operation: state.operation,
-            path,
-            ...(bytes === undefined ? {} : { bytes }),
-        }),
-    );
-    seed(files, snapshot);
-    files.reporting = true;
-    return files;
-}
-
 function startCell(request: ReplCellRequest) {
     const state: RunState = {
         kind: 'cell',
@@ -461,93 +464,45 @@ function startCell(request: ReplCellRequest) {
         nextRequest: 0,
         done: false,
     };
-    // Deferred type errors match document execution: an uncaught platform error is a runtime
-    // fault, not a reason to refuse the cell (e.g. calling `game()` in Snake).
-    const checker = () =>
-        request.document !== undefined
-            ? { check: playgroundPromptChecker(request.document, { typeErrors: 'defer' }) }
-            : {};
-
-    if (request.engine !== 'reference') {
-        // Checking, declarations and no-ops never need a backend; only expressions do.
-        let prepared;
-        try {
-            prepared = prepareReplCell(request.accepted, request.cell, checker());
-        } catch (error) {
-            send({
-                kind: 'failed',
-                operation: request.operation,
-                message: error instanceof Error ? error.message : String(error),
-            });
-            return;
-        }
-        if (prepared.kind === 'done') {
-            send({
-                kind: 'cell-complete',
-                operation: request.operation,
-                outcome: prepared.outcome,
-            });
-            return;
-        }
-        if (request.engine === 'ts') {
-            active = state;
-            runTsCell(state, prepared, filesFor(state, request.files));
-            return;
-        }
-        if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
-            send({ kind: 'failed', operation: request.operation, message: wasmUnavailable });
-            return;
-        }
-        active = state;
-        runWasmCell(state, prepared);
-        return;
-    }
-
-    const files = filesFor(state, request.files);
-    let runtime: ReplRuntimeOptions | undefined;
-    if (request.document !== undefined) {
-        let documentCheck;
-        try {
-            documentCheck = checkPlaygroundSource(request.document);
-        } catch {
-            // The prompt checker reports the document's own diagnostics; the runtime just lacks
-            // the platform's foreign operations, so a prompt using them fails as usual.
-            documentCheck = undefined;
-        }
-        runtime = {
-            stdout: (text) => emit(state, text),
-            ...(documentCheck?.hosted && {
-                foreign: demoIoForeign(documentCheck.hosted.operations, files),
-            }),
-        };
-    } else {
-        runtime = { stdout: (text) => emit(state, text) };
-    }
-
-    let started;
+    // Deferred type errors match document execution; declarations and no-ops need no backend.
+    let prepared;
     try {
-        started = startReplCell(request.accepted, request.cell, {
-            ...checker(),
-            runtime,
-        });
+        const check =
+            request.document !== undefined
+                ? playgroundPromptChecker(request.document, { typeErrors: 'defer' })
+                : undefined;
+        prepared = prepareReplCell(request.accepted, request.cell, { check });
     } catch (error) {
-        send({
-            kind: 'failed',
-            operation: request.operation,
-            message: error instanceof Error ? error.message : String(error),
-        });
+        send({ kind: 'failed', operation: request.operation, message: describeFailure(error) });
         return;
     }
-    if (started.kind === 'done') {
-        send({ kind: 'cell-complete', operation: request.operation, outcome: started.outcome });
+    if (prepared.kind === 'done') {
+        send({ kind: 'cell-complete', operation: request.operation, outcome: prepared.outcome });
         return;
     }
-    // A prompt cell runs through the same advance loop as a document, so it can pause at
-    // `getInput`/`waitKey` and stream output while it does.
-    state.execution = started.execution;
-    state.cell = { finish: started.finish, fault: started.fault };
-    active = state;
-    advance(state);
+    state.cell = { finish: prepared.finish, fault: prepared.fault };
+    try {
+        selectHost(state, request, prepared.hosted);
+        active = state;
+        if (request.engine === 'ts') runTsCell(state, prepared);
+        else if (request.engine === 'wasm') {
+            if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
+                endRun(state);
+                send({ kind: 'failed', operation: request.operation, message: wasmUnavailable });
+                return;
+            }
+            runWasmCell(state, prepared);
+        } else {
+            state.execution = startTypedProgram(prepared.program, {
+                stdout: (text) => emit(state, text),
+                foreign: state.host?.foreign,
+                maxSteps: defaultReplLimits.maxSteps,
+            });
+            advance(state);
+        }
+    } catch (error) {
+        completeError(state, error);
+    }
 }
 
 /**
@@ -603,7 +558,7 @@ self.onmessage = (event: MessageEvent<ReplWorkerRequest>) => {
         // Accept exactly one reply for the pending request; drop duplicates and late replies.
         if (state.awaiting !== message.request) return;
         state.awaiting = undefined;
-        advance(state, message.value);
+        advance(state, message);
         return;
     }
     if (active) return;

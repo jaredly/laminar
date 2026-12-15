@@ -14,9 +14,12 @@
  * not change the interleaving.
  */
 
-/** Input only the host has: one line, or one key within a time limit. */
-export type HostRequest = { op: 'input' } | { op: 'key'; milliseconds: number };
-/** A host may resume a suspended request with a declared I/O failure. */
+/** Input only the host has, including work defined by an embedding platform. */
+export type HostRequest =
+    | { op: 'input' }
+    | { op: 'key'; milliseconds: number }
+    | { op: 'platform'; kind: string; payload?: unknown };
+/** Reply to a built-in line or key request, which can fail with a declared I/O error. */
 export type HostReply = string | { kind: 'host-error'; message: string };
 
 /** What a task asks of the scheduler. */
@@ -55,7 +58,7 @@ export const channel = (): Channel => ({ senders: [], receivers: [] });
 export function* schedule<T>(
     main: Run<T>,
     deadlock: () => never,
-): Generator<HostRequest, T, HostReply> {
+): Generator<HostRequest, T, unknown> {
     const first: Task = { stack: [main] };
     const ready: { task: Task; received: unknown }[] = [{ task: first, received: undefined }];
     let sleeping: { task: Task; until: number }[] = [];
@@ -115,6 +118,7 @@ export function* schedule<T>(
                     break running;
                 case 'input':
                 case 'key':
+                case 'platform':
                     resume = yield request;
                     break;
             }

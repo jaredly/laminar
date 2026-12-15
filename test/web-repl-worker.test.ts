@@ -10,7 +10,7 @@ import type {
 } from '../web/repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
-import { MemoryFiles } from '../web/demo-io-host.ts';
+import { demoIoFiles, demoIoPlatformId } from '../web/browser-platform-state.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import { formatWasmDocumentValue } from '../web/wasm-program.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
@@ -75,7 +75,7 @@ function simulatedWorker(bundle: string) {
         onmessageerror: null,
         postMessage(request) {
             requests.push(request);
-            if (!stopped) self.onmessage?.({ data: request });
+            if (!stopped) self.onmessage?.({ data: structuredClone(request) });
         },
         terminate() {
             stopped = true;
@@ -84,9 +84,10 @@ function simulatedWorker(bundle: string) {
     const self = {
         onmessage: null as ((event: { data: ReplWorkerRequest }) => void) | null,
         postMessage(message: ReplWorkerMessage) {
-            messages.push(message);
+            const cloned = structuredClone(message);
+            messages.push(cloned);
             // Messages already posted are delivered even if the worker is then terminated.
-            queueMicrotask(() => worker.onmessage?.({ data: message }));
+            queueMicrotask(() => worker.onmessage?.({ data: cloned }));
         },
     };
     new Function('self', bundle)(self);
@@ -105,6 +106,101 @@ function rawWorker(bundle: string) {
     return { send, messages };
 }
 
+const dialogId = 'local:worker-test-dialog';
+const dialogFixture = `
+import { registerBundledPlatform } from './bundled-platforms.ts';
+import { registerBrowserPlatform } from './browser-platforms.ts';
+
+registerBundledPlatform('dialog-fixture', {
+    'platform.json': JSON.stringify({
+        schemaVersion: 1, id: '${dialogId}', root: '.', modules: ['Panel'], entries: ['platformRun'],
+        link: { imports: [], source: 'entry.lm' },
+        adapters: [{
+            id: '${dialogId}/ts-node', profile: 'ts-node', abiVersion: 1,
+            operations: { 'Panel.choose': 'choose' }, exports: { platformRun: 'platformRun' },
+            assembly: { operations: 'host.ts' },
+        }],
+    }),
+    'platform.lm': 'platform "${dialogId}"\\nrequires { main :: () ={!Panel.Dialog}> Int }\\nexposes [Panel]\\n',
+    'Panel.lm': 'type Panel := {}\\nimpl Panel {\\n effect Dialog\\n hosted choose :: () ={!Dialog}> Int\\n}',
+    'entry.lm': 'fn platformRun() { main() }',
+});
+registerBrowserPlatform({
+    id: '${dialogId}',
+    createHost({ args, emit, operations, suspend }) {
+        function* choose() {
+            emit({ options: args.options });
+            const reply = yield suspend('choose-option', { options: args.options });
+            emit({ chosen: reply.choice });
+            return reply.choice.length;
+        }
+        return {
+            foreign: new Map([[operations[0].id, function* () { return BigInt(yield* choose()); }]]),
+            hostOperations: { choose },
+        };
+    },
+});
+`;
+
+it('routes arbitrary events and replies for a host selected by its canonical manifest ID', async () => {
+    const path = new URL('../web/repl.worker.ts', import.meta.url).pathname;
+    const bundle = await Bun.build({
+        entrypoints: [path],
+        target: 'browser',
+        format: 'iife',
+        plugins: [
+            {
+                name: 'fake-browser-platform',
+                setup(build) {
+                    build.onLoad({ filter: /repl\.worker\.ts$/ }, async ({ path }) => ({
+                        loader: 'ts',
+                        contents: (await Bun.file(path).text()) + dialogFixture,
+                    }));
+                },
+            },
+        ],
+    });
+    expect(bundle.success).toBe(true);
+    const code = await bundle.outputs[0]!.text();
+    const session = new ReplSession({
+        createWorker: () => simulatedWorker(code).worker,
+        platformReducer: (id) =>
+            id === dialogId
+                ? {
+                      initial: () => [],
+                      begin: () => [],
+                      reduce: (state, event) => [...(state as unknown[]), event],
+                  }
+                : undefined,
+    });
+    const source =
+        'app { pf: platform "./platforms/dialog-fixture" }\nimport pf.Panel\nfn main() { Panel.choose() }';
+    const args = { options: ['one', 'three'] };
+    let oldToken: NonNullable<ReturnType<typeof session.getState>['suspension']> | undefined;
+    for (const engine of ['reference', 'ts'] as const) {
+        expect(await session.runDocument(source, { engine, args })).toMatchObject({
+            kind: 'activated',
+        });
+        await until(() => session.getState().status === 'suspended');
+        const { suspension } = session.getState();
+        expect(session.getState()).toMatchObject({
+            platform: dialogId,
+            platformState: [{ options: args.options }],
+        });
+        expect(suspension).toMatchObject({ kind: 'choose-option', payload: args });
+        if (oldToken) session.send(oldToken, { choice: 'wrong operation' });
+        expect(session.getState().status).toBe('suspended');
+        session.send(suspension!, { choice: 'three' });
+        await until(() => session.getState().status === 'idle');
+        expect(session.getState()).toMatchObject({
+            result: '5',
+            platformState: [{ options: args.options }, { chosen: 'three' }],
+        });
+        oldToken = suspension;
+    }
+    session.dispose();
+});
+
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** Wait for a driver condition, allowing worker messages and timers to run. */
@@ -116,7 +212,7 @@ async function until(condition: () => boolean, message = 'condition') {
     throw new Error(`timed out waiting for ${message}`);
 }
 
-const driverFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
+const driverFor = async (timeoutMs = 5_000) => {
     const bundle = await workerBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
     const driver = new ReplDriver({
@@ -125,10 +221,9 @@ const driverFor = async (files = new MemoryFiles(), timeoutMs = 5_000) => {
             workers.push(made);
             return made.worker;
         },
-        files,
         timeoutMs,
     });
-    return { driver, files, workers };
+    return { driver, workers };
 };
 
 // --- Phase 1: the cell session on the shared protocol -----------------------------------------
@@ -149,8 +244,11 @@ it('starts the REPL worker bundle and runs a cell without native dependencies', 
             cell: { id: '1', text: '1 + 2' },
         },
     });
-    expect(responses).toHaveLength(1);
-    const response = responses[0]!;
+    expect(responses.map((message) => message.kind)).toEqual([
+        'platform-selected',
+        'cell-complete',
+    ]);
+    const response = responses[1]!;
     expect(response.kind).toBe('cell-complete');
     if (response.kind !== 'cell-complete') return;
     expect(response.operation).toBe(7);
@@ -285,13 +383,17 @@ it('applies clear-screen output and keeps the visible screen', async () => {
 });
 
 it('keeps completed writes and seeds the next run with them', async () => {
-    const { driver, files } = await driverFor();
+    const { driver } = await driverFor();
     driver.startDocument(
         demoDocument('    File.writeBytes("note.txt", [:104, 105:])\n    Console.print("written")'),
     );
     await until(() => driver.getState().status === 'idle', 'the write to finish');
     expect(driver.getState().output).toBe('written\n');
-    expect(new TextDecoder().decode(files.read('note.txt'))).toBe('hi');
+    expect(
+        new TextDecoder().decode(
+            demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('note.txt'),
+        ),
+    ).toBe('hi');
 
     driver.startDocument(
         demoDocument(
@@ -374,8 +476,7 @@ it('clears a pending key timer on Stop', async () => {
                             kind: 'suspended',
                             operation: request.operation,
                             request: 1,
-                            suspension: 'key',
-                            milliseconds: 30,
+                            suspension: { kind: 'key', payload: { milliseconds: 30 } },
                         },
                     }),
                 );
@@ -383,7 +484,7 @@ it('clears a pending key timer on Stop', async () => {
         },
         terminate() {},
     };
-    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
+    const driver = new ReplDriver({ createWorker: () => worker });
     driver.startDocument('fn main() { () }');
     await until(() => driver.getState().status === 'key', 'the key request');
     driver.stop();
@@ -391,6 +492,32 @@ it('clears a pending key timer on Stop', async () => {
     // The 30ms terminal timer was cleared: no reply resumed the stopped operation.
     expect(replies.filter((request) => request.kind === 'reply')).toEqual([]);
     expect(driver.getState().result).toBe('Stopped');
+    driver.dispose();
+});
+
+it('keeps already-posted files on Stop even if platform selection is still queued', async () => {
+    const { driver, workers } = await driverFor();
+    driver.startDocument(demoDocument('    File.writeFile("note.txt", [:65:])'));
+    const deliver = workers[0]!.worker.onmessage!;
+    // The worker has posted its messages, but none have reached the client yet.
+    driver.stop();
+    await tick();
+    expect(demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('note.txt')).toEqual(
+        Uint8Array.of(65),
+    );
+    expect(driver.getState().result).toBe('Stopped');
+    driver.startDocument(demoDocument('    File.writeFile("note.txt", [:66:])'));
+    await until(() => driver.getState().status === 'idle');
+    deliver({
+        data: {
+            kind: 'platform',
+            operation: 1,
+            event: { kind: 'file', path: 'note.txt', bytes: Uint8Array.of(65) },
+        },
+    });
+    expect(demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('note.txt')).toEqual(
+        Uint8Array.of(66),
+    );
     driver.dispose();
 });
 
@@ -405,14 +532,14 @@ it('ignores duplicate suspensions and late replies in the driver', async () => {
         },
         terminate() {},
     };
-    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
+    const driver = new ReplDriver({ createWorker: () => worker });
     driver.startDocument('fn main() { () }');
     const operation = 1;
     const suspension = {
         kind: 'suspended' as const,
         operation,
         request: 1,
-        suspension: 'input' as const,
+        suspension: { kind: 'input' },
     };
     worker.onmessage?.({ data: suspension });
     // A duplicate suspension for the same request is ignored, not shown twice.
@@ -451,12 +578,11 @@ it('pauses the compute watchdog while waiting for input, then re-arms it', async
     // A 10ms compute limit: waiting for the user must not count against it.
     const driver = new ReplDriver({
         createWorker: () => worker,
-        files: new MemoryFiles(),
         timeoutMs: 10,
     });
     driver.startDocument('fn main() { () }');
     worker.onmessage?.({
-        data: { kind: 'suspended', operation: 1, request: 1, suspension: 'input' },
+        data: { kind: 'suspended', operation: 1, request: 1, suspension: { kind: 'input' } },
     });
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(driver.getState().status).toBe('input');
@@ -505,7 +631,7 @@ fn main() {
     });
     expect(
         messages.filter((message) => message.operation === 22).map((message) => message.kind),
-    ).toEqual(['output', 'cell-complete']);
+    ).toEqual(['platform-selected', 'output', 'cell-complete']);
     const printed = messages.find(
         (message) => message.operation === 22 && message.kind === 'output',
     );
@@ -525,14 +651,17 @@ it('accepts exactly one reply for a pending input request in the worker', async 
         source: demoDocument(
             '    let name = Console.getInput("name? ")\n    Console.print("hi ${name}")',
         ),
-        files: {},
     };
     send(request);
-    expect(messages.map((message) => message.kind)).toEqual(['output', 'suspended']);
-    const suspended = messages[1]!;
+    expect(messages.map((message) => message.kind)).toEqual([
+        'platform-selected',
+        'output',
+        'suspended',
+    ]);
+    const suspended = messages[2]!;
     if (suspended.kind !== 'suspended') return;
     expect(suspended.operation).toBe(11);
-    expect(suspended.suspension).toBe('input');
+    expect(suspended.suspension).toEqual({ kind: 'input', payload: { prompt: 'name? ' } });
     expect(suspended.request).toBe(1);
 
     // A wrong operation, a wrong request, and a duplicate answer change nothing.
@@ -544,6 +673,7 @@ it('accepts exactly one reply for a pending input request in the worker', async 
     send({ kind: 'reply', operation: 11, request: suspended.request, value: 'again' });
     expect(messages.slice(before).map((message) => message.kind)).toEqual([
         'output',
+        'platform',
         'document-complete',
     ]);
     const output = messages
@@ -578,7 +708,7 @@ it('runs snake through key waits and stops it while suspended', async () => {
 
 // --- Phase 3: the unified session --------------------------------------------------------------
 
-const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000, debounceMs = 500) => {
+const sessionFor = async (timeoutMs = 5_000, debounceMs = 500) => {
     const bundle = await workerBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
     const session = new ReplSession({
@@ -587,11 +717,10 @@ const sessionFor = async (files = new MemoryFiles(), timeoutMs = 5_000, debounce
             workers.push(made);
             return made.worker;
         },
-        files,
         timeoutMs,
         debounceMs,
     });
-    return { session, files, workers };
+    return { session, workers };
 };
 
 /** A default-platform document with an explicit entry, so a Run really executes it once. */
@@ -1085,7 +1214,7 @@ const preparedSources = (workers: ReturnType<typeof simulatedWorker>[]) =>
     );
 
 it('debounces rapid edits and prepares only the newest snapshot', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const first = 'fn first(n: Int) { n + 1 }\n';
@@ -1115,7 +1244,7 @@ it('debounces rapid edits and prepares only the newest snapshot', async () => {
 });
 
 it('an invalid edit leaves the last good document active and runs nothing', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const good = 'fn helper(n: Int) { n + 1 }\n';
@@ -1152,7 +1281,7 @@ it('an invalid edit leaves the last good document active and runs nothing', asyn
 });
 
 it('holds an edit made during waitKey until Stop, then prepares the newest revision', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const waiting = keyDocument('WAITING');
@@ -1190,7 +1319,7 @@ it('holds an edit made during waitKey until Stop, then prepares the newest revis
 });
 
 it('does not reopen a cancelled revision until another edit or an explicit Run', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const before = 'type Mouse := {name: String}\n';
@@ -1233,7 +1362,7 @@ it('does not reopen a cancelled revision until another edit or an explicit Run',
 });
 
 it('an explicit Run bypasses the debounce and reruns the active document', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const document = 'fn main() {\n    Console.print("RUN")\n}\n';
@@ -1262,7 +1391,7 @@ it('an explicit Run bypasses the debounce and reruns the active document', async
 });
 
 it('marks automatic runs so the panel can avoid stealing focus', async () => {
-    const { session } = await sessionFor(undefined, 60_000, 400);
+    const { session } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const explicit = keyDocument('EXPLICIT');
@@ -1296,7 +1425,7 @@ it('marks automatic runs so the panel can avoid stealing focus', async () => {
 });
 
 it('runs TS documents in the worker and reports the completed bitmap', async () => {
-    const { driver, files, workers } = await driverFor();
+    const { driver, workers } = await driverFor();
     const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
         .replace('fn width() { 2050 }', 'fn width() { 20 }')
         .replace('fn height() { 2020 }', 'fn height() { 12 }');
@@ -1304,7 +1433,9 @@ it('runs TS documents in the worker and reports the completed bitmap', async () 
     await until(() => driver.getState().status === 'idle');
     expect(workers[0].requests[0]).toMatchObject({ kind: 'document', engine: 'ts' });
     expect(driver.getState().output).toBe('wrote mandelbrot.bmp, 20 x 12\n');
-    expect(files.read('mandelbrot.bmp')?.length).toBe(54 + 60 * 12);
+    expect(
+        demoIoFiles(driver.getPlatformState(demoIoPlatformId)).get('mandelbrot.bmp')?.length,
+    ).toBe(54 + 60 * 12);
 });
 
 it('suspends TS demo-io for terminal input and keys', async () => {
@@ -1381,7 +1512,9 @@ it('runs Hello on direct Wasm, streaming stdout and leaving the status quiet', a
     expect(driver.getState().result).toBe('');
     // The synchronous engine never suspends or touches the generator loop.
     expect(workers[0]!.messages.map((message) => message.kind)).toEqual([
+        'platform-selected',
         'output',
+        'platform',
         'document-complete',
     ]);
     driver.dispose();
@@ -1419,8 +1552,13 @@ it('refuses a hosted platform before lowering, and never runs another engine', a
     driver.startDocument(demoDocument('    Console.print("hosted")'), undefined, 'wasm');
     await until(() => driver.getState().status === 'idle', 'the refusal');
     expect(driver.getState().output).toBe('');
-    expect(driver.getState().result).toContain('Direct Wasm cannot run the `demo-io` platform');
-    expect(workers[0]!.messages.map((message) => message.kind)).toEqual(['document-complete']);
+    expect(driver.getState().result).toContain(
+        'Direct Wasm cannot run the `local:demo-io` platform',
+    );
+    expect(workers[0]!.messages.map((message) => message.kind)).toEqual([
+        'platform-selected',
+        'document-complete',
+    ]);
     driver.dispose();
 });
 
@@ -1474,7 +1612,7 @@ it('reports a missing WebAssembly engine, a validation failure and exhausted mem
 });
 
 it('stops a Wasm document run from the watchdog without retaining state', async () => {
-    const { driver } = await driverFor(new MemoryFiles(), 5_000);
+    const { driver } = await driverFor(5_000);
     driver.startDocument(helloDocument, undefined, 'wasm');
     driver.stop();
     expect(driver.getState().status).toBe('idle');
@@ -1564,7 +1702,7 @@ it('carries the Wasm engine through a reload proposal to Continue, and Cancel ru
 });
 
 it('captures the engine with each editor revision for automatic reloads', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const first = helloDocument;
@@ -1673,8 +1811,12 @@ it('answers getInput from a TS cell and stops a second suspended cell without co
     const input = session.submit(read, 'ts');
     await until(() => session.getState().status === 'input', 'the TS cell input request');
     expect(session.getState().output).toBe('name? ');
-    expect(kinds(workers.at(-1)!)).toEqual(['output', 'suspended']);
-    session.sendLine('Ada');
+    expect(kinds(workers.at(-1)!)).toEqual(['platform-selected', 'output', 'suspended']);
+    const suspension = session.getState().suspension!;
+    session.send(suspension, { invalid: true });
+    expect(session.getState().status).toBe('input');
+    session.send(suspension, 'Ada');
+    expect(session.getState().output).toBe('name? Ada\n');
     expect(await input).toBe('accepted');
     expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Ada"' });
 
@@ -1701,7 +1843,7 @@ it('streams output before a TS prompt fault and does not retain its declarations
     divide(0)
 }`;
     expect(await session.submit(cell, 'ts')).toBe('rejected');
-    expect(kinds(workers.at(-1)!)).toEqual(['output', 'cell-complete']);
+    expect(kinds(workers.at(-1)!)).toEqual(['platform-selected', 'output', 'cell-complete']);
     expect(session.getState().output).toBe('before\n');
     expect(lastOutcome(session)).toMatchObject({
         kind: 'error',
@@ -1725,7 +1867,7 @@ fn main() {
         'ts',
     );
     await until(() => driver.getState().status === 'idle', 'the TS document trap');
-    expect(kinds(workers[0]!)).toEqual(['output', 'document-complete']);
+    expect(kinds(workers[0]!)).toEqual(['platform-selected', 'output', 'document-complete']);
     expect(driver.getState().output).toBe('before\n');
     expect(driver.getState().typeErrors).toContain('type error [type-mismatch]');
     expect(driver.getState().result).toContain('Trap [type-mismatch]');
@@ -1734,7 +1876,7 @@ fn main() {
 
 it('keeps the longer TS compute budget in the shared driver', () => {
     const worker = new FakeWorker(false);
-    const driver = new ReplDriver({ createWorker: () => worker, files: new MemoryFiles() });
+    const driver = new ReplDriver({ createWorker: () => worker });
     jest.useFakeTimers();
     try {
         driver.startDocument('fn main() { () }', undefined, 'ts');
@@ -1751,7 +1893,7 @@ it('keeps the longer TS compute budget in the shared driver', () => {
 });
 
 it('automatically reloads and runs a TS editor revision exactly once on TS', async () => {
-    const { session, workers } = await sessionFor(undefined, 60_000, 400);
+    const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         expect(await session.runDocument(helloDocument, { engine: 'ts' })).toEqual({
@@ -1794,7 +1936,7 @@ it('runs the Hello walkthrough: document on Wasm, then greet("REPL") without rep
     });
     // One worker, one real instantiation, and no suspension or evaluator generator loop.
     expect(count).toBe(1);
-    expect(kinds(workers.at(-1)!)).toEqual(['cell-complete']);
+    expect(kinds(workers.at(-1)!)).toEqual(['platform-selected', 'cell-complete']);
     expect(cellRequests(workers).map((request) => request.engine)).toEqual(['wasm']);
     expect(lastOutcome(session)).toMatchObject({
         kind: 'value',

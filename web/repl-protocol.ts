@@ -1,3 +1,4 @@
+import type { BrowserPlatformSuspension } from './browser-platform-state.ts';
 import type {
     ReplCell,
     ReplDeclared,
@@ -10,12 +11,12 @@ import type { PlaygroundDocumentSummary } from './platform.ts';
 /**
  * Messages between a REPL client and `repl.worker.ts`. Every request runs one operation on one
  * fresh worker, and every reply carries that operation's ID, so a client can drop anything from an
- * operation it has stopped. A pending `getInput` or `waitKey` also carries its own request ID: the
+ * operation it has stopped. A pending host suspension also carries its own request ID: the
  * worker accepts exactly one reply for it and ignores duplicates or late ones.
  */
 
-/** One operation's in-memory files, by path. The client owns the authoritative copy. */
-export type ReplFileSnapshot = Readonly<Record<string, Uint8Array>>;
+/** Platform-owned, structured-clone snapshots keyed by canonical manifest ID. */
+export type ReplPlatformSnapshots = ReadonlyMap<string, unknown>;
 
 /** Engines that can run both prompt cells and documents. */
 export type ReplCellEngine = 'reference' | 'ts' | 'wasm';
@@ -26,8 +27,9 @@ export type ReplDocumentRequest = {
     engine: ReplCellEngine;
     operation: number;
     source: string;
-    /** The authoritative file state at the moment the operation starts. */
-    files: ReplFileSnapshot;
+    snapshots?: ReplPlatformSnapshots;
+    /** Opaque platform startup arguments supplied by the view. */
+    args?: unknown;
 };
 
 /** Check and run one prompt cell, optionally against a playground document. */
@@ -40,7 +42,7 @@ export type ReplCellRequest = {
     cell: ReplCell;
     /** The document whose platform, policy and definitions the cell inherits. */
     document?: string;
-    files?: ReplFileSnapshot;
+    snapshots?: ReplPlatformSnapshots;
 };
 
 /**
@@ -58,12 +60,12 @@ export type ReplPrepareRequest = {
 
 export type ReplRunRequest = ReplDocumentRequest | ReplCellRequest | ReplPrepareRequest;
 
-/** Resume the matching suspension with one line of input or one key (`""` times out `waitKey`). */
+/** Resume the matching suspension with a platform-owned value. */
 export type ReplReplyRequest = {
     kind: 'reply';
     operation: number;
     request: number;
-    value: string;
+    value: unknown;
 };
 
 export type ReplWorkerRequest = ReplRunRequest | ReplReplyRequest;
@@ -75,22 +77,26 @@ export type ReplOutputMessage = {
     text: string;
 };
 
-/** A file the program completed writing (or deleting), reported as it happens. */
-export type ReplFileMessage = {
-    kind: 'file';
+/** The checked program's canonical platform, even if it has no browser host. */
+export type ReplPlatformSelectedMessage = {
+    kind: 'platform-selected';
     operation: number;
-    path: string;
-    bytes?: Uint8Array;
+    platform: string;
 };
 
-/** The program paused for the host; `request` names this particular pause. */
-export type ReplSuspendedMessage = {
-    kind: 'suspended';
+/** A platform-owned event (structured-cloneable). */
+export type ReplPlatformMessage = {
+    kind: 'platform';
     operation: number;
-    request: number;
-    suspension: 'input' | 'key';
-    /** For `key`: how long the terminal waits before resuming with `""`. */
-    milliseconds?: number;
+    event: unknown;
+};
+
+export type ReplSuspensionToken = { operation: number; request: number };
+
+/** The program paused for the host; the token names this particular pause. */
+export type ReplSuspendedMessage = ReplSuspensionToken & {
+    kind: 'suspended';
+    suspension: BrowserPlatformSuspension;
 };
 
 export type ReplDocumentCompleteMessage = {
@@ -135,7 +141,8 @@ export type ReplFailedMessage = {
 
 export type ReplWorkerMessage =
     | ReplOutputMessage
-    | ReplFileMessage
+    | ReplPlatformSelectedMessage
+    | ReplPlatformMessage
     | ReplSuspendedMessage
     | ReplDocumentCompleteMessage
     | ReplCellCompleteMessage

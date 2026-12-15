@@ -1,5 +1,4 @@
 import React from 'react';
-import type { MemoryFiles } from './demo-io-host.ts';
 
 const imageTypes: Record<string, string> = {
     bmp: 'image/bmp',
@@ -43,15 +42,18 @@ function textPreview(bytes: Uint8Array): string {
 
 /** The programs' in-memory filesystem: what they wrote, with image and text previews. */
 export function FilesPanel({
-    files,
+    files: snapshot,
     hidden,
     onWrite,
+    onDelete,
+    onClear,
 }: {
-    files: MemoryFiles;
+    files: ReadonlyMap<string, Uint8Array>;
     hidden: boolean;
     onWrite: () => void;
+    onDelete: (path: string) => void;
+    onClear: () => void;
 }) {
-    const snapshot = React.useSyncExternalStore(files.subscribe, files.getSnapshot);
     const [chosen, setChosen] = React.useState<string>();
     const seen = React.useRef<ReadonlyMap<string, Uint8Array>>(new Map());
 
@@ -106,15 +108,10 @@ export function FilesPanel({
                             ))}
                         </select>
                         <button onClick={download}>Download</button>
-                        <button
-                            aria-label={`Delete ${current}`}
-                            onClick={() => files.delete(current)}
-                        >
+                        <button aria-label={`Delete ${current}`} onClick={() => onDelete(current)}>
                             Delete
                         </button>
-                        {paths.length > 1 && (
-                            <button onClick={() => files.clear()}>Clear all</button>
-                        )}
+                        {paths.length > 1 && <button onClick={onClear}>Clear all</button>}
                     </div>
                     <div className="file-preview">
                         {type ? (

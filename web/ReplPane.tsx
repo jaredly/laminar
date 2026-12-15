@@ -5,6 +5,7 @@ import type { ReplDriverStatus } from './repl-driver.ts';
 const statusLabels = {
     key: 'Waiting for keys · focus the terminal',
     input: 'Waiting for input',
+    suspended: 'Waiting for the platform',
     running: 'Running',
     preparing: 'Preparing reload',
     idle: 'Idle',

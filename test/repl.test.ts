@@ -1020,7 +1020,7 @@ fn main() { Console.print("hosted") }
         );
         expect(hosted.kind).toBe('expression');
         if (hosted.kind !== 'expression') return;
-        expect(hosted.hosted?.platform).toBe('demo-io');
+        expect(hosted.hosted?.platform).toBe('local:demo-io');
         // Only the prompt root is compiled, so a platform document still runs its plain cells.
         expect(
             value(

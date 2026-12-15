@@ -1,5 +1,4 @@
 import React from 'react';
-import type { MemoryFiles } from './demo-io-host.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from './repl-session.ts';
 
@@ -14,8 +13,8 @@ const createWorker = () =>
  * and history recall. The session owns the draft and is independent of React; this hook only
  * subscribes to it and adapts the recall history to the component.
  */
-export function useRepl(files: MemoryFiles) {
-    const [session] = React.useState(() => new ReplSession({ createWorker, files }));
+export function useRepl() {
+    const [session] = React.useState(() => new ReplSession({ createWorker }));
     const state = React.useSyncExternalStore(session.subscribe, session.getState);
     /** Index into the transcript while recalling with the keyboard; undefined when not. */
     const recalling = React.useRef<number | undefined>(undefined);
@@ -59,7 +58,7 @@ export function useRepl(files: MemoryFiles) {
         reset,
         recall,
         recallText,
-        runDocument: (source: string, options?: { engine?: ReplCellEngine }) =>
+        runDocument: (source: string, options?: { engine?: ReplCellEngine; args?: unknown }) =>
             session.runDocument(source, options),
         /** Record the selected backend's engine; `undefined` when it has no in-browser runner. */
         setEngine: session.setEngine,
@@ -69,6 +68,9 @@ export function useRepl(files: MemoryFiles) {
         setEditorSource: (source: string, engine?: ReplCellEngine) =>
             session.setEditorSource(source, engine),
         noteEditorChange: () => session.noteEditorChange(),
+        getPlatformState: session.getPlatformState,
+        dispatchPlatform: session.dispatchPlatform,
+        send: session.send,
         sendLine: session.sendLine,
         sendKey: session.sendKey,
     };

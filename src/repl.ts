@@ -256,7 +256,7 @@ export type ReplCheckedResult = {
 /** The hosted platform a checked prompt runs against, for engines that must bind its operations. */
 export type ReplHosted = {
     platform: string;
-    operations: readonly unknown[];
+    operations: readonly { id: string }[];
     /** Hosted definition IDs to adapter symbols, for compiled engines. */
     hostOperations?: ReadonlyMap<string, string>;
 };
