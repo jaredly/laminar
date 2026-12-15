@@ -12,6 +12,7 @@ import type {
 import type { MemoryFiles } from './demo-io-host.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 import type {
+    ReplCellEngine,
     ReplDocumentEngine,
     ReplFileMessage,
     ReplSuspendedMessage,
@@ -34,6 +35,8 @@ export type ReplDriverStatus = 'idle' | 'preparing' | 'running' | 'input' | 'key
 export type ReplCellRun = {
     accepted: readonly ReplFragment[];
     cell: ReplCell;
+    /** The engine that runs the cell's expression. */
+    engine: ReplCellEngine;
     /** The active document whose platform, policy and definitions the cell inherits. */
     document?: string;
 };
@@ -167,6 +170,7 @@ export class ReplDriver {
         this.#begin('cell', settle, (worker, operation) =>
             worker.postMessage({
                 kind: 'cell',
+                engine: request.engine,
                 operation,
                 accepted: [...request.accepted],
                 cell: request.cell,

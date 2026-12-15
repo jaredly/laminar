@@ -17,6 +17,7 @@ import { printSchemeSpans } from './frontend/types.ts';
 import { parseSource, type ParsedItem } from './parse.ts';
 import { report } from './runtime-values.ts';
 import { startTypedProgram, type Execution } from './eval-typed.ts';
+import type { SourceRegistry } from './sources.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 
 /** One definition every REPL session starts with, as the session header lists it. */
@@ -242,7 +243,18 @@ export type ReplCheckedResult = {
      * because program offsets are in its prepared source, not the joined prompt source.
      */
     placeRuntime?: (origin: { loc?: number; sourceId?: string }) => ReplSpan | undefined;
+    /**
+     * The source text or registry that locates the program's origins, for a backend that reports
+     * positions of its own. A standalone check uses the joined prompt; a document checker supplies
+     * its prepared registry, because the joined prompt alone cannot locate linked definitions.
+     */
+    sources?: string | SourceRegistry;
+    /** Present when the program links a platform whose hosted operations a host must bind. */
+    hosted?: ReplHosted;
 };
+
+/** The hosted platform a checked prompt runs against, for engines that must bind its operations. */
+export type ReplHosted = { platform: string; operations: readonly unknown[] };
 
 /** Checks a classified prompt against a host's settings without running anything. */
 export type ReplChecker = (request: ReplCheckRequest) => ReplCheckedResult;
@@ -264,6 +276,9 @@ export type ReplCheckOutcome =
           /** Where each accepted fragment and the new cell sit in `source`. */
           segments: readonly ReplSegment[];
           placeRuntime?: ReplCheckedResult['placeRuntime'];
+          /** What locates the program's origins: the joined source or a document's registry. */
+          sources: string | SourceRegistry;
+          hosted?: ReplHosted;
       }
     | { kind: 'error'; phase: ReplErrorPhase; diagnostics: ReplDiagnostic[] };
 
@@ -638,27 +653,49 @@ export function formatReplValue(
     return { text, truncated: display.truncated };
 }
 
-/** A fault while running, placed in a cell when the evaluator says where it happened. */
-function runtimeFault(
-    error: unknown,
-    program: TypedProgram,
-    segments: readonly ReplSegment[],
-    source: string,
-    maxSteps: number,
-    placeRuntime?: ReplCheckedResult['placeRuntime'],
-): ReplDiagnostic {
+/** What places a fault: the checked cell's source map and, for a document, its own placement. */
+type FaultContext = {
+    program: TypedProgram;
+    segments: readonly ReplSegment[];
+    source: string;
+    maxSteps: number;
+    placeRuntime?: ReplCheckedResult['placeRuntime'];
+};
+
+/** A position the backend reported, in a source file, as a cell, document or module span. */
+function placeBackendSpan(
+    context: FaultContext,
+    at: { loc: number; sourceId?: string; end?: number },
+): ReplSpan | undefined {
+    if (context.placeRuntime) return context.placeRuntime({ loc: at.loc, sourceId: at.sourceId });
+    const span = spanAt(context.source, at.loc, at.end);
+    return span && placeReplSpan(context.segments, span);
+}
+
+/**
+ * A fault while running, placed in a cell when the backend says where it happened. The reference
+ * evaluator names a node, whose origin gives the position; a Wasm trap names a source file and
+ * span itself. Both go through the same placement, so a document's imports and editor text map as
+ * they do for the reference engine. A position that cannot be placed is left out, never guessed.
+ */
+function runtimeFault(error: unknown, context: FaultContext): ReplDiagnostic {
     const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof CompileError) return compileFault(error, context);
     if (!(error instanceof BackendDiagnostic)) return plain('backend', 'runtime-fault', message);
     const origin = error.node
-        ? program.units.flatMap((u) => u.origins).find((o) => o.id === error.node)
+        ? context.program.units.flatMap((u) => u.origins).find((o) => o.id === error.node)
         : undefined;
-    const span = origin?.loc === undefined ? undefined : spanAt(source, origin.loc);
-    const primary =
-        origin?.loc === undefined
-            ? undefined
-            : placeRuntime
-              ? placeRuntime(origin)
-              : span && placeReplSpan(segments, span);
+    const primary = error.source
+        ? placeBackendSpan(context, {
+              loc: error.source.span.start,
+              end: error.source.span.end,
+              sourceId: error.source.file,
+          })
+        : origin?.loc === undefined
+          ? undefined
+          : context.placeRuntime
+            ? context.placeRuntime(origin)
+            : placeBackendSpan(context, { loc: origin.loc });
     return {
         stage: 'backend',
         code: error.code,
@@ -667,8 +704,32 @@ function runtimeFault(
         related: [],
         help:
             error.code === 'reference-step-limit'
-                ? [`the cell ran past its budget of ${maxSteps} steps and was stopped`]
+                ? [`the cell ran past its budget of ${context.maxSteps} steps and was stopped`]
                 : [],
+    };
+}
+
+/** A backend refusing to compile the cell keeps its own code and places what it can. */
+function compileFault(error: CompileError, context: FaultContext): ReplDiagnostic {
+    const [first] = error.diagnostics;
+    if (!first) return plain(error.stage, error.code, error.message);
+    const place = (mark: { span: Span; sourceId?: string }) =>
+        placeBackendSpan(context, {
+            loc: mark.span.start,
+            end: mark.span.end,
+            sourceId: mark.sourceId,
+        });
+    const primary = first.primary && place(first.primary);
+    return {
+        stage: first.stage,
+        code: first.code,
+        message: first.message,
+        ...(primary ? { primary: { ...primary, label: first.primary?.label } } : {}),
+        related: first.related.flatMap((related) => {
+            const where = place(related);
+            return where ? [{ ...where, label: related.label }] : [];
+        }),
+        help: [...first.help],
     };
 }
 
@@ -855,6 +916,8 @@ function checkCell(
             program: result.program,
             source,
             segments,
+            sources: result.sources ?? source,
+            ...(result.hosted ? { hosted: result.hosted } : {}),
             ...(result.placeRuntime ? { placeRuntime: result.placeRuntime } : {}),
         };
 
@@ -877,33 +940,42 @@ function checkCell(
         program: result.program,
         source,
         segments,
+        sources: result.sources ?? source,
+        ...(result.hosted ? { hosted: result.hosted } : {}),
         ...(result.placeRuntime ? { placeRuntime: result.placeRuntime } : {}),
     };
 }
 
-/** A checked cell that has nothing to run, or a paused program ready to run to completion. */
-export type ReplCellStart =
-    | { kind: 'done'; outcome: ReplOutcome }
-    | {
-          kind: 'run';
-          /** The program, paused before its first step; drive it with `next`. */
-          execution: Execution;
-          /** Format the program's final value as this cell's outcome. */
-          finish: (value: unknown) => ReplOutcome;
-          /** Format a fault raised while running as this cell's outcome. */
-          fault: (error: unknown) => ReplOutcome;
-      };
+/** A checked expression, ready for an engine to run: the program and how to report its fate. */
+export type ReplPreparedExpression = {
+    kind: 'expression';
+    /** Every definition, with the cell's expression as the one executable root. */
+    program: TypedProgram;
+    /** What locates the program's origins for a backend that reports positions. */
+    sources: string | SourceRegistry;
+    /** The platform whose hosted operations the program may link, when it has one. */
+    hosted?: ReplHosted;
+    /** Format the program's final value as this cell's outcome. */
+    finish: (value: unknown) => ReplOutcome;
+    /** Format a fault, trap or refusal to compile as this cell's outcome. */
+    fault: (error: unknown) => ReplOutcome;
+};
+
+/** A cell that needs no engine, or a checked expression for the caller to run. */
+export type ReplPreparedCell = { kind: 'done'; outcome: ReplOutcome } | ReplPreparedExpression;
 
 /**
- * Begin a checked cell's expression. A declarations-only or failed cell ends here; an expression
- * cell returns a paused execution, so a host can stream output and answer `input`/`key` requests
- * before it finishes. Only the cell's own expression root is executable.
+ * The engine-independent half of running a checked cell. A declarations-only or failed cell ends
+ * here. An expression cell exposes its program, sources and the shared finish/fault functions, so
+ * the reference evaluator and a compiled backend report the same outcomes. Nothing runs yet.
  */
-function startCheckedCell(
-    checked: Extract<ReplCheckOutcome, { kind: 'checked' }>,
+function prepareCheckedCell(
+    checked: ReplCheckOutcome,
     limits: ReplLimits,
     options: ReplOptions,
-): ReplCellStart {
+): ReplPreparedCell {
+    if (checked.kind === 'noop' || checked.kind === 'error')
+        return { kind: 'done', outcome: checked };
     const { declared, fragment, expression } = checked;
     if (!expression)
         return {
@@ -926,22 +998,21 @@ function startCheckedCell(
     }
     const root = checked.program.units.find((u) => !u.definition)!;
     const fault = (error: unknown): ReplOutcome =>
-        failure('runtime', [
-            runtimeFault(
-                error,
-                checked.program,
-                checked.segments,
-                checked.source,
-                limits.maxSteps,
-                checked.placeRuntime,
-            ),
+        // A backend that refuses to compile the cell has not run it: the cell is unsupported there.
+        failure(error instanceof CompileError ? 'unsupported' : 'runtime', [
+            runtimeFault(error, {
+                program: checked.program,
+                segments: checked.segments,
+                source: checked.source,
+                maxSteps: limits.maxSteps,
+                placeRuntime: checked.placeRuntime,
+            }),
         ]);
     return {
-        kind: 'run',
-        execution: startTypedProgram(checked.program, {
-            ...options.runtime,
-            maxSteps: limits.maxSteps,
-        }),
+        kind: 'expression',
+        program: checked.program,
+        sources: checked.sources,
+        ...(checked.hosted ? { hosted: checked.hosted } : {}),
         fault,
         finish: (result) => {
             try {
@@ -958,6 +1029,58 @@ function startCheckedCell(
                 return fault(error);
             }
         },
+    };
+}
+
+/**
+ * Check a cell once and prepare it for an engine of the caller's choosing. This is the entry for a
+ * backend other than the reference evaluator: it never builds an evaluator program.
+ */
+export function prepareReplCell(
+    accepted: readonly ReplFragment[],
+    cell: ReplCell,
+    options: ReplOptions = {},
+): ReplPreparedCell {
+    return prepareCheckedCell(
+        checkReplCell(accepted, cell, options),
+        { ...defaultReplLimits, ...options.limits },
+        options,
+    );
+}
+
+/** A checked cell that has nothing to run, or a paused program ready to run to completion. */
+export type ReplCellStart =
+    | { kind: 'done'; outcome: ReplOutcome }
+    | {
+          kind: 'run';
+          /** The program, paused before its first step; drive it with `next`. */
+          execution: Execution;
+          /** Format the program's final value as this cell's outcome. */
+          finish: (value: unknown) => ReplOutcome;
+          /** Format a fault raised while running as this cell's outcome. */
+          fault: (error: unknown) => ReplOutcome;
+      };
+
+/**
+ * The reference execution wrapper. A declarations-only or failed cell ends here; an expression
+ * cell returns a paused execution, so a host can stream output and answer `input`/`key` requests
+ * before it finishes. Only the cell's own expression root is executable.
+ */
+function startCheckedCell(
+    checked: ReplCheckOutcome,
+    limits: ReplLimits,
+    options: ReplOptions,
+): ReplCellStart {
+    const prepared = prepareCheckedCell(checked, limits, options);
+    if (prepared.kind === 'done') return prepared;
+    return {
+        kind: 'run',
+        execution: startTypedProgram(prepared.program, {
+            ...options.runtime,
+            maxSteps: limits.maxSteps,
+        }),
+        finish: prepared.finish,
+        fault: prepared.fault,
     };
 }
 

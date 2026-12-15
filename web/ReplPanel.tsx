@@ -124,7 +124,10 @@ function CellEntry({
     return (
         <li className="repl-entry">
             <div className="repl-entry-head">
-                <span className="repl-prompt">cell {entry.cell}</span>
+                <span className="repl-prompt">
+                    cell {entry.cell}
+                    {entry.engine === 'wasm' ? ' · Direct Wasm' : ''}
+                </span>
                 <button
                     className="repl-recall"
                     onClick={() => onRecall(entry.text)}
@@ -384,8 +387,9 @@ function ReloadPopover({
 }
 
 /**
- * How a document run executes. `wasm` runs through the session like the reference engine; it has
- * no entry in the selector until prompt cells can run on it too.
+ * How a document run executes, and, for `wasm`, how prompt cells execute. `wasm` runs through the
+ * session like the reference engine. It has no entry in the selector yet: the option is exposed
+ * separately from the plumbing.
  */
 export type RunMode = 'reference' | 'compiled' | 'wasm';
 
@@ -405,7 +409,7 @@ export type ReplPanelProps = {
     onStop: () => void;
     /** Clear the prompt ledger and history; the active document stays. */
     onReset: () => void;
-    /** Run a prompt cell, which always uses the reference worker. */
+    /** Called as a prompt cell is submitted, before it runs. */
     onPromptRun: () => void;
     /** Confirm the pending reload proposal. */
     onReloadContinue: () => void;
@@ -490,7 +494,9 @@ export function ReplPanel({
         if (promptBlocked) return;
         setView('transcript');
         onPromptRun();
-        void repl.submit();
+        // A prompt cell runs on Direct Wasm only when that mode is selected; Compiled TypeScript
+        // has no prompt mode, so its cells stay on the reference evaluator.
+        void repl.submit(runMode === 'wasm' ? 'wasm' : 'reference');
     };
 
     return (

@@ -49,6 +49,8 @@ export type ReplCellEntry = {
     /** The cell's ID within the session; diagnostics name cells by it. */
     cell: string;
     text: string;
+    /** The engine that ran, or is running, the cell's expression. */
+    engine: ReplCellEngine;
     /** Absent while the cell is in flight. */
     result?: ReplEntryResult;
     /** Names this cell declared that a confirmed reload removed from the session. */
@@ -468,17 +470,19 @@ export class ReplSession {
      * Submit one cell. Resolves when it settles. Nothing is retained unless the operation's own
      * success outcome arrives; a document is checked against the active revision when there is one.
      */
-    submit(text: string): Promise<SubmitResult> {
+    submit(text: string, engine: ReplCellEngine = 'reference'): Promise<SubmitResult> {
         if (this.#busy() || text.trim() === '') return Promise.resolve('rejected');
         this.#automaticRun = false;
-        // Prompt cells run on the reference engine until Wasm cells exist.
-        this.#engine = 'reference';
+        // The cell runs on the engine chosen at submission; changing the selector later never
+        // moves it, and the transcript entry keeps the engine that actually ran it.
+        this.#engine = engine;
         const cell = String(this.#nextCell++);
         const entry: ReplCellEntry = {
             kind: 'cell',
             key: this.#nextKey++,
             cell,
             text,
+            engine,
             size: text.length,
         };
         this.#entries = [...this.#entries, entry];
@@ -491,6 +495,7 @@ export class ReplSession {
                     {
                         accepted: this.#ledger,
                         cell: { id: cell, text },
+                        engine,
                         ...(this.#activeSource !== undefined
                             ? { document: this.#activeSource }
                             : {}),

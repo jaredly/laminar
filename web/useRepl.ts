@@ -28,9 +28,12 @@ export function useRepl(files: MemoryFiles, options: { externalBusy?: () => bool
         recalling.current = undefined;
         session.setDraft(text);
     };
-    const submit = async () => {
+    const submit = async (engine?: ReplCellEngine) => {
         const text = session.getState().draft;
-        if ((await session.submit(text)) === 'accepted' && session.getState().draft === text)
+        if (
+            (await session.submit(text, engine)) === 'accepted' &&
+            session.getState().draft === text
+        )
             // Keep the prompt if the user has already started the next cell.
             session.setDraft('');
         recalling.current = undefined;

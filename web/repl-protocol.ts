@@ -36,6 +36,8 @@ export type ReplDocumentRequest = {
 /** Check and run one prompt cell, optionally against a playground document. */
 export type ReplCellRequest = {
     kind: 'cell';
+    /** The engine that runs the cell's expression; checking is the same on both. */
+    engine: ReplCellEngine;
     operation: number;
     accepted: ReplFragment[];
     cell: ReplCell;

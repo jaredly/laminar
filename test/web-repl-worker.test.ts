@@ -143,6 +143,7 @@ it('starts the REPL worker bundle and runs a cell without native dependencies', 
     worker.onmessage!({
         data: {
             kind: 'cell',
+            engine: 'reference',
             operation: 7,
             accepted: [],
             cell: { id: '1', text: '1 + 2' },
@@ -481,6 +482,7 @@ fn main() {
 `;
     send({
         kind: 'cell',
+        engine: 'reference',
         operation: 21,
         accepted: [],
         cell: { id: '1', text: 'helper(41)' },
@@ -494,6 +496,7 @@ fn main() {
 
     send({
         kind: 'cell',
+        engine: 'reference',
         operation: 22,
         accepted: [],
         // The platform driver catches errors in the document; a prompt cell handles its own.
@@ -1622,4 +1625,306 @@ it('formats a standalone Wasm document value with exact integer tokens', () => {
         '[9223372036854775807,{"number":"-0"},{"number":"Infinity"},1.5,"a\\"b",null,true,"<function>",' +
             '{"kind":"variant","name":"Some","items":[[18446744073709551615]]}]',
     );
+});
+
+// --- Phase 4: prompt cells on direct Wasm -------------------------------------------------------
+
+const cellRequests = (workers: ReturnType<typeof simulatedWorker>[]) =>
+    workers.flatMap((worker) =>
+        worker.requests.flatMap((request) => (request.kind === 'cell' ? [request] : [])),
+    );
+
+const lastOutcome = (session: ReplSession) => {
+    const result = session.getState().entries.at(-1)?.result;
+    return result?.kind === 'outcome' ? result.outcome : undefined;
+};
+
+/** The messages one worker posted, in order, by kind. */
+const kinds = (worker: ReturnType<typeof simulatedWorker>) =>
+    worker.messages.map((message) => message.kind);
+
+it('runs the Hello walkthrough: document on Wasm, then greet("REPL") without repeating stdout', async () => {
+    const { session, workers } = await sessionFor();
+    expect(await session.runDocument(helloDocument, { engine: 'wasm' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await until(() => session.getState().status === 'idle', 'the Wasm document run');
+    expect(session.getState().output).toBe('Hello, world!\n');
+
+    const { count } = await countingInstances(async () => {
+        expect(await session.submit('greet("REPL")', 'wasm')).toBe('accepted');
+    });
+    // One worker, one real instantiation, and no suspension or evaluator generator loop.
+    expect(count).toBe(1);
+    expect(kinds(workers.at(-1)!)).toEqual(['cell-complete']);
+    expect(cellRequests(workers).map((request) => request.engine)).toEqual(['wasm']);
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'value',
+        value: '"Hello, REPL!"',
+        type: 'String',
+    });
+    // The terminal shows the document's single run; the prompt did not run it again.
+    expect(session.getState().output).toBe('');
+    expect(outputCount(workers, 'Hello, world!')).toBe(1);
+    expect(session.getState().engine).toBe('wasm');
+    expect(session.getState().entries.at(-1)).toMatchObject({ kind: 'cell', engine: 'wasm' });
+    session.dispose();
+});
+
+it('prints a prompt cell only once, on the engine that ran it', async () => {
+    const { session, workers } = await sessionFor();
+    await session.runDocument(helloDocument, { engine: 'wasm' });
+    await until(() => session.getState().status === 'idle', 'the Wasm document run');
+    expect(
+        await session.submit(
+            'try { Console.print("PROMPT\\u{1e}") } catch { IoError(_) -> () }',
+            'wasm',
+        ),
+    ).toBe('accepted');
+    expect(session.getState().output).toBe('PROMPT\u001e\n');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '()', type: '()' });
+    expect(outputCount(workers, 'Hello, world!')).toBe(1);
+    expect(outputCount(workers, 'PROMPT')).toBe(1);
+    session.dispose();
+});
+
+it('shares declarations between engines and matches the reference outcomes', async () => {
+    const reference = await sessionFor();
+    const wasm = await sessionFor();
+    const outcomes = async (engine: 'reference' | 'wasm', cells: string[]) => {
+        const { session } = engine === 'wasm' ? wasm : reference;
+        const found: unknown[] = [];
+        for (const text of cells) {
+            expect(await session.submit(text, engine)).toBe('accepted');
+            found.push(lastOutcome(session));
+        }
+        return found;
+    };
+    const cells = [
+        'fn inc(n: Int): Int { n + 1 }\nconst base = 40',
+        'inc(base)',
+        '(inc(1), "two", 3.5, \'c\')',
+        '{name: "June", age: inc(2)}',
+        '[Some(inc(1)), None]',
+        'type Mouse := {name: String, age: Int}\nMouse.{name: "Ada", age: 36}',
+        '[:1, 2, 3:]',
+        '9007199254740993',
+        'String.charList("a long enough string to pass the item display limit of a hundred, a long enough string to pass the item display limit of a hundred")',
+    ];
+    expect(await outcomes('wasm', cells)).toEqual(await outcomes('reference', cells));
+    const last = lastOutcome(wasm.session);
+    expect(last).toMatchObject({ kind: 'value', truncated: true });
+
+    // Declarations made on one engine are used by the other, in either direction.
+    expect(await wasm.session.submit('fn twice(n: Int): Int { inc(inc(n)) }', 'reference')).toBe(
+        'accepted',
+    );
+    expect(await wasm.session.submit('twice(base)', 'wasm')).toBe('accepted');
+    expect(lastOutcome(wasm.session)).toMatchObject({ kind: 'value', value: '42' });
+    expect(await wasm.session.submit('fn thrice(n: Int): Int { twice(inc(n)) }', 'wasm')).toBe(
+        'accepted',
+    );
+    expect(await wasm.session.submit('thrice(0)', 'reference')).toBe('accepted');
+    expect(lastOutcome(wasm.session)).toMatchObject({ kind: 'value', value: '3' });
+    reference.session.dispose();
+    wasm.session.dispose();
+});
+
+it('runs past the reference step budget, proving the evaluator is not involved', async () => {
+    const { session } = await sessionFor();
+    const text = 'fn count(n: Int): Int { if !n == 0 { 0 } else { count(n - 1) } }\ncount(100000)';
+    expect(await session.submit(text, 'reference')).toBe('rejected');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'error',
+        phase: 'runtime',
+        diagnostics: [{ code: 'reference-step-limit' }],
+    });
+    expect(session.ledger).toEqual([]);
+    expect(await session.submit(text, 'wasm')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '0', type: 'Int' });
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['2']);
+    session.dispose();
+});
+
+it('leaves the ledger alone when a Wasm cell traps, is refused, or cannot run', async () => {
+    const { session, workers } = await sessionFor();
+    await session.runDocument(helloDocument, { engine: 'wasm' });
+    await until(() => session.getState().status === 'idle', 'the Wasm document run');
+    expect(await session.submit('const keep = 1', 'wasm')).toBe('accepted');
+
+    // A mixed cell: its declaration is retained only if its expression succeeds.
+    expect(await session.submit('fn dz(z: Int): Int { 10 / z }\ndz(0)', 'wasm')).toBe('rejected');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'error',
+        phase: 'runtime',
+        diagnostics: [{ code: 'wasm-runtime' }],
+    });
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1']);
+    expect(await session.submit('dz(1)', 'wasm')).toBe('rejected');
+
+    // A callable result has no Wasm representation: the backend's own code is preserved.
+    expect(await session.submit('fn id(n: Int): Int { n }\nid', 'wasm')).toBe('rejected');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'error',
+        phase: 'unsupported',
+        diagnostics: [{ code: 'unsupported-representation' }],
+    });
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1']);
+
+    // Check errors are the same on both engines and never reach WebAssembly.
+    const { count } = await countingInstances(async () => {
+        expect(await session.submit('keep + true', 'wasm')).toBe('rejected');
+    });
+    expect(count).toBe(0);
+    expect(lastOutcome(session)).toMatchObject({ kind: 'error', phase: 'check' });
+
+    // The session is still usable: each failure was one terminal outcome.
+    expect(await session.submit('keep + 1', 'wasm')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '2' });
+    expect(
+        workers.flatMap((worker) =>
+            worker.messages.filter((message) => message.kind === 'cell-complete'),
+        ),
+    ).toHaveLength(cellRequests(workers).length);
+    session.dispose();
+});
+
+it('keeps declarations independent of WebAssembly and reports a missing engine for expressions', async () => {
+    const { session } = await sessionFor();
+    const real = globalThis.WebAssembly;
+    try {
+        (globalThis as { WebAssembly?: unknown }).WebAssembly = undefined;
+        // Checking and declarations never need it.
+        expect(await session.submit('fn inc(n: Int): Int { n + 1 }', 'wasm')).toBe('accepted');
+        expect(await session.submit('inc(1)', 'wasm')).toBe('rejected');
+        const result = session.getState().entries.at(-1)?.result;
+        expect(result).toMatchObject({ kind: 'failed' });
+        expect(result?.kind === 'failed' && result.message).toContain('needs WebAssembly');
+    } finally {
+        globalThis.WebAssembly = real;
+    }
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1']);
+    expect(await session.submit('inc(1)', 'wasm')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '2' });
+    session.dispose();
+});
+
+it('reports validation and memory failures as one terminal outcome', async () => {
+    const { session } = await sessionFor();
+    const RealModule = WebAssembly.Module;
+    try {
+        WebAssembly.Module = class {
+            constructor() {
+                throw new WebAssembly.CompileError('bad section');
+            }
+        } as unknown as typeof WebAssembly.Module;
+        expect(await session.submit('1 + 2', 'wasm')).toBe('rejected');
+    } finally {
+        WebAssembly.Module = RealModule;
+    }
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'error',
+        phase: 'runtime',
+        diagnostics: [{ code: 'wasm-validate' }],
+    });
+    const RealInstance = WebAssembly.Instance;
+    try {
+        WebAssembly.Instance = class {
+            constructor() {
+                throw new RangeError('WebAssembly.Memory(): could not allocate memory');
+            }
+        } as unknown as typeof WebAssembly.Instance;
+        expect(await session.submit('1 + 2', 'wasm')).toBe('rejected');
+    } finally {
+        WebAssembly.Instance = RealInstance;
+    }
+    expect(lastOutcome(session)).toMatchObject({ kind: 'error', phase: 'runtime' });
+    expect(await session.submit('1 + 2', 'wasm')).toBe('accepted');
+    session.dispose();
+});
+
+it('refuses input without answering EOF, and refuses hosted operations with their platform', async () => {
+    const { session } = await sessionFor();
+    // A platform document: its own operations are hosted, and a cell reaching them is refused.
+    const demo = demoDocument('    Console.print("EDITOR")');
+    expect(await session.runDocument(demo)).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'idle', 'the demo run');
+    // A plain cell on the same document still runs on Wasm: only the prompt root is lowered.
+    expect(await session.submit('1 + 2', 'wasm')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '3' });
+    expect(await session.submit('Console.print("x")', 'wasm')).toBe('rejected');
+    const refused = lastOutcome(session);
+    expect(refused).toMatchObject({ kind: 'error', phase: 'unsupported' });
+    const help = refused?.kind === 'error' ? refused.diagnostics[0]!.help.join(' ') : '';
+    expect(help).toContain('demo-io');
+    expect(help).toContain('choose Reference');
+    expect(session.getState().output).toBe('');
+    // The same cell still works on the reference engine afterwards.
+    expect(
+        await session.submit('try { Console.print("x") } catch { IoError(_) -> () }', 'reference'),
+    ).toBe('accepted');
+    session.dispose();
+});
+
+it('stops a Wasm cell before it answers and runs the next without stale output', async () => {
+    const { driver, workers } = await driverFor();
+    const ends: string[] = [];
+    driver.startCell({ accepted: [], cell: { id: '1', text: '"stale"' }, engine: 'wasm' }, (end) =>
+        ends.push(end.kind),
+    );
+    driver.stop();
+    expect(driver.getState().status).toBe('idle');
+    expect(ends).toEqual(['stopped']);
+    expect(workers[0]!.terminated()).toBe(true);
+    // The stopped worker's late reply is dropped; the next cell starts on a fresh worker.
+    driver.startCell({ accepted: [], cell: { id: '2', text: '1 + 1' }, engine: 'wasm' }, (end) =>
+        ends.push(
+            end.kind === 'cell' && end.outcome.kind === 'value' ? end.outcome.value : end.kind,
+        ),
+    );
+    await until(() => driver.getState().status === 'idle', 'the next Wasm cell');
+    expect(ends).toEqual(['stopped', '2']);
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.requests[0]).toMatchObject({ kind: 'cell', engine: 'wasm' });
+    driver.dispose();
+});
+
+it('replays Wasm-run cells across a reload that drops one, without rerunning them', async () => {
+    const { session, workers } = await sessionFor();
+    expect(await session.runDocument(reloadBefore, { engine: 'wasm' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await until(() => session.getState().status === 'idle', 'the initial Wasm run');
+    for (const text of reloadCells.slice(0, 4))
+        expect(await session.submit(text, 'wasm')).toBe('accepted');
+    expect(await session.submit('bigtwo(1)', 'wasm')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '8' });
+    const before = cellRequests(workers).length;
+
+    expect(await session.runDocument(reloadAfter, { engine: 'wasm' })).toEqual({
+        kind: 'proposed',
+    });
+    expect(session.getState().proposal?.drops.map((drop) => [drop.cell, drop.names])).toEqual([
+        ['3', ['veryBig']],
+        ['4', ['june']],
+    ]);
+    // Preparation only checks: no cell request, no execution.
+    expect(cellRequests(workers)).toHaveLength(before);
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'idle', 'the reloaded Wasm run');
+    expect(session.ledger.map((fragment) => fragment.id)).toEqual(['1', '2']);
+
+    // Survivors were refreshed from the new document and run on Wasm.
+    expect(await session.submit('bigtwo(1)', 'wasm')).toBe('accepted');
+    expect(lastOutcome(session)).toMatchObject({
+        kind: 'value',
+        type: '{amount: Int, value: Int}',
+    });
+    expect(await session.submit('mouseName(Mouse.{name: "Ada", age: 36})', 'wasm')).toBe(
+        'accepted',
+    );
+    expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Ada"' });
+    session.dispose();
 });

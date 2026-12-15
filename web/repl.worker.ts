@@ -11,8 +11,10 @@ import { runWasmStatus, runWasmValue, type WasmValue } from '../src/backends/was
 import { startTypedProgram } from '../src/eval-typed.ts';
 import type { HostRequest, HostReply } from '../src/eval-tasks.ts';
 import {
+    prepareReplCell,
     replayReplLedger,
     startReplCell,
+    type ReplPreparedExpression,
     type ReplOutcome,
     type ReplRuntimeOptions,
 } from '../src/repl.ts';
@@ -333,18 +335,71 @@ function startDocument(request: ReplDocumentRequest) {
     advance(state);
 }
 
-function startCell(request: ReplCellRequest) {
-    const files = new WorkerFiles((path, bytes) =>
-        send({
-            kind: 'file',
-            operation: request.operation,
-            path,
-            ...(bytes === undefined ? {} : { bytes }),
-        }),
-    );
-    seed(files, request.files ?? {});
-    files.reporting = true;
+const wasmUnavailable =
+    'Direct Wasm needs WebAssembly, which this browser does not provide. Choose Reference to run this cell.';
 
+/**
+ * Run a checked prompt expression on the direct Wasm emitter. Only the checked prompt root is
+ * compiled, in single-value mode, so a document's own entry never runs again and its stdout
+ * never repeats. Every definition stays available to the root. The decoded value goes through the
+ * same finisher the reference engine uses, and every failure is one terminal outcome, so the
+ * session ledger stays as it was. Input is never answered with EOF.
+ */
+function runWasmCell(state: RunState, prepared: ReplPreparedExpression) {
+    state.cell = { finish: prepared.finish, fault: prepared.fault };
+    let bytes;
+    try {
+        bytes = compileWebWasm(
+            // A hosted platform does not refuse the whole cell: only the prompt root is lowered,
+            // and an operation it reaches that has no adapter fails the lowering itself.
+            { program: prepared.program, sources: prepared.sources },
+            'value',
+        ).bytes;
+    } catch (error) {
+        completeError(state, compileRefusal(error, prepared));
+        return;
+    }
+    try {
+        const { value } = runWasmValue(bytes, {
+            stdin: () => {
+                throw new Error(
+                    'Direct Wasm cannot read input yet. Choose Reference to run this cell.',
+                );
+            },
+            stdout: (text: string) => emit(state, text),
+        });
+        completeValue(state, value);
+    } catch (error) {
+        // Output written before a trap is real and has already streamed.
+        completeError(state, error);
+    }
+}
+
+/**
+ * A refusal to compile says what to do next, and a hosted platform names the adapter that is
+ * missing. The backend's own code and message are kept.
+ */
+function compileRefusal(error: unknown, prepared: ReplPreparedExpression): unknown {
+    if (!(error instanceof CompileError)) return error;
+    const notes = [
+        'Direct Wasm could not compile this cell; choose Reference to run it',
+        ...(prepared.hosted?.operations.length
+            ? [
+                  `the \`${prepared.hosted.platform}\` platform's hosted operations have no direct Wasm adapter yet`,
+              ]
+            : []),
+    ];
+    return new CompileError(error.stage, error.code, error.message, error.location, {
+        diagnostics: error.diagnostics.map((one, index) =>
+            index === 0 ? { ...one, help: [...one.help, ...notes] } : one,
+        ),
+        ...(error.source !== undefined && { source: error.source }),
+        ...(error.sources && { sources: error.sources }),
+        omitted: error.omitted,
+    });
+}
+
+function startCell(request: ReplCellRequest) {
     const state: RunState = {
         kind: 'cell',
         operation: request.operation,
@@ -355,6 +410,53 @@ function startCell(request: ReplCellRequest) {
         nextRequest: 0,
         done: false,
     };
+    // Deferred type errors match document execution: an uncaught platform error is a runtime
+    // fault, not a reason to refuse the cell (e.g. calling `game()` in Snake).
+    const checker = () =>
+        request.document !== undefined
+            ? { check: playgroundPromptChecker(request.document, { typeErrors: 'defer' }) }
+            : {};
+
+    if (request.engine === 'wasm') {
+        // Checking, declarations and no-ops never need WebAssembly; only running an expression does.
+        let prepared;
+        try {
+            prepared = prepareReplCell(request.accepted, request.cell, checker());
+        } catch (error) {
+            send({
+                kind: 'failed',
+                operation: request.operation,
+                message: error instanceof Error ? error.message : String(error),
+            });
+            return;
+        }
+        if (prepared.kind === 'done') {
+            send({
+                kind: 'cell-complete',
+                operation: request.operation,
+                outcome: prepared.outcome,
+            });
+            return;
+        }
+        if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
+            send({ kind: 'failed', operation: request.operation, message: wasmUnavailable });
+            return;
+        }
+        active = state;
+        runWasmCell(state, prepared);
+        return;
+    }
+
+    const files = new WorkerFiles((path, bytes) =>
+        send({
+            kind: 'file',
+            operation: request.operation,
+            path,
+            ...(bytes === undefined ? {} : { bytes }),
+        }),
+    );
+    seed(files, request.files ?? {});
+    files.reporting = true;
 
     let runtime: ReplRuntimeOptions | undefined;
     if (request.document !== undefined) {
@@ -379,11 +481,7 @@ function startCell(request: ReplCellRequest) {
     let started;
     try {
         started = startReplCell(request.accepted, request.cell, {
-            // Deferred type errors match document execution: an uncaught platform error is a
-            // runtime fault, not a reason to refuse the cell (e.g. calling `game()` in Snake).
-            ...(request.document !== undefined && {
-                check: playgroundPromptChecker(request.document, { typeErrors: 'defer' }),
-            }),
+            ...checker(),
             runtime,
         });
     } catch (error) {

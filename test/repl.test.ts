@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
     checkReplCell,
+    prepareReplCell,
     describeReplPrelude,
     evaluateReplCell,
     formatReplValue,
@@ -13,6 +14,11 @@ import {
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
+import type { SourceRegistry } from '../src/sources.ts';
+import { BackendDiagnostic } from '../src/backend/target.ts';
+import { runWasmValue } from '../src/backends/wasm/run.ts';
+import { compileWebWasm } from '../web/wasm-program.ts';
+import '../web/bundled-platform-files.ts';
 
 /** What a client does: keep the ledger, and commit a fragment only from a success. */
 class Session {
@@ -790,5 +796,330 @@ describe('prelude listing', () => {
         expect(value(s.submit('None'))).toBe('None : Option(a)');
         expect(value(s.submit('String.charList("abc")'))).toBe("['a', 'b', 'c'] : List(Char)");
         expect(value(s.submit('Bool.not(false)'))).toBe('true : Bool');
+    });
+});
+
+// Phase 4 of docs/plans/web-direct-wasm.md: a checked prompt expression runs on the direct Wasm
+// emitter and reports through the same finisher and fault placement as the reference evaluator.
+describe('Direct Wasm prompt execution', () => {
+    type Engine = 'reference' | 'wasm';
+
+    /** What a Wasm worker does with one cell: prepare, compile the root as a value, run, report. */
+    function runOnWasm(
+        accepted: readonly ReplFragment[],
+        cell: { id: string; text: string },
+        options: ReplOptions = {},
+    ): { outcome: ReplOutcome; stdout: string; instances: number } {
+        const prepared = prepareReplCell(accepted, cell, options);
+        if (prepared.kind === 'done')
+            return { outcome: prepared.outcome, stdout: '', instances: 0 };
+        const Real = WebAssembly.Instance;
+        let instances = 0;
+        WebAssembly.Instance = class extends Real {
+            constructor(module: WebAssembly.Module, imports?: WebAssembly.Imports) {
+                super(module, imports);
+                instances++;
+            }
+        } as typeof WebAssembly.Instance;
+        let stdout = '';
+        try {
+            const { bytes } = compileWebWasm(
+                { program: prepared.program, sources: prepared.sources },
+                'value',
+            );
+            const run = runWasmValue(bytes, { stdout: (text) => void (stdout += text) });
+            return { outcome: prepared.finish(run.value), stdout, instances };
+        } catch (error) {
+            return { outcome: prepared.fault(error), stdout, instances };
+        } finally {
+            WebAssembly.Instance = Real;
+        }
+    }
+
+    /** A client on either engine: the same ledger rules, whichever engine ran the expression. */
+    class EngineSession {
+        ledger: ReplFragment[] = [];
+        private count = 0;
+        stdout = '';
+        constructor(private options: ReplOptions = {}) {}
+        submit(text: string, engine: Engine): ReplOutcome & { id: string } {
+            const id = `cell-${++this.count}`;
+            let outcome: ReplOutcome;
+            if (engine === 'reference')
+                outcome = runReplCell(
+                    this.ledger,
+                    { id, text },
+                    {
+                        ...this.options,
+                        runtime: { stdout: (out) => void (this.stdout += out) },
+                    },
+                );
+            else {
+                const run = runOnWasm(this.ledger, { id, text }, this.options);
+                outcome = run.outcome;
+                this.stdout += run.stdout;
+            }
+            if (outcome.kind === 'declared' || (outcome.kind === 'value' && outcome.fragment))
+                this.ledger.push((outcome as { fragment: ReplFragment }).fragment);
+            return { ...outcome, id };
+        }
+    }
+
+    it('matches the reference outcome for typed values, including exact integers', () => {
+        for (const text of [
+            '1',
+            '2.5',
+            '1.0',
+            '-0.0',
+            '2.5 * 2.0',
+            '9007199254740993',
+            '"a\\nb ${1 + 1}"',
+            "'x'",
+            '()',
+            'true',
+            '(1, 2.0, "x")',
+            '{a: 1, b: "x"}',
+            '[1, 2, 3]',
+            '[:1, 2, 3:]',
+            '[Some(1), None]',
+            'type Mouse := {name: String, age: Int}\nMouse.{name: "June", age: 3}',
+            '[Circle(2.0), Circle(3.0)]',
+            'if true { Circle(2.0) } else { Pair(1, "a") }',
+        ]) {
+            const reference = runReplCell([], { id: 'c', text });
+            const wasm = runOnWasm([], { id: 'c', text }).outcome;
+            expect(wasm).toEqual(reference);
+            expect([text, wasm.kind]).toEqual([text, 'value']);
+        }
+    });
+
+    it('truncates the display exactly like the reference engine', () => {
+        const limits = { maxDisplayItems: 5, maxDisplayChars: 60 };
+        for (const text of [
+            'String.charList("abcdefghijklmnop")',
+            `"${'abcdefghij'.repeat(10)}"`,
+        ]) {
+            const reference = runReplCell([], { id: 'c', text }, { limits });
+            const wasm = runOnWasm([], { id: 'c', text }, { limits }).outcome;
+            expect(wasm).toEqual(reference);
+        }
+        const outcome = runOnWasm(
+            [],
+            { id: 'c', text: 'String.charList("abcdefghijklmnop")' },
+            { limits },
+        ).outcome;
+        expect(outcome.kind === 'value' && outcome.truncated).toBe(true);
+    });
+
+    it('reuses declarations across engines and retains mixed cells only on success', () => {
+        // A document checker defers an uncaught error, so division by zero reaches the engine.
+        const s = new EngineSession({
+            check: playgroundPromptChecker(
+                'fn helper(n: Int): Int { n }',
+                { typeErrors: 'defer' },
+                false,
+            ),
+        });
+        expect(s.submit('fn inc(n: Int): Int { n + 1 }\nconst base = 40', 'wasm').kind).toBe(
+            'declared',
+        );
+        // A mixed cell: its declaration is retained with its value, from either engine.
+        const mixed = s.submit('fn twice(n: Int): Int { inc(inc(n)) }\ntwice(base)', 'wasm');
+        expect(value(mixed)).toBe('42 : Int');
+        expect(s.ledger.map((f) => f.id)).toEqual(['cell-1', 'cell-2']);
+        expect(value(s.submit('twice(1)', 'reference'))).toBe('3 : Int');
+        expect(value(s.submit('inc(twice(base))', 'wasm'))).toBe('43 : Int');
+
+        // A mixed cell whose expression traps on Wasm retains nothing, like a reference fault.
+        const trapped = s.submit('fn zero(n: Int): Int { 10 / n }\nzero(0)', 'wasm');
+        expect(trapped.kind === 'error' && trapped.phase).toBe('runtime');
+        expect(s.ledger.map((f) => f.id)).toEqual(['cell-1', 'cell-2']);
+        expect(s.submit('zero(0)', 'wasm').kind).toBe('error');
+
+        // So does one that cannot be lowered: the callable result has no Wasm representation.
+        const unsupported = s.submit('fn id(n: Int): Int { n }\nid', 'wasm');
+        expect(unsupported.kind === 'error' && unsupported.phase).toBe('unsupported');
+        expect(codes(unsupported)).toEqual(['unsupported-representation']);
+        expect(s.ledger.map((f) => f.id)).toEqual(['cell-1', 'cell-2']);
+        expect(value(s.submit('base', 'wasm'))).toBe('40 : Int');
+    });
+
+    it('streams program output apart from the value and never calls the evaluator', () => {
+        // Past the reference step budget, so only a backend that bypasses the evaluator succeeds.
+        const limits = { maxSteps: 2_000 };
+        const text =
+            'fn count(n: Int): Int { if !n == 0 { 0 } else { count(n - 1) } }\ncount(100000)';
+        const reference = runReplCell([], { id: 'c', text }, { limits });
+        expect(codes(reference)).toEqual(['reference-step-limit']);
+        const run = runOnWasm([], { id: 'c', text }, { limits });
+        expect(value(run.outcome)).toBe('0 : Int');
+        expect(run.instances).toBe(1);
+
+        const checker = playgroundPromptChecker('fn main() { Console.print("DOCUMENT") }');
+        const printed = runOnWasm(
+            [],
+            { id: 'p', text: 'try { Console.print("PROMPT\\u{1e}x") } catch { IoError(_) -> () }' },
+            { check: checker },
+        );
+        expect(value(printed.outcome)).toBe('() : ()');
+        expect(printed.stdout).toBe('PROMPT\u001ex\n');
+    });
+
+    it('runs the Hello walkthrough: the document stdout never repeats', () => {
+        const document = starterExamples.hello.source;
+        const checker = playgroundPromptChecker(document);
+        const wasm = runOnWasm([], { id: 'cell-1', text: 'greet("REPL")' }, { check: checker });
+        expect(value(wasm.outcome)).toBe('"Hello, REPL!" : String');
+        expect(wasm.stdout).toBe('');
+        expect(wasm.instances).toBe(1);
+        const reference = runReplCell(
+            [],
+            { id: 'cell-1', text: 'greet("REPL")' },
+            { check: checker },
+        );
+        expect(wasm.outcome).toEqual(reference);
+
+        // Declarations on the document's scope, then an expression using them.
+        const declared = runOnWasm(
+            [],
+            { id: 'a', text: 'fn shout(n) { greet(n) }' },
+            { check: checker },
+        );
+        expect(declared.outcome.kind).toBe('declared');
+        expect(declared.instances).toBe(0);
+        const fragment = (declared.outcome as { fragment: ReplFragment }).fragment;
+        const used = runOnWasm([fragment], { id: 'b', text: 'shout("again")' }, { check: checker });
+        expect(value(used.outcome)).toBe('"Hello, again!" : String');
+        expect(used.stdout).toBe('');
+    });
+
+    it('carries sources and hosted metadata through the checked result', () => {
+        const hello = playgroundPromptChecker(starterExamples.hello.source);
+        const plain = prepareReplCell([], { id: 'p', text: 'greet("x")' }, { check: hello });
+        expect(plain.kind === 'expression' && typeof plain.sources).toBe('object');
+        expect(plain.kind === 'expression' && plain.hosted).toBeUndefined();
+
+        const demo = `// laminar: dual
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn main() { Console.print("hosted") }
+`;
+        const hosted = prepareReplCell(
+            [],
+            { id: 'h', text: '1 + 2' },
+            { check: playgroundPromptChecker(demo, { typeErrors: 'defer' }) },
+        );
+        expect(hosted.kind).toBe('expression');
+        if (hosted.kind !== 'expression') return;
+        expect(hosted.hosted?.platform).toBe('demo-io');
+        // Only the prompt root is compiled, so a platform document still runs its plain cells.
+        expect(
+            value(
+                runOnWasm(
+                    [],
+                    { id: 'h', text: '1 + 2' },
+                    {
+                        check: playgroundPromptChecker(demo, { typeErrors: 'defer' }),
+                    },
+                ).outcome,
+            ),
+        ).toBe('3 : Int');
+        // A cell that reaches a hosted operation is refused with the backend's own code.
+        const refused = runOnWasm(
+            [],
+            { id: 'h', text: 'Console.print("x")' },
+            {
+                check: playgroundPromptChecker(demo, { typeErrors: 'defer' }),
+            },
+        ).outcome;
+        expect(refused.kind === 'error' && refused.phase).toBe('unsupported');
+        expect(codes(refused)).toEqual(['unknown-import']);
+    });
+
+    describe('fault placement', () => {
+        const trap = (file: string, start: number, end: number) =>
+            new BackendDiagnostic('wasm-runtime', 'trapped', undefined, {
+                file,
+                span: { start, end },
+            });
+
+        it('places a standalone trap in the cell that wrote the code', () => {
+            const prepared = prepareReplCell([{ id: 'one', text: 'fn pick(n: Int): Int { n }' }], {
+                id: 'two',
+                text: 'pick(1)',
+            });
+            if (prepared.kind !== 'expression') throw new Error('expected an expression');
+            // Offsets are in the joined prompt source: the accepted fragment, then the new cell.
+            const joined = 'fn pick(n: Int): Int { n }\npick(1)';
+            const outcome = prepared.fault(trap('main', joined.indexOf('pick(1)'), joined.length));
+            expect(outcome.kind === 'error' && outcome.diagnostics[0]).toMatchObject({
+                code: 'wasm-runtime',
+                primary: { cell: 'two', span: { start: 0 }, line: 1, column: 1 },
+            });
+            const earlier = prepared.fault(trap('main', 3, 7));
+            expect(earlier.kind === 'error' && earlier.diagnostics[0]!.primary?.cell).toBe('one');
+        });
+
+        it('places a document trap in the editor text, a prior cell or the current cell', () => {
+            const document = 'fn helper(n: Int): Int { n * 2 }\nfn main() { Console.print("x") }';
+            const checker = playgroundPromptChecker(document);
+            const prior = { id: 'prior', text: 'fn later(n: Int): Int { helper(n) }' };
+            const prepared = prepareReplCell(
+                [prior],
+                { id: 'now', text: 'later(2)' },
+                { check: checker },
+            );
+            if (prepared.kind !== 'expression') throw new Error('expected an expression');
+            const sourceId = '/playground/main.lm';
+            const fault = (loc: number, file = sourceId) => {
+                const outcome = prepared.fault(trap(file, loc, loc + 1));
+                return outcome.kind === 'error' ? outcome.diagnostics[0]! : undefined;
+            };
+
+            // In the editor document.
+            const editor = fault(document.indexOf('helper'));
+            expect(editor?.primary?.source).toMatchObject({ kind: 'document', path: sourceId });
+            expect(editor?.primary?.line).toBe(1);
+            // The prompt body sits after the document in the prepared root; its offsets map back
+            // to the cell that wrote them, prior or current.
+            const rootText = (prepared.sources as SourceRegistry).get(sourceId).text;
+            expect(fault(rootText.indexOf('later(n'))?.primary).toMatchObject({
+                cell: 'prior',
+                span: { start: 3 },
+                line: 1,
+                column: 4,
+            });
+            expect(fault(rootText.indexOf('helper(n)'))?.primary).toMatchObject({
+                cell: 'prior',
+                line: 1,
+                column: 25,
+            });
+            expect(fault(rootText.lastIndexOf('later(2)'))?.primary).toMatchObject({
+                cell: 'now',
+                span: { start: 0 },
+                line: 1,
+                column: 1,
+            });
+            // A file the registry does not know is left unplaced, never guessed.
+            const unknown = fault(3, '/nowhere.lm');
+            expect(unknown?.code).toBe('wasm-runtime');
+            expect(unknown?.primary).toBeUndefined();
+        });
+
+        it('keeps a real trap without a position as an unplaced runtime diagnostic', () => {
+            const run = runOnWasm(
+                [],
+                { id: 'c', text: 'fn zero(n: Int): Int { 10 / n }\nzero(0)' },
+                {
+                    check: playgroundPromptChecker('fn helper(n: Int): Int { n }', {
+                        typeErrors: 'defer',
+                    }),
+                },
+            );
+            expect(run.outcome.kind === 'error' && run.outcome.phase).toBe('runtime');
+            expect(codes(run.outcome)).toEqual(['wasm-runtime']);
+            expect(messages(run.outcome)[0]).toContain('Laminar trap');
+        });
     });
 });

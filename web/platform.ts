@@ -21,6 +21,7 @@ import type {
     ReplChecker,
     ReplCheckedResult,
     ReplDiagnostic,
+    ReplHosted,
     ReplSegment,
     ReplSpan,
 } from '../src/repl.ts';
@@ -241,6 +242,8 @@ type PromptProject = {
     checked?: ReturnType<typeof analyzeProgram>;
     program?: TypedProgram;
     sources?: SourceRegistry;
+    /** The bundled platform whose hosted operations the program links, when it has one. */
+    hosted?: ReplHosted;
     error?: CompileError;
 };
 
@@ -269,6 +272,7 @@ function preparePromptProject(
                 checked: project.checked,
                 program: project.program,
                 sources: project.checked.graph.sources,
+                hosted: { platform: bundled, operations: project.operations },
             };
         }
         if (usesDefaultPlatform(document, defaultPlatform)) {
@@ -566,7 +570,16 @@ export function playgroundPromptChecker(
             const span = spanAt(mapping.rootText, origin.loc);
             return span && mapRootSpan(mapping, span.start, span.end);
         };
-        return { program, items: promptItems(project), diagnostics: [], placeRuntime };
+        return {
+            program,
+            items: promptItems(project),
+            diagnostics: [],
+            placeRuntime,
+            // The prepared registry locates origins in linked definitions, which the joined
+            // prompt text cannot.
+            sources,
+            ...(project.hosted ? { hosted: project.hosted } : {}),
+        };
     };
 }
 
