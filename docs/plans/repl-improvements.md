@@ -1,6 +1,7 @@
 # Plan: Web REPL and playground improvements
 
-Source brief: `docs/tasks/repl-improvements.md`. Builds on [web-repl](web-repl.md) and the finished
+Source briefs: `docs/tasks/repl-improvements.md` and `docs/tasks/repl-platforms.md` (platform panes;
+merged here because it reshapes the same panes, terminal and input handling). Builds on [web-repl](web-repl.md) and the finished
 [web-direct-wasm](../done/web-direct-wasm.md).
 
 ## Where we are
@@ -61,34 +62,54 @@ Why the current limits exist, from reading the code:
    text, engine-independent) and subsequent cells use the new engine.
 5. **Declaration-only cells print nothing** beyond the echoed input. The Types tab shows what was
    added. (Cheap to revisit: one line in the renderer, if you would rather see `name : type`.)
-6. **A real REPL transcript.** One scrolling log: the current document run's output at the top,
-   then each prompt cell as echoed input followed by its stdout, then `value : type` or the error.
+6. **A real REPL transcript.** One scrolling log: each prompt cell as echoed input, then
+   `value : type` or the error. Program stdout does *not* appear here: it goes to the platform
+   pane's console (decision 10), so it is never duplicated. The log opens with the current
+   document's non-stdout status (type errors, runtime error), replaced on every run or reload.
    No "document run"/"document load" entries, no "No output value", no "Recall" button, no "Added
    to the session" labels, no `cell N · Engine` headers. The *document block* at the top is
    replaced on every run or reload, so stale errors never accumulate. History recall stays as the
    Alt+↑/↓ keyboard shortcut, which is not a button.
 7. **Input.** Enter submits when the draft parses as complete; Shift+Enter always inserts a
    newline; Enter inside an incomplete parse (`parseSource(...).complete === false`) inserts a
-   newline. Ctrl/Cmd+Enter keeps working. While a program waits on `getInput` the same input line
-   answers it (labelled by the prompt text); while it waits on `waitKey` the input is disabled and
-   keydown events on the REPL pane are captured and forwarded (`snake.lm` is the acceptance
-   case).
+   newline. Ctrl/Cmd+Enter keeps working. While a program is suspended on `getInput`/`waitKey` the
+   REPL prompt is disabled with a note pointing at the platform pane, which owns that input
+   (decision 10; `snake.lm` is the acceptance case).
 8. **Examples become a virtual project tree**, not a flat glob plus one bundled platform. See
-   phase 8. Platform *building blocks* are hidden from the picker; platform *applications* are
+   phase 10. Platform *building blocks* are hidden from the picker; platform *applications* are
    shown, compile everywhere the Node compiler can emit, and say precisely why they cannot run
    when no browser host exists.
 9. **Merged Types tab** reuses the existing `InferredTypes` row rendering. Document items keep
    jump-to-source and throw/effect provenance; REPL-declared and prelude items use the same row
    without the click handler.
 
-Out of scope: a browser host for platforms other than `demo-io`; running C/Go in the browser;
+10. **Platforms own a pane.** A document that links a platform gets a *platform pane* beside the
+    REPL, stacked top/bottom inside the combined pane (REPL on top; the column is narrow and a
+    terminal wants width; collapsible, with a drag handle). A "browser platform" is one module pair
+    registered by platform id: a worker-side **host** (the foreign operations; no React) and a
+    main-thread **view** (a React component plus a reducer). The host emits opaque, structured-clone
+    events; the view's reducer folds them into pane state and the view calls `send` to answer
+    suspended requests or start work. `laminar:default` is registered as a minimal console platform
+    (output and exit status only), so every runnable document has a pane and stdout has exactly one
+    home. `demo-io` is the first full platform: a small terminal emulator (output of `print`/`write`,
+    inline `getInput` line, `waitKey` capture), the exit status, and the file list (today's Files
+    tab, which is removed). Files outlive runs, as today.
+11. **`image-draw` and `tea-ui` must fit the interface, not ship.** `image-draw` needs a form for its
+    `Config`, a Run button that starts a run with those arguments, and canvas output (host state
+    holding pixel buffers; view renders `<canvas>`). `tea-ui` needs a view fed model/view updates
+    and sending messages back. So the interface includes: `start(args)` from the view, arbitrary
+    host events to the view, replies to any pending request, and a view that may render when idle.
+    No code for those two platforms in this plan; the design is validated by writing their view
+    signatures in a doc comment and checking nothing in the worker protocol is demo-io-specific.
+
+Out of scope: browser hosts for platforms other than `laminar:default` and `demo-io`; running C/Go in the browser;
 Direct Wasm input/key waits (still the follow-up recorded in `web-direct-wasm.md`).
 
 ## Phases
 
-Phases 1–2 are independent of the UI work and unblock it. Phases 3–7 are UI changes that touch
-`App.tsx`/`ReplPanel.tsx` and should be done in order (7 only needs 4). Phase 8 is independent and
-can run in parallel with any of them. Each phase lands as its own commit. Run only targeted tests, e.g.
+Phases 1–2 are independent of the UI work and unblock it. Phases 3–8 are UI and protocol changes
+that touch `App.tsx`/`ReplPanel.tsx` and should be done in order (9 only needs 4). Phase 10 is
+independent except for step 4, which uses phase 5's registry. Each phase lands as its own commit. Run only targeted tests, e.g.
 `bun test ./test/web-repl-worker.test.ts -t '<name>'`; finish each phase with `bun run typecheck`
 and `bun run format:check`.
 
@@ -120,7 +141,7 @@ In `repl-protocol.ts` replace `ReplDocumentEngine` with `ReplCellEngine = 'refer
   derives it from `checked.hosted`.
 - `startDocument` drops its `compiled` special case in favour of the same engine switch.
 - `completeValue` stops using `resultProtocol` JSON for documents; a document's final value is
-  displayed through the same decoder (needed for phase 5's "show the value if not unit").
+  displayed through the same decoder (needed for phase 7's "show the value if not unit").
 
 `ReplSession`: `setEditorSource` and `runDocument` already take an engine; widen the type, make the
 engine part of the revision (as `wasm` is today), and delete `execute: false` and the `loaded`
@@ -142,7 +163,7 @@ Mechanical, but wide; do it right after phase 2 so nothing references `'compiled
 
 Replace the middle and right panels with one `section` (grid becomes Source | Workspace). Header:
 the single Backend dropdown, status dot, Stop, Run. Tabs, in order: **REPL**, **Generated source**,
-**Types**, **IR**, **Files**.
+**Types**, **IR**, **Files** (the Files tab stays until phase 6 moves it into the platform pane).
 
 - REPL tab is `disabled` (still rendered, `aria-disabled`, tooltip and panel text "The C backend
   has no in-browser runner. Choose Reference, TypeScript or Direct Wasm to use the REPL") when
@@ -159,36 +180,80 @@ the single Backend dropdown, status dot, Stop, Run. Tabs, in order: **REPL**, **
 Verify keyboard behaviour in a real browser (see Verification): Ctrl/Cmd+Enter in the source runs
 the document, in the REPL submits the cell, never both.
 
-### 5. Make the REPL a REPL — **complex**
+### 5. Browser platform interface; port `demo-io` and the default platform — **complex**
+
+Introduce the registry from decision 10 without changing what the user sees yet.
+
+- `web/browser-platforms.ts` (no React): `interface BrowserPlatformHost { id; createHost(ctx):
+  { foreign, hostOperations, emit }; }` and a registry `browserPlatform(id)`. `ctx` carries
+  `stdout`, the file snapshot, `emit(event)` and the suspension mechanism. `web/browser-platform-views.tsx`
+  (main thread only): `interface BrowserPlatformView<State, Event> { initial(): State;
+  reduce(State, Event): State; View: Component<{state; status; send; start}> }`.
+- Protocol (`repl-protocol.ts`): replace the demo-io-specific `output`/`file` worker messages with
+  `{kind:'platform', operation, event}` (opaque, cloneable) plus the existing `suspended`. Keep
+  `output` as the console event so stdout streaming and chunking are unchanged. Replies stay
+  `{kind:'reply', request, value}` but `value` becomes `unknown` per platform (string for
+  `demo-io`). `ReplDriver` gains a per-platform state it feeds through `reduce`; `MemoryFiles`
+  becomes part of the `demo-io` platform state instead of a global in `App.tsx`.
+- Port `demoIoForeign`/`demoIoHostOperations` into the `demo-io` host (file moves; behaviour
+  identical) and `playgroundResult` status handling into the default platform's. Platform choice
+  comes from `checked.hosted?.platform` (`'demo-io'`, bundled) or the default platform.
+- Tests: `web-demo-io.test.ts` and `web-repl-worker.test.ts` keep passing unchanged except for
+  message names; add a unit test that a fake platform registered in the test harness receives
+  events and replies, proving the worker protocol has no demo-io assumptions.
+
+### 6. Platform pane and the `demo-io` view — **complex**
+
+Add the stacked layout inside the REPL tab: REPL on top, platform pane below when the active
+document's platform has a registered view (always, given the default console), collapsible and
+resizable, remembered in `localStorage` (guarded). Write the `demo-io` view:
+
+- **Console**: a scrolling `<pre>` fed by `output` events, a status line (Running / Waiting for
+  input / Waiting for keys / Exited with status N). `getInput` shows an inline input with the
+  program's prompt text; submit calls `send`. `waitKey`: the console takes focus and forwards
+  printable ASCII and Enter; focus is not taken from the source editor when the run was automatic
+  (a "Focus console" button appears instead), carried over from today's `ReplPanel` logic.
+- **Files**: today's `FilesPanel` content (list, previews, images) rendered under the console, with
+  the count in its header; delete the Files tab and `FilesPanel`'s tab wiring.
+- Exit status renders here: `Exited with status N`, and "Exited" for 0.
+- A reload or Run clears the console and resets the status; files persist; Reset session also
+  clears files, as the old Files tab's behaviour (preserve whatever `reset()` does today).
+- Keep the `laminar:default` view to console plus status only.
+
+Acceptance: `snake.lm` playable with the pane focused and the REPL prompt disabled; `guess-my-number.lm`
+answers inline; a program that writes `out.txt` lists it live.
+
+### 7. Make the REPL a REPL — **complex**
 
 Rewrite the REPL tab of `ReplPanel.tsx` (the file shrinks substantially) and the matching part of
 `ReplSession` state:
 
-- Replace `entries: (cell | document)[]` with `document: { output, result, typeErrors, status }`
-  (reset at the start of every document run/reload) plus `cells: ReplCellEntry[]`. Each cell holds
-  its echoed text, streamed `output`, and a `result` (`outcome | stopped | failed`). Remove
+- Replace `entries: (cell | document)[]` with `document: { result, typeErrors, status }` (reset at
+  the start of every document run/reload; stdout is the platform pane's, not stored here) plus
+  `cells: ReplCellEntry[]`. Each cell holds its echoed text and a `result`
+  (`outcome | stopped | failed`). Remove
   `ReplDocumentEntry`, `ReplDocumentResult` kinds `scope`/`loaded`/`done`/`rejected` as transcript
   entries, `removed`, and the transcript size accounting for document entries.
-- Render a single log: document output; then for each cell `› input` (preformatted), its stdout,
-  then either `value : type`, a diagnostic block (existing `Diagnostic` component, cell-relative
-  positions kept), or "Stopped". Document block: show stdout, deferred type errors, runtime errors,
-  and "Program exited with status N" for non-zero platform status; show a value only when it is
-  not unit. Never show "No output value" or "Finished". A rejected/failed reload shows one
+- Render a single log: for each cell `› input` (preformatted), then either `value : type`, a
+  diagnostic block (existing `Diagnostic` component, cell-relative positions kept), or "Stopped".
+  Document block at the top: deferred type errors and runtime errors only (the exit status
+  belongs to the platform pane); show a value only when it is not unit. Never show "No output
+  value" or "Finished". A rejected/failed reload shows one
   replaceable error banner at the top of the log, not a log entry, and clears on the next reload.
-- Input line per decision 7, including `getInput` (answers go to `sendLine`, and echoed into the
-  log) and `waitKey` capture (disable prompt; `onKeyDown` on the pane forwards printable ASCII and
-  Enter via `sendKey`; keep the existing background-run rule of not stealing focus from the source
-  editor, with the "focus the pane" affordance).
+- Input line per decision 7. While the program is suspended the prompt is disabled with a "waiting
+  for input in the <platform> pane" note and a button that focuses that pane. The focus rule from
+  today's `ReplPanel` (a background run never steals focus from the source editor) moves to the
+  platform pane, phase 6.
 - Keep: the reload `ReloadPopover` (alertdialog; Continue/Cancel/Escape), Stop, Reset, history
   recall by Alt+↑/↓, session character budget in the hint.
 - Delete the Terminal/Transcript distinction, the `Recall` button, "Added to the session" labels,
-  and the `repl-scope-*`/`repl-prelude` CSS once phase 6 has landed.
+  and the `repl-scope-*`/`repl-prelude` CSS once phase 8 has landed.
 
 The reload popover's semantics (drop whole cells whose declarations no longer check) do not
 change. Update the empty state text: "Run the document to load its definitions, then use them
 here." plus the one-line submit hint.
 
-### 6. Merge Scope into Types — **simple**
+### 8. Merge Scope into Types — **simple**
 
 The Types tab renders, top to bottom: **Document** (`inspection.result.items` through
 `InferredTypes`, unchanged: jump-to-source, throw/effect provenance), **Imports** (from
@@ -198,18 +263,18 @@ The Types tab renders, top to bottom: **Document** (`inspection.result.items` th
 render as plain `div`s rather than `role="button"`. The stale-document banner moves to the REPL tab
 header ("The editor differs from the active document…"). Delete `ScopeView`, `ScopeList`, and
 their CSS. If the prelude is long, give the section a bounded scroll region rather than collapsing
-it. Do this after phase 5 so the scope state shape is already settled.
+it. Do this after phase 7 so the scope state shape is already settled.
 
-### 7. IR dropdown — **simple**
+### 9. IR dropdown — **simple**
 
 Collapse the Concrete/Linear/Optimized/Typed tabs into one **IR** tab. Its toolbar has a
 `<select>` labelled "IR": Typed, Optimized, Linear, Concrete (default Typed, remembered per
 session). Each option keeps its current footer description and its empty-state message (Linear
 only in `pure` mode; Concrete not produced by the `ts`/`reference` backends — show "This backend
 does not lower to concrete IR" instead of a blank). Reuses `inspection.result[view]` unchanged.
-Can land any time after phase 4 and is independent of 5–6.
+Can land any time after phase 4 and is independent of 5–8.
 
-### 8. Virtual project tree and platform example handling — **complex**
+### 10. Virtual project tree and platform example handling — **complex**
 
 Goal: *anything the Node compiler can check and emit, the browser compiler can too*; only running
 is restricted to platforms with a browser host. Split into steps that can be separate commits.
@@ -236,8 +301,8 @@ is restricted to platforms with a browser host. Split into steps that can be sep
    way `prepareProject` does. Direct Wasm keeps its explicit refusal (`hostedWasmMessage`) because
    Node's wasm target has the same limit; verify parity in the spike and say so in the message.
    Never invoke a toolchain; this is text emission, same as the playground's other C output.
-4. **Run capability is explicit.** Add `hostCapability(platformId)` in `web/bundled-platforms.ts`:
-   `'demo-io'` is runnable (`demoIoForeign`); everything else is compile-only. Run/Stop and the REPL
+4. **Run capability is explicit.** The browser-platform registry from phase 5 is the source of
+   truth: a platform id with a registered host is runnable; everything else is compile-only. Run/Stop and the REPL
    input are disabled with "`<platform>` has no browser host; Generated source and the IR tabs still
    work" instead of throwing `import-loader-required`. `platformOnlyMessage` shrinks to the
    plain-import case or goes away.
@@ -266,8 +331,9 @@ bun test ./test/repl-ts-value.test.ts
 
 Then serve the production build and drive it with `test/browser/chromium.ts`: (a) Hello on TS,
 submit `greet("REPL")`, no engine label anywhere; (b) edit the document and watch the auto-reload
-run on TS (add a `print` and check it appears once in the log); (c) `snake.lm`: the input is
-disabled while it waits for a key and arrow/WASD keys reach it; (d) the hot-reload scenario from
+run on TS (add a `print` and check it appears once in the log); (c) `snake.lm`: the REPL
+prompt is disabled, the platform pane takes focus and arrow/WASD keys reach the game; `guess-my-number.lm`
+answers inline; files written by a program appear in the pane; (d) the hot-reload scenario from
 `docs/plans/web-repl.md` (changing `bigger`'s return type drops `veryBig` and `june` but keeps
 `bigtwo` and `mouseName`) shows the popover and Cancel keeps everything; (e) switch to C: REPL tab
 disabled, Generated source selected; switch back: REPL restored with its history; (f) open
@@ -281,10 +347,10 @@ Update `docs/plans/web-repl.md` status (it still says compiled TS is Run-only) a
 
 - **TS value decoding** (phase 1) is the likeliest source of subtle display bugs; the differential
   test against the reference evaluator is the mitigation and is deliberately its own phase.
-- **Bundle size** (phase 8): bundling every platform could inflate the inspect worker. Measure
+- **Bundle size** (phase 10): bundling every platform could inflate the inspect worker. Measure
   before and after, and lazy-load by platform if it matters.
 - **Boundary emission in the browser** may drag in Node-only code; the spike exists to find that
-  before any UI depends on it. If it is deeper than expected, ship phase 8 steps 4–5 (hide parts,
+  before any UI depends on it. If it is deeper than expected, ship phase 10 steps 4–5 (hide parts,
   explicit run capability) first, since they do not need step 3.
 - **Enter-to-submit** changes muscle memory; Ctrl/Cmd+Enter keeps working, and the hint line says
   both.
