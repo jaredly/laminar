@@ -62,7 +62,7 @@ Files, Random, input/key and resource handles. Run `bun test ./test/platforms/de
 `web/repl.worker.ts:336-365`, `web/hot.worker.ts:388-397`, `docs/platform-author-guide.md:1305`,
 and the `BrowserPlatformRun` doc comment.
 
-### Phase 9 — Reference-vs-ts parity test (simple)
+### Phase 9 — Reference-vs-ts parity test (simple) (done)
 Each platform op runs on both engines with identical output, including error paths.
 
 ## Risks
