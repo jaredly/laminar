@@ -1,4 +1,4 @@
-// Phase 1 of docs/plans/text-game-platform.md: the `local:text-game` platform package checks an
+// Phase 1 of docs/done/text-game-platform.md: the `local:text-game` platform package checks an
 // application against its contract, pins the `fps :: U32` annotation requirement, and the smoke
 // app plays under the ts-node host with scripted stdin.
 // Phase 2 adds a headless scripted run of the snake app on the same compiled ts target.

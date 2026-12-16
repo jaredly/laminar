@@ -1,5 +1,5 @@
 /**
- * A synchronous, timed key reader for terminal hosts (docs/plans/text-game-platform.md, phase 3).
+ * A synchronous, timed key reader for terminal hosts (docs/done/text-game-platform.md, phase 3).
  *
  * POSIX only. `/dev/tty` (when stdin is a terminal) or `/dev/stdin` is opened non-blocking, polled
  * in short slices, and paced with `Atomics.wait`; Windows has no equivalent and is unsupported.

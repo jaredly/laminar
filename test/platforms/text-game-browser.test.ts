@@ -1,4 +1,4 @@
-// Phase 4 of docs/plans/text-game-platform.md: the browser host for `local:text-game` and its
+// Phase 4 of docs/done/text-game-platform.md: the browser host for `local:text-game` and its
 // dedicated pane. The pure pieces (key mapping, reducer, both host factories) are unit-tested;
 // the snake app then runs through the in-process worker bundles, with scripted frame replies in
 // place of the pane's timer. The DOM timer itself is verified by hand in the playground; the rules

@@ -3,7 +3,7 @@
 Source task: `docs/tasks/text-game-platform.md` (in the working tree). Its answers are inputs;
 this plan settles the remaining design and breaks the work into phases.
 
-Status: planned.
+Status: implemented (2026-12-15).
 
 ## What this changes
 

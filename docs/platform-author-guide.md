@@ -1264,6 +1264,12 @@ the saved `stty` state after an external SIGTERM or `kill -INT`. End of input (a
 a pipe) raises the contract's `Closed`; the driver catches it and returns `0`. The reader is
 POSIX-only; Windows is out of scope.
 
+One runtime nuance: Node, which runs the compiled `ts-node` artifact, honours `O_NONBLOCK` on a
+reopened pipe, so a piped `--target ts` run still advances frames on the clock. Bun's in-process
+hot CLI does not always, so a piped `--hot-reload` run is event-driven, one frame per key. The
+interactive game uses `/dev/tty`, where the flag applies in both runtimes, so this only affects
+scripted pipes.
+
 ### The duplication rule
 
 Assembly compiles only the adapter directory, so the reader cannot be imported from `src/`: the
