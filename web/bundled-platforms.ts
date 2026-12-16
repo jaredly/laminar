@@ -2,7 +2,6 @@
 // virtual filesystem does not imply that a platform has a browser runtime.
 import { tsTarget } from '../src/backend/target.ts';
 import { assemblePromptRoot, type PromptSource } from '../src/default-platform.ts';
-import { decodeDeclarationIdentity } from '../src/frontend/identity.ts';
 import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
 import type { BoundaryProfile } from '../src/boundary/types.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
@@ -210,15 +209,4 @@ export function prepareBundledPlatform(
         /** The platform's linked entry call is part of the prepared root. */
         entry: entry !== undefined,
     };
-}
-
-/** The canonical definition identity of each hosted operation, by qualified name. */
-export function hostedDefinitions(operations: readonly { id: string }[]): Map<string, string> {
-    const found = new Map<string, string>();
-    for (const operation of operations) {
-        const encoded = operation.id.split('/definition/')[1];
-        const declaration = encoded && decodeDeclarationIdentity(decodeURIComponent(encoded));
-        if (declaration) found.set(declaration.path.join('.'), operation.id);
-    }
-    return found;
 }

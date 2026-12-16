@@ -230,6 +230,8 @@ way `compileTsJavaScript` does, and asserts the call succeeds and the host sees 
 
 ### 2a. Extract the contract and shared console view — **simple**
 
+Status: complete.
+
 - Add `src/browser-platform.ts` with the shapes from design decision 3, plus the console reducer and
   `consolePlatformState`/`consolePlatformEvent`; move `hostedDefinitions` there from
   `web/bundled-platforms.ts` and update its callers. `noBrowserHostMessage` moves to

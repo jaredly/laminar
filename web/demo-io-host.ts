@@ -1,7 +1,6 @@
 // The playground's host for the `demo-io` platform: console, files and random numbers. Files live
 // in a small in-memory filesystem that outlives a run, so one program can read what another wrote
 // and the console pane can show them.
-import { hostedDefinitions } from './bundled-platforms.ts';
 import {
     foreignError,
     type Argument,
@@ -9,6 +8,7 @@ import {
     type ForeignOperation,
     type Raised,
 } from '../src/eval-typed.ts';
+import { hostedDefinitions } from '../src/browser-platform.ts';
 import type { HostRequest } from '../src/eval-tasks.ts';
 import { construct } from '../src/runtime-values.ts';
 import type { WordValue } from '../src/typed-ir/typed-ir.ts';

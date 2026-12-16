@@ -3,30 +3,25 @@
 
 import { defaultPlatformId } from '../src/platform.ts';
 
+export {
+    consolePlatformReducer,
+    type BrowserPlatformReducer,
+    type BrowserPlatformSuspension,
+    type ConsolePlatformEvent,
+    type ConsolePlatformState,
+    type TerminalSuspension,
+} from '../src/browser-platform.ts';
+
+import {
+    consolePlatformReducer,
+    type BrowserPlatformReducer,
+    type BrowserPlatformSuspension,
+    type ConsolePlatformEvent,
+    type ConsolePlatformState,
+} from '../src/browser-platform.ts';
+
 export const demoIoPlatformId = 'local:demo-io';
 export const textGamePlatformId = 'local:text-game';
-
-/**
- * Why a platform application cannot run in the browser. The host registry decides which
- * platforms are runnable; everything else is compile-only.
- */
-export const noBrowserHostMessage = (platform: string) =>
-    `\`${platform}\` has no browser host; Generated source and the IR tabs still work`;
-
-export type BrowserPlatformSuspension = { kind: string; payload?: unknown };
-export type TerminalSuspension = { kind: 'input' } | { kind: 'key'; milliseconds: number };
-
-/** Console hosts use strings for line/key replies; other hosts own their own reply types. */
-function terminal(suspension: BrowserPlatformSuspension): TerminalSuspension | undefined {
-    if (suspension.kind === 'input') return { kind: 'input' };
-    if (suspension.kind !== 'key') return undefined;
-    const { payload } = suspension;
-    const timeout =
-        payload && typeof payload === 'object' && 'milliseconds' in payload
-            ? payload.milliseconds
-            : undefined;
-    return { kind: 'key', milliseconds: typeof timeout === 'number' ? timeout : 0 };
-}
 
 export function getDemoIoPrompt(suspension?: BrowserPlatformSuspension): string | undefined {
     const payload = suspension?.kind === 'input' ? suspension.payload : undefined;
@@ -37,36 +32,6 @@ export function getDemoIoPrompt(suspension?: BrowserPlatformSuspension): string 
         ? payload.prompt
         : undefined;
 }
-
-export interface BrowserPlatformReducer<State = unknown, Event = unknown> {
-    initial(): State;
-    reduce(state: State, event: Event): State;
-    /** Start an operation, clearing transient state while keeping persistent state. */
-    begin?(state: State): State;
-    /** The portion of the view's state needed to seed the next worker. */
-    snapshot?(state: State): unknown;
-    /** May an already-posted event still apply after Stop, before the next operation starts? */
-    retainAfterStop?(event: Event): boolean;
-    /** Optional terminal input semantics (line echo and buffered keys). */
-    terminal?(suspension: BrowserPlatformSuspension): TerminalSuspension | undefined;
-}
-
-export interface ConsolePlatformState {
-    exitStatus?: number;
-}
-
-export type ConsolePlatformEvent = { kind: 'exit'; status: number };
-
-export const consolePlatformReducer: BrowserPlatformReducer<
-    ConsolePlatformState,
-    ConsolePlatformEvent
-> = {
-    initial: () => ({}),
-    terminal,
-    begin: () => ({}),
-    reduce: (state, event) =>
-        event.kind === 'exit' ? { ...state, exitStatus: event.status } : state,
-};
 
 export interface DemoIoPlatformState extends ConsolePlatformState {
     files: ReadonlyMap<string, Uint8Array>;
@@ -82,7 +47,7 @@ export const demoIoPlatformReducer: BrowserPlatformReducer<
     DemoIoPlatformEvent
 > = {
     initial: () => ({ files: new Map() }),
-    terminal,
+    terminal: consolePlatformReducer.terminal,
     begin: ({ files }) => ({ files }),
     snapshot: ({ files }) => files,
     retainAfterStop: (event) => event.kind === 'file',

@@ -4,7 +4,7 @@
 // own `key` timer and its single-ASCII `sendKey` stay untouched; a `frame` suspension reaches the
 // view verbatim, and the view answers it with the browser key names since the last frame.
 import React from 'react';
-import { ConsoleStatus } from './PlatformConsole.tsx';
+import { ConsoleStatus } from './console-view.tsx';
 import { textGameKey, type TextGameKeyEvent } from './text-game-host.ts';
 import type { BrowserPlatformViewProps } from './browser-platform-views.tsx';
 import type { TextGamePlatformEvent, TextGamePlatformState } from './browser-platform-state.ts';

@@ -3,8 +3,8 @@
 // The application never sees the clock. It calls `Input.wait(fps)` and the host turns the frame
 // rate into a `frame` suspension; whoever owns the timer answers with the keys that arrived in
 // that window. `Screen.show` publishes one complete frame, which each front end replaces.
-import { hostedDefinitions } from './bundled-platforms.ts';
 import { foreignError, type Argument, type ForeignOperation } from '../src/eval-typed.ts';
+import { hostedDefinitions } from '../src/browser-platform.ts';
 import type { HostRequest } from '../src/eval-tasks.ts';
 import { list } from '../src/runtime-values.ts';
 import type { WordValue } from '../src/typed-ir/typed-ir.ts';

@@ -12,10 +12,10 @@ import {
     type ReplReplayDrop,
 } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
+import { noBrowserHostMessage } from './browser-platforms.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
 import type { ReplCellEngine, ReplDocumentOutcome, ReplSuspensionToken } from './repl-protocol.ts';
 import { defaultPlatformId } from '../src/platform.ts';
-import { noBrowserHostMessage } from './browser-platform-state.ts';
 import {
     ReplDriver,
     type ReplDriverEnd,

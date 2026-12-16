@@ -28,9 +28,9 @@ import { formatReplValue, type ReplOutcome } from '../src/repl.ts';
 import {
     browserPlatform,
     defaultPlatformId,
+    noBrowserHostMessage,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
-import { noBrowserHostMessage } from './browser-platform-state.ts';
 import {
     checkPlaygroundSource,
     playgroundDocumentSummary,

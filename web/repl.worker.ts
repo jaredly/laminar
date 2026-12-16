@@ -23,9 +23,9 @@ import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import {
     browserPlatform,
     defaultPlatformId,
+    noBrowserHostMessage,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
-import { noBrowserHostMessage } from './browser-platform-state.ts';
 import {
     checkPlaygroundDocument,
     checkPlaygroundSource,

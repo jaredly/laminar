@@ -26,9 +26,9 @@ import type {
     ReplSegment,
     ReplSpan,
 } from '../src/repl.ts';
+import { hostedDefinitions } from '../src/browser-platform.ts';
 import {
     assembleBundledPrompt,
-    hostedDefinitions,
     playgroundMainPath,
     prepareBundledPlatform,
     selectedBundledPlatform,

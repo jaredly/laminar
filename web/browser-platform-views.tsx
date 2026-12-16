@@ -2,18 +2,14 @@
 // import only the host and pure reducer modules, respectively.
 import type { ComponentType } from 'react';
 import { defaultPlatformId } from '../src/platform.ts';
-import { DefaultConsoleView, DemoIoConsoleView } from './PlatformConsole.tsx';
+import { DefaultConsoleView } from './console-view.tsx';
+import { DemoIoConsoleView } from './PlatformConsole.tsx';
 import { TextGameView } from './TextGame.tsx';
 import {
-    consolePlatformReducer,
     demoIoPlatformId,
     demoIoPlatformReducer,
     textGamePlatformId,
     textGamePlatformReducer,
-    type BrowserPlatformReducer,
-    type BrowserPlatformSuspension,
-    type ConsolePlatformEvent,
-    type ConsolePlatformState,
     type DemoIoPlatformEvent,
     type DemoIoPlatformState,
     type TextGamePlatformEvent,
@@ -21,6 +17,13 @@ import {
 } from './browser-platform-state.ts';
 import type { ReplDriverStatus } from './repl-driver.ts';
 import type { ReplSuspensionToken } from './repl-protocol.ts';
+import {
+    consolePlatformReducer,
+    type BrowserPlatformReducer,
+    type BrowserPlatformSuspension,
+    type ConsolePlatformEvent,
+    type ConsolePlatformState,
+} from '../src/browser-platform.ts';
 
 export interface BrowserPlatformViewProps<State, Event> {
     state: State;

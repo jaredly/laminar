@@ -1,9 +1,14 @@
 // Worker-safe host registry. Platform packages select hosts by their manifest IDs, not their
 // installation paths; no host implementation or React view is loaded from user source.
-import type { HostRequest } from '../src/eval-tasks.ts';
-import type { ForeignOperation } from '../src/eval-typed.ts';
 import { defaultPlatformId } from '../src/platform.ts';
-import type { ReplCellEngine } from './repl-protocol.ts';
+import type {
+    BrowserPlatformContext,
+    BrowserPlatformHost,
+    BrowserPlatformRun,
+} from '../src/browser-platform.ts';
+// Re-exported for the workers and drivers, which reach the contract through the registry.
+export type { BrowserPlatformContext, BrowserPlatformHost, BrowserPlatformRun };
+
 import {
     demoIoPlatformId,
     textGamePlatformId,
@@ -16,30 +21,12 @@ import { textGameForeign, textGameHostOperations } from './text-game-host.ts';
 
 export { defaultPlatformId, demoIoPlatformId, textGamePlatformId };
 
-export interface BrowserPlatformContext {
-    stdout(text: string): void;
-    emit(event: unknown): void;
-    suspend(kind: string, payload?: unknown): Extract<HostRequest, { op: 'platform' }>;
-    operations: readonly { id: string }[];
-    /** State persisted by the platform view across operations, not shared with other hosts. */
-    snapshot: unknown;
-    /** Opaque arguments passed by the initiating view to start a document run. */
-    args: unknown;
-}
-
-export interface BrowserPlatformRun {
-    foreign?: ReadonlyMap<string, ForeignOperation>;
-    hostOperations?: Record<string, (...args: any[]) => unknown>;
-    /** Publish platform-owned completion state; the REPL formats standalone values itself. */
-    finishDocument?(value: unknown, hasPlatform: boolean): void;
-}
-
-export interface BrowserPlatformHost {
-    id: string;
-    /** When omitted, the host can run on every in-browser engine. */
-    engines?: readonly ReplCellEngine[];
-    createHost(context: BrowserPlatformContext): BrowserPlatformRun;
-}
+/**
+ * Why a platform application cannot run in the browser. The host registry decides which
+ * platforms are runnable; everything else is compile-only.
+ */
+export const noBrowserHostMessage = (platform: string) =>
+    `\`${platform}\` has no browser host; Generated source and the IR tabs still work`;
 
 const consoleHost = ({ emit }: BrowserPlatformContext): BrowserPlatformRun => ({
     finishDocument(value, hasPlatform) {

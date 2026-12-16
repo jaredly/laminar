@@ -20,11 +20,11 @@ import type {
 } from '../src/hot/protocol.ts';
 import { defaultPlatformId } from '../src/platform.ts';
 import {
-    browserPlatformReducer,
     type BrowserPlatformReducer,
     type BrowserPlatformSuspension,
     type TerminalSuspension,
-} from './browser-platform-state.ts';
+} from '../src/browser-platform.ts';
+import { browserPlatformReducer } from './browser-platform-state.ts';
 import {
     defaultMaxOutputChars,
     type ReplDriverState,
