@@ -34,7 +34,7 @@ const scan = (pattern: string) =>
     Array.from(new Glob(pattern).scanSync({ cwd: root, onlyFiles: true })).sort();
 
 /** The generated module's local name for a package: `demo-io` -> `demoIo`. */
-export function importIdentifier(name: string): string {
+function importIdentifier(name: string): string {
     let identifier = '';
     for (const word of name.split(/[^A-Za-z0-9]+/)) {
         if (!word) continue;

@@ -2,7 +2,18 @@
 
 Source task: [`docs/tasks/browser-platform-general.md`](../tasks/browser-platform-general.md).
 
-Status: planned (2026-12-16).
+Status: implemented (2026-12-16).
+
+## As shipped
+
+The plan text below is kept as written; two places differ from what shipped:
+
+- The runnable image-draw application is `examples/platforms/image-draw-panel/` (`panel.lm`,
+  `Settings.lm`, `Mode.lm`), a sibling directory of the platform package, not
+  `image-draw/apps/`: an application needs a package root of its own.
+- `portable-cli`'s runnable playground application is `examples/platforms/portable-cli/apps/hello.lm`
+  (an `app { pf: platform "../" }` header); the package root's `main.lm` is the contract's
+  application module and cannot itself be an app.
 
 ## What this changes
 

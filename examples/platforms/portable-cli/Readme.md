@@ -156,3 +156,13 @@ channel that `main` waits on). Adding a platform-declared lifecycle policy remai
 work, as does general concurrency and task cancellation.
 
 Builds and runs use the assembly cache; set `LAMINAR_BUILD_CACHE=0` to disable it.
+
+## Browser playground
+
+`host/browser/` holds the playground glue (see the
+[platform author guide](../../../docs/platform-author-guide.md#browser-playground-support)):
+`host.ts` maps `Console.line` to stdout and publishes the exit status like the default console host,
+and `view.tsx` is the shared `DefaultConsoleView` under the label `Portable CLI` (no `state.ts`, so
+the shared console reducer is used). Engines are `reference` and `ts`. The runnable application is
+`apps/hello.lm` (the package root's `main.lm` cannot be an app); open it in the playground and pick
+either backend — it prints `hello from Laminar — C and Go` and exits 0.

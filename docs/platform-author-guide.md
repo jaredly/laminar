@@ -1232,8 +1232,8 @@ The application never sees the clock. `Input.wait(fps)` becomes a platform suspe
 `{op: 'platform', kind: 'frame', payload: {milliseconds}}`; whoever owns the timer answers with a
 `List(String)` — the key names received in that window, in arrival order. The CLI hot host answers
 from the timed reader (`src/hot/cli.ts`); the playground view answers from its deadline timer and
-key buffer (`web/TextGame.tsx`). The reference engine's reply is the runtime's tagged list
-(`list([...])` from `src/runtime-values.ts`); a compiled ts-node host returns an ordinary
+key buffer (`examples/platforms/text-game/host/browser/view.tsx`). The reference engine's reply is
+the runtime's tagged list (`list([...])` from `src/runtime-values.ts`); a compiled ts-node host returns an ordinary
 `string[]`.
 
 ### The loop lives in the linked entry
@@ -1282,6 +1282,67 @@ snake apps, the three contract-error reports, the decoding table, piped runs tha
 `Closed`, a frame-pacing bound, and the two reader copies); `test/platforms/text-game-browser.test.ts`
 covers the browser host factories and scripted play; `test/hot-cli.test.ts` covers the CLI hot
 session, including that a `display` or `fps` edit keeps the game's `State`.
+
+## Browser playground support
+
+A platform package can also run inside the web playground. Its glue lives in the package at
+`host/browser/`, next to the adapters in `host/<adapter>/`:
+
+| File | Thread | Role |
+| --- | --- | --- |
+| `host/browser/host.ts` | worker | `browserHost: { engines?, createHost, entryCall? }` — the foreign hooks and hosted operations of a run |
+| `host/browser/state.ts` | worker | the React-free reducer, its state and event types (omit the file when the shared console reducer fits) |
+| `host/browser/view.tsx` | main | `browserView: { label, ...reducer, View }` — the platform pane; may import shared UI from `web/` |
+
+`host/browser` and `host/ts-browser` are different things. `host/browser` is imported directly by
+the playground's in-process runners and has no generated imports. `host/ts-browser` is an
+**assembly product**: the toolchain builds it from a generated program
+(`import '../../laminar_generated/...'`). Nothing in `host/browser` may import React or touch the
+DOM — the worker imports it — so `host.ts` and `state.ts` import only `src/` (`src/browser-platform.ts`
+holds the contract: `BrowserPlatformContext`, `BrowserPlatformRun`, `BrowserPlatformHost`,
+`BrowserPlatformReducer`, `hostedDefinitions`); only `view.tsx` is main-thread code.
+
+`createHost(context)` receives a `BrowserPlatformContext` (`stdout`, `emit`, `suspend`,
+`operations`, `snapshot`, `args`) and returns a `BrowserPlatformRun`:
+
+- `foreign` — the reference evaluator's hooks, keyed by each hosted operation's definition id
+  (`hostedDefinitions` resolves the names);
+- `hostOperations` — the compiled TypeScript backend's operations, under the adapter's symbols
+  (the two engines pass different argument shapes — a `WordValue` or a lens on the reference
+  evaluator, a plain number or object in the compiled runtime — so normalize both);
+- `emit(event)` posts a structured-cloneable event that the reducer folds into pane state;
+- `suspend(kind, payload)` pauses the run with a platform suspension the view answers with
+  `send(token, value)` (demo-io's `input`/`key`, text-game's `frame`);
+- `finishDocument(value, hasPlatform)` publishes the entry's exit status when the document finishes.
+
+A platform that omits `state.ts` gets the shared `consolePlatformReducer` from
+`src/browser-platform.ts`: stdout plus an `{ kind: 'exit', status }` event, with terminal input
+semantics.
+
+A host whose only adapter is `ts-browser` needs an `entryCall(args): string` returning a **Laminar
+call expression** (image-draw returns `platformRunInput([:bytes:])`); it replaces the default
+`${entries[0]}()` linked by `web/bundled-platforms.ts`. Editor checks and proposals call it with
+`undefined`, so the call must then be valid and harmless (an empty configuration). A platform whose
+document check needs its input encoded on the main thread gets its `derives schema` descriptors and
+generated encoders in the document summary (`PlatformSchema = { name, descriptor, runtime }`): the
+view evaluates `runtime` once and calls `encodeInput(pojo)` to validate a form value and produce
+the canonical bytes it passes to `start(bytes)`, which become `context.args` and the `entryCall`
+argument.
+
+The playground's registries (`web/browser-platforms.generated.ts`,
+`web/browser-platform-views.generated.tsx`) are **generated** by `bun run web:platforms`, which
+scans every `examples/platforms/**/host/browser/host.ts`, reads the package's `platform.json` and
+writes the two modules. The manifest is the only source of a platform id: no id is written by hand
+in `web/`. To add a host, create `host/browser/host.ts` (plus `state.ts` and/or `view.tsx`) and run
+`bun run web:platforms`; never hand-edit the generated files. `registerBrowserPlatform` remains for
+tests.
+
+One package-layout constraint: an application must have a package root separate from the platform's,
+and app-local modules must live beside the app, outside the platform package (that is why the
+runnable image-draw application is `examples/platforms/image-draw-panel/`, not
+`image-draw/apps/`). The CLI's terminal host is separate from all of this and keeps its own
+support list (design decision 11 of
+[`docs/done/browser-platform-general.md`](done/browser-platform-general.md)).
 
 ## Adding the next operation (checklist)
 

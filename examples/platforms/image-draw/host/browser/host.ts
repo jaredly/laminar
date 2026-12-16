@@ -20,9 +20,6 @@ import { LaminarThrow } from '../../../../../src/backends/ts/runtime.ts';
 import { fieldNames } from '../../../../../src/runtime-values.ts';
 import type { ImageDrawPlatformEvent } from './state.ts';
 
-/** The manifest id from `platform.json`; the playground's registries select hosts by it. */
-export const imageDrawPlatformId = 'local:image-draw';
-
 type Canvas = { width: number; height: number; pixels: Uint8Array };
 
 /** The canvases one run allocated, and how many it released. */
@@ -144,7 +141,7 @@ const drawPixel = (canvas: Canvas, x: number, y: number, { r, g, b, a }: Rgb): b
  * Reference-evaluator hooks. The canvas table outlives the call, so `create`'s returned handle
  * reaches `putPixel`, `present` and `release` unchanged.
  */
-export function imageDrawForeign(
+function imageDrawForeign(
     operations: readonly { id: string }[],
     store: Canvases,
     emit: (event: ImageDrawPlatformEvent) => void,
@@ -195,7 +192,7 @@ export function imageDrawForeign(
  * The compiled TypeScript host operations, under the `ts-browser` adapter's symbols. The browser
  * runs no boundary adapter, so resource handles are bare bigints and records are plain objects.
  */
-export function imageDrawHostOperations(
+function imageDrawHostOperations(
     store: Canvases,
     emit: (event: ImageDrawPlatformEvent) => void,
 ): Record<string, (...args: any[]) => unknown> {

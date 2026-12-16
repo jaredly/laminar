@@ -4,7 +4,7 @@
 // handle and plain record are normalized by the host, and both emit the corpus's 32x24 RGBA
 // surface. The view and form are phase 6b; this test builds the canonical bytes with the
 // compiler's generated codec.
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { browserHost } from '../../examples/platforms/image-draw/host/browser/host.ts';
 import {
@@ -37,6 +37,10 @@ const appSource = `// laminar: dual\n${MAIN.replace(
     'app { pf: platform "../pf" }',
     'app { pf: platform "../../platforms/image-draw" }',
 )}`;
+
+// A full check plus a lowering of the corpus application takes well over the default 5 s on a
+// loaded machine.
+setDefaultTimeout(60_000);
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 

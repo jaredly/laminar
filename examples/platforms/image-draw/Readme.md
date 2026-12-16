@@ -203,3 +203,16 @@ decoder, so the codes agree except where a front end owns the failure (`canonica
   (tags for Bool/String/Integer/Float/Record/Enum/None/Some; 1 MiB and depth-64 limits);
   `Schema.decodeBytes` parses it and calls the same typed decoder.
 - **Entry policy**: browser profiles are `repeatable`; native and Node are `single`.
+
+## Browser playground
+
+`host/browser/` holds the playground glue (see the
+[platform author guide](../../../docs/platform-author-guide.md#browser-playground-support)), separate
+from the built `host/ts-browser` product: `host.ts` (worker-safe: `Canvas.create` handle table,
+`putPixel`, one 32x24 RGBA `pixels` event per `present`, `release`, `Driver.report`, and an
+`entryCall` that hands the view's canonical bytes to `platformRunInput`), `state.ts` (pixels,
+reports, exit status) and `view.tsx` + `form.ts` (a form built from the `Config` schema descriptor
+carried in the document summary, per-field `code:path` errors from the generated `encodeInput`, the
+Run button and the canvas). Engines are `reference` and `ts`; a configuration is encoded on the main
+thread and rejected values never start a run. The runnable application is
+`examples/platforms/image-draw-panel/panel.lm` (an application needs its own package root).

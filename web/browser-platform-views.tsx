@@ -32,9 +32,11 @@ export interface BrowserPlatformViewProps<State, Event> {
 }
 
 /**
- * A view can render before the host runs, during a suspension, or after completion. For example:
- * - image-draw: `start(config: Config)`; reduce `{ kind: 'pixels'; width; height; rgba: Uint8Array }`
- *   into canvas state. The idle view renders its Config form.
+ * A view can render before the host runs, during a suspension, or after completion. Shipped:
+ * - image-draw (`examples/platforms/image-draw/host/browser/view.tsx`): the idle view renders its
+ *   Config form and calls `start(bytes)` with the canonical encoding; the reducer folds
+ *   `{ kind: 'pixels'; width; height; rgba: Uint8Array }` into canvas state.
+ * Not yet written:
  * - tea-ui: reduce `{ kind: 'view'; tree: ViewTree }`; `send(token, message: TeaMessage)` answers
  *   a pending `{ kind: 'next-message'; payload: Subscription }` request.
  */
