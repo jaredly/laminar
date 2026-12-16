@@ -24,11 +24,16 @@ bun cli/laminar.ts run server.lm --repl       # the same, plus a terminal REPL
 `--repl` implies `--hot-reload`. Both are in-process **reference** runs and imply
 `--target reference`; an explicit compiled target is refused with the reason. Headerless programs
 and `app { pf: platform "laminar:default" }` use the bundled host; `local:demo-io` (the browser
-platform's file and console operations on Node) is also available. Other explicit platforms are
-refused because no Node host exists for them (for example `demo-net`). Programs run with
-`--no-default-platform` work as standalone reference runs. The REPL accepts multiline cells (a
-blank line submits an incomplete multi-line cell); `:help`, `:reload`, `:status` and `:quit` are
-available, and `:reload` re-reads the entry file immediately.
+platform's file and console operations on Node) and `local:text-game` (a frame loop on the timed
+terminal reader) are also available. Other explicit platforms are refused because no Node host
+exists for them (for example `demo-net`). When a text game asks for a frame, the CLI waits on the
+terminal for that frame's window (or for a key when `fps = 0`) and repaints one complete frame in
+place; editing `display` or `fps` applies on the next frame without restarting the game. A running
+game owns the terminal, so with `fps > 0` the REPL prompt is effectively unavailable; `fps = 0`
+is the documented pause a REPL can use, and at a frame boundary a first `:` key opens the prompt.
+Programs run with `--no-default-platform` work as standalone reference runs. The REPL accepts
+multiline cells (a blank line submits an incomplete multi-line cell); `:help`, `:reload`, `:status`
+and `:quit` are available, and `:reload` re-reads the entry file immediately.
 
 Nothing runs in hot mode unless it is selected: the playground backend choice or the CLI flag. No
 listener, socket or binding is created.
@@ -125,7 +130,7 @@ silently restarts the program.
 - A busy loop has no host request to pause on; hot mode inserts poll yields (every 1,000 evaluator
   steps by default), so a swap applies at the next yield.
 - `demo-net` and other compiled-only platforms have no Node host, so CLI hot runs and `--repl`
-  refuse them. The CLI hosts are `laminar:default` and `local:demo-io`.
+  refuse them. The CLI hosts are `laminar:default`, `local:demo-io` and `local:text-game`.
 - Compiled C, Go and Wasm runs from the CLI are separate processes with no live evaluator; they
   cannot be hot-reloaded or attached to.
 

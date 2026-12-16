@@ -16,10 +16,12 @@ import { defaultPlatformId } from '../platform.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../../web/platform.ts';
 import { playgroundRoot, registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
 import { MemoryFiles, demoIoForeign } from '../../web/demo-io-host.ts';
-import { demoIoPlatformId } from '../../web/browser-platform-state.ts';
+import { textGameForeign } from '../../web/text-game-host.ts';
+import { demoIoPlatformId, textGamePlatformId } from '../../web/browser-platform-state.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
+import { openTimedInput, type TimedInput } from './timed-input.ts';
 
 export type HotCommandRequest = {
     /** The document path as the user gave it; re-read at every safe point. */
@@ -131,6 +133,14 @@ export function runHotCommand(request: HotCommandRequest): number {
     const foreign = new Map<string, ForeignOperation>();
     let foreignKey: string | undefined;
 
+    /**
+     * `local:text-game` frames replace the previous frame on the terminal. The game owns the
+     * screen directly; no console pane or line output is involved (design decision 6).
+     */
+    const showFrame = (text: string): void => {
+        process.stdout.write(`\x1b[H\x1b[2J${text}`);
+    };
+
     const selectForeign = (platform: string, operations?: readonly { id: string }[]): void => {
         // The same host keeps its random stream across a swap; its file store lives in `files`.
         // A contract edit that adds or removes an operation does rebuild it, because the map is
@@ -139,9 +149,14 @@ export function runHotCommand(request: HotCommandRequest): number {
         if (key === foreignKey) return;
         foreignKey = key;
         foreign.clear();
-        if (platform !== demoIoPlatformId || !operations) return;
-        for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))
-            foreign.set(id, operation);
+        if (!operations) return;
+        if (platform === demoIoPlatformId) {
+            for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))
+                foreign.set(id, operation);
+        } else if (platform === textGamePlatformId) {
+            for (const [id, operation] of textGameForeign(operations, showFrame))
+                foreign.set(id, operation);
+        }
     };
 
     const checkOptions = (documentPath: string) => ({
@@ -167,10 +182,14 @@ export function runHotCommand(request: HotCommandRequest): number {
             return { ok: false, message: renderDiagnostics(source, checked) };
 
         const platform = checked.hosted?.platform ?? defaultPlatformId;
-        if (platform !== defaultPlatformId && platform !== demoIoPlatformId)
+        if (
+            platform !== defaultPlatformId &&
+            platform !== demoIoPlatformId &&
+            platform !== textGamePlatformId
+        )
             return {
                 ok: false,
-                message: `hot reload needs a Node host for ${platform}; only laminar:default and local:demo-io are available in this landing`,
+                message: `hot reload needs a Node host for ${platform}; only laminar:default, local:demo-io and local:text-game are available in this landing`,
             };
         selectForeign(platform, checked.hosted?.operations);
 
@@ -200,17 +219,28 @@ export function runHotCommand(request: HotCommandRequest): number {
         sourceVersion: () => statSync(file).mtimeMs,
     };
 
-    return runHotCli({
-        file,
-        path,
-        source: request.source,
-        host,
-        input: { line: readLineOrUndefined, key: readKeyOrUndefined },
-        output: {
-            write: (text) => process.stdout.write(text),
-            error: (text) => process.stderr.write(text),
-        },
-        repl: request.repl,
-        hotReload: true,
-    });
+    // A text-game frame suspension needs timed terminal input. Open it only if a frame is
+    // actually requested, so a plain hot run never places the terminal in raw mode.
+    let timedInput: TimedInput | undefined;
+    const frame = (milliseconds: number): string[] | undefined =>
+        (timedInput ??= openTimedInput()).readEvents(milliseconds);
+
+    try {
+        return runHotCli({
+            file,
+            path,
+            source: request.source,
+            host,
+            input: { line: readLineOrUndefined, key: readKeyOrUndefined, frame },
+            output: {
+                write: (text) => process.stdout.write(text),
+                error: (text) => process.stderr.write(text),
+            },
+            repl: request.repl,
+            hotReload: true,
+        });
+    } finally {
+        // Restore the terminal even if the loop exits through Ctrl-C or an error.
+        timedInput?.close();
+    }
 }

@@ -1,4 +1,6 @@
 import { expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { checkedEntry } from '../src/entry-boundary.ts';
 import type { ForeignOperation } from '../src/eval-typed.ts';
 import { checkSourceWithItems } from '../src/frontend.ts';
@@ -13,6 +15,10 @@ import type { ReplCheckedResult, ReplChecker } from '../src/repl.ts';
 import type { SourceRegistry } from '../src/sources.ts';
 import { printSemanticType } from '../src/typed-ir/print-typed.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
+import { registerPlaygroundFiles } from '../web/bundled-platforms.ts';
+import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
+import { checkPlaygroundSource } from '../web/platform.ts';
+import { textGameForeign } from '../web/text-game-host.ts';
 import {
     testFiles,
     testHostForeign,
@@ -104,6 +110,64 @@ function hostChecker(document: string): ReplChecker {
     };
 }
 
+/** The snake acceptance app, mounted at the virtual path its platform header resolves against. */
+const snakePath = '/playground/platforms/text-game/apps/snake-game.lm';
+const snakeSource = readFileSync(
+    join(import.meta.dir, '../examples/platforms/text-game/apps/snake-game.lm'),
+    'utf8',
+);
+
+/**
+ * A loader for the `local:text-game` snake app, mirroring `src/hot/cli-runner.ts`: the bundled
+ * playground tree is mounted, the document is checked through the playground's platform path,
+ * and the reference foreign hooks come from the shared `textGameForeign` factory. `show` appends
+ * frames instead of writing a terminal, so a test can inspect what the game rendered.
+ */
+function textGameLoader(watched: Watched) {
+    registerPlaygroundFiles(bundledPlaygroundFiles);
+    const foreign = new Map<string, ForeignOperation>();
+    const frames: string[] = [];
+    return {
+        foreign,
+        frames,
+        watched,
+        loadDocument(source: string) {
+            const checked = checkPlaygroundSource(
+                source,
+                { path: snakePath, typeErrors: 'defer' },
+                true,
+            );
+            if (checked.diagnostics.length)
+                return {
+                    ok: false as const,
+                    message: checked.diagnostics.map((one) => one.message).join('\n'),
+                };
+            const hosted = checked.hosted;
+            if (!hosted)
+                return {
+                    ok: false as const,
+                    message: 'the text-game app did not resolve its bundled platform',
+                };
+            foreign.clear();
+            for (const [id, operation] of textGameForeign(hosted.operations, (text) =>
+                frames.push(text),
+            ))
+                foreign.set(id, operation);
+            return {
+                ok: true as const,
+                info: {
+                    program: checked.program,
+                    sources: checked.sources,
+                    platform: hosted.platform,
+                    hosted: { platform: hosted.platform, operations: hosted.operations },
+                },
+            };
+        },
+        readSource: () => watched.text,
+        sourceVersion: () => watched.version,
+    } satisfies HotCliHost & { frames: string[]; watched: Watched };
+}
+
 /** Load a source as plain single-file Laminar. */
 function standaloneLoader(source: string) {
     try {
@@ -125,16 +189,24 @@ function standaloneLoader(source: string) {
 /** One scripted read: a literal value, end of input, or a callback that may edit the file. */
 type Scripted = string | undefined | (() => string | undefined);
 
+/** One scripted frame: its keys, end of input, or a callback that may edit the file. */
+type ScriptedFrame = string[] | undefined | (() => string[] | undefined);
+
 /**
- * Scripted terminal input. Lines and keys have separate queues. A callback runs when its slot is
- * read, so a test can edit the watched file at a chosen safe point. An empty queue is end of
- * input. Calls are recorded for tests that care about how often input was requested.
+ * Scripted terminal input. Lines, keys and frames have separate queues. A callback runs when its
+ * slot is read, so a test can edit the watched file at a chosen safe point. An empty queue is end
+ * of input. Calls are recorded for tests that care about how often input was requested.
  */
-function scriptedInput(script: { lines?: Scripted[]; keys?: Scripted[] }): HotCliInput & {
+function scriptedInput(script: {
+    lines?: Scripted[];
+    keys?: Scripted[];
+    frames?: ScriptedFrame[];
+}): HotCliInput & {
     calls: string[];
 } {
     const lines = [...(script.lines ?? [])];
     const keys = [...(script.keys ?? [])];
+    const frames = [...(script.frames ?? [])];
     const calls: string[] = [];
     const next = (queue: Scripted[], kind: string): string | undefined => {
         const value = queue.shift();
@@ -142,7 +214,18 @@ function scriptedInput(script: { lines?: Scripted[]; keys?: Scripted[] }): HotCl
         calls.push(`${kind}:${resolved === undefined ? 'eof' : resolved}`);
         return resolved;
     };
-    return { calls, line: () => next(lines, 'line'), key: () => next(keys, 'key') };
+    const frame = (milliseconds: number): string[] | undefined => {
+        const value = frames.shift();
+        const resolved = typeof value === 'function' ? value() : value;
+        calls.push(`frame:${milliseconds}${resolved === undefined ? ':eof' : ''}`);
+        return resolved;
+    };
+    return {
+        calls,
+        line: () => next(lines, 'line'),
+        key: () => next(keys, 'key'),
+        frame,
+    };
 }
 
 /** Output that keeps everything written, in order, across both channels. */
@@ -364,4 +447,70 @@ it('runs a plain program to completion and returns its status', () => {
 
     expect(status).toBe(3);
     expect(text()).toContain('exit status 3');
+});
+
+it('animates a text game, hot-swaps display and fps, and ends on q', () => {
+    const watched: Watched = { text: snakeSource, version: 0 };
+    const loader = textGameLoader(watched);
+    const displayEdited = snakeSource.replace('score: ${state.score}', 'SCORE: ${state.score}');
+    const fpsEdited = displayEdited.replace('const fps = 8', 'const fps = 4');
+    expect(displayEdited).not.toBe(snakeSource);
+    expect(fpsEdited).not.toBe(displayEdited);
+
+    const input = scriptedInput({
+        frames: [
+            // Two empty frames: the head advances right from (5, 5) while the game runs.
+            [],
+            [],
+            // A same-type display edit applies at a safe point; the next frame reads it.
+            () => {
+                watched.text = displayEdited;
+                watched.version += 1;
+                return [];
+            },
+            [],
+            [],
+            // fps is re-read every iteration (decision 13), so the next window doubles.
+            () => {
+                watched.text = fpsEdited;
+                watched.version += 1;
+                return [];
+            },
+            [],
+            [],
+            // q sets `over`; the done frame is the last one and the entry returns 0.
+            ['q'],
+        ],
+    });
+    const { text, output } = capture();
+
+    const status = run({
+        source: watched.text,
+        host: loader,
+        input,
+        output,
+        reloadIntervalMs: 0,
+        pollEvery: 1,
+    });
+
+    expect(status).toBe(0);
+    const frames = loader.frames;
+    // The initial frame is published before the first clock request.
+    expect(frames[0]).toContain('score: 0');
+
+    // The display edit reached a later frame without restarting the game: the head is still
+    // advancing along row 5 (line 6, after the score header), not back at (5, 5).
+    const swapped = frames.findIndex((frame) => frame.includes('SCORE:'));
+    expect(swapped).toBeGreaterThan(0);
+    const row = frames[swapped]!.split('\n')[6]!;
+    expect(row.indexOf('O')).toBeGreaterThanOrEqual(6);
+
+    // fps 8 -> 4: the recorded frame calls switch from 125 ms to 250 ms.
+    expect(input.calls).toContain('frame:125');
+    expect(input.calls).toContain('frame:250');
+
+    // q ends it; the final rendered frame is the done frame and still shows the score.
+    expect(frames.at(-1)).toContain('SCORE: 0');
+    expect(text()).toContain('hot reload applied');
+    expect(text()).not.toContain('runtime error');
 });

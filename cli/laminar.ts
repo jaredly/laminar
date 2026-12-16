@@ -110,8 +110,8 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> --hot-reload | --repl [--target reference]
        --hot-reload re-checks and swaps top-level definitions in the running program;
        --repl also attaches a terminal REPL. Both are in-process reference runs, with the
-       laminar:default and local:demo-io platform hosts. Compiled C, Go and Wasm targets,
-       and direct Wasm, are not hot-reloadable in the CLI.
+       laminar:default, local:demo-io and local:text-game platform hosts. Compiled C, Go and
+       Wasm targets, and direct Wasm, are not hot-reloadable in the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.

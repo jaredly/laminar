@@ -30,12 +30,17 @@ export type HotCliHost = {
     sourceVersion(): number;
 };
 
-/** Terminal input, one line or one key at a time; `undefined` is end of input. */
+/** Terminal input, one line, one key or one frame at a time; `undefined` is end of input. */
 export type HotCliInput = {
     /** One line without its newline; undefined at end of input. */
     line(): string | undefined;
     /** One key as a string; undefined at end of input. */
     key(): string | undefined;
+    /**
+     * The keys received during one frame of `milliseconds` (`0` waits until a key), in arrival
+     * order. `undefined` is end of input. Frames are the text-game platform's clock.
+     */
+    frame(milliseconds: number): string[] | undefined;
 };
 
 export type HotCliOutput = { write(text: string): void; error(text: string): void };
@@ -169,6 +174,7 @@ export function runHotCli(options: HotCliOptions): number {
     let lastVersion = options.host.sourceVersion();
     let lastCheckedAt = -Infinity;
     let keyHintShown = false;
+    let frameHintShown = false;
 
     const submitCell = (text: string): void => {
         const outcome = session.evalCell(ledger, { id: String(nextCell++), text });
@@ -340,6 +346,36 @@ export function runHotCli(options: HotCliOptions): number {
                     continue;
                 }
                 step = session.resume(request, key);
+                continue;
+            }
+            if (suspension.kind === 'frame') {
+                // A frame suspension is the text-game platform's clock: the host owns the timer
+                // and answers with the keys received in the window (or none). `fps = 0` waits for
+                // a key, so a REPL's `:` affordance works there; with `fps > 0` a game owns the
+                // terminal and the prompt is effectively unavailable (docs/hot-reload.md).
+                if (options.repl && !frameHintShown) {
+                    say("[frames are running; ':' at a frame boundary for the REPL]");
+                    frameHintShown = true;
+                }
+                const payload = suspension.payload as { milliseconds?: unknown } | undefined;
+                const milliseconds =
+                    typeof payload?.milliseconds === 'number' ? payload.milliseconds : 0;
+                const keys = options.input.frame(milliseconds);
+                if (keys === undefined) return 0;
+                if (options.repl && keys[0] === ':') {
+                    const line = options.input.line();
+                    if (line === undefined) return 0;
+                    if (line.startsWith(':')) {
+                        const command = handleCommand(line);
+                        if (command === 'quit') return 0;
+                        if (command === 'restarted') step = session.advance();
+                    } else {
+                        submitCell(line);
+                    }
+                    // A command or cell is a safe point; wait for the next frame.
+                    continue;
+                }
+                step = session.resume(request, keys);
                 continue;
             }
             // The CLI has no host for a platform suspension; answer it as a checked I/O error so

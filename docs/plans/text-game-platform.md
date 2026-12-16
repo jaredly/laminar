@@ -332,6 +332,8 @@ frame reply.
 
 ### 5. CLI hot reload host — **complex**
 
+Status: complete.
+
 - `src/hot/cli-runner.ts`: accept `local:text-game` in the host allowlist, build the foreign map
   from `web/text-game-host.ts` with a `show` that writes the clear sequence and the frame to
   stdout (no console pane involvement), keyed on the canonical operation ids.
