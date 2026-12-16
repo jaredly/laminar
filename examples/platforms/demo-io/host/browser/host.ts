@@ -1,18 +1,28 @@
-// The playground's host for the `demo-io` platform: console, files and random numbers. Files live
+// The playground host for the `demo-io` platform: console, files and random numbers. Files live
 // in a small in-memory filesystem that outlives a run, so one program can read what another wrote
-// and the console pane can show them.
+// and the console pane can show them. Worker-safe: this module imports only `src/` and local
+// browser-host files, never React or the DOM.
 import {
     foreignError,
     type Argument,
     type Data,
     type ForeignOperation,
     type Raised,
-} from '../src/eval-typed.ts';
-import { hostedDefinitions } from '../src/browser-platform.ts';
-import type { HostRequest } from '../src/eval-tasks.ts';
-import { construct } from '../src/runtime-values.ts';
-import type { WordValue } from '../src/typed-ir/typed-ir.ts';
-import { LaminarThrow, Vector } from '../src/backends/ts/runtime.ts';
+} from '../../../../../src/eval-typed.ts';
+import {
+    hostedDefinitions,
+    type BrowserPlatformContext,
+    type BrowserPlatformHost,
+    type BrowserPlatformRun,
+} from '../../../../../src/browser-platform.ts';
+import type { HostRequest } from '../../../../../src/eval-tasks.ts';
+import { construct } from '../../../../../src/runtime-values.ts';
+import type { WordValue } from '../../../../../src/typed-ir/typed-ir.ts';
+import { LaminarThrow, Vector } from '../../../../../src/backends/ts/runtime.ts';
+import type { DemoIoPlatformEvent } from './state.ts';
+
+/** The manifest id from `platform.json`; the playground's registries select hosts by it. */
+export const demoIoPlatformId = 'local:demo-io';
 
 /** The simple in-memory store used by tests that call the adapters directly. */
 export class MemoryFiles {
@@ -226,3 +236,34 @@ export function demoIoHostOperations(
         },
     };
 }
+
+/** The host the playground registers for this package's manifest id. */
+export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
+    engines: ['reference', 'ts'],
+    createHost({
+        snapshot,
+        emit,
+        suspend,
+        stdout,
+        operations,
+    }: BrowserPlatformContext): BrowserPlatformRun {
+        const paths = new Map<string, Uint8Array>(snapshot instanceof Map ? snapshot : undefined);
+        const files = {
+            read: (path: string) => paths.get(path),
+            write(path: string, bytes: Uint8Array) {
+                paths.set(path, bytes);
+                emit({ kind: 'file', path, bytes } satisfies DemoIoPlatformEvent);
+            },
+        };
+        return {
+            finishDocument(value, hasPlatform) {
+                emit({
+                    kind: 'exit',
+                    status: hasPlatform ? Number(value) : 0,
+                } satisfies DemoIoPlatformEvent);
+            },
+            foreign: demoIoForeign(operations, files, undefined, suspend),
+            hostOperations: demoIoHostOperations(stdout, files, { suspend }),
+        };
+    },
+};

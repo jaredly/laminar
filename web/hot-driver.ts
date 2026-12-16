@@ -24,7 +24,7 @@ import {
     type BrowserPlatformSuspension,
     type TerminalSuspension,
 } from '../src/browser-platform.ts';
-import { browserPlatformReducer } from './browser-platform-state.ts';
+import { browserPlatformReducer } from './browser-platforms.ts';
 import {
     defaultMaxOutputChars,
     type ReplDriverState,

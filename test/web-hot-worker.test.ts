@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import type { HotEvent, HotRequest } from '../src/hot/protocol.ts';
 import type { ReplFragment, ReplOutcome } from '../src/repl.ts';
-import { demoIoPlatformId } from '../web/browser-platform-state.ts';
+import { demoIoPlatformId } from '../examples/platforms/demo-io/host/browser/host.ts';
 import { HotDriver, type HotDriverEnd, type HotDriverWorker } from '../web/hot-driver.ts';
 // Registers the bundled platforms the worker's checker resolves.
 import '../web/bundled-platform-files.ts';

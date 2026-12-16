@@ -3,15 +3,11 @@
 import type { ComponentType } from 'react';
 import { defaultPlatformId } from '../src/platform.ts';
 import { DefaultConsoleView } from './console-view.tsx';
-import { DemoIoConsoleView } from './PlatformConsole.tsx';
+import { browserView as demoIoBrowserView } from '../examples/platforms/demo-io/host/browser/view.tsx';
 import { TextGameView } from './TextGame.tsx';
 import {
-    demoIoPlatformId,
-    demoIoPlatformReducer,
     textGamePlatformId,
     textGamePlatformReducer,
-    type DemoIoPlatformEvent,
-    type DemoIoPlatformState,
     type TextGamePlatformEvent,
     type TextGamePlatformState,
 } from './browser-platform-state.ts';
@@ -58,11 +54,6 @@ const consoleView: BrowserPlatformView<ConsolePlatformState, ConsolePlatformEven
     label: 'Console',
     View: DefaultConsoleView,
 };
-const demoIoView: BrowserPlatformView<DemoIoPlatformState, DemoIoPlatformEvent> = {
-    ...demoIoPlatformReducer,
-    label: 'Demo I/O',
-    View: DemoIoConsoleView,
-};
 const textGameView: BrowserPlatformView<TextGamePlatformState, TextGamePlatformEvent> = {
     ...textGamePlatformReducer,
     label: 'Text game',
@@ -71,7 +62,7 @@ const textGameView: BrowserPlatformView<TextGamePlatformState, TextGamePlatformE
 
 const views = new Map<string, BrowserPlatformView<any, any>>([
     [defaultPlatformId, consoleView],
-    [demoIoPlatformId, demoIoView],
+    ['local:demo-io', demoIoBrowserView],
     [textGamePlatformId, textGameView],
 ]);
 

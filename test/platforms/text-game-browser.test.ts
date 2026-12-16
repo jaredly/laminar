@@ -26,8 +26,8 @@ import {
     textGameHostOperations,
     textGameKey,
 } from '../../web/text-game-host.ts';
+import { browserPlatformReducer } from '../../web/browser-platforms.ts';
 import {
-    browserPlatformReducer,
     textGameFrame,
     textGamePlatformId,
     textGamePlatformReducer,

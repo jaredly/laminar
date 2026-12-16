@@ -15,9 +15,13 @@ import type { ForeignOperation } from '../eval-typed.ts';
 import { defaultPlatformId } from '../platform.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../../web/platform.ts';
 import { playgroundRoot, registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
-import { MemoryFiles, demoIoForeign } from '../../web/demo-io-host.ts';
+import {
+    MemoryFiles,
+    demoIoForeign,
+    demoIoPlatformId,
+} from '../../examples/platforms/demo-io/host/browser/host.ts';
 import { textGameForeign } from '../../web/text-game-host.ts';
-import { demoIoPlatformId, textGamePlatformId } from '../../web/browser-platform-state.ts';
+import { textGamePlatformId } from '../../web/browser-platform-state.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';

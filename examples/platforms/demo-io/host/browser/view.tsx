@@ -1,15 +1,18 @@
+// The main-thread view of the `demo-io` browser platform. It may import the playground's shared
+// console UI; the contract itself is a type-only import, so the registries never load React.
 import React from 'react';
-import { FilesPanel } from './FilesPanel.tsx';
+import { FilesPanel } from '../../../../../web/FilesPanel.tsx';
 import {
     getDemoIoPrompt,
-    type ConsolePlatformEvent,
-    type ConsolePlatformState,
+    demoIoPlatformReducer,
     type DemoIoPlatformEvent,
     type DemoIoPlatformState,
-} from './browser-platform-state.ts';
-import type { BrowserPlatformViewProps } from './browser-platform-views.tsx';
-import { ConsoleOutput, ConsoleStatus, consoleKey } from './console-view.tsx';
-import type { ReplDriverStatus } from './repl-driver.ts';
+} from './state.ts';
+import type {
+    BrowserPlatformView,
+    BrowserPlatformViewProps,
+} from '../../../../../web/browser-platform-views.tsx';
+import { ConsoleOutput, ConsoleStatus, consoleKey } from '../../../../../web/console-view.tsx';
 
 function ConsoleLine({
     ref,
@@ -118,3 +121,10 @@ export function DemoIoConsoleView({
         </div>
     );
 }
+
+/** What the main-thread view registry registers for this package's manifest id. */
+export const browserView: BrowserPlatformView<DemoIoPlatformState, DemoIoPlatformEvent> = {
+    ...demoIoPlatformReducer,
+    label: 'Demo I/O',
+    View: DemoIoConsoleView,
+};

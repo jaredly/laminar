@@ -10,7 +10,8 @@ import type {
 } from '../web/repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
-import { demoIoFiles, demoIoPlatformId } from '../web/browser-platform-state.ts';
+import { demoIoFiles } from '../examples/platforms/demo-io/host/browser/state.ts';
+import { demoIoPlatformId } from '../examples/platforms/demo-io/host/browser/host.ts';
 import { playgroundSourcePath } from '../web/bundled-platforms.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import { formatWasmDocumentValue } from '../web/wasm-program.ts';

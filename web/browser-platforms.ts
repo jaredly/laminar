@@ -1,25 +1,27 @@
 // Worker-safe host registry. Platform packages select hosts by their manifest IDs, not their
 // installation paths; no host implementation or React view is loaded from user source.
 import { defaultPlatformId } from '../src/platform.ts';
-import type {
-    BrowserPlatformContext,
-    BrowserPlatformHost,
-    BrowserPlatformRun,
+import {
+    consolePlatformReducer,
+    type BrowserPlatformContext,
+    type BrowserPlatformHost,
+    type BrowserPlatformReducer,
+    type BrowserPlatformRun,
 } from '../src/browser-platform.ts';
 // Re-exported for the workers and drivers, which reach the contract through the registry.
 export type { BrowserPlatformContext, BrowserPlatformHost, BrowserPlatformRun };
 
 import {
-    demoIoPlatformId,
     textGamePlatformId,
+    textGamePlatformReducer,
     type ConsolePlatformEvent,
-    type DemoIoPlatformEvent,
     type TextGamePlatformEvent,
 } from './browser-platform-state.ts';
-import { demoIoForeign, demoIoHostOperations } from './demo-io-host.ts';
+import { demoIoPlatformReducer } from '../examples/platforms/demo-io/host/browser/state.ts';
 import { textGameForeign, textGameHostOperations } from './text-game-host.ts';
+import { browserHost as demoIoBrowserHost } from '../examples/platforms/demo-io/host/browser/host.ts';
 
-export { defaultPlatformId, demoIoPlatformId, textGamePlatformId };
+export { defaultPlatformId, textGamePlatformId };
 
 /**
  * Why a platform application cannot run in the browser. The host registry decides which
@@ -37,6 +39,16 @@ const consoleHost = ({ emit }: BrowserPlatformContext): BrowserPlatformRun => ({
     },
 });
 
+const reducers = new Map<string, BrowserPlatformReducer>([
+    [defaultPlatformId, consolePlatformReducer],
+    ['local:demo-io', demoIoPlatformReducer],
+    [textGamePlatformId, textGamePlatformReducer],
+]);
+
+/** The React-free reducer of a platform, by manifest id. */
+export const browserPlatformReducer = (id: string): BrowserPlatformReducer | undefined =>
+    reducers.get(id);
+
 const hosts = new Map<string, BrowserPlatformHost>();
 
 /** Register a built-in host (also usable by the isolated test worker). */
@@ -48,26 +60,8 @@ export function registerBrowserPlatform(host: BrowserPlatformHost) {
 export const browserPlatform = (id: string): BrowserPlatformHost | undefined => hosts.get(id);
 
 registerBrowserPlatform({ id: defaultPlatformId, createHost: consoleHost });
-registerBrowserPlatform({
-    id: demoIoPlatformId,
-    engines: ['reference', 'ts'],
-    createHost(context) {
-        const { snapshot, emit, suspend, stdout, operations } = context;
-        const paths = new Map<string, Uint8Array>(snapshot instanceof Map ? snapshot : undefined);
-        const files = {
-            read: (path: string) => paths.get(path),
-            write(path: string, bytes: Uint8Array) {
-                paths.set(path, bytes);
-                emit({ kind: 'file', path, bytes } satisfies DemoIoPlatformEvent);
-            },
-        };
-        return {
-            ...consoleHost(context),
-            foreign: demoIoForeign(operations, files, undefined, suspend),
-            hostOperations: demoIoHostOperations(stdout, files, { suspend }),
-        };
-    },
-});
+// The platform's manifest id; the host lives with its package (phase 3 generates this from it).
+registerBrowserPlatform({ id: 'local:demo-io', ...demoIoBrowserHost });
 registerBrowserPlatform({
     id: textGamePlatformId,
     engines: ['reference', 'ts'],

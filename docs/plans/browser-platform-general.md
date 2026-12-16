@@ -245,6 +245,8 @@ Targeted tests: `bun test ./test/web-repl-worker.test.ts`, `bun test ./test/web-
 
 ### 2b. Move demo-io — **simple**
 
+Status: complete.
+
 - Create `examples/platforms/demo-io/host/browser/{host,state,view}.ts[x]` from `web/demo-io-host.ts`,
   the demo-io half of `web/browser-platform-state.ts`, and `DemoIoConsoleView`/`ConsoleLine` from
   `web/PlatformConsole.tsx`. Keep `MemoryFiles` exported; the CLI needs it.
