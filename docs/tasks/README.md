@@ -60,3 +60,5 @@ It splits into six tasks:
   isolated compiler comparisons, allocation/GC evidence and broader workload checks.
   The compiler optimization itself has a separate
   [owned-box reuse plan](../plans/owned-box-reuse.md).
+- [Unify browser host adapters](unify-browser-host-adapters.md): one implementation per platform,
+  shared by the reference and compiled TypeScript engines.
