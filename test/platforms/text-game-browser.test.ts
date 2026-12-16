@@ -14,21 +14,19 @@ import type { ReplWorkerMessage, ReplWorkerRequest } from '../../web/repl-protoc
 import type { HotDriverWorker } from '../../web/hot-driver.ts';
 import type { ReplDriverWorker } from '../../web/repl-driver.ts';
 import { ReplSession } from '../../web/repl-session.ts';
-import {
-    declarationIdentity,
-    definitionIdentity,
-    unitIdentity,
-} from '../../src/frontend/identity.ts';
+import { createBrowserHostAdapter } from '../../src/browser-host-adapter.ts';
+import { LaminarThrow } from '../../src/backends/ts/runtime.ts';
+import { hostedDefinitions } from '../../src/browser-platform.ts';
 import { lists } from '../../src/runtime-values.ts';
 import type { WordValue } from '../../src/typed-ir/typed-ir.ts';
 import {
     frameMilliseconds,
-    textGameForeign,
-    textGameHostOperations,
     textGameKey,
+    textGameOperations,
     textGamePlatformId,
 } from '../../examples/platforms/text-game/host/browser/host.ts';
 import { browserPlatformReducer } from '../../web/browser-platforms.ts';
+import { checkPlaygroundSource } from '../../web/platform.ts';
 import {
     textGameFrame,
     textGamePlatformReducer,
@@ -227,14 +225,23 @@ describe('the text-game platform reducer', () => {
     });
 });
 
-describe('the text-game host factories', () => {
-    const operation = (file: string, path: readonly string[]) => {
-        const source = `/playground/platforms/text-game/${file}`;
-        return definitionIdentity(unitIdentity(source), declarationIdentity(source, path));
-    };
-    const showId = operation('Screen.lm', ['Screen', 'show']);
-    const waitId = operation('Input.lm', ['Input', 'wait']);
-    const operations = [{ id: showId }, { id: waitId }];
+describe('the text-game host operations', () => {
+    // The checked snake app supplies the hosted signatures the adapter reads.
+    const snake = checkPlaygroundSource(snakeSource, { path: snakePath });
+    const idOf = (name: string) => hostedDefinitions(snake.hosted!.operations).get(name)!;
+    const showId = idOf('Screen.show');
+    const waitId = idOf('Input.wait');
+    const suspend = (kind: string, payload?: unknown) => ({
+        op: 'platform' as const,
+        kind,
+        payload,
+    });
+    const adapterFor = (show: (text: string) => void) =>
+        createBrowserHostAdapter(textGameOperations(show, suspend), {
+            hosted: snake.hosted,
+            program: snake.program,
+        });
+    const fps = (value: bigint) => ({ kind: 'word', type: 'U32', value }) satisfies WordValue;
 
     it('frameMilliseconds follows decision 4', () => {
         expect(frameMilliseconds(0)).toBe(0);
@@ -244,19 +251,15 @@ describe('the text-game host factories', () => {
         expect(frameMilliseconds(100_000)).toBe(1);
     });
 
-    it('the reference host yields a frame request and returns a runtime list', () => {
+    it('the reference engine shows frames and yields a frame request for input', () => {
         const shown: string[] = [];
-        const foreign = textGameForeign(operations, (text) => shown.push(text));
-        const show = foreign.get(showId)! as GeneratorForeign;
-        expect(show(['frame one'], { stdout: () => {} }).next()).toEqual({
-            done: true,
-            value: null,
-        });
+        const foreign = adapterFor((text) => shown.push(text)).foreign;
+        const show = foreign.get(showId)!;
+        expect(show(['frame one'], { stdout: () => {} })).toBeNull();
         expect(shown).toEqual(['frame one']);
 
         const wait = foreign.get(waitId)! as GeneratorForeign;
-        const fps = { kind: 'word', type: 'U32', value: 8n } satisfies WordValue;
-        const running = wait([fps], { stdout: () => {} });
+        const running = wait([fps(8n)], { stdout: () => {} });
         expect(running.next()).toEqual({
             done: false,
             value: { op: 'platform', kind: 'frame', payload: { milliseconds: 125 } },
@@ -267,47 +270,64 @@ describe('the text-game host factories', () => {
         expect(lists.has(reply.value as unknown[])).toBe(true);
     });
 
-    it('the reference host treats fps 0 as 0 ms and rejects a malformed reply', () => {
-        const foreign = textGameForeign(operations, () => {});
-        const wait = foreign.get(waitId)! as GeneratorForeign;
-        const eventDriven = wait([{ kind: 'word', type: 'U32', value: 0n }], {
-            stdout: () => {},
-        });
+    it('the reference engine treats fps 0 as 0 ms and fails on a malformed reply', () => {
+        const wait = adapterFor(() => {}).foreign.get(waitId)! as GeneratorForeign;
+        const eventDriven = wait([fps(0n)], { stdout: () => {} });
         expect(eventDriven.next()).toEqual({
             done: false,
             value: { op: 'platform', kind: 'frame', payload: { milliseconds: 0 } },
         });
         expect(eventDriven.next(['q'])).toMatchObject({ done: true, value: ['q'] });
 
-        const malformed = wait([{ kind: 'word', type: 'U32', value: 8n }], { stdout: () => {} });
+        // Not end of input and not a key list: the view failed, so this is not a declared error.
+        const malformed = wait([fps(8n)], { stdout: () => {} });
         malformed.next();
-        const raised = malformed.next({ keys: ['a'] });
-        expect(raised.done).toBe(true);
-        expect(raised.value).toMatchObject({
-            kind: 'raised',
-            error: { kind: 'variant', name: 'IoError' },
-        });
+        expect(() => malformed.next({ keys: ['a'] })).toThrow('not a list of key names');
     });
 
-    it('the compiled host resumes with the runtime list and computes the same deadline', () => {
+    it('raises the declared Closed when the view reports that input has ended', () => {
+        const wait = adapterFor(() => {}).foreign.get(waitId)! as GeneratorForeign;
+        const running = wait([fps(8n)], { stdout: () => {} });
+        running.next();
+        // The evaluator turns this thrown `LaminarThrow` into `Raised` at the yield.
+        const failure = (() => {
+            try {
+                running.next(null);
+            } catch (thrown) {
+                return thrown;
+            }
+        })();
+        expect(failure).toBeInstanceOf(LaminarThrow);
+        expect((failure as LaminarThrow).value).toEqual({ tag: 'Closed', items: [] });
+    });
+
+    it('the compiled engine resumes with the runtime list and computes the same deadline', () => {
         const shown: string[] = [];
         const suspended: { kind: string; payload?: unknown }[] = [];
-        const host = textGameHostOperations(
-            (text) => shown.push(text),
-            (kind, payload) => {
-                suspended.push({ kind, payload });
-                return { op: 'platform', kind, payload };
-            },
+        const adapter = createBrowserHostAdapter(
+            textGameOperations(
+                (text) => shown.push(text),
+                (kind, payload) => {
+                    suspended.push({ kind, payload });
+                    return { op: 'platform', kind, payload };
+                },
+            ),
+            { hosted: snake.hosted, program: snake.program },
         );
-        expect(host.show('frame one')).toBeNull();
+        const symbol = (id: string) => snake.hosted!.hostOperations!.get(id)!;
+        const show = adapter.hostOperations[symbol(showId)] as (text: string) => unknown;
+        expect(show('frame one')).toBeNull();
         expect(shown).toEqual(['frame one']);
 
-        const running = (host.wait as (fps: number) => Generator<HostRequest, unknown, unknown>)(8);
+        const wait = adapter.hostOperations[symbol(waitId)] as (
+            fps: number,
+        ) => Generator<HostRequest, unknown, unknown>;
+        const running = wait(8);
         expect(running.next()).toEqual({
             done: false,
             value: { op: 'platform', kind: 'frame', payload: { milliseconds: 125 } },
         });
-        // No boundary adapter runs in the browser: the compiled program matches `tag`/`items`.
+        // The compiled program matches the runtime's tagged list, built by the adapter.
         const tagged = (keys: readonly string[]): unknown =>
             keys.length === 0
                 ? { tag: 'nil', items: [] }

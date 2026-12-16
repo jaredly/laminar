@@ -6,6 +6,7 @@ import { expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { browserHost } from '../../examples/platforms/portable-cli/host/browser/host.ts';
+import { createBrowserHostAdapter } from '../../src/browser-host-adapter.ts';
 import { browserPlatform } from '../../web/browser-platforms.ts';
 import { checkPlaygroundSource } from '../../web/platform.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
@@ -21,8 +22,8 @@ const appSource = readFileSync(
 const greeting = 'hello from Laminar — C and Go\n';
 
 /**
- * A fake worker context over one shared stdout collector: the compiled engine writes through the
- * host's own `stdout`, the reference evaluator through the host it hands its hooks.
+ * A fake worker context over one shared stdout collector. The host's plain operations go through
+ * the shared adapter, which derives both engines' bindings.
  */
 const contextFor = (
     checked: ReturnType<typeof checkPlaygroundSource>,
@@ -37,7 +38,11 @@ const contextFor = (
         snapshot: undefined,
         args: undefined,
     });
-    return { run, events };
+    const adapter = createBrowserHostAdapter(run.operations!, {
+        hosted: checked.hosted,
+        program: checked.program,
+    });
+    return { run, adapter, events };
 };
 
 it('checks the hello app against the bundled portable-cli package', () => {
@@ -57,9 +62,9 @@ it('registers the portable-cli host for the Reference and TypeScript engines', (
 it('runs the hello app on the reference evaluator and publishes the exit status', () => {
     const checked = checkPlaygroundSource(appSource, { path: appPath });
     let output = '';
-    const { run, events } = contextFor(checked, (text) => void (output += text));
+    const { run, adapter, events } = contextFor(checked, (text) => void (output += text));
     const execution = startTypedProgram(checked.program, {
-        foreign: run.foreign,
+        foreign: adapter.foreign,
         stdout: (text) => void (output += text),
         maxSteps: Infinity,
     });
@@ -73,11 +78,11 @@ it('runs the hello app on the reference evaluator and publishes the exit status'
 it('runs the hello app as compiled TypeScript with the same output', () => {
     const checked = checkPlaygroundSource(appSource, { path: appPath });
     let output = '';
-    const { run, events } = contextFor(checked, (text) => void (output += text));
+    const { run, adapter, events } = contextFor(checked, (text) => void (output += text));
     const compiled = compileTsJavaScript(
         checked.program,
         { suspending: true, hostOperations: checked.hosted!.hostOperations },
-        run.hostOperations!,
+        adapter.hostOperations,
     );
     const execution = compiled.program.startProgram({
         stdout: (text: string) => void (output += text),

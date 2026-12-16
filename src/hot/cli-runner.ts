@@ -21,9 +21,10 @@ import {
     demoIoPlatformId,
 } from '../../examples/platforms/demo-io/host/browser/host.ts';
 import {
-    textGameForeign,
+    textGameOperations,
     textGamePlatformId,
 } from '../../examples/platforms/text-game/host/browser/host.ts';
+import { createBrowserHostAdapter } from '../browser-host-adapter.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
@@ -147,7 +148,11 @@ export function runHotCommand(request: HotCommandRequest): number {
         process.stdout.write(`\x1b[H\x1b[2J${text}`);
     };
 
-    const selectForeign = (platform: string, operations?: readonly { id: string }[]): void => {
+    const selectForeign = (
+        platform: string,
+        checked: ReturnType<typeof checkPlaygroundSource>,
+    ): void => {
+        const operations = checked.hosted?.operations;
         // The same host keeps its random stream across a swap; its file store lives in `files`.
         // A contract edit that adds or removes an operation does rebuild it, because the map is
         // keyed by canonical operation identity.
@@ -159,9 +164,16 @@ export function runHotCommand(request: HotCommandRequest): number {
         if (platform === demoIoPlatformId) {
             for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))
                 foreign.set(id, operation);
-        } else if (platform === textGamePlatformId) {
-            for (const [id, operation] of textGameForeign(operations, showFrame))
-                foreign.set(id, operation);
+        } else if (platform === textGamePlatformId && checked.hosted) {
+            const adapter = createBrowserHostAdapter(
+                textGameOperations(showFrame, (kind, payload) => ({
+                    op: 'platform',
+                    kind,
+                    payload,
+                })),
+                { hosted: checked.hosted, program: checked.program },
+            );
+            for (const [id, operation] of adapter.foreign) foreign.set(id, operation);
         }
     };
 
@@ -197,7 +209,7 @@ export function runHotCommand(request: HotCommandRequest): number {
                 ok: false,
                 message: `hot reload needs a Node host for ${platform}; only ${defaultPlatformId}, ${demoIoPlatformId} and ${textGamePlatformId} are available in this landing`,
             };
-        selectForeign(platform, checked.hosted?.operations);
+        selectForeign(platform, checked);
 
         const entry = checked.program.units.some((unit) => !unit.definition);
         const info: HotProgramInfo = {

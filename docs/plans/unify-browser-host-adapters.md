@@ -51,7 +51,7 @@ error protocol serves both engines.
 `getInput`/`waitKey`/`wait`. Unit-test against hand-written values for every type in the mapping.
 Change `BrowserPlatformRun` in `src/browser-platform.ts`.
 
-### Phase 6 — Port portable-cli and text-game (simple)
+### Phase 6 — Port portable-cli and text-game (simple) (done)
 Run `bun test ./test/web-platforms.test.ts` and the text-game tests.
 
 ### Phase 7 — Port demo-io and image-draw (complex)

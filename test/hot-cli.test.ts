@@ -18,7 +18,8 @@ import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { registerPlaygroundFiles } from '../web/bundled-platforms.ts';
 import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
-import { textGameForeign } from '../examples/platforms/text-game/host/browser/host.ts';
+import { textGameOperations } from '../examples/platforms/text-game/host/browser/host.ts';
+import { createBrowserHostAdapter } from '../src/browser-host-adapter.ts';
 import {
     testFiles,
     testHostForeign,
@@ -120,7 +121,7 @@ const snakeSource = readFileSync(
 /**
  * A loader for the `local:text-game` snake app, mirroring `src/hot/cli-runner.ts`: the bundled
  * playground tree is mounted, the document is checked through the playground's platform path,
- * and the reference foreign hooks come from the shared `textGameForeign` factory. `show` appends
+ * and the reference foreign hooks come from the shared `textGameOperations` through the adapter. `show` appends
  * frames instead of writing a terminal, so a test can inspect what the game rendered.
  */
 function textGameLoader(watched: Watched) {
@@ -149,10 +150,14 @@ function textGameLoader(watched: Watched) {
                     message: 'the text-game app did not resolve its bundled platform',
                 };
             foreign.clear();
-            for (const [id, operation] of textGameForeign(hosted.operations, (text) =>
-                frames.push(text),
-            ))
-                foreign.set(id, operation);
+            const adapter = createBrowserHostAdapter(
+                textGameOperations(
+                    (text) => frames.push(text),
+                    (kind, payload) => ({ op: 'platform', kind, payload }),
+                ),
+                { hosted, program: checked.program },
+            );
+            for (const [id, operation] of adapter.foreign) foreign.set(id, operation);
             return {
                 ok: true as const,
                 info: {
