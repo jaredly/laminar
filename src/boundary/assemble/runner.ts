@@ -18,6 +18,12 @@ export type RunArtifactOptions = {
     readonly environment?: NodeJS.ProcessEnv;
     readonly stdin?: string;
     readonly timeout?: number;
+    /**
+     * Connect the child's stdin, stdout and stderr to this process's streams instead of capturing
+     * them. Interactive products (a terminal game) need the real terminal on both ends; the run
+     * then reports only its status, with empty `stdout` and `stderr`.
+     */
+    readonly inheritStdio?: boolean;
 };
 
 export type ArtifactRunResult =
@@ -173,15 +179,24 @@ export function runArtifact(
     }
 
     const args = [...execution.args, ...(options.args ?? [])];
-    const result = spawnSync(commandPath, args, {
-        cwd,
-        env: options.environment ?? process.env,
-        encoding: 'utf8',
-        timeout: options.timeout ?? 120000,
-        input: options.stdin,
-        maxBuffer: 64 * 1024 * 1024,
-        shell: false,
-    });
+    const result = options.inheritStdio
+        ? spawnSync(commandPath, args, {
+              cwd,
+              env: options.environment ?? process.env,
+              // An interactive run lasts as long as its user; no default deadline.
+              ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
+              stdio: 'inherit',
+              shell: false,
+          })
+        : spawnSync(commandPath, args, {
+              cwd,
+              env: options.environment ?? process.env,
+              encoding: 'utf8',
+              timeout: options.timeout ?? 120000,
+              input: options.stdin,
+              maxBuffer: 64 * 1024 * 1024,
+              shell: false,
+          });
     if (result.error)
         return {
             ok: false,
@@ -192,12 +207,15 @@ export function runArtifact(
                 ),
             ],
         };
+    // With an inherited stdio there is no captured output; with an encoding there is a string.
+    const stdout = typeof result.stdout === 'string' ? result.stdout : '';
+    const stderr = typeof result.stderr === 'string' ? result.stderr : '';
     return {
         ok: true,
         status: result.status,
         signal: result.signal,
-        stdout: result.stdout ?? '',
-        stderr: result.stderr ?? '',
+        stdout,
+        stderr,
         command: execution.command,
         args,
         cwd: execution.cwd,

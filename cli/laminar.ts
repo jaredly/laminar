@@ -650,6 +650,9 @@ async function main(argv: string[]): Promise<number> {
                     optimize: args.optimize,
                     destination: args.output,
                     args: args.programArgs,
+                    // A terminal application (the text-game platform) must animate while it runs.
+                    // spawnSync otherwise captures output until the child exits and closes stdin.
+                    inheritStdio: process.stdin.isTTY === true,
                 });
                 process.stdout.write(result.stdout);
                 process.stderr.write(result.stderr);

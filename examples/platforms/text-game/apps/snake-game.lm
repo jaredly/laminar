@@ -58,8 +58,20 @@ fn freeCell(body: List((Int, Int)), y: Int): (Int, Int) {
     }
 }
 
+// Browser key names for the arrows, so a terminal and the playground steer alike.
+fn directionKey(key: String): String {
+    match key {
+        "ArrowUp" -> "w"
+        "ArrowDown" -> "s"
+        "ArrowLeft" -> "a"
+        "ArrowRight" -> "d"
+        _ -> key
+    }
+}
+
 // A turn that would reverse onto the neck is ignored.
 fn turn(dir: Direction, key: String): Direction {
+    let key = directionKey(key)
     match (key, dir) {
         ("w", Down) -> dir
         ("s", Up) -> dir

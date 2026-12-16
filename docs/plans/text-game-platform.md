@@ -268,6 +268,8 @@ final frame.
 
 ### 3. Timed terminal input — **complex**
 
+Status: complete.
+
 Implement the synchronous reader:
 
 - open a non-blocking fd: `/dev/tty` when stdin is a TTY, `/dev/stdin` otherwise (pipes support

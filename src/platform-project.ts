@@ -560,20 +560,23 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
 /** `run`: products needing an embedding host are refused before anything is built. */
 export function runProject(
     project: PreparedPlatformProject,
-    options: Partial<PlatformArtifactOptions> & { args?: string[] } = {},
+    options: Partial<PlatformArtifactOptions> & { args?: string[]; inheritStdio?: boolean } = {},
 ): { status: number; stdout: string; stderr: string } {
     if (project.product === 'embedded')
         throw failure(
             'embedding-host',
             `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
         );
+    const { args, inheritStdio, ...artifactOptions } = options;
     const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
     try {
         const artifact = buildArtifact(project, {
-            ...options,
+            ...artifactOptions,
             destination: options.destination ?? join(temporary!, 'artifact'),
         });
-        const run = runArtifact(artifact, { args: options.args ?? [] });
+        // Interactive products inherit the terminal so frames animate while the child runs;
+        // the captured form (tests, pipes) keeps the child's output in the result.
+        const run = runArtifact(artifact, { args: args ?? [], inheritStdio });
         if (!run.ok)
             throw new CompileError(
                 'build',

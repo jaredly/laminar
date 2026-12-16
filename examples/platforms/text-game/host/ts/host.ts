@@ -1,25 +1,21 @@
-// Hosted operation implementations for the ts-node adapter (phase 1: keys only). All of them
-// block (synchronous reads and writes). A checked error is thrown as the generated runtime's
-// LaminarThrow, with the case name as the tag and the payload as `items`; `List(String)` crosses
-// as a `string[]`.
+// Hosted operation implementations for the ts-node adapter. All of them block (synchronous reads
+// and writes). A checked error is thrown as the generated runtime's LaminarThrow, with the case
+// name as the tag and the payload as `items`; `List(String)` crosses as a `string[]`.
+//
+// `Input.wait` uses the timed reader in `timed-input.ts` (a copy of `src/hot/timed-input.ts`): a
+// non-blocking `/dev/tty` or `/dev/stdin`, paced with `Atomics.wait`, with the terminal restored on
+// exit and signals. That reader is POSIX-only; Windows is out of scope.
 import { LaminarThrow } from '../../laminar_generated/program.js';
+import { openTimedInput, type TimedInput } from './timed-input.js';
 
 // The adapter build has no Node type declarations, so describe just what is used.
 declare const process: {
     getBuiltinModule(name: 'node:fs'): {
-        readSync(
-            fd: number,
-            buffer: Uint8Array,
-            offset: number,
-            length: number,
-            position: null,
-        ): number;
         writeSync(fd: number, buffer: Uint8Array, offset: number, length: number): number;
     };
 };
 const fs = process.getBuiltinModule('node:fs');
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 /** Clears the screen, then writes the complete frame. */
 function writeOut(text: string): void {
@@ -50,19 +46,20 @@ export function show(frame: string): null {
     return null;
 }
 
-/** One byte of stdin, or -1 at end of input. Blocks. */
-function readByte(): number {
-    const byte = new Uint8Array(1);
+/** The terminal reader is opened lazily, so a program that never waits does not touch the tty. */
+let input: TimedInput | undefined;
+const reader = (): TimedInput => (input ??= openTimedInput());
+
+/**
+ * `Input.wait :: (U32) ={Error, !Read}> List(String)`. `fps == 0` waits until at least one key;
+ * otherwise it waits one frame of `max(1, round(1000 / fps))` ms and returns every key received in
+ * that window, in arrival order. End of input raises `Closed`.
+ */
+export function wait(fps: number): string[] {
+    const period = fps === 0 ? 0 : Math.max(1, Math.round(1000 / fps));
+    let events: string[] | undefined;
     try {
-        for (;;) {
-            try {
-                return fs.readSync(0, byte, 0, 1, null) === 1 ? byte[0]! : -1;
-            } catch (error) {
-                if ((error as { code?: string }).code === 'EAGAIN') continue;
-                if ((error as { code?: string }).code === 'EOF') return -1;
-                throw error;
-            }
-        }
+        events = reader().readEvents(period);
     } catch (error) {
         throw new LaminarThrow({
             tag: 'IoError',
@@ -75,14 +72,6 @@ function readByte(): number {
             ],
         });
     }
-}
-
-/**
- * `Input.wait :: (U32) ={Error, !Read}> List(String)`. Phase 1 ignores `fps`: it blocks for one
- * byte of stdin, returns it as a one-key frame, and raises `Closed` at end of input.
- */
-export function wait(_fps: number): string[] {
-    const byte = readByte();
-    if (byte === -1) throw new LaminarThrow({ tag: 'Closed', items: [] });
-    return [decoder.decode(new Uint8Array([byte]))];
+    if (events === undefined) throw new LaminarThrow({ tag: 'Closed', items: [] });
+    return events;
 }

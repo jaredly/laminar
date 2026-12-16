@@ -1,7 +1,10 @@
 // Phase 1 of docs/plans/text-game-platform.md: the `local:text-game` platform package checks an
 // application against its contract, pins the `fps :: U32` annotation requirement, and the smoke
 // app plays under the ts-node host with scripted stdin.
-// Phase 2 adds a headless scripted run of the snake app on the same compiled ts target. (The plan
+// Phase 2 adds a headless scripted run of the snake app on the same compiled ts target.
+// Phase 3 adds the timed reader: the decoding table, piped runs that end through `Closed`, a
+// frame-pacing bound, and the two copies of `timed-input.ts`. A real terminal is verified by hand
+// (the reader's TTY path needs a pseudo-terminal, which the suite does not provide). (The plan
 // names a reference hot session here, but the reference host factory is phase 4; hot-session and
 // swap coverage belongs to phases 5-6.)
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
@@ -21,6 +24,7 @@ import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
 import { runArtifact } from '../../src/boundary/index.ts';
 import { tsTarget } from '../../src/backend/target.ts';
 import { CompileError } from '../../src/frontend.ts';
+import { decodeKeys } from '../../src/hot/timed-input.ts';
 
 setDefaultTimeout(600_000);
 
@@ -29,13 +33,14 @@ const packageRoot = join(repoRoot, 'examples/platforms/text-game');
 const apps = join(packageRoot, 'apps');
 const roots: string[] = [];
 /** A copy of the real package, with the edited app inside, as in the authored layout. */
-const tempApp = (text: string) => {
+const tempApp = (text: string, name = 'smoke.lm') => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-text-game-')));
     roots.push(root);
-    for (const name of readdirSync(packageRoot))
-        if (name !== 'apps') cpSync(join(packageRoot, name), join(root, name), { recursive: true });
+    for (const entry of readdirSync(packageRoot))
+        if (entry !== 'apps')
+            cpSync(join(packageRoot, entry), join(root, entry), { recursive: true });
     mkdirSync(join(root, 'apps'), { recursive: true });
-    const file = join(root, 'apps/smoke.lm');
+    const file = join(root, 'apps', name);
     writeFileSync(file, text);
     return file;
 };
@@ -52,14 +57,18 @@ function check(file: string, text = readFileSync(file, 'utf8')) {
     });
 }
 
-function run(file: string, stdin: string) {
+function build(file: string) {
     const project = check(file);
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-text-game-run-')));
     roots.push(root);
-    const artifact = buildArtifact(project, {
+    return buildArtifact(project, {
         destination: join(root, 'build-out'),
         cache: { mode: 'disabled' },
     });
+}
+
+function run(file: string, stdin: string) {
+    const artifact = build(file);
     const result = runArtifact(artifact, {
         args: [],
         stdin,
@@ -70,6 +79,50 @@ function run(file: string, stdin: string) {
 }
 
 const smoke = join(apps, 'smoke.lm');
+
+describe('the timed key decoder', () => {
+    const decode = (bytes: number[]): string[] => decodeKeys(bytes).keys;
+
+    it('maps printable ASCII and the named control keys', () => {
+        expect(decode([...new TextEncoder().encode('aZ 1')])).toEqual(['a', 'Z', ' ', '1']);
+        expect(decode([0x0d, 0x09, 0x7f, 0x08])).toEqual([
+            'Enter',
+            'Tab',
+            'Backspace',
+            'Backspace',
+        ]);
+    });
+
+    it('maps the arrow, home, end, page and delete sequences', () => {
+        expect(
+            decode([0x1b, 0x5b, 0x41, 0x1b, 0x5b, 0x42, 0x1b, 0x5b, 0x43, 0x1b, 0x5b, 0x44]),
+        ).toEqual(['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft']);
+        expect(decode([0x1b, 0x5b, 0x48, 0x1b, 0x5b, 0x46])).toEqual(['Home', 'End']);
+        expect(decode([0x1b, 0x5b, 0x31, 0x7e, 0x1b, 0x5b, 0x34, 0x7e])).toEqual(['Home', 'End']);
+        expect(decode([0x1b, 0x5b, 0x35, 0x7e, 0x1b, 0x5b, 0x36, 0x7e])).toEqual([
+            'PageUp',
+            'PageDown',
+        ]);
+        expect(decode([0x1b, 0x5b, 0x33, 0x7e])).toEqual(['Delete']);
+    });
+
+    it('holds an incomplete sequence and reads a lone ESC as Escape', () => {
+        expect(decodeKeys([0x1b])).toEqual({ keys: [], pending: [0x1b] });
+        expect(decodeKeys([0x1b, 0x5b])).toEqual({ keys: [], pending: [0x1b, 0x5b] });
+        expect(decodeKeys([0x1b, 0x5b, 0x31])).toEqual({ keys: [], pending: [0x1b, 0x5b, 0x31] });
+        // ESC followed by anything but `[` is Escape, and the next byte stands alone.
+        expect(decode([0x1b, 0x61])).toEqual(['Escape', 'a']);
+        // A complete sequence after an incomplete prefix decodes on the next read.
+        expect(decode([0x1b, 0x5b, 0x41, 0x78])).toEqual(['ArrowUp', 'x']);
+    });
+
+    it('drops unknown sequences and control bytes', () => {
+        expect(decode([0x1b, 0x5b, 0x5a])).toEqual([]); // Shift-Tab
+        expect(decode([0x1b, 0x5b, 0x39, 0x7e])).toEqual([]); // CSI 9 ~
+        expect(decode([0x1b, 0x5b, 0x31, 0x3b, 0x35, 0x41])).toEqual([]); // Ctrl-Up
+        expect(decode([0x01, 0x04, 0xc3, 0xa9])).toEqual([]);
+    });
+});
 
 describe('text-game platform', () => {
     it('the contract checks the annotated smoke app', () => {
@@ -88,48 +141,40 @@ describe('text-game platform', () => {
         }
     });
 
-    it('the smoke app counts three keys, shows the done frame and exits 0', () => {
+    // The smoke app is event-driven (`fps = 0`). Piped input is one read: every byte available is
+    // delivered in arrival order as one key batch, so the counter jumps straight to its last frame.
+    it('the smoke app counts three piped keys, shows the done frame and exits 0', () => {
         const result = run(smoke, 'xyz');
         expect(result.status).toBe(0);
         expect(result.stderr).toBe('');
         // Each frame clears the screen and replaces it; the last frame is the done state.
-        expect(result.stdout).toBe(
-            [
-                '\x1b[H\x1b[2Jcount: 0',
-                '\x1b[H\x1b[2Jcount: 1',
-                '\x1b[H\x1b[2Jcount: 2',
-                '\x1b[H\x1b[2Jcount: 3',
-            ].join(''),
-        );
+        expect(result.stdout).toBe('\x1b[H\x1b[2Jcount: 0\x1b[H\x1b[2Jcount: 3');
     });
 
     it('end of input raises Closed and the driver exits 0 after the last frame', () => {
         const result = run(smoke, 'ab');
         expect(result.status).toBe(0);
-        expect(result.stdout).toBe(
-            '\x1b[H\x1b[2Jcount: 0\x1b[H\x1b[2Jcount: 1\x1b[H\x1b[2Jcount: 2',
-        );
+        expect(result.stdout).toBe('\x1b[H\x1b[2Jcount: 0\x1b[H\x1b[2Jcount: 2');
     });
 
-    // Phase 2: the snake app, driven headlessly through the same compiled ts target. The phase 1
-    // host delivers one byte per frame, so the script below is one key per frame. With the
-    // deterministic food rule (first free cell in row-major order) the initial food sits at
-    // (0, 0); the script steers the snake there, eats, and quits.
-    it('the snake app plays a scripted run: frames, steering, reversal, score and quit', () => {
+    // Phase 2: the snake app, driven headlessly through the compiled ts target. Piped keys arrive
+    // as one batch, so this exercises arrival order, the reversal rule and a single step per frame
+    // rather than the per-key frames of the phase 1 host. A terminal (phase 3) paces one batch per
+    // `fps` window; that path is verified by hand.
+    it('a piped snake run applies its keys in order, then steps once and ends at EOF', () => {
         const snake = join(apps, 'snake-game.lm');
-        // w (up), s (reversal, ignored), a a a a a (left to column 0), w w w (up onto the food
-        // at (0, 0)), q (quit). 11 keys: the initial frame plus one frame per key.
-        const result = run(snake, 'wsaaaaawwwq');
+        // w (up), s (reversal, ignored), a a a a a (left), w w w (up again), then EOF. One batch,
+        // one step: the head moves from (5, 5) to (5, 4). EOF raises Closed and the driver exits 0.
+        const result = run(snake, 'wsaaaaawww');
         expect(result.status).toBe(0);
         expect(result.stderr).toBe('');
         const clear = '\x1b[H\x1b[2J';
         expect(result.stdout.startsWith(clear)).toBe(true);
         const frames = result.stdout.slice(clear.length).split(clear);
-        expect(frames).toHaveLength(12);
+        expect(frames).toHaveLength(2);
         const lines = (frame: string) => frame.split('\n');
 
-        // (a) the first frame renders the board and score: food at (0, 0), the initial body
-        // [(5, 5), (4, 5), (3, 5)] heading right.
+        // The initial frame: food at (0, 0), the body [(5, 5), (4, 5), (3, 5)] heading right.
         expect(frames[0]).toBe(
             [
                 'score: 0   (w/a/s/d to steer, q to quit)',
@@ -147,20 +192,75 @@ describe('text-game platform', () => {
             ].join('\n'),
         );
 
-        // (b) steering up moves the head from (5, 5) to (5, 4).
+        // The final frame: after w, s (ignored as a reversal), a→left, then w→up, one step moves
+        // the head up to (5, 4).
+        expect(lines(frames[1])[0]).toBe('score: 0   (w/a/s/d to steer, q to quit)');
+        expect(lines(frames[1])[1]).toBe('*...................');
         expect(lines(frames[1])[5]).toBe('.....O..............');
         expect(lines(frames[1])[6]).toBe('....oo..............');
+    });
 
-        // (c) pressing s (the reversal of up) is ignored: the head keeps going up, to (5, 3).
-        expect(lines(frames[2])[4]).toBe('.....O..............');
+    it('decodes an arrow sequence into the browser key name the snake understands', () => {
+        const snake = join(apps, 'snake-game.lm');
+        // ESC [ A is ArrowUp; one batch, one step moves the head from (5, 5) up to (5, 4).
+        const result = run(snake, '\x1b[A');
+        expect(result.status).toBe(0);
+        const clear = '\x1b[H\x1b[2J';
+        const frames = result.stdout.slice(clear.length).split(clear);
+        expect(frames).toHaveLength(2);
+        const lines = frames[1]!.split('\n');
+        expect(lines[5]).toBe('.....O..............');
+        expect(lines[6]).toBe('....oo..............');
+    });
 
-        // (d) eating the food at (0, 0) raises the score and respawns the food at the first
-        // free cell, (1, 0).
-        expect(lines(frames[10])[0]).toBe('score: 1   (w/a/s/d to steer, q to quit)');
-        expect(lines(frames[10])[1]).toBe('O*..................');
+    it('a piped q ends the run without stepping', () => {
+        const snake = join(apps, 'snake-game.lm');
+        const result = run(snake, 'wsaaaaawwwq');
+        expect(result.status).toBe(0);
+        const clear = '\x1b[H\x1b[2J';
+        const frames = result.stdout.slice(clear.length).split(clear);
+        // The initial frame, then the done frame. `q` is applied after the turns but before the
+        // frame's step, so the body is unchanged and the game ends through `done`.
+        expect(frames).toHaveLength(2);
+        expect(frames[1]).toBe(frames[0]);
+    });
 
-        // (e) q ends the run: the final frame is the game-over frame showing the score, and the
-        // driver exits 0 (asserted above).
-        expect(frames[11]).toBe(frames[10]);
+    it('paces frames: two frames at 20 fps take at least 80 ms', async () => {
+        const file = tempApp(
+            [
+                '// laminar: dual',
+                'app { pf: platform "../" }',
+                'type State = {count: Int}',
+                'fps :: U32',
+                'const fps = 20',
+                'fn init(): State { {count: 0} }',
+                'fn step(state: State): State { {...state, count = state.count + 1} }',
+                'fn onKey(state: State, _key: String): State { state }',
+                'fn display(state: State): String { "frame: ${state.count}" }',
+                'fn done(state: State): Bool { state.count >= 2 }',
+            ].join('\n'),
+            'pacing.lm',
+        );
+        const artifact = build(file);
+        const command = artifact.description.execution!.command;
+        // Keep stdin open so the run does not end through `Closed` before both frames elapse.
+        const started = Date.now();
+        const child = Bun.spawn([join(artifact.root, command)], {
+            cwd: artifact.root,
+            stdin: 'pipe',
+            stdout: 'ignore',
+            stderr: 'ignore',
+            env: { ...process.env },
+        });
+        const status = await child.exited;
+        const elapsed = Date.now() - started;
+        expect(status).toBe(0);
+        expect(elapsed).toBeGreaterThanOrEqual(80);
+    });
+
+    it('the canonical reader and the adapter copy are byte-identical', () => {
+        expect(readFileSync(join(repoRoot, 'src/hot/timed-input.ts'), 'utf8')).toBe(
+            readFileSync(join(packageRoot, 'host/ts/timed-input.ts'), 'utf8'),
+        );
     });
 });
