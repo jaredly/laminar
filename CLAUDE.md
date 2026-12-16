@@ -32,7 +32,7 @@ The [architecture guide](docs/architecture.md) links phase contracts and describ
 ## Development cycle
 
 How to write a plan:
-- plans go in docs/plans/[slug].md
+- plans go in docs/plans/[slug].md. DONT PUT IT IN A SCRATCHPAD.
 - plans should contain concrete implementation phases, marked by difficulty (see below)
 - call out any design decisions made
 - in a choice between a clean design and backwards compatability, choose the clean design
@@ -40,7 +40,7 @@ How to write a plan:
 
 Difficulty estimates for different phases:
 - mark each phase as "simple" or "complex", based on the amount of complexity involved. An easy phase can be executed by a less-powerful (and far less expensive) model. This isn't strictly about "the amount of time it will take"; there can be simple but lengthy phases, or complex but short phases.
-- If you can break one complex phase into multiple simple phases, that's great. Don't go so far that you're basically implementing the phase yourself though.
+- If you can break one complex phase into multiple simpler phases, that's great. Don't go so far that you're basically implementing the phase yourself though.
 
 How to implement a plan:
 - use a new worktree based off of local main unless otherwise specified
