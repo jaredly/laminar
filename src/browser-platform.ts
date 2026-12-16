@@ -1,0 +1,120 @@
+// The worker-safe contract of a browser platform: the suspension payload, the host, the reducer
+// and the shared console reducer. Suspensions, events and snapshots cross the worker boundary
+// via structured clone. This module has no imports outside `src/`: no React and no DOM.
+
+import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import type { HostRequest } from './eval-tasks.ts';
+import type { ForeignOperation } from './eval-typed.ts';
+
+export type BrowserPlatformSuspension = { kind: string; payload?: unknown };
+export type TerminalSuspension = { kind: 'input' } | { kind: 'key'; milliseconds: number };
+
+/** Console hosts use strings for line/key replies; other hosts own their own reply types. */
+function terminal(suspension: BrowserPlatformSuspension): TerminalSuspension | undefined {
+    if (suspension.kind === 'input') return { kind: 'input' };
+    if (suspension.kind !== 'key') return undefined;
+    const { payload } = suspension;
+    const timeout =
+        payload && typeof payload === 'object' && 'milliseconds' in payload
+            ? payload.milliseconds
+            : undefined;
+    return { kind: 'key', milliseconds: typeof timeout === 'number' ? timeout : 0 };
+}
+
+export interface BrowserPlatformReducer<State = unknown, Event = unknown> {
+    initial(): State;
+    reduce(state: State, event: Event): State;
+    /** Start an operation, clearing transient state while keeping persistent state. */
+    begin?(state: State): State;
+    /** The portion of the view's state needed to seed the next worker. */
+    snapshot?(state: State): unknown;
+    /** May an already-posted event still apply after Stop, before the next operation starts? */
+    retainAfterStop?(event: Event): boolean;
+    /** Optional terminal input semantics (line echo and buffered keys). */
+    terminal?(suspension: BrowserPlatformSuspension): TerminalSuspension | undefined;
+}
+
+/** The context a host is created with. */
+export interface BrowserPlatformContext {
+    stdout(text: string): void;
+    emit(event: unknown): void;
+    suspend(kind: string, payload?: unknown): Extract<HostRequest, { op: 'platform' }>;
+    operations: readonly { id: string }[];
+    /** State persisted by the platform view across operations, not shared with other hosts. */
+    snapshot: unknown;
+    /** Opaque arguments passed by the initiating view to start a document run. */
+    args: unknown;
+}
+
+/** What a host's `createHost` returns: the run's foreign hooks and hosted operations. */
+export interface BrowserPlatformRun {
+    foreign?: ReadonlyMap<string, ForeignOperation>;
+    hostOperations?: Record<string, (...args: any[]) => unknown>;
+    /** Publish platform-owned completion state; the REPL formats standalone values itself. */
+    finishDocument?(value: unknown, hasPlatform: boolean): void;
+}
+
+/** Engines that can run a platform's prompt cells and documents in the browser. */
+export type ReplCellEngine = 'reference' | 'ts' | 'wasm';
+
+/** The contract a platform package's `host/browser/host.ts` exports as `browserHost`. */
+export interface BrowserPlatformHost {
+    id: string;
+    /** When omitted, the host can run on every in-browser engine. */
+    engines?: readonly ReplCellEngine[];
+    createHost(context: BrowserPlatformContext): BrowserPlatformRun;
+    /**
+     * The Laminar call expression that starts the application's entry with the view's input, or
+     * `undefined` to leave the prepared root entry-free. It replaces the default
+     * `${entries[0]}()` linked by `web/bundled-platforms.ts`. An editor check and a proposal
+     * supply no arguments, so the call must then be valid and harmless (an empty configuration).
+     */
+    entryCall?(args: unknown): string | undefined;
+}
+
+/**
+ * One generated registry entry (`web/browser-platforms.generated.ts`): a package's browser host
+ * and its reducer. `package` is the package's path relative to `examples/platforms`, kept for
+ * diagnostics only.
+ */
+export interface BrowserPlatformEntry extends BrowserPlatformHost {
+    package: string;
+    reducer: BrowserPlatformReducer<any, any>;
+}
+
+/**
+ * A platform schema requirement, as it crosses to the main thread in a document summary:
+ * `name` is the type the contract wrote (`Config`), `descriptor` is the checked shape as plain
+ * JSON data (nominal references inlined), and `runtime` is the generated JavaScript whose
+ * `encodeInput(value)` the view evaluates once to validate a form value and produce its canonical
+ * transport bytes. Both are compiler output, never user input.
+ */
+export type PlatformSchema = { name: string; descriptor: unknown; runtime: string };
+
+export interface ConsolePlatformState {
+    exitStatus?: number;
+}
+
+export type ConsolePlatformEvent = { kind: 'exit'; status: number };
+
+export const consolePlatformReducer: BrowserPlatformReducer<
+    ConsolePlatformState,
+    ConsolePlatformEvent
+> = {
+    initial: () => ({}),
+    terminal,
+    begin: () => ({}),
+    reduce: (state, event) =>
+        event.kind === 'exit' ? { ...state, exitStatus: event.status } : state,
+};
+
+/** The canonical definition identity of each hosted operation, by qualified name. */
+export function hostedDefinitions(operations: readonly { id: string }[]): Map<string, string> {
+    const found = new Map<string, string>();
+    for (const operation of operations) {
+        const encoded = operation.id.split('/definition/')[1];
+        const declaration = encoded && decodeDeclarationIdentity(decodeURIComponent(encoded));
+        if (declaration) found.set(declaration.path.join('.'), operation.id);
+    }
+    return found;
+}

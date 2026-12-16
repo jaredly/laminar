@@ -1,4 +1,4 @@
-import type { BrowserPlatformSuspension } from './browser-platform-state.ts';
+import type { BrowserPlatformSuspension, ReplCellEngine } from '../src/browser-platform.ts';
 import type {
     ReplCell,
     ReplDeclared,
@@ -18,8 +18,8 @@ import type { PlaygroundDocumentSummary } from './platform.ts';
 /** Platform-owned, structured-clone snapshots keyed by canonical manifest ID. */
 export type ReplPlatformSnapshots = ReadonlyMap<string, unknown>;
 
-/** Engines that can run both prompt cells and documents. */
-export type ReplCellEngine = 'reference' | 'ts' | 'wasm';
+// Engines that can run both prompt cells and documents are declared with the platform contract.
+export type { ReplCellEngine };
 
 /** Run the playground document and its platform entry on one engine. */
 export type ReplDocumentRequest = {

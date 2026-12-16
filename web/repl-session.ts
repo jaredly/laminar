@@ -12,10 +12,11 @@ import {
     type ReplReplayDrop,
 } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
+import { noBrowserHostMessage } from './browser-platforms.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
+import type { PlatformSchema } from '../src/browser-platform.ts';
 import type { ReplCellEngine, ReplDocumentOutcome, ReplSuspensionToken } from './repl-protocol.ts';
 import { defaultPlatformId } from '../src/platform.ts';
-import { noBrowserHostMessage } from './browser-platform-state.ts';
 import {
     ReplDriver,
     type ReplDriverEnd,
@@ -134,6 +135,11 @@ export type ReplState = {
     status: ReplDriverStatus;
     platform: string;
     platformState: unknown;
+    /**
+     * The active document's `derives schema` descriptors and encoders, for the platform view's
+     * input form. Empty when the platform requires none.
+     */
+    platformSchemas: readonly PlatformSchema[];
     operation?: number;
     suspension: ReplDriverState['suspension'];
     /**
@@ -238,6 +244,40 @@ function parseImports(source: string): ReplScopeImport[] {
     return imports;
 }
 
+/** Structural equality of the plain JSON data a schema descriptor is made of. */
+function sameDescriptor(left: unknown, right: unknown): boolean {
+    if (left === right) return true;
+    if (typeof left !== 'object' || typeof right !== 'object' || !left || !right) return false;
+    if (Array.isArray(left) || Array.isArray(right)) {
+        if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length)
+            return false;
+        return left.every((value, index) => sameDescriptor(value, right[index]));
+    }
+    const keys = Object.keys(left);
+    if (keys.length !== Object.keys(right).length) return false;
+    return keys.every(
+        (key) =>
+            Object.hasOwn(right, key) &&
+            sameDescriptor(
+                (left as Record<string, unknown>)[key],
+                (right as Record<string, unknown>)[key],
+            ),
+    );
+}
+
+/** Whether two documents require the same schemas, by name and descriptor (never by runtime). */
+function sameSchemaDescriptors(
+    left: readonly PlatformSchema[],
+    right: readonly PlatformSchema[],
+): boolean {
+    if (left.length !== right.length) return false;
+    return left.every(
+        (schema, index) =>
+            schema.name === right[index]!.name &&
+            sameDescriptor(schema.descriptor, right[index]!.descriptor),
+    );
+}
+
 export class ReplSession {
     readonly #options: Required<
         Omit<ReplSessionOptions, 'timeoutMs' | 'platformReducer' | 'createHotWorker'>
@@ -264,6 +304,16 @@ export class ReplSession {
     #promptImports: ReplScopeImport[] = [];
     #documentImports: ReplScopeImport[] = [];
     #documentItems: ReplScopeItem[] = [];
+    /** The active document's schema descriptors, kept beside its scope items. */
+    #platformSchemas: readonly PlatformSchema[] = [];
+    /**
+     * The arguments of the last explicit `runDocument`. An automatic reload supplies none, so it
+     * replays these against the same platform and schema. Reset, a document-path change and a
+     * platform or descriptor change clear them: stale bytes cannot be decoded by a new schema.
+     */
+    #lastArgs: unknown;
+    /** The platform and descriptors the remembered arguments were encoded against. */
+    #lastArgsContext: { platform: string; schemas: readonly PlatformSchema[] } | undefined;
     #activeSource: string | undefined;
     /** The authored virtual path of the active document; `undefined` for custom source. */
     #activePath: string | undefined;
@@ -417,6 +467,45 @@ export class ReplSession {
         }
     }
 
+    /** Take a document summary's scope and schema descriptors as the active ones. */
+    #adoptSummary(summary: PlaygroundDocumentSummary) {
+        this.#documentItems = summary.items;
+        this.#platformSchemas = summary.schemas ?? [];
+    }
+
+    #clearRememberedArgs() {
+        this.#lastArgs = undefined;
+        this.#lastArgsContext = undefined;
+    }
+
+    /**
+     * The arguments a run should start with. An explicit run keeps its own; an automatic reload
+     * replays the last explicit run's arguments only while the platform and the schema
+     * descriptors still match, and otherwise drops them rather than decode stale bytes.
+     */
+    #runArgs(document: PlaygroundDocumentSummary, automatic: boolean, args: unknown): unknown {
+        const platform = document.platform ?? defaultPlatformId;
+        if (!automatic) {
+            // Record what the explicit run's arguments were encoded against.
+            this.#lastArgsContext =
+                this.#lastArgs === undefined
+                    ? undefined
+                    : { platform, schemas: document.schemas ?? [] };
+            return args;
+        }
+        if (this.#lastArgs === undefined) return undefined;
+        const context = this.#lastArgsContext;
+        if (
+            !context ||
+            context.platform !== platform ||
+            !sameSchemaDescriptors(context.schemas, document.schemas ?? [])
+        ) {
+            this.#clearRememberedArgs();
+            return undefined;
+        }
+        return this.#lastArgs;
+    }
+
     /** Adopt a checked document's scope and surviving ledger without running anything. */
     #applyHotScope(
         source: string,
@@ -428,7 +517,7 @@ export class ReplSession {
     ) {
         this.#activeSource = source;
         this.#activePath = path;
-        this.#documentItems = document.items;
+        this.#adoptSummary(document);
         this.#documentImports = parseImports(source);
         this.#ledger = [...survivors];
         this.#promptDeclared = [...declared];
@@ -492,7 +581,7 @@ export class ReplSession {
         this.#promptDeclared = [...result.declared];
         this.#promptImports = parseImports(result.survivors.map((one) => one.text).join('\n'));
         const summary = result.document ?? document;
-        this.#documentItems = summary.items;
+        this.#adoptSummary(summary);
         this.#documentImports = parseImports(source);
         this.#automaticRun = this.#automaticRun && summary.entry;
         this.#document =
@@ -530,6 +619,7 @@ export class ReplSession {
             status: driver.status,
             platform: driver.platform,
             platformState: driver.platformState,
+            platformSchemas: this.#platformSchemas,
             operation: driver.operation,
             suspension: driver.suspension,
             engine: this.#engine,
@@ -615,6 +705,8 @@ export class ReplSession {
         this.#path = path;
         this.#editorSource = undefined;
         this.#proposal = undefined;
+        // The remembered bytes belong to the document they were encoded for.
+        this.#clearRememberedArgs();
         this.noteEditorChange();
     }
 
@@ -845,6 +937,9 @@ export class ReplSession {
         if (this.#preparing?.automatic && !this.#hotSwapEligible(this.#preparing))
             this.#driver.stop();
         if (this.#busy()) return Promise.resolve({ kind: 'busy' });
+        // An automatic reload supplies no arguments of its own; it replays these.
+        this.#lastArgs = options.args;
+        this.#lastArgsContext = undefined;
         return this.#prepare({
             source,
             path: this.#path,
@@ -979,6 +1074,8 @@ export class ReplSession {
             platform: this.#hot?.getState().platform ?? defaultPlatformId,
             runnable: true,
         };
+        // An automatic edit replays the last explicit run's arguments when the schema agrees.
+        const args = this.#runArgs(document, preparing.automatic, preparing.args);
         if (check.disagreements.length) {
             this.#proposal = {
                 kind: 'hot-full',
@@ -992,7 +1089,7 @@ export class ReplSession {
                 disagreements: check.disagreements,
                 engine: preparing.engine,
                 ...(preparing.path !== undefined ? { path: preparing.path } : {}),
-                args: preparing.args,
+                args,
                 automatic: preparing.automatic,
             };
             this.#publish(
@@ -1017,7 +1114,7 @@ export class ReplSession {
                 drops: check.drops,
                 engine: preparing.engine,
                 ...(preparing.path !== undefined ? { path: preparing.path } : {}),
-                args: preparing.args,
+                args,
                 automatic: preparing.automatic,
             };
             this.#publish(
@@ -1130,6 +1227,9 @@ export class ReplSession {
         }
         this.#document = emptyDocument;
         const { document, survivors, declared, drops } = end.prepare;
+        // An explicit Run keeps its own arguments; an automatic edit replays the remembered ones
+        // while the platform and schema descriptors agree.
+        const args = this.#runArgs(document, preparing.automatic, preparing.args);
         if (!drops.length) {
             // An explicit Run on a live reference program is a restart: a fresh worker replays
             // the surviving prompt cells, and the console starts over.
@@ -1141,7 +1241,7 @@ export class ReplSession {
                     declared,
                     preparing.engine,
                     preparing.automatic,
-                    preparing.args,
+                    args,
                     preparing.path,
                 );
                 preparing.resolve({ kind: 'activated', entry: true });
@@ -1156,7 +1256,7 @@ export class ReplSession {
                 declared,
                 preparing.engine,
                 preparing.automatic,
-                preparing.args,
+                args,
                 preparing.path,
             );
             preparing.resolve({ kind: 'activated', entry });
@@ -1182,7 +1282,7 @@ export class ReplSession {
             drops,
             engine: preparing.engine,
             ...(preparing.path !== undefined ? { path: preparing.path } : {}),
-            args: preparing.args,
+            args,
             automatic: preparing.automatic,
         };
         this.#publish(
@@ -1205,7 +1305,7 @@ export class ReplSession {
     ): boolean {
         this.#activeSource = source;
         this.#activePath = path;
-        this.#documentItems = document.items;
+        this.#adoptSummary(document);
         this.#documentImports = parseImports(source);
         this.#ledger = [...survivors];
         this.#promptDeclared = [...declared];
@@ -1528,6 +1628,7 @@ export class ReplSession {
         this.#pendingAuto = undefined;
         this.#dismissedRevision = undefined;
         this.#automaticRun = false;
+        this.#clearRememberedArgs();
         this.#hot?.reset();
         this.#hotUnsubscribe?.();
         this.#hotUnsubscribe = undefined;

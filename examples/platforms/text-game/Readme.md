@@ -63,6 +63,13 @@ and pick either backend:
   deadline timer and the key buffer.
 - **Typescript** — the same package through the `ts-node` adapter's host operations.
 
+The glue is `host/browser/` (see the
+[platform author guide](../../../docs/platform-author-guide.md#browser-playground-support)):
+`host.ts` (`textGameForeign` / `textGameHostOperations`, worker-safe, shared with the CLI hot
+runner), `state.ts` (the frame text and exit status) and `view.tsx` (the frame pane, which owns the
+deadline timer and the key buffer and answers each `frame` suspension). Engines are `reference`
+and `ts`.
+
 Focus the game pane and press keys; the pane repaints on every frame. Editing the document
 hot-swaps like the CLI demo above; the snake keeps its body, direction and score across a
 same-type edit.
@@ -77,6 +84,7 @@ same-type edit.
 | `Input.lm` | `Input.wait :: (U32)`: one frame's keys at `fps`; `fps == 0` waits for a key; end of input is `Closed`. |
 | `entry.lm` | The loop, linked into the application root (no separate driver module — see decision 13 in the plan). |
 | `host/ts/` | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`show` clears the screen and writes the frame; `wait` is the timed key reader), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
+| `host/browser/` | The playground glue: `host.ts`, `state.ts`, `view.tsx` (see above). |
 | `apps/snake-game.lm` | The acceptance app. |
 
 Tests: `test/platforms/text-game.test.ts` (contract checks, contract-error reports, the key

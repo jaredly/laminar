@@ -2,7 +2,18 @@
 
 Source task: [`docs/tasks/browser-platform-general.md`](../tasks/browser-platform-general.md).
 
-Status: planned (2026-12-16).
+Status: implemented (2026-12-16).
+
+## As shipped
+
+The plan text below is kept as written; two places differ from what shipped:
+
+- The runnable image-draw application is `examples/platforms/image-draw-panel/` (`panel.lm`,
+  `Settings.lm`, `Mode.lm`), a sibling directory of the platform package, not
+  `image-draw/apps/`: an application needs a package root of its own.
+- `portable-cli`'s runnable playground application is `examples/platforms/portable-cli/apps/hello.lm`
+  (an `app { pf: platform "../" }` header); the package root's `main.lm` is the contract's
+  application module and cannot itself be an app.
 
 ## What this changes
 
@@ -218,6 +229,8 @@ Each phase is a separate commit. `bun run web:platforms` is run whenever a platf
 
 ### 1. Compiled TypeScript in JavaScript mode: no `as const` — **simple**
 
+Status: complete.
+
 `src/backends/ts/lower.ts:647` (`hostResult`) emits a TypeScript assertion into the JS output. Use
 the file's existing `js` flag (`js ? '' : ' as const'`, or the in-scope `asConst`).
 
@@ -227,6 +240,8 @@ way `compileTsJavaScript` does, and asserts the call succeeds and the host sees 
 `bun test ./test/ts/js-mode.test.ts` and `bun test ./test/ts` to confirm no typed-output change.
 
 ### 2a. Extract the contract and shared console view — **simple**
+
+Status: complete.
 
 - Add `src/browser-platform.ts` with the shapes from design decision 3, plus the console reducer and
   `consolePlatformState`/`consolePlatformEvent`; move `hostedDefinitions` there from
@@ -241,6 +256,8 @@ Targeted tests: `bun test ./test/web-repl-worker.test.ts`, `bun test ./test/web-
 
 ### 2b. Move demo-io — **simple**
 
+Status: complete.
+
 - Create `examples/platforms/demo-io/host/browser/{host,state,view}.ts[x]` from `web/demo-io-host.ts`,
   the demo-io half of `web/browser-platform-state.ts`, and `DemoIoConsoleView`/`ConsoleLine` from
   `web/PlatformConsole.tsx`. Keep `MemoryFiles` exported; the CLI needs it.
@@ -254,6 +271,8 @@ Targeted tests: `bun test ./test/web-demo-io.test.ts`, `bun test ./test/web-plat
 `bun test ./test/web-repl-worker.test.ts`, `bun test ./test/hot-cli.test.ts`.
 
 ### 2c. Move text-game — **simple**
+
+Status: complete.
 
 - Create `examples/platforms/text-game/host/browser/{host,state,view}.ts[x]` from
   `web/text-game-host.ts`, the text-game half of `web/browser-platform-state.ts`, and
@@ -270,6 +289,8 @@ Targeted tests: `bun test ./test/platforms/text-game-browser.test.ts`,
 
 ### 3. Generate the registries — **simple**
 
+Status: complete.
+
 - `scripts/bundle-browser-platforms.ts`: glob `examples/platforms/**/host/browser/host.ts`, read the
   adjacent `platform.json` id, detect `view.tsx`/`state.ts`, and emit the two generated modules.
   Export a `generate()` and an output-path constant like the existing bundle script.
@@ -283,6 +304,8 @@ Targeted tests: `bun test ./test/platforms/text-game-browser.test.ts`,
   `state.ts` and `src/browser-platform.ts`).
 
 ### 4. View-supplied run input and schema descriptors — **complex**
+
+Status: complete.
 
 - `src/browser-platform.ts`: add `entryCall?(args: unknown): string | undefined` to
   `BrowserPlatformHost`; add `PlatformSchema = {name: string; descriptor: unknown; runtime: string}`
@@ -313,6 +336,8 @@ The explicit-run entry text carries the argument bytes, so also assert that diag
 
 ### 5. `portable-cli` browser support — **simple**
 
+Status: complete.
+
 - `examples/platforms/portable-cli/host/browser/host.ts`: `{ engines: ['reference', 'ts'], createHost }`
   mapping `Console.line` to `stdout` and publishing the exit status like the console host.
 - `.../view.tsx`: `{ label: 'Portable CLI', ...consolePlatformReducer, View: DefaultConsoleView }`.
@@ -323,6 +348,8 @@ fast) that checks `main.lm`, runs it through both engines with a fake host conte
 `hello from Laminar — C and Go\n` and exit 0.
 
 ### 6a. `image-draw` host and reducer — **complex**
+
+Status: complete.
 
 - `examples/platforms/image-draw/host/browser/host.ts`: reference hooks and TS host operations for
   `Canvas.create` (a handle table), `putPixel` (bounds → `OutOfBounds` checked error, read the
@@ -345,14 +372,18 @@ builds the canonical bytes itself.
 
 ### 6b. `image-draw` form, view and example — **complex**
 
+Status: complete.
+
 - `.../form.ts`: descriptor → `FormControl` tree (record, option, enum, scalars; the shipped
   descriptor inlines nominal references and carries field doc comments) and `configValue(controls,
   values)` producing the POJO.
 - `.../view.tsx`: the descriptor-driven form with per-field errors from `encodeInput`, a **Run**
   button calling `start(bytes)`, the canvas (`image-rendering: pixelated`, 32×24 scaled), report
   lines and the exit status.
-- Add `examples/platforms/image-draw/apps/panel.lm` (+ `Settings.lm`, `Mode.lm` beside it), starting
-  with `// laminar: dual`, so the playground's picker lists a runnable example.
+- Add `examples/platforms/image-draw-panel/panel.lm` (+ `Settings.lm`, `Mode.lm` beside it),
+  starting with `// laminar: dual`, so the playground's picker lists a runnable example. The
+  application lives beside the platform package, not inside it: application modules and a package
+  need separate roots (`applicationImports` and `platform/package-path`).
 - Run `bun run web:platforms`.
 
 Tests: unit-test `form.ts` against the corpus descriptor and pin it to the standalone

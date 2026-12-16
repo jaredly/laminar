@@ -84,3 +84,14 @@ conformance test builds each target and feeds stdin through the artifact runner:
 ```sh
 bun test ./test/platforms/demo-io.test.ts
 ```
+
+## Browser playground
+
+`host/browser/` holds the playground glue (see the
+[platform author guide](../../../docs/platform-author-guide.md#browser-playground-support)):
+`host.ts` (worker-safe: `demoIoForeign` reference hooks and `demoIoHostOperations` for the compiled
+TypeScript backend, plus `MemoryFiles`), `state.ts` (the reducer: the in-memory files and the exit
+status; files are snapshotted into the next worker) and `view.tsx` (the console pane with the input
+line and the `FilesPanel`). Engines are `reference` and `ts`; `getInput`/`waitKey` suspend with
+`input`/`key` requests the view answers. Run `examples/platforms/demo-io/apps/probe.lm` in the
+playground.

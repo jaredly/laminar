@@ -23,9 +23,9 @@ import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import {
     browserPlatform,
     defaultPlatformId,
+    noBrowserHostMessage,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
-import { noBrowserHostMessage } from './browser-platform-state.ts';
 import {
     checkPlaygroundDocument,
     checkPlaygroundSource,
@@ -296,6 +296,8 @@ function startDocument(request: ReplDocumentRequest) {
                 state.typeErrors = errors.render();
             },
             path: request.path,
+            // The platform's browser host turns the view's input into the entry call.
+            args: request.args,
         });
     } catch (error) {
         const message =

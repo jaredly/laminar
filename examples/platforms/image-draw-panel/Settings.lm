@@ -1,0 +1,27 @@
+import ./Mode
+import pf.Rgb
+
+type Settings := {
+    /// Canvas background.
+    background: Rgb,
+    /// Canvas foreground.
+    foreground: Rgb,
+    /// Optional accent used every eleventh pixel.
+    accent: Option(Rgb),
+    /// Pattern to draw.
+    mode: Mode,
+    /// Panel width in pixels.
+    width: U8 = 16,
+    /// Panel height in pixels.
+    height: U8 = 12,
+    /// Repeat factor mixed into the pattern.
+    repeats: U8 = 1,
+    /// Draw a one-pixel border.
+    border: Bool = true,
+    /// A free-form label that is not drawn.
+    title: String = "image",
+}
+
+impl Settings {
+    derive schema
+}

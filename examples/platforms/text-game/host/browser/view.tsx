@@ -3,12 +3,18 @@
 // This view owns the frame clock and the key buffer (design decisions 5, 7 and 8). The driver's
 // own `key` timer and its single-ASCII `sendKey` stay untouched; a `frame` suspension reaches the
 // view verbatim, and the view answers it with the browser key names since the last frame.
+// It may import the playground's shared console UI; the contract itself is a type-only import,
+// so the registries never load React.
 import React from 'react';
-import { ConsoleStatus } from './PlatformConsole.tsx';
-import { textGameKey, type TextGameKeyEvent } from './text-game-host.ts';
-import type { BrowserPlatformViewProps } from './browser-platform-views.tsx';
-import type { TextGamePlatformEvent, TextGamePlatformState } from './browser-platform-state.ts';
-import type { ReplSuspensionToken } from './repl-protocol.ts';
+import { ConsoleStatus } from '../../../../../web/console-view.tsx';
+import { textGameKey, type TextGameKeyEvent } from './host.ts';
+import { textGamePlatformReducer } from './state.ts';
+import type {
+    BrowserPlatformView,
+    BrowserPlatformViewProps,
+} from '../../../../../web/browser-platform-views.tsx';
+import type { TextGamePlatformEvent, TextGamePlatformState } from './state.ts';
+import type { ReplSuspensionToken } from '../../../../../web/repl-protocol.ts';
 
 type PendingFrame = {
     token: ReplSuspensionToken;
@@ -133,3 +139,10 @@ export function TextGameView({
         </div>
     );
 }
+
+/** What the main-thread view registry registers for this package's manifest id. */
+export const browserView: BrowserPlatformView<TextGamePlatformState, TextGamePlatformEvent> = {
+    ...textGamePlatformReducer,
+    label: 'Text game',
+    View: TextGameView,
+};

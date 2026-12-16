@@ -2,7 +2,6 @@
 // virtual filesystem does not imply that a platform has a browser runtime.
 import { tsTarget } from '../src/backend/target.ts';
 import { assemblePromptRoot, type PromptSource } from '../src/default-platform.ts';
-import { decodeDeclarationIdentity } from '../src/frontend/identity.ts';
 import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
 import type { BoundaryProfile } from '../src/boundary/types.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
@@ -26,6 +25,7 @@ const examplesPlatformRoot = `${playgroundRoot}/platforms/`;
 const files = new Map<string, string>();
 const platformRoots = new Map<string, string>();
 let moduleHost: MemoryModuleHost | undefined;
+const platformIds = new Map<string, string>();
 
 /** Map an example catalog ID to its authored path, or use main.lm for a starter/custom source. */
 export function playgroundSourcePath(exampleId?: string): string {
@@ -54,7 +54,9 @@ export function registerPlaygroundFiles(inventory: PlatformFiles) {
         files.set(path, text);
         if (path.endsWith('/platform.json')) {
             const directory = moduleDirectory(path);
-            platformRoots.set(platformName(directory), directory);
+            const name = platformName(directory);
+            if (platformRoots.get(name) !== directory) platformIds.delete(name);
+            platformRoots.set(name, directory);
         }
     }
     moduleHost = undefined;
@@ -132,6 +134,16 @@ export function bundledPlatformProject(name: string) {
     };
 }
 
+/** The manifest id of a discovered package; cached until a later registration moves the package. */
+export function bundledPlatformId(name: string): string {
+    let id = platformIds.get(name);
+    if (id === undefined) {
+        id = loadPlatformConfig(bundledPlatformProject(name).config).id;
+        platformIds.set(name, id);
+    }
+    return id;
+}
+
 /**
  * The prepared root of a bundled application with a prompt, before it is checked. A checker uses
  * this to know where the document, the prompt imports and the prompt body land even when
@@ -157,22 +169,33 @@ export function prepareBundledPlatform(
         prompt?: PromptSource;
         /**
          * The boundary profile to select an adapter for. The default is what the in-process
-         * runners use (`ts-node`), or, for a platform with no such adapter, its first adapter's
-         * profile: the program is then only checked and inspected, never run. Any other profile
-         * prepares the program as the CLI would for that target, to emit its source text.
+         * runners use (`ts-node`), then `ts-browser` for a platform with no such adapter, then
+         * the package's first adapter: the program is then only checked and inspected, never
+         * run. Any other profile prepares the program as the CLI would for that target, to emit
+         * its source text.
          */
         profile?: BoundaryProfile;
+        /**
+         * A Laminar call expression the platform's browser host supplies for this run. It
+         * replaces the default `${entries[0]}()` and is appended even when the selected profile
+         * is `ts-browser`; without one, a `ts-browser` root stays entry-free so its entry need
+         * not take zero arguments.
+         */
+        entryCall?: string;
     } = {},
 ) {
     const { config, contract, host, source } = bundledPlatformProject(name);
     const configured = loadPlatformConfig(config);
     // The reference evaluator and the compiled TypeScript run in-process; both use ts-node's
-    // operation names, as the CLI's reference target does.
+    // operation names, as the CLI's reference target does. A browser-only package gets its
+    // `ts-browser` operation symbols instead.
     const profile =
         options.profile ??
         (configured.adapters.some((a) => a.profile === 'ts-node')
             ? 'ts-node'
-            : (configured.adapters[0]?.profile ?? 'ts-node'));
+            : configured.adapters.some((a) => a.profile === 'ts-browser')
+              ? 'ts-browser'
+              : (configured.adapters[0]?.profile ?? 'ts-node'));
     const inProcess = profile === 'ts-node';
     const adapter = selectPlatformAdapter(configured, config, profile);
 
@@ -183,11 +206,18 @@ export function prepareBundledPlatform(
     const text = assembled.text;
     const link = configured.link ? source(configured.link.source).text : '';
     // The in-process runners execute the root's final expression, so call the entry there; native
-    // hosts reach the same entry through their own `main`.
-    const entry = inProcess ? configured.entries?.[0] : undefined;
+    // hosts reach the same entry through their own `main`. A view-supplied call replaces the
+    // default and is the only way a `ts-browser` root gets one.
+    const defaultEntry = configured.entries?.[0];
+    const entry =
+        options.entryCall ??
+        (inProcess && defaultEntry !== undefined ? `${defaultEntry}()` : undefined);
     const root = {
         ...application,
-        text: text + (link ? `\n${link}\n` : '') + (entry ? `${entry}()\n` : ''),
+        text:
+            text +
+            (link ? `\n${link}\n` : '') +
+            (entry ? (entry.endsWith('\n') ? entry : `${entry}\n`) : ''),
     };
 
     return {
@@ -210,15 +240,4 @@ export function prepareBundledPlatform(
         /** The platform's linked entry call is part of the prepared root. */
         entry: entry !== undefined,
     };
-}
-
-/** The canonical definition identity of each hosted operation, by qualified name. */
-export function hostedDefinitions(operations: readonly { id: string }[]): Map<string, string> {
-    const found = new Map<string, string>();
-    for (const operation of operations) {
-        const encoded = operation.id.split('/definition/')[1];
-        const declaration = encoded && decodeDeclarationIdentity(decodeURIComponent(encoded));
-        if (declaration) found.set(declaration.path.join('.'), operation.id);
-    }
-    return found;
 }

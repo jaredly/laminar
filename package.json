@@ -29,7 +29,7 @@
     "irp": "bun parser-generator/make.ts src/ir.cst src/ir-parser.ts ./expr.ts ../parser-generator/grammar-lexer.ts && oxfmt src/ir-parser.ts",
     "r": "bun cli/run.ts",
     "laminar": "bun cli/laminar.ts",
-    "web:platforms": "bun scripts/bundle-playground-platforms.ts && oxfmt web/bundled-platform-files.ts",
+    "web:platforms": "bun scripts/bundle-playground-platforms.ts && bun scripts/bundle-browser-platforms.ts && oxfmt web/bundled-platform-files.ts web/browser-platforms.generated.ts web/browser-platform-views.generated.tsx",
     "web": "vite web",
     "web:build": "vite build web --outDir ../dist/web",
     "test:wasm": "bun test test/wasm"

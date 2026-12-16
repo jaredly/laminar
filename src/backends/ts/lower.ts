@@ -644,7 +644,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const hostResult = (expr: string, flow: SemanticFlow): string => {
         const value = flow.tag === 'flow' ? flow.read : flow.value;
         const id = resourceIdentity(value);
-        return id ? `({tag: ${q(id)}, items: [${expr}] as const})` : expr;
+        return id ? `({tag: ${q(id)}, items: [${expr}]${asConst}})` : expr;
     };
     const global = (i: Instance): string => {
         const resolved = runtimeDefinition(program, i.definition);

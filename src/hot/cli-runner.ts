@@ -15,9 +15,15 @@ import type { ForeignOperation } from '../eval-typed.ts';
 import { defaultPlatformId } from '../platform.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../../web/platform.ts';
 import { playgroundRoot, registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
-import { MemoryFiles, demoIoForeign } from '../../web/demo-io-host.ts';
-import { textGameForeign } from '../../web/text-game-host.ts';
-import { demoIoPlatformId, textGamePlatformId } from '../../web/browser-platform-state.ts';
+import {
+    MemoryFiles,
+    demoIoForeign,
+    demoIoPlatformId,
+} from '../../examples/platforms/demo-io/host/browser/host.ts';
+import {
+    textGameForeign,
+    textGamePlatformId,
+} from '../../examples/platforms/text-game/host/browser/host.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
@@ -189,7 +195,7 @@ export function runHotCommand(request: HotCommandRequest): number {
         )
             return {
                 ok: false,
-                message: `hot reload needs a Node host for ${platform}; only laminar:default, local:demo-io and local:text-game are available in this landing`,
+                message: `hot reload needs a Node host for ${platform}; only ${defaultPlatformId}, ${demoIoPlatformId} and ${textGamePlatformId} are available in this landing`,
             };
         selectForeign(platform, checked.hosted?.operations);
 

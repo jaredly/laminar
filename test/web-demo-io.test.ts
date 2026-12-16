@@ -1,11 +1,16 @@
 // The playground hosts the `demo-io` platform: its examples check in the browser's module host,
 // and both runners give programs the same in-memory files.
 import { expect, it } from 'bun:test';
-import { browserPlatform, defaultPlatformId, demoIoPlatformId } from '../web/browser-platforms.ts';
+import { browserPlatform, defaultPlatformId } from '../web/browser-platforms.ts';
 import { readFileSync } from 'node:fs';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { registerBundledPlatform } from '../web/bundled-platforms.ts';
-import { demoIoForeign, demoIoHostOperations, MemoryFiles } from '../web/demo-io-host.ts';
+import {
+    demoIoForeign,
+    demoIoPlatformId,
+    demoIoHostOperations,
+    MemoryFiles,
+} from '../examples/platforms/demo-io/host/browser/host.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { checkReplCell, runReplCell } from '../src/repl.ts';

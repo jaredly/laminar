@@ -18,7 +18,7 @@ import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { registerPlaygroundFiles } from '../web/bundled-platforms.ts';
 import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
-import { textGameForeign } from '../web/text-game-host.ts';
+import { textGameForeign } from '../examples/platforms/text-game/host/browser/host.ts';
 import {
     testFiles,
     testHostForeign,

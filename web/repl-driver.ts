@@ -11,11 +11,11 @@ import type {
 } from '../src/repl.ts';
 import { defaultPlatformId } from '../src/platform.ts';
 import {
-    browserPlatformReducer,
     type BrowserPlatformReducer,
     type BrowserPlatformSuspension,
     type TerminalSuspension,
-} from './browser-platform-state.ts';
+} from '../src/browser-platform.ts';
+import { browserPlatformReducer } from './browser-platforms.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 import type {
     ReplCellEngine,
