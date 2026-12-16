@@ -351,6 +351,8 @@ reflect the edit, and that `q`/`done` ends the run with status 0.
 
 ### 6. Conformance, docs and acceptance — **simple**
 
+Status: complete.
+
 - `test/platforms/text-game.test.ts`: the package checks; the reference hot session runs scripted
   frames and swaps; the ts-node product builds and runs with piped keys (`fps = 0`) and the EOF
   `Closed` path; the two `timed-input.ts` copies are identical; the snake fixture's frames.

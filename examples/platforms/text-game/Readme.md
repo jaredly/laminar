@@ -1,0 +1,85 @@
+# text-game
+
+The `local:text-game` platform runs a state machine on a host-owned clock: the application supplies
+`State`, `fps`, `init`, `step`, `onKey`, `display` and `done`; the platform calls `step` once per
+frame, delivers every key event received in that window in arrival order, and shows one complete
+text frame per repaint. The loop lives in `entry.lm` (appended to the application root by the
+manifest's `link`), so every frame re-reads `fps`, `step`, `onKey`, `display` and `done` from the
+live definition table — a same-type hot edit reaches the running game on its next frame, and a
+`State` type change asks for a full restart. See the
+[platform author guide](../../../docs/platform-author-guide.md#a-text-game-platform-frames-keys-and-a-host-clock)
+for the contract, the `frame` suspension and the timed terminal reader.
+
+Backends: the in-process **reference** engine (the playground and the CLI `--hot-reload` / `--repl`
+host) and **compiled TypeScript** through the `ts-node` adapter (the CLI `--target ts` / `build`,
+and the playground's TypeScript backend). The timed terminal reader is POSIX-only; **Windows is
+unsupported** for the CLI.
+
+## Run the snake
+
+From the repository root:
+
+```sh
+# Compiled TypeScript: plays in a real terminal at 8 fps.
+bun run laminar run examples/platforms/text-game/apps/snake-game.lm --target ts
+
+# Reference engine with hot reload: the same game, swappable while it runs.
+bun run laminar run examples/platforms/text-game/apps/snake-game.lm --hot-reload
+```
+
+`apps/smoke.lm` is the minimal counter app used by the tests (event-driven, `fps = 0`).
+
+## Controls
+
+Keys follow browser conventions (`KeyboardEvent.key`): steer with **w/a/s/d** or the **arrow
+keys** (a turn that would reverse onto the neck is ignored), quit with **q**. Auto-repeat is a
+separate event every time; modifier-only events and Ctrl/Alt/Meta chords are ignored. `q` sets
+`over`, and the loop shows the final frame (with the score) before returning `0`. A turn onto the
+neck is ignored; the game also ends on a crash or a full board.
+
+## Hot-reload demo
+
+With the game running under `--hot-reload` (above):
+
+1. Edit `display` in `snake-game.lm` — for example change the score line to
+   `"score: ${state.score}   (W/A/S/D to steer, q to quit)"`, or swap the head glyph `"O"` for
+   `"@"`. Save.
+2. Watch the next frame: the new glyph or text appears **without a restart**. The snake keeps its
+   body, direction and score — the suspended frame keeps its locals, and the loop re-reads
+   `display` by name on every iteration.
+3. Edit `const fps = 8` to `const fps = 4` and save. The next frame window doubles (250 ms),
+   again with no restart: `fps` is a value requirement re-read every frame.
+4. Press `q`. The final frame shows the score and the run exits `0`.
+
+The same edits hot-swap in the playground. A change to the `State` **type** (not a same-type edit)
+is a restart: the existing playground behaviour asks before discarding the running game.
+
+## Playground
+
+Open `apps/snake-game.lm` in the playground (or the bundled copy under `platforms/text-game/apps`)
+and pick either backend:
+
+- **Reference interpreter** — runs the game in the dedicated text pane; the pane owns the frame
+  deadline timer and the key buffer.
+- **Typescript** — the same package through the `ts-node` adapter's host operations.
+
+Focus the game pane and press keys; the pane repaints on every frame. Editing the document
+hot-swaps like the CLI demo above; the snake keeps its body, direction and score across a
+same-type edit.
+
+## Layout
+
+| File | Role |
+| --- | --- |
+| `platform.lm` | The contract: `State`, `fps`, `init`, `step`, `onKey`, `display`, `done`; exposes nothing. |
+| `platform.json` | Inventory (`Screen`, `Input`), entry `platformRun`, `link.imports` from `entry.lm`, one `ts-node` adapter, ABI 1, executable product. |
+| `Screen.lm` | `Screen.show :: (String)`: one complete frame; the host replaces the previous one. |
+| `Input.lm` | `Input.wait :: (U32)`: one frame's keys at `fps`; `fps == 0` waits for a key; end of input is `Closed`. |
+| `entry.lm` | The loop, linked into the application root (no separate driver module — see decision 13 in the plan). |
+| `host/ts/` | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`show` clears the screen and writes the frame; `wait` is the timed key reader), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
+| `apps/snake-game.lm` | The acceptance app. |
+
+Tests: `test/platforms/text-game.test.ts` (contract checks, contract-error reports, the key
+decoder, piped runs and the frame copies), `test/platforms/text-game-browser.test.ts` (the
+browser host, view mapping and scripted play) and `test/hot-cli.test.ts` (the CLI hot-reload
+session).

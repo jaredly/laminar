@@ -6,7 +6,9 @@
 // frame-pacing bound, and the two copies of `timed-input.ts`. A real terminal is verified by hand
 // (the reader's TTY path needs a pseudo-terminal, which the suite does not provide). (The plan
 // names a reference hot session here, but the reference host factory is phase 4; hot-session and
-// swap coverage belongs to phases 5-6.)
+// swap coverage belongs to phases 5-6.) Phase 6 consolidates the acceptance coverage: the package
+// checks the snake app itself, the contract's three error reports, and the snake fixture's exact
+// initial and final frames.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
     cpSync,
@@ -124,21 +126,51 @@ describe('the timed key decoder', () => {
     });
 });
 
+const snake = join(apps, 'snake-game.lm');
+
 describe('text-game platform', () => {
-    it('the contract checks the annotated smoke app', () => {
+    it('the contract checks the annotated smoke and snake apps', () => {
         expect(() => check(smoke)).not.toThrow();
+        expect(() => check(snake)).not.toThrow();
     });
 
-    it('an unannotated fps infers Int and is rejected where the driver needs U32', () => {
-        const text = readFileSync(smoke, 'utf8').replace('fps :: U32\n', '');
-        const file = tempApp(text);
+    // The phase 1 test's approach: the app fails to check, and the diagnostic names the
+    // contract member the platform could not use, at the site that needed it.
+    const checkRejects = (file: string) => {
         expect(() => check(file)).toThrow(CompileError);
         try {
             check(file);
             throw Error('expected the check to fail');
         } catch (error) {
-            expect(String(error)).toContain('must be `U32`, but it is `Int`');
+            if (!(error instanceof CompileError)) throw error;
+            return error.render(file);
         }
+    };
+
+    it('an app missing done is rejected, naming done at its call site', () => {
+        const text = readFileSync(snake, 'utf8').replace(
+            'fn done(state: State): Bool { state.over }',
+            '',
+        );
+        const rendered = checkRejects(tempApp(text));
+        expect(rendered).toContain('done');
+        expect(rendered).toContain('done(state)');
+    });
+
+    it('an app with a wrongly typed step is rejected, naming step at its call site', () => {
+        const text = readFileSync(snake, 'utf8').replace(
+            'fn step(state: State): State {',
+            'fn step(state: State, speed: Int): State {',
+        );
+        const rendered = checkRejects(tempApp(text));
+        expect(rendered).toContain('`step` takes 2 arguments');
+        expect(rendered).toContain('step(state)');
+    });
+
+    it('an unannotated fps infers Int and is rejected where the driver needs U32', () => {
+        const text = readFileSync(smoke, 'utf8').replace('fps :: U32\n', '');
+        const rendered = checkRejects(tempApp(text));
+        expect(rendered).toContain('must be `U32`, but it is `Int`');
     });
 
     // The smoke app is event-driven (`fps = 0`). Piped input is one read: every byte available is
@@ -162,7 +194,6 @@ describe('text-game platform', () => {
     // rather than the per-key frames of the phase 1 host. A terminal (phase 3) paces one batch per
     // `fps` window; that path is verified by hand.
     it('a piped snake run applies its keys in order, then steps once and ends at EOF', () => {
-        const snake = join(apps, 'snake-game.lm');
         // w (up), s (reversal, ignored), a a a a a (left), w w w (up again), then EOF. One batch,
         // one step: the head moves from (5, 5) to (5, 4). EOF raises Closed and the driver exits 0.
         const result = run(snake, 'wsaaaaawww');
@@ -194,14 +225,25 @@ describe('text-game platform', () => {
 
         // The final frame: after w, s (ignored as a reversal), a→left, then w→up, one step moves
         // the head up to (5, 4).
-        expect(lines(frames[1])[0]).toBe('score: 0   (w/a/s/d to steer, q to quit)');
-        expect(lines(frames[1])[1]).toBe('*...................');
-        expect(lines(frames[1])[5]).toBe('.....O..............');
-        expect(lines(frames[1])[6]).toBe('....oo..............');
+        expect(frames[1]).toBe(
+            [
+                'score: 0   (w/a/s/d to steer, q to quit)',
+                '*...................',
+                '....................',
+                '....................',
+                '....................',
+                '.....O..............',
+                '....oo..............',
+                '....................',
+                '....................',
+                '....................',
+                '....................',
+                '',
+            ].join('\n'),
+        );
     });
 
     it('decodes an arrow sequence into the browser key name the snake understands', () => {
-        const snake = join(apps, 'snake-game.lm');
         // ESC [ A is ArrowUp; one batch, one step moves the head from (5, 5) up to (5, 4).
         const result = run(snake, '\x1b[A');
         expect(result.status).toBe(0);
@@ -214,7 +256,6 @@ describe('text-game platform', () => {
     });
 
     it('a piped q ends the run without stepping', () => {
-        const snake = join(apps, 'snake-game.lm');
         const result = run(snake, 'wsaaaaawwwq');
         expect(result.status).toBe(0);
         const clear = '\x1b[H\x1b[2J';
