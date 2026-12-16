@@ -4,7 +4,6 @@
 
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import type { HostRequest } from './eval-tasks.ts';
-import type { ForeignOperation } from './eval-typed.ts';
 
 export type BrowserPlatformSuspension = { kind: string; payload?: unknown };
 export type TerminalSuspension = { kind: 'input' } | { kind: 'key'; milliseconds: number };
@@ -46,10 +45,20 @@ export interface BrowserPlatformContext {
     args: unknown;
 }
 
-/** What a host's `createHost` returns: the run's foreign hooks and hosted operations. */
+/**
+ * One hosted operation in plain JavaScript, keyed in `BrowserPlatformRun.operations` by its
+ * Laminar qualified name (`Canvas.create`). It takes plain arguments and returns a plain result:
+ * `Int` is a `number`, a record is an object, a resource handle is a `bigint` (see
+ * `src/browser-host-adapter.ts` for the full mapping). It throws a `LaminarThrow` of a declared
+ * case, with plain payloads, for a checked error. An operation that suspends the program (input,
+ * keys, frames) is a generator function that yields `suspend(...)` requests and returns its
+ * result. The shared adapter converts it for the reference evaluator and the compiled engine.
+ */
+export type HostedOperation = (...args: any[]) => unknown;
+
+/** What a host's `createHost` returns: the run's hosted operations. */
 export interface BrowserPlatformRun {
-    foreign?: ReadonlyMap<string, ForeignOperation>;
-    hostOperations?: Record<string, (...args: any[]) => unknown>;
+    operations?: Record<string, HostedOperation>;
     /** Publish platform-owned completion state; the REPL formats standalone values itself. */
     finishDocument?(value: unknown, hasPlatform: boolean): void;
 }

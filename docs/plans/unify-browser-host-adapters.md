@@ -46,7 +46,7 @@ site at `src/eval-typed.ts:926` wraps non-generators. Removes the generator shel
 Catch `LaminarThrow` from a foreign hook in `src/eval-typed.ts` and convert it to `Raised`, so one
 error protocol serves both engines.
 
-### Phase 5 — The adapter (complex)
+### Phase 5 — The adapter (complex) (done)
 `src/browser-host-adapter.ts`: argument unwrap, result wrap, and generator delegation for
 `getInput`/`waitKey`/`wait`. Unit-test against hand-written values for every type in the mapping.
 Change `BrowserPlatformRun` in `src/browser-platform.ts`.
