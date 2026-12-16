@@ -343,10 +343,64 @@ describe('the snake app in the browser host', () => {
         });
     }
 
-    // Swap coverage is deliberately absent. The hot session applies a same-type edit, but the
-    // driver captured the application's functions and `fps` as arguments when `platformRun`
-    // started; a resumed frame keeps reading those values, so editing `display` or `fps` cannot
-    // change the running game. Keeping `State` across such a swap does work. Making the edit
-    // visible needs a driver/entry that re-reads the application each iteration, which belongs to
-    // phases 5-6 and is reported with this phase.
+    // Decision 13: the loop is linked into the application root, so a same-type edit is read on
+    // the next iteration. Both edits keep the running State and change the next frame.
+    for (const engine of ['reference', 'ts'] as const) {
+        it(`hot-swaps display and fps while keeping State (${engine})`, async () => {
+            const session = await runSnake(engine);
+            const edited = snakeSource.replace('score: ${state.score}', 'SCORE: ${state.score}');
+            expect(edited).not.toBe(snakeSource);
+            session.setEditorSource(edited, engine);
+            await waitFor(
+                () => session.getState().activeSource === edited,
+                `the ${engine} display swap to apply`,
+            );
+
+            // The swap did not restart the game: the head is still advancing from (5, 5).
+            let framed = false;
+            for (let frame = 0; frame < 5 && !framed; frame++) {
+                session.send(pendingFrame(session)!, []);
+                await waitFor(
+                    () => pendingFrame(session) !== undefined,
+                    `a ${engine} frame after the display swap`,
+                );
+                framed = frameOf(session).includes('SCORE:');
+            }
+            expect(framed).toBe(true);
+            // Row y is line y + 1 (line 0 is the score header); the head is still on row 5.
+            const rows = lines(frameOf(session)).slice(1);
+            expect(rows.findIndex((line) => line.includes('O'))).toBe(5);
+            expect(lines(frameOf(session))[6]!.indexOf('O')).toBeGreaterThanOrEqual(6);
+
+            // Turning still works, so the body and direction came through the swap.
+            session.send(pendingFrame(session)!, ['w']);
+            await waitFor(
+                () => pendingFrame(session) !== undefined,
+                `a ${engine} frame after turning`,
+            );
+            expect(lines(frameOf(session))[5]).toContain('O');
+
+            // fps is re-read each frame: 8 -> 4 doubles the next requested window to 250 ms.
+            const fpsEdited = edited.replace('const fps = 8', 'const fps = 4');
+            session.setEditorSource(fpsEdited, engine);
+            await waitFor(
+                () => session.getState().activeSource === fpsEdited,
+                `the ${engine} fps swap to apply`,
+            );
+            let milliseconds: number | undefined;
+            for (let frame = 0; frame < 5; frame++) {
+                const suspension = pendingFrame(session)!;
+                milliseconds = (suspension.payload as { milliseconds?: number } | undefined)
+                    ?.milliseconds;
+                if (milliseconds === 250) break;
+                session.send(suspension, []);
+                await waitFor(
+                    () => pendingFrame(session) !== undefined,
+                    `a ${engine} frame after the fps swap`,
+                );
+            }
+            expect(milliseconds).toBe(250);
+            session.dispose();
+        });
+    }
 });

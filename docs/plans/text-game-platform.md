@@ -59,9 +59,9 @@ Verified while planning (both engines, scratch package):
 2. **The contract gains `done`.** Every application function returns `State`, so without it a
    game has no way to end. `done` is checked after each rendered frame; the final frame is
    shown, then the entry returns `0`.
-3. **`fps` is a value requirement, re-read every frame.** The loop passes the application's
-   `fps` to `Input.wait` on every iteration, which is what makes a same-type edit take effect.
-   Applications write `fps :: U32` above `const fps = 8` (see Acceptance).
+3. **`fps` is a value requirement, re-read every frame.** The loop reads the application's
+   `fps` on every iteration, which is what makes a same-type edit take effect. Applications
+   write `fps :: U32` above `const fps = 8` (see Acceptance).
 4. **The host takes the frame rate, not a duration.** `Input.wait :: (U32)` receives `fps` and
    computes the period itself (`fps == 0` means "until a key", otherwise
    `max(1, round(1000 / fps))` ms). Integer division is a checked failure in Laminar, so keeping
@@ -95,8 +95,11 @@ Verified while planning (both engines, scratch package):
 10. **Timed terminal input is real, not simulated.** The CLI must animate at `fps` on both the
     reference hot run and the compiled ts-node run. The reader is synchronous: a non-blocking
     `/dev/stdin` (or `/dev/tty`) read paced by `Atomics.wait`, with a TTY placed in
-    `-icanon -echo` (keeping ISIG, so Ctrl-C still works) and restored on exit and SIGINT. POSIX
-    only; Windows is out of scope and documented.
+    `-icanon -echo -isig` and restored on exit and Ctrl-C. ISIG cannot stay on: Node runs
+    JavaScript signal handlers only when the stack yields, and this loop never does, so Ctrl-C
+    would be swallowed. The read loop therefore handles the `0x03` byte synchronously (restore,
+    then exit 130), and a small restorer child applies the saved `stty` state after an external
+    SIGTERM or `kill -INT`. POSIX only; Windows is out of scope and documented.
 11. **The key reader is copied between two host families.** Assembly compiles only the adapter
     directory, so the canonical module lives in `src/hot/timed-input.ts` and the adapter carries an
     identical copy at `host/ts/timed-input.ts`; a test pins the two files identical, as the
@@ -106,6 +109,15 @@ Verified while planning (both engines, scratch package):
     so `--hot-reload` runs the game. `--repl` still works in principle, but the game owns stdin;
     with `fps > 0` the prompt is effectively unavailable, and `fps = 0` is the documented way to
     get pauses a REPL can use.
+13. **The loop lives in the linked entry, not a driver module.** (Corrected during phase 4.)
+    `entry.lm` is appended to the application root, so its code resolves `fps`, `step`, `onKey`,
+    `display` and `done` through the live definition table on every iteration. Passing those
+    values as arguments to a separate `Driver.run` captures them once: a resumed frame kept
+    reading the old `display`/`fps`, and a same-type edit never reached the game (verified with
+    the in-process hot session). The package therefore has no `Driver.lm`; the contract exposes
+    nothing, and `link.imports` supplies `Input` and `Screen` to the linked entry. The loop's
+    recursive call is kept in tail position by catching `Closed` in a small `waitForKeys`
+    helper, so an endless game does not grow the stack.
 
 ## The contract
 
@@ -120,7 +132,7 @@ requires {
     display :: (State) ={![]}> String
     done :: (State) ={![]}> Bool
 }
-exposes [Driver]
+exposes []
 ```
 
 The hosted surface lives in two private modules (not exposed; the application never imports
@@ -156,13 +168,12 @@ shows the expected shape.
 ```text
 examples/platforms/text-game/
     platform.lm            the contract above
-    platform.json          inventory ["Screen", "Input", "Driver"], entries ["platformRun"],
-                           link imports ["Driver"] from entry.lm; one ts-node adapter, ABI 1,
-                           executable, operations Screen.show/Input.wait
+    platform.json          inventory ["Screen", "Input"], entries ["platformRun"],
+                           link imports ["Input", "Screen"] from entry.lm; one ts-node adapter,
+                           ABI 1, executable, operations Screen.show/Input.wait
     Screen.lm              hosted show
     Input.lm               hosted wait and Input.Error = [Closed]
-    Driver.lm              the generic loop (below)
-    entry.lm               platformRun calls Driver.run with the application's six names
+    entry.lm               the loop (below), linked into the application root
     host/ts/driver.ts      host-owned startup and exit status (as demo-io)
     host/ts/host.ts        show → stdout with the clear sequence; wait → timed key reader
     host/ts/timed-input.ts the copied key reader
@@ -170,60 +181,57 @@ examples/platforms/text-game/
     Readme.md              how to run it, on each backend, and how to demo hot reload
 ```
 
-## The driver
+## The loop
 
-This exact shape checks (validated against a scratch package):
+This is `entry.lm`'s body; `link.imports` supplies `Input` and `Screen` to its scope, and the
+application root supplies `State` and the six contract names (decision 13). It checks and both
+engines hot-swap it (validated in the in-process hot session: a `display` or `fps` edit is
+visible on the next frame while the snake keeps its body, direction and score):
 
 ```laminar
-import Input
-import Screen
+// Appended to the application root by the platform's `link` declaration.
+type Waited := [Keys(List(String)), Ended]
 
-type Driver := []
-impl Driver {
-    fn press(state: state, keys: List(String), onKey: (state, String) ={![]}> state): state {
-        match keys {
-            [] -> state
-            [key, ...rest] -> press(onKey(state, key), rest, onKey)
-        }
-    }
-
-    fn loop(
-        state: state,
-        fps: U32,
-        step: (state) ={![]}> state,
-        onKey: (state, String) ={![]}> state,
-        display: (state) ={![]}> String,
-        done: (state) ={![]}> Bool,
-    ): Int {
-        try {
-            let keys = Input.wait(fps)
-            let state = press(state, keys, onKey)
-            let state = if fps == 0 then state else step(state)
-            Screen.show(display(state))
-            if done(state) then 0 else loop(state, fps, step, onKey, display, done)
-        } catch {
-            Closed -> 0
-        }
-    }
-
-    fn run(
-        init: () ={![]}> state,
-        fps: U32,
-        step: (state) ={![]}> state,
-        onKey: (state, String) ={![]}> state,
-        display: (state) ={![]}> String,
-        done: (state) ={![]}> Bool,
-    ): Int {
-        let state = init()
-        Screen.show(display(state))
-        loop(state, fps, step, onKey, display, done)
+fn waitForKeys(): Waited {
+    try {
+        Keys(Input.wait(fps))
+    } catch {
+        Closed -> Ended
     }
 }
+
+fn press(state: State, keys: List(String)): State {
+    match keys {
+        [] -> state
+        [key, ...rest] -> press(onKey(state, key), rest)
+    }
+}
+
+fn play(state: State): Int {
+    match waitForKeys() {
+        Ended -> 0
+        Keys(keys) -> {
+            let state = press(state, keys)
+            let state = if fps == 0 then state else step(state)
+            Screen.show(display(state))
+            if done(state) then 0 else play(state)
+        }
+    }
+}
+
+fn platformRun(): Int {
+    let state = init()
+    Screen.show(display(state))
+    play(state)
+}
+
+()
 ```
 
-`entry.lm` is the usual wrapper: `fn platformRun(): Int { Driver.run(init, fps, step, onKey,
-display, done) }` followed by `()`. The driver checks `done` after rendering, so the last frame
-is the done state; a `State` that is already done still shows one frame.
+The loop checks `done` after rendering, so the last frame is the done state; a `State` that is
+already done still shows one frame. `fps`, `init`, `step`, `onKey`, `display` and `done` are
+resolved by name on every iteration, which is what makes a same-type edit reach a running game
+(decision 13).
 
 ## Wire and host facts
 

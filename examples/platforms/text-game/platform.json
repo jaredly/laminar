@@ -2,10 +2,10 @@
     "schemaVersion": 1,
     "id": "local:text-game",
     "root": ".",
-    "modules": ["Screen", "Input", "Driver"],
+    "modules": ["Screen", "Input"],
     "entries": ["platformRun"],
     "link": {
-        "imports": ["Driver"],
+        "imports": ["Input", "Screen"],
         "source": "entry.lm"
     },
     "adapters": [

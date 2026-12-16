@@ -8,4 +8,4 @@ requires {
     display :: (State) ={![]}> String
     done :: (State) ={![]}> Bool
 }
-exposes [Driver]
+exposes []

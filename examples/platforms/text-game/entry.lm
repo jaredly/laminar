@@ -1,5 +1,47 @@
-// Appended to the application root by the platform's `link` declaration.
-fn platformRun() { Driver.run(init, fps, step, onKey, display, done) }
+// Appended to the application root by the platform's `link` declaration. The loop lives here,
+// not in a separate module, because this file is part of the application's own scope: every
+// iteration reads `fps`, `step`, `onKey`, `display` and `done` from the live definition table.
+// A running game therefore sees a same-type hot edit on its next frame. Passing those values to
+// a driver module as arguments would capture them once and freeze the game at its first version.
+// The platform manifest's `link.imports` supplies `Input` and `Screen` to this scope.
+
+// A wait that reports end of input instead of unwinding the loop, so the recursive call below
+// stays in tail position.
+type Waited := [Keys(List(String)), Ended]
+
+fn waitForKeys(): Waited {
+    try {
+        Keys(Input.wait(fps))
+    } catch {
+        Closed -> Ended
+    }
+}
+
+fn press(state: State, keys: List(String)): State {
+    match keys {
+        [] -> state
+        [key, ...rest] -> press(onKey(state, key), rest)
+    }
+}
+
+fn play(state: State): Int {
+    match waitForKeys() {
+        Ended -> 0
+        Keys(keys) -> {
+            let state = press(state, keys)
+            // `fps == 0` is the event-driven mode: keys advance the frame, `step` never runs.
+            let state = if fps == 0 then state else step(state)
+            Screen.show(display(state))
+            if done(state) then 0 else play(state)
+        }
+    }
+}
+
+fn platformRun(): Int {
+    let state = init()
+    Screen.show(display(state))
+    play(state)
+}
 
 // Foreign startup explicitly roots platformRun; final-expression execution is unused.
 ()
