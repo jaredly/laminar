@@ -6,12 +6,15 @@ import { defaultPlatformId } from '../src/platform.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
 import {
     demoIoPlatformId,
+    textGamePlatformId,
     type ConsolePlatformEvent,
     type DemoIoPlatformEvent,
+    type TextGamePlatformEvent,
 } from './browser-platform-state.ts';
 import { demoIoForeign, demoIoHostOperations } from './demo-io-host.ts';
+import { textGameForeign, textGameHostOperations } from './text-game-host.ts';
 
-export { defaultPlatformId, demoIoPlatformId };
+export { defaultPlatformId, demoIoPlatformId, textGamePlatformId };
 
 export interface BrowserPlatformContext {
     stdout(text: string): void;
@@ -75,6 +78,21 @@ registerBrowserPlatform({
             ...consoleHost(context),
             foreign: demoIoForeign(operations, files, undefined, suspend),
             hostOperations: demoIoHostOperations(stdout, files, { suspend }),
+        };
+    },
+});
+registerBrowserPlatform({
+    id: textGamePlatformId,
+    engines: ['reference', 'ts'],
+    createHost(context) {
+        const { emit, suspend, operations } = context;
+        const show = (text: string) =>
+            emit({ kind: 'frame', text } satisfies TextGamePlatformEvent);
+        return {
+            // `finishDocument` publishes the entry's exit status through the console event.
+            ...consoleHost(context),
+            foreign: textGameForeign(operations, show),
+            hostOperations: textGameHostOperations(show, suspend),
         };
     },
 });

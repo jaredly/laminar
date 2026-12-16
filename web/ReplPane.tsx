@@ -29,11 +29,15 @@ export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'pl
     const pane = React.useRef<PlatformPaneHandle>(null);
     const view = browserPlatformView(platform);
     const PlatformView = view?.View;
+    // A frame repeats for the life of a run: focus the game once per operation, then leave focus
+    // wherever the user put it (the editor must stay usable while the game plays).
     const focusOn =
         suspension && !state.runAutomatic
             ? suspension.kind === 'key'
                 ? `key:${suspension.operation}`
-                : `request:${suspension.operation}:${suspension.request}`
+                : suspension.kind === 'frame'
+                  ? `frame:${suspension.operation}`
+                  : `request:${suspension.operation}:${suspension.request}`
             : undefined;
     return (
         <>

@@ -296,6 +296,8 @@ least ~80 ms), and a `src/hot/timed-input.ts` ↔ `host/ts/timed-input.ts` ident
 
 ### 4. Browser host and dedicated view — **complex**
 
+Status: complete.
+
 - `web/text-game-host.ts` (browser-safe, imported by the CLI too): a `textGameForeign(operations,
   show)` and `textGameHostOperations(show, suspend)` factory. `show` emits
   `{kind: 'frame', text}` via the caller; `wait` yields the new

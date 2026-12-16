@@ -72,6 +72,8 @@ export function checkPlaygroundSource(
                 project.checked.root,
                 project.checked.graph.policy.linearTypes,
             ),
+            /** An application with no authored `main` still runs the platform's entry call. */
+            linkedEntry: project.entry,
             /** What a host needs to run the program's hosted operations. */
             hosted: playgroundHosted(project),
         };
@@ -81,6 +83,7 @@ export function checkPlaygroundSource(
             ...checkSourceWithItems(source, options),
             platform: false,
             sources: source,
+            linkedEntry: false,
             hosted: undefined,
         };
 
@@ -98,6 +101,7 @@ export function checkPlaygroundSource(
             project.checked.root,
             project.checked.graph.policy.linearTypes,
         ),
+        linkedEntry: false,
         hosted: undefined,
     };
 }
@@ -109,7 +113,7 @@ export type PlaygroundDocumentItem = {
     type: string;
 };
 
-/** The document's prompt-visible scope, and whether it authored something to run. */
+/** The document's prompt-visible scope, and whether it has something to run. */
 export type PlaygroundDocumentSummary = {
     /** Canonical browser platform ID; omitted by callers without platform metadata. */
     platform?: string;
@@ -161,7 +165,8 @@ export function playgroundDocumentSummary(
     const platform = checked.hosted?.platform ?? defaultPlatformId;
     return {
         items,
-        entry: documentHasEntry(items),
+        // A bundled platform's link appends its entry call, so its applications need no `main`.
+        entry: documentHasEntry(items) || checked.linkedEntry === true,
         platform,
         runnable: browserPlatform(platform) !== undefined,
     };

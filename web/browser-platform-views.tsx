@@ -3,16 +3,21 @@
 import type { ComponentType } from 'react';
 import { defaultPlatformId } from '../src/platform.ts';
 import { DefaultConsoleView, DemoIoConsoleView } from './PlatformConsole.tsx';
+import { TextGameView } from './TextGame.tsx';
 import {
     consolePlatformReducer,
     demoIoPlatformId,
     demoIoPlatformReducer,
+    textGamePlatformId,
+    textGamePlatformReducer,
     type BrowserPlatformReducer,
     type BrowserPlatformSuspension,
     type ConsolePlatformEvent,
     type ConsolePlatformState,
     type DemoIoPlatformEvent,
     type DemoIoPlatformState,
+    type TextGamePlatformEvent,
+    type TextGamePlatformState,
 } from './browser-platform-state.ts';
 import type { ReplDriverStatus } from './repl-driver.ts';
 import type { ReplSuspensionToken } from './repl-protocol.ts';
@@ -55,10 +60,16 @@ const demoIoView: BrowserPlatformView<DemoIoPlatformState, DemoIoPlatformEvent> 
     label: 'Demo I/O',
     View: DemoIoConsoleView,
 };
+const textGameView: BrowserPlatformView<TextGamePlatformState, TextGamePlatformEvent> = {
+    ...textGamePlatformReducer,
+    label: 'Text game',
+    View: TextGameView,
+};
 
 const views = new Map<string, BrowserPlatformView<any, any>>([
     [defaultPlatformId, consoleView],
     [demoIoPlatformId, demoIoView],
+    [textGamePlatformId, textGameView],
 ]);
 
 export const browserPlatformView = (id: string) => views.get(id);

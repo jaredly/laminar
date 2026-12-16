@@ -19,13 +19,16 @@ const statusLabels = {
     idle: 'Idle',
 } satisfies Record<ReplDriverStatus, string>;
 
-function ConsoleStatus({
+export function ConsoleStatus({
     status,
     exitStatus,
+    label: override,
     children,
 }: {
     status: ReplDriverStatus;
     exitStatus?: number;
+    /** A platform's own word for a status, such as "Playing" for a running game. */
+    label?: string;
     children?: React.ReactNode;
 }) {
     const label =
@@ -33,7 +36,7 @@ function ConsoleStatus({
             ? exitStatus === 0
                 ? 'Exited'
                 : `Exited with status ${exitStatus}`
-            : statusLabels[status];
+            : (override ?? statusLabels[status]);
     return (
         <div className="platform-console-status">
             <span role="status">{label}</span>

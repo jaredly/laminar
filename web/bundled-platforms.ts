@@ -207,6 +207,8 @@ export function prepareBundledPlatform(
         }),
         root,
         promptLayout: assembled.layout,
+        /** The platform's linked entry call is part of the prepared root. */
+        entry: entry !== undefined,
     };
 }
 

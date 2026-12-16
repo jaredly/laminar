@@ -88,6 +88,11 @@
     padding: 8px 12px;
     line-height: 1.5;
 }
+/* A game frame is a fixed grid: keep its columns and scroll rather than wrap. */
+.platform-console .text-game-frame {
+    white-space: pre;
+    overflow-wrap: normal;
+}
 .platform-console .console-input {
     align-items: center;
     flex: none;
