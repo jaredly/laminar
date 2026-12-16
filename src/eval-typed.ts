@@ -47,6 +47,7 @@ import {
     type Run,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
+import { LaminarThrow } from './backends/ts/runtime.ts';
 import type { DefinitionTable } from './hot/table.ts';
 import {
     flowFingerprint,
@@ -158,6 +159,28 @@ function isForeignRun(value: unknown): value is Generator<HostRequest, Argument 
         typeof (value as { next?: unknown }).next === 'function' &&
         typeof (value as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function'
     );
+}
+/**
+ * A `LaminarThrow` from a foreign hook, in the evaluator's form: the case named by its tag with
+ * its payload items. The adapter has already converted each payload to this engine's form.
+ */
+function raisedFrom(thrown: LaminarThrow): Raised {
+    const { tag, items } = thrown.value as { tag: string; items: Data[] };
+    return { kind: 'raised', error: construct(tag, items) };
+}
+/**
+ * Run a generator hook so that a `LaminarThrow` raised inside it, at any yield, becomes the
+ * `Raised` it names. Anything else propagates unchanged.
+ */
+function* catchingForeign(
+    run: Generator<HostRequest, Argument | Raised, unknown>,
+): Generator<HostRequest, Argument | Raised, unknown> {
+    try {
+        return yield* run;
+    } catch (failure) {
+        if (failure instanceof LaminarThrow) return raisedFrom(failure);
+        throw failure;
+    }
 }
 /** Raise a checked error by case name from a foreign operation, with its named payload fields. */
 export function foreignError(name: string, fields: Readonly<Record<string, Data>>): Raised {
@@ -934,13 +957,20 @@ function* runTypedProgram(
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
         if (callee.foreign) {
-            const result = callee.foreign(args, {
-                get stdout() {
-                    return host('stdout');
-                },
-            });
-            // A synchronous hook gives its result now; a generator hook runs on the evaluator.
-            return isForeignRun(result) ? { run: result } : { value: result };
+            let result: ReturnType<ForeignOperation>;
+            try {
+                result = callee.foreign(args, {
+                    get stdout() {
+                        return host('stdout');
+                    },
+                });
+            } catch (failure) {
+                if (failure instanceof LaminarThrow) return { value: raisedFrom(failure) };
+                throw failure;
+            }
+            // A synchronous hook gives its result now; a generator hook runs on the evaluator,
+            // and a throw from it, at any step, is caught where the call was made.
+            return isForeignRun(result) ? { run: catchingForeign(result) } : { value: result };
         }
         if (waits.has(callee.name)) return { run: wait(callee.name, args) };
         const raised = (label: string, payload: Data[] = []): { value: Raised } => ({

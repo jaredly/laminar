@@ -42,7 +42,7 @@ in this plan.
 `ForeignOperation` (`src/eval-typed.ts:148`) may return a plain result or a Generator; the call
 site at `src/eval-typed.ts:926` wraps non-generators. Removes the generator shell.
 
-### Phase 4 — Foreign hooks may throw (simple)
+### Phase 4 — Foreign hooks may throw (simple) (done)
 Catch `LaminarThrow` from a foreign hook in `src/eval-typed.ts` and convert it to `Raised`, so one
 error protocol serves both engines.
 
