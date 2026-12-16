@@ -1,0 +1,5 @@
+// Appended to the application root by the platform's `link` declaration.
+fn platformRun() { Driver.run(init, fps, step, onKey, display, done) }
+
+// Foreign startup explicitly roots platformRun; final-expression execution is unused.
+()

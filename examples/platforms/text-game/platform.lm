@@ -1,0 +1,11 @@
+platform "local:text-game"
+requires {
+    type State
+    fps :: U32
+    init :: () ={![]}> State
+    step :: (State) ={![]}> State
+    onKey :: (State, String) ={![]}> State
+    display :: (State) ={![]}> String
+    done :: (State) ={![]}> Bool
+}
+exposes [Driver]

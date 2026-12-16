@@ -1,0 +1,31 @@
+{
+    "schemaVersion": 1,
+    "id": "local:text-game",
+    "root": ".",
+    "modules": ["Screen", "Input", "Driver"],
+    "entries": ["platformRun"],
+    "link": {
+        "imports": ["Driver"],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:text-game/ts-node",
+            "profile": "ts-node",
+            "abiVersion": 1,
+            "operations": {
+                "Screen.show": "show",
+                "Input.wait": "wait"
+            },
+            "exports": {
+                "platformRun": "platformRun"
+            },
+            "product": "executable",
+            "assembly": {
+                "module": "host/ts",
+                "entry": "driver.ts",
+                "operations": "host.ts"
+            }
+        }
+    ]
+}

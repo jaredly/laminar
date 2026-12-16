@@ -1,0 +1,19 @@
+// laminar: dual
+// Smoke app for the text-game platform: a counter that ends after three keys.
+// Used by test/platforms/text-game.test.ts.
+app { pf: platform "../" }
+
+type State = {count: U32}
+
+fps :: U32
+const fps = 8
+
+fn init(): State { {count: 0} }
+
+fn step(state: State): State { state }
+
+fn onKey(state: State, _key: String): State { {...state, count = state.count + 1} }
+
+fn display(state: State): String { "count: ${state.count}" }
+
+fn done(state: State): Bool { state.count >= 3 }

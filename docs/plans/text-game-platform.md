@@ -240,6 +240,8 @@ is the done state; a `State` that is already done still shows one frame.
 
 ### 1. Platform package, contract, loop and a key-only ts-node host — **simple**
 
+Status: complete.
+
 Create the package above with a first host that shows frames and, for `Input.wait`, blocks for
 one byte (returns that key, or raises `Closed` at EOF) and ignores `fps`. The game is then
 playable key-by-key, exactly like `examples/snake.lm` on the reference target today.
