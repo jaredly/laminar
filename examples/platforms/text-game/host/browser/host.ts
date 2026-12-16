@@ -1,16 +1,31 @@
-// The browser and CLI host for the `local:text-game` platform. Worker-safe: no React, no DOM.
+// The browser and CLI host for the `local:text-game` platform. Worker-safe: this module imports
+// only `src/` and local browser-host files, never React or the DOM.
 //
 // The application never sees the clock. It calls `Input.wait(fps)` and the host turns the frame
 // rate into a `frame` suspension; whoever owns the timer answers with the keys that arrived in
 // that window. `Screen.show` publishes one complete frame, which each front end replaces.
-import { foreignError, type Argument, type ForeignOperation } from '../src/eval-typed.ts';
-import { hostedDefinitions } from '../src/browser-platform.ts';
-import type { HostRequest } from '../src/eval-tasks.ts';
-import { list } from '../src/runtime-values.ts';
-import type { WordValue } from '../src/typed-ir/typed-ir.ts';
-import { LaminarThrow, type RuntimeList } from '../src/backends/ts/runtime.ts';
+import {
+    foreignError,
+    type Argument,
+    type ForeignOperation,
+} from '../../../../../src/eval-typed.ts';
+import {
+    hostedDefinitions,
+    type BrowserPlatformContext,
+    type BrowserPlatformHost,
+    type BrowserPlatformRun,
+    type ConsolePlatformEvent,
+} from '../../../../../src/browser-platform.ts';
+import type { HostRequest } from '../../../../../src/eval-tasks.ts';
+import { list } from '../../../../../src/runtime-values.ts';
+import type { WordValue } from '../../../../../src/typed-ir/typed-ir.ts';
+import { LaminarThrow, type RuntimeList } from '../../../../../src/backends/ts/runtime.ts';
+import type { TextGamePlatformEvent } from './state.ts';
 
 type Suspend = (kind: string, payload?: unknown) => HostRequest;
+
+/** The manifest id from `platform.json`; the playground's registries select hosts by it. */
+export const textGamePlatformId = 'local:text-game';
 
 const message = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
@@ -151,3 +166,23 @@ export function textGameHostOperations(
         },
     };
 }
+
+/** The host the playground registers for this package's manifest id. */
+export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
+    engines: ['reference', 'ts'],
+    createHost({ emit, suspend, operations }: BrowserPlatformContext): BrowserPlatformRun {
+        const show = (text: string) =>
+            emit({ kind: 'frame', text } satisfies TextGamePlatformEvent);
+        return {
+            // `finishDocument` publishes the entry's exit status through the console event.
+            finishDocument(value, hasPlatform) {
+                emit({
+                    kind: 'exit',
+                    status: hasPlatform ? Number(value) : 0,
+                } satisfies ConsolePlatformEvent);
+            },
+            foreign: textGameForeign(operations, show),
+            hostOperations: textGameHostOperations(show, suspend),
+        };
+    },
+};

@@ -7,18 +7,17 @@ import {
     type BrowserPlatformHost,
     type BrowserPlatformReducer,
     type BrowserPlatformRun,
+    type ConsolePlatformEvent,
 } from '../src/browser-platform.ts';
 // Re-exported for the workers and drivers, which reach the contract through the registry.
 export type { BrowserPlatformContext, BrowserPlatformHost, BrowserPlatformRun };
 
-import {
-    textGamePlatformId,
-    textGamePlatformReducer,
-    type ConsolePlatformEvent,
-    type TextGamePlatformEvent,
-} from './browser-platform-state.ts';
 import { demoIoPlatformReducer } from '../examples/platforms/demo-io/host/browser/state.ts';
-import { textGameForeign, textGameHostOperations } from './text-game-host.ts';
+import { textGamePlatformReducer } from '../examples/platforms/text-game/host/browser/state.ts';
+import {
+    browserHost as textGameBrowserHost,
+    textGamePlatformId,
+} from '../examples/platforms/text-game/host/browser/host.ts';
 import { browserHost as demoIoBrowserHost } from '../examples/platforms/demo-io/host/browser/host.ts';
 
 export { defaultPlatformId, textGamePlatformId };
@@ -62,18 +61,5 @@ export const browserPlatform = (id: string): BrowserPlatformHost | undefined => 
 registerBrowserPlatform({ id: defaultPlatformId, createHost: consoleHost });
 // The platform's manifest id; the host lives with its package (phase 3 generates this from it).
 registerBrowserPlatform({ id: 'local:demo-io', ...demoIoBrowserHost });
-registerBrowserPlatform({
-    id: textGamePlatformId,
-    engines: ['reference', 'ts'],
-    createHost(context) {
-        const { emit, suspend, operations } = context;
-        const show = (text: string) =>
-            emit({ kind: 'frame', text } satisfies TextGamePlatformEvent);
-        return {
-            // `finishDocument` publishes the entry's exit status through the console event.
-            ...consoleHost(context),
-            foreign: textGameForeign(operations, show),
-            hostOperations: textGameHostOperations(show, suspend),
-        };
-    },
-});
+// The platform's manifest id; the host lives with its package (phase 3 generates this from it).
+registerBrowserPlatform({ id: 'local:text-game', ...textGameBrowserHost });

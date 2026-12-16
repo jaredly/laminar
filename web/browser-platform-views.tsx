@@ -4,13 +4,7 @@ import type { ComponentType } from 'react';
 import { defaultPlatformId } from '../src/platform.ts';
 import { DefaultConsoleView } from './console-view.tsx';
 import { browserView as demoIoBrowserView } from '../examples/platforms/demo-io/host/browser/view.tsx';
-import { TextGameView } from './TextGame.tsx';
-import {
-    textGamePlatformId,
-    textGamePlatformReducer,
-    type TextGamePlatformEvent,
-    type TextGamePlatformState,
-} from './browser-platform-state.ts';
+import { browserView as textGameBrowserView } from '../examples/platforms/text-game/host/browser/view.tsx';
 import type { ReplDriverStatus } from './repl-driver.ts';
 import type { ReplSuspensionToken } from './repl-protocol.ts';
 import {
@@ -54,16 +48,11 @@ const consoleView: BrowserPlatformView<ConsolePlatformState, ConsolePlatformEven
     label: 'Console',
     View: DefaultConsoleView,
 };
-const textGameView: BrowserPlatformView<TextGamePlatformState, TextGamePlatformEvent> = {
-    ...textGamePlatformReducer,
-    label: 'Text game',
-    View: TextGameView,
-};
-
 const views = new Map<string, BrowserPlatformView<any, any>>([
     [defaultPlatformId, consoleView],
     ['local:demo-io', demoIoBrowserView],
-    [textGamePlatformId, textGameView],
+    // The platform's manifest id; the view lives with its package (phase 3 generates this).
+    ['local:text-game', textGameBrowserView],
 ]);
 
 export const browserPlatformView = (id: string) => views.get(id);

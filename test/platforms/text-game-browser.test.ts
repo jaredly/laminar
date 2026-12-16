@@ -25,14 +25,14 @@ import {
     textGameForeign,
     textGameHostOperations,
     textGameKey,
-} from '../../web/text-game-host.ts';
+    textGamePlatformId,
+} from '../../examples/platforms/text-game/host/browser/host.ts';
 import { browserPlatformReducer } from '../../web/browser-platforms.ts';
 import {
     textGameFrame,
-    textGamePlatformId,
     textGamePlatformReducer,
     type TextGamePlatformState,
-} from '../../web/browser-platform-state.ts';
+} from '../../examples/platforms/text-game/host/browser/state.ts';
 // Registers the bundled platforms the main-thread strict check and both workers resolve.
 import '../../web/bundled-platform-files.ts';
 

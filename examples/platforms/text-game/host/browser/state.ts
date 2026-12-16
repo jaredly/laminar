@@ -1,24 +1,12 @@
-// The React-free half of a browser platform view. Events, snapshots, arguments and suspension
-// payloads cross the worker boundary via structured clone; only the selected platform reads them.
-
-export {
-    consolePlatformReducer,
-    type BrowserPlatformReducer,
-    type BrowserPlatformSuspension,
-    type ConsolePlatformEvent,
-    type ConsolePlatformState,
-    type TerminalSuspension,
-} from '../src/browser-platform.ts';
+// The React-free half of the `local:text-game` browser view. Events, snapshots and suspension
+// payloads cross the worker boundary via structured clone. This module imports only `src/`: no
+// React.
 
 import {
-    consolePlatformReducer,
     type BrowserPlatformReducer,
-    type BrowserPlatformSuspension,
     type ConsolePlatformEvent,
     type ConsolePlatformState,
-} from '../src/browser-platform.ts';
-
-export const textGamePlatformId = 'local:text-game';
+} from '../../../../../src/browser-platform.ts';
 
 export interface TextGamePlatformState extends ConsolePlatformState {
     frame: string;

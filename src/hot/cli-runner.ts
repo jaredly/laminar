@@ -20,8 +20,7 @@ import {
     demoIoForeign,
     demoIoPlatformId,
 } from '../../examples/platforms/demo-io/host/browser/host.ts';
-import { textGameForeign } from '../../web/text-game-host.ts';
-import { textGamePlatformId } from '../../web/browser-platform-state.ts';
+import { textGameForeign } from '../../examples/platforms/text-game/host/browser/host.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
@@ -157,7 +156,7 @@ export function runHotCommand(request: HotCommandRequest): number {
         if (platform === demoIoPlatformId) {
             for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))
                 foreign.set(id, operation);
-        } else if (platform === textGamePlatformId) {
+        } else if (platform === 'local:text-game') {
             for (const [id, operation] of textGameForeign(operations, showFrame))
                 foreign.set(id, operation);
         }
@@ -189,7 +188,7 @@ export function runHotCommand(request: HotCommandRequest): number {
         if (
             platform !== defaultPlatformId &&
             platform !== demoIoPlatformId &&
-            platform !== textGamePlatformId
+            platform !== 'local:text-game'
         )
             return {
                 ok: false,

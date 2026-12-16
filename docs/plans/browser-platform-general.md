@@ -261,6 +261,8 @@ Targeted tests: `bun test ./test/web-demo-io.test.ts`, `bun test ./test/web-plat
 
 ### 2c. Move text-game — **simple**
 
+Status: complete.
+
 - Create `examples/platforms/text-game/host/browser/{host,state,view}.ts[x]` from
   `web/text-game-host.ts`, the text-game half of `web/browser-platform-state.ts`, and
   `web/TextGame.tsx`; delete those files and `web/browser-platform-state.ts` (nothing should remain
