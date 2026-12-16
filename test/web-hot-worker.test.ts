@@ -384,3 +384,118 @@ it('speaks the raw protocol: load, suspension, reply and eval shapes', async () 
         },
     ]);
 });
+
+// --- A hot load carries the view's run input into the entry call (browser-platform phase 4) -----
+
+const inputHotPlatformId = 'local:hot-input-fixture';
+
+/** The view's bytes become a Laminar call the checked entry executes. */
+const hotInputFixture = `
+import { registerBundledPlatform } from './bundled-platforms.ts';
+import { registerBrowserPlatform } from './browser-platforms.ts';
+
+registerBundledPlatform('hot-input-fixture', {
+    'platform.json': JSON.stringify({
+        schemaVersion: 1,
+        id: '${inputHotPlatformId}',
+        root: '.',
+        modules: [],
+        entries: ['boot'],
+        link: { imports: [], source: 'entry.lm' },
+        adapters: [{
+            id: '${inputHotPlatformId}/ts-node',
+            profile: 'ts-node',
+            abiVersion: 1,
+            operations: {},
+            exports: { boot: 'boot' },
+        }],
+    }),
+    'platform.lm': 'platform "${inputHotPlatformId}"\\nrequires {\\n    type Config derives schema\\n    main :: (Config) => ()\\n}\\nexposes []\\n',
+    'entry.lm': 'fn boot(): Int { 0 }\\nfn configured(n: Int): Int { n }\\n',
+});
+registerBrowserPlatform({
+    id: '${inputHotPlatformId}',
+    createHost({ emit }) {
+        return { finishDocument(value) { emit({ kind: 'exit', status: Number(value) }); } };
+    },
+    entryCall(args) {
+        const bytes = args instanceof Uint8Array ? args : new Uint8Array();
+        let n = bytes.length;
+        for (const byte of bytes) n = (n + byte) % 1000;
+        return \`configured(\${n})\`;
+    },
+});
+`;
+
+const inputHotBundle = Bun.build({
+    entrypoints: [new URL('../web/hot.worker.ts', import.meta.url).pathname],
+    target: 'browser',
+    format: 'iife',
+    plugins: [
+        {
+            name: 'hot-input-fixture',
+            setup(build) {
+                build.onLoad({ filter: /hot\.worker\.ts$/ }, async ({ path }) => ({
+                    loader: 'ts',
+                    contents: (await Bun.file(path).text()) + hotInputFixture,
+                }));
+            },
+        },
+    ],
+}).then((build) => {
+    if (!build.success) throw new Error('the fixture hot worker bundle failed to build');
+    return build.outputs[0]!.text();
+});
+
+const inputHotSource = `// laminar: dual
+app { pf: platform "./platforms/hot-input-fixture" }
+type Config := {size: Int}
+impl Config {
+    derive schema
+}
+fn main(config: Config) {
+    ()
+}
+`;
+
+/** The exit statuses the fixture host published through platform events. */
+const publishedExits = (messages: HotEvent[]) =>
+    messages.flatMap((message) =>
+        message.kind === 'platform' &&
+        message.event !== null &&
+        typeof message.event === 'object' &&
+        'kind' in message.event &&
+        message.event.kind === 'exit' &&
+        'status' in message.event
+            ? [Number(message.event.status)]
+            : [],
+    );
+
+it("checks a hot load with the view's arguments, even after an argless load", async () => {
+    const { send, messages } = rawWorker(await inputHotBundle);
+    const path = '/playground/hot-input.lm';
+    send({ kind: 'load', request: 1, source: inputHotSource, path });
+    await until(
+        () => messages.some((message) => message.kind === 'document-complete'),
+        'the argless load',
+    );
+    // No arguments means the platform's harmless empty call.
+    expect(publishedExits(messages)).toEqual([0]);
+
+    // The same source and path with a fresh copy of the bytes must not reuse the argless check.
+    send({
+        kind: 'load',
+        request: 2,
+        source: inputHotSource,
+        path,
+        args: Uint8Array.of(10, 20, 30),
+    });
+    await until(
+        () => messages.filter((message) => message.kind === 'document-complete').length === 2,
+        'the load with arguments',
+    );
+    expect(publishedExits(messages)).toEqual([0, 63]);
+    expect(
+        messages.find((message) => message.kind === 'ready' && message.request === 2),
+    ).toMatchObject({ entry: true });
+});

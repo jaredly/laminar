@@ -75,6 +75,7 @@ export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'pl
                                 suspension={suspension}
                                 send={repl.send}
                                 sendKey={repl.sendKey}
+                                schemas={state.platformSchemas}
                                 start={(args) => {
                                     if (!state.running && engine !== undefined)
                                         void repl.runDocument(source, { engine, args });

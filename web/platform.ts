@@ -26,9 +26,10 @@ import type {
     ReplSegment,
     ReplSpan,
 } from '../src/repl.ts';
-import { hostedDefinitions } from '../src/browser-platform.ts';
+import { hostedDefinitions, type PlatformSchema } from '../src/browser-platform.ts';
 import {
     assembleBundledPrompt,
+    bundledPlatformId,
     playgroundMainPath,
     prepareBundledPlatform,
     selectedBundledPlatform,
@@ -44,23 +45,46 @@ function playgroundHosted(project: ReturnType<typeof prepareBundledPlatform>) {
     return { platform: project.platform.id, operations: project.operations, hostOperations };
 }
 
+/** The schema descriptors a checked platform project exposes to the main-thread view. */
+function platformSchemas(
+    resolved: readonly {
+        written: string;
+        artifact: { descriptor: unknown; runtime: string };
+    }[],
+): PlatformSchema[] {
+    return resolved.map((one) => ({
+        name: one.written,
+        descriptor: one.artifact.descriptor,
+        runtime: one.artifact.runtime,
+    }));
+}
+
 /**
  * Check options. `path` is the document's authored virtual path, against which a relative
- * platform header resolves; custom source is `/playground/main.lm`.
+ * platform header resolves; custom source is `/playground/main.lm`. `args` is the opaque input
+ * the initiating view supplied for this run; a check without any (an editor check or a proposal)
+ * asks the platform's browser host for its harmless default entry call.
  */
 export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> & {
     path?: string;
+    args?: unknown;
 };
 
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
-    { path = playgroundMainPath, ...options }: PlaygroundCheckOptions = {},
+    { path = playgroundMainPath, args, ...options }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ) {
     const bundled = selectedBundledPlatform(source, path);
     if (bundled !== undefined) {
-        const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, options);
+        // A platform's browser host decides the entry call: the view's input for a run, or its
+        // harmless empty call for an editor check and a proposal.
+        const id = bundledPlatformId(bundled);
+        const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, {
+            ...options,
+            entryCall: browserPlatform(id)?.entryCall?.(args),
+        });
         return {
             program: project.program,
             platform: true,
@@ -76,6 +100,8 @@ export function checkPlaygroundSource(
             linkedEntry: project.entry,
             /** What a host needs to run the program's hosted operations. */
             hosted: playgroundHosted(project),
+            /** Descriptors and encoders for the schemas the contract requires. */
+            schemas: platformSchemas(project.resolvedSchemas),
         };
     }
     if (!usesDefaultPlatform(source, defaultPlatform))
@@ -85,6 +111,7 @@ export function checkPlaygroundSource(
             sources: source,
             linkedEntry: false,
             hosted: undefined,
+            schemas: [],
         };
 
     const project = prepareDefaultPlatform(
@@ -103,6 +130,7 @@ export function checkPlaygroundSource(
         ),
         linkedEntry: false,
         hosted: undefined,
+        schemas: platformSchemas(project.resolvedSchemas),
     };
 }
 
@@ -124,6 +152,11 @@ export type PlaygroundDocumentSummary = {
     runnable?: boolean;
     items: PlaygroundDocumentItem[];
     entry: boolean;
+    /**
+     * The platform's `derives schema` descriptors and encoders, so a main-thread view can build
+     * a form and encode its value into the bytes a run's `entryCall` carries.
+     */
+    schemas?: readonly PlatformSchema[];
 };
 
 /** Authored type declarations, which the executable item list does not describe. */
@@ -169,6 +202,7 @@ export function playgroundDocumentSummary(
         entry: documentHasEntry(items) || checked.linkedEntry === true,
         platform,
         runnable: browserPlatform(platform) !== undefined,
+        schemas: checked.schemas,
     };
 }
 

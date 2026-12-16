@@ -12,7 +12,14 @@ import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
 import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
 import { demoIoFiles } from '../examples/platforms/demo-io/host/browser/state.ts';
 import { demoIoPlatformId } from '../examples/platforms/demo-io/host/browser/host.ts';
-import { playgroundSourcePath } from '../web/bundled-platforms.ts';
+import { registerBrowserPlatform } from '../web/browser-platforms.ts';
+import { checkPlaygroundSource } from '../web/platform.ts';
+import {
+    playgroundMainPath,
+    playgroundSourcePath,
+    prepareBundledPlatform,
+    registerBundledPlatform,
+} from '../web/bundled-platforms.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 import { formatWasmDocumentValue } from '../web/wasm-program.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
@@ -2426,4 +2433,234 @@ it('replays Wasm-run cells across a reload that drops one, without rerunning the
     );
     expect(lastOutcome(session)).toMatchObject({ kind: 'value', value: '"Ada"' });
     session.dispose();
+});
+
+// --- View-supplied run input and schema descriptors (browser-platform phase 4) ------------------
+
+const inputPlatformId = 'local:worker-input-fixture';
+const inputPlatformName = 'worker-input-fixture';
+
+/** The view's bytes become a Laminar call the checked entry executes. */
+function inputEntryCall(args: unknown): string {
+    const bytes = args instanceof Uint8Array ? args : new Uint8Array();
+    let n = bytes.length;
+    for (const byte of bytes) n = (n + byte) % 1000;
+    return `configured(${n})`;
+}
+
+const inputPackage = {
+    'platform.json': JSON.stringify({
+        schemaVersion: 1,
+        id: inputPlatformId,
+        root: '.',
+        modules: [],
+        entries: ['boot'],
+        link: { imports: [], source: 'entry.lm' },
+        adapters: [
+            {
+                id: `${inputPlatformId}/ts-node`,
+                profile: 'ts-node',
+                abiVersion: 1,
+                operations: {},
+                exports: { boot: 'boot' },
+            },
+        ],
+    }),
+    'platform.lm': `platform "${inputPlatformId}"\nrequires {\n    type Config derives schema\n    main :: (Config) => ()\n}\nexposes []\n`,
+    'entry.lm': 'fn boot(): Int { 0 }\nfn configured(n: Int): Int { n }\n',
+};
+
+// The test process checks the same package the worker bundle registers below.
+registerBundledPlatform(inputPlatformName, inputPackage);
+registerBrowserPlatform({
+    id: inputPlatformId,
+    createHost: () => ({}),
+    entryCall: inputEntryCall,
+});
+
+const inputApp = (config: string, marker = '') => `// laminar: dual
+app { pf: platform "./platforms/${inputPlatformName}" }
+type Config := {${config}}
+impl Config {
+    derive schema
+}
+fn main(config: Config) {
+    ()
+}
+${marker}`;
+
+const inputFixtureSource = `
+import { registerBundledPlatform } from './bundled-platforms.ts';
+import { registerBrowserPlatform } from './browser-platforms.ts';
+
+registerBundledPlatform(${JSON.stringify(inputPlatformName)}, ${JSON.stringify(inputPackage)});
+registerBrowserPlatform({
+    id: ${JSON.stringify(inputPlatformId)},
+    createHost({ emit }) {
+        return {
+            finishDocument(value) {
+                emit({ kind: 'exit', status: Number(value) });
+            },
+        };
+    },
+    entryCall: ${inputEntryCall.toString()},
+});
+`;
+
+/** The worker bundle with the input fixture appended, built once. */
+const inputBundle = Bun.build({
+    entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
+    target: 'browser',
+    format: 'iife',
+    plugins: [
+        {
+            name: 'input-fixture',
+            setup(build) {
+                build.onLoad({ filter: /repl\.worker\.ts$/ }, async ({ path }) => ({
+                    loader: 'ts',
+                    contents: (await Bun.file(path).text()) + inputFixtureSource,
+                }));
+            },
+        },
+    ],
+}).then((build) => {
+    if (!build.success) throw new Error('the fixture REPL worker bundle failed to build');
+    return build.outputs[0]!.text();
+});
+
+async function inputSession(debounceMs = 0) {
+    const bundle = await inputBundle;
+    const workers: ReturnType<typeof simulatedWorker>[] = [];
+    const session = new ReplSession({
+        createWorker: () => {
+            const made = simulatedWorker(bundle);
+            workers.push(made);
+            return made.worker;
+        },
+        timeoutMs: 5_000,
+        debounceMs,
+    });
+    return { session, workers };
+}
+
+const inputDocumentRequests = (workers: ReturnType<typeof simulatedWorker>[]) =>
+    workers.flatMap((worker) =>
+        worker.requests.flatMap((request) => (request.kind === 'document' ? [request] : [])),
+    );
+
+const platformEvents = (workers: ReturnType<typeof simulatedWorker>[]) =>
+    workers
+        .flatMap((worker) => worker.messages)
+        .flatMap((message) => (message.kind === 'platform' ? [message.event] : []));
+
+/** The prepared root of a source, as the main thread's checker builds it. */
+const preparedRoot = (source: string, args?: unknown) => {
+    const { sources } = checkPlaygroundSource(source, { args });
+    if (typeof sources === 'string') throw new Error('expected a platform project');
+    return sources.get(playgroundMainPath).text;
+};
+
+it("carries a run's arguments into the platform entry call", async () => {
+    const { session, workers } = await inputSession();
+    const args = Uint8Array.of(10, 20, 30);
+    const app = inputApp('size: Int');
+    // The supplied call carries the bytes; an editor check gets the harmless empty call.
+    expect(preparedRoot(app, args)).toContain('configured(63)');
+    expect(preparedRoot(app)).toContain('configured(0)');
+
+    expect(await session.runDocument(app, { args })).toEqual({ kind: 'activated', entry: true });
+    await until(() => session.getState().status === 'idle', 'the input fixture run');
+    expect(inputDocumentRequests(workers)).toHaveLength(1);
+    expect(inputDocumentRequests(workers)[0]!.args).toEqual(args);
+    // The entry ran with the view's bytes, and its returned status reached the host.
+    expect(platformEvents(workers)).toContainEqual({ kind: 'exit', status: 63 });
+    expect(session.getState().document).toMatchObject({ status: 'finished' });
+
+    // The document summary carries the schema's descriptor and its encoder.
+    const schemas = session.getState().platformSchemas;
+    expect(schemas).toHaveLength(1);
+    expect(schemas[0]!.name).toBe('Config');
+    expect(schemas[0]!.descriptor).toEqual({
+        kind: 'record',
+        fields: [{ key: 'size', shape: { kind: 'scalar', name: 'Int' } }],
+    });
+    // The view evaluates `runtime` once and uses its `encodeInput` on a form value.
+    const encodeInput = new Function(`${schemas[0]!.runtime}; return encodeInput`)() as (
+        value: unknown,
+    ) => { ok: boolean; bytes?: Uint8Array };
+    // An `Int` crosses as canonical base-10 text, so a 64-bit value survives the form.
+    expect(encodeInput({ size: '7' })).toMatchObject({ ok: true, bytes: expect.any(Uint8Array) });
+    expect(encodeInput({ size: 'seven' })).toMatchObject({ ok: false });
+    session.dispose();
+});
+
+it("replays the last explicit run's arguments until the schema changes", async () => {
+    const { session, workers } = await inputSession();
+    const args = Uint8Array.of(1, 2, 3);
+    const before = inputApp('size: Int');
+
+    expect(await session.runDocument(before, { args })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await until(() => session.getState().status === 'idle', 'the explicit input run');
+    expect(inputDocumentRequests(workers).at(-1)!.args).toEqual(args);
+    expect(platformEvents(workers)).toContainEqual({ kind: 'exit', status: 9 });
+
+    // An automatic edit with the same schema replays the remembered bytes.
+    const sameSchema = inputApp('size: Int', '// same schema\n');
+    session.setEditorSource(sameSchema);
+    await until(
+        () =>
+            session.getState().activeSource === sameSchema && session.getState().status === 'idle',
+        'the same-schema automatic run',
+    );
+    expect(inputDocumentRequests(workers).at(-1)!.args).toEqual(args);
+
+    // A new descriptor makes the remembered bytes meaningless: the reload drops them.
+    const changed = inputApp('size: Int, label: String');
+    session.setEditorSource(changed);
+    await until(
+        () => session.getState().activeSource === changed && session.getState().status === 'idle',
+        'the changed-schema automatic run',
+    );
+    expect(inputDocumentRequests(workers).at(-1)!.args).toBeUndefined();
+    // The empty entry call is the platform's harmless default, not stale bytes.
+    expect(platformEvents(workers)).toContainEqual({ kind: 'exit', status: 0 });
+    expect(session.getState().platformSchemas[0]!.descriptor).toMatchObject({
+        kind: 'record',
+        fields: [{ key: 'size' }, { key: 'label' }],
+    });
+    session.dispose();
+});
+
+it('appends the entry call after the authored document without moving its offsets', () => {
+    const args = Uint8Array.of(10, 20, 30);
+    const source = inputApp('size: Int');
+    const argless = prepareBundledPlatform(
+        { id: playgroundMainPath, path: playgroundMainPath, text: source },
+        inputPlatformName,
+    );
+    const supplied = prepareBundledPlatform(
+        { id: playgroundMainPath, path: playgroundMainPath, text: source },
+        inputPlatformName,
+        { entryCall: 'configured(63)' },
+    );
+    // `linkStart` is the authored document's end: the appended call never moves it.
+    expect(argless.promptLayout.bodyStart).toBe(source.length);
+    expect(supplied.promptLayout.bodyStart).toBe(argless.promptLayout.bodyStart);
+    expect(supplied.root.text.slice(0, source.length)).toBe(source);
+    expect(argless.root.text.trimEnd().endsWith('boot()')).toBe(true);
+    expect(supplied.root.text.trimEnd().endsWith('configured(63)')).toBe(true);
+
+    // A diagnostic in the authored document reports the same authored span either way.
+    const bad = inputApp('size: Int', 'fn oops(): Int { "not an Int" }\n');
+    const arglessCheck = checkPlaygroundSource(bad, { typeErrors: 'defer' });
+    const withArgs = checkPlaygroundSource(bad, { typeErrors: 'defer', args });
+    expect(arglessCheck.diagnostics.length).toBeGreaterThan(0);
+    expect(withArgs.diagnostics).toEqual(arglessCheck.diagnostics);
+    // Authored item locations are document offsets, unaffected by the appended call.
+    expect(withArgs.items.map((item) => item.loc)).toEqual(
+        arglessCheck.items.map((item) => item.loc),
+    );
 });

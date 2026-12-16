@@ -10,6 +10,7 @@ import {
     consolePlatformReducer,
     type BrowserPlatformReducer,
     type BrowserPlatformSuspension,
+    type PlatformSchema,
 } from '../src/browser-platform.ts';
 
 export interface BrowserPlatformViewProps<State, Event> {
@@ -23,6 +24,11 @@ export interface BrowserPlatformViewProps<State, Event> {
     dispatch(event: Event): void;
     /** Terminal-only convenience: a key can be buffered between suspensions. */
     sendKey(key: string, operation?: number): void;
+    /**
+     * The platform's `derives schema` descriptors and encoders for the active document, so a view
+     * can build its input form and encode the value into the bytes `start` passes as arguments.
+     */
+    schemas?: readonly PlatformSchema[];
 }
 
 /**

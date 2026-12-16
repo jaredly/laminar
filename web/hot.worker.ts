@@ -68,6 +68,8 @@ type Loaded = { ok: true; info: HotProgramInfo } | { ok: false; message: string 
 type Precheck = {
     source: string;
     path: string | undefined;
+    /** A cheap content key for the load arguments, so a check built with them is never reused. */
+    argsKey: string | undefined;
     outcome: Loaded;
     /** Deferred type errors the check accepted, rendered. */
     typeErrors: string;
@@ -82,6 +84,24 @@ let hostPlatform: string | undefined;
 let info: HotProgramInfo | undefined;
 let platformDocument = false;
 let typeErrors = '';
+/** A sentinel that never matches, so arguments with no cheap key are never served from a cache. */
+let uncachedArgs = 0;
+
+/**
+ * A content-based key for a load's arguments. Image-draw's are a small `Uint8Array`; never key by
+ * object identity, since each reload may post a fresh copy of the same bytes.
+ */
+function argsKeyOf(args: unknown): string | undefined {
+    if (args === undefined) return undefined;
+    if (args instanceof Uint8Array) return `u8:${args.length}:${Array.from(args).join(',')}`;
+    try {
+        const json = JSON.stringify(args);
+        return json === undefined ? `uncached:${++uncachedArgs}` : `json:${json}`;
+    } catch {
+        return `uncached:${++uncachedArgs}`;
+    }
+}
+
 /** The load request that started the running document. */
 let documentRequest: number | undefined;
 /** Bumped on every load, stop and reset so a scheduled pump becomes stale. */
@@ -114,9 +134,20 @@ function renderDiagnostics(
     }
 }
 
-/** Check a document into a hot program, caching the last (source, path) so a load checks once. */
-function checkProgram(source: string, path: string | undefined): Precheck {
-    if (precheck && precheck.source === source && precheck.path === path) return precheck;
+/**
+ * Check a document into a hot program, caching the last (source, path, arguments) so a load and
+ * its session start check once. The arguments reach the platform's entry call, so they are part
+ * of the cache key.
+ */
+function checkProgram(source: string, path: string | undefined, args?: unknown): Precheck {
+    const argsKey = argsKeyOf(args);
+    if (
+        precheck &&
+        precheck.source === source &&
+        precheck.path === path &&
+        precheck.argsKey === argsKey
+    )
+        return precheck;
     let captured = '';
     let platform = false;
     let outcome: Loaded;
@@ -126,6 +157,7 @@ function checkProgram(source: string, path: string | undefined): Precheck {
             {
                 typeErrors: 'defer',
                 path,
+                args,
                 onTypeErrors: (errors: CompileError) => {
                     captured = errors.render();
                 },
@@ -164,11 +196,9 @@ function checkProgram(source: string, path: string | undefined): Precheck {
             message: error instanceof CompileError ? error.render() : messageOf(error),
         };
     }
-    precheck = { source, path, outcome, typeErrors: captured, platform };
+    precheck = { source, path, argsKey, outcome, typeErrors: captured, platform };
     return precheck;
 }
-
-const cachedLoader: HotDocumentLoader = (source, path) => checkProgram(source, path).outcome;
 
 /** Post output in bounded chunks, keeping any remainder for the next write or a flush. */
 function emit(text: string): void {
@@ -305,7 +335,7 @@ function handleLoad(request: HotLoadRequest): void {
     documentRequest = request.request;
     engine = requested;
 
-    const checked = checkProgram(request.source, request.path);
+    const checked = checkProgram(request.source, request.path, request.args);
     typeErrors = checked.typeErrors;
     platformDocument = checked.platform;
     if (!checked.outcome.ok) {
@@ -343,13 +373,17 @@ function handleLoad(request: HotLoadRequest): void {
             hostPlatform = selected;
         }
         send({ kind: 'platform-selected', platform: selected });
+        // Every later check in this session is the same document with the same view input, so
+        // the session's loader keeps the load request's arguments.
+        const loadDocument: HotDocumentLoader = (source, path) =>
+            checkProgram(source, path, request.args).outcome;
         const makeCellChecker = (source: string, path?: string) =>
             playgroundPromptChecker(source, { typeErrors: 'defer', path });
         // Both engines expose the same control surface; only the implementation differs.
         session =
             requested === 'ts'
                 ? createTsHotSession({
-                      loadDocument: cachedLoader,
+                      loadDocument,
                       makeCellChecker,
                       hostOperations: host.hostOperations ?? {},
                       ...(loaded.hosted?.hostOperations
@@ -358,7 +392,7 @@ function handleLoad(request: HotLoadRequest): void {
                       stdout: emit,
                   })
                 : createHotSession({
-                      loadDocument: cachedLoader,
+                      loadDocument,
                       makeCellChecker,
                       ...(host.foreign ? { foreign: host.foreign } : {}),
                       stdout: emit,

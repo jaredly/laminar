@@ -14,11 +14,17 @@ import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
 import {
     bundledPlatformName,
     bundledPlatformProject,
+    playgroundMainPath,
     playgroundSourcePath,
     prepareBundledPlatform,
+    registerBundledPlatform,
     selectedBundledPlatform,
 } from '../web/bundled-platforms.ts';
-import { browserPlatform, browserPlatformReducer } from '../web/browser-platforms.ts';
+import {
+    browserPlatform,
+    browserPlatformReducer,
+    registerBrowserPlatform,
+} from '../web/browser-platforms.ts';
 import { generatedBrowserHosts } from '../web/browser-platforms.generated.ts';
 import { generatedBrowserViews } from '../web/browser-platform-views.generated.tsx';
 import { consolePlatformReducer } from '../src/browser-platform.ts';
@@ -156,4 +162,126 @@ it('keeps the worker-safe host closure free of React and of .tsx imports', () =>
             if (specifier.startsWith('.')) pending.push(join(dirname(file), specifier));
         }
     }
+});
+
+// --- Profile and entry selection (phase 4) -----------------------------------------------------
+
+/** A package with only a `ts-browser` adapter: a browser-only platform like image-draw. */
+function browserOnlyFiles(id: string) {
+    return {
+        'platform.json': JSON.stringify({
+            schemaVersion: 1,
+            id,
+            root: '.',
+            modules: [],
+            entries: ['boot'],
+            link: { imports: [], source: 'entry.lm' },
+            adapters: [
+                {
+                    id: `${id}/ts-browser`,
+                    profile: 'ts-browser',
+                    abiVersion: 1,
+                    operations: {},
+                    exports: { boot: 'boot' },
+                },
+            ],
+        }),
+        'platform.lm': `platform "${id}"\nrequires { main :: () => Int }\nexposes []\n`,
+        'entry.lm': 'fn boot(): Int { main() }\n',
+    };
+}
+
+const hostedBrowserOnlyId = 'local:hosted-browser-only';
+const plainBrowserOnlyId = 'local:plain-browser-only';
+registerBundledPlatform('hosted-browser-only', browserOnlyFiles(hostedBrowserOnlyId));
+registerBundledPlatform('plain-browser-only', browserOnlyFiles(plainBrowserOnlyId));
+registerBrowserPlatform({
+    id: hostedBrowserOnlyId,
+    createHost: () => ({}),
+    // A view supplies the run's input; with no arguments (an editor check) it is harmless.
+    entryCall: (args) => `configured(${typeof args === 'number' ? args : 0})`,
+});
+
+const browserOnlyApp = (platform: string) => `app { pf: platform "./platforms/${platform}" }
+fn main(): Int { 0 }
+fn configured(n: Int): Int { n }
+`;
+
+const preparedRootText = (
+    checked: ReturnType<typeof checkPlaygroundSource>,
+    path = playgroundMainPath,
+) => {
+    if (typeof checked.sources === 'string') throw new Error('expected a platform project');
+    return checked.sources.get(path).text;
+};
+
+it('defaults a browser-only platform to ts-browser and appends a supplied entry call', () => {
+    const source = browserOnlyApp('hosted-browser-only');
+    // Without a supplied call the root stays entry-free: its entries[0] need not be zero-argument.
+    const plain = prepareBundledPlatform(
+        { id: playgroundMainPath, path: playgroundMainPath, text: source },
+        'hosted-browser-only',
+    );
+    expect(plain.adapter.profile).toBe('ts-browser');
+    expect(plain.entry).toBe(false);
+    // The link defines `boot`, but no call line is appended.
+    expect(/\nboot\(\)\n/.test(plain.root.text)).toBe(false);
+
+    const checked = checkPlaygroundSource(source, { args: 7 });
+    expect(checked.diagnostics).toEqual([]);
+    expect(checked.hosted?.platform).toBe(hostedBrowserOnlyId);
+    expect(checked.linkedEntry).toBe(true);
+    // The registered browser host replaced the default call with the view's arguments.
+    expect(preparedRootText(checked)).toContain('configured(7)');
+    expect(preparedRootText(checked)).not.toContain('configured(0)');
+    expect(browserPlatform(hostedBrowserOnlyId)?.entryCall?.(7)).toBe('configured(7)');
+
+    // An editor check or proposal supplies no arguments and gets the harmless empty call.
+    const empty = checkPlaygroundSource(source);
+    expect(preparedRootText(empty)).toContain('configured(0)');
+});
+
+it('leaves a ts-browser platform entry-free when no browser host supplies a call', () => {
+    const source = browserOnlyApp('plain-browser-only');
+    const project = prepareBundledPlatform(
+        { id: playgroundMainPath, path: playgroundMainPath, text: source },
+        'plain-browser-only',
+    );
+    expect(project.adapter.profile).toBe('ts-browser');
+    expect(project.entry).toBe(false);
+    expect(/\nconfigured\(\d+\)\n/.test(project.root.text)).toBe(false);
+
+    const checked = checkPlaygroundSource(source, { args: 7 });
+    expect(checked.diagnostics).toEqual([]);
+    expect(checked.hosted?.platform).toBe(plainBrowserOnlyId);
+    expect(checked.linkedEntry).toBe(false);
+    expect(browserPlatform(plainBrowserOnlyId)).toBeUndefined();
+    expect(/\nconfigured\(\d+\)\n/.test(preparedRootText(checked))).toBe(false);
+});
+
+it('keeps linking the default ts-node entry call, and a supplied call replaces it', () => {
+    const source = {
+        id: playgroundMainPath,
+        path: playgroundMainPath,
+        text: `// laminar: dual
+app { pf: platform "./platforms/demo-io" }
+import pf.Console
+fn main() {
+    Console.print("x")
+}
+fn wrapped() {
+    try { main() } catch { IoError(_) -> () }
+}
+`,
+    };
+    const project = prepareBundledPlatform(source, 'demo-io');
+    expect(project.adapter.profile).toBe('ts-node');
+    expect(project.entry).toBe(true);
+    expect(project.root.text).toContain('platformRun()');
+
+    const replaced = prepareBundledPlatform(source, 'demo-io', { entryCall: 'wrapped()' });
+    expect(replaced.entry).toBe(true);
+    // The supplied call replaces the default: the link's own `platformRun()` is not repeated.
+    expect(replaced.root.text.match(/platformRun\(\)/g)).toHaveLength(1);
+    expect(replaced.root.text.endsWith('wrapped()\n')).toBe(true);
 });

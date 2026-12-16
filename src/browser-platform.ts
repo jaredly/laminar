@@ -63,6 +63,13 @@ export interface BrowserPlatformHost {
     /** When omitted, the host can run on every in-browser engine. */
     engines?: readonly ReplCellEngine[];
     createHost(context: BrowserPlatformContext): BrowserPlatformRun;
+    /**
+     * The Laminar call expression that starts the application's entry with the view's input, or
+     * `undefined` to leave the prepared root entry-free. It replaces the default
+     * `${entries[0]}()` linked by `web/bundled-platforms.ts`. An editor check and a proposal
+     * supply no arguments, so the call must then be valid and harmless (an empty configuration).
+     */
+    entryCall?(args: unknown): string | undefined;
 }
 
 /**
@@ -75,7 +82,13 @@ export interface BrowserPlatformEntry extends BrowserPlatformHost {
     reducer: BrowserPlatformReducer<any, any>;
 }
 
-/** A platform schema requirement: a descriptor and the runtime that encodes input for it. */
+/**
+ * A platform schema requirement, as it crosses to the main thread in a document summary:
+ * `name` is the type the contract wrote (`Config`), `descriptor` is the checked shape as plain
+ * JSON data (nominal references inlined), and `runtime` is the generated JavaScript whose
+ * `encodeInput(value)` the view evaluates once to validate a form value and produce its canonical
+ * transport bytes. Both are compiler output, never user input.
+ */
 export type PlatformSchema = { name: string; descriptor: unknown; runtime: string };
 
 export interface ConsolePlatformState {

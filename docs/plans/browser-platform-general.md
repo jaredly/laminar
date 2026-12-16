@@ -294,6 +294,8 @@ Status: complete.
 
 ### 4. View-supplied run input and schema descriptors — **complex**
 
+Status: complete.
+
 - `src/browser-platform.ts`: add `entryCall?(args: unknown): string | undefined` to
   `BrowserPlatformHost`; add `PlatformSchema = {name: string; descriptor: unknown; runtime: string}`
   and `encodeInput` name.
