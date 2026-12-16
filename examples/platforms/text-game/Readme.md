@@ -65,8 +65,8 @@ and pick either backend:
 
 The glue is `host/browser/` (see the
 [platform author guide](../../../docs/platform-author-guide.md#browser-playground-support)):
-`host.ts` (`textGameForeign` / `textGameHostOperations`, worker-safe, shared with the CLI hot
-runner), `state.ts` (the frame text and exit status) and `view.tsx` (the frame pane, which owns the
+`host.ts` (`textGameOperations`, one plain-JS record of hosted operations, worker-safe, shared with
+the CLI hot runner), `state.ts` (the frame text and exit status) and `view.tsx` (the frame pane, which owns the
 deadline timer and the key buffer and answers each `frame` suspension). Engines are `reference`
 and `ts`.
 

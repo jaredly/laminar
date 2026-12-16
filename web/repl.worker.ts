@@ -2,6 +2,7 @@
 // suspensions share the operation ID so the client can drop stale messages after Stop.
 import './bundled-platform-files.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
+import { createBrowserHostAdapter, type BrowserHostAdapter } from '../src/browser-host-adapter.ts';
 import { CompileError } from '../src/frontend.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
@@ -56,6 +57,8 @@ type RunState = {
     documentValue?: (value: unknown) => ReplDocumentOutcome;
     platform: boolean;
     host?: BrowserPlatformRun;
+    /** The platform's operations bound for both engines against this run's checked program. */
+    adapter?: BrowserHostAdapter;
     typeErrors: string;
     /** Output produced but not yet posted as a message. */
     buffered: string;
@@ -78,7 +81,8 @@ const send = (message: ReplWorkerMessage) => self.postMessage(message);
 function selectHost(
     state: RunState,
     request: ReplDocumentRequest | ReplCellRequest,
-    hosted?: ReplHosted,
+    hosted: ReplHosted | undefined,
+    program: TypedProgram,
 ) {
     const platform = hosted?.platform ?? defaultPlatformId;
     send({ kind: 'platform-selected', operation: state.operation, platform });
@@ -104,6 +108,7 @@ function selectHost(
             },
             suspend: (kind, payload) => ({ op: 'platform', kind, payload }),
         });
+        state.adapter = createBrowserHostAdapter(state.host.operations ?? {}, { hosted, program });
     }
 }
 
@@ -313,7 +318,7 @@ function startDocument(request: ReplDocumentRequest) {
     }
     state.platform = checked.platform;
     try {
-        selectHost(state, request, checked.hosted);
+        selectHost(state, request, checked.hosted, checked.program);
         if (request.engine === 'wasm') {
             runWasmDocument(state, checked);
             return;
@@ -325,7 +330,7 @@ function startDocument(request: ReplDocumentRequest) {
                 checked.program,
                 checked.hosted,
                 stdout,
-                state.host,
+                state.adapter,
             );
             state.execution = execution;
             state.documentValue = (value) =>
@@ -337,7 +342,7 @@ function startDocument(request: ReplDocumentRequest) {
                 // Input and keys arrive as `input`/`key` suspension requests, not blocking callbacks.
                 stdout,
                 maxSteps: Infinity,
-                foreign: state.host?.foreign,
+                foreign: state.adapter?.foreign,
                 onStep: () => {
                     if (++state.steps > maxStepsBetweenPauses)
                         throw new Error('Stopped: too many steps without pausing for input');
@@ -357,12 +362,12 @@ function startTs(
     program: TypedProgram,
     hosted: ReplHosted | undefined,
     stdout: (text: string) => void,
-    host: BrowserPlatformRun | undefined,
+    adapter: BrowserHostAdapter | undefined,
 ) {
     const compiled = compileTsJavaScript(
         program,
         { suspending: true, hostOperations: hosted?.hostOperations },
-        host?.hostOperations ?? {},
+        adapter?.hostOperations ?? {},
     );
     // A document may have several expression roots; TS returns the last one's value.
     const { units, imports } = compiled.optimized.body;
@@ -384,7 +389,7 @@ function runTsCell(state: RunState, prepared: ReplPreparedExpression) {
             prepared.program,
             prepared.hosted,
             (text) => emit(state, text),
-            state.host,
+            state.adapter,
         );
         state.execution = execution;
         state.cell = {
@@ -506,7 +511,7 @@ function startCell(request: ReplCellRequest) {
     }
     state.cell = { finish: prepared.finish, fault: prepared.fault };
     try {
-        selectHost(state, request, prepared.hosted);
+        selectHost(state, request, prepared.hosted, prepared.program);
         active = state;
         if (request.engine === 'ts') runTsCell(state, prepared);
         else if (request.engine === 'wasm') {
@@ -519,7 +524,7 @@ function startCell(request: ReplCellRequest) {
         } else {
             state.execution = startTypedProgram(prepared.program, {
                 stdout: (text) => emit(state, text),
-                foreign: state.host?.foreign,
+                foreign: state.adapter?.foreign,
                 maxSteps: defaultReplLimits.maxSteps,
             });
             advance(state);

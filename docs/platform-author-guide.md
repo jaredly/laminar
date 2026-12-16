@@ -1290,7 +1290,7 @@ A platform package can also run inside the web playground. Its glue lives in the
 
 | File | Thread | Role |
 | --- | --- | --- |
-| `host/browser/host.ts` | worker | `browserHost: { engines?, createHost, entryCall? }` — the foreign hooks and hosted operations of a run |
+| `host/browser/host.ts` | worker | `browserHost: { engines?, createHost, entryCall? }` — the hosted operations of a run |
 | `host/browser/state.ts` | worker | the React-free reducer, its state and event types (omit the file when the shared console reducer fits) |
 | `host/browser/view.tsx` | main | `browserView: { label, ...reducer, View }` — the platform pane; may import shared UI from `web/` |
 
@@ -1303,13 +1303,16 @@ holds the contract: `BrowserPlatformContext`, `BrowserPlatformRun`, `BrowserPlat
 `BrowserPlatformReducer`, `hostedDefinitions`); only `view.tsx` is main-thread code.
 
 `createHost(context)` receives a `BrowserPlatformContext` (`stdout`, `emit`, `suspend`,
-`operations`, `snapshot`, `args`) and returns a `BrowserPlatformRun`:
-
-- `foreign` — the reference evaluator's hooks, keyed by each hosted operation's definition id
-  (`hostedDefinitions` resolves the names);
-- `hostOperations` — the compiled TypeScript backend's operations, under the adapter's symbols
-  (the two engines pass different argument shapes — a `WordValue` or a lens on the reference
-  evaluator, a plain number or object in the compiled runtime — so normalize both);
+`operations`, `snapshot`, `args`) and returns a `BrowserPlatformRun` whose `operations` is the single
+record of hosted operations, keyed by each operation's Laminar qualified name (`Canvas.create`). Each
+takes and returns plain JavaScript values (`Int` is a `number`, a record an object, a resource handle a
+`bigint`) and throws a `LaminarThrow` of a declared case for a checked error. The worker does not call
+these directly: `src/browser-host-adapter.ts` (`createBrowserHostAdapter(operations, { hosted, program })`)
+binds the record once per run to the checked signatures and produces both engines' bindings: the
+reference evaluator's `foreign` hooks and the compiled TypeScript backend's `hostOperations`, under the
+adapter's symbols. A platform therefore writes each operation once and never sees either engine's
+argument shape (a `WordValue` or a lens on the reference evaluator, a bare number in the compiled
+runtime);
 - `emit(event)` posts a structured-cloneable event that the reducer folds into pane state;
 - `suspend(kind, payload)` pauses the run with a platform suspension the view answers with
   `send(token, value)` (demo-io's `input`/`key`, text-game's `frame`);

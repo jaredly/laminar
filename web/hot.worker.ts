@@ -24,7 +24,8 @@ import type {
     HotSwapApplyRequest,
     HotSwapCheckRequest,
 } from '../src/hot/protocol.ts';
-import { formatReplValue, type ReplOutcome } from '../src/repl.ts';
+import { formatReplValue, type ReplHosted, type ReplOutcome } from '../src/repl.ts';
+import { createBrowserHostAdapter } from '../src/browser-host-adapter.ts';
 import {
     browserPlatform,
     defaultPlatformId,
@@ -71,6 +72,8 @@ type Precheck = {
     /** A cheap content key for the load arguments, so a check built with them is never reused. */
     argsKey: string | undefined;
     outcome: Loaded;
+    /** The checked platform the document links, with the signatures its host adapter reads. */
+    hosted: ReplHosted | undefined;
     /** Deferred type errors the check accepted, rendered. */
     typeErrors: string;
     /** Whether the checker treated the document as a platform application. */
@@ -150,6 +153,7 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
         return precheck;
     let captured = '';
     let platform = false;
+    let hosted: ReplHosted | undefined;
     let outcome: Loaded;
     try {
         const checked = checkPlaygroundSource(
@@ -165,6 +169,7 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
             true,
         );
         platform = checked.platform;
+        hosted = checked.hosted;
         if (checked.diagnostics.length) {
             outcome = { ok: false, message: renderDiagnostics(source, checked) };
         } else {
@@ -196,7 +201,7 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
             message: error instanceof CompileError ? error.render() : messageOf(error),
         };
     }
-    precheck = { source, path, argsKey, outcome, typeErrors: captured, platform };
+    precheck = { source, path, argsKey, outcome, hosted, typeErrors: captured, platform };
     return precheck;
 }
 
@@ -380,12 +385,18 @@ function handleLoad(request: HotLoadRequest): void {
         const makeCellChecker = (source: string, path?: string) =>
             playgroundPromptChecker(source, { typeErrors: 'defer', path });
         // Both engines expose the same control surface; only the implementation differs.
+        // A load starts a new session, so its adapter binds the operations to this document's checked
+        // signatures and program (`Int` representation and nominals), for both engines.
+        const adapter = createBrowserHostAdapter(host.operations ?? {}, {
+            hosted: checked.hosted,
+            program: loaded.program,
+        });
         session =
             requested === 'ts'
                 ? createTsHotSession({
                       loadDocument,
                       makeCellChecker,
-                      hostOperations: host.hostOperations ?? {},
+                      hostOperations: adapter.hostOperations,
                       ...(loaded.hosted?.hostOperations
                           ? { hostOperationsMap: loaded.hosted.hostOperations }
                           : {}),
@@ -394,7 +405,7 @@ function handleLoad(request: HotLoadRequest): void {
                 : createHotSession({
                       loadDocument,
                       makeCellChecker,
-                      ...(host.foreign ? { foreign: host.foreign } : {}),
+                      foreign: adapter.foreign,
                       stdout: emit,
                       pollEvery: 1_000,
                   });

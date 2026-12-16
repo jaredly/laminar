@@ -58,7 +58,7 @@ Run `bun test ./test/web-platforms.test.ts` and the text-game tests.
 Files, Random, input/key and resource handles. Run `bun test ./test/platforms/demo-io.test.ts` and
 `./test/platforms/image-draw-browser.test.ts`.
 
-### Phase 8 — Update callers and docs (simple)
+### Phase 8 — Update callers and docs (simple) (done)
 `web/repl.worker.ts:336-365`, `web/hot.worker.ts:388-397`, `docs/platform-author-guide.md:1305`,
 and the `BrowserPlatformRun` doc comment.
 

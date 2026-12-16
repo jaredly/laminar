@@ -136,7 +136,7 @@ registerBundledPlatform('dialog-fixture', {
 });
 registerBrowserPlatform({
     id: '${dialogId}',
-    createHost({ args, emit, operations, suspend }) {
+    createHost({ args, emit, suspend }) {
         function* choose() {
             emit({ options: args.options });
             const reply = yield suspend('choose-option', { options: args.options });
@@ -144,8 +144,7 @@ registerBrowserPlatform({
             return reply.choice.length;
         }
         return {
-            foreign: new Map([[operations[0].id, function* () { return BigInt(yield* choose()); }]]),
-            hostOperations: { choose },
+            operations: { 'Panel.choose': function* () { return yield* choose(); } },
         };
     },
 });

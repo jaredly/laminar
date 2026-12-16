@@ -56,7 +56,11 @@ export interface BrowserPlatformContext {
  */
 export type HostedOperation = (...args: any[]) => unknown;
 
-/** What a host's `createHost` returns: the run's hosted operations. */
+/**
+ * What a host's `createHost` returns. `operations` is the run's single record of hosted operations,
+ * keyed by qualified name; the worker binds it to both engines with `createBrowserHostAdapter`
+ * (`src/browser-host-adapter.ts`), so the host never supplies engine-specific hooks.
+ */
 export interface BrowserPlatformRun {
     operations?: Record<string, HostedOperation>;
     /** Publish platform-owned completion state; the REPL formats standalone values itself. */
