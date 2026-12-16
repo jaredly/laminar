@@ -32,7 +32,7 @@ dialect). A shared adapter derives the reference evaluator's `foreign` map from 
 Table every op in demo-io, text-game, image-draw, portable-cli: argument unwrap, result wrap, error
 protocol, generator use. Put the table in an appendix to this plan.
 
-### Phase 2 — Signature and value-mapping spike (complex)
+### Phase 2 — Signature and value-mapping spike (complex) (done)
 Can the worker get per-operation signatures (boundary plans in `src/boundary/`, via
 `web/platform.ts` `playgroundHosted`)? If not, thread them through `ReplHosted`. Decide the plain
 value mapping for Int, Float, Word, Char, Vector, records and resource handles. Record the decision
@@ -72,6 +72,119 @@ Each platform op runs on both engines with identical output, including error pat
 - Handles and resources cross the boundary as bare bigints in the browser; the adapter must
   preserve that.
 - The wasm engine is outside this work; confirm `engines` gating is unchanged.
+
+## Phase 2 decisions
+
+Spike findings, verified by probing the four bundled platforms and by running image-draw's
+reference engine with bare-bigint resource handles.
+
+### Signatures are available in the worker
+
+`playgroundHosted` already forwards `project.operations`, whose entries are
+`{ id, ownerId, signature: SemanticType, loc }`. Only the `ReplHosted` type hid the signature.
+No boundary plan (`src/boundary/`) is needed: the checked `SemanticType` is the typing authority
+and holds everything the adapter reads:
+
+- parameter modes (`plain` vs `flow`, i.e. `~` borrows) and the result;
+- `con` names (`Int`, `Float`, `U8`, `U32`, `U64`, `Char`, `String`, `Vector(T)`, `List(T)`, nominals);
+- `tuple` and `record` structure (unit is the empty tuple);
+- the declared error row in `throws` (`record` of case name to payload tuple).
+
+Code change made (with `test/platforms/hosted-signatures.test.ts`):
+
+- `ReplHosted.operations` is now `{ id, signature: SemanticType }[]`.
+- `ReplHosted.resources` (new, optional) is `project.authorizedResources`. A resource type is an
+  ordinary `con` in a signature (its `name` equals the resource identity), so the list is the
+  only way to tell it from a nominal.
+
+Not threaded through `ReplHosted`, because the worker's call sites already hold the program:
+`program.ints` (default or exact) and `program.imports` (the `constructor/<Name>/<Tag>` schemes
+that `nominalCase` in `src/typed-ir/typed-ir.ts` uses to expand a nominal such as `Rgb`).
+`BrowserPlatformContext.operations` stays `{ id }[]`.
+
+### Where the adapter runs
+
+The adapter runs in the worker, after `createHost` returns, with `ReplHosted` and the program in
+hand. A platform's `host.ts` never sees signatures or engine value shapes. Phase 5 therefore takes
+`(operations, { hosted, program })` rather than extending `BrowserPlatformContext`. Phase 8
+updates `web/repl.worker.ts` and `web/hot.worker.ts`, which hold both.
+
+The record `operations` is keyed by the Laminar qualified name (`Canvas.create`). That is what a
+platform author reads in the `.lm` file. The adapter derives the reference map through
+`hostedDefinitions` (name to id) and the compiled map through `hosted.hostOperations` (id to
+adapter symbol). This replaces the two parallel keyings in Appendix A.
+
+### Plain value mapping
+
+One plain-JS form per Laminar type, used for arguments, results and error payloads. The adapter
+converts to and from each engine's form. A bare JS `number` is Int or Float only by the signature.
+
+| Laminar type | Plain JS | Reference evaluator | Compiled TS |
+|---|---|---|---|
+| `()` | `null` | `null` | `null` |
+| `Bool`, `String` | `boolean`, `string` | same | same |
+| `Int` | **`number`**, a safe integer | `bigint` | `number` (default ints), `bigint` (`ints exact`) |
+| `Float` | `number` | `number` | `number` |
+| `U8`, `U32` | `number` | `WordValue{type, value: bigint}` | `number` |
+| `U64` | `bigint` | `WordValue{type:'U64'}` | `bigint` |
+| `Char` | a string of exactly one code point | `{kind:'char', code}` | `Char` instance |
+| tuple | array of plain items | array | array |
+| record, and a transparent `:=` nominal over a record | object keyed by field name | array in sorted name order, names in the `fieldNames` WeakMap, wrapped in the nominal box | plain object in the nominal box `{items:[record]}` |
+| `Vector(U8)` | `Uint8Array` | `{kind:'vector', items: WordValue[]}` | `Vector` (`.items` numbers) |
+| `Vector(T)` | `T[]` of plain items | `{kind:'vector', items}` | `Vector` |
+| `List(T)` | `T[]` of plain items | cons/nil variants | `{tag:'cons'/'nil', items}` chain |
+| resource handle | **`bigint`**, opaque, host-numbered | same bare `bigint` | same bare `bigint` |
+
+Rules that follow:
+
+- **Int is `number`.** The adapter converts to the engine's form on the way in and out. A
+  reference or `ints exact` Int outside the safe range cannot reach a plain host: the adapter
+  traps instead of rounding. A host result that is not a safe integer is an error. This matches
+  the documented ts-node rule (`docs/platform-author-guide.md`, "64-bit integers on ts-node").
+  A host needing exact 64-bit values uses `U64`.
+- **Resources are identity.** The reference evaluator treats a resource as opaque. Returning a bare
+  `bigint` from `Canvas.create` ran image-draw's reference engine to completion. Only the test
+  that pins the old `WordValue` shape failed. The adapter wraps and unwraps nothing, and a host
+  may keep its own table keyed by that `bigint`.
+- **Borrows.** A `~Resource` argument arrives as the bare handle: the adapter peeks the reference
+  lens. The host cannot replace a borrowed place. A `mut Resource` (owned) argument is the same
+  handle, and releasing it stays the platform's job.
+- **Compound values are copied.** Vectors and lists are copied into plain arrays on the way in and
+  built fresh on the way out, O(n) each way. The host never aliases program storage. A moved-out
+  hole (`EMPTY`) in a vector is an adapter error.
+- **Errors.** A checked error is `throw new LaminarThrow({ tag, items: [payload...] })` with plain
+  payloads. The adapter reads the operation's `throws` row to convert payload fields by declared
+  type (`OutOfBounds({x: Int, y: Int})` becomes `foreignError` with bigint fields on the
+  reference engine, and stays numbers on the compiled one). A tag outside the row is a trap
+  (`invalid-value`), as ABI 3 does. Any other thrown value is an unexpected failure, as today.
+- **Unsupported types fail at adapter build time**, naming the operation and type, not at the
+  first call. Rejected: function values, non-resource `~` lenses and owned lenses, open generics,
+  `Option` and declared sums, and structural unions. Platform authors need none today. When one
+  does, the reserved plain form is `{ tag, items }`, which is also the `LaminarThrow` payload form.
+- **Generators.** An operation that suspends stays a generator function. The adapter detects a
+  generator by its return value (an iterator), so the platform declares nothing, and delegates with
+  `yield*` on both engines.
+
+### Consequences for later phases
+
+- **Phase 3.** Needs nothing beyond what is planned.
+- **Phase 4.** Stays as written, with one clarification. The evaluator needs no signature knowledge.
+  The adapter catches the plain `LaminarThrow`, checks the tag against the `throws` row, converts
+  the payload to the engine's form (reference records as name-tagged arrays, `Int` as `bigint`),
+  and rethrows a `LaminarThrow`. Phase 4's catch then builds the `Raised` from that.
+- **Phase 5.** Signature is `(operations, { hosted, program })`. It must read `program.ints` and
+  `program.imports`, reject unsupported types up front, and enforce the `throws` row.
+- **Phases 6 and 7.** Enforcing the row exposes the Appendix A mismatches, and each port must
+  resolve them. `Input.wait` throws `IoError` but declares `[Closed]`: map a closed input to
+  `Closed`, and make any other bad reply an unexpected failure. `Screen.show` declares no error,
+  so a throw there is an unexpected failure, not `IoError`. `Console.line`, `Console.print` and
+  `Console.write` catch stdout failures themselves and throw the declared `OutputFailed` or
+  `IoError`. That also fixes the compiled engine, which today lets a raw `Error` escape.
+  `File.writeFile`'s `InvalidByte` payload is plain numbers.
+- **Phase 7.** Image-draw's `rgbOf`, `handleOf`, `integerOf` and `focus` helpers disappear: `Rgb`
+  arrives as `{r, g, b, a}` of numbers.
+- **Phase 9.** The parity test should include one program in `// laminar: ints exact`, since the
+  compiled engine passes `bigint` for `Int` there.
 
 ## Open question
 

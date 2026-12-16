@@ -256,7 +256,17 @@ export type ReplCheckedResult = {
 /** The hosted platform a checked prompt runs against, for engines that must bind its operations. */
 export type ReplHosted = {
     platform: string;
-    operations: readonly { id: string }[];
+    /**
+     * Each hosted operation's identity and checked function type. The type carries the
+     * parameters' modes, the result and the `throws` row, so an adapter can convert values by
+     * the declared signature rather than by guessing from JavaScript types.
+     */
+    operations: readonly { id: string; signature: SemanticType }[];
+    /**
+     * Canonical identities of the platform's resource types (`type resource`). A `con` in an
+     * operation signature with one of these names is an opaque host handle.
+     */
+    resources?: readonly string[];
     /** Hosted definition IDs to adapter symbols, for compiled engines. */
     hostOperations?: ReadonlyMap<string, string>;
 };

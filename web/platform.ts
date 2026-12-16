@@ -42,7 +42,12 @@ function playgroundHosted(project: ReturnType<typeof prepareBundledPlatform>) {
     const hostOperations = new Map<string, string>();
     for (const [name, id] of hostedDefinitions(project.operations))
         if (symbols[name]) hostOperations.set(id, symbols[name]);
-    return { platform: project.platform.id, operations: project.operations, hostOperations };
+    return {
+        platform: project.platform.id,
+        operations: project.operations,
+        resources: project.authorizedResources,
+        hostOperations,
+    };
 }
 
 /** The schema descriptors a checked platform project exposes to the main-thread view. */
