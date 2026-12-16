@@ -1,4 +1,4 @@
-import { BackendDiagnostic } from '../../backend/target.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import type { Instruction, ValueType, WasmModule } from './syntax.ts';
 export function unsigned(value: number): number[] {
     if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff)

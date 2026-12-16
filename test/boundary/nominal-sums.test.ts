@@ -12,8 +12,8 @@ import {
     type HostedOperationInput,
     type ValidatedBoundary,
     type WireShape,
-} from '../../src/boundary/index.ts';
-import type { SemanticFlow, SemanticType } from '../../src/frontend/elaborated.ts';
+} from '@/src/boundary/index.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 
 type UnionShape = Extract<WireShape, { tag: 'union' }>;

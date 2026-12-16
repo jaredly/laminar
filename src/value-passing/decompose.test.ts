@@ -1,12 +1,12 @@
 import { it, expect } from 'bun:test';
-import { locLines, readSourceLayout, showPos, stringify } from '../../parser-generator/lexer.ts';
+import { locLines, readSourceLayout, showPos, stringify } from '@/parser-generator/lexer.ts';
 import { grammar } from '../frontend/laminar-parser.ts';
 import { grammar as ir } from './ir-parser.ts';
 import { File, Linear } from '../frontend/ast.ts';
 import { Expr } from './expr1.ts';
 import { lexpr, linearToExpr, sexpr } from './decompose.ts';
 import { evalExpr, valueToExpr } from './eval.ts';
-import { findDeepest, showDeepest } from '../../parser-generator/debugFailures.ts';
+import { findDeepest, showDeepest } from '@/parser-generator/debugFailures.ts';
 import { writeFileSync } from 'fs';
 
 type TestCase = {

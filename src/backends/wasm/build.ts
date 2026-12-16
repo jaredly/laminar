@@ -1,8 +1,8 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
+import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { lowerWasm, type WasmOptions } from './lower.ts';
 import { encodeWasm } from './encode.ts';
 import { printWasm } from './print.ts';

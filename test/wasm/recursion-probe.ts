@@ -168,7 +168,7 @@ export function runProbe({ loader, bytes, shapes, highest }) {
 // ---------------------------------------------------------------------------------------------
 // Reading the report (Bun side).
 import { expect } from 'bun:test';
-import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 export type ProbeSide = { readonly holds: number; readonly failsAt: number | null };
 export type ProbeShape = {
@@ -199,10 +199,10 @@ export function expectProbeFits(report: ProbeReport): void {
 
 // ---------------------------------------------------------------------------------------------
 // Building the probe bundle (Bun side).
-import { wasmTarget } from '../../src/backend/target.ts';
-import { emitWasm } from '../../src/backends/wasm/emit.ts';
-import { generateWasmLoader } from '../../src/backends/wasm/loader.ts';
-import { buildBoundaryFixture, planWasmBoundary } from '../../src/boundary/index.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
+import { buildBoundaryFixture, planWasmBoundary } from '@/src/boundary/index.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
 
 const PROBE_SOURCE = `type Lookup := {}

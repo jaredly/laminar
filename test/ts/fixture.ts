@@ -1,5 +1,5 @@
 /** Hand-written target tree: this gate requires no TypedProgram lowering or evaluator. */
-import type { Expression as E, Statement as S, TsModule } from '../../src/backends/ts/syntax.ts';
+import type { Expression as E, Statement as S, TsModule } from '@/src/backends/ts/syntax.ts';
 const n = (name: string): E => ({ kind: 'name', name });
 const lit = (value: string | number | boolean | null): E => ({ kind: 'literal', value });
 const array = (...items: E[]): E => ({ kind: 'array', items });

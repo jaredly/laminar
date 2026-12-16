@@ -15,9 +15,9 @@ test('generates the Laminar parser from its grammar with vector wrappers and quo
     if (parsed.type !== 'success') throw new Error('Failed to parse the Laminar grammar');
     const generated = toFile(parsed.value, {
         types: './ast.ts',
-        lib: '../../parser-generator/grammar-lexer.ts',
+        lib: '@/parser-generator/grammar-lexer.ts',
     });
-    expect(generated).toContain('../../parser-generator/grammar-lexer.ts');
+    expect(generated).toContain('@/parser-generator/grammar-lexer.ts');
     expect(generated).toContain('[:');
 });
 
@@ -28,8 +28,8 @@ test('generated action-free syntax is reconciled with every strict pattern', () 
     const generated = toHighlightFile(
         parsed.value,
         {
-            lib: '../../parser-generator/grammar-lexer.ts',
-            metadata: '../../parser-generator/highlight-metadata.ts',
+            lib: '@/parser-generator/grammar-lexer.ts',
+            metadata: '@/parser-generator/highlight-metadata.ts',
         },
         laminarCaptures,
         laminarKeywords,

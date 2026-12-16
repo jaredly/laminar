@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { emitBoundary, type EmittedBoundary } from '../../src/boundary/index.ts';
+import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';

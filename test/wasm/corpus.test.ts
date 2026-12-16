@@ -6,9 +6,9 @@ import { recordDefaultSamples } from '../backend/record-default-samples.ts';
 import { samples } from '../backend/execution-samples.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 import { normalize } from '../backend/backends.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { compileWasmSource } from '../backend/checked-source.ts';
-import { runWasm } from '../../src/backends/wasm/run.ts';
+import { runWasm } from '@/src/backends/wasm/run.ts';
 
 const nodeCases: { name: string; bytes: string; expected: unknown[]; output: string }[] = [];
 for (const sample of [...samples, ...recordDefaultSamples]) {

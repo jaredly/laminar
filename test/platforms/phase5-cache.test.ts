@@ -5,11 +5,11 @@
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalJson } from '../../src/boundary/index.ts';
-import { stableHash } from '../../src/stable-hash.ts';
-import { emitArtifact, prepareProject, schemaFingerprints } from '../../src/platform-project.ts';
-import { schemaEncodingVersion, schemaTransportVersion } from '../../src/schema-shapes.ts';
-import { tsTarget, wasm32Emscripten } from '../../src/backend/target.ts';
+import { canonicalJson } from '@/src/boundary/index.ts';
+import { stableHash } from '@/src/stable-hash.ts';
+import { emitArtifact, prepareProject, schemaFingerprints } from '@/src/platform-project.ts';
+import { schemaEncodingVersion, schemaTransportVersion } from '@/src/schema-shapes.ts';
+import { tsTarget, wasm32Emscripten } from '@/src/backend/target.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 import {
     MAIN,

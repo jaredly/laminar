@@ -21,7 +21,7 @@ import type {
     TsBoundaryOptions,
     TsRecordPlan,
     TsUnionPlan,
-} from '../../backend/boundary-plan.ts';
+} from '@/src/backend/boundary-plan.ts';
 import {
     nominalBaseName,
     referenceCaseType,
@@ -30,13 +30,13 @@ import {
     referenceType,
     referenceValueType,
     type ReferenceTypeOptions,
-} from '../../backend/boundary-reference.ts';
+} from '@/src/backend/boundary-reference.ts';
 import {
     commentSafe,
     tsPropertyKey,
     tsRecordTypeText,
     tsWireType,
-} from '../../backend/boundary-wire.ts';
+} from '@/src/backend/boundary-wire.ts';
 
 const q = JSON.stringify;
 

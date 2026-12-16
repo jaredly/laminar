@@ -7,8 +7,8 @@ import type {
     BrowserPlatformContext,
     BrowserPlatformHost,
     BrowserPlatformRun,
-} from '../../../../../src/browser-platform.ts';
-import { LaminarThrow } from '../../../../../src/backends/ts/runtime.ts';
+} from '@/src/browser-platform.ts';
+import { LaminarThrow } from '@/src/backends/ts/runtime.ts';
 import type { ImageDrawPlatformEvent } from './state.ts';
 
 type Canvas = { width: number; height: number; pixels: Uint8Array };

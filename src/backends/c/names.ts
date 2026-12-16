@@ -1,4 +1,4 @@
-import { NameAllocator } from '../../backend/names.ts';
+import { NameAllocator } from '@/src/backend/names.ts';
 
 const keywords = `auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while _Alignas _Alignof _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local bool true false NULL`;
 // Identifiers declared by the headers the generated code includes. Taking one

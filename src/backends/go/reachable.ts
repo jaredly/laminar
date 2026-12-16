@@ -1,4 +1,4 @@
-import { Declaration, reachableNames } from '../../backend/reachable.ts';
+import { Declaration, reachableNames } from '@/src/backend/reachable.ts';
 import { printGoStatements, type GoFile } from './syntax.ts';
 
 /** Lexical references in generated Go. Literals and comments cannot retain a

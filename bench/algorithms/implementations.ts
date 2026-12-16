@@ -1,4 +1,4 @@
-import { successfulValue } from '../../src/entry-boundary.ts';
+import { successfulValue } from '@/src/entry-boundary.ts';
 
 export const baseline = (id: string) => id.replace(/^laminar-/, '');
 export function benchmarkResult(text: string, implementation: string): unknown {

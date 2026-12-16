@@ -35,9 +35,9 @@ import {
     emitProject,
     prepareProject,
     type PlatformProjectRequest,
-} from '../../src/platform-project.ts';
-import { BackendDiagnostic } from '../../src/backend/target.ts';
-import { CompileError } from '../../src/frontend.ts';
+} from '@/src/platform-project.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 

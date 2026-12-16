@@ -1,10 +1,10 @@
-import { isTypeDecl } from '../../src/frontend/ast.ts';
+import { isTypeDecl } from '@/src/frontend/ast.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as g from '../../parser-generator/grammar-lexer.ts';
-import { readLines, stringify } from '../../parser-generator/lexer.ts';
-import { grammar } from '../../src/frontend/laminar-parser.ts';
-import type { FileItem, Linear } from '../../src/frontend/ast.ts';
+import * as g from '@/parser-generator/grammar-lexer.ts';
+import { readLines, stringify } from '@/parser-generator/lexer.ts';
+import { grammar } from '@/src/frontend/laminar-parser.ts';
+import type { FileItem, Linear } from '@/src/frontend/ast.ts';
 import { CompileError, checkSource } from './checked-source.ts';
 
 /** Snapshot files the legacy fixture runner executes; their tests are the accepted corpus. */

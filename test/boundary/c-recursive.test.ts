@@ -24,13 +24,10 @@ import {
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
-import {
-    LM_WASM_RECURSIVE_STACK_BYTES,
-    LM_WIRE_MAX_DEPTH,
-} from '../../src/backend/boundary-wire.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { wasm32Emscripten } from '../../src/backend/target.ts';
+} from '@/src/boundary/index.ts';
+import { LM_WASM_RECURSIVE_STACK_BYTES, LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { wasm32Emscripten } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from './helpers.ts';
 

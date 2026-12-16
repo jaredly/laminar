@@ -6,9 +6,9 @@
  * the generic `ReferenceOptions.foreign` hook this module supplies; the scheduler operations are
  * compiler runtime services, exactly as an explicit platform declares them.
  */
-import { decodeDeclarationIdentity } from '../../src/frontend/identity.ts';
-import { MemoryModuleHost } from '../../src/modules.ts';
-import { preparePlatformProject } from '../../src/platform.ts';
+import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { preparePlatformProject } from '@/src/platform.ts';
 import {
     executeTypedProgram,
     foreignError,
@@ -18,10 +18,10 @@ import {
     type ForeignOperation,
     type Raised,
     type ReferenceOptions,
-} from '../../src/eval-typed.ts';
-import type { HostReply, HostRequest } from '../../src/eval-tasks.ts';
-import type { WordValue } from '../../src/typed-ir/typed-ir.ts';
-import { construct } from '../../src/runtime-values.ts';
+} from '@/src/eval-typed.ts';
+import type { HostReply, HostRequest } from '@/src/eval-tasks.ts';
+import type { WordValue } from '@/src/typed-ir/typed-ir.ts';
+import { construct } from '@/src/runtime-values.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 

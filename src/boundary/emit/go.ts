@@ -7,13 +7,13 @@ import type {
     GoBoundaryOptions,
     WireUnionPlan,
     WireValuePlan,
-} from '../../backend/boundary-plan.ts';
+} from '@/src/backend/boundary-plan.ts';
 import {
     commentSafe,
     goRecordTypeName,
     goUnionNames,
     goUnionTypeName,
-} from '../../backend/boundary-wire.ts';
+} from '@/src/backend/boundary-wire.ts';
 
 const goWireType = (plan: WireValuePlan): string => {
     switch (plan.kind) {

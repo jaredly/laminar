@@ -6,11 +6,11 @@
 // test/ts/measure-vector-reads.ts; timings never participate in pass/fail here.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { checkedEntry, successfulValue } from '../../src/entry-boundary.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { buildTs } from '../../src/backends/ts/build.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
+import { checkedEntry, successfulValue } from '@/src/entry-boundary.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { buildTs } from '@/src/backends/ts/build.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';
 import {
     benchmarkFunctionBody,

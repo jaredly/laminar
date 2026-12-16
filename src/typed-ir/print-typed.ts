@@ -1,4 +1,4 @@
-import { dsl as l, stringify, type Node } from '../../parser-generator/lexer.ts';
+import { dsl as l, stringify, type Node } from '@/parser-generator/lexer.ts';
 import { displayChar } from '../frontend/display.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import {

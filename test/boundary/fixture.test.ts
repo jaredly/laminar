@@ -9,8 +9,8 @@ import {
     type BoundarySpec,
     type CheckedProgram,
     type HostedOperationInput,
-} from '../../src/boundary/index.ts';
-import type { SemanticFlow, SemanticType } from '../../src/frontend/elaborated.ts';
+} from '@/src/boundary/index.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import {
     bindingFile,
     boundaryEffectAliases,
@@ -68,7 +68,7 @@ function manualSpec(
 
 function instructionDefinitions(program: CheckedProgram): string[] {
     const found: string[] = [];
-    const walk = (block: import('../../src/typed-ir/typed-ir.ts').IRBlock): void => {
+    const walk = (block: import('@/src/typed-ir/typed-ir.ts').IRBlock): void => {
         for (const instruction of block.instructions) {
             if (
                 instruction.op === 'global' ||

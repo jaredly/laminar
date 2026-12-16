@@ -9,8 +9,8 @@ import {
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
-} from '../../src/boundary/index.ts';
-import { detectTarget } from '../../src/backend/host.ts';
+} from '@/src/boundary/index.ts';
+import { detectTarget } from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { bindingFile, boundaryEffectAliases } from './helpers.ts';
 

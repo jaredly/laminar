@@ -1,21 +1,21 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
-import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { walkProgram } from '../../src/optimized-ir/walk.ts';
-import { specializeOptimizedProgram } from '../../src/specialize/specialize.ts';
-import { inferRepresentations } from '../../src/representations/infer-representations.ts';
-import { verifyRepresentations } from '../../src/representations/verify-representations.ts';
-import { verifyConcreteProgram } from '../../src/concrete-ir/verify-concrete.ts';
+import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { walkProgram } from '@/src/optimized-ir/walk.ts';
+import { specializeOptimizedProgram } from '@/src/specialize/specialize.ts';
+import { inferRepresentations } from '@/src/representations/infer-representations.ts';
+import { verifyRepresentations } from '@/src/representations/verify-representations.ts';
+import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import {
     concreteBlocks,
     type ConcreteBlock,
     type ConcreteProgram,
-} from '../../src/concrete-ir/concrete-ir.ts';
-import type { Instruction, TypedProgram } from '../../src/typed-ir/typed-ir.ts';
-import { buildAndRun } from '../../src/backends/c/build.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
+} from '@/src/concrete-ir/concrete-ir.ts';
+import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
+import { buildAndRun } from '@/src/backends/c/build.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { executionEnabled, expectRun, selectedBackends } from '../backend/backends.ts';
 import { witnesses } from './fixtures.ts';
 

@@ -11,20 +11,20 @@ import {
     compileLibrary,
     compileLinear,
 } from '../backend/checked-source.ts';
-import { lowerTs, lowerOptimizedTs } from '../../src/backends/ts/lower.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
+import { lowerTs, lowerOptimizedTs } from '@/src/backends/ts/lower.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
 import {
     compileConcreteProgram,
     compileOptimizedConcreteProgram,
-} from '../../src/concrete-ir/lower-concrete.ts';
-import { wasm32Emscripten, goTarget } from '../../src/backend/target.ts';
-import { prepareProgram, optimizeTypedProgram } from '../../src/optimized-ir/optimize.ts';
-import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';
-import { printOptimizedProgram } from '../../src/optimized-ir/print.ts';
-import { graphNodes, walkProgram } from '../../src/optimized-ir/walk.ts';
-import type { OptimizedProgram } from '../../src/optimized-ir/optimized-ir.ts';
-import { printTypedProgram } from '../../src/typed-ir/print-typed.ts';
-import { inspectSource } from '../../web/inspect.ts';
+} from '@/src/concrete-ir/lower-concrete.ts';
+import { wasm32Emscripten, goTarget } from '@/src/backend/target.ts';
+import { prepareProgram, optimizeTypedProgram } from '@/src/optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
+import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
+import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
+import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
+import { printTypedProgram } from '@/src/typed-ir/print-typed.ts';
+import { inspectSource } from '@/web/inspect.ts';
 import { differential } from './observations.ts';
 import { witnesses } from './fixtures.ts';
 

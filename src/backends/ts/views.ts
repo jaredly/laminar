@@ -1,5 +1,5 @@
-import type { SemanticType } from '../../frontend/elaborated.ts';
-import type { FocusFact, ViewOwnership } from '../../optimized-ir/focus.ts';
+import type { SemanticType } from '@/src/frontend/elaborated.ts';
+import type { FocusFact, ViewOwnership } from '@/src/optimized-ir/focus.ts';
 
 /** Target storage choices are deliberately separate from semantic shape permission.
  * Public tuples and tagged payloads are readonly and can be shared by snapshots.

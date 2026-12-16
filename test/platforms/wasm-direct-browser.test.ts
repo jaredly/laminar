@@ -23,20 +23,16 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { wasmTarget } from '../../src/backend/target.ts';
-import { emitWasm } from '../../src/backends/wasm/emit.ts';
-import { generateWasmLoader } from '../../src/backends/wasm/loader.ts';
-import {
-    buildBoundaryFixture,
-    planWasmBoundary,
-    type CachePolicy,
-} from '../../src/boundary/index.ts';
-import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
+import { buildBoundaryFixture, planWasmBoundary, type CachePolicy } from '@/src/boundary/index.ts';
+import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
 import { EXPECTED, emitDirect } from '../boundary/recursive-conformance-corpus.ts';
 import { DIRECT_DRIVER } from '../boundary/recursive-conformance-direct-host.ts';
 import { findChromium } from '../browser/chromium.ts';
-import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { PROBE_MODULE, buildProbeBundle, expectProbeFits } from '../wasm/recursion-probe.ts';
 
 const required = process.env.LAMINAR_REQUIRE_BROWSER === '1';

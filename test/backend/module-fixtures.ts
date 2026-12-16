@@ -1,4 +1,4 @@
-import { MemoryModuleHost } from '../../src/modules.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
 export const stackModule = `type Stack(a) := List(a)
 impl Stack {
  const empty = Stack.([])

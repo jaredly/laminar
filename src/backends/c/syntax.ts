@@ -1,12 +1,12 @@
 /** C spelling of the shared statement tree. Storage decisions belong to lower.ts. */
-import { isExpr } from '../../backend/imperative/code.ts';
-import type { Syntax } from '../../backend/imperative/locals.ts';
-import type { Statement } from '../../backend/imperative/statements.ts';
+import { isExpr } from '@/src/backend/imperative/code.ts';
+import type { Syntax } from '@/src/backend/imperative/locals.ts';
+import type { Statement } from '@/src/backend/imperative/statements.ts';
 import { cScalars } from './names.ts';
 import { intOperators } from './numbers.ts';
-import type { WordType } from '../../scalars.ts';
+import type { WordType } from '@/src/scalars.ts';
 
-export type { Statement } from '../../backend/imperative/statements.ts';
+export type { Statement } from '@/src/backend/imperative/statements.ts';
 export type TranslationUnit = {
     declarations: string[];
     functions: { name?: string; signature: string; body: Statement[] }[];

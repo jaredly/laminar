@@ -14,11 +14,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { emitBoundary, type ValidatedBoundary } from '../../src/boundary/index.ts';
-import { compileBoundary, planTsBoundary } from '../../src/boundary/emit/plan.ts';
-import { cAggregateDeclarations, generateC } from '../../src/boundary/emit/c.ts';
-import { generateGo, goAggregateDeclarations } from '../../src/boundary/emit/go.ts';
-import { generateTsBindings } from '../../src/boundary/emit/ts.ts';
+import { emitBoundary, type ValidatedBoundary } from '@/src/boundary/index.ts';
+import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
+import { cAggregateDeclarations, generateC } from '@/src/boundary/emit/c.ts';
+import { generateGo, goAggregateDeclarations } from '@/src/boundary/emit/go.ts';
+import { generateTsBindings } from '@/src/boundary/emit/ts.ts';
 import type {
     BoundarySignaturePlan,
     WireAggregatePlan,
@@ -27,14 +27,9 @@ import type {
     WireRefPlan,
     WireUnionPlan,
     WireValuePlan,
-} from '../../src/backend/boundary-plan.ts';
-import { tsWireType } from '../../src/backend/boundary-wire.ts';
-import {
-    needsAdapter,
-    recursiveRecordsIn,
-    toPublic,
-    unionsIn,
-} from '../../src/backends/ts/wire.ts';
+} from '@/src/backend/boundary-plan.ts';
+import { tsWireType } from '@/src/backend/boundary-wire.ts';
+import { needsAdapter, recursiveRecordsIn, toPublic, unionsIn } from '@/src/backends/ts/wire.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 
 function boundaryOf(body: string, ops: readonly string[] = ['at']): ValidatedBoundary {

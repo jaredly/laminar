@@ -3,8 +3,8 @@
  * function, a tuple is an array, and `match` is a chain of `if`s ending in a trap. `drop`
  * emits nothing. The program must be verified.
  */
-import { BackendDiagnostic } from '../../backend/target.ts';
-import { report } from '../../runtime-values.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { report } from '@/src/runtime-values.ts';
 import type {
     Block,
     Expr,
@@ -13,7 +13,7 @@ import type {
     Pattern,
     Statement,
     Var,
-} from '../../linear-ir/linear-ir.ts';
+} from '@/src/linear-ir/linear-ir.ts';
 import { createRuntime, type JsHost } from './runtime.ts';
 
 const INDENT = '    ';

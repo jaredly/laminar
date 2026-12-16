@@ -5,10 +5,10 @@ import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
-import { runArtifact } from '../../src/boundary/index.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { tsTarget, wasmTarget } from '../../src/backend/target.ts';
+import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { tsTarget, wasmTarget } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 
 setDefaultTimeout(600_000);

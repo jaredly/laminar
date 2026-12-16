@@ -14,10 +14,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Diagnostic } from '../../src/diagnostics.ts';
-import { CompileError } from '../../src/frontend.ts';
-import { prepareProject, runProject } from '../../src/platform-project.ts';
-import { tsTarget, type TargetConfig } from '../../src/backend/target.ts';
+import type { Diagnostic } from '@/src/diagnostics.ts';
+import { CompileError } from '@/src/frontend.ts';
+import { prepareProject, runProject } from '@/src/platform-project.ts';
+import { tsTarget, type TargetConfig } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 

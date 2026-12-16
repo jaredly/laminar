@@ -1,7 +1,7 @@
-import { OPENED, type SemanticType } from '../../frontend/elaborated.ts';
-import { UnsupportedReplValue } from '../../runtime-values.ts';
-import { scalarTypes } from '../../scalars.ts';
-import { nominalCase, type IRScheme } from '../../typed-ir/typed-ir.ts';
+import { OPENED, type SemanticType } from '@/src/frontend/elaborated.ts';
+import { UnsupportedReplValue } from '@/src/runtime-values.ts';
+import { scalarTypes } from '@/src/scalars.ts';
+import { nominalCase, type IRScheme } from '@/src/typed-ir/typed-ir.ts';
 import { Char, Vector, reportedMarker, type Tagged } from './runtime.ts';
 
 type ReplValue =

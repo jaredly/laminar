@@ -29,8 +29,8 @@ import type {
     WireRecordPlan,
     WireUnionPlan,
     WireValuePlan,
-} from '../../backend/boundary-plan.ts';
-import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
+} from '@/src/backend/boundary-plan.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 const q = JSON.stringify;
 

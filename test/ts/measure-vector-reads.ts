@@ -24,16 +24,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { checkSource } from '../backend/checked-source.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
-import { compileTs } from '../../src/compiler.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { runtimeSource } from '../../src/backends/ts/build.ts';
-import { runtimeDefinition } from '../../src/runtime-services.ts';
-import { nestedBlocks, type Instruction, type IRBlock } from '../../src/typed-ir/typed-ir.ts';
-import type { SemanticFlow, SemanticType } from '../../src/frontend/elaborated.ts';
-import type { OptimizedProgram } from '../../src/optimized-ir/optimized-ir.ts';
-import type { TypedProgram } from '../../src/typed-ir/typed-ir.ts';
-import { fixtures, input } from '../../bench/algorithms/fixtures.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
+import { compileTs } from '@/src/compiler.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { runtimeSource } from '@/src/backends/ts/build.ts';
+import { runtimeDefinition } from '@/src/runtime-services.ts';
+import { nestedBlocks, type Instruction, type IRBlock } from '@/src/typed-ir/typed-ir.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
+import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
+import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
+import { fixtures, input } from '@/bench/algorithms/fixtures.ts';
 import {
     benchmarkFunctionBody,
     benchmarkSource,

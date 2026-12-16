@@ -1,9 +1,6 @@
 // The React-free half of the `local:image-draw` browser view. Events and state cross the worker
 // boundary via structured clone. This module imports only `src/`: no React and no DOM.
-import {
-    type BrowserPlatformReducer,
-    type ConsolePlatformEvent,
-} from '../../../../../src/browser-platform.ts';
+import { type BrowserPlatformReducer, type ConsolePlatformEvent } from '@/src/browser-platform.ts';
 
 /** The last presented frame, the diagnostics the program reported, and the exit status. */
 export interface ImageDrawPlatformState {

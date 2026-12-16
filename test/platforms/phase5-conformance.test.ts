@@ -12,11 +12,11 @@ import {
     buildArtifact,
     prepareProject,
     type PlatformProjectRequest,
-} from '../../src/platform-project.ts';
-import { runArtifact } from '../../src/boundary/index.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { tsTarget, wasm32Emscripten } from '../../src/backend/target.ts';
-import { CompileError } from '../../src/frontend.ts';
+} from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { tsTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import {
     MAIN,

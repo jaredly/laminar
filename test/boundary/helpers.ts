@@ -1,5 +1,5 @@
-import { targetConfig, goTarget, type TargetConfig } from '../../src/backend/target.ts';
-import { declarationIdentity } from '../../src/frontend/identity.ts';
+import { targetConfig, goTarget, type TargetConfig } from '@/src/backend/target.ts';
+import { declarationIdentity } from '@/src/frontend/identity.ts';
 
 /** Short effect spellings these low-level fixtures write, with fixed test identities. */
 export const boundaryEffectAliases: ReadonlyMap<string, string> = new Map([
@@ -13,7 +13,7 @@ import {
     type BindingFileInput,
     type Validation,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 
 export const cNativeTarget: TargetConfig = targetConfig({
     schemaVersion: 1,

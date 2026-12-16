@@ -1,6 +1,6 @@
 import { displayChar } from '../frontend/display.ts';
 import { concreteBlocks } from './concrete-ir.ts';
-import { dsl as l, stringify, type Node } from '../../parser-generator/lexer.ts';
+import { dsl as l, stringify, type Node } from '@/parser-generator/lexer.ts';
 import type {
     ConcreteProgram,
     ConcreteBlock,

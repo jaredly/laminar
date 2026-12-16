@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { CompileError } from '../../src/frontend.ts';
+import { CompileError } from '@/src/frontend.ts';
 import {
     GENERATED_BINDINGS_PATH,
     buildArtifact,
@@ -24,8 +24,8 @@ import {
     isPlatformApplication,
     prepareProject,
     runProject,
-} from '../../src/platform-project.ts';
-import { validateAssemblyDeclaration } from '../../src/boundary/index.ts';
+} from '@/src/platform-project.ts';
+import { validateAssemblyDeclaration } from '@/src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 

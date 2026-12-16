@@ -1,12 +1,8 @@
 // The recursive-conformance corpus and its one expected transcript, shared by
 // recursive-conformance.test.ts (every profile) and the Chromium page test of the direct Wasm
 // browser profile, so both prove the same program and the same text.
-import { wasmTarget } from '../../src/backend/target.ts';
-import {
-    buildBoundaryFixture,
-    emitBoundary,
-    type EmittedBoundary,
-} from '../../src/boundary/index.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { buildBoundaryFixture, emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
 
 // ---------------------------------------------------------------------------------------------
 // The corpus. Types declared in an impl are public; the checked-error alias names `Lookup.Tree`.

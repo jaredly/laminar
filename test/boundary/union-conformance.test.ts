@@ -33,13 +33,13 @@ import {
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import {
     detectTarget,
     detectTsBrowserTarget,
     detectTsTarget,
     detectWasmBrowserTarget,
-} from '../../src/backend/host.ts';
+} from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { spawnSync } from 'node:child_process';
 

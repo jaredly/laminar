@@ -1,13 +1,13 @@
 /** How Go spells a self tail call: see `backend/imperative/tail-calls.ts`. */
-import { isExpr } from '../../backend/imperative/code.ts';
+import { isExpr } from '@/src/backend/imperative/code.ts';
 import {
     callArguments,
     flatten,
     loopTailCalls,
     splitTop,
     type TailDialect,
-} from '../../backend/imperative/tail-calls.ts';
-import type { Statement } from '../../backend/imperative/statements.ts';
+} from '@/src/backend/imperative/tail-calls.ts';
+import type { Statement } from '@/src/backend/imperative/statements.ts';
 import { printGoStatements, type GoFunction } from './syntax.ts';
 
 /** The text between the braces that open at `open`, skipping string and rune literals. */

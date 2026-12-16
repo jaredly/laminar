@@ -17,8 +17,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BackendDiagnostic, targetKey, wasmTarget } from '../../src/backend/target.ts';
-import { wasm32Emscripten } from '../../src/backend/target.ts';
+import { BackendDiagnostic, targetKey, wasmTarget } from '@/src/backend/target.ts';
+import { wasm32Emscripten } from '@/src/backend/target.ts';
 import {
     conventionsFor,
     isBrowserProfile,
@@ -28,7 +28,7 @@ import {
     runArtifact,
     type BoundaryProfile,
     type CachePolicy,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import {
     buildArtifact,
     contractCheckTarget,
@@ -37,8 +37,8 @@ import {
     profileForTarget,
     runProject,
     type PreparedPlatformProject,
-} from '../../src/platform-project.ts';
-import { requireImport } from '../../src/runtime-imports.ts';
+} from '@/src/platform-project.ts';
+import { requireImport } from '@/src/runtime-imports.ts';
 
 const roots: string[] = [];
 afterAll(() => {

@@ -8,16 +8,16 @@ import {
     compileProgram,
     compileTs,
 } from '../backend/checked-source.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { lowerOptimizedTs } from '../../src/backends/ts/lower.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { expandNativeProgram } from '../../src/optimized-ir/expand.ts';
-import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';
-import { printOptimizedProgram } from '../../src/optimized-ir/print.ts';
-import { inspectSource } from '../../web/inspect.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { lowerOptimizedTs } from '@/src/backends/ts/lower.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { expandNativeProgram } from '@/src/optimized-ir/expand.ts';
+import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
+import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
+import { inspectSource } from '@/web/inspect.ts';
 import { aggregateNames, exampleSource } from './aggregate-fixtures.ts';
 import { decomposedMetrics } from './aggregate-metrics.ts';
 import { formatted } from './capture-aggregate.ts';

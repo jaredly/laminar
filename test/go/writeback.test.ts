@@ -2,11 +2,11 @@ import { executionEnabled } from '../backend/backends.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
-import { printGo, type Statement } from '../../src/backends/go/syntax.ts';
-import { lowerWritebacks, type PendingJoin } from '../../src/backends/go/writeback.ts';
-import { expression, type Data } from '../../src/backends/go/storage.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { printGo, type Statement } from '@/src/backends/go/syntax.ts';
+import { lowerWritebacks, type PendingJoin } from '@/src/backends/go/writeback.ts';
+import { expression, type Data } from '@/src/backends/go/storage.ts';
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;
 const update =

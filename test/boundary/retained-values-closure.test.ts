@@ -18,8 +18,8 @@ import {
     emitProject,
     prepareProject,
     type PlatformProjectRequest,
-} from '../../src/platform-project.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+} from '@/src/platform-project.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 
 setDefaultTimeout(600_000);
 

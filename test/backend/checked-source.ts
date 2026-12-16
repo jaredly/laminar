@@ -5,10 +5,10 @@
  * short effect spellings; production checking resolves neither. Callers that pass their own
  * `platformSelection` are left alone.
  */
-import * as compiler from '../../src/compiler.ts';
+import * as compiler from '@/src/compiler.ts';
 import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
 
-export * from '../../src/compiler.ts';
+export * from '@/src/compiler.ts';
 
 const dual = (source: string) => /^\s*\/\/\s*laminar: dual/m.test(source);
 

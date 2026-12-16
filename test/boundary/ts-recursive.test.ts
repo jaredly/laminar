@@ -22,10 +22,10 @@ import {
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
-import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+} from '@/src/boundary/index.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 
 const roots: string[] = [];
 afterAll(() => {

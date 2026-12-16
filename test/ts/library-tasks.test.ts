@@ -2,7 +2,7 @@
 // so a host receives an ordinary value while task semantics still apply.
 import { describe, expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { buildTsPackage } from '../../src/backends/ts/build.ts';
+import { buildTsPackage } from '@/src/backends/ts/build.ts';
 
 const library = (source: string) =>
     compileTs(checkSource(source), {

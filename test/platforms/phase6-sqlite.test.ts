@@ -39,11 +39,11 @@ import {
     emitProject,
     prepareProject,
     type PlatformProjectRequest,
-} from '../../src/platform-project.ts';
-import { runArtifact } from '../../src/boundary/index.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { BackendDiagnostic, tsTarget } from '../../src/backend/target.ts';
-import { CompileError } from '../../src/frontend.ts';
+} from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
+import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 import {
@@ -56,7 +56,7 @@ import {
     modeName,
     type Mode,
 } from './sqlite-corpus.ts';
-import { ORIGINAL, rewrite } from '../../examples/platforms/sqlite/tools/vendor-sqlite.ts';
+import { ORIGINAL, rewrite } from '@/examples/platforms/sqlite/tools/vendor-sqlite.ts';
 
 setDefaultTimeout(900_000);
 

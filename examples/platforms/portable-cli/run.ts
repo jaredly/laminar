@@ -5,7 +5,7 @@ import {
     localToolchainResolver,
     runArtifact,
     writeEmittedArtifact,
-} from '../../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import { emitLocalCli } from './prototype.ts';
 
 const { positionals, values } = parseArgs({

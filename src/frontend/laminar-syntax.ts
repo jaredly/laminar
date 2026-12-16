@@ -8,8 +8,8 @@ import {
     rest,
     re,
     manyItems,
-} from '../../parser-generator/grammar-lexer.ts';
-import type { SyntaxDescription } from '../../parser-generator/highlight-metadata.ts';
+} from '@/parser-generator/grammar-lexer.ts';
+import type { SyntaxDescription } from '@/parser-generator/highlight-metadata.ts';
 export const syntax: SyntaxDescription = {
     layouts: { statement: ['\n', ' ', ':'], value: ['\n', ':', ' '] },
     defaultLayout: 'statement',

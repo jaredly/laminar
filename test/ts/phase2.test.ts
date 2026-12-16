@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { computedAliases } from '../backend/computed-alias-samples.ts';
 import { lensResultSamples } from '../backend/lens-result-samples.ts';
 import { aggregateResultSamples } from '../backend/aggregate-result-samples.ts';
 import { backendCorpus } from '../backend/corpus.ts';
 import { stringSamples } from '../backend/string-samples.ts';
 import { phase2Coverage } from './phase2-coverage.ts';
-import { buildTs } from '../../src/backends/ts/build.ts';
+import { buildTs } from '@/src/backends/ts/build.ts';
 const canonical = (v: unknown): unknown => {
     if (typeof v === 'bigint') return Number(v);
     if (Array.isArray(v)) return v.map(canonical);

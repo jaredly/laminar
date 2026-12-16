@@ -8,16 +8,16 @@ import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../../src/modules.ts';
-import { generateSchemaArtifact } from '../../src/schema-js.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from '@/src/modules.ts';
+import { generateSchemaArtifact } from '@/src/schema-js.ts';
 import {
     collectSchemaShapes,
     schemaFingerprint,
     schemaTransportVersion,
-} from '../../src/schema-shapes.ts';
-import { declarationIdentity } from '../../src/frontend/identity.ts';
-import { prepareProject, emitProject } from '../../src/platform-project.ts';
-import { tsTarget, type TargetConfig } from '../../src/backend/target.ts';
+} from '@/src/schema-shapes.ts';
+import { declarationIdentity } from '@/src/frontend/identity.ts';
+import { prepareProject, emitProject } from '@/src/platform-project.ts';
+import { tsTarget, type TargetConfig } from '@/src/backend/target.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 import { compareModuleBackends, moduleBackends } from '../backend/module-backends.ts';
 

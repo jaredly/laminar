@@ -34,7 +34,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { wasmTarget } from '../../src/backend/target.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
 import {
     assembleArtifact,
     buildBoundaryFixture,
@@ -43,13 +43,13 @@ import {
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import {
     detectTarget,
     detectTsBrowserTarget,
     detectTsTarget,
     detectWasmBrowserTarget,
-} from '../../src/backend/host.ts';
+} from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { spawnSync } from 'node:child_process';
 import { C_CORPUS, C_MAIN, C_WASM, WASM_JS, cTypes } from './recursive-conformance-c-host.ts';
@@ -63,7 +63,7 @@ import {
     expectProbeFits,
     type ProbeReport,
 } from '../wasm/recursion-probe.ts';
-import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 setDefaultTimeout(600_000);
 

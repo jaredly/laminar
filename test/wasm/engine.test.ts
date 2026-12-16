@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
-import { encodeWasm, signed, unsigned } from '../../src/backends/wasm/encode.ts';
-import { func, get, i32, i64, f64, ins, type WasmModule } from '../../src/backends/wasm/syntax.ts';
-import { printWasm } from '../../src/backends/wasm/print.ts';
-import { wasmTarget, targetConfig, targetKey } from '../../src/backend/target.ts';
-import { wasmLayout } from '../../src/backends/wasm/layout.ts';
+import { encodeWasm, signed, unsigned } from '@/src/backends/wasm/encode.ts';
+import { func, get, i32, i64, f64, ins, type WasmModule } from '@/src/backends/wasm/syntax.ts';
+import { printWasm } from '@/src/backends/wasm/print.ts';
+import { wasmTarget, targetConfig, targetKey } from '@/src/backend/target.ts';
+import { wasmLayout } from '@/src/backends/wasm/layout.ts';
 import { compileWasmSource } from '../backend/checked-source.ts';
 
 function fixture(): WasmModule {

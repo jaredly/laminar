@@ -4,16 +4,16 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { buildTsPackage, runtimeSource, tsCompilerOptions } from '../../src/backends/ts/build.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
+import { buildTsPackage, runtimeSource, tsCompilerOptions } from '@/src/backends/ts/build.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';
 import {
     simplifyValues,
     printStatements,
     type Expression,
     type Statement,
-} from '../../src/backends/ts/syntax.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
+} from '@/src/backends/ts/syntax.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
 
 const root = join(import.meta.dir, '../..');
 const genericSource = readFileSync(join(root, 'examples/generic.lm'), 'utf8');

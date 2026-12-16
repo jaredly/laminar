@@ -4,14 +4,14 @@
 // The application never sees the clock. It calls `Input.wait(fps)` and the host turns the frame
 // rate into a `frame` suspension; whoever owns the timer answers with the keys that arrived in
 // that window. `Screen.show` publishes one complete frame, which each front end replaces.
-import { LaminarThrow } from '../../../../../src/backends/ts/runtime.ts';
+import { LaminarThrow } from '@/src/backends/ts/runtime.ts';
 import type {
     BrowserPlatformContext,
     BrowserPlatformHost,
     BrowserPlatformRun,
     ConsolePlatformEvent,
-} from '../../../../../src/browser-platform.ts';
-import type { HostRequest } from '../../../../../src/eval-tasks.ts';
+} from '@/src/browser-platform.ts';
+import type { HostRequest } from '@/src/eval-tasks.ts';
 import type { TextGamePlatformEvent } from './state.ts';
 
 type Suspend = BrowserPlatformContext['suspend'];

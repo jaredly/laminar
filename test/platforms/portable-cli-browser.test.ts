@@ -5,14 +5,14 @@
 import { expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { browserHost } from '../../examples/platforms/portable-cli/host/browser/host.ts';
-import { createBrowserHostAdapter } from '../../src/browser-host-adapter.ts';
-import { browserPlatform } from '../../web/browser-platforms.ts';
-import { checkPlaygroundSource } from '../../web/platform.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { startTypedProgram } from '../../src/eval-typed.ts';
+import { browserHost } from '@/examples/platforms/portable-cli/host/browser/host.ts';
+import { createBrowserHostAdapter } from '@/src/browser-host-adapter.ts';
+import { browserPlatform } from '@/web/browser-platforms.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { startTypedProgram } from '@/src/eval-typed.ts';
 // Registers the bundled platforms the strict check and the runners resolve.
-import '../../web/bundled-platform-files.ts';
+import '@/web/bundled-platform-files.ts';
 
 const appPath = '/playground/platforms/portable-cli/apps/hello.lm';
 const appSource = readFileSync(

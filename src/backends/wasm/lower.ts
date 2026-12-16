@@ -1,14 +1,14 @@
 import { wasmRecordSize } from './layout.ts';
-import { verifyIR } from '../../verification.ts';
+import { verifyIR } from '@/src/verification.ts';
 import {
     maxCollectionBytes,
     maxCollectionLength,
     arrayResourceMessage,
-} from '../../resource-limits.ts';
-import { runtimeDefinition } from '../../runtime-services.ts';
-import { requireImport } from '../../runtime-imports.ts';
-import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '../../backend/target.ts';
-import { verifyConcreteProgram } from '../../concrete-ir/verify-concrete.ts';
+} from '@/src/resource-limits.ts';
+import { runtimeDefinition } from '@/src/runtime-services.ts';
+import { requireImport } from '@/src/runtime-imports.ts';
+import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '@/src/backend/target.ts';
+import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import {
     concreteBlocks,
     type ConcreteABI,
@@ -18,8 +18,8 @@ import {
     type ConcreteInstruction,
     type ConcreteLayout,
     type ConcreteWrapper,
-} from '../../concrete-ir/concrete-ir.ts';
-import { constructorArity } from '../../concrete-ir/layout-definitions.ts';
+} from '@/src/concrete-ir/concrete-ir.ts';
+import { constructorArity } from '@/src/concrete-ir/layout-definitions.ts';
 import {
     decodeLiteral,
     positions,
@@ -27,8 +27,8 @@ import {
     type SlotRef,
     type Cleanup,
     type UnwindStep,
-} from '../../typed-ir/typed-ir.ts';
-import { reportingName, reportingDescriptors, layoutReportingDescriptor } from '../../reporting.ts';
+} from '@/src/typed-ir/typed-ir.ts';
+import { reportingName, reportingDescriptors, layoutReportingDescriptor } from '@/src/reporting.ts';
 import {
     call,
     f64,
@@ -59,7 +59,7 @@ import {
     type WasmWireValue,
     DEFAULT_MAX_MEMORY_PAGES,
 } from './bridge.ts';
-import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import {
     runtime,
     load,

@@ -22,7 +22,7 @@ import {
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { stableHash } from '../../stable-hash.ts';
+import { stableHash } from '@/src/stable-hash.ts';
 import type { BoundaryDiagnostic } from '../types.ts';
 import { isDirectWasmProfile } from '../types.ts';
 import { canonicalJson, compareCodePoints } from '../fingerprint.ts';

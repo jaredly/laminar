@@ -28,7 +28,7 @@ import {
     writeLibrarySourceArtifact,
     type AssemblyInput,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';

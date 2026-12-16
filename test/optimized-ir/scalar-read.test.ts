@@ -1,17 +1,17 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileLinear, compileSource } from '../backend/checked-source.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { createRuntime, EMPTY } from '../../src/backends/ts/runtime.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { expandNativeProgram } from '../../src/optimized-ir/expand.ts';
-import { printOptimizedProgram } from '../../src/optimized-ir/print.ts';
-import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';
-import { graphNodes, walkProgram } from '../../src/optimized-ir/walk.ts';
-import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
-import type { Instruction, TypedProgram } from '../../src/typed-ir/typed-ir.ts';
-import type { OptimizedProgram } from '../../src/optimized-ir/optimized-ir.ts';
-import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { createRuntime, EMPTY } from '@/src/backends/ts/runtime.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { expandNativeProgram } from '@/src/optimized-ir/expand.ts';
+import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
+import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
+import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
+import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
+import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
+import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
 import { expectRun, selectedBackends } from '../backend/backends.ts';
 import { differential } from './observations.ts';
 import { witnesses } from './fixtures.ts';
@@ -200,7 +200,7 @@ test('the verifier rejects illegal reads, moved slots and forged copy contracts'
         },
         (p: TypedProgram) => {
             const read = firstRead(p);
-            let block: import('../../src/typed-ir/typed-ir.ts').IRBlock | undefined;
+            let block: import('@/src/typed-ir/typed-ir.ts').IRBlock | undefined;
             walkProgram(p, (i, b) => {
                 if (i === read) block = b;
             });

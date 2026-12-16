@@ -6,7 +6,7 @@ import {
     encodeInteger,
     float64Bits,
     validateBoundary,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import { bindingFile, buildFixture, goNativeTarget, validateFixture } from './helpers.ts';
 
 const consoleModule = `type Console := {}
@@ -219,7 +219,7 @@ impl Console {
 // Lowering keys encode IR float constants independently of structural metadata numbers.
 describe('checked program lowering constants', () => {
     it('preserves integer precision, binary64 signed zero, infinities and canonical NaN', async () => {
-        const { canonicalCheckedProgram } = await import('../../src/boundary/fingerprint.ts');
+        const { canonicalCheckedProgram } = await import('@/src/boundary/fingerprint.ts');
         expect(canonicalCheckedProgram({ op: 'constant', value: 1 })).toEqual({
             op: 'constant',
             value: { float64Bits: '3ff0000000000000' },

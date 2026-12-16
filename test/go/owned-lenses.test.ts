@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
+import { goTarget } from '@/src/backend/target.ts';
 import { net } from '../backend/owned-lens-samples.ts';
 
 it('keeps the restore with the lens in emitted Go', () => {

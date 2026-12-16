@@ -2,13 +2,13 @@
 // the exit status is published the same way the default console host does, so the shared console
 // view fits unchanged. Worker-safe: this module imports only `src/` and local browser-host
 // files, never React or the DOM.
-import { LaminarThrow } from '../../../../../src/backends/ts/runtime.ts';
+import { LaminarThrow } from '@/src/backends/ts/runtime.ts';
 import type {
     BrowserPlatformContext,
     BrowserPlatformHost,
     BrowserPlatformRun,
     ConsolePlatformEvent,
-} from '../../../../../src/browser-platform.ts';
+} from '@/src/browser-platform.ts';
 
 /** The host the playground registers for this package's manifest id. */
 export const browserHost: Omit<BrowserPlatformHost, 'id'> = {

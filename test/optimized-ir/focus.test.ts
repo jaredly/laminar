@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
 import { checkSource } from '../backend/checked-source.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { focusShape, joinViews, type ViewOwnership } from '../../src/optimized-ir/focus.ts';
-import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';
-import { focusPatternView, type IRPattern } from '../../src/typed-ir/typed-ir.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { focusShape, joinViews, type ViewOwnership } from '@/src/optimized-ir/focus.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
+import { focusPatternView, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import { borrowedNominalSamples } from '../backend/nominal-pattern-samples.ts';
 import { differential } from './observations.ts';
 import { exampleSource } from './aggregate-fixtures.ts';
-import type { SemanticType } from '../../src/frontend/elaborated.ts';
+import type { SemanticType } from '@/src/frontend/elaborated.ts';
 
 const int: SemanticType = { tag: 'con', name: 'Int', args: [] };
 const bool: SemanticType = { tag: 'con', name: 'Bool', args: [] };

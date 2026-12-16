@@ -15,19 +15,19 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
-import { runArtifact } from '../../src/boundary/index.ts';
+import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
 import {
     buildBoundaryFixture,
     planWasmBoundary,
     type BuildBoundaryFixtureInput,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { wasmTarget } from '../../src/backend/target.ts';
+} from '@/src/boundary/index.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { emitWasm } from '../../src/backends/wasm/emit.ts';
-import { generateWasmLoader } from '../../src/backends/wasm/loader.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
 import {
     BRIDGE_VERSION,
     MAX_BRIDGE_FRAME_BYTES,
@@ -40,7 +40,7 @@ import {
     type WasmBoundary,
     type WasmWireRecord,
     type WireJsValue,
-} from '../../src/backends/wasm/bridge.ts';
+} from '@/src/backends/wasm/bridge.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
 
 type WasmPlan = {

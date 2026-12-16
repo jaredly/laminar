@@ -42,7 +42,7 @@ import {
     type WasmWireType,
     type WasmWireUnion,
     type WireJsValue,
-} from '../../src/backends/wasm/bridge.ts';
+} from '@/src/backends/wasm/bridge.ts';
 
 const scalar = (scalar: WasmScalarKind): WasmWireType => ({ tag: 'scalar', scalar, layout: '' });
 const str: WasmWireType = { tag: 'string', layout: '' };

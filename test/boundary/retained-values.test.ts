@@ -11,9 +11,9 @@
 //   4. negative       unavailable profiles, unsupported signatures and the ABI 1/2 refusals
 //   5. legacy ABIs    ABI 1/2 validation and planning are unchanged by the reference shapes
 import { describe, expect, it } from 'bun:test';
-import { MemoryModuleHost } from '../../src/modules.ts';
-import { preparePlatformProject, selectPlatformAdapter } from '../../src/platform.ts';
-import type { LocalPlatform } from '../../src/platform.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { preparePlatformProject, selectPlatformAdapter } from '@/src/platform.ts';
+import type { LocalPlatform } from '@/src/platform.ts';
 import {
     abiFingerprint,
     buildBoundaryFixture,
@@ -29,16 +29,16 @@ import {
     type BoundaryFixture,
     type BoundaryProfile,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { planTsBoundary } from '../../src/boundary/emit/plan.ts';
+} from '@/src/boundary/index.ts';
+import { planTsBoundary } from '@/src/boundary/emit/plan.ts';
 import type {
     ReferenceBoundaryPlan,
     ReferenceCallPlan,
     ReferenceDeclarationPlan,
     ReferenceTypePlan,
-} from '../../src/backend/boundary-plan.ts';
-import { tsTarget } from '../../src/backend/target.ts';
-import type { SourceUnit } from '../../src/sources.ts';
+} from '@/src/backend/boundary-plan.ts';
+import { tsTarget } from '@/src/backend/target.ts';
+import type { SourceUnit } from '@/src/sources.ts';
 import { cNativeTarget, goNativeTarget } from './helpers.ts';
 
 // ---------------------------------------------------------------------------------------------

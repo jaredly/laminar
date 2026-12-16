@@ -7,10 +7,10 @@
  * `compileLinear` rejects, and it is the only mode with owned lenses. `lowerDual` takes them
  * past that: it lowers their typed IR with each shared read as the `dup` that it still is.
  */
-import { checkSource } from '../../src/compiler.ts';
-import type { LinearProgram } from '../../src/linear-ir/linear-ir.ts';
-import { lowerLinearProgram } from '../../src/linear-ir/lower-linear.ts';
-import { verifyLinearProgram } from '../../src/linear-ir/verify-linear.ts';
+import { checkSource } from '@/src/compiler.ts';
+import type { LinearProgram } from '@/src/linear-ir/linear-ir.ts';
+import { lowerLinearProgram } from '@/src/linear-ir/lower-linear.ts';
+import { verifyLinearProgram } from '@/src/linear-ir/verify-linear.ts';
 import { legacySelection } from '../platforms/legacy-host.ts';
 
 /** Clears the mark on every shared read, leaving a plain `dup`. */

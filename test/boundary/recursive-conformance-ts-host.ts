@@ -1,6 +1,6 @@
 // The TypeScript host of recursive-conformance.test.ts (ts-node and ts-browser). It builds the one
 // transcript the other profiles print.
-import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 export const TS_HOST = String.raw`
 import { LaminarThrow } from '../../laminar_generated/program.js';

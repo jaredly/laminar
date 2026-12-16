@@ -1,4 +1,4 @@
-import { fuseAdjacent } from '../../backend/imperative/fusion.ts';
+import { fuseAdjacent } from '@/src/backend/imperative/fusion.ts';
 /** Small target syntax tree. Type annotations are target type syntax, never Laminar source. */
 export type Expression =
     // Migration boundaries are never assumed pure or duplicated by target passes.

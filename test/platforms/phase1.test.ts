@@ -2,20 +2,20 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { detectTarget } from '../../src/backend/host.ts';
+import { detectTarget } from '@/src/backend/host.ts';
 import {
     assembleArtifact,
     localToolchainResolver,
     runArtifact,
     writeEmittedArtifact,
     type BoundaryProfile,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import {
     CLI_CONTRACT,
     emitLocalCli,
     exampleApplication,
     prepareLocalCli,
-} from '../../examples/platforms/portable-cli/prototype.ts';
+} from '@/examples/platforms/portable-cli/prototype.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 

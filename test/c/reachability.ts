@@ -1,5 +1,5 @@
 import { compileSource } from '../backend/checked-source.ts';
-import { wasm32Emscripten } from '../../src/backend/target.ts';
+import { wasm32Emscripten } from '@/src/backend/target.ts';
 import { samples } from '../backend/execution-samples.ts';
 import { batchOf } from '../backend/batches.ts';
 

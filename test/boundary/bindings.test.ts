@@ -6,7 +6,7 @@ import {
     symbolProblem,
     validateBindingFile,
     type BindingFileV1,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import { buildFixture } from './helpers.ts';
 
 const fixture = buildFixture({

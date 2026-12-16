@@ -19,19 +19,19 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { wasmTarget } from '../../src/backend/target.ts';
-import { runArtifact, type CachePolicy } from '../../src/boundary/index.ts';
-import { checkWasmWireSubset } from '../../src/boundary/validate.ts';
-import type { SignatureCheck } from '../../src/boundary/transfer.ts';
-import type { BoundaryDiagnostic, WireTypeGraph } from '../../src/boundary/types.ts';
-import { CompileError } from '../../src/frontend.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { runArtifact, type CachePolicy } from '@/src/boundary/index.ts';
+import { checkWasmWireSubset } from '@/src/boundary/validate.ts';
+import type { SignatureCheck } from '@/src/boundary/transfer.ts';
+import type { BoundaryDiagnostic, WireTypeGraph } from '@/src/boundary/types.ts';
+import { CompileError } from '@/src/frontend.ts';
 import {
     buildArtifact,
     emitArtifact,
     prepareProject,
     runProject,
     type PreparedPlatformProject,
-} from '../../src/platform-project.ts';
+} from '@/src/platform-project.ts';
 
 const roots: string[] = [];
 afterAll(() => {

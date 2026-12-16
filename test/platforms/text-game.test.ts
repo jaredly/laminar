@@ -22,11 +22,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildArtifact, prepareProject } from '../../src/platform-project.ts';
-import { runArtifact } from '../../src/boundary/index.ts';
-import { tsTarget } from '../../src/backend/target.ts';
-import { CompileError } from '../../src/frontend.ts';
-import { decodeKeys } from '../../src/hot/timed-input.ts';
+import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
+import { tsTarget } from '@/src/backend/target.ts';
+import { CompileError } from '@/src/frontend.ts';
+import { decodeKeys } from '@/src/hot/timed-input.ts';
 
 setDefaultTimeout(600_000);
 

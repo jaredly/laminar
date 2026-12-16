@@ -1,5 +1,5 @@
 // The Go host of recursive-conformance.test.ts. It prints the one transcript the other profiles print.
-import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 export const goTypes = (source: string): { error: string } => {
     const error = /type LmOpFailingOutcome = Outcome\[[^,]+, (\w+)\]/.exec(source)?.[1];

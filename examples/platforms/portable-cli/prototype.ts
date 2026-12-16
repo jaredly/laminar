@@ -1,10 +1,10 @@
 // Local package example using production source contracts and hosted declarations.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { preparePlatformProject } from '../../../src/platform.ts';
-import { MemoryModuleHost } from '../../../src/modules.ts';
-import { detectTarget } from '../../../src/backend/host.ts';
-import type { TargetConfig } from '../../../src/backend/target.ts';
+import { preparePlatformProject } from '@/src/platform.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
 import {
     emitBoundary,
     memoryInputMaterializer,
@@ -13,8 +13,8 @@ import {
     type BoundaryProfile,
     type ValidatedBoundary,
     type Validation,
-} from '../../../src/boundary/index.ts';
-import { GENERATED_BINDINGS_PATH, deriveAssemblyFiles } from '../../../src/platform-project.ts';
+} from '@/src/boundary/index.ts';
+import { GENERATED_BINDINGS_PATH, deriveAssemblyFiles } from '@/src/platform-project.ts';
 
 export const CLI_CONTRACT = {
     id: 'local:portable-cli',

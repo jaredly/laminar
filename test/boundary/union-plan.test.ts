@@ -6,13 +6,13 @@ import {
     type BoundarySpec,
     type HostedOperationInput,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { compileBoundary, planTsBoundary } from '../../src/boundary/emit/plan.ts';
+} from '@/src/boundary/index.ts';
+import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
 import type {
     WireAggregatePlan,
     WireUnionPlan,
     WireValuePlan,
-} from '../../src/backend/boundary-plan.ts';
+} from '@/src/backend/boundary-plan.ts';
 import {
     cUnionNames,
     decodeCaseIdentifier,
@@ -21,9 +21,9 @@ import {
     mapConcreteCase,
     tsUnionNames,
     tsUnionTypeText,
-} from '../../src/backend/boundary-wire.ts';
-import type { ConcreteLayout } from '../../src/concrete-ir/concrete-ir.ts';
-import type { SemanticFlow, SemanticType } from '../../src/frontend/elaborated.ts';
+} from '@/src/backend/boundary-wire.ts';
+import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import { bindingFile, buildFixture, validateFixture } from './helpers.ts';
 
 const con = (name: string, ...args: SemanticType[]): SemanticType => ({ tag: 'con', name, args });

@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
-import { builtinTypes } from '../../src/frontend/builtins.ts';
-import { importScheme } from '../../src/typed-ir/lower-typed.ts';
-import { validateBoundary } from '../../src/boundary/validate.ts';
-import { MemoryModuleHost } from '../../src/modules.ts';
-import { preparePlatformProject } from '../../src/platform.ts';
+import { builtinTypes } from '@/src/frontend/builtins.ts';
+import { importScheme } from '@/src/typed-ir/lower-typed.ts';
+import { validateBoundary } from '@/src/boundary/validate.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { preparePlatformProject } from '@/src/platform.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
-import { executionBehavior } from '../../src/execution-behavior.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
+import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
+import { executionBehavior } from '@/src/execution-behavior.ts';
 const source = (path: string, text: string) => ({ id: path, path, text });
 const task = `type Task := {}
 impl Task {
@@ -144,10 +144,10 @@ test('unsupported services and malformed signatures are structural under deferra
     }
 });
 
-import { compileTs, compileProgram } from '../../src/compiler.ts';
-import { buildTs } from '../../src/backends/ts/build.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
+import { compileTs, compileProgram } from '@/src/compiler.ts';
+import { buildTs } from '@/src/backends/ts/build.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 const transfer = 'let c = chanNew()\n spawn(fn () { chanSend(c, 42) })\n chanRecv(c)';
 test('authorized task/channel operations survive ordinary and optimized execution on TS and Go', async () => {
     const p = project(transfer);

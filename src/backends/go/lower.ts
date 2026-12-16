@@ -1,32 +1,32 @@
-import { runtimeDefinition } from '../../runtime-services.ts';
-import { verifyIR } from '../../verification.ts';
-import { isLocal, mapScope } from '../../backend/imperative/statements.ts';
-import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
-import { nativeCallOperation } from '../../backend/native-call.ts';
-import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
-import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '../../reporting.ts';
-import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
+import { runtimeDefinition } from '@/src/runtime-services.ts';
+import { verifyIR } from '@/src/verification.ts';
+import { isLocal, mapScope } from '@/src/backend/imperative/statements.ts';
+import { errorRowMapping, forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
+import { nativeCallOperation } from '@/src/backend/native-call.ts';
+import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
+import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
+import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
 import {
     maxCollectionLength,
     maxCollectionBytes,
     arrayResourceMessage,
-} from '../../resource-limits.ts';
-import { isScalarStorage } from '../../scalars.ts';
+} from '@/src/resource-limits.ts';
+import { isScalarStorage } from '@/src/scalars.ts';
 import { goChar, goSyntax } from './syntax.ts';
 import { goWordHelper } from './words.ts';
 import { goScalars } from './types.ts';
-import { wordConversions, wordOperations } from '../../backend/words.ts';
-import { isIntegerStorage, isWordStorage, scalarTypes, type WordStorage } from '../../scalars.ts';
-import { constructorArity } from '../../concrete-ir/layout-definitions.ts';
-import type { SemanticFlow } from '../../frontend/elaborated.ts';
-import { Declaration, typeDependencies } from '../../backend/reachable.ts';
-import { unionTagNames } from '../../backend/type-names.ts';
+import { wordConversions, wordOperations } from '@/src/backend/words.ts';
+import { isIntegerStorage, isWordStorage, scalarTypes, type WordStorage } from '@/src/scalars.ts';
+import { constructorArity } from '@/src/concrete-ir/layout-definitions.ts';
+import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
+import { Declaration, typeDependencies } from '@/src/backend/reachable.ts';
+import { unionTagNames } from '@/src/backend/type-names.ts';
 import type {
     ConcreteProgram,
     ConcreteBlock,
     ConcreteLayout,
-} from '../../concrete-ir/concrete-ir.ts';
-import { boxLayout, boxedUnion, boxPart } from '../../backend/storage.ts';
+} from '@/src/concrete-ir/concrete-ir.ts';
+import { boxLayout, boxedUnion, boxPart } from '@/src/backend/storage.ts';
 import {
     Storage,
     expression as code,
@@ -44,9 +44,9 @@ import {
     type SlotRef,
     type UnwindStep,
     positions,
-} from '../../typed-ir/typed-ir.ts';
-import { verifyConcreteProgram } from '../../concrete-ir/verify-concrete.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
+} from '@/src/typed-ir/typed-ir.ts';
+import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import {
     printGoStatements,
     identifier,
@@ -55,11 +55,11 @@ import {
     type GoFunction,
 } from './syntax.ts';
 import { goBytes, goPart, goStringRuntime } from './strings.ts';
-import { infixImports, requireImport, usesHost } from '../../runtime-imports.ts';
+import { infixImports, requireImport, usesHost } from '@/src/runtime-imports.ts';
 import { GoNames, functionNames } from './names.ts';
-import { localNames, takesName } from '../../backend/local-names.ts';
+import { localNames, takesName } from '@/src/backend/local-names.ts';
 import { GoLocals } from './locals.ts';
-import { derefText, memberText, same, isExpr, type Expr } from '../../backend/imperative/code.ts';
+import { derefText, memberText, same, isExpr, type Expr } from '@/src/backend/imperative/code.ts';
 import { goTypes, fingerprint } from './types.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { reachableGo } from './reachable.ts';
@@ -67,14 +67,14 @@ import type {
     GoBoundaryExportPlan,
     GoBoundaryOptions,
     WireValuePlan,
-} from '../../backend/boundary-plan.ts';
+} from '@/src/backend/boundary-plan.ts';
 import {
     goUnionNames,
     goUnionTypeName,
     LM_WIRE_MAX_DEPTH,
     mapConcreteCase,
     wireDeep,
-} from '../../backend/boundary-wire.ts';
+} from '@/src/backend/boundary-wire.ts';
 import {
     lowerWritebacks,
     type JoinGroup,
@@ -3853,7 +3853,7 @@ ${joinCode(
             error: string;
             failed: string;
             layout: string;
-            forwarding: readonly import('../../optimized-ir/errors.ts').ErrorRoute[];
+            forwarding: readonly import('@/src/optimized-ir/errors.ts').ErrorRoute[];
             /** Each way into the handler, with the storage it arrives with. */
             edges: {
                 nested: Statement[];

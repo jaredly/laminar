@@ -1,6 +1,6 @@
 import { Linear, Id, IfPart } from './ast.ts';
-import { Op } from '../../parser-generator/lexer.ts';
-import { ActionFault } from '../../parser-generator/grammar-lexer.ts';
+import { Op } from '@/parser-generator/lexer.ts';
+import { ActionFault } from '@/parser-generator/grammar-lexer.ts';
 
 /** Refuse what the grammar matched, because it means nothing. */
 export const fault: (message: string, at?: { loc: number; end?: number }) => never = (
@@ -18,7 +18,7 @@ export const endOf = (part: unknown): { end?: number } => {
     const end = (part as { end?: number } | undefined)?.end;
     return end === undefined ? {} : { end };
 };
-export { decodeChar } from '../../parser-generator/lexer.ts';
+export { decodeChar } from '@/parser-generator/lexer.ts';
 type Data<Expr> = {
     type: 'tmp';
     left: Expr | Data<Expr>;

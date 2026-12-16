@@ -7,10 +7,10 @@
  * To have none, every parameter of the shared fixtures is made `mut` and copied where it is
  * read twice.
  */
-import { checkSource } from '../../src/compiler.ts';
-import { lowerLinearProgram } from '../../src/linear-ir/lower-linear.ts';
-import type { LinearProgram } from '../../src/linear-ir/linear-ir.ts';
-import { verifyLinearProgram } from '../../src/linear-ir/verify-linear.ts';
+import { checkSource } from '@/src/compiler.ts';
+import { lowerLinearProgram } from '@/src/linear-ir/lower-linear.ts';
+import type { LinearProgram } from '@/src/linear-ir/linear-ir.ts';
+import { verifyLinearProgram } from '@/src/linear-ir/verify-linear.ts';
 import { ownedLensProgram } from './owned-lens-programs.ts';
 import { ownedLensSamples } from './owned-lens-samples.ts';
 import { legacySelection } from '../platforms/legacy-host.ts';

@@ -1,11 +1,11 @@
 // Browser-safe source generation for validated platform boundaries. These functions only emit
 // compiler-owned text and IR; they do not read or stage authored host files or run toolchains.
-import { lowerC } from '../../backends/c/lower.ts';
-import { printC } from '../../backends/c/syntax.ts';
-import { lowerGo } from '../../backends/go/lower.ts';
-import { printGo } from '../../backends/go/syntax.ts';
-import { lowerTs } from '../../backends/ts/lower.ts';
-import { referenceExportTypes, referenceValuesSource } from '../../backends/ts/reference.ts';
+import { lowerC } from '@/src/backends/c/lower.ts';
+import { printC } from '@/src/backends/c/syntax.ts';
+import { lowerGo } from '@/src/backends/go/lower.ts';
+import { printGo } from '@/src/backends/go/syntax.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { referenceExportTypes, referenceValuesSource } from '@/src/backends/ts/reference.ts';
 import { joinRelative } from '../assemble/path.ts';
 import { isCProfile, isReferenceAbi, isTsProfile, type ValidatedBoundary } from '../types.ts';
 import { generateC } from './c.ts';

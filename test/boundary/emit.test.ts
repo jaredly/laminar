@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'bun:test';
-import { emitBoundary } from '../../src/boundary/index.ts';
-import { compileBoundary } from '../../src/boundary/emit/plan.ts';
+import { emitBoundary } from '@/src/boundary/index.ts';
+import { compileBoundary } from '@/src/boundary/emit/plan.ts';
 import {
     emitCBoundarySource,
     emitGoBoundarySource,
     emitTsBoundarySource,
-} from '../../src/boundary/emit/source.ts';
-import { runtimeSource } from '../../src/backends/ts/build.ts';
-import { MemoryModuleHost } from '../../src/modules.ts';
-import { preparePlatformProject } from '../../src/platform.ts';
-import { contractCheckTarget, profileForTarget } from '../../src/platform-target.ts';
+} from '@/src/boundary/emit/source.ts';
+import { runtimeSource } from '@/src/backends/ts/build.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { preparePlatformProject } from '@/src/platform.ts';
+import { contractCheckTarget, profileForTarget } from '@/src/platform-target.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';
 

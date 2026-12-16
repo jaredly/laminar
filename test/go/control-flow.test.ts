@@ -1,10 +1,10 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
-import { GoLocals } from '../../src/backends/go/locals.ts';
-import { printGoStatements } from '../../src/backends/go/syntax.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { GoLocals } from '@/src/backends/go/locals.ts';
+import { printGoStatements } from '@/src/backends/go/syntax.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const emit = (source: string) =>
     compileSource(checkedEntry(source), { target: goTarget('test') }).code;

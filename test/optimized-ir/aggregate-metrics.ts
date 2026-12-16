@@ -1,7 +1,7 @@
 import { programMetrics } from './fixtures.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { walkProgram } from '../../src/optimized-ir/walk.ts';
-import type { TypedProgram } from '../../src/typed-ir/typed-ir.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { walkProgram } from '@/src/optimized-ir/walk.ts';
+import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 
 const bytes = (s: string) => Buffer.byteLength(s);
 /** Text observations only, never used by optimization. Top-level declarations are

@@ -1,6 +1,6 @@
 export const wasmRecordSize = (words: number): number =>
     Math.max(8, Math.ceil((words * 4) / 8) * 8);
-import type { ConcreteLayout } from '../../concrete-ir/concrete-ir.ts';
+import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
 /**
  * The boxed wasm32 representation. Aggregate fields are references to values, never inline
  * C structs. A union is a global constructor tag followed by a payload reference. Scalars

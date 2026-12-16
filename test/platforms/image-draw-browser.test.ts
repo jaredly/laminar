@@ -5,20 +5,20 @@
 // compiler's generated codec.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { browserHost } from '../../examples/platforms/image-draw/host/browser/host.ts';
+import { browserHost } from '@/examples/platforms/image-draw/host/browser/host.ts';
 import {
     imageDrawPlatformReducer,
     type ImageDrawPlatformEvent,
     type ImageDrawPlatformState,
-} from '../../examples/platforms/image-draw/host/browser/state.ts';
-import { createBrowserHostAdapter } from '../../src/browser-host-adapter.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { startTypedProgram } from '../../src/eval-typed.ts';
-import { browserPlatform, browserPlatformReducer } from '../../web/browser-platforms.ts';
-import { registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
-import { checkPlaygroundSource } from '../../web/platform.ts';
+} from '@/examples/platforms/image-draw/host/browser/state.ts';
+import { createBrowserHostAdapter } from '@/src/browser-host-adapter.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { startTypedProgram } from '@/src/eval-typed.ts';
+import { browserPlatform, browserPlatformReducer } from '@/web/browser-platforms.ts';
+import { registerPlaygroundFiles } from '@/web/bundled-platforms.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
 // Registers the bundled platforms the strict check and the runners resolve.
-import '../../web/bundled-platform-files.ts';
+import '@/web/bundled-platform-files.ts';
 import { MAIN, MODE, SETTINGS } from './image-draw-fixtures.ts';
 import { baseConfig, validCases } from './image-draw-corpus.ts';
 

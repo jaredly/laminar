@@ -1,4 +1,4 @@
-import { Locals } from '../../backend/imperative/locals.ts';
+import { Locals } from '@/src/backend/imperative/locals.ts';
 import { goSyntax } from './syntax.ts';
 
 /** The shared expression/declaration passes, spelling synthesized code as Go. */

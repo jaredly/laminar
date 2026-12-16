@@ -1,8 +1,8 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const emit = (source: string, specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses }).code;

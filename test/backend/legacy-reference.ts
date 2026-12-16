@@ -1,9 +1,9 @@
-import { isTypeDecl } from '../../src/frontend/ast.ts';
-import { readLines } from '../../parser-generator/lexer.ts';
-import { grammar } from '../../src/frontend/laminar-parser.ts';
-import type { Decl, FlatItem } from '../../src/frontend/ast.ts';
-import { Checker } from '../../src/frontend/check.ts';
-import { evalExpr, dupAt, type Ctx, type Pointer } from '../../src/eval.ts';
+import { isTypeDecl } from '@/src/frontend/ast.ts';
+import { readLines } from '@/parser-generator/lexer.ts';
+import { grammar } from '@/src/frontend/laminar-parser.ts';
+import type { Decl, FlatItem } from '@/src/frontend/ast.ts';
+import { Checker } from '@/src/frontend/check.ts';
+import { evalExpr, dupAt, type Ctx, type Pointer } from '@/src/eval.ts';
 import { legacySelection } from '../platforms/legacy-host.ts';
 
 /** Test adapter only: typed-IR execution itself has no dependency on the legacy evaluator. */

@@ -1,5 +1,5 @@
-import { sourceEscapes } from '../../frontend/display.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
+import { sourceEscapes } from '@/src/frontend/display.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { utf8 } from '../c/strings.ts';
 import type { GoFunction } from './syntax.ts';
 

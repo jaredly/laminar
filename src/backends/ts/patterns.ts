@@ -1,6 +1,6 @@
-import type { IRPattern, EncodedLiteral } from '../../typed-ir/typed-ir.ts';
-import type { SemanticType } from '../../frontend/elaborated.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
+import type { IRPattern, EncodedLiteral } from '@/src/typed-ir/typed-ir.ts';
+import type { SemanticType } from '@/src/frontend/elaborated.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);

@@ -6,25 +6,22 @@
 import { expect, test } from 'bun:test';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import * as effects from '../../src/effects.ts';
-import * as runtimeImportsModule from '../../src/runtime-imports.ts';
-import * as boundaryTypes from '../../src/boundary/types.ts';
-import { builtinTypes } from '../../src/frontend/builtins.ts';
-import { runtimeImports } from '../../src/runtime-imports.ts';
-import { hostServiceEffectSlots, isHostService } from '../../src/host-services.ts';
+import * as effects from '@/src/effects.ts';
+import * as runtimeImportsModule from '@/src/runtime-imports.ts';
+import * as boundaryTypes from '@/src/boundary/types.ts';
+import { builtinTypes } from '@/src/frontend/builtins.ts';
+import { runtimeImports } from '@/src/runtime-imports.ts';
+import { hostServiceEffectSlots, isHostService } from '@/src/host-services.ts';
 import {
     serviceScheme,
     serviceForSlot,
     taskServiceSlots,
     type TaskServiceSlot,
-} from '../../src/runtime-services.ts';
-import {
-    builtinSourceInventory,
-    builtinSourceBindings,
-} from '../../src/frontend/builtin-modules.ts';
-import { checkSource, CompileError } from '../../src/frontend.ts';
-import { importScheme } from '../../src/typed-ir/lower-typed.ts';
-import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
+} from '@/src/runtime-services.ts';
+import { builtinSourceInventory, builtinSourceBindings } from '@/src/frontend/builtin-modules.ts';
+import { checkSource, CompileError } from '@/src/frontend.ts';
+import { importScheme } from '@/src/typed-ir/lower-typed.ts';
+import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import { legacySelection } from './legacy-host.ts';
 
 const srcRoot = new URL('../../src/', import.meta.url).pathname;

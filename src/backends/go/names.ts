@@ -1,10 +1,10 @@
-import type { ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
+import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import {
     NameAllocator,
     functionNames as sharedFunctionNames,
     patternSlots,
     sourceBinding,
-} from '../../backend/names.ts';
+} from '@/src/backend/names.ts';
 
 export { patternSlots, sourceBinding };
 

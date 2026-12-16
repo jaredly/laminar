@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { buildTs, runtimeSource } from '../../src/backends/ts/build.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
+import { buildTs, runtimeSource } from '@/src/backends/ts/build.ts';
 import { phase4Families } from './phase4-families.ts';
 import { phase4Coverage } from './phase4-coverage.ts';
 const canonical = (v: unknown): unknown => {

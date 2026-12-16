@@ -2,10 +2,10 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
-import { cachedBuild } from '../../build-cache.ts';
-import type { TargetConfig } from '../../backend/target.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
-import { parseRun } from '../../backend/protocol.ts';
+import { cachedBuild } from '@/src/build-cache.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { parseRun } from '@/src/backend/protocol.ts';
 
 export type GoBuildOptions = {
     compiler?: string;

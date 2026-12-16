@@ -1,5 +1,5 @@
-import * as shared from '../../backend/storage.ts';
-import type { Expr } from '../../backend/imperative/code.ts';
+import * as shared from '@/src/backend/storage.ts';
+import type { Expr } from '@/src/backend/imperative/code.ts';
 
 /** `address`: this leaf is a live read through that pointer, not a snapshot.
  * `lvalue`: the same storage spelled as an lvalue (otherwise `*address`). */

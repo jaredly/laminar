@@ -1,21 +1,21 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import {
     composeErrorMappings,
     errorRowMapping,
     forwardingErrorRoutes,
-} from '../../src/optimized-ir/errors.ts';
-import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';
-import { graphNodes } from '../../src/optimized-ir/walk.ts';
-import { concreteBlocks, type ConcreteBlock } from '../../src/concrete-ir/concrete-ir.ts';
-import { verifyConcreteProgram } from '../../src/concrete-ir/verify-concrete.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { buildAndRun } from '../../src/backends/c/build.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
+} from '@/src/optimized-ir/errors.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
+import { graphNodes } from '@/src/optimized-ir/walk.ts';
+import { concreteBlocks, type ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
+import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { buildAndRun } from '@/src/backends/c/build.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { executionEnabled } from '../backend/backends.ts';
 import { exampleSource } from './aggregate-fixtures.ts';
 import { observe } from './observations.ts';

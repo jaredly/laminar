@@ -1,10 +1,10 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { emitGo } from '../../src/backends/go/emit.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
-import { GoNames } from '../../src/backends/go/names.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { emitGo } from '@/src/backends/go/emit.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { GoNames } from '@/src/backends/go/names.ts';
 
 const compile = (source: string, specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });

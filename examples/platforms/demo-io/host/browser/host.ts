@@ -6,9 +6,9 @@ import type {
     BrowserPlatformContext,
     BrowserPlatformHost,
     BrowserPlatformRun,
-} from '../../../../../src/browser-platform.ts';
-import type { HostRequest } from '../../../../../src/eval-tasks.ts';
-import { LaminarThrow } from '../../../../../src/backends/ts/runtime.ts';
+} from '@/src/browser-platform.ts';
+import type { HostRequest } from '@/src/eval-tasks.ts';
+import { LaminarThrow } from '@/src/backends/ts/runtime.ts';
 import type { DemoIoPlatformEvent } from './state.ts';
 
 /** The manifest id from `platform.json`; the playground's registries select hosts by it. */

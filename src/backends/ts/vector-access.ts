@@ -19,8 +19,8 @@
  *
  * The analysis never mutates the frozen program and never looks at source or benchmark names.
  */
-import { scalarCopyType } from '../../typed-ir/place-semantics.ts';
-import { useIndex } from '../../optimized-ir/native.ts';
+import { scalarCopyType } from '@/src/typed-ir/place-semantics.ts';
+import { useIndex } from '@/src/optimized-ir/native.ts';
 import {
     isEncodedInt,
     nestedBlocks,
@@ -32,9 +32,9 @@ import {
     type Instruction,
     type SlotRef,
     type ValueId,
-} from '../../typed-ir/typed-ir.ts';
-import type { SemanticType, SemanticFlow } from '../../frontend/elaborated.ts';
-import type { OptimizedProgram } from '../../optimized-ir/optimized-ir.ts';
+} from '@/src/typed-ir/typed-ir.ts';
+import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
+import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
 
 /**
  * A recognized reader. `valueParameter` is the parameter index of the borrowed value container

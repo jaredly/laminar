@@ -8,13 +8,13 @@ import type {
     WireListPlan,
     WireUnionPlan,
     WireValuePlan,
-} from '../../backend/boundary-plan.ts';
+} from '@/src/backend/boundary-plan.ts';
 import {
     commentSafe,
     cRecordTypeName,
     cUnionNames,
     cUnionTypeName,
-} from '../../backend/boundary-wire.ts';
+} from '@/src/backend/boundary-wire.ts';
 import type { ValidatedBoundary } from '../types.ts';
 
 const wireCType = (plan: WireValuePlan): string => {

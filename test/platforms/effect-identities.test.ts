@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../../src/modules.ts';
-import { platformModuleOptions, type LocalPlatform } from '../../src/platform.ts';
-import { declarationIdentity } from '../../src/frontend/identity.ts';
-import { EFFECT_INTERFACE_VERSION, effectPrinter, writeEffects } from '../../src/effects.ts';
-import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from '@/src/modules.ts';
+import { platformModuleOptions, type LocalPlatform } from '@/src/platform.ts';
+import { declarationIdentity } from '@/src/frontend/identity.ts';
+import { EFFECT_INTERFACE_VERSION, effectPrinter, writeEffects } from '@/src/effects.ts';
+import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const declaration = `type Hidden := {}
 impl Hidden { effect Secret }

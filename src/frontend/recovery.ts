@@ -1,7 +1,7 @@
 // What one top-level item that failed means for the items after it, so that each mistake is
 // reported once.
 import type { Diagnostic } from '../diagnostics.ts';
-import type { Node } from '../../parser-generator/lexer.ts';
+import type { Node } from '@/parser-generator/lexer.ts';
 import { isTypeDecl, type Decl, type FlatTopItem, type Linear } from './ast.ts';
 import { captureUses } from './captures.ts';
 

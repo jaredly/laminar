@@ -12,7 +12,7 @@ import {
     rest,
     re,
     manyItems,
-} from '../../parser-generator/grammar-lexer.ts';
+} from '@/parser-generator/grammar-lexer.ts';
 import {
     File,
     TopItem,

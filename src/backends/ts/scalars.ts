@@ -1,9 +1,9 @@
-import type { SemanticType, SemanticFlow } from '../../frontend/elaborated.ts';
-import type { Instance, EncodedLiteral } from '../../typed-ir/typed-ir.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
+import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
+import type { Instance, EncodedLiteral } from '@/src/typed-ir/typed-ir.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from './syntax.ts';
-import { requireImport } from '../../runtime-imports.ts';
-import { nativeNamesInCategory } from '../../native-semantics.ts';
+import { requireImport } from '@/src/runtime-imports.ts';
+import { nativeNamesInCategory } from '@/src/native-semantics.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);

@@ -1,15 +1,15 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { buildTs } from '../../src/backends/ts/build.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { declaredInts, declaredMode } from '../../src/frontend/mode.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
+import { buildTs } from '@/src/backends/ts/build.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { declaredInts, declaredMode } from '@/src/frontend/mode.ts';
 import { stringSamples } from '../backend/string-samples.ts';
 import { conversionSamples } from '../backend/conversion-samples.ts';
 import { backendCorpus } from '../backend/corpus.ts';
 import { phase1Coverage } from './phase1-coverage.ts';
-import type { TypedProgram } from '../../src/typed-ir/typed-ir.ts';
+import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 
 /** Normalize only the test transport, retaining -0/NaN and checked failures. */
 const canonical = (v: unknown): unknown => {
@@ -176,7 +176,7 @@ function swappingProgram(): TypedProgram {
             'fn loop(x, y, n) {let a = dup(~x) + dup(~x)\nlet b = dup(~y) + dup(~y)\nif dup(~n) == 0 then "${a} ${b}" else loop(x, y, n - 1)}\nloop(2, 1.5, 5)',
         ),
     );
-    const visit = (b: import('../../src/typed-ir/typed-ir.ts').IRBlock): void => {
+    const visit = (b: import('@/src/typed-ir/typed-ir.ts').IRBlock): void => {
         for (const i of b.instructions) {
             if (i.op === 'scope') visit(i.body);
             if (i.op === 'case') i.cases.forEach((c) => visit(c.body));

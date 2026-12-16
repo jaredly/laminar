@@ -1,16 +1,16 @@
-import { Locals } from '../../src/backend/imperative/locals.ts';
-import { cSyntax, printStatements as printCStatements } from '../../src/backends/c/syntax.ts';
-import { MemoryModuleHost } from '../../src/modules.ts';
+import { Locals } from '@/src/backend/imperative/locals.ts';
+import { cSyntax, printStatements as printCStatements } from '@/src/backends/c/syntax.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkSource, compileSource, compileTs } from '../backend/checked-source.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { tsTypes } from '../../src/backends/ts/types.ts';
-import { buildTsPackage } from '../../src/backends/ts/build.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { type SemanticType } from '../../src/frontend/elaborated.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { tsTypes } from '@/src/backends/ts/types.ts';
+import { buildTsPackage } from '@/src/backends/ts/build.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { type SemanticType } from '@/src/frontend/elaborated.ts';
 import { exampleSource } from './aggregate-fixtures.ts';
 
 const dual = (source: string) => `// laminar: dual\n${source}`;

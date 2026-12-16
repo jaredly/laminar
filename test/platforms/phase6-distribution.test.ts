@@ -45,7 +45,7 @@ import {
     verifyInstalled,
     withDistribution,
     type Lockfile,
-} from '../../cli/distribution/index.ts';
+} from '@/cli/distribution/index.ts';
 import {
     buildArtifact,
     emitArtifact,
@@ -53,11 +53,11 @@ import {
     prepareProject,
     runProject,
     type PlatformProjectRequest,
-} from '../../src/platform-project.ts';
-import { runArtifact } from '../../src/boundary/index.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { tsTarget } from '../../src/backend/target.ts';
-import { CompileError } from '../../src/frontend.ts';
+} from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { tsTarget } from '@/src/backend/target.ts';
+import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 

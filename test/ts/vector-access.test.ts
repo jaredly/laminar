@@ -3,21 +3,21 @@
 // identical opaque caller. They never assert emitted output: phase 2 must not change lowering.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { checkSource } from '../backend/checked-source.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import type { OptimizedProgram } from '../../src/optimized-ir/optimized-ir.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
 import {
     nestedBlocks,
     type Instruction,
     type IRBlock,
     type ValueId,
-} from '../../src/typed-ir/typed-ir.ts';
-import type { SemanticType } from '../../src/frontend/elaborated.ts';
+} from '@/src/typed-ir/typed-ir.ts';
+import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import {
     analyzeVectorAccess,
     type AccessDecision,
     type VectorAccessAnalysis,
-} from '../../src/backends/ts/vector-access.ts';
+} from '@/src/backends/ts/vector-access.ts';
 import { prepareBenchmark, transparentSources, vectorReadSources } from './vector-read-bench.ts';
 
 setDefaultTimeout(180_000);

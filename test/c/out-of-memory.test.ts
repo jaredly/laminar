@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compileSource } from '../backend/checked-source.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { outOfMemoryExitStatus, outOfMemoryPrefix } from '../../src/resource-limits.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { outOfMemoryExitStatus, outOfMemoryPrefix } from '@/src/resource-limits.ts';
 
 /**
  * Real exhaustion has no portable trigger, so the program is compiled against an

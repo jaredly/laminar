@@ -65,7 +65,7 @@
 // The loader indexes its per-program diagnostics at `trapCode - 10`, so codes below 10 are
 // reserved for these built-in traps and never collide with a program diagnostic.
 
-import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 export const BRIDGE_VERSION = 3;
 /** Largest argument or outcome payload; the generated loader enforces the same 64 MiB cap. */

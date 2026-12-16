@@ -1,6 +1,6 @@
-import { BackendDiagnostic } from '../../backend/target.ts';
-import { parseRun } from '../../backend/protocol.ts';
-import { encodeNumber } from '../../typed-ir/typed-ir.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { parseRun } from '@/src/backend/protocol.ts';
+import { encodeNumber } from '@/src/typed-ir/typed-ir.ts';
 
 /**
  * A standalone entry's value as `runWasmValue` decodes it. `Int` and the unsigned words are

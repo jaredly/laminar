@@ -1,10 +1,10 @@
 // Compile the validated boundary and derive the plain marshalling plans the backends consume.
 // This is a pure function: it optimizes/specializes/lowers the checked program deterministically.
-import { BackendDiagnostic } from '../../backend/target.ts';
-import { prepareProgram } from '../../optimized-ir/optimize.ts';
-import type { OptimizedProgram } from '../../optimized-ir/optimized-ir.ts';
-import { compileOptimizedConcreteProgram } from '../../concrete-ir/lower-concrete.ts';
-import type { ConcreteField, ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
+import { compileOptimizedConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
+import type { ConcreteField, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import {
     BRIDGE_VERSION,
     type WasmBoundary,
@@ -14,8 +14,8 @@ import {
     type WasmWireType,
     type WasmWireUnion,
     type WasmWireValue,
-} from '../../backends/wasm/bridge.ts';
-import type { SemanticType } from '../../frontend/elaborated.ts';
+} from '@/src/backends/wasm/bridge.ts';
+import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type {
     BoundaryErrorCasePlan,
     BoundaryErrorPlan,
@@ -46,7 +46,7 @@ import type {
     WireUnionAlias,
     WireUnionPlan,
     WireValuePlan,
-} from '../../backend/boundary-plan.ts';
+} from '@/src/backend/boundary-plan.ts';
 import {
     LM_WIRE_MAX_DEPTH,
     cUnionNames,
@@ -60,8 +60,8 @@ import {
     tsUnionNames,
     tsUnionTypeName,
     tsUnionTypeText,
-} from '../../backend/boundary-wire.ts';
-import { stableHash } from '../../stable-hash.ts';
+} from '@/src/backend/boundary-wire.ts';
+import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson, compareCodePoints } from '../fingerprint.ts';
 import {
     REFERENCE_HELPER_API_VERSION,

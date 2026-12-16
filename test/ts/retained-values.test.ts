@@ -25,10 +25,10 @@ import {
     planReferenceBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { nominalBaseName, referenceNames } from '../../src/backend/boundary-reference.ts';
-import type { ReferenceDeclarationPlan } from '../../src/backend/boundary-plan.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+} from '@/src/boundary/index.ts';
+import { nominalBaseName, referenceNames } from '@/src/backend/boundary-reference.ts';
+import type { ReferenceDeclarationPlan } from '@/src/backend/boundary-plan.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 
 const roots: string[] = [];
 afterAll(() => {

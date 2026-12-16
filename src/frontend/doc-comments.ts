@@ -5,7 +5,7 @@
 // from one immutable source snapshot. Comments are recovered from the lossless `scanSource`
 // rather than the reader tree, because the reader discards them; the grammar is unchanged.
 
-import { scanSource, type SourceToken } from '../../parser-generator/lexer.ts';
+import { scanSource, type SourceToken } from '@/parser-generator/lexer.ts';
 import type { ParseReport } from '../parse.ts';
 import type { Span } from '../diagnostics.ts';
 import type { TopItem, Type } from './ast.ts';

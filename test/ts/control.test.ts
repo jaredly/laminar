@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { checkSource } from '../backend/checked-source.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { printExpression, type Expression } from '../../src/backends/ts/syntax.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { printExpression, type Expression } from '@/src/backends/ts/syntax.ts';
 import { gate } from './phase6-gate.ts';
 
 const code = (source: string) => lowerTs(checkSource(source)).code;

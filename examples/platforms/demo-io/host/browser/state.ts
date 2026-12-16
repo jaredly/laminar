@@ -7,7 +7,7 @@ import {
     type BrowserPlatformSuspension,
     type ConsolePlatformEvent,
     type ConsolePlatformState,
-} from '../../../../../src/browser-platform.ts';
+} from '@/src/browser-platform.ts';
 
 export function getDemoIoPrompt(suspension?: BrowserPlatformSuspension): string | undefined {
     const payload = suspension?.kind === 'input' ? suspension.payload : undefined;

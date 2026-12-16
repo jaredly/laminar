@@ -9,14 +9,14 @@
 // asks, guided by the shape table, so a recursive type is described once and never expanded.
 // Validation in `fromHost` reuses the wire adapters' helpers (`WIRE_HELPERS`), which are emitted
 // beside it; the structural spellings of ABI 1/2 conversions are unchanged.
-import type { ReferenceBoundaryPlan } from '../../backend/boundary-plan.ts';
+import type { ReferenceBoundaryPlan } from '@/src/backend/boundary-plan.ts';
 import {
     referenceNames,
     referenceShapeTable,
     referenceType,
     referenceValueType,
-} from '../../backend/boundary-reference.ts';
-import { LM_WIRE_MAX_DEPTH } from '../../backend/boundary-wire.ts';
+} from '@/src/backend/boundary-reference.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { WIRE_HELPERS } from './wire.ts';
 
 const q = JSON.stringify;

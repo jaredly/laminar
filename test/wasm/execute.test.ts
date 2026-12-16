@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from '../backend/typed-program.ts';
-import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
-import { wasmTarget } from '../../src/backend/target.ts';
-import { emitWasm } from '../../src/backends/wasm/emit.ts';
-import { runWasm } from '../../src/backends/wasm/run.ts';
+import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { runWasm } from '@/src/backends/wasm/run.ts';
 import { backendCorpus } from '../backend/corpus.ts';
 
 export function compile(source: string) {

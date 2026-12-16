@@ -27,14 +27,14 @@ import {
     prepareProject,
     runProject,
     type PlatformProjectRequest,
-} from '../../src/platform-project.ts';
-import { runArtifact } from '../../src/boundary/index.ts';
+} from '@/src/platform-project.ts';
+import { runArtifact } from '@/src/boundary/index.ts';
 import {
     detectTarget,
     detectTsBrowserTarget,
     detectWasmBrowserTarget,
-} from '../../src/backend/host.ts';
-import { tsTarget, wasm32Emscripten } from '../../src/backend/target.ts';
+} from '@/src/backend/host.ts';
+import { tsTarget, wasm32Emscripten } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import {
     baseConfig as base,

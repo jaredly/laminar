@@ -1,7 +1,7 @@
 // The main-thread view of the `demo-io` browser platform. It may import the playground's shared
 // console UI; the contract itself is a type-only import, so the registries never load React.
 import React from 'react';
-import { FilesPanel } from '../../../../../web/FilesPanel.tsx';
+import { FilesPanel } from '@/web/FilesPanel.tsx';
 import {
     getDemoIoPrompt,
     demoIoPlatformReducer,
@@ -11,8 +11,8 @@ import {
 import type {
     BrowserPlatformView,
     BrowserPlatformViewProps,
-} from '../../../../../web/browser-platform-views.tsx';
-import { ConsoleOutput, ConsoleStatus, consoleKey } from '../../../../../web/console-view.tsx';
+} from '@/web/browser-platform-views.tsx';
+import { ConsoleOutput, ConsoleStatus, consoleKey } from '@/web/console-view.tsx';
 
 function ConsoleLine({
     ref,

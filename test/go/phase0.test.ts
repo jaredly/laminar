@@ -1,9 +1,9 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { describe, it, expect } from 'bun:test';
 import { rm } from 'node:fs/promises';
-import { goTarget, targetConfig, targetKey, BackendDiagnostic } from '../../src/backend/target.ts';
-import { printGo, identifier } from '../../src/backends/go/syntax.ts';
-import { buildAndRunGo, getVersion } from '../../src/backends/go/build.ts';
+import { goTarget, targetConfig, targetKey, BackendDiagnostic } from '@/src/backend/target.ts';
+import { printGo, identifier } from '@/src/backends/go/syntax.ts';
+import { buildAndRunGo, getVersion } from '@/src/backends/go/build.ts';
 
 const goAvailable = executionEnabled('go');
 

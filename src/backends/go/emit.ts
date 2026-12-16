@@ -1,4 +1,4 @@
-import type { ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
+import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { lowerGo } from './lower.ts';
 import { printGo } from './syntax.ts';
 

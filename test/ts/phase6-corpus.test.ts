@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { compileTs, checkSource } from '../backend/checked-source.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
 import { gate, type Sample } from './phase6-gate.ts';
 import coverage from './phase6-coverage.json' with { type: 'json' };
 const sources = new Map<string, Sample>();

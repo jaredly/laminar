@@ -4,7 +4,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { BackendDiagnostic } from '../../backend/target.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 
 export type TsSample = {
     name: string;

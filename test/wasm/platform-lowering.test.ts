@@ -9,9 +9,9 @@ import {
     type BuildBoundaryFixtureInput,
     type Validation,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { wasmTarget } from '../../src/backend/target.ts';
-import { emitWasm } from '../../src/backends/wasm/emit.ts';
+} from '@/src/boundary/index.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import {
     BRIDGE_VERSION,
     readArgumentFrame,
@@ -21,7 +21,7 @@ import {
     writeOutcomeFrame,
     type WasmBoundary,
     type WireJsValue,
-} from '../../src/backends/wasm/bridge.ts';
+} from '@/src/backends/wasm/bridge.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
 
 type WasmPlan = {

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { expected } from './fixtures.ts';
-import { successfulValue } from '../../src/entry-boundary.ts';
+import { successfulValue } from '@/src/entry-boundary.ts';
 const out = resolve(process.argv[2] ?? `/tmp/algorithm-interop-${Date.now()}`);
 mkdirSync(out, { recursive: true });
 const root = import.meta.dir;

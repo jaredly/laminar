@@ -1,23 +1,23 @@
-import * as runtime from '../../src/backends/ts/runtime.ts';
-import * as numeric from '../../src/backends/ts/numeric.ts';
+import * as runtime from '@/src/backends/ts/runtime.ts';
+import * as numeric from '@/src/backends/ts/numeric.ts';
 import { expect, test } from 'bun:test';
 import { checkSource, compileLinear, compileSource } from '../backend/checked-source.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { useIndex } from '../../src/optimized-ir/native.ts';
-import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';
-import { graphNodes, walkProgram } from '../../src/optimized-ir/walk.ts';
-import { expandNativeProgram } from '../../src/optimized-ir/expand.ts';
-import { verifyTypedProgram } from '../../src/typed-ir/verify-ir.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { buildAndRun } from '../../src/backends/c/build.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { goTarget } from '../../src/backend/target.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { useIndex } from '@/src/optimized-ir/native.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
+import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
+import { expandNativeProgram } from '@/src/optimized-ir/expand.ts';
+import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { buildAndRun } from '@/src/backends/c/build.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { goTarget } from '@/src/backend/target.ts';
 import { executionEnabled } from '../backend/backends.ts';
 import { differential } from './observations.ts';
 import { exampleSource } from './aggregate-fixtures.ts';
-import type { Instruction, TypedProgram } from '../../src/typed-ir/typed-ir.ts';
+import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 
 const instructions = (p: TypedProgram) => {
     const result: Instruction[] = [];

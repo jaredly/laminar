@@ -23,17 +23,17 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { wasmTarget } from '../../src/backend/target.ts';
-import { emitWasm } from '../../src/backends/wasm/emit.ts';
-import { generateWasmLoader } from '../../src/backends/wasm/loader.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
 import {
     buildBoundaryFixture,
     planWasmBoundary,
     type BuildBoundaryFixtureInput,
     type EntryPolicy,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { prepareProject, runProject } from '../../src/platform-project.ts';
+} from '@/src/boundary/index.ts';
+import { prepareProject, runProject } from '@/src/platform-project.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
 
 const roots: string[] = [];

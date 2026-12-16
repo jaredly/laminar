@@ -1,8 +1,8 @@
-import type { ConcreteProgram } from '../../concrete-ir/concrete-ir.ts';
-import { layoutNames } from '../../backend/type-names.ts';
+import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
+import { layoutNames } from '@/src/backend/type-names.ts';
 import { GoNames } from './names.ts';
 
-export { fingerprint } from '../../backend/type-names.ts';
+export { fingerprint } from '@/src/backend/type-names.ts';
 
 export const goScalars = {
     char: 'rune',

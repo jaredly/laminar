@@ -1,5 +1,5 @@
-import { LayoutSession, itemsRange } from '../../parser-generator/layout-cursor.ts';
-import { entriesFrom, itemsOf, nodeOfInput } from '../../parser-generator/layout-shape.ts';
+import { LayoutSession, itemsRange } from '@/parser-generator/layout-cursor.ts';
+import { entriesFrom, itemsOf, nodeOfInput } from '@/parser-generator/layout-shape.ts';
 import { isTypeDecl } from '../frontend/ast.ts';
 import { readFileSync, openSync, writeFileSync, readSync, closeSync, existsSync } from 'fs';
 import {
@@ -9,13 +9,13 @@ import {
     readFile,
     readSourceLayout,
     stringify,
-} from '../../parser-generator/lexer.ts';
+} from '@/parser-generator/lexer.ts';
 import { grammar } from '../frontend/laminar-parser.ts';
 import { grammar as ir } from './ir-parser.ts';
 import { Decl, File, FlatItem, Linear } from '../frontend/ast.ts';
 import { Expr } from './expr1.ts';
-import { showFailure, findDeepest, showDeepest } from '../../parser-generator/debugFailures.ts';
-import * as g from '../../parser-generator/grammar-lexer.ts';
+import { showFailure, findDeepest, showDeepest } from '@/parser-generator/debugFailures.ts';
+import * as g from '@/parser-generator/grammar-lexer.ts';
 import { lexpr, linearToExpr } from './decompose.ts';
 import { evalExpr } from './eval.ts';
 

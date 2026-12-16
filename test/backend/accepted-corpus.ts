@@ -3,7 +3,7 @@
  * cases of the `.test.lm` snapshot files.
  */
 import { checkSource } from './checked-source.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import type { Expectation } from './backends.ts';
 import { samples } from './execution-samples.ts';
 import { corpusCases, corpusFiles, rejection } from './lm-corpus.ts';

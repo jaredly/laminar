@@ -1,10 +1,10 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
-import { GoLocals } from '../../src/backends/go/locals.ts';
-import { printGoStatements, type Statement } from '../../src/backends/go/syntax.ts';
+import { GoLocals } from '@/src/backends/go/locals.ts';
+import { printGoStatements, type Statement } from '@/src/backends/go/syntax.ts';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
 
 const print = (locals: GoLocals, body: Statement[]) =>
     printGoStatements(locals.place(body)).join('\n');

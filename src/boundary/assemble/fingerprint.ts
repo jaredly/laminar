@@ -2,7 +2,7 @@
 // every host file in the declared source/include/module trees (including vendor contents),
 // assets, recipes, target/toolchain/SDK identities, effective options and the sanitized build
 // environment all participate. Stage 3 does not implement cache storage or reuse.
-import { stableHash } from '../../stable-hash.ts';
+import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson, compareCodePoints } from '../fingerprint.ts';
 
 export type AssemblyFingerprintFile = {

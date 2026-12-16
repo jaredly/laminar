@@ -2,9 +2,9 @@ import { describe, expect, it } from 'bun:test';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compileWasmSource } from '../backend/checked-source.ts';
-import { runWasm, runWasmStatus, runWasmValue } from '../../src/backends/wasm/run.ts';
-import { formatReplValue, runReplCell } from '../../src/repl.ts';
-import { buildAndRunWasm } from '../../src/backends/wasm/build.ts';
+import { runWasm, runWasmStatus, runWasmValue } from '@/src/backends/wasm/run.ts';
+import { formatReplValue, runReplCell } from '@/src/repl.ts';
+import { buildAndRunWasm } from '@/src/backends/wasm/build.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 
 const run = (source: string) => runWasm(compileWasmSource(checkedEntry(source)).bytes).results[0];

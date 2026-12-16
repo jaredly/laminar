@@ -1,14 +1,14 @@
-import type { Declaration } from '../../backend/reachable.ts';
+import type { Declaration } from '@/src/backend/reachable.ts';
 /** Go spelling of the shared statement tree. Storage decisions belong to lower.ts. */
-import { isExpr } from '../../backend/imperative/code.ts';
-import type { Syntax } from '../../backend/imperative/locals.ts';
-import type { Statement } from '../../backend/imperative/statements.ts';
+import { isExpr } from '@/src/backend/imperative/code.ts';
+import type { Syntax } from '@/src/backend/imperative/locals.ts';
+import type { Statement } from '@/src/backend/imperative/statements.ts';
 
 export type {
     LocalAssignment,
     LocalDeclaration,
     Statement,
-} from '../../backend/imperative/statements.ts';
+} from '@/src/backend/imperative/statements.ts';
 
 /** A `Char` constant is a rune either way; a plain one is spelled as written. */
 export const goChar = (value: string): string => {

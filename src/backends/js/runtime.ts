@@ -1,4 +1,4 @@
-import { markReported, type ReportingDescriptor } from '../../reporting.ts';
+import { markReported, type ReportingDescriptor } from '@/src/reporting.ts';
 /**
  * What emitted JavaScript calls `$`: the natives, in the linear IR's calling convention, and
  * the helpers that patterns need. A native that borrows a lens returns, as any function does,
@@ -8,14 +8,14 @@ import { markReported, type ReportingDescriptor } from '../../reporting.ts';
  * Values are the reference evaluator's: `null` for unit, arrays for tuples and lists, an
  * `Int` as a wrapping `bigint`, a `Float` as a `number`, and tagged objects for the rest.
  */
-import { BackendDiagnostic } from '../../backend/target.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import {
     arrayResourceMessage,
     maxCollectionBytes,
     maxCollectionLength,
-} from '../../resource-limits.ts';
-import type { LinearNative } from '../../linear-ir/lower-linear.ts';
-import { runtimeImportErrors } from '../../runtime-imports.ts';
+} from '@/src/resource-limits.ts';
+import type { LinearNative } from '@/src/linear-ir/lower-linear.ts';
+import { runtimeImportErrors } from '@/src/runtime-imports.ts';
 import {
     charList,
     construct,
@@ -28,7 +28,7 @@ import {
     scalarNative,
     scalarNativeNames,
     type ScalarNativeName,
-} from '../../runtime-values.ts';
+} from '@/src/runtime-values.ts';
 
 export type JsHost = {
     /** Where `write` and `print` go. */
@@ -218,7 +218,7 @@ export function createRuntime(host: JsHost = {}) {
     return {
         natives,
         trap,
-        fatal: (diagnostic: import('../../typed-ir/typed-ir.ts').TrapDiagnostic): never => {
+        fatal: (diagnostic: import('@/src/typed-ir/typed-ir.ts').TrapDiagnostic): never => {
             throw new BackendDiagnostic(
                 diagnostic.code,
                 diagnostic.message,

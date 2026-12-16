@@ -1,5 +1,5 @@
-import { patternSlots, sourceBinding } from '../../backend/names.ts';
-import type { IRFunction, IRUnit } from '../../typed-ir/typed-ir.ts';
+import { patternSlots, sourceBinding } from '@/src/backend/names.ts';
+import type { IRFunction, IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import { identifier } from './syntax.ts';
 
 // Includes internal runtime declarations and lowering helpers, as well as public ABI names.

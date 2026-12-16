@@ -1,33 +1,33 @@
-import { runtimeDefinition } from '../../runtime-services.ts';
-import { verifyIR } from '../../verification.ts';
-import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
-import { nativeCallOperation } from '../../backend/native-call.ts';
-import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
-import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '../../reporting.ts';
-import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
-import { decodeDeclarationIdentity } from '../../frontend/identity.ts';
+import { runtimeDefinition } from '@/src/runtime-services.ts';
+import { verifyIR } from '@/src/verification.ts';
+import { errorRowMapping, forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
+import { nativeCallOperation } from '@/src/backend/native-call.ts';
+import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
+import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
+import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
+import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
 import {
     maxCollectionLength,
     maxCollectionBytes,
     arrayResourceMessage,
     outOfMemoryExitStatus,
     outOfMemoryPrefix,
-} from '../../resource-limits.ts';
-import { constructorArity, spellNominal } from '../../concrete-ir/layout-definitions.ts';
+} from '@/src/resource-limits.ts';
+import { constructorArity, spellNominal } from '@/src/concrete-ir/layout-definitions.ts';
 import {
     Declaration,
     References,
     reachableNames,
     typeDependencies,
-} from '../../backend/reachable.ts';
+} from '@/src/backend/reachable.ts';
 import type {
     ConcreteProgram,
     ConcreteBlock,
     ConcreteLayout,
-} from '../../concrete-ir/concrete-ir.ts';
-import type { SemanticFlow } from '../../frontend/elaborated.ts';
+} from '@/src/concrete-ir/concrete-ir.ts';
+import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import { Storage, type Cell, type Data, type Leaf, type View } from './storage.ts';
-import { boxLayout, boxedUnion, boxPart } from '../../backend/storage.ts';
+import { boxLayout, boxedUnion, boxPart } from '@/src/backend/storage.ts';
 import {
     decodeLiteral,
     isEncodedChar,
@@ -37,37 +37,37 @@ import {
     type SlotRef,
     positions,
     type UnwindStep,
-} from '../../typed-ir/typed-ir.ts';
-import { verifyConcreteProgram } from '../../concrete-ir/verify-concrete.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
+} from '@/src/typed-ir/typed-ir.ts';
+import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { cSyntax, identifier, type Statement, type TranslationUnit } from './syntax.ts';
-import { Locals } from '../../backend/imperative/locals.ts';
-import { derefText, isExpr, memberText, same, type Expr } from '../../backend/imperative/code.ts';
-import { isLocal, isScope, mapScope, visit } from '../../backend/imperative/statements.ts';
+import { Locals } from '@/src/backend/imperative/locals.ts';
+import { derefText, isExpr, memberText, same, type Expr } from '@/src/backend/imperative/code.ts';
+import { isLocal, isScope, mapScope, visit } from '@/src/backend/imperative/statements.ts';
 import { appendFunction, cBytes, stringRuntime, stringType } from './strings.ts';
 import { intOperators, intRuntime } from './numbers.ts';
-import { wordConversions, wordOperations } from '../../backend/words.ts';
-import { isIntegerStorage, isWordStorage } from '../../scalars.ts';
+import { wordConversions, wordOperations } from '@/src/backend/words.ts';
+import { isIntegerStorage, isWordStorage } from '@/src/scalars.ts';
 import { cChar, cScalar, cWord } from './syntax.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
-import { isScalarStorage } from '../../scalars.ts';
-import { importName, infixImports, requireImport, usesHost } from '../../runtime-imports.ts';
-import { functionNames } from '../../backend/names.ts';
-import { localNames, takesName } from '../../backend/local-names.ts';
-import { layoutNames, unionTagNames } from '../../backend/type-names.ts';
+import { isScalarStorage } from '@/src/scalars.ts';
+import { importName, infixImports, requireImport, usesHost } from '@/src/runtime-imports.ts';
+import { functionNames } from '@/src/backend/names.ts';
+import { localNames, takesName } from '@/src/backend/local-names.ts';
+import { layoutNames, unionTagNames } from '@/src/backend/type-names.ts';
 import { CNames, importReserved, cScalars } from './names.ts';
 import type {
     CBoundaryExportPlan,
     CBoundaryOptions,
     WireValuePlan,
-} from '../../backend/boundary-plan.ts';
+} from '@/src/backend/boundary-plan.ts';
 import {
     cUnionNames,
     cUnionTypeName,
     LM_WIRE_MAX_DEPTH,
     mapConcreteCase,
     wireDeep,
-} from '../../backend/boundary-wire.ts';
+} from '@/src/backend/boundary-wire.ts';
 
 type Completion = (body: Statement[]) => void;
 /**
@@ -3342,7 +3342,7 @@ export function lowerC(
                 label: string;
                 error: string;
                 layout: string;
-                forwarding: readonly import('../../optimized-ir/errors.ts').ErrorRoute[];
+                forwarding: readonly import('@/src/optimized-ir/errors.ts').ErrorRoute[];
                 /** Each way into the handler, with the storage it arrives with. */
                 edges: {
                     nested: Statement[];

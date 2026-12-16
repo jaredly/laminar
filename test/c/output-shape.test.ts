@@ -7,7 +7,7 @@ import { checkedEntry } from '../backend/checked-entry.ts';
  */
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { wasm32Emscripten } from '../../src/backend/target.ts';
+import { wasm32Emscripten } from '@/src/backend/target.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string) =>

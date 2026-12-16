@@ -1,9 +1,9 @@
 import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import type { GoFunction } from '../../src/backends/go/syntax.ts';
-import { loopSelfTailCalls } from '../../src/backends/go/tail-calls.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import type { GoFunction } from '@/src/backends/go/syntax.ts';
+import { loopSelfTailCalls } from '@/src/backends/go/tail-calls.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 const dual = (source: string) => `// laminar: dual\n${source}`;
 const emit = (source: string) => compileSource(dual(source), { target: goTarget('test') }).code;

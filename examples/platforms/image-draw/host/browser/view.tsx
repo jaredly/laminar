@@ -7,12 +7,12 @@
 // never user input, and the encoder is evaluated once per descriptor with `new Function` (design
 // decision 6), as the built `ts-browser` product's codec is.
 import React from 'react';
-import { ConsoleStatus } from '../../../../../web/console-view.tsx';
+import { ConsoleStatus } from '@/web/console-view.tsx';
 import type {
     BrowserPlatformView,
     BrowserPlatformViewProps,
-} from '../../../../../web/browser-platform-views.tsx';
-import type { PlatformSchema } from '../../../../../src/browser-platform.ts';
+} from '@/web/browser-platform-views.tsx';
+import type { PlatformSchema } from '@/src/browser-platform.ts';
 import {
     encodeForm,
     formModel,

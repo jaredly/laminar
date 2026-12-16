@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { compileWasmSource, checkSource } from '../backend/checked-source.ts';
-import { runWasm } from '../../src/backends/wasm/run.ts';
-import { checkedEntry, successfulValue } from '../../src/entry-boundary.ts';
-import { printWasm } from '../../src/backends/wasm/print.ts';
-import { lowerWasm } from '../../src/backends/wasm/lower.ts';
-import { encodeWasm } from '../../src/backends/wasm/encode.ts';
+import { runWasm } from '@/src/backends/wasm/run.ts';
+import { checkedEntry, successfulValue } from '@/src/entry-boundary.ts';
+import { printWasm } from '@/src/backends/wasm/print.ts';
+import { lowerWasm } from '@/src/backends/wasm/lower.ts';
+import { encodeWasm } from '@/src/backends/wasm/encode.ts';
 import {
     call,
     func,
@@ -14,20 +14,20 @@ import {
     type Instruction as I,
     type WasmFunction,
     type WasmModule,
-} from '../../src/backends/wasm/syntax.ts';
+} from '@/src/backends/wasm/syntax.ts';
 import {
     reborrowTarget,
     reborrowTargetName,
     transparentLensKind,
-} from '../../src/backends/wasm/runtime.ts';
+} from '@/src/backends/wasm/runtime.ts';
 import { typedProgram } from '../backend/typed-program.ts';
-import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
-import { wasmTarget } from '../../src/backend/target.ts';
+import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
 import {
     concreteBlocks,
     type ConcreteBlock,
     type ConcreteInstruction,
-} from '../../src/concrete-ir/concrete-ir.ts';
+} from '@/src/concrete-ir/concrete-ir.ts';
 import { referenceRun } from '../backend/reference-run.ts';
 
 /**

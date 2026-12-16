@@ -4,8 +4,8 @@
  * reaches is emitted.
  */
 import type { RuntimeFunction } from './strings.ts';
-import { wordBits, wordStorages } from '../../backend/words.ts';
-import type { WordStorage } from '../../scalars.ts';
+import { wordBits, wordStorages } from '@/src/backend/words.ts';
+import type { WordStorage } from '@/src/scalars.ts';
 
 /** The function spelling each wrapping operator, keyed as the shared passes name it. */
 export const intOperators: Record<string, string> = {

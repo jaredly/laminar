@@ -8,9 +8,9 @@ import {
     emitBoundary,
     type BuildBoundaryFixtureInput,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
-import { wasmTarget } from '../../src/backend/target.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
 import { boundaryEffectAliases, cNativeTarget, goNativeTarget } from './helpers.ts';
 const roots: string[] = [];
 afterEach(() => {

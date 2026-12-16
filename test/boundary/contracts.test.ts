@@ -8,7 +8,7 @@ import {
     memoryInputMaterializer,
     parseArtifactDescription,
     writeEmittedArtifact,
-} from '../../src/boundary/index.ts';
+} from '@/src/boundary/index.ts';
 import { buildRich } from './rich.ts';
 import { goNativeTarget } from './helpers.ts';
 const roots: string[] = [];

@@ -1,6 +1,6 @@
 // The C host of recursive-conformance.test.ts, shared by c-native, emscripten-node and wasm-browser.
 // It prints the one transcript the other profiles print (see the test for the script).
-import { LM_WIRE_MAX_DEPTH } from '../../src/backend/boundary-wire.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 export interface CTypes {
     tree: string;

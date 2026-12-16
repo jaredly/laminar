@@ -15,8 +15,8 @@ import {
     type AssemblyResult,
     type BuildOptions,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
-import { computeAssemblyFingerprint } from '../../src/boundary/assemble/fingerprint.ts';
+} from '@/src/boundary/index.ts';
+import { computeAssemblyFingerprint } from '@/src/boundary/assemble/fingerprint.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { buildRich } from './rich.ts';
 import { C_HOST } from './rich-c-host.ts';

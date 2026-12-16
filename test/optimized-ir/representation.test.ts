@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { buildTsPackage } from '../../src/backends/ts/build.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { verifyOptimizedProgram } from '../../src/optimized-ir/verify.ts';
+import { buildTsPackage } from '@/src/backends/ts/build.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
 import {
     printStatements,
     simplifyValues,
     type Expression,
     type Statement,
-} from '../../src/backends/ts/syntax.ts';
+} from '@/src/backends/ts/syntax.ts';
 import { witnesses, programMetrics } from './fixtures.ts';
 import { differential } from './observations.ts';
 import { gate } from '../ts/phase6-gate.ts';

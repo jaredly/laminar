@@ -3,13 +3,13 @@
 // diagnostics. The checks are toolchain-free and adapter-independent, so every case runs
 // against several selections without probing or emitting a foreign artifact.
 import { describe, expect, it } from 'bun:test';
-import { CompileError } from '../../src/frontend.ts';
-import { MemoryModuleHost } from '../../src/modules.ts';
-import { preparePlatformProject } from '../../src/platform.ts';
-import type { TargetConfig } from '../../src/backend/target.ts';
-import { declarationIdentity } from '../../src/frontend/identity.ts';
+import { CompileError } from '@/src/frontend.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { preparePlatformProject } from '@/src/platform.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
+import { declarationIdentity } from '@/src/frontend/identity.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 
 const ROOT = '/app/main.lm';
 const PACKAGE = '/app/pf';

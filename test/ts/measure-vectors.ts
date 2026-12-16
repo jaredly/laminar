@@ -2,8 +2,8 @@
 import { writeFileSync } from 'node:fs';
 import { expect } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
-import { buildTs } from '../../src/backends/ts/build.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
+import { buildTs } from '@/src/backends/ts/build.ts';
 const entries: { name: string; n: number; ints: string; debug: boolean; source: string }[] = [];
 for (const n of [10000, 20000, 40000])
     for (const ints of ['default', 'exact'] as const)

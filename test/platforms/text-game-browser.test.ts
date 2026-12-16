@@ -7,33 +7,33 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HostRequest } from '../../src/eval-tasks.ts';
-import type { Argument, ForeignOperation, Raised } from '../../src/eval-typed.ts';
-import type { HotEvent, HotRequest } from '../../src/hot/protocol.ts';
-import type { ReplWorkerMessage, ReplWorkerRequest } from '../../web/repl-protocol.ts';
-import type { HotDriverWorker } from '../../web/hot-driver.ts';
-import type { ReplDriverWorker } from '../../web/repl-driver.ts';
-import { ReplSession } from '../../web/repl-session.ts';
-import { createBrowserHostAdapter } from '../../src/browser-host-adapter.ts';
-import { LaminarThrow } from '../../src/backends/ts/runtime.ts';
-import { hostedDefinitions } from '../../src/browser-platform.ts';
-import { lists } from '../../src/runtime-values.ts';
-import type { WordValue } from '../../src/typed-ir/typed-ir.ts';
+import type { HostRequest } from '@/src/eval-tasks.ts';
+import type { Argument, ForeignOperation, Raised } from '@/src/eval-typed.ts';
+import type { HotEvent, HotRequest } from '@/src/hot/protocol.ts';
+import type { ReplWorkerMessage, ReplWorkerRequest } from '@/web/repl-protocol.ts';
+import type { HotDriverWorker } from '@/web/hot-driver.ts';
+import type { ReplDriverWorker } from '@/web/repl-driver.ts';
+import { ReplSession } from '@/web/repl-session.ts';
+import { createBrowserHostAdapter } from '@/src/browser-host-adapter.ts';
+import { LaminarThrow } from '@/src/backends/ts/runtime.ts';
+import { hostedDefinitions } from '@/src/browser-platform.ts';
+import { lists } from '@/src/runtime-values.ts';
+import type { WordValue } from '@/src/typed-ir/typed-ir.ts';
 import {
     frameMilliseconds,
     textGameKey,
     textGameOperations,
     textGamePlatformId,
-} from '../../examples/platforms/text-game/host/browser/host.ts';
-import { browserPlatformReducer } from '../../web/browser-platforms.ts';
-import { checkPlaygroundSource } from '../../web/platform.ts';
+} from '@/examples/platforms/text-game/host/browser/host.ts';
+import { browserPlatformReducer } from '@/web/browser-platforms.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
 import {
     textGameFrame,
     textGamePlatformReducer,
     type TextGamePlatformState,
-} from '../../examples/platforms/text-game/host/browser/state.ts';
+} from '@/examples/platforms/text-game/host/browser/state.ts';
 // Registers the bundled platforms the main-thread strict check and both workers resolve.
-import '../../web/bundled-platform-files.ts';
+import '@/web/bundled-platform-files.ts';
 
 setDefaultTimeout(120_000);
 

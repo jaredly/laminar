@@ -6,8 +6,8 @@
  */
 import { expect, it } from 'bun:test';
 import { checkSource, compileLibrary, compileSource } from '../backend/checked-source.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { wasm32Emscripten } from '../../src/backend/target.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
+import { wasm32Emscripten } from '@/src/backend/target.ts';
 import { defined, mentioned } from './reachability.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 

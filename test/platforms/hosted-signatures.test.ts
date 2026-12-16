@@ -2,13 +2,13 @@
 // each hosted operation's checked signature and the platform's resource identities, which is
 // what a shared adapter needs to convert values by declared type.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import type { SemanticFlow, SemanticType } from '../../src/frontend/elaborated.ts';
-import { hostedDefinitions } from '../../src/browser-platform.ts';
-import { registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
-import { checkPlaygroundSource } from '../../web/platform.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
+import { hostedDefinitions } from '@/src/browser-platform.ts';
+import { registerPlaygroundFiles } from '@/web/bundled-platforms.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
 import { MAIN, MODE, SETTINGS } from './image-draw-fixtures.ts';
 // Registers the bundled platforms the strict check resolves.
-import '../../web/bundled-platform-files.ts';
+import '@/web/bundled-platform-files.ts';
 
 setDefaultTimeout(60_000);
 

@@ -2,8 +2,8 @@ import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { checkedEntry, caughtEntry, returned } from '../backend/checked-entry.ts';
 import { compileSource } from '../backend/checked-source.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
 
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;

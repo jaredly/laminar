@@ -26,10 +26,10 @@ import {
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { planReferenceBoundary } from '../../src/boundary/index.ts';
-import { tsTarget } from '../../src/backend/target.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
+} from '@/src/boundary/index.ts';
+import { planReferenceBoundary } from '@/src/boundary/index.ts';
+import { tsTarget } from '@/src/backend/target.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { checkSource } from '../backend/checked-source.ts';
 
 const roots: string[] = [];

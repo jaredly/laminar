@@ -2,14 +2,14 @@
 // result. Schema tests use this because their programs need a module host (the Schema library).
 import { expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { compileProgram, compileTs } from '../../src/compiler.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRun } from '../../src/backends/c/build.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
-import { buildTs } from '../../src/backends/ts/build.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
-import type { TypedProgram } from '../../src/typed-ir/typed-ir.ts';
+import { compileProgram, compileTs } from '@/src/compiler.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { buildAndRun } from '@/src/backends/c/build.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
+import { buildTs } from '@/src/backends/ts/build.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
+import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import { backendAvailable, normalize } from './backends.ts';
 
 export type ModuleBackend = 'reference' | 'native' | 'go' | 'ts';

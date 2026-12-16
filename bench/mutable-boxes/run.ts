@@ -3,9 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { cpus, platform, arch, release } from 'node:os';
-import { checkSource, compileProgram, buildCompiled } from '../../src/compiler.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
+import { checkSource, compileProgram, buildCompiled } from '@/src/compiler.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { workload } from './workloads.ts';
 
 const args = process.argv.slice(2);

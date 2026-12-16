@@ -29,9 +29,9 @@ import {
     emitProject,
     prepareProject,
     type PlatformProjectRequest,
-} from '../../src/platform-project.ts';
-import { tsTarget } from '../../src/backend/target.ts';
-import { CompileError } from '../../src/frontend.ts';
+} from '@/src/platform-project.ts';
+import { tsTarget } from '@/src/backend/target.ts';
+import { CompileError } from '@/src/frontend.ts';
 
 setDefaultTimeout(600_000);
 

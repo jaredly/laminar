@@ -1,6 +1,6 @@
-import { executeTypedProgram, type ReferenceValue } from '../../src/eval-typed.ts';
-import { BackendDiagnostic } from '../../src/backend/target.ts';
-import type { TypedProgram } from '../../src/typed-ir/typed-ir.ts';
+import { executeTypedProgram, type ReferenceValue } from '@/src/eval-typed.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 
 /** Semantic observations, not an instruction trace: rewrites may change step counts. */
 export function observe(program: TypedProgram, options: { maxSteps?: number } = {}) {

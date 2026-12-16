@@ -1,4 +1,4 @@
-import type { TypedProgram } from '../../typed-ir/typed-ir.ts';
+import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import { lowerTs, type TsOptions } from './lower.ts';
 import * as runtime from './runtime.ts';
 import * as numeric from './numeric.ts';

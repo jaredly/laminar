@@ -19,15 +19,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import { createFilesystemModuleHost } from '../../src/module-filesystem.ts';
-import { ModuleHostError } from '../../src/module-path.ts';
-import type { ImportRequest, ModuleHost } from '../../src/modules.ts';
-import type { SourceUnit } from '../../src/sources.ts';
-import { CompileError } from '../../src/frontend.ts';
-import type {
-    PlatformProjectRequest,
-    PreparedPlatformProject,
-} from '../../src/platform-project.ts';
+import { createFilesystemModuleHost } from '@/src/module-filesystem.ts';
+import { ModuleHostError } from '@/src/module-path.ts';
+import type { ImportRequest, ModuleHost } from '@/src/modules.ts';
+import type { SourceUnit } from '@/src/sources.ts';
+import { CompileError } from '@/src/frontend.ts';
+import type { PlatformProjectRequest, PreparedPlatformProject } from '@/src/platform-project.ts';
 import { DistributionError } from './archive.ts';
 import {
     MODULES_DIRECTORY,

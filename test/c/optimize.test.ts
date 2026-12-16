@@ -1,10 +1,10 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { wasm32Emscripten } from '../../src/backend/target.ts';
-import { emitC } from '../../src/backends/c/emit.ts';
-import { buildAndRun } from '../../src/backends/c/build.ts';
-import { verifyConcreteProgram } from '../../src/concrete-ir/verify-concrete.ts';
+import { wasm32Emscripten } from '@/src/backend/target.ts';
+import { emitC } from '@/src/backends/c/emit.ts';
+import { buildAndRun } from '@/src/backends/c/build.ts';
+import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 
 const samples = [
     ['called', '{let u = ()\n let f = fn (x) {let v = u\n x + 1}\n f(2)}', 3],

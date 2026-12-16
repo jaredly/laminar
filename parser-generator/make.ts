@@ -46,7 +46,7 @@ if (highlightOut)
             file.value,
             {
                 lib,
-                metadata: '../../parser-generator/highlight-metadata.ts',
+                metadata: '@/parser-generator/highlight-metadata.ts',
             },
             laminarCaptures,
             laminarKeywords,

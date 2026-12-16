@@ -2,11 +2,11 @@
 // call-scoped borrows. Contract checking is toolchain-free, so acceptance and diagnostics run
 // against every adapter without building a foreign artifact.
 import { describe, expect, it } from 'bun:test';
-import { CompileError } from '../../src/frontend.ts';
-import { MemoryModuleHost } from '../../src/modules.ts';
-import { preparePlatformProject } from '../../src/platform.ts';
-import type { TargetConfig } from '../../src/backend/target.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+import { CompileError } from '@/src/frontend.ts';
+import { MemoryModuleHost } from '@/src/modules.ts';
+import { preparePlatformProject } from '@/src/platform.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 
 const ROOT = '/app/main.lm';

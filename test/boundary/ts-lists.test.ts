@@ -19,8 +19,8 @@ import {
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
-} from '../../src/boundary/index.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+} from '@/src/boundary/index.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 
 const roots: string[] = [];
 afterAll(() => {

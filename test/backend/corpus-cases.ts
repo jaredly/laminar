@@ -1,9 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { executeTypedProgram } from '../../src/eval-typed.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { checkSource, compileSource } from './checked-source.ts';
-import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
+import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
 import { checkedEntry, caughtEntry } from './checked-entry.ts';
 import { batchOf } from './batches.ts';
 import { samples, type ExecutionSample } from './execution-samples.ts';

@@ -1,5 +1,5 @@
-import { buildBoundaryFixture } from '../../src/boundary/index.ts';
-import { wasmTarget } from '../../src/backend/target.ts';
+import { buildBoundaryFixture } from '@/src/boundary/index.ts';
+import { wasmTarget } from '@/src/backend/target.ts';
 import { boundaryEffectAliases, cNativeTarget } from './helpers.ts';
 
 const cTarget = cNativeTarget;

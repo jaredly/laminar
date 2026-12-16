@@ -13,12 +13,8 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import {
-    buildBoundaryFixture,
-    emitBoundary,
-    type EmittedBoundary,
-} from '../../src/boundary/index.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+import { buildBoundaryFixture, emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 
 const roots: string[] = [];
 afterAll(() => {

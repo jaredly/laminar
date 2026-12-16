@@ -8,7 +8,7 @@
 // under the layout of the rule that was traced. It is split where the layout splits it, by
 // comparing the classes of the gaps inside it; no grouped tree of the source is ever built.
 // What the grammar made of each part comes from the trace's evidence, asked by range.
-import type { CompiledLayout } from '../../parser-generator/layout.ts';
+import type { CompiledLayout } from '@/parser-generator/layout.ts';
 import {
     LayoutSession,
     atomAt,
@@ -17,17 +17,17 @@ import {
     rangeSpan,
     sequenceRange,
     type SequenceRange,
-} from '../../parser-generator/layout-cursor.ts';
-import type { PatternKind } from '../../parser-generator/layout.ts';
-import { adaptInput } from '../../parser-generator/legacy-input.ts';
-import type { Node } from '../../parser-generator/lexer.ts';
+} from '@/parser-generator/layout-cursor.ts';
+import type { PatternKind } from '@/parser-generator/layout.ts';
+import { adaptInput } from '@/parser-generator/legacy-input.ts';
+import type { Node } from '@/parser-generator/lexer.ts';
 import {
     MatchLimit,
     type Failure,
     type Trace,
     type MatchLimits,
-} from '../../parser-generator/grammar-lexer.ts';
-import type { MatchInput } from '../../parser-generator/layout-cursor.ts';
+} from '@/parser-generator/grammar-lexer.ts';
+import type { MatchInput } from '@/parser-generator/layout-cursor.ts';
 import type { Diagnostic, Span } from '../diagnostics.ts';
 import { grammar } from './laminar-parser.ts';
 

@@ -10,12 +10,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import {
-    buildBoundaryFixture,
-    emitBoundary,
-    type EmittedBoundary,
-} from '../../src/boundary/index.ts';
-import { wasm32Emscripten } from '../../src/backend/target.ts';
+import { buildBoundaryFixture, emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import { wasm32Emscripten } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from './helpers.ts';
 

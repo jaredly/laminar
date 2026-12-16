@@ -1,8 +1,8 @@
 // `emitBoundary`: inventory generated code and a declarative assembly recipe. This adapter
 // supplies the TypeScript runtime text from disk; browser callers can use `source.ts` directly.
-import { stableHash, stableHashBytes } from '../../stable-hash.ts';
-import { runtimeSource } from '../../backends/ts/build.ts';
-import { LM_WASM_RECURSIVE_STACK_BYTES } from '../../backend/boundary-wire.ts';
+import { stableHash, stableHashBytes } from '@/src/stable-hash.ts';
+import { runtimeSource } from '@/src/backends/ts/build.ts';
+import { LM_WASM_RECURSIVE_STACK_BYTES } from '@/src/backend/boundary-wire.ts';
 import { canonicalCheckedProgram, canonicalJson, compareCodePoints } from '../fingerprint.ts';
 import type {
     AssemblyCNativeSection,
@@ -18,9 +18,9 @@ import {
     stageModulePath,
 } from '../assemble/path.ts';
 import { planWasmBoundary } from './plan.ts';
-import { generateWasmLoader } from '../../backends/wasm/loader.ts';
-import { BRIDGE_VERSION } from '../../backends/wasm/bridge.ts';
-import { emitWasm } from '../../backends/wasm/emit.ts';
+import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
+import { BRIDGE_VERSION } from '@/src/backends/wasm/bridge.ts';
+import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { isCProfile, isDirectWasmProfile } from '../types.ts';
 import { emitCBoundarySource, emitGoBoundarySource, emitTsBoundarySource } from './source.ts';
 import type {

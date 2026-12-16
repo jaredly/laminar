@@ -17,8 +17,8 @@ import {
     prepareProject,
     profileForTarget,
     runProject,
-} from '../../src/platform-project.ts';
-import { tsTarget, wasm32Emscripten } from '../../src/backend/target.ts';
+} from '@/src/platform-project.ts';
+import { tsTarget, wasm32Emscripten } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 

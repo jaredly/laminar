@@ -5,9 +5,9 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
 import {
     aggregateNames,
     aggregateSamples,

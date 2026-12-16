@@ -3,11 +3,11 @@
 // hosted operation returning a platform resource (like `Canvas.create`) used to emit the
 // TypeScript assertion `as const` into that text, which `new Function` rejects.
 import { expect, it } from 'bun:test';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { checkPlaygroundSource } from '../../web/platform.ts';
-import { registerBundledPlatform } from '../../web/bundled-platforms.ts';
-import '../../web/bundled-platform-files.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { checkPlaygroundSource } from '@/web/platform.ts';
+import { registerBundledPlatform } from '@/web/bundled-platforms.ts';
+import '@/web/bundled-platform-files.ts';
 
 // A tiny ABI-2 platform whose one hosted operation returns a resource handle.
 registerBundledPlatform('js-mode-test', {

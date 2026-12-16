@@ -7,11 +7,7 @@
  * It is deliberately not part of `src/`: production checking has no such selection, so a
  * platformless program cannot resolve `print`, `spawn`, `!Sleep` or any other removed name.
  */
-import {
-    declarationIdentity,
-    definitionIdentity,
-    unitIdentity,
-} from '../../src/frontend/identity.ts';
+import { declarationIdentity, definitionIdentity, unitIdentity } from '@/src/frontend/identity.ts';
 import {
     createServiceBinding,
     freezePlatformSelection,
@@ -23,8 +19,8 @@ import {
     type RuntimeAuthority,
     type RuntimeServiceBinding,
     type TaskServiceSlot,
-} from '../../src/runtime-services.ts';
-import { importScheme } from '../../src/typed-ir/lower-typed.ts';
+} from '@/src/runtime-services.ts';
+import { importScheme } from '@/src/typed-ir/lower-typed.ts';
 
 const ownerId = 'test:legacy-host';
 const modulePath = (owner: string) => `package/${encodeURIComponent(ownerId)}/${owner}.lm`;
@@ -97,7 +93,7 @@ export function legacySelection(linearTypes = false): ResolvedPlatformSelection 
     const bindings = new Map<
         string,
         {
-            scheme: import('../../src/frontend/types.ts').Scheme;
+            scheme: import('@/src/frontend/types.ts').Scheme;
             definition: string;
             validated: true;
         }

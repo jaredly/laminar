@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
-import { prepareProgram } from '../../src/optimized-ir/optimize.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { tsCompilerOptions } from '../../src/backends/ts/build.ts';
-import { detectTarget } from '../../src/backend/host.ts';
-import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRun } from '../../src/backends/c/build.ts';
-import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { tsCompilerOptions } from '@/src/backends/ts/build.ts';
+import { detectTarget } from '@/src/backend/host.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { buildAndRun } from '@/src/backends/c/build.ts';
+import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 import { aggregateSamples, aggregateNames, exampleSource } from './aggregate-fixtures.ts';
 import { captureAggregate, run } from './capture-aggregate.ts';
@@ -162,7 +162,7 @@ test('errors: host IO failure during each cleanup is caught exactly once', () =>
         expect(run(true).closes).toBe(2);
     }
 });
-import { executeTypedProgram } from '../../src/eval-typed.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 const execute = (p: ReturnType<typeof checkSource>, stdout: (s: string) => void) =>
     executeTypedProgram(p, { stdout });
 

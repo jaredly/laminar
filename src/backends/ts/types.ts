@@ -1,13 +1,13 @@
-import type { SemanticType, SemanticFlow } from '../../frontend/elaborated.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
+import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
 import {
     constructorsOfType,
     nominalCase,
     mapSemantic,
     typeKey,
     type IRScheme,
-} from '../../typed-ir/typed-ir.ts';
-import { OPENED } from '../../frontend/elaborated.ts';
+} from '@/src/typed-ir/typed-ir.ts';
+import { OPENED } from '@/src/frontend/elaborated.ts';
 import { TsNames, genericName } from './names.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {

@@ -7,9 +7,9 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { platform } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { TargetConfig } from '../../backend/target.ts';
-import { targetKey } from '../../backend/target.ts';
-import { stableHash } from '../../stable-hash.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
+import { targetKey } from '@/src/backend/target.ts';
+import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
 import type { BoundaryProfile } from '../types.ts';
 

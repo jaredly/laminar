@@ -11,10 +11,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Diagnostic } from '../../src/diagnostics.ts';
-import { CompileError } from '../../src/frontend.ts';
-import { prepareProject } from '../../src/platform-project.ts';
-import { tsTarget } from '../../src/backend/target.ts';
+import type { Diagnostic } from '@/src/diagnostics.ts';
+import { CompileError } from '@/src/frontend.ts';
+import { prepareProject } from '@/src/platform-project.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 
 const roots: string[] = [];
 afterAll(() => {

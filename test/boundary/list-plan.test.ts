@@ -8,17 +8,17 @@ import {
     type BoundarySpec,
     type HostedOperationInput,
     type ValidatedBoundary,
-} from '../../src/boundary/index.ts';
-import { compileBoundary, planTsBoundary } from '../../src/boundary/emit/plan.ts';
-import { generateC } from '../../src/boundary/emit/c.ts';
-import { generateGo } from '../../src/boundary/emit/go.ts';
+} from '@/src/boundary/index.ts';
+import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
+import { generateC } from '@/src/boundary/emit/c.ts';
+import { generateGo } from '@/src/boundary/emit/go.ts';
 import type {
     WireAggregatePlan,
     WireListPlan,
     WireValuePlan,
-} from '../../src/backend/boundary-plan.ts';
-import { tsWireType } from '../../src/backend/boundary-wire.ts';
-import type { SemanticFlow, SemanticType } from '../../src/frontend/elaborated.ts';
+} from '@/src/backend/boundary-plan.ts';
+import { tsWireType } from '@/src/backend/boundary-wire.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import { bindingFile, buildFixture, validateFixture } from './helpers.ts';
 
 const con = (name: string, ...args: SemanticType[]): SemanticType => ({ tag: 'con', name, args });

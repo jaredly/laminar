@@ -1,6 +1,6 @@
 /** The Go helper of each unsigned word operation: see `backend/words.ts`. */
-import { wordBits } from '../../backend/words.ts';
-import type { WordStorage } from '../../scalars.ts';
+import { wordBits } from '@/src/backend/words.ts';
+import type { WordStorage } from '@/src/scalars.ts';
 import type { Statement } from './syntax.ts';
 
 export type WordHelper = { signature: string; body: Statement[] };

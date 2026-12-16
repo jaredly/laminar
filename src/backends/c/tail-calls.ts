@@ -5,14 +5,14 @@
  * anything that points into it, such as a lens on a local: the next pass would write over
  * what it points at. Such a call stays a call.
  */
-import { isExpr } from '../../backend/imperative/code.ts';
-import { flatten, loopTailCalls, type TailDialect } from '../../backend/imperative/tail-calls.ts';
+import { isExpr } from '@/src/backend/imperative/code.ts';
+import { flatten, loopTailCalls, type TailDialect } from '@/src/backend/imperative/tail-calls.ts';
 import {
     expressions,
     isLocal,
     visit,
     type Statement,
-} from '../../backend/imperative/statements.ts';
+} from '@/src/backend/imperative/statements.ts';
 
 /**
  * The address of a local, or of part of one, however it is parenthesized, and so also of a

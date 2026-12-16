@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
-import { analyzeProgram, MemoryModuleHost } from '../../src/modules.ts';
+import { analyzeProgram, MemoryModuleHost } from '@/src/modules.ts';
 import {
     checkPlatformApplication,
     loadPlatformConfig,
     platformModuleOptions,
     selectPlatformAdapter,
     type LocalPlatform,
-} from '../../src/platform.ts';
+} from '@/src/platform.ts';
 const platform: LocalPlatform = {
     schemaVersion: 1,
     id: 'local:cli',
@@ -121,7 +121,7 @@ test('rejects duplicate keys and unsupported schema versions', () => {
     ).toThrow('schemaVersion');
 });
 
-import { type PlatformProjectInput, preparePlatformProject } from '../../src/platform.ts';
+import { type PlatformProjectInput, preparePlatformProject } from '@/src/platform.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 const contract = {
     id: '/pf/platform.lm',

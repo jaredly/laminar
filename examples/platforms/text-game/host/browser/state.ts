@@ -6,7 +6,7 @@ import {
     type BrowserPlatformReducer,
     type ConsolePlatformEvent,
     type ConsolePlatformState,
-} from '../../../../../src/browser-platform.ts';
+} from '@/src/browser-platform.ts';
 
 export interface TextGamePlatformState extends ConsolePlatformState {
     frame: string;

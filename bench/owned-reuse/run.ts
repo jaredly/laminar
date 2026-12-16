@@ -13,8 +13,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { checkSource, compileProgram, buildCompiled } from '../../src/compiler.ts';
-import { detectTarget } from '../../src/backend/host.ts';
+import { checkSource, compileProgram, buildCompiled } from '@/src/compiler.ts';
+import { detectTarget } from '@/src/backend/host.ts';
 
 const args = process.argv.slice(2);
 const flag = (name: string, fallback: string) => {

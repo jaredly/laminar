@@ -1,6 +1,6 @@
-import type { IRPattern, IRScheme } from '../../typed-ir/typed-ir.ts';
-import { constructorsOfType } from '../../typed-ir/typed-ir.ts';
-import type { SemanticType } from '../../frontend/elaborated.ts';
+import type { IRPattern, IRScheme } from '@/src/typed-ir/typed-ir.ts';
+import { constructorsOfType } from '@/src/typed-ir/typed-ir.ts';
+import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type { Expression, Statement } from './syntax.ts';
 
 /** Only unguarded heads can share a switch. Payload tests stay ordered: a tag

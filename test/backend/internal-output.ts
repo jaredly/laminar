@@ -5,7 +5,7 @@
  * should prefer the in-repo test platform (`test/platforms/test-host.ts`).
  */
 import { legacySelection } from '../platforms/legacy-host.ts';
-import type { CompilerServiceBindings } from '../../src/runtime-services.ts';
+import type { CompilerServiceBindings } from '@/src/runtime-services.ts';
 
 /** Whether a fixture refers to either former output global as a bare name. */
 export function needsInternalOutput(source: string): boolean {

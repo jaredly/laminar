@@ -1,13 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { buildTs, runtimeSource } from '../../src/backends/ts/build.ts';
-import { emitTs } from '../../src/backends/ts/emit.ts';
-import { identifier, Names, printModule } from '../../src/backends/ts/syntax.ts';
-import {
-    createRuntime,
-    EMPTY,
-    LaminarTrap,
-    resultProtocol,
-} from '../../src/backends/ts/runtime.ts';
+import { buildTs, runtimeSource } from '@/src/backends/ts/build.ts';
+import { emitTs } from '@/src/backends/ts/emit.ts';
+import { identifier, Names, printModule } from '@/src/backends/ts/syntax.ts';
+import { createRuntime, EMPTY, LaminarTrap, resultProtocol } from '@/src/backends/ts/runtime.ts';
 import { fixtureModule, debugModule } from './fixture.ts';
 
 const checks = [

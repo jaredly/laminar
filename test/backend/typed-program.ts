@@ -1,12 +1,12 @@
-import { checkingOrder, prepareFile } from '../../src/frontend/dependencies.ts';
-import { readLines } from '../../parser-generator/lexer.ts';
-import { grammar } from '../../src/frontend/laminar-parser.ts';
-import type { Linear, TopItem } from '../../src/frontend/ast.ts';
-import { Checker } from '../../src/frontend/check.ts';
-import { lowerTypedProgram } from '../../src/typed-ir/lower-typed.ts';
-import type { Elaboration } from '../../src/frontend/elaborated.ts';
-import type { TypeEnvironment } from '../../src/frontend/infer.ts';
-import { declaredMode, policyFor } from '../../src/frontend/mode.ts';
+import { checkingOrder, prepareFile } from '@/src/frontend/dependencies.ts';
+import { readLines } from '@/parser-generator/lexer.ts';
+import { grammar } from '@/src/frontend/laminar-parser.ts';
+import type { Linear, TopItem } from '@/src/frontend/ast.ts';
+import { Checker } from '@/src/frontend/check.ts';
+import { lowerTypedProgram } from '@/src/typed-ir/lower-typed.ts';
+import type { Elaboration } from '@/src/frontend/elaborated.ts';
+import type { TypeEnvironment } from '@/src/frontend/infer.ts';
+import { declaredMode, policyFor } from '@/src/frontend/mode.ts';
 import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
 
 /**
@@ -45,7 +45,7 @@ export function typedProgram(
     source: string,
     opts?: {
         environment?: TypeEnvironment;
-        serviceBindings?: import('../../src/runtime-services.ts').CompilerServiceBindings;
+        serviceBindings?: import('@/src/runtime-services.ts').CompilerServiceBindings;
     },
 ) {
     // A `// laminar: dual` pragma selects the dual language, as it does for the compiler.

@@ -1,8 +1,8 @@
-import { runtimeDefinition } from '../../runtime-services.ts';
-import { verifyIR } from '../../verification.ts';
-import { cleanupPermissions } from '../../optimized-ir/permissions.ts';
-import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
-import { reportingDescriptors, reportingDescriptor } from '../../reporting.ts';
+import { runtimeDefinition } from '@/src/runtime-services.ts';
+import { verifyIR } from '@/src/verification.ts';
+import { cleanupPermissions } from '@/src/optimized-ir/permissions.ts';
+import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
+import { reportingDescriptors, reportingDescriptor } from '@/src/reporting.ts';
 import { matchStatements } from './control.ts';
 import { patternLowering } from './patterns.ts';
 import { tsTypes } from './types.ts';
@@ -10,9 +10,9 @@ import { TsNames, genericName, localNames } from './names.ts';
 import { scalarLowering } from './scalars.ts';
 import { focusBacking, type SymbolicView } from './views.ts';
 import { analyzeVectorAccess, type AccessDecision } from './vector-access.ts';
-import { prepareProgram } from '../../optimized-ir/optimize.ts';
-import { verifyOptimizedProgram } from '../../optimized-ir/verify.ts';
-import type { OptimizedProgram, OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
+import type { OptimizedProgram, OptimizationOptions } from '@/src/optimized-ir/optimized-ir.ts';
 import {
     nestedBlocks,
     wrapperStep,
@@ -29,12 +29,12 @@ import {
     type Instruction,
     type SlotRef,
     type UnwindStep,
-} from '../../typed-ir/typed-ir.ts';
-import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/elaborated.ts';
-import { BackendDiagnostic } from '../../backend/target.ts';
-import { requireImport } from '../../runtime-imports.ts';
-import type { TsBoundaryOptions, WireValuePlan } from '../../backend/boundary-plan.ts';
-import { tsWireType } from '../../backend/boundary-wire.ts';
+} from '@/src/typed-ir/typed-ir.ts';
+import { UNWRAP, type SemanticType, type SemanticFlow } from '@/src/frontend/elaborated.ts';
+import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { requireImport } from '@/src/runtime-imports.ts';
+import type { TsBoundaryOptions, WireValuePlan } from '@/src/backend/boundary-plan.ts';
+import { tsWireType } from '@/src/backend/boundary-wire.ts';
 import {
     WIRE_HELPERS,
     needsAdapter,
@@ -44,9 +44,9 @@ import {
     unionAdapters,
     unionsIn,
 } from './wire.ts';
-import { countUses } from '../../optimized-ir/native.ts';
-import { nativeNamesInCategory } from '../../native-semantics.ts';
-import { definitionTableKey, unitSchemeFingerprint } from '../../hot/fingerprint.ts';
+import { countUses } from '@/src/optimized-ir/native.ts';
+import { nativeNamesInCategory } from '@/src/native-semantics.ts';
+import { definitionTableKey, unitSchemeFingerprint } from '@/src/hot/fingerprint.ts';
 import {
     identifier,
     printExpression,

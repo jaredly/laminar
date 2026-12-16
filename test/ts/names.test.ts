@@ -5,10 +5,10 @@ import {
     checkProgram,
     MemoryModuleHost,
 } from '../backend/checked-source.ts';
-import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
-import { TsNames } from '../../src/backends/ts/names.ts';
-import { buildTsPackage } from '../../src/backends/ts/build.ts';
+import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
+import { TsNames } from '@/src/backends/ts/names.ts';
+import { buildTsPackage } from '@/src/backends/ts/build.ts';
 import { gate } from './phase6-gate.ts';
 
 test('names are injective and disambiguate source spellings that resemble suffixes', () => {

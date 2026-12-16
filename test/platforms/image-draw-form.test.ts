@@ -13,13 +13,13 @@ import {
     type EncodeInput,
     type FormControl,
     type FormValues,
-} from '../../examples/platforms/image-draw/host/browser/form.ts';
-import { formModel as standaloneFormModel } from '../../examples/platforms/image-draw/host/ts-browser/form.ts';
-import { imageDrawPlatformReducer } from '../../examples/platforms/image-draw/host/browser/state.ts';
-import { browserPlatformView } from '../../web/browser-platform-views.tsx';
-import { checkPlaygroundSource } from '../../web/platform.ts';
+} from '@/examples/platforms/image-draw/host/browser/form.ts';
+import { formModel as standaloneFormModel } from '@/examples/platforms/image-draw/host/ts-browser/form.ts';
+import { imageDrawPlatformReducer } from '@/examples/platforms/image-draw/host/browser/state.ts';
+import { browserPlatformView } from '@/web/browser-platform-views.tsx';
+import { checkPlaygroundSource } from '@/web/platform.ts';
 // Registers the bundled packages and the sibling application's modules.
-import '../../web/bundled-platform-files.ts';
+import '@/web/bundled-platform-files.ts';
 import { baseConfig } from './image-draw-corpus.ts';
 
 // The application lives beside the platform package: an application and a platform must have

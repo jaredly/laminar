@@ -1,7 +1,7 @@
 // Stage 2 types: the pure, deterministic result of `emitBoundary`. Nothing here performs I/O;
 // stage 3 consumes the files and the declarative recipe and does the assembling.
-import type { TargetConfig } from '../../backend/target.ts';
-import type { OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
+import type { OptimizationOptions } from '@/src/optimized-ir/optimized-ir.ts';
 import type { AssemblyAsset, BoundaryProfile } from '../types.ts';
 
 /** An explicit additional generated-input fingerprint supplied by the caller. */

@@ -13,17 +13,17 @@ import { CompileError } from '../frontend.ts';
 import type { Mode } from '../frontend/mode.ts';
 import type { ForeignOperation } from '../eval-typed.ts';
 import { defaultPlatformId } from '../platform.ts';
-import { checkPlaygroundSource, playgroundPromptChecker } from '../../web/platform.ts';
-import { playgroundRoot, registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
+import { checkPlaygroundSource, playgroundPromptChecker } from '@/web/platform.ts';
+import { playgroundRoot, registerPlaygroundFiles } from '@/web/bundled-platforms.ts';
 import {
     MemoryFiles,
     demoIoOperations,
     demoIoPlatformId,
-} from '../../examples/platforms/demo-io/host/browser/host.ts';
+} from '@/examples/platforms/demo-io/host/browser/host.ts';
 import {
     textGameOperations,
     textGamePlatformId,
-} from '../../examples/platforms/text-game/host/browser/host.ts';
+} from '@/examples/platforms/text-game/host/browser/host.ts';
 import { createBrowserHostAdapter } from '../browser-host-adapter.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';

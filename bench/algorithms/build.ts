@@ -1,6 +1,6 @@
 import { baseline } from './implementations.ts';
 import { variantControls } from './fixtures.ts';
-import { checkedEntry } from '../../src/entry-boundary.ts';
+import { checkedEntry } from '@/src/entry-boundary.ts';
 // Invoked in a fresh Bun process by the runner. Never part of execution samples.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

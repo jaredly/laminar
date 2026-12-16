@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkSource } from '../backend/checked-source.ts';
-import { lowerTs } from '../../src/backends/ts/lower.ts';
+import { lowerTs } from '@/src/backends/ts/lower.ts';
 import { programMetrics } from './fixtures.ts';
 
 const root = join(import.meta.dir, '../..');
