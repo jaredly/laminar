@@ -54,7 +54,7 @@ Change `BrowserPlatformRun` in `src/browser-platform.ts`.
 ### Phase 6 — Port portable-cli and text-game (simple) (done)
 Run `bun test ./test/web-platforms.test.ts` and the text-game tests.
 
-### Phase 7 — Port demo-io and image-draw (complex)
+### Phase 7 — Port demo-io and image-draw (complex) (done)
 Files, Random, input/key and resource handles. Run `bun test ./test/platforms/demo-io.test.ts` and
 `./test/platforms/image-draw-browser.test.ts`.
 

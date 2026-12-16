@@ -6,11 +6,11 @@ import { readFileSync } from 'node:fs';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { registerBundledPlatform } from '../web/bundled-platforms.ts';
 import {
-    demoIoForeign,
+    demoIoOperations,
     demoIoPlatformId,
-    demoIoHostOperations,
     MemoryFiles,
 } from '../examples/platforms/demo-io/host/browser/host.ts';
+import { createBrowserHostAdapter } from '../src/browser-host-adapter.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { checkReplCell, runReplCell } from '../src/repl.ts';
@@ -29,6 +29,18 @@ const demoIoExamples = [
     'tic-tac-toe',
     'tic-tac-toe-pure',
 ].map((name) => `${name}.lm`);
+
+/** Both engines' bindings for the demo-io operations over `files`, writing console text to `out`. */
+function demoIoAdapter(
+    checked: ReturnType<typeof checkPlaygroundSource>,
+    files: MemoryFiles,
+    out: (text: string) => void = () => {},
+) {
+    return createBrowserHostAdapter(demoIoOperations(out, files), {
+        hosted: checked.hosted,
+        program: checked.program,
+    });
+}
 
 /** The mandelbrot demo at a size a test can afford. */
 const small = (name: string) =>
@@ -66,8 +78,8 @@ it('runs mandelbrot on the reference evaluator and writes a bitmap to memory', (
     const files = new MemoryFiles();
     let output = '';
     const execution = startTypedProgram(checked.program, {
-        foreign: demoIoForeign(checked.hosted!.operations, files),
-        stdout: (text) => void (output += text),
+        foreign: demoIoAdapter(checked, files, (text) => void (output += text)).foreign,
+        stdout: () => {},
         maxSteps: Infinity,
     });
     expect(execution.next()).toMatchObject({ done: true, value: 0 });
@@ -81,7 +93,7 @@ it('runs mandelbrot as compiled TypeScript and writes the same bitmap', () => {
     const checked = checkPlaygroundSource(source);
     const reference = new MemoryFiles();
     const referenceRun = startTypedProgram(checked.program, {
-        foreign: demoIoForeign(checked.hosted!.operations, reference),
+        foreign: demoIoAdapter(checked, reference).foreign,
         stdout: () => {},
         maxSteps: Infinity,
     });
@@ -92,7 +104,7 @@ it('runs mandelbrot as compiled TypeScript and writes the same bitmap', () => {
     const compiled = compileTsJavaScript(
         checked.program,
         { suspending: true, hostOperations: checked.hosted!.hostOperations },
-        demoIoHostOperations((text) => void (output += text), files),
+        demoIoAdapter(checked, files, (text) => void (output += text)).hostOperations,
     );
     const run = compiled.program.startProgram({ stdout: () => {} });
     expect(run.next()).toMatchObject({ done: true });
@@ -116,8 +128,8 @@ fn main() {
 `);
     let output = '';
     const execution = startTypedProgram(checked.program, {
-        foreign: demoIoForeign(checked.hosted!.operations, files),
-        stdout: (text) => void (output += text),
+        foreign: demoIoAdapter(checked, files, (text) => void (output += text)).foreign,
+        stdout: () => {},
         maxSteps: Infinity,
     });
     expect(execution.next()).toEqual({ done: false, value: { op: 'input' } });
@@ -194,7 +206,7 @@ it('checks a prompt against a bundled document with its names, aliases and polic
         onProgram: () => runs++,
         runtime: {
             stdout: (text) => void (output += text),
-            foreign: demoIoForeign(documentChecked.hosted!.operations, new MemoryFiles()),
+            foreign: demoIoAdapter(documentChecked, new MemoryFiles()).foreign,
         },
     });
     expect(outcome.kind).toBe('value');

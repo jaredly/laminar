@@ -1,8 +1,7 @@
 // Phase 6a of docs/plans/browser-platform-general.md: the `image-draw` browser host and reducer.
-// The corpus application runs on both in-process engines through one host: the reference
-// evaluator's borrow lenses and nominal `Rgb` wrapper and the compiled runtime's bare bigint
-// handle and plain record are normalized by the host, and both emit the corpus's 32x24 RGBA
-// surface. The view and form are phase 6b; this test builds the canonical bytes with the
+// The corpus application runs on both in-process engines through one host: the host sees plain
+// values (number Int, bare bigint handle, `{r, g, b, a}` record) through the browser host
+// adapter, and both engines emit the corpus's 32x24 RGBA surface. The view and form are phase 6b; this test builds the canonical bytes with the
 // compiler's generated codec.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -12,11 +11,9 @@ import {
     type ImageDrawPlatformEvent,
     type ImageDrawPlatformState,
 } from '../../examples/platforms/image-draw/host/browser/state.ts';
-import { hostedDefinitions } from '../../src/browser-platform.ts';
+import { createBrowserHostAdapter } from '../../src/browser-host-adapter.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { startTypedProgram } from '../../src/eval-typed.ts';
-import { fieldNames } from '../../src/runtime-values.ts';
-import type { WordValue } from '../../src/typed-ir/typed-ir.ts';
 import { browserPlatform, browserPlatformReducer } from '../../web/browser-platforms.ts';
 import { registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
 import { checkPlaygroundSource } from '../../web/platform.ts';
@@ -64,31 +61,9 @@ type Captured = { name: string; args: readonly unknown[] };
 type Event = ImageDrawPlatformEvent;
 
 /**
- * Snapshot an argument when the call arrives. A borrow lens is a live view of a place and the
- * program moves the resource on `release`; the nominal record wrapper's parts are moved too, and
- * a record array carries its field names beside it in a `WeakMap`. Capturing the shapes here keeps
- * the assertions about what each engine passed, not what survived the run.
- */
-function captureArg(value: unknown): unknown {
-    if (!value || typeof value !== 'object') return value;
-    if ((value as { kind?: string }).kind === 'lens')
-        return { kind: 'lens', peek: captureArg((value as { peek(): unknown }).peek()) };
-    if ((value as { kind?: string }).kind === 'word') {
-        const word = value as WordValue;
-        return { kind: 'word', type: word.type, value: word.value };
-    }
-    if (Array.isArray(value)) {
-        const names = fieldNames.get(value);
-        return { record: value.map(captureArg), ...(names ? { names: [...names] } : {}) };
-    }
-    if (Array.isArray((value as { items?: unknown }).items))
-        return { items: (value as { items: unknown[] }).items.map(captureArg) };
-    return value;
-}
-
-/**
- * Run one engine through the playground host. Each host operation is wrapped so the test can pin
- * the argument shape its engine passes; the pixels and exit events are what the view folds.
+ * Run one engine through the playground host and the browser host adapter. The host's operations
+ * are wrapped so the test can pin the plain values both engines hand it; the pixels and exit
+ * events are what the view folds.
  */
 function run(
     source: string,
@@ -107,19 +82,22 @@ function run(
         snapshot: undefined,
         args,
     });
-    const names = new Map(
-        [...hostedDefinitions(checked.hosted!.operations)].map(([name, id]) => [id, name]),
+    const recording = Object.fromEntries(
+        Object.entries(host.operations!).map(([name, operation]) => [
+            name,
+            (...values: any[]) => {
+                captured.push({ name, args: values });
+                return (operation as (...values: any[]) => unknown)(...values);
+            },
+        ]),
     );
+    const adapter = createBrowserHostAdapter(recording, {
+        hosted: checked.hosted,
+        program: checked.program,
+    });
     if (engine === 'reference') {
-        const foreign = new Map(host.foreign!);
-        for (const [id, hook] of foreign) {
-            foreign.set(id, (hookArgs, hookHost) => {
-                captured.push({ name: names.get(id)!, args: hookArgs.map(captureArg) });
-                return hook(hookArgs, hookHost);
-            });
-        }
         const execution = startTypedProgram(checked.program, {
-            foreign,
+            foreign: adapter.foreign,
             stdout: () => {},
             maxSteps: Infinity,
         });
@@ -127,17 +105,10 @@ function run(
         host.finishDocument!(step.value, true);
         return { events, captured, step };
     }
-    const raw: Record<string, (...values: any[]) => unknown> = host.hostOperations!;
-    const operations: typeof raw = {};
-    for (const [symbol, operation] of Object.entries(raw))
-        operations[symbol] = (...values: any[]) => {
-            captured.push({ name: symbol, args: values.map(captureArg) });
-            return operation(...values);
-        };
     const compiled = compileTsJavaScript(
         checked.program,
         { suspending: true, hostOperations: checked.hosted!.hostOperations },
-        operations,
+        adapter.hostOperations,
     );
     const execution = compiled.program.startProgram({ stdout: () => {} });
     const step = execution.next();
@@ -204,63 +175,23 @@ describe('the image-draw browser host', () => {
         });
     }
 
-    it('pins the reference argument shapes the host normalizes', () => {
-        const outcome = run(appSource, 'reference', defaultsBytes());
-        const call = (name: string) => outcome.captured.find((one) => one.name === name)!;
+    for (const engine of ['reference', 'ts'] as const) {
+        it(`hands the host the same plain values (${engine})`, () => {
+            const outcome = run(appSource, engine, defaultsBytes());
+            const call = (name: string) => outcome.captured.find((one) => one.name === name)!;
 
-        // `Canvas.create(Int, Int)`: Int is a bigint on the reference evaluator.
-        expect(call('Canvas.create').args).toEqual([32n, 24n]);
-
-        // `putPixel(~Canvas, Int, Int, Rgb)`: the borrow is a lens over the host's returned
-        // WordValue; the nominal wrapper carries the record array in sorted name order.
-        const [handle, x, y, rgb] = call('Canvas.putPixel').args as any[];
-        expect(handle).toEqual({
-            kind: 'lens',
-            peek: { kind: 'word', type: 'U32', value: 1n },
+            // Int is a number, a canvas is a bare bigint handle, and `Rgb` is a plain record.
+            expect(call('Canvas.create').args).toEqual([32, 24]);
+            expect(call('Canvas.putPixel').args).toEqual([
+                1n,
+                0,
+                0,
+                { r: 200, g: 180, b: 160, a: 255 },
+            ]);
+            expect(call('Canvas.present').args).toEqual([1n]);
+            expect(call('Canvas.release').args).toEqual([1n]);
         });
-        expect([x, y]).toEqual([0n, 0n]);
-        // The nominal wrapper carries the record array in sorted name order; the names travel
-        // beside the array, so the host maps fields by name, not by position.
-        expect(rgb).toEqual({
-            items: [
-                {
-                    record: [
-                        { kind: 'word', type: 'U8', value: 255n },
-                        { kind: 'word', type: 'U8', value: 160n },
-                        { kind: 'word', type: 'U8', value: 180n },
-                        { kind: 'word', type: 'U8', value: 200n },
-                    ],
-                    names: ['a', 'b', 'g', 'r'],
-                },
-            ],
-        });
-
-        // `present(~Canvas)` is a borrow; `release(mut Canvas)` is the owned handle.
-        expect(call('Canvas.present').args[0]).toEqual({
-            kind: 'lens',
-            peek: { kind: 'word', type: 'U32', value: 1n },
-        });
-        expect(call('Canvas.release').args[0]).toEqual({
-            kind: 'word',
-            type: 'U32',
-            value: 1n,
-        });
-    });
-
-    it('pins the compiled argument shapes the host normalizes', () => {
-        const outcome = run(appSource, 'ts', defaultsBytes());
-        const call = (name: string) => outcome.captured.find((one) => one.name === name)!;
-
-        expect(call('create').args).toEqual([32, 24]);
-        expect(call('putPixel').args).toEqual([
-            1n,
-            0,
-            0,
-            { items: [{ a: 255, b: 160, g: 180, r: 200 }] },
-        ]);
-        expect(call('present').args).toEqual([1n]);
-        expect(call('release').args).toEqual([1n]);
-    });
+    }
 
     it('reports the schema error for the empty call and exits 2', () => {
         for (const engine of ['reference', 'ts'] as const) {

@@ -17,7 +17,7 @@ import { checkPlaygroundSource, playgroundPromptChecker } from '../../web/platfo
 import { playgroundRoot, registerPlaygroundFiles } from '../../web/bundled-platforms.ts';
 import {
     MemoryFiles,
-    demoIoForeign,
+    demoIoOperations,
     demoIoPlatformId,
 } from '../../examples/platforms/demo-io/host/browser/host.ts';
 import {
@@ -160,21 +160,23 @@ export function runHotCommand(request: HotCommandRequest): number {
         if (key === foreignKey) return;
         foreignKey = key;
         foreign.clear();
-        if (!operations) return;
-        if (platform === demoIoPlatformId) {
-            for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))
-                foreign.set(id, operation);
-        } else if (platform === textGamePlatformId && checked.hosted) {
-            const adapter = createBrowserHostAdapter(
-                textGameOperations(showFrame, (kind, payload) => ({
-                    op: 'platform',
-                    kind,
-                    payload,
-                })),
-                { hosted: checked.hosted, program: checked.program },
-            );
-            for (const [id, operation] of adapter.foreign) foreign.set(id, operation);
-        }
+        if (!checked.hosted) return;
+        const platformOperations =
+            platform === demoIoPlatformId
+                ? demoIoOperations((text) => void process.stdout.write(text), files, { seed })
+                : platform === textGamePlatformId
+                  ? textGameOperations(showFrame, (kind, payload) => ({
+                        op: 'platform',
+                        kind,
+                        payload,
+                    }))
+                  : undefined;
+        if (!platformOperations) return;
+        const adapter = createBrowserHostAdapter(platformOperations, {
+            hosted: checked.hosted,
+            program: checked.program,
+        });
+        for (const [id, operation] of adapter.foreign) foreign.set(id, operation);
     };
 
     const checkOptions = (documentPath: string) => ({
