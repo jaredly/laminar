@@ -1,5 +1,7 @@
 // Worker-safe host registry. Platform packages select hosts by their manifest IDs, not their
-// installation paths; no host implementation or React view is loaded from user source.
+// installation paths; no host implementation or React view is loaded from user source. The hosts
+// and reducers are generated from the platform packages by `bun run web:platforms`.
+export { defaultPlatformId } from '../src/platform.ts';
 import { defaultPlatformId } from '../src/platform.ts';
 import {
     consolePlatformReducer,
@@ -9,18 +11,9 @@ import {
     type BrowserPlatformRun,
     type ConsolePlatformEvent,
 } from '../src/browser-platform.ts';
+import { generatedBrowserHosts } from './browser-platforms.generated.ts';
 // Re-exported for the workers and drivers, which reach the contract through the registry.
 export type { BrowserPlatformContext, BrowserPlatformHost, BrowserPlatformRun };
-
-import { demoIoPlatformReducer } from '../examples/platforms/demo-io/host/browser/state.ts';
-import { textGamePlatformReducer } from '../examples/platforms/text-game/host/browser/state.ts';
-import {
-    browserHost as textGameBrowserHost,
-    textGamePlatformId,
-} from '../examples/platforms/text-game/host/browser/host.ts';
-import { browserHost as demoIoBrowserHost } from '../examples/platforms/demo-io/host/browser/host.ts';
-
-export { defaultPlatformId, textGamePlatformId };
 
 /**
  * Why a platform application cannot run in the browser. The host registry decides which
@@ -40,8 +33,7 @@ const consoleHost = ({ emit }: BrowserPlatformContext): BrowserPlatformRun => ({
 
 const reducers = new Map<string, BrowserPlatformReducer>([
     [defaultPlatformId, consolePlatformReducer],
-    ['local:demo-io', demoIoPlatformReducer],
-    [textGamePlatformId, textGamePlatformReducer],
+    ...generatedBrowserHosts.map((host) => [host.id, host.reducer] as const),
 ]);
 
 /** The React-free reducer of a platform, by manifest id. */
@@ -59,7 +51,4 @@ export function registerBrowserPlatform(host: BrowserPlatformHost) {
 export const browserPlatform = (id: string): BrowserPlatformHost | undefined => hosts.get(id);
 
 registerBrowserPlatform({ id: defaultPlatformId, createHost: consoleHost });
-// The platform's manifest id; the host lives with its package (phase 3 generates this from it).
-registerBrowserPlatform({ id: 'local:demo-io', ...demoIoBrowserHost });
-// The platform's manifest id; the host lives with its package (phase 3 generates this from it).
-registerBrowserPlatform({ id: 'local:text-game', ...textGameBrowserHost });
+for (const { package: _package, ...host } of generatedBrowserHosts) registerBrowserPlatform(host);

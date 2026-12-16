@@ -65,6 +65,16 @@ export interface BrowserPlatformHost {
     createHost(context: BrowserPlatformContext): BrowserPlatformRun;
 }
 
+/**
+ * One generated registry entry (`web/browser-platforms.generated.ts`): a package's browser host
+ * and its reducer. `package` is the package's path relative to `examples/platforms`, kept for
+ * diagnostics only.
+ */
+export interface BrowserPlatformEntry extends BrowserPlatformHost {
+    package: string;
+    reducer: BrowserPlatformReducer<any, any>;
+}
+
 /** A platform schema requirement: a descriptor and the runtime that encodes input for it. */
 export type PlatformSchema = { name: string; descriptor: unknown; runtime: string };
 

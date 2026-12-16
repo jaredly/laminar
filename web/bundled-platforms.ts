@@ -25,6 +25,7 @@ const examplesPlatformRoot = `${playgroundRoot}/platforms/`;
 const files = new Map<string, string>();
 const platformRoots = new Map<string, string>();
 let moduleHost: MemoryModuleHost | undefined;
+const platformIds = new Map<string, string>();
 
 /** Map an example catalog ID to its authored path, or use main.lm for a starter/custom source. */
 export function playgroundSourcePath(exampleId?: string): string {
@@ -53,7 +54,9 @@ export function registerPlaygroundFiles(inventory: PlatformFiles) {
         files.set(path, text);
         if (path.endsWith('/platform.json')) {
             const directory = moduleDirectory(path);
-            platformRoots.set(platformName(directory), directory);
+            const name = platformName(directory);
+            if (platformRoots.get(name) !== directory) platformIds.delete(name);
+            platformRoots.set(name, directory);
         }
     }
     moduleHost = undefined;
@@ -129,6 +132,16 @@ export function bundledPlatformProject(name: string) {
         contract: source('platform.lm'),
         host: playgroundModuleHost(),
     };
+}
+
+/** The manifest id of a discovered package; cached until a later registration moves the package. */
+export function bundledPlatformId(name: string): string {
+    let id = platformIds.get(name);
+    if (id === undefined) {
+        id = loadPlatformConfig(bundledPlatformProject(name).config).id;
+        platformIds.set(name, id);
+    }
+    return id;
 }
 
 /**

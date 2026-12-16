@@ -3,16 +3,13 @@
 import type { ComponentType } from 'react';
 import { defaultPlatformId } from '../src/platform.ts';
 import { DefaultConsoleView } from './console-view.tsx';
-import { browserView as demoIoBrowserView } from '../examples/platforms/demo-io/host/browser/view.tsx';
-import { browserView as textGameBrowserView } from '../examples/platforms/text-game/host/browser/view.tsx';
+import { generatedBrowserViews } from './browser-platform-views.generated.tsx';
 import type { ReplDriverStatus } from './repl-driver.ts';
 import type { ReplSuspensionToken } from './repl-protocol.ts';
 import {
     consolePlatformReducer,
     type BrowserPlatformReducer,
     type BrowserPlatformSuspension,
-    type ConsolePlatformEvent,
-    type ConsolePlatformState,
 } from '../src/browser-platform.ts';
 
 export interface BrowserPlatformViewProps<State, Event> {
@@ -43,16 +40,18 @@ export interface BrowserPlatformView<
     View: ComponentType<BrowserPlatformViewProps<State, Event>>;
 }
 
-const consoleView: BrowserPlatformView<ConsolePlatformState, ConsolePlatformEvent> = {
+/** One generated registry entry (`web/browser-platform-views.generated.tsx`). */
+export type BrowserPlatformViewEntry = BrowserPlatformView<any, any> & { id: string };
+
+const consoleView: BrowserPlatformViewEntry = {
     ...consolePlatformReducer,
+    id: defaultPlatformId,
     label: 'Console',
     View: DefaultConsoleView,
 };
-const views = new Map<string, BrowserPlatformView<any, any>>([
-    [defaultPlatformId, consoleView],
-    ['local:demo-io', demoIoBrowserView],
-    // The platform's manifest id; the view lives with its package (phase 3 generates this).
-    ['local:text-game', textGameBrowserView],
+const views = new Map<string, BrowserPlatformViewEntry>([
+    [consoleView.id, consoleView],
+    ...generatedBrowserViews.map((view) => [view.id, view] as const),
 ]);
 
 export const browserPlatformView = (id: string) => views.get(id);

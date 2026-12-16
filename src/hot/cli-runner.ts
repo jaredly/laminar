@@ -20,7 +20,10 @@ import {
     demoIoForeign,
     demoIoPlatformId,
 } from '../../examples/platforms/demo-io/host/browser/host.ts';
-import { textGameForeign } from '../../examples/platforms/text-game/host/browser/host.ts';
+import {
+    textGameForeign,
+    textGamePlatformId,
+} from '../../examples/platforms/text-game/host/browser/host.ts';
 import { runHotCli, type HotCliHost } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
@@ -156,7 +159,7 @@ export function runHotCommand(request: HotCommandRequest): number {
         if (platform === demoIoPlatformId) {
             for (const [id, operation] of demoIoForeign(operations, files, seed, undefined))
                 foreign.set(id, operation);
-        } else if (platform === 'local:text-game') {
+        } else if (platform === textGamePlatformId) {
             for (const [id, operation] of textGameForeign(operations, showFrame))
                 foreign.set(id, operation);
         }
@@ -188,11 +191,11 @@ export function runHotCommand(request: HotCommandRequest): number {
         if (
             platform !== defaultPlatformId &&
             platform !== demoIoPlatformId &&
-            platform !== 'local:text-game'
+            platform !== textGamePlatformId
         )
             return {
                 ok: false,
-                message: `hot reload needs a Node host for ${platform}; only laminar:default, local:demo-io and local:text-game are available in this landing`,
+                message: `hot reload needs a Node host for ${platform}; only ${defaultPlatformId}, ${demoIoPlatformId} and ${textGamePlatformId} are available in this landing`,
             };
         selectForeign(platform, checked.hosted?.operations);
 

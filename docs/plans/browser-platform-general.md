@@ -278,6 +278,8 @@ Targeted tests: `bun test ./test/platforms/text-game-browser.test.ts`,
 
 ### 3. Generate the registries — **simple**
 
+Status: complete.
+
 - `scripts/bundle-browser-platforms.ts`: glob `examples/platforms/**/host/browser/host.ts`, read the
   adjacent `platform.json` id, detect `view.tsx`/`state.ts`, and emit the two generated modules.
   Export a `generate()` and an output-path constant like the existing bundle script.

@@ -1,5 +1,14 @@
 import { expect, it } from 'bun:test';
+import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import {
+    collectBrowserPackages,
+    generateHosts,
+    generateViews,
+    hostsOutputPath,
+    viewsOutputPath,
+} from '../scripts/bundle-browser-platforms.ts';
 import { collectPlaygroundFiles } from '../scripts/bundle-playground-platforms.ts';
 import { bundledPlaygroundFiles } from '../web/bundled-platform-files.ts';
 import {
@@ -9,7 +18,10 @@ import {
     prepareBundledPlatform,
     selectedBundledPlatform,
 } from '../web/bundled-platforms.ts';
-import { browserPlatform } from '../web/browser-platforms.ts';
+import { browserPlatform, browserPlatformReducer } from '../web/browser-platforms.ts';
+import { generatedBrowserHosts } from '../web/browser-platforms.generated.ts';
+import { generatedBrowserViews } from '../web/browser-platform-views.generated.tsx';
+import { consolePlatformReducer } from '../src/browser-platform.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 
 it('embeds the current platform compiler inputs without host assets', () => {
@@ -87,4 +99,61 @@ it('marks a bundled platform runnable only when the browser registry has its hos
         readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8'),
     );
     expect(browserPlatform(demo.hosted!.platform)).toBeDefined();
+});
+
+it('generates the browser registries from the platform packages on disk', () => {
+    // Run `bun run web:platforms` after adding or moving a browser host.
+    expect(readFileSync(hostsOutputPath, 'utf8')).toBe(generateHosts());
+    expect(readFileSync(viewsOutputPath, 'utf8')).toBe(generateViews());
+
+    const packages = collectBrowserPackages();
+    const hostIds = packages.map((one) => one.id);
+    expect(new Set(hostIds).size).toBe(hostIds.length);
+    expect(generatedBrowserHosts.map((host) => host.id).sort()).toEqual([...hostIds].sort());
+    for (const host of generatedBrowserHosts) {
+        const found = packages.find((one) => one.id === host.id)!;
+        expect(host.package).toBe(found.package);
+        expect(browserPlatformReducer(host.id)).toBe(
+            found.reducer ? host.reducer : consolePlatformReducer,
+        );
+        if (!found.reducer) expect(host.reducer).toBe(consolePlatformReducer);
+    }
+    expect(generatedBrowserViews.map((view) => view.id).sort()).toEqual(
+        packages
+            .filter((one) => one.view)
+            .map((one) => one.id)
+            .sort(),
+    );
+    for (const view of generatedBrowserViews) expect(view.View).toBeDefined();
+});
+
+it('keeps the worker-safe host closure free of React and of .tsx imports', () => {
+    const root = join(import.meta.dir, '..');
+    const scan = (pattern: string) =>
+        Array.from(new Glob(pattern).scanSync({ cwd: root, onlyFiles: true }));
+    const sources = [
+        ...scan('examples/platforms/*/host/browser/host.ts'),
+        ...scan('examples/platforms/*/host/browser/state.ts'),
+        'src/browser-platform.ts',
+        'web/browser-platforms.generated.ts',
+    ];
+    const visited = new Set<string>();
+    const pending: string[] = [...sources];
+    while (pending.length) {
+        const file = pending.pop();
+        if (file === undefined) break;
+        if (visited.has(file)) continue;
+        visited.add(file);
+        const text = readFileSync(file, 'utf8');
+        // Skip comment lines: a commented-out import is not one.
+        const code = text.replace(/^\s*\/\/.*$/gm, '');
+        for (const match of code.matchAll(/\bimport\b\s+(type\s+)?[^;]*?from\s*'([^']+)'/g)) {
+            const [, typeOnly, specifier] = match;
+            if (typeOnly) continue;
+            expect(specifier, `${file} imports react at runtime`).not.toBe('react');
+            expect(specifier, `${file} imports a .tsx module at runtime`).not.toMatch(/\.tsx$/);
+            // Bare specifiers resolve to packages, not to files in the host closure.
+            if (specifier.startsWith('.')) pending.push(join(dirname(file), specifier));
+        }
+    }
 });
