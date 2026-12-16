@@ -124,3 +124,8 @@ silently restarts the program.
   refuse them. The CLI hosts are `laminar:default` and `local:demo-io`.
 - Compiled C, Go and Wasm runs from the CLI are separate processes with no live evaluator; they
   cannot be hot-reloaded or attached to.
+
+## Next steps
+
+[Hot reload next steps](tasks/hot-reload-next-steps.md) covers TypeScript hot reload in the CLI,
+the local control channel a compiled target needs, and the C/Go/Wasm options for compiled backends.

@@ -54,6 +54,8 @@ It splits into six tasks:
 
 ## Other tasks
 
+- [Hot reload next steps](hot-reload-next-steps.md): TypeScript hot reload in the CLI, then the
+  control channel and dynamic-code story for compiled C (and optionally Go or Wasm).
 - [Mutable box benchmark follow-ups](mutable-boxes-benchmark-followups.md):
   isolated compiler comparisons, allocation/GC evidence and broader workload checks.
   The compiler optimization itself has a separate

@@ -1,0 +1,191 @@
+# Hot reload: natural next steps
+
+Follow-up to [hot-reload-live-repl](hot-reload-live-repl.md), which landed reference hot reload in
+the browser and CLI, and compiled TypeScript hot reload in the browser. The user-facing description
+is [docs/hot-reload.md](../hot-reload.md); the implemented design and acceptance mapping are in
+[docs/done/hot-reload.md](../done/hot-reload.md).
+
+This brief covers the next three steps, in recommended order:
+
+1. **Compiled TypeScript in the CLI** — the existing TS engine, wired into `--hot-reload`/`--repl`.
+2. **A compiled-backend control channel** — the shared machinery any out-of-process target needs.
+3. **C native, then Go (or Wasm instead of Go)** — the emitter/runtime work for each, with an
+   honest recommendation about which is worth doing.
+
+The first is a small, self-contained landing. The others are runtime projects; the ordering below
+is a recommendation, not a settled decision.
+
+## 1. TypeScript hot reload in the CLI — small
+
+### Current state
+
+- The browser already has a full compiled-TS hot engine:
+  [`src/hot/ts-session.ts`](../../src/hot/ts-session.ts) implements the same `HotSession` surface as
+  the reference session, and [`src/hot/ts-runtime.ts`](../../src/hot/ts-runtime.ts) compiles hot
+  modules against a shared runtime/definition table, runs cells on a fresh scheduler, and decodes
+  results.
+- The CLI loop (`src/hot/cli.ts`) is engine-agnostic: it drives `HotStep`s and an injected
+  `HotCliHost`. But `src/hot/cli-runner.ts` always constructs the reference session, and
+  `parseArgs` refuses any `--target` other than `reference` when `--hot-reload`/`--repl` is set.
+- The CLI already has a Node body for `local:demo-io`
+  (`demoIoForeign` for the reference evaluator; `demoIoHostOperations` is the compiled-TS host
+  record) and needs no browser.
+
+### Work
+
+- Accept `--target ts` with `--hot-reload`/`--repl` (and keep `reference` as the default when no
+  target is given). Update the usage text and the target-refusal message. `--target native`, `go`,
+  `wasm32`, `wasm`, `js`, `linear` stay explicitly unsupported until their own task.
+- Let `runHotCli` take a session factory (or an engine) instead of constructing the reference
+  session directly. `cli-runner` selects `createTsHotSession` for `ts` and supplies:
+  - `hostOperations`: `demoIoHostOperations(stdout, files, { suspend })` for `local:demo-io`; an
+    empty record for `laminar:default`, whose console operations compile to TS runtime natives (the
+    browser path already demonstrates this);
+  - `hostOperationsMap`: `checked.hosted?.hostOperations` from the loader;
+  - the same stdout and terminal loop as now.
+- The loader already returns `hosted.operations`; add the `hostOperations` map to the TS path. The
+  document summary and cell checker are engine-independent.
+- Keep the existing agreement behavior: TS agreement is conservative whole-program (any changed or
+  removed definition asks for a full restart), unlike the reference engine's liveness proof. State
+  that in the CLI messages/help, or leave the popover wording engine-neutral (it already says the
+  types disagree).
+- Platform scope for this task: `laminar:default` and `local:demo-io`, matching the reference CLI.
+  Other `ts-node` platforms (`async-cli`, `portable-cli`) have no in-process Node host record yet;
+  they stay refused with the platform message. `demo-net` still has no Node host.
+- Tests:
+  - a CLI TS tick program on `local:demo-io`: initial run, live declaration/expression cells, a
+    body swap that keeps the suspended frame, and a parameter-type change that asks to restart;
+  - `--target ts --repl` on a definitions-only program;
+  - `--target native --repl` still refuses, now naming the targets that work;
+  - `bun test ./test/hot-cli.test.ts ./test/hot-cli-runner.test.ts` plus the TS hot suites.
+- Rough size: one phase, mostly wiring and tests. No emitter or runtime changes expected.
+
+### Acceptance
+
+The CLI scenarios already used for the reference engine work identically with `--target ts`:
+a running demo-io program takes a live cell, a body edit hot-swaps without losing its locals, and a
+type change offers a full restart.
+
+## 2. The compiled-backend control channel — medium, design first
+
+All remaining targets are **out-of-process**: a compiled program owns its own memory and has no
+in-process evaluator or definition table. Sharing the CLI loop with them requires a channel, not
+just a new session:
+
+- The program is built with hot support and opens a **local** control endpoint (a Unix socket, a
+  pair of inherited pipes, or a framed stdin/stdout protocol). It must be explicitly enabled at
+  build/run time; there is no ambient listener.
+- The program polls the endpoint at safe points (the same poll hook the reference/TS engines use),
+  applies a pending definition swap, and drains queued cells. A platform blocked in
+  `getInput`/`waitKey`/`accept` must poll while it waits, which is a change to the platform hosts,
+  not just the generated code.
+- The protocol should reuse [`src/hot/protocol.ts`](../../src/hot/protocol.ts): `load`, `swap-check`,
+  `swap-apply`, `eval`, `reply`, `status`, `stop`, plus output/platform events. The CLI side is a
+  remote `HotDriver` over the socket; the existing REPL loop and proposal flow stay.
+- **Definition table in generated code.** Direct calls must indirect through a table keyed by
+  definition identity and signature fingerprint, exactly as the TS hot emitter does. Old table
+  entries stay alive for suspended frames; a changed signature gets a new key and a full-reload
+  prompt. This is the same model, implemented per backend.
+- **New code delivery.** A compiled backend needs new machine code, not just new function values.
+  The realistic options are:
+  - build each edit into a shared object and `dlopen`/`LoadLibrary` it, resolving versioned
+    symbols and patching table entries (C);
+  - build a Go plugin and `plugin.Open` it (Go — see the caveats below);
+  - compile a new Wasm module and share the instance's linear memory (Direct Wasm).
+- **State and agreement.** Program state lives in the process and survives a swap. A type change
+  that a live value depends on is a disagreement: name it and require a full restart, as today.
+  Platform host state is untouched by a program swap; a platform-code change is always a full
+  reload.
+- **Safety.** A REPL attached to a running server is remote code execution for anyone with the
+  socket/terminal. Keep it local-only and opt-in; restrict socket permissions; document it.
+- **Failure modes.** A build failure applies nothing; a symbol/ABI mismatch refuses with the
+  diagnostic; a target without hot support fails explicitly, never silently diverges.
+
+Deliver this as a design plan before implementation, with the per-target matrix and the exact
+socket/handshake shape. The reference/TS sessions already model the protocol; the new part is the
+transport and the dynamic-code story.
+
+## 3. C native, then Go — or Wasm instead of Go
+
+### C native — recommended first compiled target
+
+C is the most tractable compiled target:
+
+- The C emitter already emits direct calls; add a hot mode that indirects through a table of
+  function pointers (the TS emitter's `hot` option is the model). A separate “registration”
+  compilation installs a version's definitions under its fingerprints.
+- Build each edit into a position-independent shared object (`-shared -fPIC`; `.so`/`.dylib`),
+  `dlopen` it, resolve the generated registration entry, and patch the live table. Old frames keep
+  old pointers; later calls take the new entry when the fingerprint matches.
+- Reuse the boundary/host layer for `laminar:default` and `demo-io`; the host must own the control
+  socket and poll while it blocks.
+- ABI: function pointer signatures and representations must be identical across edits. That is
+  exactly what the agreement predicate checks. Everything is process-local, so there is no wire
+  serialization for live values.
+- Toolchain/platform: macOS and Linux differ in `dlopen` details and library suffixes; Windows
+  needs `LoadLibrary`/`GetProcAddress`. Start with one platform (Linux or macOS) and document the
+  others.
+- Rough size: large. Emitter hot mode, generated runtime/table, dynamic loader, control socket,
+  host polling, CLI remote driver, tests. Worth a design plan and staged phases.
+
+### Go — later, and only with an explicit plugin decision
+
+Go is *harder* than C, not easier:
+
+- `plugin.Open` is supported only on Linux, macOS and FreeBSD; it is not on Windows.
+- A plugin must be built with the same Go version and (broadly) the same build flags as the host;
+  a mismatch fails to load. That is a real deployment constraint for an editor-driven workflow.
+- Types and symbols across plugins are fragile; a plugin cannot be inspected or versioned the way
+  a C symbol can. cgo makes the story worse.
+- Alternatives are not hot reload: re-exec with state transfer (state must be serialized and
+  restored; platform host state survives only if the host owns it) or embedding an interpreter
+  (different semantics).
+
+If Go is required, scope it to Linux/macOS with a pinned toolchain, document the constraints, and
+gate it on the C control-channel design. Otherwise, declare Go out of scope again with this reason.
+
+### Wasm instead of Go — a reasonable second target
+
+Direct Wasm is in-process and has a natural version story: compile a new module, share the live
+linear memory and imported host, and install the new module's function table. That avoids
+`dlopen`/plugin portability problems and covers both the Node CLI and the browser. If the goal is a
+second compiled target rather than native binaries specifically, Wasm is likely a better next step
+than Go. The current browser Direct Wasm runner is the starting point; the CLI has a direct-Wasm
+runner too.
+
+## Suggested order
+
+1. **TypeScript in the CLI** (small): finish the engine matrix that already exists.
+2. **Compiled control channel design** (design only): protocol over a local socket/stdio, poll
+   hook in platform hosts, definition table in generated code, dynamic-code loading per target.
+3. **C native** on one OS (large): prove the table + shared-object swap + control channel.
+4. **Wasm** (medium/large) or **Go** (large, constrained): pick one. Wasm has fewer platform
+   constraints; Go needs a deliberate decision about plugin support.
+
+## Open questions
+
+- Is `--target ts` the right selector for the CLI, or a separate `--engine ts` flag? (`--target`
+  already means the execution backend, so it seems natural.)
+- For TS in the CLI, is `local:demo-io` + `laminar:default` enough for this step, or should
+  `async-cli`/`portable-cli` get in-process Node host records too?
+- For compiled targets, is a Unix-socket control channel acceptable, or should the REPL attach only
+  over the process's stdin/stdout? (Stdio is simpler and works with pipes; a socket is easier to
+  attach to an already-running process.)
+- C first on which OS, and is Windows support required?
+- Is Go actually required by a user-facing workflow? If not, Wasm is the better second compiled
+  target.
+- Should a compiled hot build refuse `--optimize`/`--sanitize` (their output is not stable across
+  edits), or can a swap carry over the same flags? (Likely refuse changes mid-session.)
+
+## Acceptance for the whole follow-up
+
+- `laminar run <file> --repl --target ts` behaves like the reference CLI: live cells, body swaps,
+  and a type-change restart prompt.
+- A compiled target that is not implemented fails with an explicit “not hot-reloadable on this
+  backend” diagnostic and never silently restarts.
+- A compiled target that is implemented passes the same scenarios as the reference engine on its
+  supported platforms: a game receives a cell, a body edit keeps state, and a type change asks for
+  a restart.
+- The CLI and browser remain thin clients of one protocol; no third semantics.
+- `docs/hot-reload.md` gets the expanded backend matrix and the local-only/security note for the
+  compiled control channel.
