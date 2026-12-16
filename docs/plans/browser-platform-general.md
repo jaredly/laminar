@@ -218,6 +218,8 @@ Each phase is a separate commit. `bun run web:platforms` is run whenever a platf
 
 ### 1. Compiled TypeScript in JavaScript mode: no `as const` — **simple**
 
+Status: complete.
+
 `src/backends/ts/lower.ts:647` (`hostResult`) emits a TypeScript assertion into the JS output. Use
 the file's existing `js` flag (`js ? '' : ' as const'`, or the in-scope `asConst`).
 
