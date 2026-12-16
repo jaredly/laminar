@@ -253,6 +253,8 @@ error, and the smoke run with scripted stdin.
 
 ### 2. The snake game — **simple**
 
+Status: complete.
+
 Port `examples/snake.lm` to the contract. `State := {body, direction, food, score, over}`;
 `step` advances one cell, respawns food, and sets `over` on a crash or a full board; `onKey`
 turns, ignoring a reversal, and sets `over` on `q`; `display` renders one frame string exactly
