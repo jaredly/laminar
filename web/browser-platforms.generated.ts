@@ -2,6 +2,8 @@
 import { consolePlatformReducer, type BrowserPlatformEntry } from '../src/browser-platform.ts';
 import { browserHost as demoIoBrowserHost } from '../examples/platforms/demo-io/host/browser/host.ts';
 import { demoIoPlatformReducer as demoIoBrowserReducer } from '../examples/platforms/demo-io/host/browser/state.ts';
+import { browserHost as imageDrawBrowserHost } from '../examples/platforms/image-draw/host/browser/host.ts';
+import { imageDrawPlatformReducer as imageDrawBrowserReducer } from '../examples/platforms/image-draw/host/browser/state.ts';
 import { browserHost as portableCliBrowserHost } from '../examples/platforms/portable-cli/host/browser/host.ts';
 import { browserHost as textGameBrowserHost } from '../examples/platforms/text-game/host/browser/host.ts';
 import { textGamePlatformReducer as textGameBrowserReducer } from '../examples/platforms/text-game/host/browser/state.ts';
@@ -12,6 +14,12 @@ export const generatedBrowserHosts: readonly BrowserPlatformEntry[] = [
         package: 'demo-io',
         reducer: demoIoBrowserReducer,
         ...demoIoBrowserHost,
+    },
+    {
+        id: 'local:image-draw',
+        package: 'image-draw',
+        reducer: imageDrawBrowserReducer,
+        ...imageDrawBrowserHost,
     },
     {
         id: 'local:portable-cli',

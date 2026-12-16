@@ -338,6 +338,8 @@ fast) that checks `main.lm`, runs it through both engines with a fake host conte
 
 ### 6a. `image-draw` host and reducer — **complex**
 
+Status: complete.
+
 - `examples/platforms/image-draw/host/browser/host.ts`: reference hooks and TS host operations for
   `Canvas.create` (a handle table), `putPixel` (bounds → `OutOfBounds` checked error, read the
   nominal `Rgb` wrapper's `.items[0]`), `present` (emit `{kind: 'pixels', width, height, rgba}`),
