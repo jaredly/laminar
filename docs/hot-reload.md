@@ -63,6 +63,10 @@ definition's identity and a fingerprint of its scheme type (argument and result 
   key** while the program owns input; that is refused with a diagnostic instead of hanging or
   restarting the program.
 - A cell fault is reported on the cell and leaves the program running.
+- A cell can call program definitions, hosted operations and files, but it **cannot reach the locals
+  of a running frame**. A game that keeps its board and score in a loop (`snake.lm`) keeps them
+  across a swap, but a cell cannot read or change them; that needs the state to live in host-held
+  values or in host state (see the next-steps task).
 
 ## Type disagreement
 

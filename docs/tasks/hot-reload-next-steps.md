@@ -153,13 +153,48 @@ second compiled target rather than native binaries specifically, Wasm is likely 
 than Go. The current browser Direct Wasm runner is the starting point; the CLI has a direct-Wasm
 runner too.
 
+## A convincing browser demonstration — small, worth doing early
+
+The playground has only two browser hosts: `laminar:default` (console output) and `local:demo-io`
+(console, files, random, input/keys). Their capabilities for showing hot reload are uneven:
+
+- **`demo-io` is the demonstration host.** The real `snake.lm` runs through the hot driver: it
+  renders its board, waits on `waitKey`, accepts a cell, and advances on a key; editing a helper
+  body keeps the running loop's locals. Demo-io files let a cell read and write host state while
+  the program runs.
+- **`laminar:default` is only a minimal demo.** It has no input, so ordinary programs finish
+  immediately. A deliberately busy loop stays live and can take a cell or a body swap at a poll
+  yield, but there is no interactive or host-held state to show.
+- **The gap.** Neither host holds a *program-typed value by reference*, and snake/guess keep their
+  state in loop locals. So a cell cannot "move the game" or change a score; the task's strongest
+  acceptance wording is not demonstrable yet.
+
+Two small options, in increasing effort:
+
+1. **A file-backed demo game on `demo-io`.** A game whose board/score lives in a demo-io file: the
+   loop reads it each tick, a cell writes it, and the next frame shows the change. This needs no new
+   host and demonstrates a cell changing live-visible state. The type-disagreement case can change
+   the file's record type.
+2. **A minimal retained-values browser host.** Register a host for the existing
+   `examples/platforms/retained-values` package (or a smaller fixture): it retains a `Model` by
+   reference, exposes hosted operations to read/update it, and a cell calls one. This is the honest
+   demonstration of "host-held typed state" and of a type change forcing a full reload. It is a
+   small version of the tea-ui/image-draw work, and it validates the boundary story the main task
+   assumed.
+
+Do 1 if the goal is a quick acceptance demo; do 2 if the goal is to exercise the typed
+host-held-state contract.
+
 ## Suggested order
 
 1. **TypeScript in the CLI** (small): finish the engine matrix that already exists.
-2. **Compiled control channel design** (design only): protocol over a local socket/stdio, poll
+2. **A convincing browser demo** (small): a file-backed game on demo-io, or a minimal
+   retained-values host. This closes the gap between the automated tick program and the task's
+   "a cell changes the game" wording.
+3. **Compiled control channel design** (design only): protocol over a local socket/stdio, poll
    hook in platform hosts, definition table in generated code, dynamic-code loading per target.
-3. **C native** on one OS (large): prove the table + shared-object swap + control channel.
-4. **Wasm** (medium/large) or **Go** (large, constrained): pick one. Wasm has fewer platform
+4. **C native** on one OS (large): prove the table + shared-object swap + control channel.
+5. **Wasm** (medium/large) or **Go** (large, constrained): pick one. Wasm has fewer platform
    constraints; Go needs a deliberate decision about plugin support.
 
 ## Open questions

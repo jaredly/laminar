@@ -498,8 +498,12 @@ The task's six scenarios, mapped to the nearest automated coverage or check:
    program, evaluates declaration and expression cells against it while it is suspended at a key,
    then hot-swaps a body edit: the same frame and its local survive and the new body prints on the
    next key while output is retained. `test/web-hot-worker.test.ts` covers the same swap at the raw
-   protocol level. The `snake.lm` board/score check remains a manual browser check (move the game
-   from a cell, edit a body, keep the board); it uses the same session and driver paths.
+   protocol level. The real `snake.lm` has been driven through the same driver: it renders, waits on
+   `waitKey`, accepts a cell, and advances on a key. The task's stronger wording — a cell that
+   **moves/changes the game state** — is not demonstrable with the current examples: snake keeps
+   its board and score in the running loop's locals, which a cell cannot reach, and neither browser
+   host holds a program-typed value by reference. A minimal retained-values host (or a file-backed
+   demo game) is the follow-up that would demonstrate it.
 2. **Web, files.** The demo-io host is asserted in the worker/session tests through console and key
    suspensions, but the Files pane rendering is a manual browser check: a program writes
    `out.txt`, a cell writes another file, and the Files list updates while the console is retained.
