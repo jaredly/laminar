@@ -1,0 +1,10 @@
+type Mode := [
+    /// Checkerboard tiles.
+    Blocks
+    /// Diagonal stripes.
+    Stripes
+]
+
+impl Mode {
+    derive schema
+}

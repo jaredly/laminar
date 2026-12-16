@@ -361,14 +361,18 @@ builds the canonical bytes itself.
 
 ### 6b. `image-draw` form, view and example — **complex**
 
+Status: complete.
+
 - `.../form.ts`: descriptor → `FormControl` tree (record, option, enum, scalars; the shipped
   descriptor inlines nominal references and carries field doc comments) and `configValue(controls,
   values)` producing the POJO.
 - `.../view.tsx`: the descriptor-driven form with per-field errors from `encodeInput`, a **Run**
   button calling `start(bytes)`, the canvas (`image-rendering: pixelated`, 32×24 scaled), report
   lines and the exit status.
-- Add `examples/platforms/image-draw/apps/panel.lm` (+ `Settings.lm`, `Mode.lm` beside it), starting
-  with `// laminar: dual`, so the playground's picker lists a runnable example.
+- Add `examples/platforms/image-draw-panel/panel.lm` (+ `Settings.lm`, `Mode.lm` beside it),
+  starting with `// laminar: dual`, so the playground's picker lists a runnable example. The
+  application lives beside the platform package, not inside it: application modules and a package
+  need separate roots (`applicationImports` and `platform/package-path`).
 - Run `bun run web:platforms`.
 
 Tests: unit-test `form.ts` against the corpus descriptor and pin it to the standalone
