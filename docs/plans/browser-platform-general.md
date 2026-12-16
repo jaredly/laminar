@@ -325,6 +325,8 @@ The explicit-run entry text carries the argument bytes, so also assert that diag
 
 ### 5. `portable-cli` browser support — **simple**
 
+Status: complete.
+
 - `examples/platforms/portable-cli/host/browser/host.ts`: `{ engines: ['reference', 'ts'], createHost }`
   mapping `Console.line` to `stdout` and publishing the exit status like the console host.
 - `.../view.tsx`: `{ label: 'Portable CLI', ...consolePlatformReducer, View: DefaultConsoleView }`.

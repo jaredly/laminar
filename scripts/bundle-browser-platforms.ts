@@ -104,7 +104,7 @@ export function generateHosts(): string {
         lines.push(
             one.reducer
                 ? `        reducer: ${name}BrowserReducer,\n        ...${name}BrowserHost,\n    },`
-                : '        reducer: consolePlatformReducer,\n    },',
+                : `        reducer: consolePlatformReducer,\n        ...${name}BrowserHost,\n    },`,
         );
     }
     lines.push('];');

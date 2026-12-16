@@ -150,6 +150,8 @@ export const bundledPlaygroundFiles: Readonly<Record<string, string>> = {
         'type Console := {}\nimpl Console {\n    effect Stdout\n    type OutputError = [OutputFailed]\n\n    hosted line :: (String) ={OutputError, !Stdout}> ()\n}\n',
     '/playground/platforms/portable-cli/Driver.lm':
         'import Console\n\ntype Driver := {}\nimpl Driver {\n    // The application callback is supplied by the linking wrapper, so the platform\n    // never imports the application. Only the concrete wrapper crosses the host ABI.\n    run :: (() ={Console.OutputError, !Console.Stdout}> ()) ={!Console.Stdout}> Int\n    fn run(entry) {\n        try {\n            entry()\n            0\n        } catch {\n            OutputFailed -> 74\n        }\n    }\n}\n',
+    '/playground/platforms/portable-cli/apps/hello.lm':
+        '// hello on the portable-cli platform: the same program the native adapters print.\napp { pf: platform "../" }\nimport pf.Console\n\nfn main() {\n    Console.line("hello from Laminar — C and Go")\n}',
     '/playground/platforms/portable-cli/entry.lm':
         '// Appended to the application root by the local prototype bridge.\nplatformRun :: () ={!Console.Stdout}> Int\nfn platformRun() { Driver.run(main) }\n\n// Foreign startup explicitly roots platformRun; final-expression execution is unused.\n()\n',
     '/playground/platforms/portable-cli/main.lm':
