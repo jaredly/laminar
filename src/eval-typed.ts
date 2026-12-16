@@ -140,15 +140,25 @@ export type Raised = { kind: 'raised'; error: Data; origin?: string };
 export type ForeignOperationHost = { readonly stdout: (text: string) => void };
 /**
  * A host implementation of one selected platform operation, keyed by its canonical definition
- * identity in `ReferenceOptions.foreign`. It runs on the evaluator's generator, so it can yield
- * `input`, `key`, or an embedding-specific `platform` request and receive the driver's reply.
- * The evaluator stays platform-neutral: it only supplies the operation's arguments and a
- * host stdout channel, and interprets whatever value the operation returns.
+ * identity in `ReferenceOptions.foreign`. It may return its result directly, or return a generator
+ * that runs on the evaluator's generator, so it can yield `input`, `key`, or an embedding-specific
+ * `platform` request and receive the driver's reply. The evaluator stays platform-neutral: it only
+ * supplies the operation's arguments and a host stdout channel, and interprets whatever value the
+ * operation returns.
  */
 export type ForeignOperation = (
     args: readonly Argument[],
     host: ForeignOperationHost,
-) => Generator<HostRequest, Argument | Raised, unknown>;
+) => Generator<HostRequest, Argument | Raised, unknown> | Argument | Raised;
+/** Whether a foreign hook returned a generator (an iterator) rather than a plain result. */
+function isForeignRun(value: unknown): value is Generator<HostRequest, Argument | Raised, unknown> {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        typeof (value as { next?: unknown }).next === 'function' &&
+        typeof (value as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function'
+    );
+}
 /** Raise a checked error by case name from a foreign operation, with its named payload fields. */
 export function foreignError(name: string, fields: Readonly<Record<string, Data>>): Raised {
     const names = Object.keys(fields).sort();
@@ -923,14 +933,15 @@ function* runTypedProgram(
             return error('Calling a non-function');
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
-        if (callee.foreign)
-            return {
-                run: callee.foreign(args, {
-                    get stdout() {
-                        return host('stdout');
-                    },
-                }),
-            };
+        if (callee.foreign) {
+            const result = callee.foreign(args, {
+                get stdout() {
+                    return host('stdout');
+                },
+            });
+            // A synchronous hook gives its result now; a generator hook runs on the evaluator.
+            return isForeignRun(result) ? { run: result } : { value: result };
+        }
         if (waits.has(callee.name)) return { run: wait(callee.name, args) };
         const raised = (label: string, payload: Data[] = []): { value: Raised } => ({
             value: { kind: 'raised', error: construct(label, payload) },

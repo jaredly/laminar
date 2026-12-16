@@ -38,7 +38,7 @@ Can the worker get per-operation signatures (boundary plans in `src/boundary/`, 
 value mapping for Int, Float, Word, Char, Vector, records and resource handles. Record the decision
 in this plan.
 
-### Phase 3 — Foreign hooks may be synchronous (simple)
+### Phase 3 — Foreign hooks may be synchronous (simple) (done)
 `ForeignOperation` (`src/eval-typed.ts:148`) may return a plain result or a Generator; the call
 site at `src/eval-typed.ts:926` wraps non-generators. Removes the generator shell.
 

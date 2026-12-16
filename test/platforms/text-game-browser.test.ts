@@ -8,6 +8,7 @@ import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HostRequest } from '../../src/eval-tasks.ts';
+import type { Argument, ForeignOperation, Raised } from '../../src/eval-typed.ts';
 import type { HotEvent, HotRequest } from '../../src/hot/protocol.ts';
 import type { ReplWorkerMessage, ReplWorkerRequest } from '../../web/repl-protocol.ts';
 import type { HotDriverWorker } from '../../web/hot-driver.ts';
@@ -39,6 +40,10 @@ import '../../web/bundled-platform-files.ts';
 setDefaultTimeout(120_000);
 
 const repoRoot = join(import.meta.dir, '../..');
+/** A reference hook whose operations are all generators, as the text-game host writes them. */
+type GeneratorForeign = (
+    ...args: Parameters<ForeignOperation>
+) => Generator<HostRequest, Argument | Raised, unknown>;
 const snakePath = '/playground/platforms/text-game/apps/snake-game.lm';
 const snakeSource = readFileSync(
     join(repoRoot, 'examples/platforms/text-game/apps/snake-game.lm'),
@@ -242,14 +247,14 @@ describe('the text-game host factories', () => {
     it('the reference host yields a frame request and returns a runtime list', () => {
         const shown: string[] = [];
         const foreign = textGameForeign(operations, (text) => shown.push(text));
-        const show = foreign.get(showId)!;
+        const show = foreign.get(showId)! as GeneratorForeign;
         expect(show(['frame one'], { stdout: () => {} }).next()).toEqual({
             done: true,
             value: null,
         });
         expect(shown).toEqual(['frame one']);
 
-        const wait = foreign.get(waitId)!;
+        const wait = foreign.get(waitId)! as GeneratorForeign;
         const fps = { kind: 'word', type: 'U32', value: 8n } satisfies WordValue;
         const running = wait([fps], { stdout: () => {} });
         expect(running.next()).toEqual({
@@ -264,7 +269,7 @@ describe('the text-game host factories', () => {
 
     it('the reference host treats fps 0 as 0 ms and rejects a malformed reply', () => {
         const foreign = textGameForeign(operations, () => {});
-        const wait = foreign.get(waitId)!;
+        const wait = foreign.get(waitId)! as GeneratorForeign;
         const eventDriven = wait([{ kind: 'word', type: 'U32', value: 0n }], {
             stdout: () => {},
         });

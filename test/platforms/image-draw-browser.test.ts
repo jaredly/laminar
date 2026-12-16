@@ -113,9 +113,9 @@ function run(
     if (engine === 'reference') {
         const foreign = new Map(host.foreign!);
         for (const [id, hook] of foreign) {
-            foreign.set(id, function* (hookArgs, hookHost) {
+            foreign.set(id, (hookArgs, hookHost) => {
                 captured.push({ name: names.get(id)!, args: hookArgs.map(captureArg) });
-                return yield* hook(hookArgs, hookHost);
+                return hook(hookArgs, hookHost);
             });
         }
         const execution = startTypedProgram(checked.program, {
