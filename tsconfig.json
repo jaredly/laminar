@@ -13,6 +13,11 @@
     // See also https://aka.ms/tsconfig/module
     "module": "nodenext",
     "target": "esnext",
+    // `@/` imports resolve from the repository root, e.g. `@/src/abc.ts`. Bun and the Vite
+    // playground (web/vite.config.ts) honor the same mapping.
+    "paths": {
+      "@/*": ["./*"],
+    },
     "types": ["node", "bun"],
     "rootDirs": ["src", "web", "examples"],
     // For nodejs:
