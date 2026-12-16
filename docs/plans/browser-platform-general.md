@@ -81,7 +81,9 @@ imports. The author guide will say this in one sentence.
    from the canonical byte encoding, invalid values show the schema's `code:path` errors without
    running, and both engines produce the same 32×24 RGBA pixels as the native/browser corpus.
 4. `bun run web:platforms` is idempotent, and a test pins the generated registries to the packages on
-   disk. No platform id is written by hand in `web/` or `src/`.
+   disk. No platform id is written by hand in the playground registries (`web/`). The one exception
+   is the CLI hot runner's explicit `local:demo-io` / `local:text-game` terminal check (design
+   decision 11), which is deliberately out of scope.
 5. `bun run typecheck`, `bun run format:check`, `bun run web:build` pass; the worker entry points stay
    free of React and of the DOM.
 
@@ -129,7 +131,9 @@ committed):
      `view.tsx`.
 
    The platform id is therefore written once, in the manifest. A test regenerates into memory and
-   compares (the pattern `test/web-platforms.test.ts` already uses for `bundledPlatformFiles`).
+   compares (the pattern `test/web-platforms.test.ts` already uses for `bundledPlatformFiles`). The
+   generated modules import from `examples/platforms/`, outside the web root, so phase 3 checks that
+   the Vite dev server can serve them (`server.fs.allow`).
    `registerBrowserPlatform` remains for the test fixture in `test/web-repl-worker.test.ts`; the
    generated entries register through the same function, and duplicate ids throw as today.
 3. **The contract is split from the React view contract.** `src/browser-platform.ts` holds the
@@ -168,26 +172,41 @@ committed):
    `platformSchemas`, set wherever the active summary is adopted; `ReplPane` passes it to the view as
    a `schemas` prop. The view evaluates `runtime` once per descriptor to get
    `encodeInput(pojo) → {ok, bytes} | {ok: false, errors}`. The `runtime` string is a few KB and only
-   exists for platforms with `derives schema` requirements.
+   exists for platforms with `derives schema` requirements. It is evaluated with `new Function`, as
+   the built `ts-browser` product's codec is; phase 4 confirms the playground ships no CSP that
+   forbids this. The descriptor and runtime are compiler output, never user input.
 7. **Automatic reloads keep the last explicit run's arguments.** `ReplSession` remembers the args of
    the last explicit `runDocument` and uses them when an editor-triggered reload supplies none (and
    in the proposals it builds, which already carry an `args` field). Editing an `image-draw`
    application therefore redraws with the same configuration instead of an empty one. `reset`,
    `setDocumentPath` and a platform change clear it.
+
+   The remembered bytes only mean something for the schema they were encoded against. When a
+   reload's `platformSchemas` differ (by descriptor) from the ones the last explicit run was
+   encoded for, the session **drops** the remembered args instead of replaying them. The reload
+   then runs with `entryCall(undefined)` (an empty, rejected configuration, exit 2); the view, seeing
+   the new `schemas`, rebuilds its form, keeping values for fields that still exist, and the user
+   presses **Run** again. A visible "configuration changed" state beats a confusing decode error
+   from stale bytes.
 8. **`portable-cli` is console-shaped.** Its host maps `Console.line` to `stdout` and publishes the
    exit status the same way the default console host does; its view is the shared
    `DefaultConsoleView` with the label `Portable CLI`. No new reducer.
 9. **Both new platforms use `engines: ['reference', 'ts']`.** Neither has a
    `wasm-direct-browser` adapter (image-draw's `wasm-browser` is an Emscripten assembly product), so
-   Direct Wasm keeps saying the platform cannot run on it.
+   Direct Wasm keeps saying the platform cannot run on it. `portable-cli` does have a
+   `wasm-direct-node` adapter, but that is a Node-hosted product, not a playground engine; wiring
+   Direct Wasm into the playground for it is separate work.
 10. **The image-draw form builder is a copy of the standalone product's, pinned by a test.** Assembly
     compiles only `host/ts-browser`, so the playground's `host/browser/form.ts` cannot be shared with
     the built product. Rather than pin the files textually (the text-game duplication rule), a test
-    runs both form builders over the corpus descriptor and compares their control trees.
+    runs both form builders over the corpus descriptor and compares their control trees. The descriptor format is owned by the compiler's schema artifact; a
+    change to it must keep both builders in step, and the test is what makes drift loud.
 11. **The CLI hot runner keeps its own terminal support list.** It imports demo-io's and text-game's
     foreign factories from their new directories and keeps its explicit `local:demo-io` /
     `local:text-game` check; unifying the playground host and the terminal host into one factory is a
-    follow-up, not part of this change. Its imports no longer reach into `web/` for host code.
+    follow-up, not part of this change. Its imports no longer reach into `web/` for host code. This
+    trades one dependency inversion for another (`src/` imports `examples/platforms/*/host/browser`
+    instead of `web/`); the follow-up removes it.
 12. **Clean design over compatibility.** `web/browser-platform-state.ts`, `web/demo-io-host.ts`,
     `web/text-game-host.ts` and `web/TextGame.tsx` are deleted, not re-exported. Imports are updated
     in place.
@@ -207,7 +226,7 @@ a resource, like `Canvas.create`) with `{javascript: true}`, evaluates it with `
 way `compileTsJavaScript` does, and asserts the call succeeds and the host sees the handle. Run
 `bun test ./test/ts/js-mode.test.ts` and `bun test ./test/ts` to confirm no typed-output change.
 
-### 2. Extract the contract and move demo-io and text-game — **simple** (wide, mechanical)
+### 2a. Extract the contract and shared console view — **simple**
 
 - Add `src/browser-platform.ts` with the shapes from design decision 3, plus the console reducer and
   `consolePlatformState`/`consolePlatformEvent`; move `hostedDefinitions` there from
@@ -215,34 +234,47 @@ way `compileTsJavaScript` does, and asserts the call succeeds and the host sees 
   `web/browser-platforms.ts`.
 - Add `web/console-view.tsx` (`ConsoleStatus`, `ConsoleOutput`, `DefaultConsoleView`, `consoleKey`,
   keeping the CSS class names); keep `web/browser-platform-views.tsx` as the view contract and
-  accessor.
+  accessor. `web/PlatformConsole.tsx` re-points at it. No platform moves yet; `web/repl-protocol.ts`
+  takes the suspension type from `src/browser-platform.ts`.
+
+Targeted tests: `bun test ./test/web-repl-worker.test.ts`, `bun test ./test/web-platforms.test.ts`.
+
+### 2b. Move demo-io — **simple**
+
 - Create `examples/platforms/demo-io/host/browser/{host,state,view}.ts[x]` from `web/demo-io-host.ts`,
   the demo-io half of `web/browser-platform-state.ts`, and `DemoIoConsoleView`/`ConsoleLine` from
   `web/PlatformConsole.tsx`. Keep `MemoryFiles` exported; the CLI needs it.
+- `web/browser-platforms.ts` and `web/browser-platform-views.tsx` import it by hand with the
+  manifest id as a literal (generation is phase 3). Delete `web/demo-io-host.ts`.
+- Update consumers and `test/web-demo-io.test.ts`, `test/web-repl-worker.test.ts`,
+  `test/web-platforms.test.ts` and `test/web-examples.test.ts` to the new paths. `src/hot/cli-runner.ts`
+  imports `demoIoForeign`/`MemoryFiles` from the new directory.
+
+Targeted tests: `bun test ./test/web-demo-io.test.ts`, `bun test ./test/web-platforms.test.ts`,
+`bun test ./test/web-repl-worker.test.ts`, `bun test ./test/hot-cli.test.ts`.
+
+### 2c. Move text-game — **simple**
+
 - Create `examples/platforms/text-game/host/browser/{host,state,view}.ts[x]` from
   `web/text-game-host.ts`, the text-game half of `web/browser-platform-state.ts`, and
-  `web/TextGame.tsx`.
-- `web/browser-platforms.ts` and `web/browser-platform-views.tsx` become thin: the default platform
-  plus **hand-written** imports of the two packages (generation is phase 3), with the manifest ids
-  supplied as literals for now.
-- Update every consumer listed in "Where we are", including `src/hot/cli-runner.ts` (import
-  `demoIoForeign`/`textGameForeign` from the platform directories) and `web/repl-protocol.ts`
-  (the suspension type now comes from `src/browser-platform.ts`).
-- Update `test/platforms/text-game-browser.test.ts`, `test/web-demo-io.test.ts`,
-  `test/web-repl-worker.test.ts`, `test/web-hot-worker.test.ts`, `test/web-platforms.test.ts` and
-  `test/web-examples.test.ts` to the new module paths.
+  `web/TextGame.tsx`; delete those files and `web/browser-platform-state.ts` (nothing should remain
+  in it).
+- Update every remaining consumer listed in "Where we are", including `src/hot/cli-runner.ts`
+  (`textGameForeign`) and `web/repl.worker.ts`/`web/hot.worker.ts`.
+- Update `test/platforms/text-game-browser.test.ts`, `test/web-hot-worker.test.ts` and any remaining
+  test imports.
 
 Targeted tests: `bun test ./test/platforms/text-game-browser.test.ts`,
-`bun test ./test/web-demo-io.test.ts`, `bun test ./test/web-platforms.test.ts`,
-`bun test ./test/web-repl-worker.test.ts` (the whole file is the existing gate for this plumbing),
-`bun test ./test/web-hot-worker.test.ts`, `bun test ./test/hot-cli.test.ts`.
+`bun test ./test/web-hot-worker.test.ts`, `bun test ./test/web-repl-worker.test.ts`,
+`bun test ./test/hot-cli.test.ts`.
 
 ### 3. Generate the registries — **simple**
 
 - `scripts/bundle-browser-platforms.ts`: glob `examples/platforms/**/host/browser/host.ts`, read the
   adjacent `platform.json` id, detect `view.tsx`/`state.ts`, and emit the two generated modules.
   Export a `generate()` and an output-path constant like the existing bundle script.
-- Wire it into `bun run web:platforms`; delete the hand-written imports from phase 2.
+- Wire it into `bun run web:platforms`; delete the hand-written imports from phases 2b/2c and the
+  literal ids. Verify the Vite dev server serves the generated imports (`server.fs.allow`).
 - `web/bundled-platforms.ts` gains `bundledPlatformId(name)` (cached, reads the package manifest) for
   `checkPlaygroundSource`.
 - Test: extend `test/web-platforms.test.ts` to regenerate in memory and compare both generated
@@ -255,6 +287,8 @@ Targeted tests: `bun test ./test/platforms/text-game-browser.test.ts`,
 - `src/browser-platform.ts`: add `entryCall?(args: unknown): string | undefined` to
   `BrowserPlatformHost`; add `PlatformSchema = {name: string; descriptor: unknown; runtime: string}`
   and `encodeInput` name.
+- Confirm no CSP in the playground's HTML or hosting config forbids `new Function` on the main
+  thread (design decision 6).
 - `web/bundled-platforms.ts` `prepareBundledPlatform`: accept `entryCall?: string`; choose the
   default profile `ts-node → ts-browser → first adapter`; append the entry call for `ts-node`, or
   for `ts-browser` when an `entryCall` was supplied (else `${entries[0]}()`); leave `target` as it is.
@@ -272,7 +306,10 @@ Targeted tests: `bun test ./test/platforms/text-game-browser.test.ts`,
 
 Tests: extend `test/web-platforms.test.ts` for the profile/entry selection (a fake package with
 only a `ts-browser` adapter and an `entryCall`), and `test/web-repl-worker.test.ts` for
-`args` reaching the entry and for `platformSchemas` in the session state.
+`args` reaching the entry and for `platformSchemas` in the session state, and for decision 7's
+schema-change rule: an automatic reload after the descriptor changes must drop the remembered args.
+The explicit-run entry text carries the argument bytes, so also assert that diagnostics and
+`linkStart` offsets for the authored document are unchanged by the appended call.
 
 ### 5. `portable-cli` browser support — **simple**
 
@@ -281,11 +318,11 @@ only a `ts-browser` adapter and an `entryCall`), and `test/web-repl-worker.test.
 - `.../view.tsx`: `{ label: 'Portable CLI', ...consolePlatformReducer, View: DefaultConsoleView }`.
 - Run `bun run web:platforms`.
 
-Test: a new case in `test/web-platforms.test.ts` (or a small `test/platforms/portable-cli-browser.test.ts`)
-that checks `main.lm`, runs it through both engines with a fake host context, and asserts
+Test: a new `test/platforms/portable-cli-browser.test.ts` (a separate file keeps targeted runs
+fast) that checks `main.lm`, runs it through both engines with a fake host context, and asserts
 `hello from Laminar — C and Go\n` and exit 0.
 
-### 6. `image-draw` browser support — **complex**
+### 6a. `image-draw` host and reducer — **complex**
 
 - `examples/platforms/image-draw/host/browser/host.ts`: reference hooks and TS host operations for
   `Canvas.create` (a handle table), `putPixel` (bounds → `OutOfBounds` checked error, read the
@@ -293,11 +330,21 @@ that checks `main.lm`, runs it through both engines with a fake host context, an
   `release` (drop and count), `Driver.report` (emit `{kind: 'report', text}`). Normalize both engines'
   argument shapes (decision in "Verified while planning"); publish the exit status through the
   console event. `entryCall(args)`: `platformRunInput([:b0, b1, …:])` when `args` is a `Uint8Array`
-  (the view's canonical bytes), and `platformRunInput([::])` otherwise, so an editor check or an
+  (the view's canonical bytes), and `platformRunInput([::])` otherwise (`[::]` parses and type-checks as an empty byte vector in the
+  repo; phase 4's test pins it for this entry), so an editor check or an
   automatic reload without arguments still produces a valid call that the decoder rejects at run
   time.
 - `.../state.ts`: `{pixels, width, height, reports, exitStatus}`; `begin` keeps the form values and
   clears pixels/reports; no worker snapshot.
+- Run `bun run web:platforms`.
+
+Tests: `test/platforms/image-draw-browser.test.ts` runs the playground host on both engines for one
+corpus configuration and compares the emitted RGBA against the corpus's expected surface, plus a
+reducer test for a rejected configuration (`report` + exit 2). No view exists yet, so the test
+builds the canonical bytes itself.
+
+### 6b. `image-draw` form, view and example — **complex**
+
 - `.../form.ts`: descriptor → `FormControl` tree (record, option, enum, scalars; the shipped
   descriptor inlines nominal references and carries field doc comments) and `configValue(controls,
   values)` producing the POJO.
@@ -308,11 +355,9 @@ that checks `main.lm`, runs it through both engines with a fake host context, an
   with `// laminar: dual`, so the playground's picker lists a runnable example.
 - Run `bun run web:platforms`.
 
-Tests: extend the corpus-driven browser test (or add `test/platforms/image-draw-browser.test.ts`) to
-run the playground host on both engines for one corpus configuration and compare the emitted RGBA
-against the corpus's expected surface; unit-test `form.ts` against the corpus descriptor and pin it
-to the standalone `host/ts-browser` form model (design decision 10); and a reducer test for a
-rejected configuration (`report` + exit 2).
+Tests: unit-test `form.ts` against the corpus descriptor and pin it to the standalone
+`host/ts-browser` form model (design decision 10); a view-level check that a rejected value shows its
+`code:path` error and does not call `start`.
 
 ### 7. Documentation and cleanup — **simple**
 
