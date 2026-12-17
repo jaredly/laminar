@@ -15,6 +15,7 @@
 //
 // The tree is the one after `prepareFile`, so an `impl` is its members, a constant is a
 // function, and a `derive` is whatever it generated: each keys like what was written by hand.
+import { ITEM_CODEC_VERSION } from '../item-codec.ts';
 import { stableHash } from '../stable-hash.ts';
 import {
     checkingOrder,
@@ -23,7 +24,10 @@ import {
     type PreparedItem,
 } from './dependencies.ts';
 
-/** Mixed into every key; change it when the way keys are made changes. */
+/**
+ * Mixed into every key; change it when the way keys are made changes. The codec's version is
+ * mixed in beside it, so an entry written in another format is never found.
+ */
 export const ITEM_KEY_VERSION = 1;
 
 /** A definition of the file: a function (or constant) is a value, a type is a type. */
@@ -185,6 +189,7 @@ export function itemKey(
     return stableHash(
         JSON.stringify([
             ITEM_KEY_VERSION,
+            ITEM_CODEC_VERSION,
             salt,
             group.kind,
             group.members.map((m) => m.digest),

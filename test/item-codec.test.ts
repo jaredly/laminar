@@ -1,0 +1,181 @@
+// The checked-item codec (docs/plans/aggressive-caching.md, Phase 2): what is written reads back
+// exactly, over every example's elaborations, and what cannot be written is refused.
+import { describe, expect, it } from 'bun:test';
+import { checkedExamples } from '../scripts/checked-examples.ts';
+import {
+    decodeDefinition,
+    decodeItem,
+    decodeValue,
+    encodeDefinition,
+    encodeItem,
+    encodeValue,
+    ITEM_CODEC_VERSION,
+    ItemCodecError,
+    type CheckedItem,
+} from '../src/item-codec.ts';
+import { isElaboration, type AnalysisDefinition } from '../src/frontend/elaborated.ts';
+
+/** The first example that checks; the generator is lazy, so no other is checked. */
+const someChecked = () => {
+    for (const { checked } of checkedExamples()) if (checked) return checked;
+    throw new Error('no example checks');
+};
+
+/** Strict, as the dependency cache's equivalence tests are: `{a: undefined}` is not `{}`. */
+const same = (a: unknown, b: unknown) => Bun.deepEquals(a, b, true);
+const roundTrip = (value: unknown) => {
+    const decoded = decodeValue(encodeValue(value));
+    expect(decoded).toBeDefined();
+    return decoded!.value;
+};
+
+describe('value codec', () => {
+    it('round-trips Maps, Sets, nesting and primitives', () => {
+        const value = {
+            map: new Map<unknown, unknown>([
+                ['a', 1],
+                [{ k: 1 }, new Set([1, 2, new Map([['x', []]])])],
+            ]),
+            list: [1, 'two', null, true, [[]], {}],
+            text: 'a "quoted"\n\u2028 string',
+        };
+        expect(same(roundTrip(value), value)).toBe(true);
+    });
+
+    it('keeps undefined properties and elements, which a strict comparison tells from absence', () => {
+        const value = { a: undefined, b: [undefined, 1], c: new Map([['k', undefined]]) };
+        const back = roundTrip(value) as typeof value;
+        expect(same(back, value)).toBe(true);
+        expect('a' in back).toBe(true);
+        expect(same(back, { b: [undefined, 1], c: new Map([['k', undefined]]) })).toBe(false);
+    });
+
+    it('keeps -0, NaN, infinities, bigints and keys that name the prototype', () => {
+        const odd = JSON.parse('{"__proto__": 1, "constructor": 2}') as object;
+        const value = [-0, NaN, Infinity, -Infinity, 10n ** 30n, odd];
+        const back = roundTrip(value) as typeof value;
+        expect(Object.is(back[0], -0)).toBe(true);
+        expect(same(back, value)).toBe(true);
+        expect(Object.getPrototypeOf(back[5])).toBe(Object.prototype);
+    });
+
+    it('refuses what it cannot reproduce', () => {
+        class Point {
+            x = 1;
+        }
+        const cycle: Record<string, unknown> = {};
+        cycle.self = cycle;
+        expect(() => encodeValue({ f: () => 1 })).toThrow(ItemCodecError);
+        expect(() => encodeValue({ s: Symbol('x') })).toThrow(ItemCodecError);
+        expect(() => encodeValue(new Point())).toThrow(ItemCodecError);
+        expect(() => encodeValue(new Date())).toThrow(ItemCodecError);
+        expect(() => encodeValue(cycle)).toThrow('cycle');
+        // A shared subtree is not a cycle.
+        const shared = { n: 1 };
+        expect(same(roundTrip([shared, shared]), [shared, shared])).toBe(true);
+    });
+
+    it('reads another version or kind as a miss and garbage as an error', () => {
+        const text = encodeValue({ a: 1 }, 'thing');
+        expect(decodeValue(text, 'thing')).toEqual({ value: { a: 1 } });
+        expect(decodeValue(text, 'other')).toBeUndefined();
+        const future = JSON.stringify([ITEM_CODEC_VERSION + 1, 'thing', [], 1]);
+        expect(decodeValue(future, 'thing')).toBeUndefined();
+        expect(() => decodeValue('{not json', 'thing')).toThrow(ItemCodecError);
+        expect(() => decodeValue('[1]', 'thing')).toThrow(ItemCodecError);
+        const broken = JSON.stringify([ITEM_CODEC_VERSION, 'thing', [], [1, 7]]);
+        expect(() => decodeValue(broken, 'thing')).toThrow(ItemCodecError);
+    });
+});
+
+describe('item codec', () => {
+    it('decodes a definition frozen, as the checker makes it', () => {
+        const [first] = someChecked().elaborations;
+        const back = decodeDefinition(encodeDefinition(first!))!;
+        expect(same(back, first)).toBe(true);
+        expect(Object.isFrozen(back)).toBe(true);
+        expect(Object.isFrozen(back.source)).toBe(true);
+    });
+
+    it('decodes the definitions of an item one at a time, and only on request', () => {
+        const checked = someChecked();
+        const analysis = checked.root;
+        const item: CheckedItem = {
+            definitions: analysis.executable,
+            interface: analysis.interface,
+            imports: analysis.imports,
+            hosted: analysis.hostedDeclarations,
+            nominalTypes: analysis.nominalTypes,
+        };
+        expect(item.definitions.length).toBeGreaterThan(1);
+        const encoded = encodeItem(item);
+        // A definition nobody asks for is never read, so it need not be valid.
+        const damaged = { ...encoded, definitions: [...encoded.definitions] };
+        damaged.definitions[1] = 'not an entry';
+        const restored = decodeItem(damaged)!;
+        expect(restored.count).toBe(item.definitions.length);
+        expect(same(restored.definition(0), item.definitions[0])).toBe(true);
+        expect(restored.definition(0)).toBe(restored.definition(0));
+        expect(() => restored.definition(1)).toThrow(ItemCodecError);
+        expect(same(restored.definition(2), item.definitions[2])).toBe(true);
+    });
+
+    it('refuses a whole analysis, whose effect sightings are thunks over checker state', () => {
+        const checked = someChecked();
+        expect(() => encodeValue(checked.root)).toThrow(ItemCodecError);
+    });
+});
+
+describe('round trip over the examples', () => {
+    it('reproduces every checked unit and the interface it publishes', () => {
+        let examples = 0;
+        let definitions = 0;
+        let schemas = 0;
+        const seen = new Set<string>();
+        for (const { id, checked, error } of checkedExamples()) {
+            // A few platforms have no entry the playground can name; the rest all check.
+            if (!checked) {
+                expect(error).toBeDefined();
+                continue;
+            }
+            examples++;
+            for (const definition of checked.elaborations) {
+                const back = decodeDefinition(encodeDefinition(definition));
+                if (!same(back, definition)) throw new Error(`${id}: ${definition.id} differs`);
+                definitions++;
+            }
+            for (const [unit, analysis] of checked.analyses) {
+                // A dependency is the same text in many examples; one check of it is enough.
+                const once = `${unit.source.id}\0${unit.source.text.length}`;
+                if (seen.has(once)) continue;
+                seen.add(once);
+                if (unit.source.id === 'laminar:schema') schemas++;
+                const item: CheckedItem = {
+                    definitions: analysis.executable,
+                    interface: analysis.interface,
+                    imports: analysis.imports,
+                    hosted: analysis.hostedDeclarations,
+                    nominalTypes: analysis.nominalTypes,
+                    throwSightings: analysis.throwSightings,
+                };
+                const back = decodeItem(encodeItem(item))!;
+                const { definition: _one, definitions: all, count: _count, ...rest } = back;
+                const { definitions: _expected, ...expected } = item;
+                if (!same(rest, expected)) throw new Error(`${id}: ${unit.source.id} metadata`);
+                const restored: AnalysisDefinition[] = all();
+                if (!same(restored, item.definitions))
+                    throw new Error(`${id}: ${unit.source.id} definitions`);
+                const published = checked.interfaces.get(unit)!;
+                if (!same(roundTrip(published), published))
+                    throw new Error(`${id}: ${unit.source.id} module interface`);
+                for (const definition of restored) {
+                    expect(isElaboration(definition) || 'kind' in definition).toBe(true);
+                }
+            }
+        }
+        expect(examples).toBeGreaterThan(40);
+        expect(definitions).toBeGreaterThan(1000);
+        // `laminar:schema` is the largest dependency; it must be among those covered.
+        expect(schemas).toBe(1);
+    }, 300_000);
+});

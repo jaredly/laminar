@@ -131,7 +131,7 @@ Code: `src/frontend/item-graph.ts` (graph and keys), `src/hot/fingerprint.ts` (i
   (`unit/expression/N`), so the codec or restore must rebase them. Interface hashes are computed
   from `Elaboration.signature`; the checker's `Scheme` is not needed.
 
-## Phase 2: serialization codec for checked items (complex)
+## Phase 2: serialization codec for checked items (complex) — COMPLETE
 
 - Codec for `AnalysisDefinition`, interface entries and the nominal/hosted metadata they need.
   Handle Maps/Sets and drop or recompute `effectSightings`. Version it with a schema number mixed
@@ -139,6 +139,64 @@ Code: `src/frontend/item-graph.ts` (graph and keys), `src/hot/fingerprint.ts` (i
 - Round trip test: encode then decode then deep-equal, over every example's elaborations.
 - Measure size and decode time. If decode of `laminar:schema` is slow, split it per item so only
   referenced items are decoded (lazy decode by key).
+
+### Implementation notes
+
+Code: `src/item-codec.ts`. Tests: `test/item-codec.test.ts`. Measurements: `bun run bench:codec`
+(`scripts/bench-item-codec.ts`); `scripts/checked-examples.ts` checks every picker example (58 of
+92 check standalone; the rest are sqlite and a few restricted/portable apps that need a host
+entry the harness cannot name) and is shared by the test and the benchmark.
+
+- **Structural codec, JSON text.** `encodeValue`/`decodeValue` know plain objects, arrays,
+  `Map`, `Set`, primitives, `undefined`, `-0`/`NaN`/infinities and bigints, and throw
+  `ItemCodecError` on functions, symbols, class instances and cycles, so a new non-plain field in
+  the checker's output fails loudly instead of corrupting a cache. Objects are written by shape
+  (one key-sequence table per entry, `[1, shape, ...values]`); a key whose value is `undefined`
+  is marked in the shape. That keeps `{end: undefined}` distinct from `{}`: the round-trip test
+  uses strict `Bun.deepEquals`, as the old dependency-cache test did. Shared subtrees are
+  expanded, not referenced: a duplicate-subtree count over `laminar:schema` found little to gain
+  and gzip already takes the output to about 5% of its size.
+- **Typed layer.** `encodeDefinition`/`decodeDefinition` handle one `AnalysisDefinition` (recovered
+  and trapped ones too); decoding freezes it, as `ElaborationBuilder.finish` does. `CheckedItem`
+  is the per-group record Phase 3 stores: definitions, the published `CheckedInterface` (values,
+  types, constructors, implementation types), and the `imports`, `hosted` and `nominalTypes`
+  lowering reads, plus `throwSightings`. `encodeItem` writes the definitions as separate texts and
+  `decodeItem` returns a `RestoredItem` that decodes each on first use.
+- **`effectSightings` is dropped.** It is a map of thunks over unification state, so
+  `encodeValue` of a whole analysis throws. Only the editor's effect provenance reads it, for
+  authored items of the file being edited; Phase 3 must recompute it for root items that need
+  provenance (re-check that item) rather than store it.
+- **Versioning.** `ITEM_CODEC_VERSION` is written into every entry (a mismatch decodes to
+  `undefined`, a miss, as does another `kind`; unparsable text throws) and mixed into every item
+  key in `itemKey`, beside `ITEM_KEY_VERSION`. Bump it when the encoding, `CheckedItem` or the
+  shape of any checked definition changes.
+- **Round trip covers** every definition of every checkable example, and, once per distinct
+  dependency unit, the full item (`executable` definitions including recovered ones, interface,
+  imports, hosted, nominal types, throw sightings) and the unit's `ModuleInterface`.
+
+### Results
+
+`bun run bench:codec`, one process, 58 examples. Decode is the median of three runs after the
+first; the first decode in a fresh process was within about 10 ms of it everywhere.
+
+| Subject                                        | Defs | Encoded MB | gzip MB | Encode ms | Decode ms |
+| ---------------------------------------------- | ---: | ---------: | ------: | --------: | --------: |
+| `laminar:schema` (largest unit)                |  107 |      11.12 |    0.65 |        38 |        42 |
+| tea-ui `Snapshot.lm`                           |   31 |       6.61 |    0.29 |        18 |        20 |
+| `flow.lm` root                                 |   40 |       3.08 |    0.18 |        12 |        10 |
+| tea-ui form app, all elaborations              |  169 |      32.17 |    1.42 |        90 |        96 |
+| `hello-cli/draw.lm`, all elaborations          |  144 |      19.40 |    1.01 |        65 |        67 |
+
+- `laminar:schema` decodes whole in about 42 ms and a single definition in 0.4 ms (median; max
+  1.9 ms). That is small next to checking it, and next to Phase 0's `flow.lm` check (176 ms for 40
+  definitions against 10 ms to decode them), so no further splitting was needed: the per-item
+  texts of `encodeItem` already give lazy decode by definition. Phase 3 should use `definition(i)`
+  where lowering can skip definitions (it cannot yet: `lowerCheckedProgram` takes every
+  elaboration, so Phase 4's reachability decides how much laziness is worth).
+- Size is dominated by `bindings` (about 60% of an elaboration, from per-binding flow types),
+  then `nodes` and `instantiations`. Gzip is 17x to 20x. A prebuilt bundle of the examples will
+  be dominated by the schema and platform units, which are shared by content address (Phase 7),
+  so about 0.65 MB gzip for `laminar:schema` is paid once.
 
 ## Phase 3: item-level incremental checking (complex)
 
