@@ -8,8 +8,7 @@
 // it with no constant to remember to bump, together with the version constant of each stage whose
 // output a cache holds (those also key the in-memory caches, and name what changed).
 import { statDigest } from './compiler-sources.ts';
-import { EMIT_VERSION } from './emit-cache.ts';
-import { LOWERING_VERSION, OPTIMIZER_VERSION } from './unit-cache.ts';
+import { EMIT_VERSION, LOWERING_VERSION, OPTIMIZER_VERSION } from './stage-versions.ts';
 
 /** The compiler's version given its source digest: see `compilerVersionOf`. */
 export const compilerVersionOf = (sources: string): string =>

@@ -89,7 +89,7 @@ export class ItemCache {
     readonly emitted: EmitCache;
     readonly #entries = new Map<string, CheckedItem>();
     readonly #maxDefinitions: number;
-    readonly #backing: ItemBacking | undefined;
+    #backing: ItemBacking | undefined;
     #weight = 0;
 
     constructor({ version = '', maxDefinitions, backing, maxUnits }: ItemCacheOptions = {}) {
@@ -97,6 +97,14 @@ export class ItemCache {
         this.emitted = new EmitCache();
         this.version = version;
         this.#maxDefinitions = maxDefinitions ?? DEFAULT_MAX_DEFINITIONS;
+        this.#backing = backing;
+    }
+
+    /**
+     * Replace the second tier. A host whose tiers are made after its cache (the playground's
+     * worker learns of the prebuilt bundle once its index has loaded) installs them here.
+     */
+    setBacking(backing: ItemBacking | undefined): void {
         this.#backing = backing;
     }
 
@@ -182,6 +190,52 @@ const stable = (_key: string, value: unknown): unknown =>
     value instanceof Map ? { map: [...value] } : value instanceof Set ? { set: [...value] } : value;
 const stringify = (value: unknown): string => JSON.stringify(value, stable);
 
+/**
+ * `value` with the numbers that process-global counters made (the effect sets and the type
+ * variables of the schemes a platform's service bindings carry) renamed in the order they are
+ * met. Two checkers that built the same bindings after doing different work number them
+ * differently, and a fingerprint with the raw numbers would key the same check differently in
+ * each: a cache made by one (the precompiled playground items) would miss for the other.
+ * The renaming keeps which variables are the same.
+ */
+export function withoutCounters(value: unknown): unknown {
+    const names = new Map<number, number>();
+    const rename = (id: number) => {
+        if (!names.has(id)) names.set(id, names.size);
+        return names.get(id)!;
+    };
+    const visit = (node: unknown): unknown => {
+        if (!node || typeof node !== 'object') return node;
+        if (Array.isArray(node)) return node.map(visit);
+        if (node instanceof Map) return new Map([...node].map(([k, v]) => [k, visit(v)]));
+        if (node instanceof Set) return new Set([...node].map(visit));
+        const object = node as Record<string, unknown>;
+        const out: Record<string, unknown> = {};
+        for (const [key, entry] of Object.entries(object)) {
+            if (typeof entry === 'number' && key === 'effects') out[key] = rename(entry);
+            else if (
+                typeof entry === 'number' &&
+                (key === 'parameter' ||
+                    (key === 'id' &&
+                        (object.tag === 'meta' || object.tag === 'rigid' || 'includes' in object)))
+            )
+                out[key] = rename(entry);
+            else if (
+                Array.isArray(entry) &&
+                entry.every((e) => typeof e === 'number') &&
+                (key === 'quantified' ||
+                    key === 'heldAcrossThrow' ||
+                    key === 'includes' ||
+                    key === 'vars')
+            )
+                out[key] = entry.map(rename);
+            else out[key] = visit(entry);
+        }
+        return out;
+    };
+    return visit(value);
+}
+
 const memo = new WeakMap<object, string>();
 const remembered = (value: object, render: () => string): string => {
     let text = memo.get(value);
@@ -211,15 +265,21 @@ export function optionsFingerprint(
         options.published ?? null,
         graph.policy,
         graph.ints,
-        serviceBindings ? remembered(serviceBindings, () => stringify([...serviceBindings])) : null,
+        serviceBindings
+            ? remembered(serviceBindings, () => stringify(withoutCounters([...serviceBindings])))
+            : null,
         platformSelection
             ? remembered(platformSelection, () =>
-                  stringify([
-                      platformSelection.ownerId,
-                      platformSelection.authority,
-                      [...platformSelection.bindings],
-                      platformSelection.effectAliases ? [...platformSelection.effectAliases] : null,
-                  ]),
+                  stringify(
+                      withoutCounters([
+                          platformSelection.ownerId,
+                          platformSelection.authority,
+                          [...platformSelection.bindings],
+                          platformSelection.effectAliases
+                              ? [...platformSelection.effectAliases]
+                              : null,
+                      ]),
+                  ),
               )
             : null,
         effectAliases ? [...effectAliases] : null,

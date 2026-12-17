@@ -38,3 +38,57 @@ it('starts the browser checker worker and inspects a program without native depe
     expect(responses).toHaveLength(2);
     expect(responses[1]).toMatchObject({ id: 2, kind: 'prepared' });
 });
+
+it('fetches the precompiled items of an example before it inspects it', async () => {
+    const { precompileExamples } = await import('../scripts/precompile-examples.ts');
+    const { pickerCatalog } = await import('../scripts/checked-examples.ts');
+    // The worker is built outside a vite build, so its compiler version is the empty one.
+    const catalog = pickerCatalog();
+    const made = precompileExamples({
+        version: '',
+        catalog,
+        include: (id) => id === 'hello',
+    });
+    const build = await Bun.build({
+        entrypoints: [new URL('../web/checker.worker.ts', import.meta.url).pathname],
+        target: 'browser',
+        format: 'iife',
+    });
+    const fetched: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+        fetched.push(url);
+        const name = url.slice(url.lastIndexOf('/') + 1);
+        const text = made.files.get(name);
+        return text === undefined ? new Response('', { status: 404 }) : new Response(text);
+    }) as unknown as typeof fetch;
+    try {
+        const replies: CheckerReply[] = [];
+        const worker = {
+            location: { href: 'https://play.test/assets/checker.worker-abc.js' },
+            onmessage: undefined as undefined | ((event: { data: CheckerRequest }) => void),
+            postMessage: (reply: CheckerReply) => replies.push(reply),
+        };
+        new Function('self', await build.outputs[0].text())(worker);
+        const source = catalog.hello!.source;
+        worker.onmessage!({
+            data: { id: 1, kind: 'inspect', source, backend: 'ts', example: 'hello' },
+        });
+        // Not answered until the example's chunks have arrived.
+        expect(replies).toHaveLength(0);
+        await Bun.sleep(100);
+        expect(replies).toHaveLength(1);
+        expect(replies[0]).toMatchObject({ id: 1, kind: 'inspected' });
+        expect(fetched[0]).toBe('https://play.test/cache/index.json');
+        const chunks = made.index.examples.hello!.chunks;
+        expect(fetched.slice(1).sort()).toEqual(
+            chunks.map((name) => `https://play.test/cache/${name}`).sort(),
+        );
+        // A request that names no example is answered at once, with nothing more fetched.
+        worker.onmessage!({ data: { id: 2, kind: 'inspect', source, backend: 'ts' } });
+        expect(replies).toHaveLength(2);
+        expect(fetched).toHaveLength(1 + chunks.length);
+    } finally {
+        globalThis.fetch = original;
+    }
+}, 60_000);

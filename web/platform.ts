@@ -15,6 +15,7 @@ import {
 import { CompileError } from '../src/frontend.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/modules.ts';
 import { ItemCache } from '../src/item-cache.ts';
+import { compilerBuildVersion } from './build-version.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
 import { locate, spanAt, type Diagnostic, type Span } from '../src/diagnostics.ts';
 import { parseSource } from '../src/parse.ts';
@@ -72,6 +73,8 @@ function platformSchemas(
  * asks the platform's browser host for its harmless default entry call.
  */
 export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> & {
+    /** The cache to check against instead of the worker's: tests and the precompile script. */
+    itemCache?: ItemCache;
     path?: string;
     args?: unknown;
 };
@@ -81,7 +84,7 @@ export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeE
  * checks. A check re-analyzes only the groups of definitions whose text, or whatever they use,
  * has changed.
  */
-const itemCache = new ItemCache();
+const itemCache = new ItemCache({ version: compilerBuildVersion });
 
 /** The playground worker's item cache, for tests and benchmarks that read its statistics. */
 export const playgroundItemCache = itemCache;
@@ -94,9 +97,10 @@ export function clearPlaygroundItemCache(): void {
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
-    { path = playgroundMainPath, args, ...options }: PlaygroundCheckOptions = {},
+    { path = playgroundMainPath, args, itemCache: given, ...options }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ) {
+    const cache = given ?? itemCache;
     const bundled = selectedBundledPlatform(source, path);
     if (bundled !== undefined) {
         // A platform's browser host decides the entry call: the view's input for a run, or its
@@ -105,7 +109,7 @@ export function checkPlaygroundSource(
         const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, {
             ...options,
             entryCall: browserPlatform(id)?.entryCall?.(args),
-            itemCache,
+            itemCache: cache,
         });
         return {
             program: project.program,
@@ -138,7 +142,7 @@ export function checkPlaygroundSource(
 
     const project = prepareDefaultPlatform(
         { id: path, path, text: source },
-        { ...options, profile: 'ts-browser', itemCache },
+        { ...options, profile: 'ts-browser', itemCache: cache },
     );
     return {
         program: project.program,

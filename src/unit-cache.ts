@@ -28,14 +28,9 @@ import { stableHash } from './stable-hash.ts';
 import type { IRScheme, IRUnit, SchemeSource } from './typed-ir/typed-ir.ts';
 import { freezeTree, isElaboration } from './frontend/elaborated.ts';
 import { lowerTypedUnit, unitOrigins } from './typed-ir/lower-typed.ts';
+import { LOWERING_VERSION, OPTIMIZER_VERSION } from './stage-versions.ts';
 
-/** Bump when `lowerTypedUnit` changes what it makes of an elaboration. */
-export const LOWERING_VERSION = 1;
-/**
- * Bump when any optimizer pass changes what it makes of a unit, or the table of native
- * semantics it reads (`src/native-semantics.ts`) does.
- */
-export const OPTIMIZER_VERSION = 1;
+export { LOWERING_VERSION, OPTIMIZER_VERSION };
 
 /** One thing lowering asked of the imports: what it asked, about what, and what it was told. */
 type Read = readonly [kind: 'scheme' | 'constructors', name: string, answer: string];

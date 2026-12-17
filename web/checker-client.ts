@@ -123,6 +123,7 @@ export class CheckerClient {
         source: string;
         backend: Backend;
         path?: string;
+        example?: string;
     }): Promise<Inspection | undefined> {
         const outcome = await this.#queue.submit({ kind: 'inspect', ...request });
         if (outcome.kind === 'superseded') return undefined;

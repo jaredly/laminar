@@ -383,6 +383,46 @@ describe('options fingerprint', () => {
         expect(fingerprint({}, { ...graph, policy: { linearTypes: true } })).not.toBe(base);
     });
 
+    it('does not depend on the numbers the process-global counters gave effect sets', () => {
+        // The same bindings built after other work carry other effect and variable numbers: a
+        // cache made by one process must be found by another (the precompiled playground items).
+        const flow = (effects: number, id: number) => ({
+            scheme: {
+                quantified: [id],
+                body: {
+                    tag: 'flow',
+                    effects,
+                    args: [
+                        { tag: 'meta', id },
+                        { tag: 'meta', id: id + 1 },
+                    ],
+                },
+            },
+            definition: 'd',
+        });
+        const bindings = (effects: number, id: number) => ({
+            serviceBindings: new Map([
+                ['a', flow(effects, id)],
+                ['b', flow(effects, id)],
+            ]) as never,
+        });
+        expect(fingerprint(bindings(536, 90))).toBe(fingerprint(bindings(4106, 7000)));
+        // What the numbers say still counts: two bindings sharing an effect set are not two sets.
+        const shared = {
+            serviceBindings: new Map([
+                ['a', flow(1, 1)],
+                ['b', flow(1, 1)],
+            ]) as never,
+        };
+        const apart = {
+            serviceBindings: new Map([
+                ['a', flow(1, 1)],
+                ['b', flow(2, 1)],
+            ]) as never,
+        };
+        expect(fingerprint(shared)).not.toBe(fingerprint(apart));
+    });
+
     it('is sensitive to the platform selection', () => {
         const selection = (owner: string, definition: string) =>
             ({

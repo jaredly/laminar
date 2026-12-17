@@ -34,10 +34,10 @@
 import type { OptimizedProgram } from './optimized-ir/optimized-ir.ts';
 import { stableHash } from './stable-hash.ts';
 import type { IRUnit } from './typed-ir/typed-ir.ts';
+import { EMIT_VERSION } from './stage-versions.ts';
 import { optimizedKey } from './unit-cache.ts';
 
-/** Bump when any backend's output for the same optimized program and options changes. */
-export const EMIT_VERSION = 1;
+export { EMIT_VERSION };
 
 /** A program with more units than this that no cache made has no cheap key. */
 export const MAX_UNKEYED_UNITS = 16;

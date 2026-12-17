@@ -5,7 +5,11 @@ import { Glob } from 'bun';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import '../web/bundled-platform-files.ts';
-import { createExampleCatalog, type ExamplePlatformManifest } from '../web/example-catalog.ts';
+import {
+    createExampleCatalog,
+    type ExamplePlatformManifest,
+    type PlaygroundExample,
+} from '../web/example-catalog.ts';
 import { prepareBundledPlatform, selectedBundledPlatform } from '../web/bundled-platforms.ts';
 import { programSource, type SourceOptions } from '../src/frontend.ts';
 import { analyzeProgram } from '../src/module-check.ts';
@@ -22,12 +26,22 @@ export type CheckedExample = {
 };
 
 const root = new URL('../examples/', import.meta.url).pathname;
+const benchmarkRoot = new URL('../bench/algorithms/laminar/', import.meta.url).pathname;
 
 function exampleFiles(): Record<string, string> {
     return Object.fromEntries(
         [...new Glob('**/*.lm').scanSync(root)].map((path) => [
             `../examples/${path}`,
             readFileSync(`${root}${path}`, 'utf8'),
+        ]),
+    );
+}
+
+function benchmarkFiles(): Record<string, string> {
+    return Object.fromEntries(
+        [...new Glob('**/*.lm').scanSync(benchmarkRoot)].map((path) => [
+            `../bench/algorithms/laminar/${path}`,
+            readFileSync(`${benchmarkRoot}${path}`, 'utf8'),
         ]),
     );
 }
@@ -39,6 +53,14 @@ function manifests(): Record<string, ExamplePlatformManifest> {
             JSON.parse(readFileSync(`${root}${path}`, 'utf8')),
         ]),
     );
+}
+
+/**
+ * The whole picker as the playground builds it (`web/examples.ts`): the starter examples, the
+ * repository's examples and the benchmarks, by picker id.
+ */
+export function pickerCatalog(): Record<string, PlaygroundExample> {
+    return createExampleCatalog(exampleFiles(), benchmarkFiles(), manifests());
 }
 
 /**

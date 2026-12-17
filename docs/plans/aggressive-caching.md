@@ -647,7 +647,7 @@ leaving no store, and `cache clear items`.
 - Hot reload and the REPL do not use the store.
 - No persistent form of `IRUnit` or emitted text (see Phase 4 and 5 deferrals).
 
-## Phase 7: precompile the examples in `web:build` (complex)
+## Phase 7: precompile the examples in `web:build` (complex) — COMPLETE
 
 - New script `scripts/precompile-examples.ts` (run before `vite build`, wired into `web:build`):
   for every picker example in `example-catalog.ts`, for each platform it selects, run the Phase 3-5
@@ -659,6 +659,136 @@ leaving no store, and `cache clear items`.
 - Also precompile the shared dependency units once, not per example, by content addressing.
 - Build-size budget: check total chunk size and gzip it; fail the build over a set limit.
 - The build must be deterministic (same inputs, same bytes) so deploys diff cleanly.
+
+### Implementation notes
+
+Code: `scripts/precompile-examples.ts` (`precompileExamples`, `budgetViolations`, `writeCache`;
+`bun run web:precompile` runs it alone, `bun run web:build` runs it first), `src/prebuilt-items.ts`
+(the format and `PrebuiltItemBacking`, browser-safe), `web/prebuilt-cache.ts` and
+`web/checker.worker.ts` (the worker side), `web/build-version.ts` and `web/vite.config.ts` (the
+version), `pickerCatalog()` in `scripts/checked-examples.ts` (all three picker groups from the
+file system, as `web/examples.ts` builds them). Tests: `test/prebuilt-items.test.ts` and the
+worker case in `test/web-worker.test.ts`.
+
+- **Same version in the bundle and the cache.** `vite.config.ts` defines
+  `__LAMINAR_COMPILER_VERSION__` from `compilerVersionOf(contentDigest())` (Step 0 of this phase,
+  see Phase 6), and the script makes the cache under the same string; the playground's item cache
+  is made with it (`web/build-version.ts`; empty outside a vite build). The index carries the
+  version, and `PrebuiltItemBacking.open` returns nothing for an index of another compiler.
+  The constants moved to `src/stage-versions.ts` so that `compiler-version.ts` loads in the vite
+  config without the compiler.
+- **What is checked.** Each example, by picker id (so the three starters, which share
+  `/playground/main.lm`, stay apart), goes through `checkPlaygroundSource(source, {typeErrors:
+  'defer', path})`, the call the worker makes when it is selected (inspection), against a fresh
+  `ItemCache` for that example whose backing is one store shared by all examples. A key found in
+  the store is a hit (checked once, stored once), and the backing records every key the example
+  read or wrote. An example whose check throws still keeps what was stored (42 of 109 do not
+  check cleanly, as in the playground; the clean items they hold are cached, the rest cannot be).
+  `PlaygroundCheckOptions.itemCache` (new) lets the caller supply the cache; `ItemCache.setBacking`
+  (new) lets the worker install its second tier once the index has loaded.
+- **Chunk granularity (measured, decided).** Items are grouped by the exact set of examples that
+  read them; one chunk per set. The alternatives measured: one chunk per example would repeat the
+  shared platform and schema units in every chunk (0.7 MB of gzip is read by more than one
+  example and 4.3 MB by exactly one, on the earlier measurement); one chunk for everything is
+  4.6 MiB for a picker click. Exact sets give 100 chunks, at most 6 per example (median 2), with
+  no byte stored twice. No merging of small groups: 9 chunks are under 2 KiB gzipped, but a
+  request costs less than the bytes it would waste on the examples that do not read them.
+  Chunk text is `{"items": [[key, EncodedItem], ...]}` with keys sorted, named by the first 24 hex
+  digits of its SHA-256 (`<name>.json`), so it is immutable. The index is `cache/index.json`.
+- **Index shape (deviation).** The plan said `example -> root key list`. The worker cannot use
+  keys (it does not know them before checking), only the chunks to fetch, and a key list is about
+  40 KiB for the 109 examples, so the index holds `chunks` (name to bytes and item count) and per
+  example `{chunks, items}` instead. It is 20 KB, 4 KB gzipped.
+- **Worker side.** `checker.worker.ts` opens the index at startup (it is found beside `assets/`;
+  without a location or an index there is no second tier, which is the dev server and the tests).
+  An inspect request carries `example` (the picker id, a hint: `App` passes the selected base),
+  and the worker fetches the chunks of that example before it checks, then answers. Any other
+  request is answered at once. A chunk that is missing, fails its name check (it is a hash of the
+  text), is not JSON or has the wrong shape is a miss for all of its keys, never an error, and is
+  not asked for again. `PrebuiltItemBacking` is read-only and synchronous (`get` reads what has
+  arrived, `prepare(example)` and `load(names)` fetch); Phase 8 puts a writable tier (IndexedDB)
+  in front of it with a layering backing that asks its tiers in order.
+- **A real bug found and fixed on the way: the options fingerprint was not stable.** It rendered
+  the platform's service bindings and selection with their schemes' effect-set and type-variable
+  numbers, which come from process-global counters, so the same check made after other work had
+  different keys. A second check of `hello` in one process missed half its items; every check in
+  the browser would have missed the cache made at build time. `withoutCounters` (in
+  `src/item-cache.ts`) renames those numbers in the order they are met, keeping which are the
+  same, before the fingerprint is rendered (test in `test/item-cache.test.ts`).
+- **Determinism.** The same inputs in a fresh process give the same bytes (`test/prebuilt-items`
+  runs the script twice and compares every file; `bun run web:precompile` twice gives identical
+  directories). One caveat, not fixed: the item text embeds the same global counters (the effect
+  set numbers of a scheme), so the bytes of a chunk depend on the work done before it in the
+  process, and adding or removing an example renames the chunks after it. A change of compiler
+  source renames every chunk anyway (the version is in every key), so this only costs diffs for
+  example-only edits. Renumbering at encode time (in the codec) would remove it; it needs the
+  checker to accept ids that collide with live ones, which was not worth the risk here (Phase 6's
+  disk store already restores items across processes with the same property). Two examples that
+  store one key with different bytes (20, from the counters) keep the first's, which is
+  equivalent.
+- **Budget.** `web:build` fails when the gzipped chunks total over 6 MiB, one chunk is over 1 MiB
+  gzipped, or an example reads over 10 chunks (`DEFAULT_BUDGET`; the build is at 4.6 MiB, 0.30
+  MiB and 6, so there is room for the examples to grow, not for the cache to bloat). Tests check
+  the numbers and that each limit can fail.
+
+### Results
+
+`bun run web:build` (109 picker examples): precompiling takes about 16 s, then vite.
+
+| | |
+| --- | --- |
+| Chunks | 100, plus a 20 KB index (4 KB gzipped) |
+| Items | 1,923 distinct (checked groups) |
+| Raw, all chunks | 109.9 MiB |
+| Gzipped, all chunks (level 9) | 4.59 MiB |
+| Largest chunk, gzipped | 0.30 MiB |
+| Chunks read by one example | 1 to 6, median 2 |
+| Gzipped fetch for one example | median 13 KiB, 90th percentile 163 KiB, largest 742 KiB (tea-ui form) |
+
+Check time of the selected example with every item in the cache, memory empty (chunks already
+fetched and parsed; decoding is what remains), against a cold check of the same cache version, ms:
+
+| Example | cold | prebuilt | chunk parse | gzip fetch |
+| --- | ---: | ---: | ---: | ---: |
+| hello | 132 | 36 | 3 | 13 KiB |
+| snake.lm | 166 | 66 | 10 | 73 KiB |
+| flow.lm | 506 | 107 | 15 | 122 KiB |
+| benchmarks/avl-tree.lm | 344 | 110 | 50 | 232 KiB |
+| tea-ui form | 1902 | 619 | 131 | 742 KiB |
+
+Every one has zero misses. The remaining time is decoding items and the work after the groups
+(unit exports, lowering and the views), which Phase 8's lazy decode and unit tier can reduce
+further; decode of the large `bindings` is the cost for the tea-ui apps.
+
+Tests (`test/prebuilt-items.test.ts`): the index has an entry for every picker example and names
+chunks that exist and are the chunks their names say; the budget passes and each limit can fail;
+for every example, a cache with the prebuilt backing checks with exactly the misses a cold check
+cannot avoid (groups with a diagnostic: none for the 50+ examples that check clean) and gives the
+same diagnostics, items and printed typed program as the cold check; the browser backing against
+a mock fetch (hit, miss, chunk not yet fetched, chunk shared by two examples fetched once, a
+missing, altered, non-JSON or wrong-shape chunk, an absent, damaged or other-compiler index, a
+non-200 or throwing fetch); two runs of the script in separate processes write identical files and
+clear the old directory; and the worker, built as a bundle, fetches the index and the example's
+chunks before answering an inspect that names it and answers one that does not at once.
+
+### Deferred
+
+- **Strict-mode items.** Selecting an example inspects it (`typeErrors: 'defer'`), which is what
+  is precompiled. Run then prepares the document strictly (`typeErrors: 'strict'`), which is in
+  every key (the options fingerprint), so none of the precompiled items serve it: only 226 of the
+  roughly 2,000 items are byte-equal across the two modes, so merging them is not a key tweak.
+  Precompiling both modes doubles the cache (about 9.9 MiB gzipped). The first Run of an
+  example is therefore still a cold strict check (the worker's result cache makes later ones
+  free). `precompileExamples` takes the mode in one place if Phase 8 decides that is worth the
+  bytes, or if strict and deferred checking come to share items.
+- **Run arguments.** A check with a view's `args` has a different entry call, so its root item
+  and the linked entry are not in the cache; the platform and library items are.
+- **Documents that do not use the default platform** (`// laminar: ...` standalone with the
+  default platform off) take `checkSourceWithItems`, which takes no cache (Phase 3).
+- **Lowered, optimized and emitted units** have no codec (Phases 4 and 5), so only the check tier
+  is precompiled.
+- **Counter-independent bytes** (see Determinism) and a headless-browser test of the real page
+  (Phase 9).
 
 ## Phase 8: playground runtime tiers and edit path (complex)
 
