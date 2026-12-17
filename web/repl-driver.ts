@@ -38,6 +38,12 @@ export type ReplDriverWorker = {
 
 export type ReplDriverStatus = 'idle' | 'preparing' | 'running' | 'input' | 'key' | 'suspended';
 
+/**
+ * How long a wait the program has not answered may run before its status reads `suspended`. A
+ * frame the view answers at once (or on its own clock) never shows as a wait.
+ */
+export const suspendedDelayMs = 250;
+
 /** What a checked prompt cell needs to run; the driver owns the operation and platform snapshots. */
 export type ReplCellRun = {
     accepted: readonly ReplFragment[];
@@ -130,6 +136,8 @@ type Active = {
     timeoutMs: number;
     computeTimer?: ReturnType<typeof setTimeout>;
     keyTimer?: ReturnType<typeof setTimeout>;
+    /** Publishes `suspended` once the wait outlasts `suspendedDelayMs`. */
+    suspendedTimer?: ReturnType<typeof setTimeout>;
     /** Told once how the operation ended; absent for a caller that only reads the state. */
     settle?: ReplDriverSettle;
 };
@@ -350,8 +358,10 @@ export class ReplDriver {
     #release(active: Active, keepMessageHandler: boolean) {
         clearTimeout(active.computeTimer);
         clearTimeout(active.keyTimer);
+        clearTimeout(active.suspendedTimer);
         active.computeTimer = undefined;
         active.keyTimer = undefined;
+        active.suspendedTimer = undefined;
         active.suspension = undefined;
         try {
             active.worker.terminate();
@@ -482,17 +492,28 @@ export class ReplDriver {
                 buffered === undefined ? Math.max(0, terminal.milliseconds) : 0,
             );
         }
-        this.#publish({
-            status: terminal?.kind ?? 'suspended',
-            suspension: { operation, request, ...suspension },
-        });
+        const token = { operation, request, ...suspension };
+        if (terminal) {
+            this.#publish({ status: terminal.kind, suspension: token });
+            return;
+        }
+        // The status waits: a frame the driver or view answers at once never reads as a wait.
+        this.#publish({ suspension: token });
+        clearTimeout(active.suspendedTimer);
+        active.suspendedTimer = setTimeout(() => {
+            active.suspendedTimer = undefined;
+            if (this.#active !== active || active.suspension?.request !== request) return;
+            this.#publish({ status: 'suspended' });
+        }, suspendedDelayMs);
     }
 
     /** Answer the suspension the driver just claimed, and restart the compute watchdog. */
     #reply(active: Active, request: number, value: unknown) {
         if (this.#active !== active) return;
         clearTimeout(active.keyTimer);
+        clearTimeout(active.suspendedTimer);
         active.keyTimer = undefined;
+        active.suspendedTimer = undefined;
         active.suspension = undefined;
         this.#publish({ status: 'running', suspension: undefined });
         if (this.#active !== active) return;

@@ -28,6 +28,7 @@ import { browserPlatformReducer } from './browser-platforms.ts';
 import type { CheckedRun } from './checked-run.ts';
 import {
     defaultMaxOutputChars,
+    suspendedDelayMs,
     type ReplDriverState,
     type ReplDriverStatus,
     type ReplDriverWorker,
@@ -141,6 +142,8 @@ export class HotDriver {
     #keys: string[] = [];
     #suspension: { request: number; terminal?: TerminalSuspension } | undefined;
     #keyTimer: ReturnType<typeof setTimeout> | undefined;
+    /** Publishes `suspended` once the wait outlasts `suspendedDelayMs`. */
+    #suspendedTimer: ReturnType<typeof setTimeout> | undefined;
     /** The engine the running document was started on; a reload keeps it unless overridden. */
     #engine: HotEngine = 'reference';
     /** The program's status, restored when a cell that ran alongside it finishes. */
@@ -255,6 +258,8 @@ export class HotDriver {
     #discard() {
         clearTimeout(this.#keyTimer);
         this.#keyTimer = undefined;
+        clearTimeout(this.#suspendedTimer);
+        this.#suspendedTimer = undefined;
         this.#suspension = undefined;
         this.#keys = [];
         if (this.#worker) this.#terminate(this.#worker);
@@ -567,6 +572,8 @@ export class HotDriver {
     #suspend(message: Extract<HotEvent, { kind: 'suspended' }>) {
         clearTimeout(this.#keyTimer);
         this.#keyTimer = undefined;
+        clearTimeout(this.#suspendedTimer);
+        this.#suspendedTimer = undefined;
         const terminal = this.#reducer(this.#state.platform)?.terminal?.(message.suspension);
         this.#suspension = { request: message.request, terminal };
         this.#programStatus = terminal?.kind ?? 'suspended';
@@ -579,14 +586,23 @@ export class HotDriver {
                 buffered === undefined ? Math.max(0, terminal.milliseconds) : 0,
             );
         }
-        this.#publish({
-            status: this.#programStatus,
-            suspension: {
-                operation: this.#operation ?? 0,
-                request: message.request,
-                ...message.suspension,
-            } as ReplSuspensionToken & BrowserPlatformSuspension,
-        });
+        const suspension = {
+            operation: this.#operation ?? 0,
+            request: message.request,
+            ...message.suspension,
+        } as ReplSuspensionToken & BrowserPlatformSuspension;
+        if (terminal) {
+            this.#publish({ status: terminal.kind, suspension });
+            return;
+        }
+        // The status waits: a frame the driver or view answers at once never reads as a wait.
+        this.#publish({ suspension });
+        const { request } = message;
+        this.#suspendedTimer = setTimeout(() => {
+            this.#suspendedTimer = undefined;
+            if (this.#suspension?.request !== request) return;
+            this.#publish({ status: 'suspended' });
+        }, suspendedDelayMs);
     }
 
     /** Answer the suspension the driver claimed, and restart the program. */
@@ -595,6 +611,8 @@ export class HotDriver {
         if (!worker) return;
         clearTimeout(this.#keyTimer);
         this.#keyTimer = undefined;
+        clearTimeout(this.#suspendedTimer);
+        this.#suspendedTimer = undefined;
         this.#suspension = undefined;
         this.#programStatus = 'running';
         this.#publish({ status: 'running', suspension: undefined });
@@ -705,6 +723,8 @@ export class HotDriver {
         if (retained) this.#terminate(retained.worker);
         clearTimeout(this.#keyTimer);
         this.#keyTimer = undefined;
+        clearTimeout(this.#suspendedTimer);
+        this.#suspendedTimer = undefined;
         this.#suspension = undefined;
         this.#resolvePendings({ ok: false, message });
         const cell = this.#pendingCell;
@@ -723,6 +743,8 @@ export class HotDriver {
         if (!worker) return;
         clearTimeout(this.#keyTimer);
         this.#keyTimer = undefined;
+        clearTimeout(this.#suspendedTimer);
+        this.#suspendedTimer = undefined;
         this.#suspension = undefined;
         this.#keys = [];
         try {

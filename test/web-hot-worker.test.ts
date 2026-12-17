@@ -499,3 +499,65 @@ it("checks a hot load with the view's arguments, even after an argless load", as
         messages.find((message) => message.kind === 'ready' && message.request === 2),
     ).toMatchObject({ entry: true });
 });
+
+/**
+ * A worker whose program waits for one frame at a time, as text-game does. Each reply resumes
+ * the program, which suspends again, until `cycles` replies have come back. With zero cycles the
+ * first frame is never answered.
+ */
+function frameWorker(cycles: number) {
+    let suspensions = 0;
+    let replies = 0;
+    const emit = (event: HotEvent) => queueMicrotask(() => worker.onmessage?.({ data: event }));
+    const suspend = () =>
+        emit({
+            kind: 'suspended',
+            request: ++suspensions,
+            suspension: { kind: 'frame', payload: { milliseconds: 125 } },
+        });
+    const worker: HotDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(message) {
+            if (message.kind === 'load') suspend();
+            else if (message.kind === 'reply' && ++replies < cycles) suspend();
+        },
+        terminate() {},
+    };
+    return { worker, replies: () => replies };
+}
+
+it('publishes no suspended status across 50 immediate suspend/reply cycles', async () => {
+    const cycles = 50;
+    const { worker, replies } = frameWorker(cycles);
+    const driver = new HotDriver({ createWorker: () => worker });
+    const seen: string[] = [];
+    // The view answers each frame as it arrives, here at once.
+    let answered = 0;
+    driver.subscribe(() => {
+        seen.push(driver.getState().status);
+        const pending = driver.getState().suspension;
+        if (!pending || pending.request <= answered) return;
+        answered = pending.request;
+        queueMicrotask(() => driver.send(pending, []));
+    });
+    driver.start(tickSource('frame'), undefined, { path: tickPath });
+    await until(() => replies() === cycles, 'the 50th frame reply');
+    // Outlast the debounce: a suspension the driver answered must not publish after the fact.
+    await Bun.sleep(400);
+    expect(seen.filter((status) => status !== 'running')).toEqual([]);
+    expect(driver.getState().status).toBe('running');
+    expect(driver.getState().suspension).toBeUndefined();
+});
+
+it('shows suspended once an unanswered frame wait outlasts the debounce', async () => {
+    const { worker } = frameWorker(0);
+    const driver = new HotDriver({ createWorker: () => worker });
+    driver.start(tickSource('frame'), undefined, { path: tickPath });
+    await Bun.sleep(400);
+    expect(driver.getState()).toMatchObject({
+        status: 'suspended',
+        suspension: { kind: 'frame' },
+    });
+});

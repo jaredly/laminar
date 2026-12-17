@@ -9,7 +9,7 @@ import type {
     ReplWorkerRequest,
 } from '../web/repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from '../web/repl-session.ts';
-import { ReplDriver, type ReplDriverWorker } from '../web/repl-driver.ts';
+import { ReplDriver, suspendedDelayMs, type ReplDriverWorker } from '../web/repl-driver.ts';
 import { demoIoFiles } from '../examples/platforms/demo-io/host/browser/state.ts';
 import { demoIoPlatformId } from '../examples/platforms/demo-io/host/browser/host.ts';
 import { registerBrowserPlatform } from '../web/browser-platforms.ts';
@@ -211,7 +211,9 @@ it('routes arbitrary events and replies for a host selected by its canonical man
         expect(await session.runDocument(source, { engine, args })).toMatchObject({
             kind: 'activated',
         });
-        await until(() => session.getState().status === 'suspended');
+        await until(() => session.getState().suspension !== undefined);
+        // The status reads `suspended` only once the wait outlasts the debounce.
+        await Bun.sleep(suspendedDelayMs + 50);
         const { suspension } = session.getState();
         expect(session.getState()).toMatchObject({
             platform: dialogId,

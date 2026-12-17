@@ -121,7 +121,7 @@ Sub-phases:
 
 Do D after A–C so the prompt and reload paths are already clean.
 
-## Phase E: stop the running/waiting flicker (simple)
+## Phase E: stop the running/waiting flicker (simple) (done)
 
 Snake suspends on each frame's timed key read or draw; the status flips
 `running` → `suspended` → `running` several times a second.
