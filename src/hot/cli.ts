@@ -16,6 +16,7 @@ import type {
     ReplOutcome,
     ReplReplayDrop,
 } from '../repl.ts';
+import { placeInDocument, type DocumentCell } from '../document-cells.ts';
 import type { HotDisagreement, HotStatus } from './protocol.ts';
 import { createHotSession, type HotDocumentLoader } from './session.ts';
 
@@ -101,6 +102,24 @@ export function renderOutcome(outcome: ReplOutcome): string {
         case 'error':
             return outcome.diagnostics.map(renderDiagnostic).join('\n');
     }
+}
+
+/**
+ * A document cell's outcome as terminal text: values as the REPL shows them, a unit result not at
+ * all (a cell that only prints would otherwise be followed by `() : ()`), and a failure placed at
+ * the cell's position in the document. The empty string is a cell with nothing to show.
+ */
+export function renderDocumentCell(
+    cell: DocumentCell,
+    outcome: ReplOutcome,
+    document: { id: string; path: string; text: string },
+): string {
+    if (outcome.kind === 'error')
+        return renderOutcome({
+            ...outcome,
+            diagnostics: outcome.diagnostics.map((one) => placeInDocument(one, cell, document)),
+        });
+    return outcome.kind === 'value' && outcome.type !== '()' ? renderOutcome(outcome) : '';
 }
 
 /**
@@ -314,8 +333,31 @@ export function runHotCli(options: HotCliOptions): number {
         }
     };
 
+    /** Document cells ran, and whether any failed: the process status and the REPL's fate. */
+    let ranCells = false;
+    let failedCells = false;
+
+    const reportDocumentCell = (cell: DocumentCell, outcome: ReplOutcome): void => {
+        ranCells = true;
+        // The file the user ran, not the virtual path the document is mounted at.
+        const path = options.file;
+        const shown = renderDocumentCell(cell, outcome, {
+            id: path,
+            path,
+            text: session.currentSource ?? '',
+        });
+        if (outcome.kind === 'error') failedCells = true;
+        if (shown) (outcome.kind === 'error' ? oops : say)(shown);
+    };
+
     let step = session.advance();
     for (;;) {
+        if (step.kind === 'cell') {
+            reportDocumentCell(step.cell, step.outcome);
+            step = session.advance();
+            continue;
+        }
+
         if (step.kind === 'poll') {
             maybeReload(false);
             step = session.advance();
@@ -401,6 +443,8 @@ export function runHotCli(options: HotCliOptions): number {
         }
 
         if (step.kind === 'complete') {
+            // A document of cells ends when its last cell does; a REPL session carries on.
+            if (ranCells) return options.repl ? promptLoop() : failedCells ? 1 : 0;
             const value = step.value;
             const status =
                 typeof value === 'number' || typeof value === 'bigint' ? Number(value) : NaN;

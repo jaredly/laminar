@@ -36,6 +36,8 @@ export type HotCommandRequest = {
     /** Its initial text. */
     source: string;
     repl: boolean;
+    /** Re-read the file at safe points and hot-swap changes; implied by `repl`. Default true. */
+    watch?: boolean;
     /** `--no-default-platform`: check headerless sources without the default platform. */
     standalone: boolean;
     mode?: Mode | undefined;
@@ -182,6 +184,8 @@ export function runHotCommand(request: HotCommandRequest): number {
     const checkOptions = (documentPath: string) => ({
         typeErrors: 'defer' as const,
         path: documentPath,
+        // A main-less document's expressions run as REPL cells, not as an implicit `main`.
+        cells: true,
         onTypeErrors: (errors: CompileError): void => {
             process.stderr.write(`${errors.render()}\n`);
         },
@@ -213,7 +217,8 @@ export function runHotCommand(request: HotCommandRequest): number {
             };
         selectForeign(platform, checked);
 
-        const entry = checked.program.units.some((unit) => !unit.definition);
+        const entry =
+            checked.cells.length > 0 || checked.program.units.some((unit) => !unit.definition);
         const info: HotProgramInfo = {
             program: checked.program,
             sources: checked.sources,
@@ -222,6 +227,9 @@ export function runHotCommand(request: HotCommandRequest): number {
                 ? { hosted: { platform, operations: checked.hosted.operations } }
                 : {}),
             entry,
+            ...(checked.cells.length
+                ? { cells: checked.cells, checkSource: checked.checkSource }
+                : {}),
         };
         return { ok: true, info };
     };
@@ -229,9 +237,11 @@ export function runHotCommand(request: HotCommandRequest): number {
     const host: HotCliHost = {
         loadDocument,
         makeCellChecker: (source, documentPath) =>
+            // A cell's deferred type error is reported as that cell's outcome when it runs, so the
+            // checker need not also print it, once for every check of every later cell.
             playgroundPromptChecker(
                 source,
-                checkOptions(documentPath ?? path),
+                { ...checkOptions(documentPath ?? path), onTypeErrors: () => {} },
                 !request.standalone,
             ),
         foreign,
@@ -257,7 +267,7 @@ export function runHotCommand(request: HotCommandRequest): number {
                 error: (text) => process.stderr.write(text),
             },
             repl: request.repl,
-            hotReload: true,
+            hotReload: request.watch ?? true,
         });
     } finally {
         // Restore the terminal even if the loop exits through Ctrl-C or an error.

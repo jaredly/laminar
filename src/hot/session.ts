@@ -31,6 +31,7 @@ import {
     type ReplReplayDrop,
 } from '../repl.ts';
 import type { SourceRegistry } from '../sources.ts';
+import type { DocumentCell } from '../document-cells.ts';
 import type { IRUnit, IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 import {
     collectTypeFingerprintTypes,
@@ -65,6 +66,18 @@ export type HotProgramInfo = {
      * display. The session only carries it; adapters build and interpret it.
      */
     summary?: unknown;
+    /**
+     * The document's top-level expressions, when it runs them as REPL cells instead of an entry.
+     * They run in source order once the document is loaded, each as its own cell; a failing cell
+     * is reported and the rest still run. The program then holds only the document's
+     * declarations, and its own entry (the platform's empty `main`) is not run.
+     */
+    cells?: readonly DocumentCell[];
+    /**
+     * The text cells and the REPL are checked on top of, when it is not the document itself: the
+     * declarations with each expression blanked at its authored offset. Defaults to the document.
+     */
+    checkSource?: string;
 };
 
 /** Opens (or re-opens) one document for the session. */
@@ -94,6 +107,11 @@ export type HotStep =
     | { kind: 'poll' }
     | { kind: 'suspended'; request: number; suspension: HotSuspension }
     | { kind: 'complete'; value: unknown }
+    /**
+     * A document cell finished, however it ended. Its failure does not stop the cells after it:
+     * the next `advance` runs the next cell. `cell.span` locates it in the document.
+     */
+    | { kind: 'cell'; cell: DocumentCell; outcome: ReplOutcome }
     | { kind: 'error'; message: string; diagnostic?: unknown }
     | { kind: 'idle' };
 
@@ -199,6 +217,7 @@ type PendingSwap = {
     survivors: ReplFragment[];
     declared: ReplDeclared[];
     summary?: unknown;
+    checkSource?: string;
 };
 
 const messageOf = (error: unknown): string =>
@@ -298,6 +317,19 @@ class ReferenceHotSession implements HotSession {
     #platform: string | undefined;
     #summary: unknown;
     #entry = false;
+    /** What the REPL and document cells are checked on top of (see `HotProgramInfo`). */
+    #checkSource: string | undefined;
+    #cells: readonly DocumentCell[] = [];
+    #nextCell = 0;
+    #cellsEnded = false;
+    /** The document cell being run, and how to report its fate. */
+    #cellRun:
+        | {
+              cell: DocumentCell;
+              finish: (value: unknown) => ReplOutcome;
+              fault: (error: unknown) => ReplOutcome;
+          }
+        | undefined;
 
     #execution: Execution | undefined;
     #pendingRequest: number | undefined;
@@ -358,9 +390,15 @@ class ReferenceHotSession implements HotSession {
         this.#currentHosted = hostedFingerprints(info);
         this.#platform = info.hosted?.platform ?? info.platform;
         this.#summary = info.summary;
+        this.#checkSource = info.checkSource;
+        this.#cells = info.cells ?? [];
         this.#registerDefinitions(info.program);
 
-        if (this.#entry) {
+        if (this.#cells.length) {
+            // The cells are the document's entry; each starts when the one before it ends.
+            this.#entry = true;
+            this.#status = this.#statusOf('running');
+        } else if (this.#entry) {
             this.#execution = this.#startProgram(info.program, new Set());
             this.#status = this.#statusOf('running');
         } else {
@@ -370,9 +408,13 @@ class ReferenceHotSession implements HotSession {
     }
 
     advance(answer?: unknown): HotStep {
+        this.#pendingRequest = undefined;
+        if (!this.#execution) {
+            const started = this.#startDocumentCell();
+            if (started) return started;
+        }
         const execution = this.#execution;
         if (!execution) return { kind: 'idle' };
-        this.#pendingRequest = undefined;
         let resume = answer;
         for (;;) {
             let step: IteratorResult<HostRequest, unknown>;
@@ -380,12 +422,23 @@ class ReferenceHotSession implements HotSession {
                 step = execution.next(resume);
             } catch (error) {
                 this.#execution = undefined;
+                const run = this.#cellRun;
+                if (run) {
+                    // A cell's failure is that cell's outcome; the document goes on.
+                    this.#cellRun = undefined;
+                    return { kind: 'cell', cell: run.cell, outcome: run.fault(error) };
+                }
                 this.#status = this.#statusOf('failed', messageOf(error));
                 return { kind: 'error', message: messageOf(error), diagnostic: error };
             }
             resume = undefined;
             if (step.done) {
                 this.#execution = undefined;
+                const run = this.#cellRun;
+                if (run) {
+                    this.#cellRun = undefined;
+                    return { kind: 'cell', cell: run.cell, outcome: run.finish(step.value) };
+                }
                 this.#status = this.#statusOf('exited');
                 return { kind: 'complete', value: step.value };
             }
@@ -423,28 +476,73 @@ class ReferenceHotSession implements HotSession {
         return undefined;
     }
 
+    /**
+     * Start the next document cell, or end the document after the last. A cell that cannot even
+     * start is reported as that cell's outcome. Returns nothing when a cell is now running.
+     */
+    #startDocumentCell(): HotStep | undefined {
+        if (!this.#cells.length) return undefined;
+        if (this.#nextCell >= this.#cells.length) {
+            if (this.#cellsEnded) return { kind: 'idle' };
+            this.#cellsEnded = true;
+            this.#status = this.#statusOf('exited');
+            return { kind: 'complete', value: undefined };
+        }
+        const cell = this.#cells[this.#nextCell++]!;
+        const check = this.#checker(
+            this.#checkSource ?? this.#currentSource ?? '',
+            this.#currentPath,
+        );
+        const prepared = prepareReplCell(
+            [],
+            { id: cell.id, text: cell.text },
+            { check, limits: this.#limits },
+        );
+        if (prepared.kind === 'done') return { kind: 'cell', cell, outcome: prepared.outcome };
+        try {
+            // Unlike a prompt cell, a document cell may wait for input and has no step budget:
+            // it is the document's own entry.
+            this.#execution = this.#startCell(prepared, false);
+        } catch (error) {
+            return { kind: 'cell', cell, outcome: prepared.fault(error) };
+        }
+        this.#cellRun = { cell, finish: prepared.finish, fault: prepared.fault };
+        return undefined;
+    }
+
+    #startCell(
+        prepared: Extract<ReturnType<typeof prepareReplCell>, { kind: 'expression' }>,
+        limited: boolean,
+    ): Execution {
+        // Everything in this program that is not part of the document is the accepted ledger
+        // plus this cell's declarations.
+        const definitions = this.#cellDefinitions(prepared.program);
+        return startTypedProgram(prepared.program, {
+            link: {
+                table: this.#replTable,
+                definitions,
+                unitFingerprints: this.#unitFingerprints,
+                live: this.#tracker,
+            },
+            ...(limited ? { maxSteps: this.#limits.maxSteps } : {}),
+            pollEvery: this.#pollEvery,
+            ...(this.#options.stdout ? { stdout: this.#options.stdout } : {}),
+            ...(this.#options.foreign ? { foreign: this.#options.foreign } : {}),
+        });
+    }
+
     evalCell(accepted: readonly ReplFragment[], cell: ReplCell): ReplOutcome {
-        const check = this.#checker(this.#currentSource ?? '', this.#currentPath);
+        const check = this.#checker(
+            this.#checkSource ?? this.#currentSource ?? '',
+            this.#currentPath,
+        );
         const prepared = prepareReplCell(accepted, cell, { check, limits: this.#limits });
         if (prepared.kind === 'done') return prepared.outcome;
         // A declaration-only cell has no program of its own, so its definitions are registered
-        // by the next expression cell that includes the ledger. Everything in this program that
-        // is not part of the document is the accepted ledger plus this cell's declarations.
-        const definitions = this.#cellDefinitions(prepared.program);
+        // by the next expression cell that includes the ledger.
         let execution: Execution;
         try {
-            execution = startTypedProgram(prepared.program, {
-                link: {
-                    table: this.#replTable,
-                    definitions,
-                    unitFingerprints: this.#unitFingerprints,
-                    live: this.#tracker,
-                },
-                maxSteps: this.#limits.maxSteps,
-                pollEvery: this.#pollEvery,
-                ...(this.#options.stdout ? { stdout: this.#options.stdout } : {}),
-                ...(this.#options.foreign ? { foreign: this.#options.foreign } : {}),
-            });
+            execution = this.#startCell(prepared, true);
         } catch (error) {
             return prepared.fault(error);
         }
@@ -487,7 +585,11 @@ class ReferenceHotSession implements HotSession {
                 changed.push(definitionDisplayName(definition));
         changed.sort();
 
-        const replay = replayReplLedger(accepted, this.#checker(source, path), this.#limits);
+        const replay = replayReplLedger(
+            accepted,
+            this.#checker(info.checkSource ?? source, path),
+            this.#limits,
+        );
         if (replay.kind === 'aborted') return { ok: false, message: replay.message };
 
         const token = ++this.#tokenCounter;
@@ -506,6 +608,7 @@ class ReferenceHotSession implements HotSession {
             survivors: replay.survivors,
             declared: replay.declared,
             summary: info.summary,
+            ...(info.checkSource !== undefined ? { checkSource: info.checkSource } : {}),
         };
         return {
             ok: true,
@@ -536,7 +639,8 @@ class ReferenceHotSession implements HotSession {
         this.#currentHosted = pending.hosted;
         this.#platform = pending.platform;
         this.#summary = pending.summary;
-        this.#refreshRepl(pending.source, pending.path, pending.survivors);
+        this.#checkSource = pending.checkSource;
+        this.#refreshRepl(pending.checkSource ?? pending.source, pending.path, pending.survivors);
 
         return {
             ok: true,
@@ -554,9 +658,10 @@ class ReferenceHotSession implements HotSession {
     ): HotFullReload {
         const started = this.start(source, path);
         if (!started.ok) return started;
-        const replay = replayReplLedger(accepted, this.#checker(source, path), this.#limits);
+        const checkSource = this.#checkSource ?? source;
+        const replay = replayReplLedger(accepted, this.#checker(checkSource, path), this.#limits);
         if (replay.kind === 'aborted') return { ok: false, message: replay.message };
-        this.#refreshRepl(source, path, replay.survivors);
+        this.#refreshRepl(checkSource, path, replay.survivors);
         return {
             ok: true,
             status: this.status(),
@@ -572,6 +677,9 @@ class ReferenceHotSession implements HotSession {
     }
 
     stop(): void {
+        // A stopped document runs no further cells.
+        this.#cells = [];
+        this.#cellRun = undefined;
         this.#execution = undefined;
         this.#pendingRequest = undefined;
         this.#status = this.#statusOf(this.#entry ? 'exited' : 'idle');
@@ -816,6 +924,11 @@ class ReferenceHotSession implements HotSession {
         this.#platform = undefined;
         this.#summary = undefined;
         this.#entry = false;
+        this.#checkSource = undefined;
+        this.#cells = [];
+        this.#nextCell = 0;
+        this.#cellsEnded = false;
+        this.#cellRun = undefined;
         this.#execution = undefined;
         this.#pendingRequest = undefined;
         this.#pending = undefined;

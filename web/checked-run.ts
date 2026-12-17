@@ -15,6 +15,9 @@ export type RunnableCheck = {
     platform: boolean;
     hosted: Checked['hosted'];
     sources: string | SourceRegistry;
+    /** A main-less document's expressions, when the check ran them as cells. */
+    cells?: Checked['cells'];
+    checkSource?: string;
 };
 
 /**

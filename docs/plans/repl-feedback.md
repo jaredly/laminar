@@ -119,8 +119,54 @@ Design decisions to settle first (write them into this plan before coding):
 
 Sub-phases:
 
-- D1 (complex): extract top-level expressions into cell fragments in the hot session
-  loader, with spans for transcript attribution. Once all targets use cells, retire `src/implicit-main.ts`; compiled targets need the cells lowered to an entry sequence.
+- D1 (complex) (partly done): extract top-level expressions into cell fragments in the hot
+  session loader, with spans for transcript attribution. Once all targets use cells, retire `src/implicit-main.ts`; compiled targets need the cells lowered to an entry sequence.
+
+  Landed:
+  - `src/document-cells.ts`: `splitDocumentCells(source)` returns the document's declarations
+    (each expression blanked in place, so offsets and line numbers still match the authored text)
+    and one `DocumentCell { id: 'doc-N', text, span }` per top-level expression. A document is
+    eligible only if it parses cleanly, has expressions and nothing binds `main`; otherwise it is
+    checked as written, so the platform's `unreachable-top-level-expression` and conflict
+    diagnostics are unchanged. The item classifiers (`isTopLevelExpression`, `definesMain`,
+    `namesMain`) moved here and `implicit-main.ts` imports them; `placeInDocument` maps a cell's
+    diagnostic positions back to the document.
+  - `checkPlaygroundSource(..., { cells: true })` (default-platform documents only) checks the
+    blanked declarations and returns `cells` and `checkSource`. The session checks every REPL and
+    document cell on top of `checkSource`, so a broken expression cannot fail the declarations
+    or the other cells.
+  - Hot session: `HotProgramInfo.cells` / `checkSource`. The cells are the document's entry (the
+    platform's empty `main` is not run). Each runs in source order as a REPL cell and may wait
+    for input and has no step budget. A cell's failure is its outcome, and the rest still run.
+    New `HotStep` `{ kind: 'cell', cell, outcome }`; `complete` follows the last cell.
+  - Surfaces: the hot CLI/REPL (`renderDocumentCell`: values as `value : Type`, a unit result
+    not shown, failures placed at the document line, exit status 1 if any cell failed, REPL
+    prompt continues after the cells), `laminar run --target reference` on a default-platform
+    document (delegates to the hot runner with `watch: false`; falls back to the checked path
+    for `--source-root`, `--ints`, `--type-errors strict`, a lockfile, or imports that leave the
+    document's directory, which the hot runner's mount cannot see), and the web hot worker
+    (cell results are written to the console as `value : Type` lines; the structured form is for
+    D2). Tests: `test/document-cells.test.ts`.
+
+  Decisions made:
+  - Cells run as the hot session's own entry rather than being ledger fragments. Ledger
+    ownership is D3's job.
+  - The cell checker no longer prints deferred type errors to stderr in the hot CLI: the same
+    error is the cell's outcome when it runs.
+
+  Not done (still D1):
+  - `implicit-main.ts` stays. Compiled targets (`run`/`build`/`emit`/`test` on native, go, ts,
+    wasm, js), explicit-platform applications (`demo-io`, `text-game`, ...), the TS hot engine and
+    `laminar test` still fold the expressions into an implicit `main`. Lowering cells to an entry
+    sequence there needs a per-cell failure-isolation design (a failing cell must not stop the
+    rest, but a compiled `main` has one throws row) and a way to show a cell's value without a
+    reference evaluator. Standalone (`--no-default-platform`) scripts keep the last-value print;
+    in default-platform mode nothing printed values, so no example or test relied on it.
+  - The web checker worker's strict check still folds expressions into `main`, so a document
+    with a type error in one expression is rejected before the run starts (the hot worker skips
+    the adopted check for documents that have cells, and shows a failing cell, only after the
+    page's check passes).
+  - A hot swap does not replace queued cells yet (D3).
 - D2 (simple): render document cells in the transcript with a "from document" marker.
 - D3 (complex): reload semantics. Edited or removed expressions replace their cells; the
   proposal prompt lists changes. Interaction with Phase A: nothing to discard when only

@@ -18,6 +18,7 @@ import { CheckedDependencyCache } from '../src/checked-dependencies.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
 import { locate, spanAt, type Diagnostic, type Span } from '../src/diagnostics.ts';
 import { parseSource } from '../src/parse.ts';
+import { splitDocumentCells, type DocumentCell } from '../src/document-cells.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import type {
     ReplChecker,
@@ -74,6 +75,13 @@ function platformSchemas(
 export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> & {
     path?: string;
     args?: unknown;
+    /**
+     * Run a main-less default-platform document's top-level expressions as REPL cells. The
+     * checked program then holds only the declarations, and `cells` carries the expressions.
+     * Without it the expressions are folded into an implicit `main`, as every compiled target
+     * still does.
+     */
+    cells?: boolean;
 };
 
 /**
@@ -90,7 +98,7 @@ export function clearPlaygroundDependencyCache(): void {
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
-    { path = playgroundMainPath, args, ...options }: PlaygroundCheckOptions = {},
+    { path = playgroundMainPath, args, cells: wantCells, ...options }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ) {
     const bundled = selectedBundledPlatform(source, path);
@@ -120,6 +128,8 @@ export function checkPlaygroundSource(
             hosted: playgroundHosted(project),
             /** Descriptors and encoders for the schemas the contract requires. */
             schemas: platformSchemas(project.resolvedSchemas),
+            cells: [] as DocumentCell[],
+            checkSource: source,
         };
     }
     if (!usesDefaultPlatform(source, defaultPlatform))
@@ -130,10 +140,16 @@ export function checkPlaygroundSource(
             linkedEntry: false,
             hosted: undefined,
             schemas: [],
+            cells: [] as DocumentCell[],
+            checkSource: source,
         };
 
+    // Expressions are blanked out of the checked text, not removed: offsets and lines still
+    // match the authored document, and one failing expression cannot fail the declarations.
+    const split = wantCells ? splitDocumentCells(source) : undefined;
+    const checkSource = split?.declarations ?? source;
     const project = prepareDefaultPlatform(
-        { id: path, path, text: source },
+        { id: path, path, text: checkSource },
         { ...options, profile: 'ts-browser', checkedDependencies: dependencyCache },
     );
     return {
@@ -142,13 +158,18 @@ export function checkPlaygroundSource(
         sources: project.checked.graph.sources,
         diagnostics: project.checked.diagnostics,
         ...describeSourceItems(
-            source,
+            checkSource,
             project.checked.root,
             project.checked.graph.policy.linearTypes,
         ),
-        linkedEntry: false,
+        // The document's cells are its entry; they run after the (empty) platform `main`.
+        linkedEntry: split !== undefined,
         hosted: undefined,
         schemas: platformSchemas(project.resolvedSchemas),
+        /** The document's expressions as cells, when it ran them as such. */
+        cells: split?.cells ?? ([] as DocumentCell[]),
+        /** What a cell is checked on top of: the declarations at their authored offsets. */
+        checkSource,
     };
 }
 

@@ -4,7 +4,8 @@
 // synthesized `fn main`, placed where the first expression stood. The parsed items are never
 // mutated, because `parseSource` results are reused. Every `loc` is kept, so diagnostics inside
 // the script point at the script.
-import { isHeader, isTypeDecl, type Linear, type TopItem } from './frontend/ast.ts';
+import type { Linear, TopItem } from './frontend/ast.ts';
+import { definesMain, isTopLevelExpression, namesMain } from './document-cells.ts';
 
 export type ImplicitMainResult =
     /** Not eligible; the items are unchanged. */
@@ -16,43 +17,6 @@ export type ImplicitMainResult =
      * the `platform/` prefix when it reports it.
      */
     | { kind: 'error'; code: string; message: string; loc: number; mainLoc?: number };
-
-/** Everything at the top of a file that is not a top-level expression. */
-const isDefinition = (item: TopItem): boolean =>
-    isTypeDecl(item) ||
-    isHeader(item) ||
-    ['fn', 'decl', 'impl', 'const', 'derive', 'test', 'rejects', 'import'].includes(item.type);
-
-const isExpression = (item: TopItem): item is Linear => !isDefinition(item);
-
-/**
- * A `main` definition for the implicit-main rule: a top-level `fn` or `decl` of that name. A
- * `const`, a type or an import named `main` is not one, so the existing duplicate and conflict
- * diagnostics apply to it and the expressions are left alone.
- */
-const definesMain = (item: TopItem): boolean =>
-    (item.type === 'fn' && item.name === 'main') ||
-    (item.type === 'decl' && item.name.text === 'main');
-
-/** Anything at the top of the file that binds the name `main` in any way. */
-const namesMain = (item: TopItem): boolean => {
-    switch (item.type) {
-        case 'fn':
-            return item.name === 'main';
-        case 'decl':
-        case 'const':
-            return item.name.text === 'main';
-        case 'type-alias':
-        case 'nominal':
-            return item.name.text === 'main';
-        case 'import': {
-            const path = item.path.split('/').at(-1)?.replace(/\.lm$/, '') ?? '';
-            return item.alias?.text === 'main' || path === 'main';
-        }
-        default:
-            return false;
-    }
-};
 
 /**
  * Rewrite a root file's items so the platform's `main` is implicit, or say why not.
@@ -68,7 +32,7 @@ export function wrapImplicitMain(
     const { arity, linkStart } = options;
     // The appended link and probe text is not user code, whatever it contains.
     const written = items.filter((item) => item.loc < linkStart);
-    const expressions = written.filter(isExpression);
+    const expressions = written.filter(isTopLevelExpression);
     const defined = written.find(definesMain);
     if (defined) {
         // Rule 5: expressions beside a defined `main` never run; report at the first one.

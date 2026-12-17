@@ -5,6 +5,8 @@ import {
     compileWasmSource,
 } from '../src/compiler-core.ts';
 import { usesDefaultPlatform } from '../src/default-platform.ts';
+import { splitDocumentCells } from '../src/document-cells.ts';
+import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
@@ -438,6 +440,19 @@ function report(error: CompileError, file: string, argv: string[]): string {
     return error.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
 }
 
+/**
+ * The hot runner mounts the document's own directory, so a document whose imports reach outside
+ * it (`../x`, an absolute path) keeps the filesystem-backed checked path.
+ */
+function mountableImports(source: string): boolean {
+    return parseSource(source).items.every(
+        (item) =>
+            item.kind !== 'valid' ||
+            item.value.type !== 'import' ||
+            !/^(\.\.|\/)/.test(item.value.path),
+    );
+}
+
 async function main(argv: string[]): Promise<number> {
     let file = '<source>';
     try {
@@ -533,6 +548,31 @@ async function main(argv: string[]): Promise<number> {
                     'platform/unsupported-target',
                     `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser, wasm or wasm-direct-browser, not ${target}`,
                 );
+            // A main-less document's expressions run as REPL cells, in order, each showing its
+            // result: the reference run and the playground behave the same way. (The compiled
+            // targets still fold the expressions into an implicit `main`.) Flags the hot runner
+            // does not honour keep the program on the checked path.
+            if (
+                bundled &&
+                target === 'reference' &&
+                args.command === 'run' &&
+                !args.sourceRoot &&
+                !args.ints &&
+                typeErrors === 'defer' &&
+                !existsSync(join(dirname(canonical), 'laminar.lock.json')) &&
+                mountableImports(source) &&
+                splitDocumentCells(source)
+            ) {
+                const { runHotCommand } = await import('../src/hot/cli-runner.ts');
+                return runHotCommand({
+                    file,
+                    source,
+                    repl: false,
+                    watch: false,
+                    standalone: false,
+                    mode: args.mode,
+                });
+            }
             const plainRequest: PlatformProjectRequest = {
                 file,
                 text: source,

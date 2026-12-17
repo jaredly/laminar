@@ -12,6 +12,8 @@ import {
     type HotStep,
 } from '../src/hot/session.ts';
 import { createTsHotSession } from '../src/hot/ts-session.ts';
+import { renderDocumentCell } from '../src/hot/cli.ts';
+import { splitDocumentCells } from '../src/document-cells.ts';
 import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
 import type {
     HotDocumentSummary,
@@ -32,6 +34,7 @@ import {
     noBrowserHostMessage,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
+import { playgroundMainPath } from './bundled-platforms.ts';
 import { restoreChecked, type CheckedRun, type RunnableCheck } from './checked-run.ts';
 import {
     checkPlaygroundSource,
@@ -82,6 +85,8 @@ type Precheck = {
     typeErrors: string;
     /** Whether the checker treated the document as a platform application. */
     platform: boolean;
+    /** Whether the check ran a main-less document's expressions as cells. */
+    cells: boolean;
 };
 
 let precheck: Precheck | undefined;
@@ -158,8 +163,11 @@ function programInfo(checked: RunnableCheck, summary: PlaygroundDocumentSummary)
                   },
               }
             : {}),
-        entry,
+        entry: entry || (checked.cells?.length ?? 0) > 0,
         summary,
+        ...(checked.cells?.length
+            ? { cells: checked.cells, checkSource: checked.checkSource }
+            : {}),
     };
 }
 
@@ -183,6 +191,8 @@ function adoptChecked(
         hosted: checked.hosted,
         typeErrors: '',
         platform: checked.platform,
+        // Adopted only when no expression would become a cell, so either mode checks the same.
+        cells: engine === 'reference',
     };
 }
 
@@ -197,7 +207,8 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
         precheck &&
         precheck.source === source &&
         precheck.path === path &&
-        precheck.argsKey === argsKey
+        precheck.argsKey === argsKey &&
+        precheck.cells === (engine === 'reference')
     )
         return precheck;
     let captured = '';
@@ -211,6 +222,8 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
                 typeErrors: 'defer',
                 path,
                 args,
+                // Only the reference engine runs a document's expressions as REPL cells.
+                cells: engine === 'reference',
                 onTypeErrors: (errors: CompileError) => {
                     captured = errors.render();
                 },
@@ -233,7 +246,16 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
             message: error instanceof CompileError ? error.render() : messageOf(error),
         };
     }
-    precheck = { source, path, argsKey, outcome, hosted, typeErrors: captured, platform };
+    precheck = {
+        source,
+        path,
+        argsKey,
+        outcome,
+        hosted,
+        typeErrors: captured,
+        platform,
+        cells: engine === 'reference',
+    };
     return precheck;
 }
 
@@ -303,6 +325,17 @@ function handleStep(step: HotStep, gen: number): void {
         case 'complete':
             completeDocument(step.value);
             return;
+        case 'cell': {
+            // The cell's own output is already out; its value or failure follows it.
+            const shown = renderDocumentCell(step.cell, step.outcome, {
+                id: session.currentPath ?? playgroundMainPath,
+                path: session.currentPath ?? playgroundMainPath,
+                text: session.currentSource ?? '',
+            });
+            if (shown) emit(`${shown}\n`);
+            schedulePump(gen);
+            return;
+        }
         case 'error':
             fail(documentRequest, step.message);
             return;
@@ -372,7 +405,12 @@ function handleLoad(request: HotLoadRequest): void {
     documentRequest = request.request;
     engine = requested;
 
-    if (request.checked !== undefined)
+    // A checker's check folds the expressions into an implicit `main`; a document that runs them
+    // as cells is checked here instead, in the shape the session runs.
+    if (
+        request.checked !== undefined &&
+        !(requested === 'reference' && splitDocumentCells(request.source))
+    )
         adoptChecked(request.source, request.path, request.args, request.checked as CheckedRun);
     const checked = checkProgram(request.source, request.path, request.args);
     typeErrors = checked.typeErrors;
