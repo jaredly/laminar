@@ -6,6 +6,7 @@ import type {
     ReplOutcome,
     ReplReplayDrop,
 } from '../src/repl.ts';
+import type { CheckedRun } from './checked-run.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 
 /**
@@ -32,6 +33,11 @@ export type ReplDocumentRequest = {
     snapshots?: ReplPlatformSnapshots;
     /** Opaque platform startup arguments supplied by the view. */
     args?: unknown;
+    /**
+     * The checker's strict check of this source with these arguments. When present the worker
+     * runs it without checking `source` again.
+     */
+    checked?: CheckedRun;
 };
 
 /** Check and run one prompt cell, optionally against a playground document. */
@@ -64,6 +70,8 @@ export type ReplPrepareRequest = {
     path?: string;
     /** The retained ledger snapshot to recheck, in submission order. */
     accepted: ReplFragment[];
+    /** The input of the run this prepares, which the checked program is built with. */
+    args?: unknown;
 };
 
 export type ReplRunRequest = ReplDocumentRequest | ReplCellRequest;
@@ -141,6 +149,8 @@ export type ReplPreparedMessage = {
     /** The survivors' declarations, with types refreshed from the candidate check. */
     declared: ReplDeclared[];
     drops: ReplReplayDrop[];
+    /** The checked program for the run, when there is one; see `CheckerPreparedReply`. */
+    checked?: CheckedRun;
 };
 
 /** The candidate document itself failed its strict check; the old document stays active. */

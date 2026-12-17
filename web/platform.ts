@@ -250,12 +250,25 @@ export function checkPlaygroundDocument(
     path?: string,
     /** The checker to use; the checker worker passes its caching one. */
     check: typeof checkPlaygroundSource = checkPlaygroundSource,
-): { ok: true; document: PlaygroundDocumentSummary } | { ok: false; message: string } {
+    /** The view's input for a run. It reaches the entry call, so it is part of what is checked. */
+    args?: unknown,
+):
+    | {
+          ok: true;
+          document: PlaygroundDocumentSummary;
+          /** The check itself, for a caller that hands the checked program on. */
+          checked: ReturnType<typeof checkPlaygroundSource>;
+      }
+    | { ok: false; message: string } {
     try {
-        const checked = check(source, { typeErrors: 'strict', path });
+        const checked = check(source, {
+            typeErrors: 'strict',
+            path,
+            ...(args !== undefined ? { args } : {}),
+        });
         if (checked.diagnostics.length)
             return { ok: false, message: renderDiagnostics(source, checked) };
-        return { ok: true, document: playgroundDocumentSummary(source, checked) };
+        return { ok: true, document: playgroundDocumentSummary(source, checked), checked };
     } catch (error) {
         const message =
             error instanceof CompileError

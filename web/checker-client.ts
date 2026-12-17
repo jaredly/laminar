@@ -140,12 +140,14 @@ export class CheckerClient {
         source: string;
         path?: string;
         accepted: readonly ReplFragment[];
+        args?: unknown;
     }): Promise<CheckOutcome | undefined> {
         const outcome: RequestOutcome<CheckerReply> = await this.#queue.submit({
             kind: 'check',
             source: request.source,
             ...(request.path !== undefined ? { path: request.path } : {}),
             accepted: [...request.accepted],
+            ...(request.args !== undefined ? { args: request.args } : {}),
         });
         if (outcome.kind === 'superseded') return undefined;
         if (outcome.kind === 'failed') return { kind: 'failed', message: outcome.message };

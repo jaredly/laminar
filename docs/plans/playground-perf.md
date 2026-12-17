@@ -293,7 +293,7 @@ worker timeline that only one check happens. Compare against the spike's timelin
   `test/web-worker.test.ts` now exercises the checker bundle, and the session tests got
   `test/web-checker-support.ts` (an in-process checker).
 
-## Phase 6: runner takes a checked program (complex, optional)
+## Phase 6: runner takes a checked program (complex, optional) — COMPLETE
 
 Only do this if profiles after Phase 5 still show the runner's own check.
 
@@ -308,6 +308,76 @@ Only do this if profiles after Phase 5 still show the runner's own check.
   rebuild the rest from the bundled platform inside the runner. Do not re-check the source.
 - Count checks inside `hot.worker.ts` (the spike did not): confirm `load` does not check twice
   through the session loader.
+
+### Clone findings
+
+`scripts/probe-check-clone.ts` clones each field of a `checkPlaygroundSource` result with
+`structuredClone` (Bun 1.4.2, JavaScriptCore; Chrome's V8 follows the same spec algorithm, but this
+was not run in a browser) and compares it to the original with `isDeepStrictEqual`:
+
+| field                                                    | survives | note                                                                                   |
+| -------------------------------------------------------- | :------: | -------------------------------------------------------------------------------------- |
+| `program`                                                |   yes    | plain data, strict-equal; the cost is its size                                         |
+| `hosted` (operations, resources, `hostOperations` Map)   |   yes    | strict-equal                                                                           |
+| `schemas`                                                |   yes    | descriptors and runtime text only; no functions to re-create                           |
+| `diagnostics`, `items`, throw/effect provenance, `platform`, `linkedEntry` | yes | strict-equal                                                            |
+| `sources` as a string (no platform)                      |   yes    |                                                                                        |
+| `sources` as a `SourceRegistry` (platform documents)     | partial  | clones to a plain `{units: Map}`: the class and its `get`/`byPath`/`add` are lost      |
+
+So nothing needs the "clonable subset plus platform id" fallback; only the registry is rebuilt, from
+`SourceRegistry.list()`, on arrival. A cloned `program` is unfrozen, and every run engine took it
+without complaint. Clone cost (median of 6, whole result):
+
+| document                                | clone  |
+| --------------------------------------- | -----: |
+| `platforms/hello-cli/draw.lm`           | 85 ms  |
+| `platforms/text-game/apps/snake-game.lm` | 6.4 ms |
+| `platforms/hello-cli/main.lm`           | 0.7 ms |
+
+That is one clone (serialize plus deserialize together). The payload crosses three: checker to main
+thread, then main thread to runner. The main thread pays about half of each of the two hops it
+touches, so about 85 ms of blocked main thread for `draw.lm`. See "Not done" below.
+
+### As built
+
+- `web/checked-run.ts`: `CheckedRun` (the clonable part: `program`, `platform`, `hosted`, `sources`
+  as a string or a unit list, and the document `summary`), `checkedRunOf` (checker side) and
+  `restoreChecked` (runner side; rebuilds the `SourceRegistry`). `SourceRegistry.list()` is new.
+- The checker's `check` request now carries the run's `args` (they reach the platform's entry call,
+  so they are part of what is checked and of the cache key). Its `prepared` reply carries
+  `checked` when the document has an entry and a browser host; scope-only and compile-only documents
+  send none. `checkPlaygroundDocument` takes `args` and returns the check it made.
+- `ReplDriver.startPrepare` posts `args` and forwards `checked`; `ReplSession` carries `checked`
+  through `#endPrepare` to `#applyReload`, `#restartHot` and a stored `ReplProposal`, and on to
+  `ReplDriver.startDocument`, `HotDriver.start` and `HotDriver.reload`, which post it with the run.
+- `repl.worker.ts` `startDocument` (all of reference, TS and direct Wasm) and `hot.worker.ts`
+  `load` adopt `checked` and skip `checkPlaygroundSource`. The hot worker seeds its one-entry
+  `precheck` cache with it, so the session's loader (`start`, `fullReload`) asks the same
+  (source, path, args) and hits it. Without `checked` they check exactly as before: counted at 1
+  check per `load` and 1 per one-shot run, so `load` does not check twice through the session loader.
+- Behaviors kept: the checker's check is strict, so a document with type errors is still rejected at
+  prepare and never reaches a runner (a runner given `checked` has no deferred type errors to
+  report, and reports `''`); the ledger replay still happens in the checker; Stop and the watchdog
+  still bound the prepare operation; runtime errors show as before.
+- Arguments: an explicit Run checks with its own `args`. An automatic reload does not know its
+  arguments until the check reports the platform and schema descriptors (`#runArgs`), so it checks
+  with the remembered ones. If `#runArgs` then drops them, or otherwise picks different ones, the
+  checked program is discarded and the runner checks for itself (`args === checkArgs` test).
+- Tests: new `test/web-run-checked.test.ts` (clone round trip, which documents get a program, select
+  plus Run through the checker is exactly one underlying `checkPlaygroundSource` call and the
+  reference runner makes none, including a restart of the live program and the TS hot engine;
+  one-shot reference, TS and direct Wasm runs adopt it; `args` reach the check and the run; a runner
+  with no program checks once, also through the hot worker's session loader and `fullReload`; a
+  hot edit is still checked by the hot worker; a rejected document starts no runner). The run
+  workers are bundled with a counting `checkPlaygroundSource` (`countingWorkerBundle`, in
+  `test/web-checker-support.ts`). `test/web-repl-worker.test.ts` and `test/web-hot-session.test.ts`
+  assert the run request carries `checked`.
+- Not done, still checked by the runner: an automatic hot edit (`swap-check`), the `hot-drop` and
+  `hot-full` proposals' later `reload`, and every prompt cell (`playgroundPromptChecker` re-checks the
+  document in the runner). Those are separate checks of different inputs, not duplicates of Run's.
+- Not done: avoiding the main-thread clone hops. The checker could post the payload straight to a
+  runner over a `MessageChannel` port, so the main thread never deserializes the program. Worth it
+  only if the main-thread block (about 85 ms for `draw.lm`) shows up in a browser profile.
 
 ## Phase 7: reduce clone and freeze cost (complex, optional)
 
@@ -331,6 +401,7 @@ verification tests with `LAMINAR_VERIFY_IR=1`.
 | 3 (prototype, not committed) |           375-383 |           14 |                3+ |
 | 4        |                      384 |           14 |                 — |
 | 5        |   inspect 413-424, then check 1 (same document, in process) |            — | 1 (not measured in a browser) |
+| 6        | check unchanged; runner `load` of `draw.lm` (cold hot worker, in process): 1084-1210 without `checked`, 257-263 with it, plus one 89-96 clone | runner: 0 | 1 (asserted by test); the runner makes 0 |
 
 ## Risks
 

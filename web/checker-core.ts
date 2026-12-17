@@ -9,6 +9,7 @@ import type {
     CheckerRequestBody,
 } from './checker-protocol.ts';
 import { browserPlatform, defaultPlatformId } from './browser-platforms.ts';
+import { checkedRunOf } from './checked-run.ts';
 import { inspectSource } from './inspect.ts';
 import {
     checkPlaygroundDocument,
@@ -41,7 +42,12 @@ export function createChecker(
      * proposal, so the old document stays usable.
      */
     const prepare = (request: CheckerCheckRequest): CheckerReplyBody => {
-        const candidate = checkPlaygroundDocument(request.source, request.path, check);
+        const candidate = checkPlaygroundDocument(
+            request.source,
+            request.path,
+            check,
+            request.args,
+        );
         if (!candidate.ok) return { kind: 'prepare-rejected', message: candidate.message };
         // The same deferred mode under which cells were accepted; the document's own strict
         // check above is what guarantees its types before any fragment is replayed.
@@ -51,13 +57,18 @@ export function createChecker(
         });
         const replay = replayReplLedger(request.accepted, checker);
         if (replay.kind === 'aborted') return { kind: 'failed', message: replay.message };
+        const document = {
+            ...candidate.document,
+            runnable:
+                browserPlatform(candidate.document.platform ?? defaultPlatformId) !== undefined,
+        };
         return {
             kind: 'prepared',
-            document: {
-                ...candidate.document,
-                runnable:
-                    browserPlatform(candidate.document.platform ?? defaultPlatformId) !== undefined,
-            },
+            document,
+            // Only something that will run needs the program; a scope-only reload does not.
+            ...(document.entry && document.runnable
+                ? { checked: checkedRunOf(candidate.checked, document) }
+                : {}),
             survivors: replay.survivors,
             declared: replay.declared,
             drops: replay.drops,

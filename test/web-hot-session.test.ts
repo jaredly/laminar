@@ -186,6 +186,10 @@ it('runs a reference document on a persistent worker and evaluates cells against
     expect(session.getState().status).toBe('key');
     expect(session.getState().document.status).toBe('running');
     expect(hotWorkers).toHaveLength(1);
+    // The worker loaded the checker's program instead of checking the document itself.
+    expect(hotWorkers[0]!.requests.find((request) => request.kind === 'load')).toMatchObject({
+        checked: { platform: true, summary: { entry: true } },
+    });
 
     // A declaration, then an expression, both checked and run against the live tables.
     expect(await session.submit('fn twice(n) { n * 2 }')).toBe('accepted');

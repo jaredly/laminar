@@ -27,8 +27,8 @@ import {
     noBrowserHostMessage,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
+import { restoreChecked, type RunnableCheck } from './checked-run.ts';
 import {
-    checkPlaygroundDocument,
     checkPlaygroundSource,
     playgroundPromptChecker,
     missingImportMessage,
@@ -241,7 +241,7 @@ function describeFailure(error: unknown): string {
  * value, collected apart from it, is formatted for the document result. Every failure is one
  * terminal result, and the worker never retains the instance, so the next run starts clean.
  */
-function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygroundSource>) {
+function runWasmDocument(state: RunState, checked: RunnableCheck) {
     if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
         documentError(
             state,
@@ -292,17 +292,22 @@ function startDocument(request: ReplDocumentRequest) {
         nextRequest: 0,
         done: false,
     };
-    let checked;
+    let checked: RunnableCheck;
     try {
-        checked = checkPlaygroundSource(request.source, {
-            typeErrors: 'defer',
-            onTypeErrors: (errors: CompileError) => {
-                state.typeErrors = errors.render();
-            },
-            path: request.path,
-            // The platform's browser host turns the view's input into the entry call.
-            args: request.args,
-        });
+        checked =
+            // The checker already checked this source with these arguments, strictly, so there are
+            // no deferred type errors to report either.
+            request.checked !== undefined
+                ? restoreChecked(request.checked)
+                : checkPlaygroundSource(request.source, {
+                      typeErrors: 'defer',
+                      onTypeErrors: (errors: CompileError) => {
+                          state.typeErrors = errors.render();
+                      },
+                      path: request.path,
+                      // The platform's browser host turns the view's input into the entry call.
+                      args: request.args,
+                  });
     } catch (error) {
         const message =
             error instanceof CompileError && error.code === 'import-loader-required'

@@ -1,6 +1,7 @@
 import type { ReplDeclared, ReplFragment, ReplReplayDrop } from '../src/repl.ts';
 import type { Backend } from './backends.ts';
 import type { Inspection } from './inspect.ts';
+import type { CheckedRun } from './checked-run.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 
 /**
@@ -29,6 +30,11 @@ export type CheckerCheckRequest = {
     path?: string;
     /** The retained ledger snapshot to recheck, in submission order. */
     accepted: ReplFragment[];
+    /**
+     * The view's input for the run this check prepares. It reaches the platform's entry call, so
+     * the checked program is only the one to run when it was checked with the same input.
+     */
+    args?: unknown;
 };
 
 export type CheckerRequestBody = CheckerInspectRequest | CheckerCheckRequest;
@@ -47,6 +53,11 @@ export type CheckerPreparedReply = {
     /** The survivors' declarations, with types refreshed from the candidate check. */
     declared: ReplDeclared[];
     drops: ReplReplayDrop[];
+    /**
+     * The checked program, for a runner to adopt instead of checking the document again. Absent
+     * when there is nothing to run (no entry, or a platform with no browser host).
+     */
+    checked?: CheckedRun;
 };
 
 /** The candidate document itself failed its strict check; the old document stays active. */

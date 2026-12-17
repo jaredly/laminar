@@ -861,6 +861,11 @@ it('Run activates a document and runs its entry once', async () => {
     // The checker prepared the reload (check-only) and one worker ran the entry exactly once.
     expect(checker.requests.map((request) => request.kind)).toEqual(['check']);
     expect(workers).toHaveLength(1);
+    // The run worker was handed the checker's program, so it ran without checking it again.
+    expect(workers[0]!.requests[0]).toMatchObject({
+        kind: 'document',
+        checked: { platform: true, summary: { entry: true } },
+    });
     expect(
         workers
             .flatMap((worker) => worker.messages)
