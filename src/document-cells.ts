@@ -9,7 +9,7 @@
 import { isHeader, isTypeDecl, type Linear, type TopItem } from './frontend/ast.ts';
 import { locate } from './diagnostics.ts';
 import { parseSource } from './parse.ts';
-import type { ReplDiagnostic, ReplSpan } from './repl.ts';
+import type { ReplDiagnostic, ReplOutcome, ReplSpan } from './repl.ts';
 
 /** Everything at the top of a file that is not a top-level expression. */
 export const isDefinition = (item: TopItem): boolean =>
@@ -98,6 +98,22 @@ export function splitDocumentCells(source: string): DocumentCells | undefined {
     }
     declarations += source.slice(at);
     return { declarations, cells };
+}
+
+/**
+ * A cell's outcome with its diagnostics placed in the document. A value is unchanged; a failure's
+ * diagnostics name the document's lines, not the cell's own text.
+ */
+export function placeDocumentOutcome(
+    cell: DocumentCell,
+    outcome: ReplOutcome,
+    document: { id: string; path: string; text: string },
+): ReplOutcome {
+    if (outcome.kind !== 'error') return outcome;
+    return {
+        ...outcome,
+        diagnostics: outcome.diagnostics.map((one) => placeInDocument(one, cell, document)),
+    };
 }
 
 /**

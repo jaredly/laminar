@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { splitDocumentCells } from '../src/document-cells.ts';
 import { createHotSession, type HotStep } from '../src/hot/session.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
-import { HotDriver, type HotDriverWorker } from '../web/hot-driver.ts';
+import { HotDriver, type HotDriverEnd, type HotDriverWorker } from '../web/hot-driver.ts';
 import type { HotEvent, HotRequest } from '../src/hot/protocol.ts';
 // Registers the bundled platforms the worker's checker resolves.
 import '../web/bundled-platform-files.ts';
@@ -159,43 +159,89 @@ describe('the hot CLI', () => {
     });
 });
 
+/** The hot worker, bundled once and run in-process, as a `HotDriver` worker. */
+const hotWorkerBundle = Bun.build({
+    entrypoints: [new URL('../web/hot.worker.ts', import.meta.url).pathname],
+    target: 'browser',
+    format: 'iife',
+}).then((build) => {
+    if (!build.success) throw new Error('the hot worker bundle failed to build');
+    return build.outputs[0]!.text();
+});
+
+async function workerFor(): Promise<HotDriverWorker> {
+    const bundle = await hotWorkerBundle;
+    let stopped = false;
+    const worker: HotDriverWorker = {
+        onmessage: null,
+        onerror: null,
+        onmessageerror: null,
+        postMessage(request) {
+            if (!stopped) self.onmessage?.({ data: structuredClone(request) });
+        },
+        terminate() {
+            stopped = true;
+        },
+    };
+    const self = {
+        onmessage: null as ((event: { data: HotRequest }) => void) | null,
+        postMessage(message: HotEvent) {
+            const cloned = structuredClone(message);
+            queueMicrotask(() => worker.onmessage?.({ data: cloned }));
+        },
+    };
+    new Function('self', bundle)(self);
+    return worker;
+}
+
+/** Start a document on a fresh driver and wait for its entry to end. */
+async function runOnWorker(source: string, path: string) {
+    const worker = await workerFor();
+    const driver = new HotDriver({ createWorker: () => worker });
+    const ends: HotDriverEnd[] = [];
+    driver.start(source, (end) => ends.push(end), { path });
+    for (
+        let attempts = 0;
+        attempts < 2_000 && !ends.some((end) => end.kind === 'document');
+        attempts++
+    )
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    return { driver, ends };
+}
+
 describe('the web worker', () => {
-    it('runs the expressions as cells and reports their results on the console', async () => {
-        const bundle = await Bun.build({
-            entrypoints: [new URL('../web/hot.worker.ts', import.meta.url).pathname],
-            target: 'browser',
-            format: 'iife',
-        }).then((build) => {
-            if (!build.success) throw new Error('the hot worker bundle failed to build');
-            return build.outputs[0]!.text();
+    it('reports each expression as a document cell and keeps its output on the console', async () => {
+        const { driver, ends } = await runOnWorker(document, '/playground/cells.lm');
+        // The cells' values are transcript entries, not console text; only the print is output.
+        expect(driver.getState().output).toBe('hi\n');
+        const cells = ends.flatMap((end) => (end.kind === 'document-cell' ? [end] : []));
+        expect(cells.map((end) => [end.cell.id, end.cell.line, end.cell.text])).toEqual([
+            ['doc-0', 5, 'f(1)'],
+            ['doc-1', 6, 'Console.print("hi")'],
+            ['doc-2', 8, 'f(two)'],
+        ]);
+        expect(cells[0]!.outcome).toMatchObject({ kind: 'value', value: '2', type: 'Int' });
+        expect(ends.at(-1)).toMatchObject({ kind: 'document' });
+        driver.dispose();
+    });
+
+    it('places a failing cell at its line in the document and still completes', async () => {
+        const { driver, ends } = await runOnWorker(
+            'fn f(x) { x + 1 }\n\nf(1)\nnope\n',
+            '/playground/failing.lm',
+        );
+        const failed = ends.find(
+            (end): end is Extract<HotDriverEnd, { kind: 'document-cell' }> =>
+                end.kind === 'document-cell' && end.cell.id === 'doc-1',
+        );
+        expect(failed?.cell).toEqual({ id: 'doc-1', text: 'nope', line: 4 });
+        expect(failed?.outcome).toMatchObject({ kind: 'error' });
+        const outcome = failed?.outcome;
+        expect(outcome?.kind === 'error' && outcome.diagnostics[0]?.primary).toMatchObject({
+            source: { kind: 'document' },
+            line: 4,
         });
-        let stopped = false;
-        const worker: HotDriverWorker = {
-            onmessage: null,
-            onerror: null,
-            onmessageerror: null,
-            postMessage(request) {
-                if (!stopped) self.onmessage?.({ data: structuredClone(request) });
-            },
-            terminate() {
-                stopped = true;
-            },
-        };
-        const self = {
-            onmessage: null as ((event: { data: HotRequest }) => void) | null,
-            postMessage(message: HotEvent) {
-                const cloned = structuredClone(message);
-                queueMicrotask(() => worker.onmessage?.({ data: cloned }));
-            },
-        };
-        new Function('self', bundle)(self);
-        const driver = new HotDriver({ createWorker: () => worker });
-        const ends: unknown[] = [];
-        driver.start(document, (end) => ends.push(end), { path: '/playground/cells.lm' });
-        for (let attempts = 0; attempts < 2_000 && !ends.length; attempts++)
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        expect(driver.getState().output).toBe('2 : Int\nhi\n3 : Int\n');
-        expect(ends).toHaveLength(1);
+        expect(ends.at(-1)).toMatchObject({ kind: 'document' });
         driver.dispose();
     });
 });

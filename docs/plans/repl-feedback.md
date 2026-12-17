@@ -145,8 +145,7 @@ Sub-phases:
     document (delegates to the hot runner with `watch: false`; falls back to the checked path
     for `--source-root`, `--ints`, `--type-errors strict`, a lockfile, or imports that leave the
     document's directory, which the hot runner's mount cannot see), and the web hot worker
-    (cell results are written to the console as `value : Type` lines; the structured form is for
-    D2). Tests: `test/document-cells.test.ts`.
+    (cell results go to the transcript as entries; see D2). Tests: `test/document-cells.test.ts`.
 
   Decisions made:
   - Cells run as the hot session's own entry rather than being ledger fragments. Ledger
@@ -167,7 +166,28 @@ Sub-phases:
     the adopted check for documents that have cells, and shows a failing cell, only after the
     page's check passes).
   - A hot swap does not replace queued cells yet (D3).
-- D2 (simple): render document cells in the transcript with a "from document" marker.
+- D2 (simple) (done): render document cells in the transcript with a "from document" marker.
+
+  Landed:
+  - `HotDocumentCellEvent` (`{ kind: 'document-cell', cell: { id, text, line }, outcome }`) in
+    `src/hot/protocol.ts`. The web hot worker sends it for each cell, flushing the console first,
+    and no longer prints the cell's value as a console line. Diagnostics are placed in the
+    document by `placeDocumentOutcome` (`src/document-cells.ts`), which the CLI also uses.
+  - `HotDriverEnd` `{ kind: 'document-cell' }` reaches the document's settle callback; the
+    document has not ended.
+  - `ReplSession` appends each one as a transcript entry with `origin: { kind: 'document', line }`
+    (`ReplCellEntry`). Prompt cell numbers are unchanged. A unit result shows the input alone.
+  - `ReplPanel`: a "From document, line N" marker above the entry; document diagnostics read
+    `line N:C` rather than `cell …`.
+  - Tests: `test/document-cells.test.ts` (worker events, a failing cell placed at its line and
+    the document still completing), `test/web-hot-session.test.ts` (origin entries, prompt
+    numbering).
+
+  Found, not fixed (D1 territory): the main-thread strict check still folds a main-less
+  document's expressions into an implicit `main`, so a document with a non-unit top-level
+  expression (`f(1)` with `Int`) or a broken one is rejected before it runs ("required main
+  interface"). Value and failing cells therefore cannot reach the transcript through the
+  playground's Run yet; the session test uses unit-valued cells for that reason.
 - D3 (complex): reload semantics. Edited or removed expressions replace their cells; the
   proposal prompt lists changes. Interaction with Phase A: nothing to discard when only
   cells change.

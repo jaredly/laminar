@@ -44,6 +44,11 @@ export type ReplCellEntry = {
     /** The cell's ID within the session; diagnostics name cells by it. */
     cell: string;
     text: string;
+    /**
+     * Set for a cell the document ran (its top-level expressions), not one typed at the prompt.
+     * `line` is where the expression starts in the document.
+     */
+    origin?: { kind: 'document'; line: number };
     /** Absent while the cell is in flight. */
     result?: ReplEntryResult;
     /** Rough retained size, for the transcript bound. */
@@ -1597,6 +1602,22 @@ export class ReplSession {
 
     /** The live program's entry ended, failed, or was stopped. The scope stays checked. */
     #endHotDocument(end: HotDriverEnd) {
+        if (end.kind === 'document-cell') {
+            // A document cell is a transcript entry of its own; the document is still running.
+            const { cell, outcome } = end;
+            const entry: ReplCellEntry = {
+                key: this.#nextKey++,
+                cell: cell.id,
+                text: cell.text,
+                origin: { kind: 'document', line: cell.line },
+                result: { kind: 'outcome', outcome },
+                size: cell.text.length + JSON.stringify(outcome).length,
+            };
+            this.#cells = [...this.#cells, entry];
+            this.#trimCells();
+            this.#publish();
+            return;
+        }
         this.#automaticRun = false;
         if (end.kind === 'document') {
             this.#document = {

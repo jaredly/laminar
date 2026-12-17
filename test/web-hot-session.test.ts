@@ -512,3 +512,42 @@ it('Continue on a restart prompt reruns a main that now throws and reports the e
     expect(JSON.stringify(session.getState().document.result)).toContain('Foo');
     session.dispose();
 }, 20_000);
+
+// D2 of docs/plans/repl-feedback.md: a main-less document's expressions are transcript cells,
+// marked as coming from the document. The strict check still folds the expressions into an
+// implicit `main`, so the document's expressions here are unit-valued (D1 notes in the plan).
+const cellDocument = `fn show(x) { Console.print(x) }
+
+show("one")
+Console.print("two")
+`;
+
+it('shows the document expressions as transcript cells marked from the document', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath('/playground/cells.lm');
+    expect(await session.runDocument(cellDocument, { engine: 'reference' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(
+        () => session.getState().document.status === 'finished',
+        'the document run to finish',
+    );
+    expect(session.getState().output).toBe('one\ntwo\n');
+    const cells = session.getState().cells;
+    expect(cells.map((entry) => [entry.origin?.kind, entry.origin?.line, entry.text])).toEqual([
+        ['document', 3, 'show("one")'],
+        ['document', 4, 'Console.print("two")'],
+    ]);
+    // A unit result shows the input alone, as the CLI prints nothing for it.
+    expect(cells[0]!.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', type: '()' },
+    });
+    // Document cells do not use up prompt numbers.
+    expect(await session.submit('1 + 1')).toBe('accepted');
+    const prompt = session.getState().cells.at(-1);
+    expect(prompt?.cell).toBe('1');
+    expect(prompt?.origin).toBeUndefined();
+    session.dispose();
+}, 20_000);

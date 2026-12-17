@@ -649,6 +649,16 @@ pre {
     padding: 8px 0;
     border-bottom: 1px solid #283344;
 }
+.repl-origin {
+    margin-bottom: 2px;
+    color: #93a4b8;
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+.repl-entry-document .repl-input {
+    color: #9fb8d6;
+}
 .repl-input,
 .repl-value {
     white-space: pre-wrap;

@@ -45,6 +45,12 @@ export type HotDriverWorker = Omit<ReplDriverWorker, 'postMessage' | 'onmessage'
 export type HotDriverEnd =
     | { kind: 'document'; result: HotProgramOutcome; typeErrors: string }
     | { kind: 'cell'; outcome: ReplOutcome }
+    /** One of a main-less document's expressions finished; the document has not ended. */
+    | {
+          kind: 'document-cell';
+          cell: { id: string; text: string; line: number };
+          outcome: ReplOutcome;
+      }
     | { kind: 'failed'; message: string }
     | { kind: 'stopped' };
 
@@ -481,6 +487,13 @@ export class HotDriver {
                 pending.settle({ kind: 'cell', outcome: message.outcome });
                 break;
             }
+            case 'document-cell':
+                this.#documentSettle?.({
+                    kind: 'document-cell',
+                    cell: message.cell,
+                    outcome: message.outcome,
+                });
+                break;
             case 'document-complete': {
                 if (this.#operation !== undefined && message.request !== this.#operation) return;
                 this.#programStatus = 'idle';

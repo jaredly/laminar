@@ -190,6 +190,17 @@ export type HotCellCompleteEvent = {
     outcome: ReplOutcome;
 };
 
+/**
+ * One of a main-less document's expressions finished, however it ended (docs/plans/repl-feedback.md,
+ * D2). `line` is where the expression starts in the document. The outcome's diagnostics already
+ * name document positions.
+ */
+export type HotDocumentCellEvent = {
+    kind: 'document-cell';
+    cell: { id: string; text: string; line: number };
+    outcome: ReplOutcome;
+};
+
 /** The document's entry returned or threw, for adapters that report a program outcome. */
 export type HotDocumentCompleteEvent = {
     kind: 'document-complete';
@@ -236,6 +247,7 @@ export type HotEvent =
     | HotSwappedEvent
     | HotSwapRejectedEvent
     | HotCellCompleteEvent
+    | HotDocumentCellEvent
     | HotDocumentCompleteEvent
     | HotReloadedEvent
     | HotExitEvent

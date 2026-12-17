@@ -16,7 +16,7 @@ import type {
     ReplOutcome,
     ReplReplayDrop,
 } from '../repl.ts';
-import { placeInDocument, type DocumentCell } from '../document-cells.ts';
+import { placeDocumentOutcome, type DocumentCell } from '../document-cells.ts';
 import type { HotDisagreement, HotStatus } from './protocol.ts';
 import { createHotSession, type HotDocumentLoader } from './session.ts';
 
@@ -114,12 +114,9 @@ export function renderDocumentCell(
     outcome: ReplOutcome,
     document: { id: string; path: string; text: string },
 ): string {
-    if (outcome.kind === 'error')
-        return renderOutcome({
-            ...outcome,
-            diagnostics: outcome.diagnostics.map((one) => placeInDocument(one, cell, document)),
-        });
-    return outcome.kind === 'value' && outcome.type !== '()' ? renderOutcome(outcome) : '';
+    const placed = placeDocumentOutcome(cell, outcome, document);
+    if (placed.kind === 'error') return renderOutcome(placed);
+    return placed.kind === 'value' && placed.type !== '()' ? renderOutcome(placed) : '';
 }
 
 /**

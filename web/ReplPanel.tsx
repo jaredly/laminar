@@ -5,11 +5,16 @@ import type { ReplCellEngine } from './repl-protocol.ts';
 import type { ReplCellEntry, ReplDocumentState, ReplProposal } from './repl-session.ts';
 import type { Repl } from './useRepl.ts';
 
-const where = (span: ReplSpan) => `cell ${span.cell}:${span.line}:${span.column}`;
+/** A document span names the document's line; a prompt span names its cell. */
+const where = (span: ReplSpan) =>
+    span.source?.kind === 'document'
+        ? `line ${span.line}:${span.column}`
+        : `cell ${span.cell}:${span.line}:${span.column}`;
 
 /** Everything here is rendered as text, never as HTML. */
 function Diagnostic({ diagnostic, cell }: { diagnostic: ReplDiagnostic; cell: string }) {
     const { primary } = diagnostic;
+    const here = primary?.cell === cell || primary?.source?.kind === 'document';
     return (
         <div className="repl-diagnostic">
             <div>
@@ -17,7 +22,7 @@ function Diagnostic({ diagnostic, cell }: { diagnostic: ReplDiagnostic; cell: st
             </div>
             {primary && (
                 <div className="repl-where">
-                    {primary.cell === cell ? 'at' : 'in an earlier cell,'} {where(primary)}
+                    {here ? 'at' : 'in an earlier cell,'} {where(primary)}
                     {primary.label ? ` · ${primary.label}` : ''}
                 </div>
             )}
@@ -57,14 +62,22 @@ function Outcome({ outcome, cell }: { outcome: ReplOutcome; cell: string }) {
 }
 
 function CellEntry({ entry }: { entry: ReplCellEntry }) {
-    const { result } = entry;
+    const { result, origin } = entry;
+    // A document's unit-valued expression shows its input only, as the CLI prints nothing for it.
+    const unit =
+        result?.kind === 'outcome' &&
+        result.outcome.kind === 'value' &&
+        result.outcome.type === '()';
     return (
-        <li className="repl-entry">
+        <li className={origin ? 'repl-entry repl-entry-document' : 'repl-entry'}>
+            {origin && <div className="repl-origin">From document, line {origin.line}</div>}
             <pre className="repl-input">
                 <span aria-hidden="true">› </span>
                 {entry.text}
             </pre>
-            {result?.kind === 'outcome' && <Outcome outcome={result.outcome} cell={entry.cell} />}
+            {result?.kind === 'outcome' && !(origin && unit) && (
+                <Outcome outcome={result.outcome} cell={entry.cell} />
+            )}
             {result?.kind === 'stopped' && (
                 <div className="repl-result repl-error">
                     {result.reason === 'timeout'

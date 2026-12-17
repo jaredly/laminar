@@ -12,8 +12,8 @@ import {
     type HotStep,
 } from '../src/hot/session.ts';
 import { createTsHotSession } from '../src/hot/ts-session.ts';
-import { renderDocumentCell } from '../src/hot/cli.ts';
-import { splitDocumentCells } from '../src/document-cells.ts';
+import { locate } from '../src/diagnostics.ts';
+import { placeDocumentOutcome, splitDocumentCells } from '../src/document-cells.ts';
 import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
 import type {
     HotDocumentSummary,
@@ -326,13 +326,19 @@ function handleStep(step: HotStep, gen: number): void {
             completeDocument(step.value);
             return;
         case 'cell': {
-            // The cell's own output is already out; its value or failure follows it.
-            const shown = renderDocumentCell(step.cell, step.outcome, {
-                id: session.currentPath ?? playgroundMainPath,
-                path: session.currentPath ?? playgroundMainPath,
-                text: session.currentSource ?? '',
+            // Flush first so the cell's own output precedes its transcript entry.
+            flushOutput();
+            const path = session.currentPath ?? playgroundMainPath;
+            const text = session.currentSource ?? '';
+            send({
+                kind: 'document-cell',
+                cell: {
+                    id: step.cell.id,
+                    text: step.cell.text,
+                    line: locate(text, step.cell.span.start).line,
+                },
+                outcome: placeDocumentOutcome(step.cell, step.outcome, { id: path, path, text }),
             });
-            if (shown) emit(`${shown}\n`);
             schedulePump(gen);
             return;
         }
