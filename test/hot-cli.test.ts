@@ -5,6 +5,7 @@ import { checkedEntry } from '../src/entry-boundary.ts';
 import type { ForeignOperation } from '../src/eval-typed.ts';
 import { checkSourceWithItems } from '../src/frontend.ts';
 import {
+    renderDisagreements,
     runHotCli,
     type HotCliHost,
     type HotCliInput,
@@ -364,11 +365,42 @@ it('refuses a type change and keeps the old program when the restart is declined
     });
 
     expect(status).toBe(0);
-    expect(text()).toContain('tick:');
-    expect(text()).toContain('changed to');
+    expect(text()).toContain('tick\n  prev: ');
+    expect(text()).toContain('\n  new:  ');
     expect(text()).toContain('kept the running program and its old definitions');
     // The old program keeps running with its state.
     expect(text()).toContain('tick 1');
+});
+
+it('stacks prev and new types so arrows inside signatures stay readable', () => {
+    expect(
+        renderDisagreements([
+            {
+                kind: 'definition',
+                name: 'main',
+                oldType: '() -> ()',
+                newType: '() -> () throws {Hie: ()}',
+            },
+            { kind: 'type', name: 'Gone', oldType: '{a: Int}' },
+            { kind: 'definition', name: 'Added', newType: 'Int' },
+            { kind: 'platform', name: 'Clock', oldType: 'Int', newType: 'Float' },
+        ]),
+    ).toBe(
+        [
+            'main',
+            '  prev: () -> ()',
+            '  new:  () -> () throws {Hie: ()}',
+            'Gone',
+            '  prev: {a: Int}',
+            '  new:  —',
+            'Added',
+            '  prev: —',
+            '  new:  Int',
+            'platform Clock',
+            '  prev: Int',
+            '  new:  Float',
+        ].join('\n'),
+    );
 });
 
 it('restarts on confirmation, discarding state and running the new program', () => {

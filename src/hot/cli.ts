@@ -103,21 +103,23 @@ export function renderOutcome(outcome: ReplOutcome): string {
     }
 }
 
-/** One line per disagreement, rendered as the types a person can compare. */
+/**
+ * One block per disagreement: the name, then the running type (`prev`) above the candidate type
+ * (`new`). Signatures contain `->` themselves, so the two sides are stacked rather than joined
+ * with an arrow. A missing side prints `—`.
+ */
 export function renderDisagreements(disagreements: readonly HotDisagreement[]): string {
     return disagreements
         .map((disagreement) => {
-            if (disagreement.kind === 'platform') {
-                if (disagreement.oldType && disagreement.newType)
-                    return `platform: ${disagreement.oldType} changed to ${disagreement.newType}`;
-                if (disagreement.oldType) return `platform: ${disagreement.oldType} removed`;
-                return `platform: ${disagreement.newType ?? 'unknown'} added`;
-            }
-            if (disagreement.newType === undefined)
-                return `${disagreement.name}: ${disagreement.oldType ?? '?'} removed`;
-            return `${disagreement.name}: ${
-                disagreement.oldType ?? '(none)'
-            } changed to ${disagreement.newType}`;
+            const header =
+                disagreement.kind === 'platform'
+                    ? `platform ${disagreement.name}`
+                    : disagreement.name;
+            return [
+                header,
+                `  prev: ${disagreement.oldType ?? '—'}`,
+                `  new:  ${disagreement.newType ?? '—'}`,
+            ].join('\n');
         })
         .join('\n');
 }

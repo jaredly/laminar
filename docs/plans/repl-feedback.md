@@ -42,7 +42,7 @@ If the program is `idle` (finished, nothing suspended), there is no state to dis
 Design decision: auto-reload only skips the confirmation; it still reports the restart in the
 transcript so a reload is never silent.
 
-## Phase B: readable before/after in the prompt (simple)
+## Phase B: readable before/after in the prompt (simple) (done)
 
 Replace `name: old → new` with a stacked layout, since signatures contain `->` themselves:
 

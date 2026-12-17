@@ -155,15 +155,15 @@ export function ReloadPopover({
                     {disagreements.map((disagreement, index) => (
                         <li key={`${disagreement.kind}:${disagreement.name}:${index}`}>
                             <div className="repl-reload-cell">
+                                {disagreement.kind === 'platform' && 'platform '}
                                 <strong>{disagreement.name}</strong>
-                                {(disagreement.oldType ?? disagreement.newType) && (
-                                    <>
-                                        {': '}
-                                        {disagreement.oldType ?? '—'} →{' '}
-                                        {disagreement.newType ?? '—'}
-                                    </>
-                                )}
                             </div>
+                            <dl className="repl-reload-types">
+                                <dt>prev</dt>
+                                <dd>{disagreement.oldType ?? '—'}</dd>
+                                <dt>new</dt>
+                                <dd>{disagreement.newType ?? '—'}</dd>
+                            </dl>
                         </li>
                     ))}
                 </ul>

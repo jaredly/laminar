@@ -598,6 +598,20 @@ pre {
 .repl-reload-cell {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+.repl-reload-types {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 8px;
+    margin: 2px 0 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.repl-reload-types dt {
+    color: #cbbf9a;
+}
+.repl-reload-types dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
 .repl-reload-actions {
     display: flex;
     gap: 8px;
