@@ -91,6 +91,11 @@ export type ReplDriverState = {
 export type ReplDriverOptions = {
     /** A fresh worker per operation: Stop and timeouts terminate it. */
     createWorker: () => ReplDriverWorker;
+    /**
+     * What answers a prepare operation: the shared checker, presented as a worker (see
+     * `checkerPreparer`). Terminating it abandons the operation without stopping the checker.
+     */
+    createPreparer: () => ReplDriverWorker;
     /** Pure reducers; defaults to the built-in platform reducers. */
     platformReducer?: (id: string) => BrowserPlatformReducer | undefined;
     /** Wall-clock limit on one compute stretch, paused while waiting for input. */
@@ -283,7 +288,8 @@ export class ReplDriver {
                   };
         let worker: ReplDriverWorker;
         try {
-            worker = this.#options.createWorker();
+            worker =
+                kind === 'prepare' ? this.#options.createPreparer() : this.#options.createWorker();
         } catch (error) {
             const message = `Could not start the program worker: ${String(error)}`;
             this.#publish({ ...consolePatch, status: 'idle', suspension: undefined });

@@ -248,9 +248,11 @@ function renderDiagnostics(
 export function checkPlaygroundDocument(
     source: string,
     path?: string,
+    /** The checker to use; the checker worker passes its caching one. */
+    check: typeof checkPlaygroundSource = checkPlaygroundSource,
 ): { ok: true; document: PlaygroundDocumentSummary } | { ok: false; message: string } {
     try {
-        const checked = checkPlaygroundSource(source, { typeErrors: 'strict', path });
+        const checked = check(source, { typeErrors: 'strict', path });
         if (checked.diagnostics.length)
             return { ok: false, message: renderDiagnostics(source, checked) };
         return { ok: true, document: playgroundDocumentSummary(source, checked) };
@@ -676,7 +678,7 @@ export function playgroundPromptChecker(
  * contain. Platforms that are bundled but have no browser host are not this case; they check and
  * compile, and the REPL reports them as not runnable.
  *
- * This module must stay free of React and evaluator imports: the compiler worker uses it. (The
+ * This module must stay free of React and evaluator imports: the checker worker uses it. (The
  * REPL types it uses are type-only; the evaluator lives in `src/repl.ts`.)
  */
 export function missingImportMessage(

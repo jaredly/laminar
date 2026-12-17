@@ -24,6 +24,8 @@ import { starterExamples } from '../web/starter-examples.ts';
 import { formatWasmDocumentValue } from '../web/wasm-program.ts';
 // Registers the bundled platforms the main-thread strict document check resolves.
 import '../web/bundled-platform-files.ts';
+import { bundledChecker, inProcessChecker } from './web-checker-support.ts';
+import { CheckerClient, checkerPreparer } from '../web/checker-client.ts';
 
 /** A worker that answers with the real cell runner, or holds its request for the test to answer. */
 class FakeWorker implements ReplWorkerLike {
@@ -52,6 +54,7 @@ class FakeWorker implements ReplWorkerLike {
 const sessionWith = (answers: boolean, timeoutMs?: number) => {
     const workers: FakeWorker[] = [];
     const session = new ReplSession({
+        createPreparer: inProcessChecker().createPreparer,
         createWorker: () => {
             const worker = new FakeWorker(answers);
             workers.push(worker);
@@ -170,7 +173,26 @@ it('routes arbitrary events and replies for a host selected by its canonical man
     });
     expect(bundle.success).toBe(true);
     const code = await bundle.outputs[0]!.text();
+    // The checker needs the same platform registrations as the run worker.
+    const checkerBundle = await Bun.build({
+        entrypoints: [new URL('../web/checker.worker.ts', import.meta.url).pathname],
+        target: 'browser',
+        format: 'iife',
+        plugins: [
+            {
+                name: 'fake-browser-platform',
+                setup(build) {
+                    build.onLoad({ filter: /checker\.worker\.ts$/ }, async ({ path }) => ({
+                        loader: 'ts',
+                        contents: (await Bun.file(path).text()) + dialogFixture,
+                    }));
+                },
+            },
+        ],
+    });
+    expect(checkerBundle.success).toBe(true);
     const session = new ReplSession({
+        createPreparer: bundledChecker(await checkerBundle.outputs[0]!.text()).createPreparer,
         createWorker: () => simulatedWorker(code).worker,
         platformReducer: (id) =>
             id === dialogId
@@ -215,7 +237,10 @@ it('routes arbitrary events and replies for a host selected by its canonical man
 
 it('loads a compile-only platform document and disables running and prompting', async () => {
     const bundle = await workerBundle;
-    const session = new ReplSession({ createWorker: () => simulatedWorker(bundle).worker });
+    const session = new ReplSession({
+        createPreparer: inProcessChecker().createPreparer,
+        createWorker: () => simulatedWorker(bundle).worker,
+    });
     const path = playgroundSourcePath('examples/server.lm');
     const source = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
     session.setDocumentPath(path);
@@ -259,6 +284,7 @@ const driverFor = async (timeoutMs = 5_000) => {
     const bundle = await workerBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
     const driver = new ReplDriver({
+        createPreparer: inProcessChecker().createPreparer,
         createWorker: () => {
             const made = simulatedWorker(bundle);
             workers.push(made);
@@ -391,6 +417,7 @@ it('disposes the worker on unmount and bounds the transcript', async () => {
     expect(workers[0]!.terminated).toBe(true);
 
     const small = new ReplSession({
+        createPreparer: inProcessChecker().createPreparer,
         createWorker: () => new FakeWorker(true),
         maxEntries: 2,
     });
@@ -548,7 +575,10 @@ it('clears a pending key timer on Stop', async () => {
         },
         terminate() {},
     };
-    const driver = new ReplDriver({ createWorker: () => worker });
+    const driver = new ReplDriver({
+        createPreparer: inProcessChecker().createPreparer,
+        createWorker: () => worker,
+    });
     driver.startDocument('fn main() { () }');
     await until(() => driver.getState().status === 'key', 'the key request');
     driver.stop();
@@ -594,7 +624,10 @@ it('ignores duplicate suspensions and late replies in the driver', async () => {
         },
         terminate() {},
     };
-    const driver = new ReplDriver({ createWorker: () => worker });
+    const driver = new ReplDriver({
+        createPreparer: inProcessChecker().createPreparer,
+        createWorker: () => worker,
+    });
     const settle = jest.fn();
     driver.startDocument('fn main() { () }', settle);
     const operation = 1;
@@ -655,6 +688,7 @@ it('pauses the compute watchdog while waiting for input, then re-arms it', async
     };
     // A 10ms compute limit: waiting for the user must not count against it.
     const driver = new ReplDriver({
+        createPreparer: inProcessChecker().createPreparer,
         createWorker: () => worker,
         timeoutMs: 10,
     });
@@ -795,7 +829,9 @@ it('runs snake through key waits and stops it while suspended', async () => {
 const sessionFor = async (timeoutMs = 5_000, debounceMs = 500) => {
     const bundle = await workerBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
+    const checker = inProcessChecker();
     const session = new ReplSession({
+        createPreparer: checker.createPreparer,
         createWorker: () => {
             const made = simulatedWorker(bundle);
             workers.push(made);
@@ -804,7 +840,7 @@ const sessionFor = async (timeoutMs = 5_000, debounceMs = 500) => {
         timeoutMs,
         debounceMs,
     });
-    return { session, workers };
+    return { session, workers, checker };
 };
 
 /** A default-platform document with an explicit entry, so a Run really executes it once. */
@@ -814,7 +850,7 @@ const defaultDocument = `fn main() {
 `;
 
 it('Run activates a document and runs its entry once', async () => {
-    const { session, workers } = await sessionFor();
+    const { session, workers, checker } = await sessionFor();
     const result = await session.runDocument(defaultDocument);
     expect(result).toEqual({ kind: 'activated', entry: true });
     expect(session.getState().activeSource).toBe(defaultDocument);
@@ -822,8 +858,9 @@ it('Run activates a document and runs its entry once', async () => {
     expect(session.getState().scope.document.map((item) => item.name)).toContain('main');
     await until(() => session.getState().status === 'idle', 'the document run to finish');
     expect(session.getState().output).toBe('editor ran\n');
-    // One worker prepared the reload (check-only) and one ran the entry exactly once.
-    expect(workers).toHaveLength(2);
+    // The checker prepared the reload (check-only) and one worker ran the entry exactly once.
+    expect(checker.requests.map((request) => request.kind)).toEqual(['check']);
+    expect(workers).toHaveLength(1);
     expect(
         workers
             .flatMap((worker) => worker.messages)
@@ -891,23 +928,10 @@ it('replaces document errors on each attempt without replaying or trimming promp
 
 it('keeps deferred errors and document values separate and clears both at the next Run', async () => {
     const { session, workers } = sessionWith(false);
-    const run = (operation: number) => {
-        const activating = session.runDocument('()');
-        workers[operation - 1]!.onmessage!({
-            data: {
-                kind: 'prepared',
-                operation,
-                document: { entry: true, items: [] },
-                survivors: [],
-                declared: [],
-                drops: [],
-            },
-        });
-        return activating;
-    };
-    await run(1);
+    // The checker prepares each Run (operations 1 and 3); the fake worker holds the document run.
+    await session.runDocument(defaultDocument);
     const value = { kind: 'value', value: '"Runtime error"' } as const;
-    workers[1]!.onmessage!({
+    workers[0]!.onmessage!({
         data: {
             kind: 'document-complete',
             operation: 2,
@@ -920,13 +944,13 @@ it('keeps deferred errors and document values separate and clears both at the ne
         typeErrors: 'deferred error',
         status: 'finished',
     });
-    await run(3);
+    await session.runDocument(defaultDocument);
     expect(session.getState().document).toEqual({
         result: null,
         typeErrors: '',
         status: 'running',
     });
-    workers[3]!.onmessage!({
+    workers[1]!.onmessage!({
         data: { kind: 'document-complete', operation: 4, result: { kind: 'unit' }, typeErrors: '' },
     });
     expect(session.getState().document).toEqual({
@@ -939,12 +963,12 @@ it('keeps deferred errors and document values separate and clears both at the ne
 });
 
 it('a declarations-only document changes scope without running anything', async () => {
-    const { session, workers } = await sessionFor();
+    const { session, workers, checker } = await sessionFor();
     const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n');
     expect(result).toEqual({ kind: 'activated', entry: false });
     // Only the check-only preparation ran; there was no entry for a document worker.
-    expect(workers).toHaveLength(1);
-    expect(workers[0]!.messages.every((message) => message.kind === 'prepared')).toBe(true);
+    expect(workers).toHaveLength(0);
+    expect(checker.requests.map((request) => request.kind)).toEqual(['check']);
     expect(session.getState().status).toBe('idle');
     expect(session.getState().scope.document).toMatchObject([{ name: 'helper', kind: 'function' }]);
     expect(session.getState().cells).toEqual([]);
@@ -1330,18 +1354,31 @@ it('Stop and Reset invalidate a pending proposal and preparation', async () => {
 });
 
 it('aborts the whole proposal when preparation passes its compute limit', async () => {
-    // A worker that accepts the request but never answers: only the watchdog can end it.
-    const hung: ReplWorkerLike = {
-        onmessage: null,
-        onerror: null,
-        onmessageerror: null,
-        postMessage() {},
-        terminate() {},
-    };
-    const session = new ReplSession({ createWorker: () => hung, timeoutMs: 10 });
+    // A checker that accepts the request but never answers: only its time limit can end it.
+    let spawned = 0;
+    const hung = new CheckerClient(
+        () => {
+            spawned++;
+            return {
+                onmessage: null,
+                onerror: null,
+                onmessageerror: null,
+                postMessage() {},
+                terminate() {},
+            };
+        },
+        { timeoutMs: 10 },
+    );
+    const session = new ReplSession({
+        createPreparer: checkerPreparer(hung),
+        createWorker: () => {
+            throw new Error('nothing should run');
+        },
+    });
     const result = await session.runDocument('fn helper(n: Int) { n + 1 }\n');
     expect(result.kind).toBe('rejected');
-    if (result.kind === 'rejected') expect(result.message).toContain('timed out');
+    if (result.kind === 'rejected') expect(result.message).toContain('restarted');
+    expect(spawned).toBe(1);
     // Nothing was activated or proposed, so the previous scope is untouched.
     expect(session.getState().proposal).toBeUndefined();
     expect(session.getState().activeSource).toBeUndefined();
@@ -1396,14 +1433,14 @@ const keyDocument = (label: string) =>
             '")\n    let key = Console.waitKey(60000)\n    Console.print(key)',
     );
 
-/** The sources posted in prepare requests across every worker a session made. */
-const preparedSources = (workers: ReturnType<typeof simulatedWorker>[]) =>
-    workers.flatMap((worker) =>
-        worker.requests.flatMap((request) => (request.kind === 'prepare' ? [request.source] : [])),
-    );
+/** The sources the page asked the checker to check, from request `from` on. */
+const preparedSources = (checker: ReturnType<typeof inProcessChecker>, from = 0) =>
+    checker.requests
+        .slice(from)
+        .flatMap((request) => (request.kind === 'check' ? [request.source] : []));
 
 it('debounces rapid edits and prepares only the newest snapshot', async () => {
-    const { session, workers } = await sessionFor(60_000, 400);
+    const { session, checker } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const first = 'fn first(n: Int) { n + 1 }\n';
@@ -1415,17 +1452,17 @@ it('debounces rapid edits and prepares only the newest snapshot', async () => {
         jest.advanceTimersByTime(200);
         session.setEditorSource(third);
         // Nothing is prepared while the edits keep resetting the timer.
-        expect(workers).toHaveLength(0);
+        expect(checker.requests).toHaveLength(0);
         jest.advanceTimersByTime(399);
-        expect(workers).toHaveLength(0);
+        expect(checker.requests).toHaveLength(0);
         jest.advanceTimersByTime(1);
-        // Exactly one snapshot reached the worker: the newest.
-        expect(workers).toHaveLength(1);
-        expect(preparedSources(workers)).toEqual([third]);
+        await flushMicrotasks();
+        // Exactly one snapshot reached the checker: the newest.
+        expect(preparedSources(checker)).toEqual([third]);
         await flushMicrotasks();
         expect(session.getState().activeSource).toBe(third);
         expect(session.getState().scope.document.map((item) => item.name)).toEqual(['third']);
-        expect(workers).toHaveLength(1);
+        expect(preparedSources(checker)).toEqual([third]);
     } finally {
         session.dispose();
         jest.useRealTimers();
@@ -1433,7 +1470,7 @@ it('debounces rapid edits and prepares only the newest snapshot', async () => {
 });
 
 it('an invalid edit leaves the last good document active and runs nothing', async () => {
-    const { session, workers } = await sessionFor(60_000, 400);
+    const { session, workers, checker } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const good = 'fn helper(n: Int) { n + 1 }\n';
@@ -1441,6 +1478,7 @@ it('an invalid edit leaves the last good document active and runs nothing', asyn
         await flushMicrotasks();
         const entries = session.getState().cells.length;
         const before = workers.length;
+        const checksBefore = checker.requests.length;
 
         session.setEditorSource('fn helper(n: Int) { n +\n');
         jest.advanceTimersByTime(400);
@@ -1456,11 +1494,9 @@ it('an invalid edit leaves the last good document active and runs nothing', asyn
         });
         expect(session.getState().status).toBe('idle');
         // Only a check-only preparation ran against the invalid candidate.
+        expect(workers).toHaveLength(before);
         expect(
-            workers
-                .slice(before)
-                .flatMap((worker) => worker.requests)
-                .every((request) => request.kind === 'prepare'),
+            checker.requests.slice(checksBefore).every((request) => request.kind === 'check'),
         ).toBe(true);
         // The panel's out-of-sync hint compares these two.
         expect(session.getState().activeSource).not.toBe('fn helper(n: Int) { n +\n');
@@ -1473,13 +1509,14 @@ it('an invalid edit leaves the last good document active and runs nothing', asyn
 });
 
 it('holds an edit made during waitKey until Stop, then prepares the newest revision', async () => {
-    const { session, workers } = await sessionFor(60_000, 400);
+    const { session, workers, checker } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
         const waiting = keyDocument('WAITING');
         expect(await session.runDocument(waiting)).toEqual({ kind: 'activated', entry: true });
         await flushUntil(() => session.getState().status === 'key', 'the explicit key wait');
         const before = workers.length;
+        const checksBefore = checker.requests.length;
 
         // Several edits arrive during the wait; only the newest may be kept.
         session.setEditorSource(keyDocument('FIRST-EDIT'));
@@ -1500,7 +1537,7 @@ it('holds an edit made during waitKey until Stop, then prepares the newest revis
         await flushUntil(() => session.getState().status === 'key', 'the automatic key wait');
         expect(session.getState().output).toContain('EDITED');
         expect(session.getState().runAutomatic).toBe(true);
-        expect(preparedSources(workers.slice(before))).toEqual([edited]);
+        expect(preparedSources(checker, checksBefore)).toEqual([edited]);
 
         session.stop();
         expect(session.getState().status).toBe('idle');
@@ -2093,7 +2130,10 @@ fn main() {
 
 it('keeps the longer TS compute budget in the shared driver', () => {
     const worker = new FakeWorker(false);
-    const driver = new ReplDriver({ createWorker: () => worker });
+    const driver = new ReplDriver({
+        createPreparer: inProcessChecker().createPreparer,
+        createWorker: () => worker,
+    });
     jest.useFakeTimers();
     try {
         const settle = jest.fn();
@@ -2531,6 +2571,7 @@ async function inputSession(debounceMs = 0) {
     const bundle = await inputBundle;
     const workers: ReturnType<typeof simulatedWorker>[] = [];
     const session = new ReplSession({
+        createPreparer: inProcessChecker().createPreparer,
         createWorker: () => {
             const made = simulatedWorker(bundle);
             workers.push(made);

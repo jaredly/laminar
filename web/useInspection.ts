@@ -1,6 +1,8 @@
 import React from 'react';
 import type { Backend } from './backends.ts';
-import type { Inspection, InspectRequest, InspectResponse } from './inspect.ts';
+import { failedInspection } from './checker-client.ts';
+import type { Inspection } from './inspect.ts';
+import { sharedChecker } from './shared-checker.ts';
 
 type State = {
     source: string;
@@ -24,57 +26,23 @@ export function useInspection(
             if (active) setState({ source, backend, pending: !result, result });
         };
         publish();
-        // A fresh worker cancels obsolete work, including a long compilation of older source.
-        let worker: Worker | undefined;
+        // One long-lived checker serves every edit, so its caches survive. A newer request
+        // replaces this one in its queue; only a request that overruns the limit restarts it.
         const timer = setTimeout(() => {
             try {
-                worker = new Worker(new URL('./compiler.worker.ts', import.meta.url), {
-                    type: 'module',
-                });
-                worker.onmessage = (event: MessageEvent<InspectResponse>) => {
-                    publish(event.data);
-                    worker?.terminate();
-                };
-                worker.onerror = (event) => {
-                    console.log(`Worker error`, event);
-                    const location = event.filename
-                        ? ` (${event.filename}:${event.lineno}:${event.colno})`
-                        : '';
-                    const detail =
-                        event.message || 'No error details were provided by the browser.';
-                    console.error('Compiler worker failed:', event.error ?? detail, location);
-                    publish({
-                        typed: '',
-                        optimized: '',
-                        linear: '',
-                        concrete: '',
-                        code: '',
-                        items: [],
-                        throwProvenance: { definitions: [] },
-                        effectProvenance: { definitions: [] },
-                        error: `Compiler worker failed: ${detail}${location}`,
-                    });
-                    worker?.terminate();
-                };
-                worker.postMessage({ id: 0, source, backend, path } satisfies InspectRequest);
+                void sharedChecker()
+                    .inspect({ source, backend, path })
+                    .then(
+                        (result) => result && publish(result),
+                        (error) => publish(failedInspection(String(error))),
+                    );
             } catch (error) {
-                publish({
-                    typed: '',
-                    optimized: '',
-                    linear: '',
-                    concrete: '',
-                    code: '',
-                    items: [],
-                    throwProvenance: { definitions: [] },
-                    effectProvenance: { definitions: [] },
-                    error: String(error),
-                });
+                publish(failedInspection(String(error)));
             }
         }, 300);
         return () => {
             active = false;
             clearTimeout(timer);
-            worker?.terminate();
         };
     }, [source, backend, path]);
     // Effects run after render; never display old output under a new backend/source label.

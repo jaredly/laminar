@@ -51,6 +51,8 @@ export function inspectSource(
     backend: Backend,
     defaultPlatform = true,
     path?: string,
+    /** The checker to use; the checker worker passes its caching one. */
+    check: typeof checkPlaygroundSource = checkPlaygroundSource,
 ): Inspection {
     const result: Inspection = {
         typed: '',
@@ -64,7 +66,7 @@ export function inspectSource(
     };
     try {
         // Deferred errors are still errors here: they are shown beside what compiled anyway.
-        const checked = checkPlaygroundSource(
+        const checked = check(
             source,
             {
                 typeErrors: 'defer',

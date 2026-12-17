@@ -14,6 +14,7 @@ import type { ReplWorkerMessage, ReplWorkerRequest } from '@/web/repl-protocol.t
 import type { HotDriverWorker } from '@/web/hot-driver.ts';
 import type { ReplDriverWorker } from '@/web/repl-driver.ts';
 import { ReplSession } from '@/web/repl-session.ts';
+import { inProcessChecker } from '../web-checker-support.ts';
 import { createBrowserHostAdapter } from '@/src/browser-host-adapter.ts';
 import { LaminarThrow } from '@/src/backends/ts/runtime.ts';
 import { hostedDefinitions } from '@/src/browser-platform.ts';
@@ -48,7 +49,7 @@ const snakeSource = readFileSync(
     'utf8',
 );
 
-/** The one-shot worker bundle: the prepare path for an explicit Run. */
+/** The one-shot worker bundle: the run path for an explicit Run. */
 const replBundle = Bun.build({
     entrypoints: [new URL('../../web/repl.worker.ts', import.meta.url).pathname],
     target: 'browser',
@@ -138,6 +139,7 @@ const sessionFor = async () => {
     const repl = await replBundle;
     const hot = await hotBundle;
     const session = new ReplSession({
+        createPreparer: inProcessChecker().createPreparer,
         createWorker: () => simulatedReplWorker(repl).worker,
         createHotWorker: () => simulatedHotWorker(hot).worker,
         debounceMs: 0,

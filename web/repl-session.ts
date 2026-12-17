@@ -179,6 +179,8 @@ export type ReplState = {
 
 export type ReplSessionOptions = {
     createWorker: () => ReplWorkerLike;
+    /** What checks a candidate document for a run or reload; see `ReplDriverOptions`. */
+    createPreparer: () => ReplWorkerLike;
     /**
      * A persistent worker for the reference engine's live program. When absent, every run and
      * cell keeps the one-worker-per-operation behavior.
@@ -370,6 +372,7 @@ export class ReplSession {
         this.#platformReducer = options.platformReducer;
         this.#driver = new ReplDriver({
             createWorker: options.createWorker,
+            createPreparer: options.createPreparer,
             platformReducer: options.platformReducer,
             timeoutMs: options.timeoutMs,
             maxOutputChars: this.#options.maxOutputChars,

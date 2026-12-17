@@ -37,7 +37,6 @@ import type {
     ReplCellRequest,
     ReplDocumentOutcome,
     ReplDocumentRequest,
-    ReplPrepareRequest,
     ReplWorkerMessage,
     ReplWorkerRequest,
 } from './repl-protocol.ts';
@@ -534,55 +533,6 @@ function startCell(request: ReplCellRequest) {
     }
 }
 
-/**
- * Prepare a reload: check the candidate strictly on its own, then replay the retained fragments
- * on top of it. Neither step runs any code, and the candidate is never adopted here; the client
- * decides whether to apply the survivors. A candidate that fails its own check is a rejection,
- * not a proposal, so the old document stays usable.
- */
-function startPrepare(request: ReplPrepareRequest) {
-    try {
-        const candidate = checkPlaygroundDocument(request.source, request.path);
-        if (!candidate.ok) {
-            send({
-                kind: 'prepare-rejected',
-                operation: request.operation,
-                message: candidate.message,
-            });
-            return;
-        }
-        // The same deferred mode under which cells were accepted; the document's own strict
-        // check above is what guarantees its types before any fragment is replayed.
-        const checker = playgroundPromptChecker(request.source, {
-            typeErrors: 'defer',
-            path: request.path,
-        });
-        const replay = replayReplLedger(request.accepted, checker);
-        if (replay.kind === 'aborted') {
-            send({ kind: 'failed', operation: request.operation, message: replay.message });
-            return;
-        }
-        send({
-            kind: 'prepared',
-            operation: request.operation,
-            document: {
-                ...candidate.document,
-                runnable:
-                    browserPlatform(candidate.document.platform ?? defaultPlatformId) !== undefined,
-            },
-            survivors: replay.survivors,
-            declared: replay.declared,
-            drops: replay.drops,
-        });
-    } catch (error) {
-        send({
-            kind: 'failed',
-            operation: request.operation,
-            message: error instanceof Error ? error.message : String(error),
-        });
-    }
-}
-
 /** The one document or cell operation this worker is running; a worker is created per operation. */
 let active: RunState | undefined;
 
@@ -597,8 +547,16 @@ self.onmessage = (event: MessageEvent<ReplWorkerRequest>) => {
         advance(state, message);
         return;
     }
+    if (message.kind === 'prepare') {
+        // Checking a candidate is the checker's job; a run worker never prepares.
+        send({
+            kind: 'failed',
+            operation: message.operation,
+            message: 'A run worker does not prepare reloads',
+        });
+        return;
+    }
     if (active) return;
     if (message.kind === 'document') startDocument(message);
-    else if (message.kind === 'prepare') startPrepare(message);
     else startCell(message);
 };

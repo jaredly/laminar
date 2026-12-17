@@ -238,7 +238,7 @@ elaborations), recorded in the results table.
 
 Expected: about 817ms to about 380ms warm. The remaining time is lowering, clone and verify (Phase 7).
 
-## Phase 5: one long-lived checker worker (complex)
+## Phase 5: one long-lived checker worker (complex) — COMPLETE
 
 Replace `compiler.worker.ts` and the prepare half of `repl.worker.ts` with `checker.worker.ts`.
 
@@ -264,6 +264,34 @@ into a small pure module, for example `web/latest-request.ts`).
 
 Manual check: build with `bun run web:build`, select the example, press Run, and confirm in the
 worker timeline that only one check happens. Compare against the spike's timeline table.
+
+### As built
+
+- `web/checker.worker.ts` (entry), `web/checker-core.ts` (request handling, free of `self`),
+  `web/checker-protocol.ts` (`inspect` and `check` requests carrying an `id`; replies echo it),
+  `web/checker-cache.ts` (pure bounded result cache), `web/checker-client.ts` (the page's side;
+  spawns lazily, restarts on timeout or error), `web/shared-checker.ts` (the page-wide instance, so
+  inspection and Run share one worker and one cache), `web/latest-request.ts` (pure request-id and
+  stale-reply logic).
+- Design decisions:
+  - The cache key is (path, source, type-error mode, args, defaultPlatform). Inspection checks
+    with `defer` and Run's prepare checks `strict`, so keys alone would never match. A clean result
+    (no deferred errors, no diagnostics) is identical under both modes, so it answers either. A
+    result with deferred errors replays them to `onTypeErrors` on a hit (a check that reported errors
+    and then threw replays them before rethrowing). Throws are cached too. Bound: 8 entries, LRU.
+  - Only one request is in flight, and a newer request of the same kind replaces a queued older one
+    without ever posting it, so rapid edits do not stack up behind a slow stale check. The in-flight
+    stale request is settled as superseded at once and its reply dropped; the worker is left to
+    finish it. Only the 10s limit (or `onerror`) terminates and respawns the worker.
+  - `ReplDriver` keeps owning the prepare operation (slot, Stop, status). `checkerPreparer` presents
+    the shared checker to it as a one-shot worker, passed as the new required `createPreparer`
+    option. Terminating it abandons the operation and leaves the checker running. A run worker
+    answers a stray `prepare` request with `failed`.
+  - `compiler.worker.ts` and the prepare half of `repl.worker.ts` are deleted.
+- Tests: `test/latest-request.test.ts`, `test/checker-cache.test.ts` (including inspect then check
+  of one document reaching the underlying check once, and client respawn on timeout and on error),
+  `test/web-worker.test.ts` now exercises the checker bundle, and the session tests got
+  `test/web-checker-support.ts` (an in-process checker).
 
 ## Phase 6: runner takes a checked program (complex, optional)
 
@@ -302,7 +330,7 @@ verification tests with `LAMINAR_VERIFY_IR=1`.
 | 1        |                      817 |          153 |                3+ |
 | 3 (prototype, not committed) |           375-383 |           14 |                3+ |
 | 4        |                      384 |           14 |                 — |
-| 5        |                        — |            — |                 — |
+| 5        |   inspect 413-424, then check 1 (same document, in process) |            — | 1 (not measured in a browser) |
 
 ## Risks
 
