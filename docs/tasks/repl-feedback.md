@@ -23,3 +23,5 @@ type error [throws-mismatch]: These functions throw different errors: [IoError({
 
 - platforms/hello-cli/draw.lm seems to be broken?
 - while running 'text-game/apps/snake-game.lm', the running indicator flickers between 'waiting for the platform' and 'running' which is super visually glitchy
+
+Plan: [`docs/plans/repl-feedback.md`](../plans/repl-feedback.md)
