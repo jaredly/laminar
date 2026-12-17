@@ -28,8 +28,9 @@ import {
 import { generatedBrowserHosts } from '../web/browser-platforms.generated.ts';
 import { generatedBrowserViews } from '../web/browser-platform-views.generated.tsx';
 import { consolePlatformReducer } from '../src/browser-platform.ts';
-import { checkPlaygroundSource } from '../web/platform.ts';
+import { checkPlaygroundSource, clearPlaygroundDependencyCache } from '../web/platform.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
+import { CompileError } from '../src/frontend.ts';
 
 it('embeds the current platform compiler inputs without host assets', () => {
     // Run `bun run web:platforms` after editing a bundled input.
@@ -302,4 +303,66 @@ it('checks a platform app without re-elaborating dependencies for the requiremen
     );
     expect(value.diagnostics).toEqual([]);
     expect(elaborations).toBeLessThan(200);
+});
+
+const drawPath = '/playground/platforms/hello-cli/draw.lm';
+const drawSource = readFileSync(
+    join(import.meta.dir, '../examples/platforms/hello-cli/draw.lm'),
+    'utf8',
+);
+
+/** One check with the playground's dependency cache either empty (uncached) or as left by earlier checks. */
+function checkCounted(source: string, path: string, typeErrors: 'strict' | 'defer', cold: boolean) {
+    if (cold) clearPlaygroundDependencyCache();
+    return countElaborations(() => checkPlaygroundSource(source, { path, typeErrors }));
+}
+
+for (const typeErrors of ['strict', 'defer'] as const) {
+    it(`checks draw.lm from the dependency cache exactly as an uncached check (${typeErrors})`, () => {
+        const uncached = checkCounted(drawSource, drawPath, typeErrors, true);
+        const first = checkCounted(drawSource, drawPath, typeErrors, false);
+        const second = checkCounted(drawSource, drawPath, typeErrors, false);
+        expect(first.value.diagnostics).toEqual(uncached.value.diagnostics);
+        expect(second.value.diagnostics).toEqual(uncached.value.diagnostics);
+        expect(second.value.program).toEqual(uncached.value.program);
+        expect(second.value.hosted).toEqual(uncached.value.hosted);
+        expect(second.value.schemas).toEqual(uncached.value.schemas);
+        expect(second.value.sources).toEqual(uncached.value.sources);
+        expect(second.value.items).toEqual(uncached.value.items);
+        // The warm check elaborates the document only; the cold check elaborates the platform too.
+        expect(second.elaborations).toBeLessThan(uncached.elaborations / 2);
+    });
+}
+
+it('reports an edited root that uses a name its import does not provide, cached or not', () => {
+    const broken = drawSource.replace('Canvas.putPixel(', 'Canvas.putPixelMissing(');
+    expect(broken).not.toBe(drawSource);
+    const failure = (cold: boolean) => {
+        try {
+            checkCounted(broken, drawPath, 'strict', cold);
+        } catch (error) {
+            return error instanceof CompileError ? error.render() : String(error);
+        }
+        return undefined;
+    };
+    // Warm the cache with the good document first, so the root alone must fail.
+    checkCounted(drawSource, drawPath, 'strict', true);
+    const warm = failure(false);
+    expect(warm).toContain('putPixelMissing');
+    expect(warm).toEqual(failure(true));
+});
+
+it('checks a platform with runtime slots (demo-net) the same from the cache as uncached', () => {
+    const path = playgroundSourcePath('examples/server.lm');
+    const text = readFileSync(new URL('../examples/server.lm', import.meta.url), 'utf8');
+    const uncached = checkCounted(text, path, 'strict', true);
+    const first = checkCounted(text, path, 'strict', false);
+    const second = checkCounted(text, path, 'strict', false);
+    expect(uncached.value.diagnostics).toEqual([]);
+    for (const warm of [first, second]) {
+        expect(warm.value.diagnostics).toEqual(uncached.value.diagnostics);
+        expect(warm.value.program).toEqual(uncached.value.program);
+        expect(warm.value.hosted).toEqual(uncached.value.hosted);
+        expect(warm.value.schemas).toEqual(uncached.value.schemas);
+    }
 });

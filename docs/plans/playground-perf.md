@@ -214,7 +214,7 @@ Tests (new `test/checked-dependencies.test.ts`, plus targeted existing ones):
 
 Done when: tests pass, `bun run typecheck` is clean, nothing outside the option changes behavior.
 
-### Phase 4b: wire the cache into the playground check (simple)
+### Phase 4b: wire the cache into the playground check (simple) — COMPLETE
 
 - In `web/platform.ts`, hold one `CheckedDependencyCache` at module level (one per worker, so one per
   checker worker after Phase 5). Pass it through `prepareBundledPlatform` and `prepareDefaultPlatform`
@@ -301,7 +301,7 @@ verification tests with `LAMINAR_VERIFY_IR=1`.
 | baseline |                     1217 |          292 |                3+ |
 | 1        |                      817 |          153 |                3+ |
 | 3 (prototype, not committed) |           375-383 |           14 |                3+ |
-| 4        |                        — |            — |                 — |
+| 4        |                      384 |           14 |                 — |
 | 5        |                        — |            — |                 — |
 
 ## Risks
