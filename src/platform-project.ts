@@ -41,6 +41,7 @@ import { prepareDefaultPlatform, usesDefaultPlatform } from './default-platform.
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { CompileError, type TypeErrorMode } from './frontend.ts';
 import type { Mode } from './frontend/mode.ts';
+import type { ItemCache } from './item-cache.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
@@ -108,6 +109,8 @@ export type PlatformProjectRequest = {
      * loaded from the directory the application header names.
      */
     moduleHost?: ModuleHost;
+    /** Checked items kept across checks by the host; see `ItemCache`. */
+    itemCache?: ItemCache;
 };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -314,6 +317,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             mode: request.mode,
             typeErrors: request.typeErrors,
             onTypeErrors: request.onTypeErrors,
+            itemCache: request.itemCache,
         });
         return attachAssembly(
             prepared,
@@ -370,6 +374,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         mode: request.mode,
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
+        itemCache: request.itemCache,
         linkedModules: configured.link?.imports ?? [],
         linkStart,
     });

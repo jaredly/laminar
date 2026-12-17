@@ -14,14 +14,19 @@ import {
 
 let directory: string;
 let original: string | undefined;
+let originalItems: string | undefined;
 beforeEach(() => {
     original = process.env.LAMINAR_BUILD_CACHE_DIR;
+    originalItems = process.env.LAMINAR_CACHE;
     directory = mkdtempSync(join(tmpdir(), 'laminar-cache-command-'));
     process.env.LAMINAR_BUILD_CACHE_DIR = join(directory, 'builds');
+    process.env.LAMINAR_CACHE = join(directory, 'laminar');
 });
 afterEach(() => {
     if (original === undefined) delete process.env.LAMINAR_BUILD_CACHE_DIR;
     else process.env.LAMINAR_BUILD_CACHE_DIR = original;
+    if (originalItems === undefined) delete process.env.LAMINAR_CACHE;
+    else process.env.LAMINAR_CACHE = originalItems;
     rmSync(directory, { recursive: true, force: true });
 });
 
@@ -117,9 +122,9 @@ describe('cache clear', () => {
 
     it('names its stores, and refuses one it has not got', () => {
         entry(1);
-        const result = run('clear', 'items');
+        const result = run('clear', 'nothing');
         expect(result.status).toBe(2);
-        expect(result.stderr).toContain('Unknown cache store items');
+        expect(result.stderr).toContain('Unknown cache store nothing');
         expect(existsSync(join(process.env.LAMINAR_BUILD_CACHE_DIR!, key(1)))).toBe(true);
         expect(run().status).toBe(2);
         expect(run('bogus').stderr).toContain('usage: laminar cache stats');
@@ -129,11 +134,11 @@ describe('cache clear', () => {
 describe('the stores', () => {
     it('are a list a store can be added to', () => {
         const stores = cacheStores();
-        expect(stores.map((store) => store.name)).toEqual(['build']);
-        // What a later store has to provide, and the command works over, as `build` does.
+        expect(stores.map((store) => store.name)).toEqual(['build', 'items']);
+        // What a store has to provide, and the command works over, as `build` does.
         const kept: CacheStore = {
-            name: 'items',
-            summary: 'checked items',
+            name: 'other',
+            summary: 'something else',
             stats: () => ({ location: '/nowhere', entries: 3, bytes: 2048, notes: { evicted: 1 } }),
             clear: () => ({ location: '/nowhere', removed: 3, bytes: 2048, skipped: 0 }),
         };

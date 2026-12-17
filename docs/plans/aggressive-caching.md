@@ -579,12 +579,67 @@ the cache; `--no-emit-cache` shows Phase 4's emit stage).
 - Caching platform-product emission and wasm cells.
 - A persistent form of the emitted artifacts (only the build cache is on disk today).
 
-## Phase 6: on-disk store for the CLI (simple)
+## Phase 6: on-disk store for the CLI (simple) — COMPLETE
 
 - Implement the directory backend: `key -> file` with atomic write-then-rename, size cap with LRU
   eviction by mtime, tolerant of concurrent processes (parallel tests).
 - Wire `check`, `run`, `build`, `emit`, `test` through it. Add `--no-cache` and `LAMINAR_CACHE`.
 - Corrupt or version-mismatched entries are treated as a miss, never an error.
+
+### Implementation notes
+
+Code: `src/item-store.ts` (`DirectoryItemBacking`, `itemStoreRoot`, `itemStoreStats`,
+`clearItemStore`), `itemCacheForCommand` in `cli/laminar.ts`, `PlatformProjectRequest.itemCache`
+in `src/platform-project.ts`, and the `items` store in `cacheStores()` (`src/cache-command.ts`).
+Tests: `test/item-store.test.ts` (with `test/item-store-writer.ts`, the child process for the
+concurrent-writer case), and `test/cache-command.test.ts` (the store list, and an isolated
+`LAMINAR_CACHE`).
+
+- **Layout.** `$LAMINAR_CACHE/items/<sha256 of key>.item`, or `node_modules/.cache/laminar/items`
+  under the working directory when `LAMINAR_CACHE` is unset or empty (decision: the convention of
+  other tools' caches, not the tmp dir the build cache uses). Each file is a SHA-256 line of the
+  body, then the body (`EncodedItem` as JSON).
+- **Writes** go to a private temporary file and are renamed into place, so concurrent processes
+  never see a partial entry. A write that fails (read-only disk, a file in the way) is dropped; a
+  check never fails because its store did.
+- **Reads.** A file whose digest does not match, that is not JSON or not an `EncodedItem`, or that
+  cannot be read, is a miss. A different codec version is a miss through `ItemCache.get` (the
+  codec returns `undefined`), and so is an entry that does not decode. None of these is an error.
+- **Versions.** The item cache's `version` is `COMPILER_VERSION` in the CLI, so a compiler change
+  that bumps it finds no old entry. See the risk below.
+- **Size.** A soft bound of 512 MiB. Once over it, the least recently used entries go (mtime,
+  which a read refreshes) down to 90% of the bound. The first write of a process scans the store
+  to know its size, then the size is kept as an estimate.
+- **Eager encoding.** Each stored group is encoded and written during the check, as Phase 3
+  anticipated. `ItemCache.set` keeps an item that cannot be encoded in memory only (it used to
+  throw), so a check never fails on its store.
+- **Only the item (check) tier is persisted.** The unit IR and emit caches have no codec, so they
+  stay in memory. Lowering is 1 to 4 ms on `flow.lm` (Phase 4), so recomputing it is cheap.
+- **Wiring.** `check`, `run`, `build`, `emit` and `test` share one `ItemCache` per process, passed
+  through `programOptions` (standalone) and `PlatformProjectRequest.itemCache` (platform
+  applications). `--no-cache` passes none. `run --hot-reload` and `--repl` are not wired.
+- **Diagnostics.** `LAMINAR_CACHE_STATS=1` prints `item cache: H hits, M misses, S stores, ...` to
+  stderr at exit. The tests count hits with it, not timing.
+- **Measured** (`laminar check examples/flow.lm`, wall time including process start): about 0.88 s
+  with `--no-cache`, 0.72 s cold with the store (it writes 87 groups), 0.33 s warm, 151 hits and
+  no misses.
+
+Tests: `test/item-store.test.ts` covers round trips, a truncated, altered, non-item or unreadable
+file as a miss, a codec-version and a decode miss, a compiler-version miss, a failed write,
+eviction with a read that keeps an entry, four concurrent writer processes, `cache` stats and
+clear, `LAMINAR_CACHE`, a second in-process check hitting the store and equal to an uncached
+check, and the CLI: a second `check` (standalone and `flow.lm`) with zero misses, `--no-cache`
+leaving no store, and `cache clear items`.
+
+### Risks and deferred
+
+- **Stale items after a front-end change.** `COMPILER_VERSION` is a manual revision
+  (`COMPILER_REVISION`), so a change to the checker that does not bump it is served from the disk
+  store until `laminar cache clear items`. The in-memory caches cannot have this problem. The fix
+  is to fold a digest of the compiler's own sources into the CLI's version; that costs a read of
+  the source tree on each start, so it was left out of this phase.
+- Hot reload and the REPL do not use the store.
+- No persistent form of `IRUnit` or emitted text (see Phase 4 and 5 deferrals).
 
 ## Phase 7: precompile the examples in `web:build` (complex)
 

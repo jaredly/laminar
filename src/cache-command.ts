@@ -5,6 +5,7 @@
 // that is added later (Phase 6's directory of checked items) is one more entry in `cacheStores`
 // and nothing else changes.
 import { buildCacheStats, clearBuildCache } from './build-cache.ts';
+import { clearItemStore, itemStoreRoot, itemStoreStats } from './item-store.ts';
 
 export type StoreStats = {
     /** Where it is kept. */
@@ -55,9 +56,28 @@ const buildStore: CacheStore = {
     },
 };
 
+const itemStore: CacheStore = {
+    name: 'items',
+    summary: 'checked top-level items, by content key (check, run, build, emit and test)',
+    stats() {
+        const { location, entries, bytes, oldest, newest } = itemStoreStats(itemStoreRoot());
+        return {
+            location,
+            entries,
+            bytes,
+            ...(oldest !== undefined ? { oldest } : {}),
+            ...(newest !== undefined ? { newest } : {}),
+        };
+    },
+    clear() {
+        const { location, removed, bytes } = clearItemStore(itemStoreRoot());
+        return { location, removed, bytes, skipped: 0 };
+    },
+};
+
 /** Every store the command works on, in the order it reports them. */
 export function cacheStores(): CacheStore[] {
-    return [buildStore];
+    return [buildStore, itemStore];
 }
 
 const usage = `usage: laminar cache stats [--json]

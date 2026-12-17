@@ -136,7 +136,16 @@ export class ItemCache {
     /** Keep `item` under `key`, and in the backing store too. */
     set(key: string, item: CheckedItem): void {
         this.#remember(key, item);
-        this.#backing?.set(key, encodeItem(item));
+        if (!this.#backing) return;
+        let encoded: EncodedItem;
+        try {
+            encoded = encodeItem(item);
+        } catch (error) {
+            // Kept in memory only: a check must not fail because its item will not persist.
+            if (error instanceof ItemCodecError) return;
+            throw error;
+        }
+        this.#backing.set(key, encoded);
     }
 
     /** The items held in memory, with their keys, least recently used first. */

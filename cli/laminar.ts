@@ -94,6 +94,9 @@ import {
 } from '../src/backends/ts/runtimeExportNames.ts';
 import { format as formatTypeScript } from 'oxfmt';
 import { runCacheCommand } from '../src/cache-command.ts';
+import { COMPILER_VERSION } from '../src/compiler-version.ts';
+import { ItemCache } from '../src/item-cache.ts';
+import { DirectoryItemBacking, itemStoreRoot } from '../src/item-store.ts';
 import {
     buildArtifact,
     contractCheckTarget,
@@ -111,7 +114,8 @@ const usage = `usage: laminar check <file> [--published]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload | --repl [--target reference]
        laminar cache stats [--json]   what the on-disk stores hold
-       laminar cache clear [<store>...]   empty them (build holds native C and Go builds)
+       laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
+       --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
        --hot-reload re-checks and swaps top-level definitions in the running program;
        --repl also attaches a terminal REPL. Both are in-process reference runs, with the
        laminar:default, local:demo-io and local:text-game platform hosts. Compiled C, Go and
@@ -160,6 +164,7 @@ function parseArgs(argv: string[]) {
         runtime: undefined as string | undefined,
         time: undefined as true | undefined,
         published: false,
+        noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         adapter: undefined as string | undefined,
         defaultPlatform: undefined as boolean | undefined,
@@ -229,6 +234,8 @@ function parseArgs(argv: string[]) {
             flags.runtime = path;
         } else if (arg === '--published') {
             flags.published = true;
+        } else if (arg === '--no-cache') {
+            flags.noCache = true;
         } else if (arg === '--time') {
             flags.time = true;
         } else if (arg === '--ints') {
@@ -367,6 +374,26 @@ function parseArgs(argv: string[]) {
     return { command, file, ...flags, target };
 }
 
+/**
+ * The item cache of one command: checked items are kept on disk between runs (the store is
+ * `$LAMINAR_CACHE/items`), and an entry from another compiler is never found, since the compiler
+ * version is in every key. `LAMINAR_CACHE_STATS=1` prints the hit and miss counts at exit.
+ */
+function itemCacheForCommand(): ItemCache {
+    const cache = new ItemCache({
+        version: COMPILER_VERSION,
+        backing: new DirectoryItemBacking(itemStoreRoot()),
+    });
+    if (process.env.LAMINAR_CACHE_STATS)
+        process.on('exit', () => {
+            const { hits, misses, stores, rebased, evictions } = cache.stats;
+            console.error(
+                `item cache: ${hits} hits, ${misses} misses, ${stores} stores, ${rebased} rebased, ${evictions} evicted`,
+            );
+        });
+    return cache;
+}
+
 /** A result as a JSON line. */
 function printResult(result: unknown): void {
     // A large Int or U64 is a bigint, printed in full as compiled programs print it.
@@ -483,6 +510,7 @@ async function main(argv: string[]): Promise<number> {
             source: { id: canonical, path: resolve(file) },
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
+            itemCache: args.noCache ? undefined : itemCacheForCommand(),
         };
         async function runPlatformCommand(): Promise<number> {
             const target = args.command === 'test' && !bundled ? 'native' : args.target;
@@ -553,6 +581,7 @@ async function main(argv: string[]): Promise<number> {
                 mode: args.mode,
                 optimize: args.optimize,
                 onTypeErrors,
+                itemCache: programOptions.itemCache,
             };
             // A lockfile beside the application mounts the locked packages (cli/distribution):
             // the installed tree is re-verified against the lock before anything is checked.
