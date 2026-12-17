@@ -30,6 +30,7 @@ import {
 import { collectLayout, layoutRebase, rebaseValue } from './item-layout.ts';
 import type { ModuleGraphOptions } from './modules.ts';
 import { stableHash } from './stable-hash.ts';
+import { EmitCache } from './emit-cache.ts';
 import { UnitIRCache } from './unit-cache.ts';
 import type { Scheme } from './frontend/types.ts';
 import type { TypeDecl } from './frontend/ast.ts';
@@ -84,6 +85,8 @@ export class ItemCache {
     readonly stats: ItemCacheStats = { hits: 0, misses: 0, stores: 0, rebased: 0, evictions: 0 };
     /** What lowering and optimizing make of the definitions this cache holds (Phase 4). */
     readonly units: UnitIRCache;
+    /** What the backends make of the programs those make (Phase 5). */
+    readonly emitted: EmitCache;
     readonly #entries = new Map<string, CheckedItem>();
     readonly #maxDefinitions: number;
     readonly #backing: ItemBacking | undefined;
@@ -91,6 +94,7 @@ export class ItemCache {
 
     constructor({ version = '', maxDefinitions, backing, maxUnits }: ItemCacheOptions = {}) {
         this.units = new UnitIRCache(maxUnits);
+        this.emitted = new EmitCache();
         this.version = version;
         this.#maxDefinitions = maxDefinitions ?? DEFAULT_MAX_DEFINITIONS;
         this.#backing = backing;
@@ -143,6 +147,7 @@ export class ItemCache {
     clear(): void {
         this.#entries.clear();
         this.units.clear();
+        this.emitted.clear();
         this.#weight = 0;
     }
 

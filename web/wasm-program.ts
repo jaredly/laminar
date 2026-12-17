@@ -1,3 +1,4 @@
+import type { EmitCache } from '../src/emit-cache.ts';
 import {
     CompileError,
     compileWasmProgram,
@@ -49,6 +50,8 @@ export function compileWebWasm(
         onOptimized?: (optimized: OptimizedProgram) => void;
         onConcrete?: (concrete: ConcreteProgram) => void;
         onLowered?: (module: WasmModule) => void;
+        /** Keeps the binary by program (never used when a callback above inspects the way). */
+        emitCache?: EmitCache;
     } = {},
 ): CompiledWasm {
     if (checked.hosted?.operations.length)
@@ -65,6 +68,7 @@ export function compileWebWasm(
         onOptimized: options.onOptimized,
         onConcrete: options.onConcrete,
         onLowered: options.onLowered,
+        emitCache: options.emitCache,
     });
 }
 

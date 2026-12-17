@@ -36,6 +36,7 @@ import { restoreChecked, type CheckedRun, type RunnableCheck } from './checked-r
 import {
     checkPlaygroundSource,
     playgroundDocumentSummary,
+    playgroundItemCache,
     playgroundPromptChecker,
     type PlaygroundDocumentSummary,
 } from './platform.ts';
@@ -433,6 +434,7 @@ function handleLoad(request: HotLoadRequest): void {
                           ? { hostOperationsMap: loaded.hosted.hostOperations }
                           : {}),
                       stdout: emit,
+                      emitCache: playgroundItemCache.emitted,
                   })
                 : createHotSession({
                       loadDocument,

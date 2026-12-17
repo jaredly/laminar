@@ -12,7 +12,8 @@
 // bench:playground` runs both reports. `--cached` runs the second report with an item cache
 // shared by the iterations of a process (docs/plans/aggressive-caching.md, Phases 3 and 4):
 // iteration 1 fills it, so cold is a first check, lowering and optimization and warm is one that
-// restores or reuses what it can.
+// restores or reuses what it can. With it, `--no-emit-cache` leaves out the artifact cache of
+// Phase 5, so the emit stage is as it was after Phase 4.
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename, join } from 'node:path';
@@ -29,9 +30,7 @@ import { installRuntimeWrappers } from '../src/runtime-services.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerOptimizedTs } from '../src/backends/ts/lower.ts';
 import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
-import { compileOptimizedConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { wasmTarget } from '../src/backend/target.ts';
-import { emitWasm } from '../src/backends/wasm/emit.ts';
+import { emitOptimizedWasm } from '../src/compiler-core.ts';
 import { isPlatformApplication, prepareProject } from '../src/platform-project.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
@@ -43,6 +42,8 @@ const childMarker = 'BENCH_STAGE_JSON ';
 /** Check with an item cache that lives as long as the process. */
 const cached = process.argv.includes('--cached');
 const itemCache = cached ? new ItemCache() : undefined;
+/** `--no-emit-cache` leaves out the Phase 5 artifact cache, to see Phase 4's emit stage. */
+const emitCache = process.argv.includes('--no-emit-cache') ? undefined : itemCache?.emitted;
 const iterations = 4;
 const childTimeoutMs = 120_000;
 
@@ -135,22 +136,17 @@ function measureIteration(
     t.optimize = optimizeMs;
     if (backend === 'ts') {
         const [, emitMs] = timed(() =>
-            lowerOptimizedTs(optimized, { runtimeExports: runtimeExportNames() }),
+            lowerOptimizedTs(optimized, {
+                runtimeExports: runtimeExportNames(),
+                emitCache,
+            }),
         );
         t.emit = emitMs;
         return;
     }
-    const entry = optimized.body.units.findLast((u) => !u.definition);
-    if (!entry) throw new Error('no top-level expression to run');
-    const [, emitMs] = timed(() => {
-        const concrete = compileOptimizedConcreteProgram(
-            optimized,
-            wasmTarget(),
-            [{ unit: entry.id, arguments: [] }],
-            {},
-        );
-        return emitWasm(concrete, { dispatch: false });
-    });
+    if (!optimized.body.units.some((u) => !u.definition))
+        throw new Error('no top-level expression to run');
+    const [, emitMs] = timed(() => emitOptimizedWasm(program, optimized, { emitCache }));
     t.emit = emitMs;
 }
 
@@ -200,7 +196,7 @@ function measureExample(file: string, backend: Backend): ChildResult {
 
 /** Parent side: runs each (example, backend) in a fresh child process so iteration 1 is cold. */
 function runChild(file: string, backend: Backend): ChildResult {
-    const flags = cached ? ['--cached'] : [];
+    const flags = process.argv.filter((a) => a === '--cached' || a === '--no-emit-cache');
     const result = spawnSync(
         process.execPath,
         [import.meta.path, '--child', file, backend, ...flags],

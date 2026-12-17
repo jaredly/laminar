@@ -17,6 +17,7 @@ import { BackendDiagnostic } from '../backend/target.ts';
 import { definitionTableKey, unitSchemeFingerprint } from './fingerprint.ts';
 import type { ReplPreparedExpression } from '../repl.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
+import type { EmitCache } from '../emit-cache.ts';
 
 export type TsRuntime = ReturnType<typeof runtime.createRuntime>;
 /** Definitions resolve by `definitionTableKey`, so a null prototype object is enough. */
@@ -27,6 +28,12 @@ export type HotTsHost = {
     hostOperationsRecord?: Record<string, (...args: any[]) => unknown>;
     /** Hosted operation definition id -> adapter symbol. */
     hostOperationsMap?: ReadonlyMap<string, string>;
+    /**
+     * Keeps the emitted module by the optimized program, so loading, registering or swapping to a
+     * program the host has emitted before skips emission. A program that has changed in any way
+     * is emitted whole (`src/emit-cache.ts` says why emission is not per definition).
+     */
+    emitCache?: EmitCache;
 };
 
 /** A hot-compiled module: definition installation plus, for a document, its entry. */
@@ -62,6 +69,7 @@ export function compileHotTs(program: TypedProgram, options: CompileHotTsOptions
         hot: true,
         ...(options.registerOnly ? { registerOnly: true as const } : {}),
         ...(options.hostOperationsMap ? { hostOperations: options.hostOperationsMap } : {}),
+        ...(options.emitCache ? { emitCache: options.emitCache } : {}),
     });
     const hasEntry =
         !options.registerOnly && lowered.optimized.body.units.some((unit) => !unit.definition);

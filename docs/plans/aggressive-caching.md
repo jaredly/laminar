@@ -482,7 +482,7 @@ code: `prepared.program` lowered once by the platform pipeline).
   program is lowered for each test from `checked.elaborations`, without the cache), are not
   cached.
 
-## Phase 5: backend emission caching (complex)
+## Phase 5: backend emission caching (complex) — COMPLETE
 
 - TS and the hot-reload path are the playground default (`defaultBackend: 'ts'`), so start there:
   emit per unit and cache the text by optimized-unit key; concatenate on assemble.
@@ -491,6 +491,93 @@ code: `prepared.program` lowered once by the platform pipeline).
   per-function Wasm emission as a possible follow-up if Phase 0 shows it matters.
 - Extend `build-cache.ts` keys to include the compiler version so a compiler change never serves
   stale native builds. Add a CLI `laminar cache {stats,clear}`.
+
+### Implementation notes
+
+Code: `src/emit-cache.ts` (`EmitCache`, `optimizedProgramKey`, `EMIT_VERSION`), `optimizedKey` in
+`src/unit-cache.ts`, `ItemCache.emitted`, `TsOptions.emitCache` (`lowerOptimizedTs` in
+`src/backends/ts/lower.ts`), `CompileOptions.emitCache` and `emitOptimizedWasm` in
+`src/compiler-core.ts`, `src/compiler-version.ts`, `src/build-cache.ts`, `src/cache-command.ts` and
+`cli/laminar.ts`. Tests: `test/emit-cache.test.ts`, `test/cache-command.test.ts`,
+`test/build-cache.test.ts`. Benchmark: `bun run bench:playground -- --cached` (now emits through
+the cache; `--no-emit-cache` shows Phase 4's emit stage).
+
+- **Deviation: the grain is the whole program, for TS too.** Per-unit TS text caching was
+  designed and rejected, not hacked. The text of one definition is not a function of that
+  definition: `moduleNames` allocates spellings across the module in order (a new function can
+  rename an unrelated one, and local names are chosen against the module-wide `taken` set);
+  `tsTypes` collects declarations, structural error-row aliases (`ErrorRow<n>`, numbered by first
+  use) and used variables as side effects of rendering types, which a hit would have to replay;
+  the dictionary parameters a function takes come from a fixpoint over every unit's calls;
+  `suspending` and the vector-access analysis are whole-program decisions; and the instruction
+  facts the emitter reads (completion summaries, checked-error edges) look across units. A sound
+  per-unit key would need every one of those reads recorded and every skipped allocation
+  replayed, in a 2.6k-line emitter, for a stage that Phase 0 measured at 1 to 5 ms (1 ms warm on
+  `flow.lm`). A conservative key that avoids recording (unit key + digest of the rest) is the
+  whole-program key again. So the counter test asks the question at the grain that exists: a body
+  edit lowers and optimizes one unit and emits one program; unchanged and comment-only edits
+  emit nothing.
+- **Program key** (`optimizedProgramKey`): hash of the program minus its units (imports, nominal
+  types, aliases, flags; about 40 KB of JSON for `flow.lm`, 0.3 ms) and, per unit, the optimized
+  unit key that Phase 4's cache now sets (`optimizedKey`: version, passes, lowered content). Unit
+  `origins` are left out: no backend reads them (trap spans live in diagnostics of units that
+  are never cached), so a comment that moves every definition still hits. A unit no cache keyed
+  (platform wrappers, hand-built programs) is hashed by content, once. A program with more than
+  16 such units, as one that crossed a worker boundary, has no cheap key: TS does not cache it
+  (hashing about 6 ms for `flow.lm` against a 1 ms emission); Wasm, C and Go (`contentKeys`) hash
+  it whole. Options are keyed through `canonicalText` (JSON that tells `undefined`, `-0`,
+  non-finite numbers, `Map` and `Set` apart; a function or bigint means no key, so no caching).
+- **What is cached**: TS `{code, castCount}` (plain, hot/JS and library options all key
+  separately), the direct Wasm binary (held, and handed out as a copy), C and Go source. A hit
+  skips specialization, representation inference and emission. `Compiled.concrete` is then a
+  getter that lowers on first read (the playground inspector, `emit --concrete`), and a caller
+  that passes `onConcrete`/`onLowered` is never served from the cache. Failures hold nothing.
+  The cache is an LRU bounded by entries (64) and bytes (64 MB), one per `ItemCache`
+  (`itemCache.emitted`, cleared by `clear()`).
+- **Hot reload**: `TsHotSessionOptions.emitCache` is threaded to `compileHotTs`, and
+  `hot.worker.ts` passes the playground item cache's, so reloading or swapping to a program the
+  worker has emitted before skips emission. A changed program is emitted whole (per-definition
+  swap already happens at the definition table, not in the emitter). `repl.worker.ts` keeps its
+  own `EmitCache` for Wasm documents, keyed by content since the program arrives as a clone;
+  `web/inspect.ts` uses the item cache's for TS.
+- **Not done**: platform products (`src/boundary/emit`, the C/Go/Wasm/TS assembled artifacts) are
+  not cached; their emitters take boundary plans and their final native builds are already
+  cached by `build-cache`. Wasm in the playground run worker for cells (each differs) is not.
+- **Build cache**: keys and manifests include `COMPILER_VERSION` (`src/compiler-version.ts`:
+  `r<revision>.lower<n>.opt<n>.emit<n>`, from the stage version constants; bump the stage's own
+  constant when its output changes), the schema is 3, and `restore` checks the manifest's version
+  too. `BuildCacheInput.compilerVersion` overrides it (tests). The emitted source is already in
+  the key, so this guards what source does not say (runtime linked, flags chosen).
+- **CLI**: `laminar cache stats [--json]` and `laminar cache clear [<store>...]`
+  (`src/cache-command.ts`). A `CacheStore` has `name`, `summary`, `stats()` and `clear()`;
+  `cacheStores()` lists them, currently `build` (`LAMINAR_BUILD_CACHE_DIR`). **Phase 6 plugs in
+  by adding the item store to `cacheStores()`**; nothing else in the command changes. Clear
+  leaves builds whose lock is held.
+
+### Results
+
+`bun run bench:playground -- --cached`, `flow.lm`, one process, emit stage in ms, cold / warm
+(median of three), same machine run (a noisy one: check cold was about 295 ms).
+
+| Emit stage    | Phase 4 (no emit cache) | Phase 5      |
+| ------------- | ----------------------: | -----------: |
+| flow.lm (ts)  |                 7 / 1-2 |      9 / 1-2 |
+| flow.lm (wasm)|                 41 / 28 |      41 / 1-2|
+
+- Wasm warm emit falls from about 28 ms to 1 to 2 ms (a key and a copy of the binary). TS is
+  unchanged within noise, as predicted: a hit saves about 0.6 ms of a 1 ms stage, which is why
+  per-unit TS was not worth its risk. Cold is a miss and costs the key (under 1 ms).
+- `test/emit-cache.test.ts`: over every picker example, TS (plain and hot options), Wasm bytes
+  and the concrete program are equal with the cache (cold and hit) and without it; C and Go
+  source; one-edit counters (unchanged: 0 emitted, comment move: 0, body edit: 1 program and 1
+  unit optimized); keys; bounds; no key for an uncached large program.
+
+### Deferred
+
+- Per-unit TS text (see above) and per-function Wasm emission: both need the emitters'
+  module-wide state made content-addressed first.
+- Caching platform-product emission and wasm cells.
+- A persistent form of the emitted artifacts (only the build cache is on disk today).
 
 ## Phase 6: on-disk store for the CLI (simple)
 

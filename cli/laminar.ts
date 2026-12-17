@@ -21,6 +21,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *   laminar run   <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
  *   laminar run   <file> --hot-reload | --repl [--target reference]
+ *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
@@ -92,6 +93,7 @@ import {
     runtimeExportNames,
 } from '../src/backends/ts/runtimeExportNames.ts';
 import { format as formatTypeScript } from 'oxfmt';
+import { runCacheCommand } from '../src/cache-command.ts';
 import {
     buildArtifact,
     contractCheckTarget,
@@ -108,6 +110,8 @@ const usage = `usage: laminar check <file> [--published]
        laminar build <file> [--target native|wasm32|wasm|go|js|ts|ts-browser|wasm-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload | --repl [--target reference]
+       laminar cache stats [--json]   what the on-disk stores hold
+       laminar cache clear [<store>...]   empty them (build holds native C and Go builds)
        --hot-reload re-checks and swaps top-level definitions in the running program;
        --repl also attaches a terminal REPL. Both are in-process reference runs, with the
        laminar:default, local:demo-io and local:text-game platform hosts. Compiled C, Go and
@@ -439,6 +443,7 @@ function report(error: CompileError, file: string, argv: string[]): string {
 }
 
 async function main(argv: string[]): Promise<number> {
+    if (argv[0] === 'cache') return runCacheCommand(argv.slice(1));
     let file = '<source>';
     try {
         const args = parseArgs(argv);

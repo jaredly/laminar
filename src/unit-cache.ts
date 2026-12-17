@@ -133,6 +133,20 @@ type Lowered = { unit: IRUnit; reads: readonly Read[] };
 /** Which cache holds a unit, and the key of its content: set on every unit this cache lowers. */
 const tags = new WeakMap<object, { cache: UnitIRCache; content: string }>();
 
+/** The key an optimized unit is held under: what it is a function of (see `optimizedKey`). */
+const optimizedKeys = new WeakMap<object, string>();
+
+/**
+ * What an optimized unit is a function of, as one key: the optimizer's version, whether its
+ * passes ran, and the content of the lowered unit, apart from where it is written (`origins`).
+ * It is set on every unit that came out of a `UnitIRCache` (built there or held there), and
+ * `undefined` for any other, which has no key and is never assumed equal to anything. An emitted
+ * artifact keys a whole program from these (`src/emit-cache.ts`).
+ */
+export function optimizedKey(unit: IRUnit): string | undefined {
+    return optimizedKeys.get(unit);
+}
+
 export const DEFAULT_MAX_UNITS = 8000;
 
 /** Whether two units are written at the same places. */
@@ -252,10 +266,12 @@ export class UnitIRCache {
             const unit = samePlaces(held.origins, origins)
                 ? held
                 : placed(held, structuredClone(origins));
+            optimizedKeys.set(unit, id);
             this.#touch(this.#optimized, id, unit);
             return unit;
         }
         const made = build();
+        optimizedKeys.set(made, id);
         this.stats.optimized++;
         this.#touch(this.#optimized, id, made);
         return made;
