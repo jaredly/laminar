@@ -171,3 +171,15 @@ describe('demo-io application with explicit main and dead top-level expressions'
         }
     });
 });
+
+// Phase 1 of docs/plans/retire-implicit-main.md (decision 2). The entry discards the values of its
+// top-level expressions. Expected to fail until phase 2; the mirror of the 'reports the user's final
+// expression type' pin above, which phase 2 deletes.
+describe('demo-io application whose final expression is a value (retire-implicit-main decision 2)', () => {
+    it.failing(
+        'runs a script ending in a value on a unit-main contract and discards the value',
+        () => {
+            expect(check(CONSOLE + 'Console.print("hi")\n1 + 2\n')).toBeUndefined();
+        },
+    );
+});

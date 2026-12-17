@@ -361,3 +361,17 @@ exposes []
         );
     });
 });
+
+// Phase 1 of docs/plans/retire-implicit-main.md (decision 2). A contract whose result is not unit
+// needs an explicit main; an implicit entry cannot return a value. Expected to fail until phase 2.
+describe('phase 5 stage 1: non-unit contract without main (retire-implicit-main decision 2)', () => {
+    it.failing('reports platform/entry-needs-main when a non-unit contract has no main', () => {
+        const error = failure(() =>
+            prepare({
+                contract: `platform "local:stage-one"\nrequires { main :: () => Int }\nexposes []\n`,
+                app: 'fn platformRun() { 0 }\n1\n',
+            }),
+        );
+        expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/entry-needs-main']);
+    });
+});

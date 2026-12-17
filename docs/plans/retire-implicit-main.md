@@ -79,7 +79,7 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
 
 ## Phases
 
-### Phase 1: inventory and pin the new semantics (simple)
+### Phase 1: inventory and pin the new semantics (simple) (complete, see Log)
 
 - List every example, test and doc that relies on an implicit `main` returning its last value or
   on a non-unit-result script (`grep -rn` the three test files plus `examples/`). Record the list
@@ -168,3 +168,106 @@ plus `bun run typecheck` and `bun run format:check` before each commit.
 None blocking. If you would rather compiled targets *print* the final expression's value (as
 `--no-default-platform` scripts did), that is a new phase after 2 and needs a value printer in
 compiled code; it is deliberately out of scope here.
+
+## Log
+
+### Phase 1 inventory
+
+**Examples and platform apps: nothing to convert.** Every platform contract under `examples/`
+requires a unit `main` result (`examples/platforms/*/platform.lm`, the sqlite and tea-ui
+`main :: (...) => ()` requirements, and `src/default-platform.ts`). A main-less app on a unit contract
+can only type-check with a unit tail, so decision 2 changes its behavior not at all. Explicit
+`main` apps are unaffected. The only examples whose value matters are the standalone ones below.
+
+**Standalone examples (last-value reliance, no platform):** `examples/1-plain-fns.lm` (tuple tail),
+`2-little-lens.lm` and `bump.lm` (`x` tail), `deep-update.lm` (`x` tail), `dual-share.lm` (tuple tail),
+`generic.lm` (tuple tail), `unions.lm` (tuple tail). Their values are pinned by tests and goldens, so
+none are converted in phase 1: `test/platforms/default-platform.test.ts:197` expects `[25,15]` from
+`1-plain-fns`, `test/optimized-ir/*` and `test/ts/readability.test.ts` compare emitted goldens, and
+`examples.sh` regenerates them. Phase 1b moves them to the test platform (where a `print` is added)
+and regenerates the goldens once.
+
+**Three test files: old behavior left for later phases.** Not edited in phase 1, because decision 2
+or 5 deliberately changes the answer:
+
+- `test/implicit-main.test.ts`
+  - 30-64, 66-90, 108-118, 191-216: the fold's tail is the last expression (`main.body` is a `let`
+    chain ending in the last expression). Phase 2 makes the body drop every value.
+  - 161-174: pins `implicit-main-args`. Phase 2 renames it to `platform/entry-needs-main`.
+  - 292-307: `run --no-default-platform` prints the last value (`42`). Phase 1b (test platform) and
+    phase 5 (flag removed).
+  - 309-328: standalone trailing `42` (the explicit and implicit halves). Phase 1b.
+  - 219-260 (round-trip) and 330-336 are not pinned to the old tail; left alone.
+- `test/platforms/implicit-main-characterization.test.ts`
+  - 79-92: `Console.print("hi")` then `1 + 2` on a unit contract is `type-mismatch` at `C`. Decision 2
+    deletes this answer. Phase 2 flips it; the new `it.failing` directly below is its mirror.
+  - 94-119, 121-137, 141-172: unaffected (throws, module expressions, explicit main, unreachable).
+- `test/platforms/phase5-requirements.test.ts`
+  - 280-296: pins `platform/implicit-main-args`. Phase 2 renames it.
+  - 306-326: `main :: () => Int` with a unit tail expects `type-mismatch` and the "main is implicit"
+    note. Decision 2 turns this into `platform/entry-needs-main`. Phase 2 flips it. The `helper` branch
+    is unaffected.
+  - 328-336: `main :: Int` (a non-function requirement) with a trailing `1` expects
+    `platform/missing-requirement`. Decision 2 does not say which code wins; phase 2 must decide.
+  - 338-362: asserts the "main is implicit" note is absent. Decision 5 removes the note, so this stays
+    true and the assertion is harmless.
+
+**`--no-default-platform` users, grouped by what they need.** Phase 1b must add `print` only where
+a printed final value is asserted.
+
+*Assert a printed final value (need `print` on the test platform):*
+- `test/implicit-main.test.ts:277` (the `run` helper behind the value-print pins)
+- `test/platforms/default-platform.test.ts:197` (`1-plain-fns`, expects `[25,15]`)
+- `test/wasm/cli.test.ts:20,59` (`run` expects stdout `3\n`)
+- `test/ts/phase8.test.ts:168,177` (`run` expects stdout `42`, and the exact-integer run)
+- `test/hot-cli-runner.test.ts:48` (prompt loop: `42 : Int`; a REPL cell, decide in 1b)
+- `CLAUDE.md:16`, `CONTRIBUTING.md:5`, `Readme.md:15`, `docs/language-cheatsheet.md:192`,
+  `docs/language-guide.md:903,939-940`, `docs/hot-reload.md:34`, `docs/wasm-backend.md:13`
+  (docs showing a printed final value; these are docs, edit in phase 5, or in 1b when the command
+  changes)
+
+*Emit, check or status only (no `print` needed; goldens regenerate in 1b):*
+- `test/compiler.test.ts:101,120` (`emit --concrete`, and the target emit)
+- `test/item-store.test.ts:289,298,314,322` (cache: check only)
+- `test/deferred-type-errors-defaults.test.ts:103` (exit status and diagnostic text)
+- `test/throws-execution.test.ts:181` (source uses `print` already; exit status only)
+- `test/linear-lowering.test.ts:1190` (exit status and stderr)
+- `test/lens-specialization.test.ts:84` (emit to Go)
+- `test/ts/phase8.test.ts:153` (emit with `--ints exact`)
+- `test/ts/readability.test.ts:48` (emit golden)
+- `test/optimized-ir/aggregate-baseline.test.ts:57`, `boundary.test.ts:218`, `capture-aggregate.ts:47`,
+  `capture-aggregate-stage2.ts:27`, `capture-aggregate-stage3.ts:28`, `capture-aggregate-stage4.ts:29`,
+  `capture-aggregate-stage5.ts:29`, `capture-aggregate-stage6.ts:31`, `capture-stage7.ts:25`
+  (emit goldens for `examples/*.lm`)
+- `examples.sh` (regenerates the standalone emit goldens)
+
+*Flag behavior itself (pins the deprecated alias; phase 5 deletes):*
+- `test/platforms/default-platform.test.ts:213,235,280,285` (`--default-platform` and
+  `--no-default-platform` rejection and alias)
+
+*CLI and source references (not users, listed for the phase 5 deletion):*
+- `cli/laminar.ts:33,129,187,551`, `src/hot/cli-runner.ts:41`
+
+*Historical docs, left alone:* `docs/done/*`, `docs/plans/implicit-main.md`,
+`docs/tasks/default-platform-value-main.md`, `docs/plans/direct-layout-matching-inventory.md`.
+
+**New pins (all `it.failing`, so the suite stays green):**
+
+| Decision | File | Flips in |
+| --- | --- | --- |
+| 2: `1 + 2` ending on a unit contract runs | `test/platforms/implicit-main-characterization.test.ts` | phase 2 |
+| 2: non-unit contract with no `main` reports `platform/entry-needs-main` | `test/platforms/phase5-requirements.test.ts` | phase 2 |
+| 4: broken top-level expression does not fail `laminar test` | `test/implicit-main.test.ts` | phase 3 |
+
+Phase 2 must delete the `1 + 2` pin at line 79-92 at the same time it flips the new test.
+
+### Surprises
+
+- Bun 1.4.2 supports `it.failing` (the plan's `test.failing`). The file style uses `it`, so the new
+  pins use `it.failing`.
+- `laminar test` on a header-less file with a broken expression reports
+  `platform/missing-requirement` ("Application must supply value main") rather than the expression's
+  error. The same file without the broken line passes. The headerless path is a second implicit route.
+- Phase 5 line 328 ("`main :: Int` with a trailing `1`") is ambiguous under decision 2 (it is not a
+  function, so `entry-needs-main` does not obviously apply).
+- The shell's `grep` is ugrep, which does not accept `--exclude-dir`; inventory used `rg`.

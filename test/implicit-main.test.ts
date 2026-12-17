@@ -335,3 +335,29 @@ main()
         });
     });
 });
+
+// Phase 1 of docs/plans/retire-implicit-main.md (decision 4). A broken top-level expression must not
+// fail `laminar test`. Expected to fail until phase 3 blanks expressions in the test path.
+describe('laminar test with a broken top-level expression (retire-implicit-main decision 4)', () => {
+    it.failing('does not fail the run for an expression that cannot compile', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'laminar-test-expr-'));
+        try {
+            const file = join(directory, 'tests.lm');
+            writeFileSync(
+                file,
+                'fn double(x) { x * 2 }\ntest "doubles" { assert(double(2) == 4) }\nmissingName()\n',
+            );
+            const { status, stdout, stderr, error } = spawnSync(
+                process.execPath,
+                [join(import.meta.dir, '../cli/laminar.ts'), 'test', file],
+                { encoding: 'utf8' },
+            );
+            if (error) throw error;
+            expect(stderr).toBe('');
+            expect(stdout).toContain('1 passed, 0 failed');
+            expect(status).toBe(0);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+});
