@@ -514,8 +514,7 @@ it('Continue on a restart prompt reruns a main that now throws and reports the e
 }, 20_000);
 
 // D2 of docs/plans/repl-feedback.md: a main-less document's expressions are transcript cells,
-// marked as coming from the document. The strict check still folds the expressions into an
-// implicit `main`, so the document's expressions here are unit-valued (D1 notes in the plan).
+// marked as coming from the document.
 const cellDocument = `fn show(x) { Console.print(x) }
 
 show("one")
@@ -549,5 +548,49 @@ it('shows the document expressions as transcript cells marked from the document'
     const prompt = session.getState().cells.at(-1);
     expect(prompt?.cell).toBe('1');
     expect(prompt?.origin).toBeUndefined();
+    session.dispose();
+}, 20_000);
+
+// The checker worker's strict check covers a main-less document's declarations only, so Run
+// reaches the hot worker even with a value cell and a broken cell, and each shows in the transcript.
+const valueCellDocument = `fn f(x) { x + 1 }
+
+f(1)
+nope
+f(2)
+`;
+
+it('runs a document with a value cell and a failing cell through the checker', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath('/playground/value-cells.lm');
+    expect(await session.runDocument(valueCellDocument, { engine: 'reference' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(
+        () => session.getState().document.status === 'finished',
+        'the document run to finish',
+    );
+    const cells = session.getState().cells;
+    expect(cells.map((entry) => [entry.origin?.kind, entry.origin?.line, entry.text])).toEqual([
+        ['document', 3, 'f(1)'],
+        ['document', 4, 'nope'],
+        ['document', 5, 'f(2)'],
+    ]);
+    expect(cells[0]!.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '2', type: 'Int' },
+    });
+    const failed = cells[1]!.result;
+    expect(failed).toMatchObject({ kind: 'outcome', outcome: { kind: 'error' } });
+    const outcome = failed?.kind === 'outcome' ? failed.outcome : undefined;
+    expect(outcome?.kind === 'error' && outcome.diagnostics[0]?.primary).toMatchObject({
+        source: { kind: 'document' },
+        line: 4,
+    });
+    expect(cells[2]!.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '3', type: 'Int' },
+    });
     session.dispose();
 }, 20_000);

@@ -161,10 +161,14 @@ Sub-phases:
     rest, but a compiled `main` has one throws row) and a way to show a cell's value without a
     reference evaluator. Standalone (`--no-default-platform`) scripts keep the last-value print;
     in default-platform mode nothing printed values, so no example or test relied on it.
-  - The web checker worker's strict check still folds expressions into `main`, so a document
-    with a type error in one expression is rejected before the run starts (the hot worker skips
-    the adopted check for documents that have cells, and shows a failing cell, only after the
-    page's check passes).
+  - The web checker worker's strict check first runs as before (expressions folded into an
+    implicit `main`). Only when that fails and the document is eligible does
+    `checkPlaygroundDocument` check it again with `cells: true`, holding the document to its
+    declarations; the prepared reply then carries no checked program, so the hot worker checks the
+    document itself in its cell shape. A value-typed or broken expression therefore reaches the
+    transcript through Run, with failing cells placed at their document lines. The cache key
+    includes `cells`. Not covered: the `ts` hot engine has no cells, so on it such a document
+    still fails when the runner checks it folded.
   - A hot swap does not replace queued cells yet (D3).
 - D2 (simple) (done): render document cells in the transcript with a "from document" marker.
 
@@ -183,11 +187,8 @@ Sub-phases:
     the document still completing), `test/web-hot-session.test.ts` (origin entries, prompt
     numbering).
 
-  Found, not fixed (D1 territory): the main-thread strict check still folds a main-less
-  document's expressions into an implicit `main`, so a document with a non-unit top-level
-  expression (`f(1)` with `Int`) or a broken one is rejected before it runs ("required main
-  interface"). Value and failing cells therefore cannot reach the transcript through the
-  playground's Run yet; the session test uses unit-valued cells for that reason.
+  The web checker gap this exposed (a non-unit or broken expression rejected before the run)
+  is closed; see the D1 notes. Test: `test/web-hot-session.test.ts` (value and failing cells).
 - D3 (complex): reload semantics. Edited or removed expressions replace their cells; the
   proposal prompt lists changes. Interaction with Phase A: nothing to discard when only
   cells change.

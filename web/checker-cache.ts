@@ -9,6 +9,8 @@ export type CachedCheckOptions = {
     onTypeErrors?: (errors: CompileError) => void;
     path?: string;
     args?: unknown;
+    /** Whether a main-less document's expressions are split out as cells. */
+    cells?: boolean;
 };
 
 /** What the cache needs of a check result: whether the document was clean. */
@@ -73,7 +75,14 @@ function keyFor(
             return undefined;
         }
     }
-    return JSON.stringify([options.path ?? '', source, mode, args, defaultPlatform]);
+    return JSON.stringify([
+        options.path ?? '',
+        source,
+        mode,
+        args,
+        defaultPlatform,
+        options.cells === true,
+    ]);
 }
 
 export type CachedChecker<Result> = {

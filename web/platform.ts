@@ -262,6 +262,13 @@ function renderDiagnostics(
     }
 }
 
+/** The strict check returned diagnostics instead of throwing. */
+class FoldedCheckFailed extends Error {
+    constructor(readonly checked: ReturnType<typeof checkPlaygroundSource>) {
+        super('the document did not check');
+    }
+}
+
 /**
  * Check a candidate playground document strictly on its own, without running anything. A host or
  * platform mismatch is a rejection, not a proposal: the caller keeps its previous document.
@@ -282,11 +289,33 @@ export function checkPlaygroundDocument(
       }
     | { ok: false; message: string } {
     try {
-        const checked = check(source, {
+        const strict = {
             typeErrors: 'strict',
             path,
             ...(args !== undefined ? { args } : {}),
-        });
+        } as const;
+        let checked: ReturnType<typeof checkPlaygroundSource>;
+        try {
+            checked = check(source, strict);
+            if (checked.diagnostics.length) throw new FoldedCheckFailed(checked);
+        } catch (error) {
+            // A main-less document's expressions fold into an implicit `main`, which a value-typed
+            // or broken expression fails. The hot session runs them as cells instead, each checked
+            // on its own, so such a document is held only to its declarations here.
+            let asCells: ReturnType<typeof checkPlaygroundSource> | undefined;
+            try {
+                if (splitDocumentCells(source)) asCells = check(source, { ...strict, cells: true });
+            } catch {
+                // The declarations fail too (or the document is not eligible): the first error stands.
+            }
+            if (!asCells || asCells.cells.length === 0) {
+                if (error instanceof FoldedCheckFailed) {
+                    return { ok: false, message: renderDiagnostics(source, error.checked) };
+                }
+                throw error;
+            }
+            checked = asCells;
+        }
         if (checked.diagnostics.length)
             return { ok: false, message: renderDiagnostics(source, checked) };
         return { ok: true, document: playgroundDocumentSummary(source, checked), checked };

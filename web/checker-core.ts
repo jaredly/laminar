@@ -66,7 +66,9 @@ export function createChecker(
             kind: 'prepared',
             document,
             // Only something that will run needs the program; a scope-only reload does not.
-            ...(document.entry && document.runnable
+            // A document that runs its expressions as cells is checked by the runner in that shape;
+            // the strict check here covered only its declarations, so it has no program to adopt.
+            ...(document.entry && document.runnable && candidate.checked.cells.length === 0
                 ? { checked: checkedRunOf(candidate.checked, document) }
                 : {}),
             survivors: replay.survivors,
