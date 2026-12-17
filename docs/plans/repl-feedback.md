@@ -81,12 +81,11 @@ Steps:
   `checkSwap` accepting a document that later fails `loadDocument`.
 - Defect 1: after a committed `hot-full` swap, run the new document and surface any check
   failure through the normal diagnostics path.
-- Defect 2: decide the intended behavior of `main` throwing. Options: (a) the default driver
-  accepts any throws row and reports uncaught errors, or (b) keep the strict contract and
-  point the diagnostic at the user's `main` (`uncaught-error`) rather than the generated
-  call. Recommend (a) if `docs/tasks/allow-toplevel-errors.md` already heads there; check it
-  before choosing. Relabel at minimum, as the platform checker already does for
-  "required main interface".
+- Defect 2 (decided): a `main` that throws is not an error in non-strict mode. The default
+  driver accepts any throws row from `main` and reports an uncaught error at run time. Strict
+  mode (`--type-errors strict`, and `check`) keeps rejecting it, with the diagnostic pointed at
+  the user's `main` (`uncaught-error`) rather than the generated `Driver.run(main)` call.
+  Check `docs/tasks/allow-toplevel-errors.md` for overlap before implementing.
 
 Complex because the cause is unknown and spans the session, driver and default platform.
 
@@ -97,8 +96,10 @@ REPL, and show each result as a cell, instead of being folded into an implicit `
 
 Design decisions to settle first (write them into this plan before coding):
 
-- Scope: playground only, or also `laminar run`? Recommend playground and the hot CLI
-  first; plain `run` keeps printing the last value so scripts stay stable.
+- Scope (decided): applies everywhere, including plain `laminar run`, `build`, `emit` and
+  `test`, not just the playground and hot CLI. Each top-level expression runs as a cell, and
+  its result is printed in order. This replaces the last-value-only printing of scripts, so
+  update the script examples and tests that rely on it.
 - Declarations stay declarations; only top-level expressions become cells. Effects and
   throws in a cell use the REPL's per-cell rules, not a shared `main` row. This also removes
   the cross-expression `throws` merging that item C trips over.
@@ -111,7 +112,7 @@ Design decisions to settle first (write them into this plan before coding):
 Sub-phases:
 
 - D1 (complex): extract top-level expressions into cell fragments in the hot session
-  loader, with spans for transcript attribution. Keep `implicit-main` for non-REPL targets.
+  loader, with spans for transcript attribution. Once all targets use cells, retire `src/implicit-main.ts`; compiled targets need the cells lowered to an entry sequence.
 - D2 (simple): render document cells in the transcript with a "from document" marker.
 - D3 (complex): reload semantics. Edited or removed expressions replace their cells; the
   proposal prompt lists changes. Interaction with Phase A: nothing to discard when only
@@ -142,7 +143,4 @@ A, B, E are independent; do them in that order. C needs its repro test first. D 
 Each phase gets its own commit. Use targeted tests only (`bun test ./test/<file>.test.ts`),
 and run `bun run typecheck` and `bun run format:check` before each commit.
 
-## Open questions
-
-- C: should a program whose `main` throws be an error at all? (See `allow-toplevel-errors`.)
-- D: is plain `laminar run` included, or playground and hot CLI only?
+No open questions remain.
