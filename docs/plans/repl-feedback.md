@@ -2,7 +2,7 @@
 
 Request: [`docs/tasks/repl-feedback.md`](../tasks/repl-feedback.md).
 
-Six items from playing with the playground REPL. Four are contained fixes (A, B, E, F), one
+Five items from playing with the playground REPL. Three are contained fixes (A, B, E), one
 is a bug that needs a reproduction before a fix (C), and one is a design change (D). Phases are
 ordered so the small fixes land first; D is last because it changes what a "program" is.
 
@@ -19,10 +19,6 @@ ordered so the small fixes land first; D is last because it changes what a "prog
   reducer's `terminal()` returns nothing for the request, and `#reply` sets `running`
   again right after the answer. A game that suspends on every frame therefore toggles
   `running` ↔ `suspended` many times a second.
-- `examples/platforms/hello-cli/draw.lm` fails `laminar check` before reading the program:
-  `usage error [platform/operation-bindings]` on `examples/platforms/image-draw/platform.json`.
-  `Canvas.lm` declares `hosted bounds`, and the `ts-browser` adapter binds `Canvas.bounds`,
-  but the `c-native`, `go-native` and `wasm-browser` adapters do not.
 - `laminarDefaultRun` comes from `src/default-platform.ts:194`, which wraps a no-platform
   file's `main` in a generated `DefaultDriver…run(main)` call. Item C's error names it.
 - Main-less files get an implicit `main` from `src/implicit-main.ts`
@@ -124,22 +120,7 @@ Sub-phases:
 
 Do D after A–C so the prompt and reload paths are already clean.
 
-## Phase E: fix `hello-cli/draw.lm` (simple)
-
-Cause is a platform-definition gap, not the program.
-
-- Add `"Canvas.bounds"` bindings to the `c-native`, `go-native` and `wasm-browser` adapters
-  in `examples/platforms/image-draw/platform.json`, with implementations under
-  `host/c`, `host/go`, `host/wasm-browser` (mirror `host/ts-browser`'s `bounds`).
-  Alternative if native bounds are out of scope: drop `bounds` from `Canvas.lm`. Recommend
-  implementing it, since the ts-browser side already exists and the contract should be uniform.
-- Verify with `bun run laminar check examples/platforms/hello-cli/draw.lm`, then run
-  it on the reference and ts targets.
-- Add a regression test that checks every shipped example under `examples/platforms/` with
-  `check`, so this class of drift fails in CI. Look for an existing examples test before
-  adding one.
-
-## Phase F: stop the running/waiting flicker (simple)
+## Phase E: stop the running/waiting flicker (simple)
 
 Snake suspends on each frame's timed key read or draw; the status flips
 `running` → `suspended` → `running` several times a second.
@@ -157,7 +138,7 @@ Snake suspends on each frame's timed key read or draw; the status flips
 
 ## Order and verification
 
-A, B, E, F are independent; do them in that order. C needs its repro test first. D last.
+A, B, E are independent; do them in that order. C needs its repro test first. D last.
 Each phase gets its own commit. Use targeted tests only (`bun test ./test/<file>.test.ts`),
 and run `bun run typecheck` and `bun run format:check` before each commit.
 
