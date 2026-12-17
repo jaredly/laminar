@@ -90,6 +90,7 @@ export class ItemCache {
     readonly #entries = new Map<string, CheckedItem>();
     readonly #maxDefinitions: number;
     #backing: ItemBacking | undefined;
+    #recording: Set<string> | undefined;
     #weight = 0;
 
     constructor({ version = '', maxDefinitions, backing, maxUnits }: ItemCacheOptions = {}) {
@@ -108,12 +109,31 @@ export class ItemCache {
         this.#backing = backing;
     }
 
+    /**
+     * Collect the key of every item looked up or stored while `run` runs: what a check read, so a
+     * host can remember which items a document needs (the playground's persistent tier keeps
+     * that list per document, to fetch the items before it checks the document again).
+     */
+    recordKeys<Result>(run: () => Result): { result: Result; keys: Set<string> } {
+        const outer = this.#recording;
+        const keys = new Set<string>();
+        this.#recording = keys;
+        try {
+            return { result: run(), keys };
+        } finally {
+            this.#recording = outer;
+            // A nested recording is part of the one around it.
+            if (outer) for (const key of keys) outer.add(key);
+        }
+    }
+
     /** The groups held in memory. */
     get size(): number {
         return this.#entries.size;
     }
 
     get(key: string): CheckedItem | undefined {
+        this.#recording?.add(key);
         const found = this.#entries.get(key);
         if (found) {
             // Most recently used last.
@@ -143,6 +163,7 @@ export class ItemCache {
 
     /** Keep `item` under `key`, and in the backing store too. */
     set(key: string, item: CheckedItem): void {
+        this.#recording?.add(key);
         this.#remember(key, item);
         if (!this.#backing) return;
         let encoded: EncodedItem;

@@ -17,8 +17,14 @@ import {
     playgroundPromptChecker,
 } from './platform.ts';
 
-/** How many documents' check results the worker keeps. */
-export const checkerCacheEntries = 8;
+/**
+ * How many whole check results the worker keeps. It is only a short-circuit for an identical
+ * re-request: the inspection of a document and the strict check Run makes of it (which the item
+ * cache cannot answer, since the type-error mode is in every key), a repeated Run, and the one
+ * document's two modes when it is not clean. Everything else, an edit or a return to an earlier
+ * document, is the item cache's job, which keeps the checked items rather than whole documents.
+ */
+export const checkerCacheEntries = 2;
 
 export type Checker = {
     handle(request: CheckerRequestBody): CheckerReplyBody;

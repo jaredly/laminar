@@ -790,7 +790,7 @@ chunks before answering an inspect that names it and answers one that does not a
 - **Counter-independent bytes** (see Determinism) and a headless-browser test of the real page
   (Phase 9).
 
-## Phase 8: playground runtime tiers and edit path (complex)
+## Phase 8: playground runtime tiers and edit path (complex) — COMPLETE
 
 - Checker worker lookup order: in-memory, then IndexedDB, then prebuilt chunks, then compute and
   write back to the first two. Key IndexedDB by compiler build id and drop old generations.
@@ -801,6 +801,130 @@ chunks before answering an inspect that names it and answers one that does not a
   units directly.
 - Replace `cachedChecker`'s whole-document LRU with the item cache; keep it only as a short-circuit
   for identical re-requests.
+
+### Implementation notes
+
+Code: `src/persistent-items.ts` (`TieredItemBacking`, `PersistentItemBacking`, the `ItemDatabase`
+interface and the IndexedDB adapter `openIndexedItemDatabase`; browser-safe, no DOM types),
+`web/item-tiers.ts` (`openItemTiers`, `prepareTiers`, `createTieredServer`, `scopeOf`,
+`pageItemDatabase`), `ItemCache.recordKeys` (`src/item-cache.ts`), the worker entries
+`web/checker.worker.ts` and `web/hot.worker.ts`, and `web/checker-core.ts`/`web/checker-cache.ts`
+(the short-circuit). Tests: `test/item-tiers.test.ts`, with `test/fake-indexeddb.ts`, a small
+in-memory IndexedDB (stores, transactions that commit or abort whole, asynchronous requests, and
+switchable failures: denied or blocked open, quota error, clone error, failing reads; there is no
+`fake-indexeddb` in the repo's dependencies and Bun has no IndexedDB, so the real adapter is
+tested against this shim, not against a browser). `countElaborationsAsync` was added to
+`scripts/count-elaborations.ts`.
+
+- **Lookup order, and why it is a synchronous layering.** Checking is synchronous and IndexedDB is
+  not, so the tiers are the `ItemBacking` of Phase 3 filled ahead of time, as `PrebuiltItemBacking`
+  is. `openItemTiers` makes `TieredItemBacking([persistent, prebuilt])` and installs it with
+  `ItemCache.setBacking`: a check asks memory (`ItemCache`), then the persistent tier's fetched
+  items, then the prebuilt chunks, then computes. A store goes to memory and is offered to every
+  tier: `PersistentItemBacking.set` queues it, `PrebuiltItemBacking.set` ignores it. So only what
+  was computed (and a hit that was found at another position of the file, which `UnitItems.restore`
+  stores again as it is now) is written to IndexedDB, never what the chunks already hold. A tier
+  that throws is skipped.
+- **What is fetched before a check: per-document manifests.** Which keys a check will ask for are
+  not known before it, and holding all of IndexedDB in memory is out. So after each request the
+  worker records the keys that request looked up or stored (`ItemCache.recordKeys`), and writes
+  them as the manifest of its scope, `<request kind>|<document path>`; the next request of that
+  scope (in this page load or a later one) first `prepare`s: it reads the manifest, then the items
+  it lists, into the tier's bounded read map (3000 items, earliest fetched first), once per scope.
+  The scope has the request kind because the type-error mode is in every key and an inspection
+  (deferred) and a Run's check (strict) read different keys. The prebuilt tier keeps its own
+  `example` hint (Phase 7), fetched in the same wait.
+- **IndexedDB layout, versions, bounds.** One database, `laminar-items`, with two object stores,
+  `items` and `manifests`, with out-of-line string keys `<compiler version>|<key>` and values that
+  are the codec's `EncodedItem` (two strings' worth of JSON) and the key list. Opening drops every
+  entry whose key does not start with this build's version prefix, in the background (it is
+  `tidied`, and the first check does not wait for it), so the database holds one generation (two
+  tabs of different builds make each other's entries churn, which only happens around a deploy). A
+  generation over 20,000 items is cleared at open: there is no per-entry recency to evict by, and
+  a bound that is simple and cannot grow without limit is worth more than keeping the oldest items.
+  No version (the tests, any build outside vite, where `compilerBuildVersion` is empty) or no
+  `indexedDB` means no persistent tier, not an unversioned one.
+- **Writes never block and never fail a check.** `set`/`commit` queue; a 100 ms timer (or `flush`)
+  writes items and manifests in one transaction, off the answer's path (the checker replies first,
+  then `commit`s). A fetched or written key is known and not written again. Any failure (open
+  denied or blocked, a read that errors, a quota or clone error on write, a rejecting database) is
+  swallowed; a failed write turns writing off for the rest of the page (reads continue), a failed
+  read lets that scope be fetched again. The test compares the replies of checks against
+  databases failing each way with the reply of a check with none.
+- **Request loop.** `createTieredServer` replaces the worker's inline loop: with no tiers, or tiers
+  open with nothing to fetch (no example hint, scope already prepared), the request is answered
+  before `serve` returns, as before (`test/web-worker.test.ts` relies on it); otherwise after the
+  fetch, and a fetch that fails still checks.
+- **Edit path: measured, nothing added.** Debounced typing (300 ms in `useInspection`, the REPL
+  session's own debounce for `check`) already re-checks through the Phase 3 item cache in the one
+  long-lived checker, so an edit elaborates only the changed groups. The remaining question was
+  reusing the previous check's keys instead of hashing again. Measured on `flow.lm` (ts platform,
+  warm, instrumenting `buildItemGraph` and `itemKey`, which cover every unit): building the item
+  graph (the normalized-tree hashes of every item) is about 2.0 ms and keying about 0.4 ms of a
+  warm check of 33 ms, so hashing is about 7% of a warm check. Splicing keys from the parse tree
+  spans would need a position-stable item identity across edits and an invalidation story for
+  everything an edit to the text between items moves, to save under 2 ms, so it was not done. The
+  rest of a warm check (restores, the unit work after the groups) is what Phase 3 listed as
+  deferred. Counter tests (`editing a document`, through the real checker and request loop; a
+  default-platform check reads each group in two passes, the platform's requirement probe and the
+  document, so an item that is checked counts twice):
+
+| edit of a six-item document                    | elaborated | missed | where it came from  |
+| ---------------------------------------------- | ---------: | -----: | ------------------- |
+| identical, or comments changed                 |          0 |      0 | memory              |
+| body of `base`, interface unchanged            |          2 |      2 | memory              |
+| `base` returns a String (`user1`, `user2` too) |          6 |      6 | memory              |
+| back to the first text                         |          0 |      0 | memory              |
+| `unrelated` edited, first check of a new page  |          2 |      2 | IndexedDB           |
+| a new page, same text as the last check        |          0 |      0 | IndexedDB           |
+
+- **`cachedChecker` is a short-circuit now.** `checkerCacheEntries` goes from 8 to 2 (what a
+  document needs in both modes), and the file says what it is for. It cannot be dropped: the item
+  cache is keyed by the type-error mode, so the strict check Run makes of a document the
+  inspection just checked (a clean result answers either mode) would otherwise be a cold check.
+  Everything else it used to cover (an edit, a return to an earlier document, several examples
+  in a row) is answered by the item cache; the test checks that a document pushed out of the two
+  entries is re-requested with no elaboration and no miss, and that an identical request in a
+  row does not look up an item.
+- **Run workers: what was done.** The checker's checked program reaches `hot.worker.ts` and
+  `repl.worker.ts` through `postMessage` (`CheckedRun`), which clones it: the units arrive unfrozen
+  and untagged (Phase 4's content tag is a `WeakMap` entry, and a clone loses it), and there is no
+  codec for an `IRUnit`. So the units themselves cannot be handed over keyed, and an optimizer
+  or emit hit for them would need a hash of each. What the hot worker did lack was a warm item
+  cache: it adopts the checker's program without checking, so its own cache was empty and the first
+  `swap-check` (which checks the edited document in the worker; a swap already installs per
+  definition, and lowering, the optimizer and TS emission of that check already hit the worker's own
+  unit and emit caches, Phases 4 and 5) was a cold whole-document check. The worker now opens the
+  same persistent tier (`openItemTiers` with the database only) and, at load, `prepare`s the
+  `inspect|<path>` scope in the background, which is what the checker worker's inspection of the
+  document wrote, so the first swap restores the unchanged items and checks the edited one. Its
+  new items are written back too. The test drives the real worker bundle against the fake
+  database: the manifest and the items are read at load, and a swap's item is in the database
+  afterwards.
+- **Run workers: deferred, precisely.** (a) Feeding lowered or optimized units for unchanged items
+  across the worker boundary: needs an `IRUnit` codec (Phase 4's deferral), after which the
+  checker could send keys plus only the units the run worker lacks. Not done, since it is the
+  largest piece and lowering is 1 to 4 ms on `flow.lm`. (b) `repl.worker.ts` makes a fresh worker
+  per run and receives the checked program, so its item cache has nothing to warm; it only checks
+  itself when the page sends no `checked`, which the page always does, so it was left alone, and
+  its `EmitCache` for Wasm (content-keyed, per worker) never survives a run. (c) The hot worker
+  does not use the prebuilt chunks: a `load` has no example id, and a path does not name one
+  (three starters share `/playground/main.lm`); only the persistent tier is wired there. (d) The
+  persistent tier holds only checked items, as the disk store does; there is no persisted emitted
+  or optimized form.
+
+### Deferred
+
+- Measuring the real IndexedDB tier in a browser (the repo has no browser test lane yet; Phase 9's
+  headless test is the place). The shim only shows the protocol is right, not latency: a manifest
+  of a large example is a few hundred keys, so one `get` of that many values per scope is the
+  expected cost.
+- Eviction by recency in IndexedDB (a full generation is cleared) and cross-tab coordination of two
+  builds.
+- Keying the persisted strict-mode items (the first Run of an example is cold on the first visit;
+  the persistent tier makes later visits warm once Run has been used, since Run's check writes
+  its own `check|<path>` scope).
+- Everything listed above under Run workers.
 
 ## Phase 9: verification and rollout (simple)
 

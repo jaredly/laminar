@@ -33,6 +33,8 @@ import {
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
 import { restoreChecked, type CheckedRun, type RunnableCheck } from './checked-run.ts';
+import { compilerBuildVersion } from './build-version.ts';
+import { openItemTiers, pageItemDatabase, prepareTiers, scopeOf } from './item-tiers.ts';
 import {
     checkPlaygroundSource,
     playgroundDocumentSummary,
@@ -82,6 +84,18 @@ type Precheck = {
     /** Whether the checker treated the document as a platform application. */
     platform: boolean;
 };
+
+/**
+ * This worker's own item cache starts empty, and the load below adopts the checker's program
+ * without checking it, so the first swap would check the whole document cold. The persistent
+ * tier (IndexedDB, which the checker worker writes what it checked into) is fetched at load so
+ * that the swap finds the unchanged items instead. Only reads matter here, but what this worker
+ * checks is written back as well. Nothing depends on it: no database is no tier.
+ */
+const database = compilerBuildVersion === '' ? undefined : pageItemDatabase();
+const tiers = database
+    ? openItemTiers(playgroundItemCache, { version: compilerBuildVersion, database })
+    : undefined;
 
 let precheck: Precheck | undefined;
 let session: HotSession | undefined;
@@ -371,8 +385,13 @@ function handleLoad(request: HotLoadRequest): void {
     documentRequest = request.request;
     engine = requested;
 
-    if (request.checked !== undefined)
+    if (request.checked !== undefined) {
         adoptChecked(request.source, request.path, request.args, request.checked as CheckedRun);
+        // In the background: a swap that comes before it arrives just checks more.
+        void tiers?.then((opened) =>
+            prepareTiers(opened, scopeOf('inspect', request.path), undefined),
+        );
+    }
     const checked = checkProgram(request.source, request.path, request.args);
     typeErrors = checked.typeErrors;
     platformDocument = checked.platform;
