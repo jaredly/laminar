@@ -20,9 +20,9 @@ happen once. Phase 6 is optional.
   `moduleInterfaces` skip a module's elaboration (`src/module-check.ts:86-121`), so its
   implementation is absent from `checked.elaborations` and therefore from lowering. Unlike the probe,
   the real pass needs those bodies. So we cannot simply feed interfaces for `laminar:schema` and
-  the platform modules. Phase 3 is a feasibility gate for exactly this, and Phase 4 is only
-  worth doing if the gate passes. If it does not, the fallback is to cache the _elaborations_ too
-  (a per-dependency checked unit reused across checks), which is a larger change in `src/`.
+  the platform modules. Phase 3 confirmed this and chose the fallback: cache the _elaborations_ and
+  the rest of each dependency's analysis too (a per-dependency checked unit reused across checks),
+  held in memory by the checker worker. See the Phase 3 decision.
 - **Clean design over compatibility.** `compiler.worker.ts` and the per-edit `terminate()` are
   removed, not kept behind a flag. The `inspect` and `prepare` message shapes may change.
 - **No unconditional removal of freeze/clone.** The builder's contract is a detached, frozen DTO.
@@ -68,12 +68,13 @@ Tests (`bun test ./test/web-platforms.test.ts` and the platform tests under `tes
 
 Expected: about 1250ms to about 770ms.
 
-## Phase 2: update docs and plan results after phase 1 (simple)
+## Phase 2: update docs and plan results after phase 1 (simple) — COMPLETE
 
 Re-run the benchmark, fill in the results table below, commit. Small on purpose: it is the
-checkpoint that tells us whether Phase 3 is still worth the risk.
+checkpoint that tells us whether Phase 3 is still worth the risk. Satisfied by Phase 1's results
+row (817ms, 153 elaborations).
 
-## Phase 3: feasibility gate for dependency interfaces (complex)
+## Phase 3: feasibility gate for dependency interfaces (complex) — COMPLETE
 
 A throwaway-first investigation, ending in a written decision in this plan.
 
@@ -97,27 +98,145 @@ Output: a "Phase 3 decision" section here choosing one of
 
 Done when: the decision is written down with measurements, and Phase 4 is rewritten to match.
 
-## Phase 4: use dependency interfaces in the real pass (complex; scope set by Phase 3)
+### Phase 3 decision
 
-Implement the Phase 3 decision. Sketch for option (a):
+**Choose (a): retained dependency analyses, cached in memory per checker worker. Option (b) is
+rejected, and (c) is not needed.**
 
-- A `DependencyCache` in `web/platform.ts`, keyed by the unit's source id and text hash, storing
-  the checked interface and the elaborations for each dependency module.
-- `checkPlaygroundSource` passes it through `prepareBundledPlatform`/`prepareDefaultPlatform`
-  to `analyzeProgram` as `moduleInterfaces`, and merges the stored elaborations into `checked`
-  before lowering.
-- Invalidation: platform and library files are bundled, so the key is stable per build. Only the
-  root document changes between edits.
-- Must keep `typeErrors: 'strict'` and `'defer'` behavior and diagnostics located in dependency
-  files identical (a cached interface has no new diagnostics to report).
+Method: a throwaway patch to `analyzeProgram` (not committed) kept, per non-root unit, its
+interface, bindings, `analyses` entry and its slice of `elaborations`. A later call reused them for
+any unit whose key matched and whose imports were all reused. I compared the result of
+`checkPlaygroundSource` with and without the cache using `Bun.deepEquals(..., strict)`.
 
-Tests:
+Findings:
 
-- Check `draw.lm` twice in one process: results (diagnostics, program, `hosted`, `schemas`) deeply
-  equal to an uncached run. Add this to `test/web-platforms.test.ts`.
+- **Interfaces alone cannot be lowered.** With only `moduleInterfaces` supplied (what the plan's
+  original item 2 describes), `lowerCheckedProgram` has no units for the dependencies. The first
+  attempt produced 38 units instead of 145, then failed `verifyTypedProgram` with
+  `Unknown definition module/laminar:schema/.../Schema.decodeU8`. Lowering reads four things from
+  `checked` that a supplied interface does not provide: `elaborations` (the bodies),
+  `analyses` (`nominalTypes`, `interface` types for `typeAliases`, `hostedDeclarations`),
+  `imports` (natives and the IR import table) and `bindings` (the platform code reads
+  `bindings.values` for hosted names, and for supplied modules it holds identities, not definition
+  ids).
+- **Re-attaching works.** Re-attaching, per reused unit, the stored `elaborations`, `analyses` entry
+  and `bindings` entry, and merging the stored `analysis.imports` into `imports`, reproduces the
+  uncached result exactly. One trap: the supplied-interface path in `analyzeProgram` seeds `imports`
+  from `supplied.checked.values`. For a reused unit that must be skipped, or lowering treats the
+  module's own definitions as external and drops their units.
+- **Equivalence checked.** `draw.lm`: `program`, `sources`, `diagnostics`, `items`, `hosted`,
+  `schemas` and provenance all deep-equal the uncached run. All 10 bundled app examples that select a
+  platform, in both `typeErrors: 'strict'` and `'defer'`, are deep-equal except one trap, below. Root
+  edits (unknown import, type error, appended function, `main` signature mismatch) give the same
+  error text or diagnostics cached and uncached. Running uncached after cached runs equals the
+  uncached run before, so the shared elaborations are not mutated downstream (they are not frozen).
+- **The key must include the service bindings.** `demo-net` (a platform with `runtime.slots`) differed
+  until `serviceBindings` joined the key: `preparePlatformProject` checks twice with provisional then
+  validated bindings, and they change the platform modules' elaborations. The key must also cover
+  `typeErrors`, `platformSelected`, `platformSelection`, `effectAliases`, mode and ints, as well as
+  the unit's id and text. The prototype key used id, text, `typeErrors`, `platformSelected`,
+  `serviceBindings`, linear-types mode and ints, and the equivalence runs above passed with it.
+- **Only clean units are stored, and reuse is transitive.** A unit is stored only when no diagnostic
+  has been produced so far, and reused only if every import was reused, so a changed module
+  invalidates its dependents. `laminar:schema` is imported by every module of a program that uses it,
+  so it is always the first reuse.
+- **Option (b) fails on size and shape.** `ModuleInterface` itself is structured-clonable: all six
+  interfaces cloned in under 1ms, and the cloned interfaces deep-equal the originals. They total
+  about 230 KB (`laminar:schema` 173 KB). But interfaces are not enough (above), and the bodies are
+  large: the dependency elaborations serialize to about 17.9 MB (`laminar:schema` 11.5 MB), and the
+  lowered dependency units are 18.3 MB. That is far above the 2.3 MB worker bundle, so bundle-time
+  precomputation is out. The `analyses` entries also hold a non-clonable member (`effectSightings`),
+  so they cannot cross `postMessage` without a codec. Because Phase 5 keeps one long-lived checker
+  worker, an in-memory cache loses nothing.
+
+Measurements (`draw.lm`, `checkPlaygroundSource`, strict, same process, median of 4-5 warm runs;
+three repeats):
+
+| configuration                           | check ms (warm) | elaborations |
+| --------------------------------------- | --------------: | -----------: |
+| Phase 1 (no dependency cache)           |         793-807 |          153 |
+| (a) retained analyses, cache fill run   |         835-871 |          153 |
+| (a) retained analyses, cache hit        |         375-383 |           14 |
+
+The cache hit leaves about 380ms: two `analyzeProgram` calls (the real pass and the probe) at about
+45ms each, of which about 14ms each is `loadModuleGraph` parsing every source again, and about
+285ms of lowering, `structuredClone`, install wrappers and `verifyTypedProgram`. That last part is
+Phase 7's target (the spike estimated about 300ms, and this matches). The cold first check costs the
+same as today, so there is no regression when the cache is empty.
+
+Risks carried into Phase 4:
+
+- Cached elaborations are shared by every later check and are not frozen. Nothing mutates them
+  today (verified above), but Phase 4 adds a test that guards this.
+- A trap's diagnostic text in a dependency elaboration is rendered with display names from the units
+  checked before it in `graph.order`, which depends on the root's imports. A different root can only
+  change that rendering, not behavior. Accept it and note it in the code.
+- A cache keyed on text alone would go stale if a dependency's own dependency changed but its text
+  did not; the transitive "all imports reused" rule covers this.
+
+## Phase 4: reuse checked dependency units in the real pass (complex, split 4a and 4b)
+
+Implements the Phase 3 decision (option (a)). The cache is an explicit object passed in options, not
+a global. The prototype used globals only to measure.
+
+### Phase 4a: dependency cache in `analyzeProgram` (complex)
+
+- Add `src/checked-dependencies.ts` with a `CheckedDependencyCache` (a class wrapping a `Map` keyed by
+  unit source id, each entry holding the unit's text, an options fingerprint, `ModuleInterface`,
+  `bindings` entry, `analyses` entry, and its slice of `elaborations`). Add
+  `checkedDependencies?: CheckedDependencyCache` to `ModuleGraphOptions` (`src/modules.ts`).
+- In `analyzeProgram` (`src/module-check.ts`), compute the options fingerprint once per call:
+  `typeErrors`, `platformSelected`, `platformSelection`, `serviceBindings` (stringified once),
+  `effectAliases`, `graph.policy.linearTypes`, `graph.ints`. For each non-root unit in `graph.order`,
+  reuse an entry when its text `===` the stored text, the fingerprint matches and every
+  `unit.imports` target was itself reused. Reuse goes through the existing supplied-interface path
+  for scope, metadata and export bookkeeping, except it must not seed `imports` from
+  `supplied.checked.values`, and it additionally restores `bindings`, `analyses`, `elaborations` and
+  merges the stored `analysis.imports` (same previous-entry rules as the fresh path).
+- Store an entry after a unit checks cleanly, only when `diagnostics` is still empty (so deferred
+  errors are never cached). Never store or reuse the root.
+- When the option is absent behavior is unchanged. Do not remove `moduleInterfaces`; the probe and
+  `src/boundary/fixture.ts` still use it.
+- Document in the code why the fingerprint exists (the `demo-net` finding) and the trap-text caveat.
+
+Tests (new `test/checked-dependencies.test.ts`, plus targeted existing ones):
+
+- Check a small multi-module program twice with one cache: the result of `lowerCheckedProgram`,
+  diagnostics and `imports` deep-equal an uncached run, and the second run's elaboration count
+  (`scripts/count-elaborations.ts`) covers only the root.
+- Changing a dependency's text invalidates it and everything importing it.
+- Changing `serviceBindings` or `typeErrors` misses the cache.
+- A dependency with a diagnostic under `typeErrors: 'defer'` is not cached and still reports it.
+- Running uncached after cached runs equals the uncached run before (guards shared-elaboration
+  mutation).
+- `bun test ./test/module*.test.ts`-style targeted files that cover `analyzeProgram` stay green; run
+  `bun run test:changed --dry-run` first.
+
+Done when: tests pass, `bun run typecheck` is clean, nothing outside the option changes behavior.
+
+### Phase 4b: wire the cache into the playground check (simple)
+
+- In `web/platform.ts`, hold one `CheckedDependencyCache` at module level (one per worker, so one per
+  checker worker after Phase 5). Pass it through `prepareBundledPlatform` and `prepareDefaultPlatform`
+  to `preparePlatformProject` (`src/platform.ts`), which adds it to the `options` it builds at line
+  878 so both `checkPlatformApplication` passes share it. The probe already passes
+  `moduleInterfaces` for non-root units and needs no change.
+- Export a `clearPlaygroundDependencyCache()` for tests.
+- Keep `typeErrors: 'strict'` and `'defer'` behavior and diagnostics located in dependency files
+  identical.
+
+Tests (`test/web-platforms.test.ts`):
+
+- Check `draw.lm` twice in one process: diagnostics, program, `hosted` and `schemas` deep-equal an
+  uncached run (clear the cache first). Repeat for `typeErrors: 'defer'`.
 - A root edit that changes an imported name still reports the error.
+- A platform with `runtime.slots` (`demo-net` conformance) is equal cached and uncached.
+- The second `draw.lm` check elaborates far fewer definitions than the first (Phase 0 counter).
 
-Expected: about 770ms to about 300ms warm.
+Done when: `bun run bench:playground` shows the Phase 3 numbers (about 380ms, about 14
+elaborations), recorded in the results table.
+
+Expected: about 817ms to about 380ms warm. The remaining time is lowering, clone and verify (Phase 7).
 
 ## Phase 5: one long-lived checker worker (complex)
 
@@ -181,13 +300,16 @@ verification tests with `LAMINAR_VERIFY_IR=1`.
 | -------- | -----------------------: | -----------: | ----------------: |
 | baseline |                     1217 |          292 |                3+ |
 | 1        |                      817 |          153 |                3+ |
+| 3 (prototype, not committed) |           375-383 |           14 |                3+ |
 | 4        |                        — |            — |                 — |
 | 5        |                        — |            — |                 — |
 
 ## Risks
 
-- Phase 3 may show dependency interfaces cannot be reused without their bodies. The plan degrades
-  to Phases 1, 5 and 6, which still cut the check count from 3+ to 1.
+- Phase 3 showed interfaces cannot be reused without their bodies, so Phase 4 caches the whole
+  checked dependency unit in memory. The cache key must cover every option that changes a unit's
+  elaborations (`serviceBindings` did, on `demo-net`); a missing key part is a silent wrong result,
+  so the equivalence tests are the guard.
 - Skipping or restructuring the probe can change diagnostics for signature mismatches. The
   existing mismatch tests must stay green and are the guard.
 - A single checker worker means a runaway check blocks inspection until the timeout fires.
