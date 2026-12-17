@@ -41,12 +41,49 @@ same incremental engine through an on-disk store.
 - **Cache is an optimization only.** A hit must equal an uncached run; a test compares them
   (`Bun.deepEquals`, as the old Phase 3 did) over every example.
 
-## Phase 0: measure where time goes (simple)
+## Phase 0: measure where time goes (simple) — COMPLETE
 
 - Extend `scripts/bench-playground-check.ts` to report per-stage ms: parse, graph load, check,
   lower, optimize, backend emit, for the reference, ts and wasm backends, over all examples.
 - Record cold vs warm and the biggest example (`examples/flow.lm`, 567 lines) as the baseline.
 - Output decides how much of Phases 5 and 6 is worth doing.
+
+### Results
+
+Run with `bun run bench:playground`. Each (example, backend) runs in a fresh process: cold is the
+first iteration there, warm is the median of three later iterations in the same process. Stage
+definitions: graph excludes parse and check excludes graph load, so both are approximate and clamp
+at zero. Emit is backend lowering plus code or Wasm binary emission; for the
+reference backend it is evaluating the typed program.
+
+| Example (backend)     | parse | graph | check   | lower | optimize | emit   | total   |
+| --------------------- | ----: | ----: | ------: | ----: | -------: | -----: | ------: |
+| flow.lm (ts)          | 5 / 3 | 7 / 6 | 188 / 176 | 4 / 4 | 58 / 53 | 5 / 1  | 267 / 242 |
+| flow.lm (wasm)        | 5 / 3 | 7 / 5 | 186 / 175 | 4 / 3 | 58 / 51 | 89 / 83 | 349 / 321 |
+
+Cells are ms, cold / warm. Other results:
+
+- Standalone examples (9, no platform header): warm totals 8 to 25 ms on ts and 14 to 56 ms on wasm.
+  The reference backend runs only these (warm 7 to 20 ms, almost all check).
+- Other platform apps (7, excluding flow.lm and the 4 server apps): warm totals 48 to 117 ms on ts,
+  64 to 169 ms on wasm.
+- Not measurable: reference cannot run explicit-platform apps (the CLI rejects it), so those rows
+  are n/a. `method-calls.lm` needs `Console` and fails under reference with no platform. The 4
+  `server*.lm` apps use `demo-net`, which has no ts or wasm adapter.
+- Platform apps are measured on their linked root with the platform's module options. Their
+  assembly runs once before iteration 1, so their cold numbers are already warm and understate the
+  true cold cost.
+
+What it implies for Phases 5 and 6:
+
+- Check is the cost: about 73% of flow.lm's warm ts total and 55% of its wasm total. Item-level
+  check caching (Phase 3) is the lever. Optimize is the next largest on ts (about 22%), so Phase 4
+  matters more than Phase 5 for ts.
+- TS emit is 1 to 5 ms, so per-unit TS emit caching (Phase 5) saves almost nothing. Wasm emit is
+  about 83 ms (26% of flow.lm), which justifies the whole-program Wasm artifact cache, not
+  per-function emission yet.
+- Cold and warm differ by only about 25 ms (10%) on flow.lm, so the CLI disk store (Phase 6) pays
+  off only once check is cached per item. Do Phase 3 before Phase 6.
 
 ## Phase 1: item graph and stable keys (complex)
 
