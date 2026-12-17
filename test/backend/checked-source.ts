@@ -44,3 +44,6 @@ export const compileLibrary: typeof compiler.compileLibrary = (source, options) 
 
 export const compileWasmSource: typeof compiler.compileWasmSource = (source, options) =>
     compiler.compileWasmSource(source, optionsFor(source, options));
+
+export const analyzeProgram: typeof compiler.analyzeProgram = (entry, options) =>
+    compiler.analyzeProgram(entry, optionsFor(entry.text, options));
