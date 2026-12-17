@@ -1,0 +1,2 @@
+- playground editor: let's persist the file selection via a url query parameter
+- also if you have made custom edits, the dropdown should still list the file you started from. persist the edits in localstorage, and have a 'revert' button. Also have a 'new' button, to not base your scratchpad on anything. Only store one scratchpad in localstorage; if you switch to a different base, it clears anything saved.
