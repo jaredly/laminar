@@ -84,7 +84,8 @@ is not safe to do unconditionally, because the builder's contract is a detached,
 
 ## Recommendations
 
-Roughly in order of payoff per effort.
+Roughly in order of payoff per effort. Items 1 and 2 make one check cheap. Items 3 and 4 make
+sure it happens once. Item 5 is a smaller, riskier win.
 
 1. **Do not re-analyze the whole graph for the requirement probe.** The probe exists to produce a
    good diagnostic when `main` does not match the platform's signature. Options: run it only after
@@ -92,22 +93,32 @@ Roughly in order of payoff per effort.
    (no second analysis); or probe with `moduleInterfaces` for every dependency, so only the root is
    re-checked. Saves about 480ms per check.
 2. **Feed pre-checked interfaces for dependencies.** `analyzeProgram` takes
-   `moduleInterfaces` and `src/boundary/fixture.ts` already uses it. The playground could
-   precompute the interfaces of `laminar:schema` and each bundled platform package at bundle
-   time (`bun run web:platforms`) or lazily once per worker. That removes about 270ms (schema) and
-   about 190ms (platform modules) per analysis. With recommendation 1 it takes a check from about
-   1250ms to roughly 300ms (root module, lowering, verify).
-3. **Check once and share the result** (see [Worker consolidation](#worker-consolidation)). The compiler, REPL and hot workers each repeat the check.
-   Options: have the hot worker accept the REPL worker's `prepared` program; or keep one long-lived
-   worker for checking instead of spawning and terminating a compiler worker per edit
-   (`web/useInspection.ts`; the comment there says a fresh worker is used to cancel stale work, which
-   could instead be a request id). A long-lived worker also keeps its JIT warm, which matters:
-   the first check in a worker is about 50% slower than later ones.
-4. **Overlap the REPL and hot phases.** Run waits for the REPL worker's `prepared` before spawning
-   the hot worker. Spawning the hot worker at selection time would hide up to 1.2s.
+   `moduleInterfaces` and `src/boundary/fixture.ts` already uses it. Precompute the interfaces of
+   `laminar:schema` and each bundled platform package at bundle time (`bun run web:platforms`), or
+   lazily once per checker worker (item 3 makes "once per worker" cheap). That removes about 270ms
+   (schema) and about 190ms (platform modules) per analysis. Together with item 1, a check drops
+   from about 1250ms to roughly 300ms (root module, lowering, verify).
+3. **Replace the compiler worker and the REPL worker's prepare step with one long-lived checker
+   worker** ([step 1 of the consolidation](#worker-consolidation)). It keeps one cache keyed by
+   source and path, so selecting an example and pressing Run check it once instead of twice, and
+   it stays JIT-warm (the first check in a worker is about 50% slower than later ones).
+   Cancellation becomes a request id that discards stale replies, replacing the per-edit
+   `terminate()` in `web/useInspection.ts`; respawn the checker only if a request exceeds a
+   timeout.
+4. **Make the runner take a checked program instead of source**
+   ([step 2](#worker-consolidation)). `hot.worker`'s `load`, and the TS-engine path in
+   `repl.worker`, would accept the checker's result and skip their own check. Run then becomes
+   "checker cache hit, spawn a runner", which also removes the serial wait between the prepare
+   step and the hot worker that the timeline shows (`prepared` at 2667, hot worker spawned at
+   2668). No separate "overlap the phases" work is needed. Verify first that the hosted-operation
+   tables and schema descriptors survive `postMessage`.
 5. **Reduce clone and freeze cost.** Have the lowering stage structure-share instead of cloning
    the whole program, and freeze only in tests or under `LAMINAR_VERIFY_IR`. Worth about 20%, but
-   it touches immutability guarantees, so do it after the items above.
+   it touches immutability guarantees, so do it after the items above. It matters less once a
+   check runs once.
+
+Suggested order: 1 and 2 together (they are about the checker itself), then 3, then 4 if the
+runner's own check still shows up in profiles, then 5.
 
 ## Worker consolidation
 
@@ -159,10 +170,10 @@ Proposed shape, in two steps:
    and they are the likely sticking point. This step is more work, and it also needs the TS-engine
    path in `repl.worker` (the non-hot runner) to take a program instead of source.
 
-Ordering: recommendations 1 and 2 above (drop the probe, supply dependency interfaces) shrink a
-check to roughly 300ms, which makes three checks tolerable. Consolidation is the structural fix
-that stops the cost multiplying again as the platform grows. Step 1 is cheap enough to do
-alongside them. Step 2 is optional after that.
+Ordering: this section's steps are recommendations 3 and 4. Recommendations 1 and 2 (drop the
+probe, supply dependency interfaces) shrink a check to roughly 300ms, which makes the current
+three checks tolerable. Consolidation is the structural fix that stops the cost multiplying again
+as the platform grows. Step 1 is cheap enough to do alongside them. Step 2 is optional after that.
 
 ## Caveats and things not verified
 
