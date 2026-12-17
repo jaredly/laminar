@@ -7,6 +7,15 @@ import { Tabs } from './Tabs.tsx';
 import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
 import { formatSource } from './format-source.ts';
+import {
+    NEW_KEY,
+    NEW_PATH,
+    clearScratchpad,
+    readQueryBase,
+    readScratchpad,
+    writeQueryBase,
+    writeScratchpad,
+} from './scratchpad.ts';
 import { useInspection } from './useInspection.ts';
 import { useRepl } from './useRepl.ts';
 import './editor.css';
@@ -18,11 +27,27 @@ function missingRunner(backend: Backend) {
     return `The ${name} backend has no in-browser runner. Choose Reference, TypeScript or Direct Wasm to use the REPL.`;
 }
 
+const baseSource = (base: string) => (base === NEW_KEY ? '' : (samples[base]?.source ?? ''));
+const basePath = (base: string) => (base === NEW_KEY ? NEW_PATH : samples[base].path);
+const validBase = (base: string | undefined): base is string =>
+    base !== undefined && (base === NEW_KEY || base in samples);
+
+/** The URL picks the base example; a saved scratchpad restores its edits only for that base. */
+function initialEditor() {
+    const saved = readScratchpad();
+    const queried = readQueryBase();
+    const base = validBase(queried) ? queried : validBase(saved?.base) ? saved.base : 'hello';
+    return { base, code: saved?.base === base ? saved.code : baseSource(base) };
+}
+
 export function App() {
-    const [code, setCode] = React.useState(samples.hello.source);
-    const [sample, setSample] = React.useState('hello');
+    const [initial] = React.useState(initialEditor);
+    const [code, setCode] = React.useState(initial.code);
+    // The example (or `new`) the editor started from; edits never change it.
+    const [sample, setSample] = React.useState(initial.base);
     // Relative platform headers resolve against the selected example's path, which an edit keeps.
-    const [path, setPath] = React.useState(samples.hello.path);
+    const [path, setPath] = React.useState(basePath(initial.base));
+    const edited = code !== baseSource(sample);
     const [backend, setBackend] = React.useState<Backend>(defaultBackend);
     const [preferredView, setPreferredView] = React.useState<View>('repl');
     const [formatError, setFormatError] = React.useState('');
@@ -38,6 +63,25 @@ export function App() {
     const changeCode = (source: string) => {
         setCode(source);
         if (engine !== undefined) repl.setEditorSource(source, engine);
+    };
+    // Restore a persisted base's path and source into the session once.
+    React.useEffect(() => {
+        repl.setDocumentPath(path);
+        if (engine !== undefined) repl.setEditorSource(code, engine);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    // Keep the URL on the base and at most one scratchpad of edits in localStorage.
+    React.useEffect(() => {
+        writeQueryBase(sample);
+        if (edited) writeScratchpad({ base: sample, code });
+        else clearScratchpad();
+    }, [sample, code, edited]);
+    const switchBase = (key: string) => {
+        repl.reset();
+        setSample(key);
+        setPath(basePath(key));
+        repl.setDocumentPath(basePath(key));
+        changeCode(baseSource(key));
     };
     const autoformat = () => {
         try {
@@ -93,24 +137,20 @@ export function App() {
                     <div className="panel-toolbar">
                         <div>
                             <span className="eyebrow">01 / SOURCE</span>
-                            <h2>{samples[sample]?.filename ?? 'main.lm'}</h2>
+                            <h2>
+                                {samples[sample]?.filename ?? 'main.lm'}
+                                {edited ? ' (edited)' : ''}
+                            </h2>
                         </div>
                         <label className="select-label">
                             Example
                             <select
                                 value={sample}
                                 onChange={(event) => {
-                                    const key = event.target.value;
-                                    repl.reset();
-                                    setSample(key);
-                                    setPath(samples[key].path);
-                                    repl.setDocumentPath(samples[key].path);
-                                    changeCode(samples[key].source);
+                                    switchBase(event.target.value);
                                 }}
                             >
-                                <option value="custom" disabled>
-                                    Custom source
-                                </option>
+                                <option value={NEW_KEY}>New (blank)</option>
                                 {exampleGroups.map((group) => (
                                     <optgroup key={group} label={group}>
                                         {Object.entries(samples)
@@ -127,20 +167,17 @@ export function App() {
                     </div>
                     <div className="source-actions">
                         <button onClick={autoformat}>Autoformat</button>
+                        <button onClick={() => switchBase(NEW_KEY)}>New</button>
+                        <button onClick={() => switchBase(sample)} disabled={!edited}>
+                            Revert
+                        </button>
                     </div>
                     {formatError && (
                         <div className="diagnostic" role="alert">
                             {formatError}
                         </div>
                     )}
-                    <SourceEditor
-                        ref={editor}
-                        value={code}
-                        onChange={(source) => {
-                            changeCode(source);
-                            setSample('custom');
-                        }}
-                    />
+                    <SourceEditor ref={editor} value={code} onChange={changeCode} />
                     <footer className="panel-footer">
                         <span>
                             Laminar · {typeof mode === 'string' ? `${mode} mode` : 'Unknown mode'}
