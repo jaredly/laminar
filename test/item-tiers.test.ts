@@ -1,4 +1,4 @@
-// The playground's runtime tiers (docs/plans/aggressive-caching.md, Phase 8): memory, then
+// The playground's runtime tiers (docs/done/aggressive-caching.md, Phase 8): memory, then
 // IndexedDB, then the precompiled chunks, with computed items written back to the first two; the
 // edit path through the item cache; and the whole-document cache reduced to a short-circuit.
 import { describe, expect, it } from 'bun:test';

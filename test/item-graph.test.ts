@@ -1,4 +1,4 @@
-// Item graph and keys (docs/plans/aggressive-caching.md, Phase 1): a key must change exactly
+// Item graph and keys (docs/done/aggressive-caching.md, Phase 1): a key must change exactly
 // when the check of its item could.
 import { describe, expect, it } from 'bun:test';
 import { analyzeUnit, parseSource, resolvePolicy } from '../src/frontend.ts';

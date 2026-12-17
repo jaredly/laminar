@@ -1,4 +1,4 @@
-// Measures the checked-item codec (docs/plans/aggressive-caching.md, Phase 2): encoded size, gzip
+// Measures the checked-item codec (docs/done/aggressive-caching.md, Phase 2): encoded size, gzip
 // size, and encode and decode time of every example's elaborated definitions, and of each
 // dependency unit on its own (`laminar:schema` is the largest). Decode is timed whole and, for
 // the biggest unit, per definition, since a cache can restore definitions one at a time. Run it

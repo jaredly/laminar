@@ -1,4 +1,4 @@
-// The item cache (docs/plans/aggressive-caching.md, Phase 3): a check that restores groups from
+// The item cache (docs/done/aggressive-caching.md, Phase 3): a check that restores groups from
 // the cache is the check that would have been made without it, and re-does only what an edit
 // can have changed.
 import { beforeEach, describe, expect, it } from 'bun:test';

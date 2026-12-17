@@ -1,5 +1,5 @@
 // The version of what the compiler makes, for stores that outlive the process
-// (docs/plans/aggressive-caching.md, Phases 5 to 7).
+// (docs/done/aggressive-caching.md, Phases 5 to 7).
 //
 // A cache of what the compiler produced must never serve what another compiler would not. The
 // in-memory caches live as long as one compiler, so they need nothing. A store on disk does, and

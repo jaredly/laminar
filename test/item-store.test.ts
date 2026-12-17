@@ -1,4 +1,4 @@
-// The on-disk item store (docs/plans/aggressive-caching.md, Phase 6): round trips, corrupt and
+// The on-disk item store (docs/done/aggressive-caching.md, Phase 6): round trips, corrupt and
 // stale entries as misses, eviction, concurrent writers, and a second check that hits the store.
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';

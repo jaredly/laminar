@@ -1,4 +1,4 @@
-// Moving the positions of a cached item to where its text is now (docs/plans/aggressive-caching.md,
+// Moving the positions of a cached item to where its text is now (docs/done/aggressive-caching.md,
 // Phase 3).
 import { describe, expect, it } from 'bun:test';
 import { collectLayout, layoutRebase, rebaseValue } from '../src/item-layout.ts';

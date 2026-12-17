@@ -1,4 +1,4 @@
-// Edit-path benchmark (docs/plans/aggressive-caching.md, Phase 9): for every picker example, how
+// Edit-path benchmark (docs/done/aggressive-caching.md, Phase 9): for every picker example, how
 // long a playground check takes cold and after each of three one-step edits. Run with `bun run
 // bench:edits`; `--only <regex>` restricts the examples.
 //

@@ -1,4 +1,4 @@
-// The emit cache (docs/plans/aggressive-caching.md, Phase 5): a backend's output for a program
+// The emit cache (docs/done/aggressive-caching.md, Phase 5): a backend's output for a program
 // is the same from the cache as without it, an edit that changes the program is emitted again
 // and one that does not is not, and a program's key says what it should. Bun tests set
 // LAMINAR_VERIFY_IR, so every program here is verified as well.

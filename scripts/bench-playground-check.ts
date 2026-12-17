@@ -10,7 +10,7 @@
 // load), lower (typed IR), optimize (prepareProgram), emit (backend lowering and code or binary
 // emission; for the reference backend this is evaluating the typed program). `bun run
 // bench:playground` runs both reports. `--cached` runs the second report with an item cache
-// shared by the iterations of a process (docs/plans/aggressive-caching.md, Phases 3 and 4):
+// shared by the iterations of a process (docs/done/aggressive-caching.md, Phases 3 and 4):
 // iteration 1 fills it, so cold is a first check, lowering and optimization and warm is one that
 // restores or reuses what it can. With it, `--no-emit-cache` leaves out the artifact cache of
 // Phase 5, so the emit stage is as it was after Phase 4.

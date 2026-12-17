@@ -1,4 +1,4 @@
-// `laminar cache stats` and `laminar cache clear` (docs/plans/aggressive-caching.md, Phase 5).
+// `laminar cache stats` and `laminar cache clear` (docs/done/aggressive-caching.md, Phase 5).
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

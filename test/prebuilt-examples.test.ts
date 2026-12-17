@@ -1,4 +1,4 @@
-// Phase 9 of docs/plans/aggressive-caching.md: with the cache `bun run web:build` writes, every
+// Phase 9 of docs/done/aggressive-caching.md: with the cache `bun run web:build` writes, every
 // picker example that checks cleanly answers from it with no miss. This reads `dist/web/cache`
 // from disk (the browser side is `test/web-prebuilt-browser.test.ts`) and checks each example as
 // the playground does (`typeErrors: 'defer'`, its path) against an `ItemCache` whose only tier is

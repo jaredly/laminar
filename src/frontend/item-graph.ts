@@ -1,6 +1,6 @@
 // The items of one file as a cache would see them: the groups they are checked in, what each
 // group uses, and a key for each that changes exactly when its own check could come out
-// differently (docs/plans/aggressive-caching.md, Phase 1). Only names are read: nothing here
+// differently (docs/done/aggressive-caching.md, Phase 1). Only names are read: nothing here
 // is checked, so a key can be had before the item is, and a group is looked up by it.
 //
 // A group is a strongly connected component of the file's definitions (a type or a function),

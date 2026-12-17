@@ -1,4 +1,4 @@
-// The tiers behind a playground worker's item cache (Phase 8 of docs/plans/aggressive-caching.md).
+// The tiers behind a playground worker's item cache (Phase 8 of docs/done/aggressive-caching.md).
 // A check looks an item up in memory (the `ItemCache`), then in what IndexedDB held for the
 // document, then in the precompiled chunks the build ships, and computes only what none has; what
 // it computes goes back to memory and IndexedDB. Both lower tiers are read synchronously from

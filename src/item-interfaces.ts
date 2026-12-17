@@ -1,5 +1,5 @@
 // What checked items publish, in the form the item keys of `frontend/item-graph.ts` take
-// (docs/plans/aggressive-caching.md, Phase 1). A function publishes its interface hash; a
+// (docs/done/aggressive-caching.md, Phase 1). A function publishes its interface hash; a
 // type, which has no scheme, publishes its group's key, so a changed declaration changes
 // everything that names it.
 import type { AnalysisDefinition } from './frontend/elaborated.ts';

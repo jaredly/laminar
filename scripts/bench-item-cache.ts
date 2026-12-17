@@ -1,4 +1,4 @@
-// Benchmarks the item cache (docs/plans/aggressive-caching.md, Phase 3) on the biggest example,
+// Benchmarks the item cache (docs/done/aggressive-caching.md, Phase 3) on the biggest example,
 // `examples/flow.lm`: how long a check takes with no cache, with a cold cache, and with a warm one
 // after each kind of edit, and how many definitions each elaborates. Run with `bun run
 // bench:item-cache`. Each row is the median of several checks in one process; the cache rows

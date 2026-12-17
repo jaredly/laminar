@@ -1,4 +1,4 @@
-// CI check for the playground build (docs/plans/aggressive-caching.md, Phase 9): `bun run web:build`
+// CI check for the playground build (docs/done/aggressive-caching.md, Phase 9): `bun run web:build`
 // twice, from an empty `dist/web` each time, and every file of the two outputs must be byte for
 // byte the same. Each build also runs the precompile's size budget (`scripts/precompile-examples.ts`
 // exits non-zero over it), so a build over budget fails here too. `bun run web:check`.

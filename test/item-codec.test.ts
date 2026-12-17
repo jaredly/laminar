@@ -1,4 +1,4 @@
-// The checked-item codec (docs/plans/aggressive-caching.md, Phase 2): what is written reads back
+// The checked-item codec (docs/done/aggressive-caching.md, Phase 2): what is written reads back
 // exactly, over every example's elaborations, and what cannot be written is refused.
 import { describe, expect, it } from 'bun:test';
 import { checkedExamples } from '../scripts/checked-examples.ts';

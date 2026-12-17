@@ -1,4 +1,4 @@
-// The playground's persistent item tier (docs/plans/aggressive-caching.md, Phase 8): checked items
+// The playground's persistent item tier (docs/done/aggressive-caching.md, Phase 8): checked items
 // kept in IndexedDB across page loads, in front of the prebuilt chunks. Browser-safe: it takes
 // the database as a parameter, so a test injects a fake and the worker passes `indexedDB`.
 //

@@ -1,4 +1,4 @@
-// The unit cache (docs/plans/aggressive-caching.md, Phase 4): lowering and optimizing against a
+// The unit cache (docs/done/aggressive-caching.md, Phase 4): lowering and optimizing against a
 // cache give the programs they give without one, and an edit lowers and optimizes only the units
 // it can have changed. Bun tests set LAMINAR_VERIFY_IR, so every assembled program here is also
 // verified, lowered and optimized alike.

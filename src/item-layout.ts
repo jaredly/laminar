@@ -1,4 +1,4 @@
-// Source positions in cached items (docs/plans/aggressive-caching.md, Phase 3).
+// Source positions in cached items (docs/done/aggressive-caching.md, Phase 3).
 //
 // An item's key ignores where it is written, so the same text can be stored for one layout of a
 // file and be found again in another: after an edit above it, or a reflow inside it. What was

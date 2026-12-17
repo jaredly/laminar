@@ -1,4 +1,4 @@
-// The on-disk item store (docs/plans/aggressive-caching.md, Phase 6): the second tier behind the
+// The on-disk item store (docs/done/aggressive-caching.md, Phase 6): the second tier behind the
 // item cache for the CLI, a directory of checked items, one file per key.
 //
 // Every entry is a file named by the SHA-256 of its key. A writer writes a private temporary file

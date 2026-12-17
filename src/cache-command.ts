@@ -1,4 +1,4 @@
-// `laminar cache stats` and `laminar cache clear` (docs/plans/aggressive-caching.md, Phase 5).
+// `laminar cache stats` and `laminar cache clear` (docs/done/aggressive-caching.md, Phase 5).
 //
 // The compiler keeps what it makes in stores that outlive a process. Each is a `CacheStore`: it
 // can say what it holds and empty itself, and the command works over a list of them, so a store

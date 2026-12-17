@@ -1,4 +1,4 @@
-// Serialization of checked items (docs/plans/aggressive-caching.md, Phase 2).
+// Serialization of checked items (docs/done/aggressive-caching.md, Phase 2).
 //
 // A checked item is what a cache needs to stand in for checking it: its elaborated definitions
 // and what publishing it changed in the checker. All of it is plain data except `Map` and `Set`

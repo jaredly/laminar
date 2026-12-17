@@ -1,4 +1,4 @@
-// The precompiled item cache the playground ships (docs/plans/aggressive-caching.md, Phase 7):
+// The precompiled item cache the playground ships (docs/done/aggressive-caching.md, Phase 7):
 // the format `scripts/precompile-examples.ts` writes under `dist/web/cache/`, and the
 // `ItemBacking` that reads it in a browser. Browser-safe: it takes the fetch function.
 //

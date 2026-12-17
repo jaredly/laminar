@@ -1,5 +1,5 @@
 // What identifies a build of the compiler, for caches that outlive the process
-// (docs/plans/aggressive-caching.md, Phase 6 and 7).
+// (docs/done/aggressive-caching.md, Phase 6 and 7).
 //
 // The compiler's own sources decide what a check, a lowering or an emit produces, so a digest of
 // them is the version of everything a persistent cache holds: forgetting to bump a constant can

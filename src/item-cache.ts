@@ -1,4 +1,4 @@
-// The item cache (docs/plans/aggressive-caching.md, Phase 3): checked groups of top-level
+// The item cache (docs/done/aggressive-caching.md, Phase 3): checked groups of top-level
 // definitions, kept by what their check depends on, so that checking a file again re-does only
 // what an edit could have changed.
 //

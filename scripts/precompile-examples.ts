@@ -1,4 +1,4 @@
-// Precompile the playground's examples (docs/plans/aggressive-caching.md, Phase 7): check every
+// Precompile the playground's examples (docs/done/aggressive-caching.md, Phase 7): check every
 // picker example once, as the checker worker does when it is selected, and write what the checks
 // stored as immutable, content-addressed chunks under `dist/web/cache/`, with an index from each
 // example to the chunks it reads. Run before `vite build` by `bun run web:build`.

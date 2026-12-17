@@ -2,7 +2,7 @@
 // and answers one request at a time, so its caches (checked items and whole results) persist
 // between edits. The client restarts it only when a request runs past the time limit.
 //
-// The item cache has two more tiers (Phase 8 of docs/plans/aggressive-caching.md), read in this
+// The item cache has two more tiers (Phase 8 of docs/done/aggressive-caching.md), read in this
 // order after memory: what IndexedDB kept of earlier visits, then the precompiled examples the
 // build ships. Both are fetched before a request is checked (`web/item-tiers.ts`), and what a
 // check computes is written back to memory and IndexedDB.

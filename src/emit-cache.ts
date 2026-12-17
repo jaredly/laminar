@@ -1,5 +1,5 @@
 // Emitted artifacts by the optimized program they were emitted from
-// (docs/plans/aggressive-caching.md, Phase 5).
+// (docs/done/aggressive-caching.md, Phase 5).
 //
 // The item cache keeps what checking made, and `UnitIRCache` what lowering and optimizing made of
 // each definition. This keeps what a backend made of the whole optimized program: the TypeScript

@@ -1,4 +1,4 @@
-// Phase 9 of docs/plans/aggressive-caching.md, in a real browser: the built playground's checker
+// Phase 9 of docs/done/aggressive-caching.md, in a real browser: the built playground's checker
 // worker (the `checker.worker-*.js` the page's own bundle starts) runs in headless Chromium, and
 // every picker example is selected in turn, as the playground does it.
 //

@@ -1,4 +1,4 @@
-// An elaboration that says only what its own definition does (docs/plans/aggressive-caching.md,
+// An elaboration that says only what its own definition does (docs/done/aggressive-caching.md,
 // Phase 3).
 //
 // The checker puts every name of the environment in scope as a global binding before it reads a

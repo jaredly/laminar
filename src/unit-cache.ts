@@ -1,4 +1,4 @@
-// Lowered and optimized units by key (docs/plans/aggressive-caching.md, Phase 4).
+// Lowered and optimized units by key (docs/done/aggressive-caching.md, Phase 4).
 //
 // The item cache (`src/item-cache.ts`) keeps what checking a group of items gave. This keeps what
 // the next two stages make of each definition: its `IRUnit` (`lowerTypedUnit`) and the unit the

@@ -1,4 +1,4 @@
-// An elaboration that says only what its own definition does (docs/plans/aggressive-caching.md,
+// An elaboration that says only what its own definition does (docs/done/aggressive-caching.md,
 // Phase 3): the same wherever the definition was checked.
 import { describe, expect, it } from 'bun:test';
 import { canonicalElaboration, isCanonical } from '../src/frontend/canonical-elaboration.ts';
