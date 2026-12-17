@@ -32,6 +32,7 @@
     "web:platforms": "bun scripts/bundle-playground-platforms.ts && bun scripts/bundle-browser-platforms.ts && oxfmt web/bundled-platform-files.ts web/browser-platforms.generated.ts web/browser-platform-views.generated.tsx",
     "web": "vite web",
     "web:build": "vite build web --outDir ../dist/web",
+    "bench:playground": "bun scripts/bench-playground-check.ts",
     "test:wasm": "bun test test/wasm"
   },
   "dependencies": {

@@ -31,7 +31,7 @@ happen once. Phase 6 is optional.
 - **Request ids, not worker termination, cancel stale work.** A hung check is handled by a
   timeout that terminates and respawns the checker.
 
-## Phase 0: baseline and benchmark harness (simple)
+## Phase 0: baseline and benchmark harness (simple) — COMPLETE
 
 Make the numbers reproducible so every later phase can show its win.
 
@@ -179,7 +179,7 @@ verification tests with `LAMINAR_VERIFY_IR=1`.
 
 | phase    | check ms (warm, draw.lm) | elaborations | select+Run checks |
 | -------- | -----------------------: | -----------: | ----------------: |
-| baseline |                     1250 |          292 |                3+ |
+| baseline |                     1217 |          292 |                3+ |
 | 1        |                        — |            — |                 — |
 | 4        |                        — |            — |                 — |
 | 5        |                        — |            — |                 — |
