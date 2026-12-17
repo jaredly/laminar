@@ -30,9 +30,11 @@ likewise a copy of `browser/form.ts`. The two drift (e.g. a `boudnds` export typ
 2. Make the adapter bundleable (complex) - COMPLETE (see Phase 2 findings; as adjusted by Phase 1 findings). Remove or isolate any dependency of
    `browser-host-adapter.ts` that a standalone product cannot carry (`./repl.ts`, `./eval-typed.ts`
    types are type-only; verify). Expose a build-time entry that returns `hostOperations` only.
-3. Split image-draw ops (simple). Move the canvas store and operations from
-   `host/browser/host.ts` into `host/browser/operations.ts`; `host.ts` imports it. Pure refactor;
-   playground behaviour unchanged.
+3. Split image-draw ops (simple) - COMPLETE (as adjusted by Phase 1 findings). Move the canvas store and
+   operations from `examples/platforms/image-draw/host/browser/host.ts` into
+   `examples/platforms/image-draw/host/ts-browser/operations.ts` (pure, no imports; a local `DeclaredThrow`
+   carries the `LaminarThrow` name and `value` the adapter checks structurally); `host.ts` imports it.
+   Pure refactor; playground behaviour unchanged.
 4. Point `ts-browser` at shared ops (complex). Replace `ts-browser/host.ts` with a thin module that
    wraps `operations.ts` via the adapter; keep `index.ts`'s `draw`, `setTarget`, `takeBalance`,
    `reclaim` surface. Fix `Canvas.bounds` symbol naming in the process.
