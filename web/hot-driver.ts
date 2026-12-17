@@ -10,6 +10,8 @@ import type {
     ReplReplayDrop,
 } from '../src/repl.ts';
 import type {
+    HotCellChange,
+    HotCellSwap,
     HotDisagreement,
     HotDocumentSummary,
     HotEngine,
@@ -80,6 +82,8 @@ export type HotSwapCheckResult =
           disagreements: HotDisagreement[];
           survivors: ReplFragment[];
           declared: ReplDeclared[];
+          /** How the candidate's expressions differ from the running document's cells. */
+          cells?: HotCellChange[];
           document?: HotDocumentSummary;
       }
     | { ok: false; message: string };
@@ -90,6 +94,8 @@ export type HotSwapApplyResult =
           changed: string[];
           survivors: ReplFragment[];
           declared: ReplDeclared[];
+          /** What the swap did to the document's cells. */
+          cells?: HotCellSwap;
           document?: HotDocumentSummary;
       }
     | { ok: false; message: string };
@@ -141,6 +147,8 @@ export class HotDriver {
     /** A stopped worker whose already-posted durable events may still arrive. */
     #retained: { worker: HotDriverWorker; platform: string } | undefined;
     #documentSettle: HotDriverSettle | undefined;
+    /** The settle of a document that has ended, in case a swap gives it cells to run again. */
+    #endedSettle: HotDriverSettle | undefined;
     #pendingCell: { request: number; settle: HotDriverSettle } | undefined;
     #pendingCheck: PendingSwap<HotSwapCheckResult> | undefined;
     #pendingApply: PendingSwap<HotSwapApplyResult> | undefined;
@@ -275,6 +283,7 @@ export class HotDriver {
         this.#resolvePendings({ ok: false, message: 'Superseded by a newer operation' });
         this.#pendingCell = undefined;
         this.#documentSettle = undefined;
+        this.#endedSettle = undefined;
     }
 
     /** Start a document on a fresh worker, replacing any previous one. Clears the console. */
@@ -500,6 +509,7 @@ export class HotDriver {
                 this.#publish({ status: 'idle', suspension: undefined });
                 const settle = this.#documentSettle;
                 this.#documentSettle = undefined;
+                this.#endedSettle = settle ?? this.#endedSettle;
                 settle?.({
                     kind: 'document',
                     result: message.result,
@@ -538,6 +548,7 @@ export class HotDriver {
                     disagreements: message.disagreements,
                     survivors: message.survivors,
                     declared: message.declared,
+                    ...(message.cells !== undefined ? { cells: message.cells } : {}),
                     ...(message.document !== undefined ? { document: message.document } : {}),
                 });
                 break;
@@ -558,8 +569,15 @@ export class HotDriver {
                     changed: message.changed,
                     survivors: message.survivors,
                     declared: message.declared,
+                    ...(message.cells !== undefined ? { cells: message.cells } : {}),
                     ...(message.document !== undefined ? { document: message.document } : {}),
                 });
+                if (message.cells?.resumed) {
+                    // The document runs its queued cells, and ends again when they are done.
+                    this.#documentSettle ??= this.#endedSettle;
+                    this.#programStatus = 'running';
+                    this.#publish({ status: 'running' });
+                }
                 break;
             }
             case 'failed':

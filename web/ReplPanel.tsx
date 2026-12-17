@@ -195,6 +195,26 @@ export function ReloadPopover({
                     ))}
                 </ul>
             )}
+            {(proposal.cells?.length ?? 0) > 0 && (
+                <ul className="repl-reload-drops">
+                    {proposal.cells!.map((change, index) => (
+                        <li key={`${change.kind}:${change.line}:${index}`}>
+                            <div className="repl-reload-cell">
+                                document cell, line {change.line}: <strong>{change.kind}</strong>
+                            </div>
+                            <dl className="repl-reload-types">
+                                <dt>prev</dt>
+                                <dd>
+                                    {change.oldText ??
+                                        (change.kind === 'removed' ? change.text : '—')}
+                                </dd>
+                                <dt>new</dt>
+                                <dd>{change.kind === 'removed' ? '—' : change.text}</dd>
+                            </dl>
+                        </li>
+                    ))}
+                </ul>
+            )}
             <div className="repl-reload-actions">
                 <button ref={confirm} type="button" className="primary" onClick={onContinue}>
                     Continue

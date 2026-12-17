@@ -169,7 +169,7 @@ Sub-phases:
     transcript through Run, with failing cells placed at their document lines. The cache key
     includes `cells`. Not covered: the `ts` hot engine has no cells, so on it such a document
     still fails when the runner checks it folded.
-  - A hot swap does not replace queued cells yet (D3).
+  - A hot swap replaces queued cells (D3).
 - D2 (simple) (done): render document cells in the transcript with a "from document" marker.
 
   Landed:
@@ -189,9 +189,48 @@ Sub-phases:
 
   The web checker gap this exposed (a non-unit or broken expression rejected before the run)
   is closed; see the D1 notes. Test: `test/web-hot-session.test.ts` (value and failing cells).
-- D3 (complex): reload semantics. Edited or removed expressions replace their cells; the
+- D3 (complex) (done): reload semantics. Edited or removed expressions replace their cells; the
   proposal prompt lists changes. Interaction with Phase A: nothing to discard when only
   cells change.
+
+  Landed:
+  - `matchDocumentCells` (`src/document-cells.ts`) lines the running document's expressions up
+    with a candidate's by text (a longest common subsequence). Same text keeps the cell; leftovers
+    between kept cells pair off in order as edits; the rest are removed or added.
+  - Hot session: cells have ids that are stable across swaps (a kept cell keeps its id, an edited
+    or added one gets a fresh `doc-N`), and a `started` set instead of a cursor, so the queue is
+    "the cells not started yet". `checkSwap` returns `cells: HotCellChange[]` (added, edited with
+    its old text, removed, each with a document line); `applySwap` adopts the candidate's cells and
+    returns `cells: HotCellSwap` (`changes`, `stale` ids, `layout` of ids and lines, `resumed`).
+    A swap replaces queued cells. If the document had already finished and now has unstarted
+    cells it starts again for them (`resumed`), then completes again. An edited or removed cell that
+    is running finishes unreported (`superseded`). A stopped document does not revive.
+  - Web: the worker forwards `cells` on `swap-checked` and `swapped` and pumps after a resumed
+    swap; `HotDriver` keeps the ended document's settle and reinstates it for a resumed swap.
+    `ReplSession` removes the transcript entries of stale cells, renumbers the lines of kept
+    ones, places a replacement's result at its expression's position among the document entries,
+    and drops every document entry when the document restarts (`Run`, `hot-full`), so a rerun
+    replaces rather than appends. Proposals carry `cells`, and `ReloadPopover` lists them (prev
+    and new text) next to drops and disagreements. When only cells change there is no proposal
+    (nothing is discarded); the reload is announced as `Definitions reloaded; document cells 1
+    edited, 1 added`.
+  - Hot CLI: `:reload` and safe-point reloads report `document cells: ...` and run the queued
+    cells (also for a finished document in `--repl` mode).
+  - Tests: `test/document-cells.test.ts` (matching, session swap before and after the document
+    finished, queued replacement, a document gaining expressions, a stopped document, the CLI),
+    `test/web-hot-session.test.ts` (edit, remove/add, declarations only, proposal listing and
+    Continue, restart replacing instead of appending).
+
+  Decisions and deviations:
+  - Document cells are not stored as `ReplFragment` ledger entries. An expression cell declares
+    nothing, so there is nothing for `replayReplLedger` to replay, and the session already re-runs
+    the document's cells from the document on a `start`/`fullReload`. Ownership is the session's
+    cell list (ids, started set) plus the transcript entry's `origin`, which is what editing
+    replaces.
+  - A replacement's result goes where its expression sits, not at the end of the transcript.
+  - Not covered: the `ts` hot engine has no cells; a swap that turns a running `main` program into
+    a main-less one (or the reverse) keeps the running program and ignores the cells; the
+    superseded running-cell path has no test.
 - D4 (simple): docs. Update `docs/language-guide.md` and the playground help text.
 
 Do D after A–C so the prompt and reload paths are already clean.

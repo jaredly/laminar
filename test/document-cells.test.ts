@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { splitDocumentCells } from '../src/document-cells.ts';
+import { matchDocumentCells, splitDocumentCells } from '../src/document-cells.ts';
+import { runHotCli } from '../src/hot/cli.ts';
 import { createHotSession, type HotStep } from '../src/hot/session.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { HotDriver, type HotDriverEnd, type HotDriverWorker } from '../web/hot-driver.ts';
@@ -125,6 +126,171 @@ describe('the hot session', () => {
     });
 });
 
+// D3 of docs/plans/repl-feedback.md: reloading a document replaces its cells.
+describe('matchDocumentCells', () => {
+    const match = (before: string[], after: string[]) =>
+        matchDocumentCells(
+            before.map((text, i) => ({ id: `doc-${i}`, text, span: { start: 0, end: 0 } })),
+            after.map((text, i) => ({ id: `doc-${i}`, text, span: { start: 0, end: 0 } })),
+        );
+
+    it('keeps unchanged text, pairs edits in place and reports the rest', () => {
+        expect(match(['a', 'b', 'c'], ['a', 'x', 'c'])).toEqual({
+            kept: [
+                [0, 0],
+                [2, 2],
+            ],
+            edited: [[1, 1]],
+            removed: [],
+            added: [],
+        });
+        expect(match(['a', 'b'], ['a', 'b', 'c'])).toMatchObject({ added: [2], removed: [] });
+        expect(match(['a', 'b', 'c'], ['a', 'c'])).toMatchObject({ removed: [1], edited: [] });
+        // An insertion does not disturb the cells after it.
+        expect(match(['a', 'b'], ['a', 'n', 'b']).kept).toEqual([
+            [0, 0],
+            [1, 2],
+        ]);
+    });
+});
+
+describe('reloading a document with cells', () => {
+    const declarations = 'fn f(x) { x + 1 }\n';
+    const hotSession = () => {
+        const output: string[] = [];
+        const session = createHotSession({
+            loadDocument: (text, path) => {
+                const checked = checkPlaygroundSource(text, {
+                    path,
+                    typeErrors: 'defer',
+                    cells: true,
+                });
+                if (checked.diagnostics.length)
+                    return {
+                        ok: false,
+                        message: checked.diagnostics.map((d) => d.message).join('\n'),
+                    };
+                return {
+                    ok: true,
+                    info: {
+                        program: checked.program,
+                        sources: checked.sources,
+                        entry: checked.cells.length > 0,
+                        cells: checked.cells,
+                        checkSource: checked.checkSource,
+                    },
+                };
+            },
+            makeCellChecker: (text, path) =>
+                playgroundPromptChecker(text, { typeErrors: 'defer', path }),
+            stdout: (text) => output.push(text),
+        });
+        const path = '/playground/main.lm';
+        /** Advance to the next cell or the end; polls are skipped. */
+        const next = (): HotStep => {
+            for (let step = session.advance(); ; step = session.advance())
+                if (step.kind !== 'poll') return step;
+        };
+        const swap = (source: string) => {
+            const checked = session.checkSwap(source, path, []);
+            if (!checked.ok) throw new Error(checked.message);
+            return { checked, applied: session.applySwap(checked.token) };
+        };
+        return { session, path, next, swap, output };
+    };
+    const run = (next: () => HotStep): { id: string; value: string }[] => {
+        const ran: { id: string; value: string }[] = [];
+        for (let step = next(); step.kind === 'cell'; step = next())
+            ran.push({
+                id: step.cell.id,
+                value: step.outcome.kind === 'value' ? step.outcome.value : step.outcome.kind,
+            });
+        return ran;
+    };
+
+    it('reruns only the edited expression, with a new cell and the old one stale', () => {
+        const { session, path, next, swap } = hotSession();
+        session.start(`${declarations}f(1)\nf(2)\nf(3)\n`, path);
+        expect(run(next).map((one) => one.value)).toEqual(['2', '3', '4']);
+        expect(session.status().kind).toBe('exited');
+
+        const { checked, applied } = swap(`${declarations}f(1)\nf(20)\nf(3)\n`);
+        // Only cells changed: nothing to discard.
+        expect(checked).toMatchObject({ drops: [], disagreements: [] });
+        expect(checked.cells).toEqual([
+            { kind: 'edited', text: 'f(20)', oldText: 'f(2)', line: 3 },
+        ]);
+        if (!applied.ok) throw new Error('swap failed');
+        expect(applied.cells).toMatchObject({
+            stale: ['doc-1'],
+            resumed: true,
+            layout: [
+                { id: 'doc-0', line: 2 },
+                { id: 'doc-3', line: 3 },
+                { id: 'doc-2', line: 4 },
+            ],
+        });
+        // The document starts again for the edited expression alone.
+        expect(session.status().kind).toBe('running');
+        expect(run(next)).toEqual([{ id: 'doc-3', value: '21' }]);
+        expect(session.status().kind).toBe('exited');
+    });
+
+    it('does not start a document again when only declarations change', () => {
+        const { session, path, next, swap } = hotSession();
+        session.start(`${declarations}f(1)\n`, path);
+        run(next);
+        const { checked, applied } = swap('fn f(x) { x + 2 }\nf(1)\n');
+        expect(checked.cells).toBeUndefined();
+        if (!applied.ok) throw new Error('swap failed');
+        expect(applied.cells).toMatchObject({ changes: [], stale: [], resumed: false });
+        expect(session.status().kind).toBe('exited');
+        expect(next().kind).toBe('idle');
+    });
+
+    it('replaces queued cells: removed ones never run, added ones do', () => {
+        const { session, path, next, swap } = hotSession();
+        session.start(`${declarations}f(1)\nf(2)\nf(3)\n`, path);
+        const first = next();
+        expect(first).toMatchObject({ kind: 'cell', cell: { id: 'doc-0' } });
+
+        const { checked, applied } = swap(`${declarations}f(1)\nf(3)\nf(30)\n`);
+        expect(checked.cells).toEqual([
+            { kind: 'removed', text: 'f(2)', line: 3 },
+            { kind: 'added', text: 'f(30)', line: 4 },
+        ]);
+        if (!applied.ok) throw new Error('swap failed');
+        // The document was still running, so it has not started again; nothing ran, so nothing
+        // is stale.
+        expect(applied.cells).toMatchObject({ stale: [], resumed: false });
+        expect(run(next)).toEqual([
+            { id: 'doc-2', value: '4' },
+            { id: 'doc-3', value: '31' },
+        ]);
+    });
+
+    it('lets a document with no expressions gain them', () => {
+        const { session, path, next, swap } = hotSession();
+        session.start(declarations, path);
+        expect(session.status().kind).toBe('idle');
+        const { applied } = swap(`${declarations}f(1)\n`);
+        if (!applied.ok) throw new Error('swap failed');
+        expect(applied.cells).toMatchObject({ resumed: true });
+        expect(run(next).map((one) => one.value)).toEqual(['2']);
+    });
+
+    it('stops reporting the cells of a stopped document', () => {
+        const { session, path, next, swap } = hotSession();
+        session.start(`${declarations}f(1)\nf(2)\n`, path);
+        next();
+        session.stop();
+        const { applied } = swap(`${declarations}f(1)\nf(2)\nf(3)\n`);
+        if (!applied.ok) throw new Error('swap failed');
+        expect(applied.cells).toBeUndefined();
+        expect(next().kind).toBe('idle');
+    });
+});
+
 const cli = join(import.meta.dir, '../cli/laminar.ts');
 const root = join(import.meta.dir, '..');
 const directory = mkdtempSync(join(tmpdir(), 'laminar-document-cells-'));
@@ -156,6 +322,70 @@ describe('the hot CLI', () => {
         expect(repl.stdout).toContain('2 : Int');
         expect(repl.stdout).toContain('42 : Int');
         expect(repl.status).toBe(0);
+    });
+});
+
+describe('reloading in the hot CLI', () => {
+    it('reports the cell changes and runs only the replaced expression', () => {
+        const before = 'fn f(x) { x + 1 }\nf(1)\nf(2)\n';
+        const after = 'fn f(x) { x + 1 }\nf(1)\nf(20)\n';
+        const watched = { text: before, version: 0 };
+        let out = '';
+        const lines: (string | undefined)[] = [
+            () => {
+                watched.text = after;
+                watched.version += 1;
+                return ':reload';
+            },
+            ':quit',
+        ] as never;
+        const status = runHotCli({
+            file: '/app/main.lm',
+            source: before,
+            repl: true,
+            hotReload: true,
+            host: {
+                loadDocument: (text, path) => {
+                    const checked = checkPlaygroundSource(text, {
+                        path,
+                        typeErrors: 'defer',
+                        cells: true,
+                    });
+                    return {
+                        ok: true,
+                        info: {
+                            program: checked.program,
+                            sources: checked.sources,
+                            entry: checked.cells.length > 0,
+                            cells: checked.cells,
+                            checkSource: checked.checkSource,
+                        },
+                    };
+                },
+                makeCellChecker: (text, path) =>
+                    playgroundPromptChecker(text, { typeErrors: 'defer', path }),
+                readSource: () => watched.text,
+                sourceVersion: () => watched.version,
+            },
+            input: {
+                line: () => {
+                    const next = lines.shift() as unknown;
+                    return typeof next === 'function' ? (next as () => string)() : (next as string);
+                },
+                key: () => undefined,
+                frame: () => undefined,
+            },
+            output: {
+                write: (chunk) => (out += chunk),
+                error: (chunk) => (out += chunk),
+            },
+        });
+        expect(status).toBe(0);
+        expect(out).toContain('document cells: 1 edited');
+        // f(1) and f(2) ran at the start, and only f(20) ran after the reload.
+        expect(out.match(/^2 : Int$/gm)).toHaveLength(1);
+        expect(out.match(/^3 : Int$/gm)).toHaveLength(1);
+        expect(out.match(/^21 : Int$/gm)).toHaveLength(1);
     });
 });
 

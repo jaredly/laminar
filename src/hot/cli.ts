@@ -16,7 +16,7 @@ import type {
     ReplOutcome,
     ReplReplayDrop,
 } from '../repl.ts';
-import { placeDocumentOutcome, type DocumentCell } from '../document-cells.ts';
+import { describeCellChanges, placeDocumentOutcome, type DocumentCell } from '../document-cells.ts';
 import type { HotDisagreement, HotStatus } from './protocol.ts';
 import { createHotSession, type HotDocumentLoader } from './session.ts';
 
@@ -282,6 +282,8 @@ export function runHotCli(options: HotCliOptions): number {
         }
         ledger.splice(0, ledger.length, ...applied.survivors);
         reportApplied(applied.changed);
+        const cells = describeCellChanges(applied.cells?.changes ?? []);
+        if (cells) say(`document cells: ${cells}`);
         return undefined;
     };
 
@@ -315,6 +317,21 @@ export function runHotCli(options: HotCliOptions): number {
         return undefined;
     };
 
+    /** Run the cells a reload queued for a document that had finished, in order. */
+    const runQueuedCells = (): void => {
+        if (session.status().kind !== 'running') return;
+        for (let step = session.advance(); ;) {
+            if (step.kind === 'cell') reportDocumentCell(step.cell, step.outcome);
+            else if (step.kind === 'suspended' && step.suspension.kind === 'input') {
+                const line = options.input.line();
+                if (line === undefined) return;
+                step = session.resume(step.request, line);
+                continue;
+            } else if (step.kind !== 'poll') return;
+            step = session.advance();
+        }
+    };
+
     const promptLoop = (): number => {
         for (;;) {
             write('hot> ');
@@ -324,6 +341,7 @@ export function runHotCli(options: HotCliOptions): number {
             if (!trimmed) continue;
             if (trimmed.startsWith(':')) {
                 if (handleCommand(trimmed) === 'quit') return 0;
+                runQueuedCells();
                 continue;
             }
             submitCell(line);

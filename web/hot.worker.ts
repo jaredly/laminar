@@ -608,6 +608,7 @@ function handleSwapCheck(message: HotSwapCheckRequest): void {
         disagreements: check.disagreements,
         survivors: check.survivors,
         declared: check.declared,
+        ...(check.cells ? { cells: check.cells } : {}),
         ...documentField(check.summary),
     });
 }
@@ -635,8 +636,11 @@ function handleSwapApply(message: HotSwapApplyRequest): void {
         changed: applied.changed,
         survivors: applied.survivors,
         declared: applied.declared,
+        ...(applied.cells ? { cells: applied.cells } : {}),
         ...documentField(applied.summary),
     });
+    // A document that had finished runs its new cells; the pump is idle until it is asked.
+    if (applied.cells?.resumed) schedulePump(generation);
 }
 
 function handleStop(): void {

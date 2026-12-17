@@ -152,6 +152,30 @@ export type HotSuspendedEvent = {
     suspension: HotSuspension;
 };
 
+/**
+ * How an edited document's expressions differ from the ones the session has (docs/plans/
+ * repl-feedback.md, D3). `line` is where the expression starts in the document the change is
+ * read from: the candidate's for an addition or edit, the running document's for a removal.
+ */
+export type HotCellChange = {
+    kind: 'added' | 'edited' | 'removed';
+    text: string;
+    /** The expression an edit replaces. */
+    oldText?: string;
+    line: number;
+};
+
+/** What adopting a candidate did to the document's cells, for the transcript. */
+export type HotCellSwap = {
+    changes: HotCellChange[];
+    /** The cells whose earlier results no longer describe the document (edited or removed). */
+    stale: string[];
+    /** Every cell of the adopted document with its current line, in source order. */
+    layout: { id: string; line: number }[];
+    /** The document had finished and now has cells to run again; its end will be reported again. */
+    resumed: boolean;
+};
+
 /** A candidate was checked: what changed, what would drop, and every disagreement. */
 export type HotSwapCheckedEvent = {
     kind: 'swap-checked';
@@ -162,6 +186,8 @@ export type HotSwapCheckedEvent = {
     disagreements: HotDisagreement[];
     survivors: ReplFragment[];
     declared: ReplDeclared[];
+    /** How the candidate's expressions differ from the running document's cells. */
+    cells?: HotCellChange[];
     /** The candidate's scope summary. */
     document?: HotDocumentSummary;
 };
@@ -174,6 +200,8 @@ export type HotSwappedEvent = {
     changed: string[];
     survivors: ReplFragment[];
     declared: ReplDeclared[];
+    /** What the swap did to the document's cells, when it has any. */
+    cells?: HotCellSwap;
     /** The adopted document's scope summary. */
     document?: HotDocumentSummary;
 };

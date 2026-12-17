@@ -27,7 +27,8 @@ import {
     type ReplDriverWorker,
 } from './repl-driver.ts';
 import { HotDriver, type HotDriverEnd, type HotDriverWorker } from './hot-driver.ts';
-import type { HotDisagreement } from '../src/hot/protocol.ts';
+import type { HotCellChange, HotCellSwap, HotDisagreement } from '../src/hot/protocol.ts';
+import { describeCellChanges } from '../src/document-cells.ts';
 
 /** The part of `Worker` the session uses. */
 export type ReplWorkerLike = ReplDriverWorker;
@@ -68,6 +69,12 @@ const emptyDocument: ReplDocumentState = {
     status: 'idle',
 };
 
+/** What a hot swap announces: the definitions, and the document cells it replaced. */
+const reloadedAnnouncement = (cells: HotCellSwap | undefined): string => {
+    const changes = describeCellChanges(cells?.changes ?? []);
+    return changes ? `Definitions reloaded; document cells ${changes}` : 'Definitions reloaded';
+};
+
 /** A checked definition or import the active scope exposes. */
 export type ReplScopeItem = {
     name: string;
@@ -102,6 +109,8 @@ export type ReplProposal = {
     token?: number;
     /** Why a `hot-full` candidate cannot hot-swap; each names the state's old and new type. */
     disagreements?: HotDisagreement[];
+    /** The document expressions the candidate edits, adds or removes (their cells follow). */
+    cells?: HotCellChange[];
     /** The candidate document that would be activated. */
     source: string;
     /** The editor revision the candidate was checked against. */
@@ -371,6 +380,8 @@ export class ReplSession {
     #engine: ReplCellEngine | undefined = 'reference';
     /** Bumped when the ledger gains or loses a fragment, and on Reset. */
     #ledgerVersion = 0;
+    /** The document's cells in source order, for placing a replaced cell's result. */
+    #documentOrder = new Map<string, number>();
     #proposal: ReplProposal | undefined;
     #preparing: Preparing | undefined;
 
@@ -558,6 +569,7 @@ export class ReplSession {
         const hot = this.#hot;
         if (!hot) return;
         this.#applyHotScope(source, document, survivors, declared, path, automatic);
+        this.#dropDocumentCells();
         this.#engine = engine;
         this.#document = { ...emptyDocument, status: 'running' };
         hot.setPlatform(document.platform ?? defaultPlatformId);
@@ -809,6 +821,54 @@ export class ReplSession {
         if (text === this.#draft) return;
         this.#draft = text;
         this.#publish();
+    }
+
+    /**
+     * After a swap: the results of edited or removed expressions no longer describe the document,
+     * so their entries go (an edited expression's replacement arrives when it runs), and the ones
+     * that stay follow their expressions' new lines and order.
+     */
+    #applyCellSwap(swap: HotCellSwap | undefined) {
+        if (!swap) return;
+        const stale = new Set(swap.stale);
+        const lines = new Map(swap.layout.map((one) => [one.id, one.line]));
+        this.#documentOrder = new Map(swap.layout.map((one, index) => [one.id, index]));
+        if (!this.#cells.some((entry) => entry.origin)) return;
+        this.#cells = this.#cells
+            .filter((entry) => !(entry.origin && stale.has(entry.cell)))
+            .map((entry) => {
+                const line = entry.origin ? lines.get(entry.cell) : undefined;
+                return line === undefined
+                    ? entry
+                    : { ...entry, origin: { kind: 'document', line } };
+            });
+    }
+
+    /** The document's cells restart with it, so the results of the last run go. */
+    #dropDocumentCells() {
+        this.#documentOrder = new Map();
+        if (this.#cells.some((entry) => entry.origin))
+            this.#cells = this.#cells.filter((entry) => !entry.origin);
+    }
+
+    /**
+     * A document cell's result goes where its expression sits among the document's other results,
+     * so a replaced cell takes its predecessor's place; otherwise it follows the transcript.
+     */
+    #insertDocumentCell(entry: ReplCellEntry) {
+        const order = this.#documentOrder.get(entry.cell);
+        const later =
+            order === undefined
+                ? -1
+                : this.#cells.findIndex(
+                      (one) =>
+                          one.origin !== undefined &&
+                          (this.#documentOrder.get(one.cell) ?? -1) > order,
+                  );
+        this.#cells =
+            later < 0
+                ? [...this.#cells, entry]
+                : [...this.#cells.slice(0, later), entry, ...this.#cells.slice(later)];
     }
 
     #trimCells() {
@@ -1110,6 +1170,7 @@ export class ReplSession {
                 declared: check.declared,
                 drops: check.drops,
                 disagreements: check.disagreements,
+                ...(check.cells ? { cells: check.cells } : {}),
                 engine: preparing.engine,
                 ...(preparing.path !== undefined ? { path: preparing.path } : {}),
                 args,
@@ -1145,6 +1206,7 @@ export class ReplSession {
                 survivors: check.survivors,
                 declared: check.declared,
                 drops: check.drops,
+                ...(check.cells ? { cells: check.cells } : {}),
                 engine: preparing.engine,
                 ...(preparing.path !== undefined ? { path: preparing.path } : {}),
                 args,
@@ -1188,7 +1250,8 @@ export class ReplSession {
             hot.getState().status === 'idle'
                 ? this.#document
                 : { ...emptyDocument, status: 'running' };
-        this.#publish('Definitions reloaded');
+        this.#applyCellSwap(applied.cells);
+        this.#publish(reloadedAnnouncement(applied.cells));
         preparing.resolve({ kind: 'activated', entry: true });
         this.#drainAuto();
     }
@@ -1373,6 +1436,7 @@ export class ReplSession {
                 if (this.#driver.getState().status !== 'idle') this.#driver.stop();
                 const hot = this.#ensureHot()!;
                 hot.setPlatform(document.platform ?? defaultPlatformId);
+                this.#dropDocumentCells();
                 this.#hotLive = true;
                 this.#document = { ...emptyDocument, status: 'running' };
                 this.#publish(automatic ? 'Running the edited document' : 'Running the document');
@@ -1503,7 +1567,8 @@ export class ReplSession {
                 hot.getState().status === 'idle'
                     ? this.#document
                     : { ...emptyDocument, status: 'running' };
-            this.#publish('Definitions reloaded');
+            this.#applyCellSwap(applied.cells);
+            this.#publish(reloadedAnnouncement(applied.cells));
             this.#drainAuto();
         });
     }
@@ -1524,6 +1589,7 @@ export class ReplSession {
             proposal.path,
             proposal.automatic,
         );
+        this.#dropDocumentCells();
         this.#engine = proposal.engine;
         this.#document = proposal.document.entry
             ? { ...emptyDocument, status: 'running' }
@@ -1613,7 +1679,7 @@ export class ReplSession {
                 result: { kind: 'outcome', outcome },
                 size: cell.text.length + JSON.stringify(outcome).length,
             };
-            this.#cells = [...this.#cells, entry];
+            this.#insertDocumentCell(entry);
             this.#trimCells();
             this.#publish();
             return;
@@ -1720,6 +1786,7 @@ export class ReplSession {
         this.#promptDeclared = [];
         this.#promptImports = [];
         this.#cells = [];
+        this.#documentOrder = new Map();
         this.#omitted = 0;
         this.#nextCell = 1;
         this.#draft = '';

@@ -594,3 +594,125 @@ it('runs a document with a value cell and a failing cell through the checker', a
     });
     session.dispose();
 }, 20_000);
+
+// D3 of docs/plans/repl-feedback.md: editing a main-less document replaces its cells.
+const reloadDocument = (...expressions: string[]) =>
+    `fn f(x) { x + 1 }\n\n${expressions.join('\n')}\n`;
+
+const documentCells = (session: ReplSession) =>
+    session
+        .getState()
+        .cells.filter((entry) => entry.origin)
+        .map((entry) => [entry.text, entry.origin!.line] as const);
+
+const finishedCells = async (source: string) => {
+    const made = await sessionFor();
+    made.session.setDocumentPath('/playground/reload-cells.lm');
+    await made.session.runDocument(source, { engine: 'reference' });
+    await waitFor(
+        () => made.session.getState().document.status === 'finished',
+        'the document run to finish',
+    );
+    return made;
+};
+
+it('replaces an edited expression cell in place when the document is edited', async () => {
+    const { session, hotWorkers } = await finishedCells(reloadDocument('f(1)', 'f(2)', 'f(3)'));
+    expect(documentCells(session)).toEqual([
+        ['f(1)', 3],
+        ['f(2)', 4],
+        ['f(3)', 5],
+    ]);
+
+    session.setEditorSource(reloadDocument('f(1)', 'f(20)', 'f(3)'));
+    await waitFor(
+        () => documentCells(session).some(([text]) => text === 'f(20)'),
+        'the edited cell to run',
+    );
+    // The old result is gone, the new one sits where the expression is, and only it ran again.
+    expect(documentCells(session)).toEqual([
+        ['f(1)', 3],
+        ['f(20)', 4],
+        ['f(3)', 5],
+    ]);
+    const edited = session.getState().cells.find((entry) => entry.text === 'f(20)');
+    expect(edited?.result).toMatchObject({ kind: 'outcome', outcome: { value: '21' } });
+    // Nothing was discarded, so there is no prompt, but the reload is announced and the document
+    // finishes again.
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().announcement).toBe('Definitions reloaded; document cells 1 edited');
+    await waitFor(() => session.getState().document.status === 'finished', 'the document to end');
+    expect(hotWorkers).toHaveLength(1);
+    session.dispose();
+});
+
+it('drops a removed expression cell, keeps the others and follows their lines', async () => {
+    const { session } = await finishedCells(reloadDocument('f(1)', 'f(2)', 'f(3)'));
+    // Removing the first expression and adding one at the end: the kept ones move up a line.
+    session.setEditorSource(reloadDocument('f(2)', 'f(3)', 'f(4)'));
+    await waitFor(
+        () => documentCells(session).some(([text]) => text === 'f(4)'),
+        'the added cell to run',
+    );
+    expect(documentCells(session)).toEqual([
+        ['f(2)', 3],
+        ['f(3)', 4],
+        ['f(4)', 5],
+    ]);
+    expect(session.getState().announcement).toBe(
+        'Definitions reloaded; document cells 1 added, 1 removed',
+    );
+    // Prompt cells are untouched and numbered as before.
+    expect(await session.submit('1 + 1')).toBe('accepted');
+    expect(session.getState().cells.at(-1)?.cell).toBe('1');
+    session.dispose();
+});
+
+it('does not run the document again when only declarations change', async () => {
+    const { session } = await finishedCells(reloadDocument('f(1)'));
+    session.setEditorSource('fn f(x) { x + 2 }\n\nf(1)\n');
+    await waitFor(
+        () => session.getState().announcement === 'Definitions reloaded',
+        'the definitions to reload',
+    );
+    expect(documentCells(session)).toEqual([['f(1)', 3]]);
+    const first = session.getState().cells[0]!;
+    expect(first.result).toMatchObject({ kind: 'outcome', outcome: { value: '2' } });
+    session.dispose();
+});
+
+it('lists the cell changes in a reload proposal and replaces the cells on Continue', async () => {
+    const { session } = await finishedCells(reloadDocument('f(1)'));
+    expect(await session.submit('fn useF(n) { f(n) }')).toBe('accepted');
+
+    // Removing `f` breaks the prompt cell, so the reload asks; the expression changes with it.
+    session.setEditorSource('2 + 2\n');
+    await waitFor(() => session.getState().proposal?.kind === 'hot-drop', 'the drop proposal');
+    const proposal = session.getState().proposal!;
+    expect(proposal.drops.map((drop) => drop.names)).toContainEqual(['useF']);
+    expect(proposal.cells).toEqual([{ kind: 'edited', text: '2 + 2', oldText: 'f(1)', line: 1 }]);
+    // Nothing changed until Continue.
+    expect(documentCells(session)).toEqual([['f(1)', 3]]);
+
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    await waitFor(
+        () => documentCells(session).some(([text]) => text === '2 + 2'),
+        'the replacement cell',
+    );
+    expect(documentCells(session)).toEqual([['2 + 2', 1]]);
+    expect(session.ledger).toHaveLength(0);
+    session.dispose();
+});
+
+it('replaces the document cells instead of appending when the document restarts', async () => {
+    const { session } = await finishedCells(reloadDocument('f(1)', 'f(2)'));
+    expect(
+        await session.runDocument(reloadDocument('f(1)', 'f(2)'), { engine: 'reference' }),
+    ).toMatchObject({ kind: 'activated' });
+    await waitFor(() => session.getState().document.status === 'finished', 'the rerun to finish');
+    expect(documentCells(session)).toEqual([
+        ['f(1)', 3],
+        ['f(2)', 4],
+    ]);
+    session.dispose();
+});

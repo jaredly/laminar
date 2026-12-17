@@ -144,3 +144,75 @@ export function placeInDocument(
         related: diagnostic.related.map(place),
     };
 }
+
+/** How a reloaded document's expressions line up with the ones the session already has. */
+export type DocumentCellMatch = {
+    /** Same text: the new cell is the old one, and keeps its result. `[old index, new index]`. */
+    kept: [number, number][];
+    /** Same place, different text: the new cell replaces the old one. */
+    edited: [number, number][];
+    /** Old cells with nothing at their place any more. */
+    removed: number[];
+    /** New cells with no old counterpart. */
+    added: number[];
+};
+
+/**
+ * Line the old and new expressions up by text (a longest common subsequence, so inserting or
+ * deleting one expression does not disturb the rest). Between two matched cells, the old and new
+ * leftovers pair off in order as edits; what is left over on either side is removed or added.
+ */
+export function matchDocumentCells(
+    oldCells: readonly DocumentCell[],
+    newCells: readonly DocumentCell[],
+): DocumentCellMatch {
+    const n = oldCells.length;
+    const m = newCells.length;
+    // lcs[i][j]: longest common subsequence of oldCells[i..] and newCells[j..].
+    const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--)
+        for (let j = m - 1; j >= 0; j--)
+            lcs[i]![j] =
+                oldCells[i]!.text === newCells[j]!.text
+                    ? lcs[i + 1]![j + 1]! + 1
+                    : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+    const match: DocumentCellMatch = { kept: [], edited: [], removed: [], added: [] };
+    let i = 0;
+    let j = 0;
+    // The unmatched cells since the last kept pair, paired off when the next one (or the end) comes.
+    let gapOld: number[] = [];
+    let gapNew: number[] = [];
+    const closeGap = (): void => {
+        const paired = Math.min(gapOld.length, gapNew.length);
+        for (let k = 0; k < paired; k++) match.edited.push([gapOld[k]!, gapNew[k]!]);
+        match.removed.push(...gapOld.slice(paired));
+        match.added.push(...gapNew.slice(paired));
+        gapOld = [];
+        gapNew = [];
+    };
+    while (i < n || j < m) {
+        if (i < n && j < m && oldCells[i]!.text === newCells[j]!.text) {
+            closeGap();
+            match.kept.push([i++, j++]);
+        } else if (j >= m || (i < n && lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) {
+            gapOld.push(i++);
+        } else {
+            gapNew.push(j++);
+        }
+    }
+    closeGap();
+    match.edited.sort((a, b) => a[1] - b[1]);
+    match.removed.sort((a, b) => a - b);
+    match.added.sort((a, b) => a - b);
+    return match;
+}
+
+/** One line for a reload's cell changes, such as `1 edited, 1 added`. Empty when none changed. */
+export function describeCellChanges(changes: readonly { kind: string }[]): string {
+    const counts = new Map<string, number>();
+    for (const change of changes) counts.set(change.kind, (counts.get(change.kind) ?? 0) + 1);
+    return ['edited', 'added', 'removed']
+        .filter((kind) => counts.has(kind))
+        .map((kind) => `${counts.get(kind)} ${kind}`)
+        .join(', ');
+}

@@ -31,7 +31,8 @@ import {
     type ReplReplayDrop,
 } from '../repl.ts';
 import type { SourceRegistry } from '../sources.ts';
-import type { DocumentCell } from '../document-cells.ts';
+import { locate } from '../diagnostics.ts';
+import { matchDocumentCells, type DocumentCell } from '../document-cells.ts';
 import type { IRUnit, IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 import {
     collectTypeFingerprintTypes,
@@ -43,7 +44,13 @@ import {
     referencedDefinitions,
     schemeFingerprint,
 } from './fingerprint.ts';
-import type { HotDisagreement, HotStatus, HotSuspension } from './protocol.ts';
+import type {
+    HotCellChange,
+    HotCellSwap,
+    HotDisagreement,
+    HotStatus,
+    HotSuspension,
+} from './protocol.ts';
 import { DefinitionTable } from './table.ts';
 
 /** What a checked document gives the session. */
@@ -125,6 +132,11 @@ export type HotSwapCheck =
           disagreements: HotDisagreement[];
           survivors: ReplFragment[];
           declared: ReplDeclared[];
+          /**
+           * How the candidate's expressions differ from the document's cells: edited and removed
+           * ones replace theirs, added ones are queued. Absent when neither document has cells.
+           */
+          cells?: HotCellChange[];
           /** The candidate's opaque document summary, when its loader supplied one. */
           summary?: unknown;
       }
@@ -137,6 +149,8 @@ export type HotSwapApply =
           changed: string[];
           survivors: ReplFragment[];
           declared: ReplDeclared[];
+          /** What the swap did to the document's cells; absent when it has none. */
+          cells?: HotCellSwap;
           /** The adopted document's opaque summary, when its loader supplied one. */
           summary?: unknown;
       }
@@ -218,6 +232,21 @@ type PendingSwap = {
     declared: ReplDeclared[];
     summary?: unknown;
     checkSource?: string;
+    /** The candidate's cells, matched against the running document's; absent without cells. */
+    cellPlan?: CellPlan;
+};
+
+/** A candidate's expressions reconciled with the document's cells (see `#planCells`). */
+type CellPlan = {
+    /** The candidate's cells: a kept one carries its old id, a new one a fresh id. */
+    cells: DocumentCell[];
+    /** The ids that have started, among the candidate's cells. */
+    started: Set<string>;
+    /** Started cells whose results no longer describe the document. */
+    stale: string[];
+    changes: HotCellChange[];
+    /** The next fresh id after this plan's. */
+    serial: number;
 };
 
 const messageOf = (error: unknown): string =>
@@ -319,8 +348,14 @@ class ReferenceHotSession implements HotSession {
     #entry = false;
     /** What the REPL and document cells are checked on top of (see `HotProgramInfo`). */
     #checkSource: string | undefined;
+    /** The document's expressions, in source order. Their ids stay stable across swaps. */
     #cells: readonly DocumentCell[] = [];
-    #nextCell = 0;
+    /** Whether the document runs its expressions as cells (rather than an entry). */
+    #cellMode = false;
+    /** The cells that have started; the rest are queued, in source order. */
+    #started = new Set<string>();
+    /** The number the next fresh cell id takes. */
+    #cellSerial = 0;
     #cellsEnded = false;
     /** The document cell being run, and how to report its fate. */
     #cellRun:
@@ -328,6 +363,8 @@ class ReferenceHotSession implements HotSession {
               cell: DocumentCell;
               finish: (value: unknown) => ReplOutcome;
               fault: (error: unknown) => ReplOutcome;
+              /** A swap edited or removed it while it ran: its result describes no cell. */
+              superseded: boolean;
           }
         | undefined;
 
@@ -392,11 +429,13 @@ class ReferenceHotSession implements HotSession {
         this.#summary = info.summary;
         this.#checkSource = info.checkSource;
         this.#cells = info.cells ?? [];
+        this.#cellSerial = this.#cells.length;
         this.#registerDefinitions(info.program);
 
         if (this.#cells.length) {
             // The cells are the document's entry; each starts when the one before it ends.
             this.#entry = true;
+            this.#cellMode = true;
             this.#status = this.#statusOf('running');
         } else if (this.#entry) {
             this.#execution = this.#startProgram(info.program, new Set());
@@ -426,6 +465,7 @@ class ReferenceHotSession implements HotSession {
                 if (run) {
                     // A cell's failure is that cell's outcome; the document goes on.
                     this.#cellRun = undefined;
+                    if (run.superseded) return this.advance();
                     return { kind: 'cell', cell: run.cell, outcome: run.fault(error) };
                 }
                 this.#status = this.#statusOf('failed', messageOf(error));
@@ -437,6 +477,7 @@ class ReferenceHotSession implements HotSession {
                 const run = this.#cellRun;
                 if (run) {
                     this.#cellRun = undefined;
+                    if (run.superseded) return this.advance();
                     return { kind: 'cell', cell: run.cell, outcome: run.finish(step.value) };
                 }
                 this.#status = this.#statusOf('exited');
@@ -481,14 +522,15 @@ class ReferenceHotSession implements HotSession {
      * start is reported as that cell's outcome. Returns nothing when a cell is now running.
      */
     #startDocumentCell(): HotStep | undefined {
-        if (!this.#cells.length) return undefined;
-        if (this.#nextCell >= this.#cells.length) {
+        if (!this.#cellMode) return undefined;
+        const cell = this.#cells.find((one) => !this.#started.has(one.id));
+        if (!cell) {
             if (this.#cellsEnded) return { kind: 'idle' };
             this.#cellsEnded = true;
             this.#status = this.#statusOf('exited');
             return { kind: 'complete', value: undefined };
         }
-        const cell = this.#cells[this.#nextCell++]!;
+        this.#started.add(cell.id);
         const check = this.#checker(
             this.#checkSource ?? this.#currentSource ?? '',
             this.#currentPath,
@@ -506,7 +548,12 @@ class ReferenceHotSession implements HotSession {
         } catch (error) {
             return { kind: 'cell', cell, outcome: prepared.fault(error) };
         }
-        this.#cellRun = { cell, finish: prepared.finish, fault: prepared.fault };
+        this.#cellRun = {
+            cell,
+            finish: prepared.finish,
+            fault: prepared.fault,
+            superseded: false,
+        };
         return undefined;
     }
 
@@ -592,6 +639,7 @@ class ReferenceHotSession implements HotSession {
         );
         if (replay.kind === 'aborted') return { ok: false, message: replay.message };
 
+        const cellPlan = this.#planCells(source, info.cells ?? []);
         const token = ++this.#tokenCounter;
         this.#pending = {
             token,
@@ -609,6 +657,7 @@ class ReferenceHotSession implements HotSession {
             declared: replay.declared,
             summary: info.summary,
             ...(info.checkSource !== undefined ? { checkSource: info.checkSource } : {}),
+            ...(cellPlan ? { cellPlan } : {}),
         };
         return {
             ok: true,
@@ -618,6 +667,7 @@ class ReferenceHotSession implements HotSession {
             disagreements,
             survivors: replay.survivors,
             declared: replay.declared,
+            ...(cellPlan?.changes.length ? { cells: cellPlan.changes } : {}),
             summary: info.summary,
         };
     }
@@ -641,12 +691,16 @@ class ReferenceHotSession implements HotSession {
         this.#summary = pending.summary;
         this.#checkSource = pending.checkSource;
         this.#refreshRepl(pending.checkSource ?? pending.source, pending.path, pending.survivors);
+        const cells = pending.cellPlan
+            ? this.#adoptCells(pending.cellPlan, pending.source)
+            : undefined;
 
         return {
             ok: true,
             changed: pending.changed,
             survivors: pending.survivors,
             declared: pending.declared,
+            ...(cells ? { cells } : {}),
             summary: pending.summary,
         };
     }
@@ -677,8 +731,9 @@ class ReferenceHotSession implements HotSession {
     }
 
     stop(): void {
-        // A stopped document runs no further cells.
+        // A stopped document runs no further cells, and a later swap does not revive them.
         this.#cells = [];
+        this.#cellMode = false;
         this.#cellRun = undefined;
         this.#execution = undefined;
         this.#pendingRequest = undefined;
@@ -687,6 +742,102 @@ class ReferenceHotSession implements HotSession {
 
     reset(): void {
         this.#resetState();
+    }
+
+    /**
+     * Reconcile a candidate's expressions with the document's cells without changing anything. An
+     * unchanged expression is the same cell (and has run or not as before); an edited one replaces
+     * its cell, and an added one joins the queue. Returns nothing when the document does not run
+     * its expressions as cells and the candidate has none to start: a program with an entry keeps
+     * running as it is.
+     */
+    #planCells(source: string, candidate: readonly DocumentCell[]): CellPlan | undefined {
+        if (!this.#cellMode && (this.#entry || !candidate.length)) return undefined;
+        const old = this.#cells;
+        const match = matchDocumentCells(old, candidate);
+        const cells: (DocumentCell | undefined)[] = new Array(candidate.length);
+        const oldSource = this.#currentSource ?? '';
+        const line = (text: string, cell: DocumentCell): number =>
+            locate(text, cell.span.start).line;
+        const started = new Set<string>();
+        for (const [from, to] of match.kept) {
+            const id = old[from]!.id;
+            cells[to] = { ...candidate[to]!, id };
+            if (this.#started.has(id)) started.add(id);
+        }
+        let serial = this.#cellSerial;
+        const fresh = (to: number): void => {
+            cells[to] = { ...candidate[to]!, id: `doc-${serial++}` };
+        };
+        const changes: HotCellChange[] = [];
+        const stale: string[] = [];
+        const drop = (from: number): void => {
+            if (this.#started.has(old[from]!.id)) stale.push(old[from]!.id);
+        };
+        for (const [from, to] of match.edited) {
+            fresh(to);
+            drop(from);
+            changes.push({
+                kind: 'edited',
+                text: candidate[to]!.text,
+                oldText: old[from]!.text,
+                line: line(source, candidate[to]!),
+            });
+        }
+        for (const to of match.added) {
+            fresh(to);
+            changes.push({
+                kind: 'added',
+                text: candidate[to]!.text,
+                line: line(source, candidate[to]!),
+            });
+        }
+        for (const from of match.removed) {
+            drop(from);
+            changes.push({
+                kind: 'removed',
+                text: old[from]!.text,
+                line: line(oldSource, old[from]!),
+            });
+        }
+        changes.sort((a, b) => a.line - b.line);
+        return { cells: cells as DocumentCell[], started, stale, changes, serial };
+    }
+
+    /**
+     * Adopt a plan: the candidate's expressions are the document's cells, the ones that have not
+     * run are queued, and a document that had finished starts again for them. An edited cell that
+     * is running now finishes unreported. Its output was already written, and its replacement is
+     * queued.
+     */
+    #adoptCells(plan: CellPlan, source: string): HotCellSwap {
+        this.#cells = plan.cells;
+        this.#started = plan.started;
+        this.#cellSerial = plan.serial;
+        const run = this.#cellRun;
+        if (run && !plan.cells.some((cell) => cell.id === run.cell.id)) run.superseded = true;
+        const queued = plan.cells.some((cell) => !plan.started.has(cell.id));
+        const wasCells = this.#cellMode;
+        let resumed = false;
+        if (plan.cells.length) {
+            this.#cellMode = true;
+            this.#entry = true;
+        }
+        // A document that had finished (or had nothing to run) starts again for the queue.
+        if (queued && (this.#cellsEnded || !wasCells)) {
+            resumed = true;
+            this.#cellsEnded = false;
+        }
+        if (queued && !this.#execution) this.#status = this.#statusOf('running');
+        return {
+            changes: plan.changes,
+            stale: plan.stale,
+            layout: plan.cells.map((cell) => ({
+                id: cell.id,
+                line: locate(source, cell.span.start).line,
+            })),
+            resumed,
+        };
     }
 
     #statusOf(kind: HotStatus['kind'], detail?: string): HotStatus {
@@ -926,7 +1077,9 @@ class ReferenceHotSession implements HotSession {
         this.#entry = false;
         this.#checkSource = undefined;
         this.#cells = [];
-        this.#nextCell = 0;
+        this.#cellMode = false;
+        this.#started = new Set();
+        this.#cellSerial = 0;
         this.#cellsEnded = false;
         this.#cellRun = undefined;
         this.#execution = undefined;
