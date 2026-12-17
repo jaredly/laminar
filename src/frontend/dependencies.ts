@@ -32,6 +32,19 @@ export type PreparedItem<Item extends FlatTopItem = FlatTopItem> = {
     pending?: Decl;
 };
 
+/**
+ * The names an item uses that this file does not define, sorted. They are whatever an
+ * enclosing scope, an import or the prelude provides; which is which is not known here.
+ */
+export type ExternalNames = {
+    /** Value and lens uses. */
+    values: string[];
+    /** Every type name written, including type variables, which no scope defines. */
+    types: string[];
+    /** The `member` of each `receiver.member(args)` candidate, as written or as resolved. */
+    methods: string[];
+};
+
 export type TypeNode = {
     name: string;
     item: TypeDecl;
@@ -40,6 +53,7 @@ export type TypeNode = {
     linear: boolean;
     /** The types of this file that the declaration mentions, in source order. */
     types: number[];
+    external: ExternalNames;
 };
 
 export type FunctionNode = {
@@ -51,10 +65,16 @@ export type FunctionNode = {
     functions: number[];
     /** The types of this file named by its signature, annotations and constructors. */
     types: number[];
+    external: ExternalNames;
 };
 
 /** An expression or test, which uses finished definitions and is never a part of a group. */
-export type UseNode = { index: number; functions: number[]; types: number[] };
+export type UseNode = {
+    index: number;
+    functions: number[];
+    types: number[];
+    external: ExternalNames;
+};
 
 export type Prepared = {
     /** Every item in source order, with each `impl` replaced by its members. */
@@ -198,6 +218,9 @@ export function prepareFile(
                 }),
             ),
         ].sort((a, b) => a - b);
+    /** The names of `found` that `table` does not define. */
+    const outside = (found: Iterable<string>, table: ReadonlyMap<string, number>): string[] =>
+        [...new Set([...found].filter((name) => !table.has(name)))].sort();
     /** Whether `name` is a member of a type: `T.m`, or an identity whose path is nested. */
     const isMemberName = (name: string): boolean => {
         const identity = decodeDeclarationIdentity(name);
@@ -215,15 +238,26 @@ export function prepareFile(
         const short = item.name.slice(item.name.lastIndexOf('.') + 1);
         memberShort.set(short, [...(memberShort.get(short) ?? []), index]);
     }
-    /** The functions `body` refers to where `bound` does not hide them. */
-    const references = (body: Linear, bound: Set<string>): number[] => {
+    /**
+     * What `body` refers to where `bound` does not hide it: the functions of this file, and
+     * the names of values and members it uses that no function here defines.
+     */
+    const references = (
+        body: Linear,
+        bound: Set<string>,
+    ): { functions: number[]; values: string[]; methods: string[] } => {
         const { values, lenses, candidates } = captureUses(body, bound);
-        const found = new Set(resolve([...values, ...lenses], functionIndex));
+        const used = [...values, ...lenses];
+        const found = new Set(resolve(used, functionIndex));
         for (const candidate of candidates) {
             const short = candidate.slice(candidate.lastIndexOf('.') + 1);
             for (const index of memberShort.get(short) ?? []) found.add(index);
         }
-        return [...found].sort((a, b) => a - b);
+        return {
+            functions: [...found].sort((a, b) => a - b),
+            values: outside(used, functionIndex),
+            methods: [...candidates].sort(),
+        };
     };
 
     const types = new Map<number, TypeNode>(),
@@ -243,25 +277,38 @@ export function prepareFile(
                 linear: !!item.linear,
                 // As for functions, a second declaration waits for the first.
                 types: resolve(found, typeIndex).concat(first === index ? [] : [first]),
+                external: { values: [], types: outside(found, typeIndex), methods: [] },
             });
             continue;
         }
         if (pending && item.type !== 'test') typeNames(pending.ann, found);
         if (item.type === 'test') {
             expressionTypeNames(item.body, found);
+            const used = references(item.body, new Set());
             uses.set(index, {
                 index,
-                functions: references(item.body, new Set()),
+                functions: used.functions,
                 types: resolve(found, typeIndex),
+                external: {
+                    values: used.values,
+                    types: outside(found, typeIndex),
+                    methods: used.methods,
+                },
             });
             continue;
         }
         expressionTypeNames(item, found);
         if (item.type !== 'fn' || !item.name) {
+            const used = references(item, new Set());
             uses.set(index, {
                 index,
-                functions: references(item, new Set()),
+                functions: used.functions,
                 types: resolve(found, typeIndex),
+                external: {
+                    values: used.values,
+                    types: outside(found, typeIndex),
+                    methods: used.methods,
+                },
             });
             continue;
         }
@@ -274,8 +321,13 @@ export function prepareFile(
             item,
             ...(pending ? { declaration: pending } : {}),
             index,
-            functions: first === index ? own : resolve([item.name], functionIndex),
+            functions: first === index ? own.functions : resolve([item.name], functionIndex),
             types: resolve(found, typeIndex),
+            external: {
+                values: own.values,
+                types: outside(found, typeIndex),
+                methods: own.methods,
+            },
         });
     }
 

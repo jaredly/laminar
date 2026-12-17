@@ -85,7 +85,7 @@ What it implies for Phases 5 and 6:
 - Cold and warm differ by only about 25 ms (10%) on flow.lm, so the CLI disk store (Phase 6) pays
   off only once check is cached per item. Do Phase 3 before Phase 6.
 
-## Phase 1: item graph and stable keys (complex)
+## Phase 1: item graph and stable keys (complex) — COMPLETE
 
 - Expose from the frontend a per-file item graph: items, SCCs, and the names each SCC references
   (reuse `dependencies.ts`; it already reads names without checking).
@@ -93,6 +93,43 @@ What it implies for Phases 5 and 6:
   above. Include type declarations, impls, derives and constants, which feed other items.
 - Property tests: whitespace/comment edits keep every key; a body edit changes only that item's
   key; a signature edit changes keys of direct users; adding an unrelated item changes nothing.
+
+### Implementation notes
+
+Code: `src/frontend/item-graph.ts` (graph and keys), `src/hot/fingerprint.ts` (interface hash),
+`src/item-interfaces.ts` (checked definitions to published interfaces), `prepareFile` in
+`src/frontend/dependencies.ts` (now records each node's `external` names). Tests:
+`test/item-graph.test.ts`.
+
+- **Graph reuses `checkingOrder`.** `buildItemGraph(prepared)` turns each check unit into an
+  `ItemGroup` (types, functions or one expression/test) with its members, the local definitions
+  it uses outside the group, and the names it uses that the file does not define (`values`,
+  `types`, `methods`). Hashing is over the tree after `prepareFile`, so impl members, constants
+  and derives key like hand-written items.
+- **Normalization is the AST minus `loc`/`end`, with sorted keys.** Each member's `digest` is the
+  hash of that plus its pending signature, computed once at graph build time (Phase 8 can reuse
+  it). Moving an item or editing whitespace/comments leaves keys alone. A `///` doc comment
+  changes only a derived `schema` item, through its description, as it should.
+- **Keys are computed in dependency order from callbacks.** `itemKey(group, salt, published,
+  external)`; `keyItemGraph` drives it, calling `publish(group, key, lookup)` after each group,
+  which in Phase 3 is "check or restore this group and say what its definitions publish". The
+  caller's `salt` carries the options fingerprint and compiler version; `ITEM_KEY_VERSION` is
+  mixed in as well. Without `publish`, every definition publishes its group's key (no cutoff).
+- **Interface hash** (`interfaceFingerprint`): alpha-renamed scheme (`typeKey`, which already
+  covers `needs` and `throws`), effect sets renamed by order met (`typeKey` drops them),
+  quantified count, bounds, rows, `callsOnce`, and the current interface of every type name the
+  scheme mentions. The last is required: a caller that never names a type is still checked against
+  its fields, so a type edit must reach it through its callees' interfaces.
+- **Deviations and decisions.** A type publishes its group key (no cutoff; it has no scheme).
+  A constant publishes its group key too, as its value may be read by users at their check.
+  Recovered and trapped definitions have no interface hash (never cached). `rejects` blocks are
+  not groups: they are not checked as part of the file's graph. Imports arrive as rewritten
+  identities, so `external` names are identities and the caller's lookup maps them to hashes.
+  A `receiver.member(args)` candidate is an external `method` as well as an edge to every local
+  member of that name; the caller hashes all members of that name together.
+- **For Phase 3.** Expression and test items are keyed, but their elaboration ids are positional
+  (`unit/expression/N`), so the codec or restore must rebase them. Interface hashes are computed
+  from `Elaboration.signature`; the checker's `Scheme` is not needed.
 
 ## Phase 2: serialization codec for checked items (complex)
 
