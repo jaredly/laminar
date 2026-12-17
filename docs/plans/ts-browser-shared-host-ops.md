@@ -23,7 +23,7 @@ likewise a copy of `browser/form.ts`. The two drift (e.g. a `boudnds` export typ
 
 ## Phases
 
-1. Investigate assembly (complex). Determine how `ts-browser` assembly resolves `module`/`entry`/
+1. Investigate assembly (complex) - COMPLETE (see Phase 1 findings). Determine how `ts-browser` assembly resolves `module`/`entry`/
    `operations`, whether it can bundle files outside the package (`src/browser-host-adapter.ts`,
    `src/runtime-values.ts`), and what the cache key must include. Write the answer into this plan;
    pick between bundling `src/` into the product or emitting a small adapter-runtime file.
@@ -55,3 +55,96 @@ reference and TypeScript engines.
   phase 1 shows that is unacceptable, fall back to emitting a tiny adapter-runtime file in the
   product and keep `src/browser-host-adapter.ts` as its single source.
 - Handles are `bigint` in the product but may differ in wasm-browser; that profile is unaffected.
+
+## Phase 1 findings
+
+### How assembly resolves `module` / `entry` / `operations`
+
+- `tsSection` (`src/boundary/assemble/manifest.ts`) validates `module` (a directory, `.` allowed), `entry`
+  and `operations` (files). All are platform-root-relative normalized paths: no `..`, no absolute paths,
+  no backslashes. `entry` and `operations` are relative to `module`.
+- `diskInputMaterializer` (`inputs.ts`) is rooted at the platform root. It walks `module` recursively,
+  rejects symlinks, and stages every file at its declared layout (`<module>/<path>`) beside the generated
+  `laminar_generated/` directory. Only `bindings` may come from outside the module tree.
+- There is no bundler. `invokeTs` (`assemble.ts`) runs the pinned `tsc` with
+  `include: [module, 'laminar_generated']`, `rootDir: '.'`, `outDir: 'dist'`, ES2022 modules, bundler
+  resolution, `lib: [ES2022, DOM]` and `types: []`. The whole compiled `dist/` tree is the product (an ES
+  module tree; the entry is `dist/<module>/<entry>.js`). For ABI 1/2, `program.ts` imports the operations
+  module by relative path (`../<module>/<operations>.js`, `emitTsBoundarySource`); for ABI 3 it imports
+  nothing and the host entry calls `createProgram(hostOperations)`.
+- Consequence: anything outside the platform root is unreachable. `src/` is not staged, `tsc` has no
+  `@/` alias, and `include: [module]` compiles every `.ts`/`.tsx` under the module. Making `host/` the
+  module would pull `browser/host.ts` (`@/src/...` imports) and `browser/view.tsx` (no JSX option, no React)
+  into the build and fail it.
+
+### Can the product bundle `src/browser-host-adapter.ts` / `src/runtime-values.ts`?
+
+Not as written, for four independent reasons:
+
+1. Reach: the files are outside the platform root, and `tsc` cannot resolve `@/`. Bundling `src/` would
+   mean a new assembler feature plus a bundler.
+2. Weight: the adapter imports `typed-ir` (value import `wrapperStep`), `browser-platform`
+   (`hostedDefinitions` -> `frontend/identity`), and `runtime-values` (-> `reporting`, `backend/target`,
+   `frontend/display`, `scalars`). The reference-engine half of the adapter is dead weight in a product.
+3. Missing inputs: `createBrowserHostAdapter` needs the checked `ReplHosted` (operation signatures,
+   resources, `hostOperations` symbols) and `program.ints`/`program.imports`. A standalone product has none
+   of them at run time; they exist only at emit time (`boundary.operations[].signature`, `boundary.program`).
+4. Class identity: `program.ts` inlines its own copy of the runtime (`runtimeSource()`), so `LaminarThrow`,
+   `LaminarTrap`, `Char` and `Vector` in a product are different classes from those in
+   `src/backends/ts/runtime.ts`. The adapter's `instanceof LaminarThrow` and `new Vector(...)` would silently
+   fail against the program's classes.
+
+Also, the adapter's `ts` engine codecs target the program's internal runtime values (`{tag, items}`
+boxes, cons-cell lists, `Vector`), which is exactly ABI 3. image-draw's `ts-browser` adapter is ABI 2
+(wire-shaped public values, operations imported as a module namespace by symbol), so the two protocols
+do not match for anything beyond scalars, records and resource handles.
+
+### Chosen approach: emit a small adapter-runtime file; do not bundle `src/`
+
+- Move image-draw's `ts-browser` adapter to `abiVersion: 3`. The host entry builds the operations with the
+  adapter and calls `createProgram(operations)`; `assembly.operations` is no longer needed (a named file is
+  still staged and typechecked, never imported). To verify in phase 2/4: ABI 3 must support the
+  `derive schema` encoders and `platformRunInput(new Vector(...))` that `ts-browser/index.ts` uses (tea-ui
+  and retained-values already use ABI 3 on `ts-browser`).
+- Split `src/browser-host-adapter.ts` into (a) a compile-time plan builder: from each operation's checked
+  signature, `ints` mode, resources and `wrapperStep`, produce a JSON-serializable codec plan per operation;
+  (b) a small dependency-free `ts`-engine interpreter that executes a plan and takes the runtime classes
+  (`LaminarThrow`, `LaminarTrap`, `Char`, `Vector`) as parameters; (c) the reference-engine interpreter,
+  which stays in `src/`. The playground passes `src/backends/ts/runtime.ts`'s classes.
+- At emit time (`emitBoundary`, TS profiles, ABI 3, when the platform declares hosted operations) write
+  `laminar_generated/host-adapter.ts`: the plan as data, plus the verbatim interpreter source (read from one
+  file in `src/`, the same way `runtimeSource()` is inlined), importing the classes from `./program.js`. It
+  exports `createHostOperations(operations)`, which returns the `LmHostOperations` object.
+- The shared plain-JS operations module must live inside the `ts-browser` module directory to be
+  compiled with the product (host files cannot come from outside the module). Put it at
+  `host/ts-browser/operations.ts` (or move `module` to a dedicated directory such as `host/ops/` that holds
+  only pure files) and have the playground's `host/browser/host.ts` import it by relative path. It must be
+  free of `@/src` imports. Instead of importing `LaminarThrow` from `src/`, it throws a platform-local
+  error class; the adapter (both the `src` and the emitted copy) recognizes a thrown declared case
+  structurally (`name === 'LaminarThrow'` with `{tag, items}`, or the injected class) and re-wraps it in the
+  engine's own class. This replaces the earlier "re-export `LaminarThrow` from the adapter" decision.
+
+### What the cache key must include
+
+- The assembly fingerprint (`fingerprint.ts`) already covers: every emitted file hash (including any
+  generated `laminar_generated/host-adapter.ts`), every host file in the declared `module` tree, assets,
+  toolchain/SDK identity, options and environment. Emitting the adapter runtime as a generated file
+  therefore needs no new key input: its interpreter source and plan are in the emitted inventory, so a
+  change to either invalidates the cache, and the plan changes whenever a hosted signature changes.
+- Bundling `src/` would not be covered: `src/` files are not host inputs, and `compilerFingerprint`
+  defaults to the constant `'laminar-boundary-compiler-v1'`. That would need a new key input (a hash of
+  the bundled `src/` files). A further reason to prefer emitting.
+- Reaching files outside the module tree would also need new `hostInputs` entries; the chosen approach
+  keeps everything inside the module tree plus generated files.
+
+### Adjustments to later phases
+
+- Phase 2 becomes: split the adapter into plan builder / `ts` interpreter / reference interpreter,
+  with the interpreter free of `src/` imports and class-injected; emit `host-adapter.ts` for ABI 3
+  TS-profile boundaries with hosted operations. Add tests that the emitted file typechecks and that
+  `ts`-engine results match the in-process adapter.
+- Phase 3 puts the pure operations in the `ts-browser` module directory (not `host/browser/operations.ts`),
+  with the playground importing them from there.
+- Phase 4 switches image-draw `ts-browser` to `abiVersion: 3`, drops the `operations` assembly field and
+  the symbol list drift (`Canvas.bounds` -> `bounds` mapping stays authoritative in `platform.json`), and
+  makes `index.ts` call `createProgram(createHostOperations(operations))`.
