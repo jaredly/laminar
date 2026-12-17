@@ -27,6 +27,7 @@ import (
 
 type rgb = bindings.Lm_e3b365e75d0f0ab84e665918972c8b8c0e59177c507d1427c3ec9a5150914011
 type point = bindings.Lm_486ecee6cb8b71c75ba674ab974a6bdb3f94d607d74af8f01e9bde5b8ff94600
+type size = bindings.Lm_018aa5ae98cc0fdd10255a2f78505fce3ade4fd54125bc7f2e0069a9713da4d9
 type boundsError = bindings.LmE_c342f1a916144445b767507cdc79d9443a3b44feef70451a64ba53d224d646b8
 
 // canvasToPNG encodes the canvas as a deterministic PNG: 8-bit RGBA, filter-0 rows and
@@ -115,6 +116,20 @@ type Host struct {
 
 func fatal(code, message string) *bindings.Fatal {
 	return &bindings.Fatal{Code: code, Message: message}
+}
+
+func (h *Host) Bounds(handle uint64) bindings.LmBoundsOutcome {
+	c := h.canvases[handle]
+	if c == nil {
+		return bindings.LmBoundsOutcome{
+			Status:  bindings.StatusFatal,
+			Failure: fatal("invalid-value", "unknown canvas handle"),
+		}
+	}
+	return bindings.LmBoundsOutcome{
+		Status: bindings.StatusOk,
+		Value:  size{F_7769647468: int64(c.Bounds().Dx()), F_686569676874: int64(c.Bounds().Dy())},
+	}
 }
 
 func (h *Host) Create(width, height int64) bindings.LmCreateOutcome {

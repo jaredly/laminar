@@ -25,6 +25,7 @@
       "profile": "c-native",
       "abiVersion": 2,
       "operations": {
+        "Canvas.bounds": "host_bounds",
         "Canvas.create": "host_create",
         "Canvas.putPixel": "host_put_pixel",
         "Canvas.present": "host_present",
@@ -47,6 +48,7 @@
       "profile": "go-native",
       "abiVersion": 2,
       "operations": {
+        "Canvas.bounds": "Bounds",
         "Canvas.create": "Create",
         "Canvas.putPixel": "PutPixel",
         "Canvas.present": "Present",
@@ -90,6 +92,7 @@
       "profile": "wasm-browser",
       "abiVersion": 2,
       "operations": {
+        "Canvas.bounds": "host_bounds",
         "Canvas.create": "host_create",
         "Canvas.putPixel": "host_put_pixel",
         "Canvas.present": "host_present",

@@ -5,7 +5,7 @@ the platform boundary, expose union constructor functions in the generated glue,
 types across the boundary, and extend `derive schema` to lists, payload unions and recursion. The
 tea-ui example is hopelessly unperformant under the current snapshot-based setup.
 
-It splits into six tasks:
+It splits into the following tasks:
 
 | # | Task | Depends on |
 | --- | --- | --- |
@@ -16,6 +16,7 @@ It splits into six tasks:
 | 05 | [Fast snapshot codecs and a baseline measurement](05-tea-ui-fast-snapshot-codecs.md) | none |
 | 06 | [Retained values and handles (no roundtrip)](06-retained-values-and-handles.md): done on TypeScript as values by reference (ABI 3) | 05 |
 | 07 | [`Option(t)` across the boundary](07-boundary-option.md) | 02, 03 (follow-up) |
+| 08 | [Tuples across the boundary on C and Go](08-boundary-tuples.md) | none (follow-up) |
 
 ## Status
 

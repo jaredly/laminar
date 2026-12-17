@@ -44,6 +44,20 @@ static lm_status fail(lm_failure *failure, const char *code, const char *message
     return LM_STATUS_FATAL;
 }
 
+static lm_status host_bounds(void *context, uint64_t handle, lm_bounds_outcome *out) {
+    (void)context;
+    *out = (lm_bounds_outcome){0};
+    lm_canvas *canvas = (lm_canvas *)(uintptr_t)handle;
+    if (!canvas) {
+        out->status = fail(&out->as.failure, "invalid-value", "unknown canvas handle");
+        return out->status;
+    }
+    out->as.ok.value.f_7769647468 = canvas->width;   /* width */
+    out->as.ok.value.f_686569676874 = canvas->height; /* height */
+    out->status = LM_STATUS_OK;
+    return LM_STATUS_OK;
+}
+
 static lm_status host_create(void *context, int64_t width, int64_t height, lm_create_outcome *out) {
     lm_host_state *host = context;
     *out = (lm_create_outcome){0};
@@ -161,6 +175,7 @@ EMSCRIPTEN_KEEPALIVE int image_draw(const uint8_t *bytes, int length) {
     if (!instance) {
         host_table = (lm_host){
             .context = &state,
+            .host_bounds = host_bounds,
             .host_create = host_create,
             .host_put_pixel = host_put_pixel,
             .host_present = host_present,

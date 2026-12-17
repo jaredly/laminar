@@ -51,9 +51,10 @@ const fatal = (message: string): never => {
 
 const lookup = (handle: bigint): Canvas => live.get(handle) ?? fatal('unknown canvas handle');
 
-export function boudnds(handle: bigint): [number, number] {
-    const canvas = lookup(handle);
-    return [canvas.width, canvas.height];
+/** `Canvas.bounds :: (~Canvas) => {width: Int, height: Int}` */
+export function bounds(handle: bigint): { width: number; height: number } {
+    const { width, height } = lookup(handle);
+    return { width, height };
 }
 
 /** `Canvas.create :: (Int, Int) => mut Canvas` */

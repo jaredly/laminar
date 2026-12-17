@@ -501,7 +501,7 @@ What still needs compiler work:
 | a type nested more than 64 declarations deep without repeating | `boundary/type-too-deep` | not planned |
 | `List(t)` or `Vector(t)` of anything transferable | accepted | none: supported |
 | `Option(t)` | `boundary/unsupported-nominal` on C and Go; accepted on the TypeScript profiles as a nominal sum (`TransferPolicy.allowOption`, a stop-gap so tea-ui's `Model` can hold options) | `Option`'s own public form and its special-casing: [task 07](tasks/07-boundary-option.md) |
-| a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
+| a tuple | `boundary/unsupported-tuple` on C and Go | tuple layout (a closed record already works): [task 08](tasks/08-boundary-tuples.md) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
 | a task, `sleep`, or any suspending operation on a native profile without `"scheduler": true` | `boundary/suspending` | a suspending completion convention and scheduler wakeups, or a runtime that implements the task services itself (as `demo-net`'s Go adapter does) |

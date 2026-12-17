@@ -31,6 +31,7 @@ impl Canvas {
     effect Draw
     type BoundsError = [OutOfBounds({x: Int, y: Int})]
 
+    hosted bounds   :: (~Canvas) => {width: Int, height: Int}
     hosted create   :: (Int, Int) => mut Canvas
     hosted putPixel :: (~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
     hosted present  :: (~Canvas) ={!Draw}> ()

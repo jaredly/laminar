@@ -62,9 +62,9 @@ const drawPixel = (canvas: Canvas, x: number, y: number, { r, g, b, a }: Rgb): b
  */
 function imageDrawOperations(store: Canvases, emit: (event: ImageDrawPlatformEvent) => void) {
     return {
-        'Canvas.bounds': (handle: bigint): [number, number] => {
-            const canvas = lookup(store, handle);
-            return [canvas.width, canvas.height];
+        'Canvas.bounds': (handle: bigint): { width: number; height: number } => {
+            const { width, height } = lookup(store, handle);
+            return { width, height };
         },
         'Canvas.create': (width: number, height: number): bigint => allocate(store, width, height),
         'Canvas.putPixel'(handle: bigint, x: number, y: number, rgb: Rgb): null {
