@@ -179,7 +179,7 @@ Risks carried into Phase 4:
 Implements the Phase 3 decision (option (a)). The cache is an explicit object passed in options, not
 a global. The prototype used globals only to measure.
 
-### Phase 4a: dependency cache in `analyzeProgram` (complex)
+### Phase 4a: dependency cache in `analyzeProgram` (complex) — COMPLETE
 
 - Add `src/checked-dependencies.ts` with a `CheckedDependencyCache` (a class wrapping a `Map` keyed by
   unit source id, each entry holding the unit's text, an options fingerprint, `ModuleInterface`,

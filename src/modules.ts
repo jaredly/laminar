@@ -54,6 +54,12 @@ export type ModuleGraphOptions = {
     platformSelection?: import('./runtime-services.ts').ResolvedPlatformSelection;
     /** Compiler-owned checked module interfaces. No source syntax can register these. */
     moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
+    /**
+     * Reuse (and fill) checked dependency units from earlier calls. Unlike `moduleInterfaces` this
+     * restores everything lowering needs, so the result equals an uncached check. The root is
+     * always checked.
+     */
+    checkedDependencies?: import('./checked-dependencies.ts').CheckedDependencyCache;
     host?: ModuleHost;
     /** Compiler-selected package authority; source paths alone never grant hosted access. */
     validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;
