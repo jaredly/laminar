@@ -926,13 +926,202 @@ tested against this shim, not against a browser). `countElaborationsAsync` was a
   its own `check|<path>` scope).
 - Everything listed above under Run workers.
 
-## Phase 9: verification and rollout (simple)
+## Phase 9: verification and rollout (simple) — COMPLETE
 
-- Benchmarks in `bench:playground`: cold first compile of each example, warm re-check after a
-  one-line body edit, after a signature edit, and after a comment edit. Record a results table here.
-- Headless-browser test that selecting every example touches no miss with the prebuilt cache.
-- Add a CI check that `web:build` output is deterministic and within the size budget.
-- Move this plan to `docs/done/` when complete.
+Achieved: the edit-path benchmark runs over every picker example, the headless browser test
+selects every example in Chromium, and CI builds the playground twice and compares the bytes.
+Deferred: the browser test does not count misses (the page cannot read the worker's cache stats),
+so misses are asserted in Bun instead. Details under the implementation notes.
+
+- Benchmarks: cold first compile of each example, warm re-check after a one-line body edit, after a
+  signature edit, and after a comment edit. Recorded in the results table below. Built as a sibling
+  of `bench:playground` (`bun run bench:edits`, `scripts/bench-edit-checks.ts`), not inside it,
+  because it runs one child process per example for the cold check and takes about 2 minutes.
+- Headless-browser test that selecting every example touches no miss with the prebuilt cache:
+  achieved as a fetch-level test (see below). The repo does have a browser lane; the Phase 8 note
+  that it had none was wrong. `playwright-core` is a dev dependency, CI installs Chromium for the
+  `wasm-direct-browser` gate, and `test/browser/chromium.ts` finds it. The new test reuses that
+  helper and adds no dependency.
+- CI check that `web:build` output is deterministic and within the size budget: achieved
+  (`bun run web:check`, a new `playground-build` job in `.github/workflows/backend.yml`, required by
+  the `backend` gate).
+- Move this plan to `docs/done/` when complete. Left to the caller, as asked.
+
+### Implementation notes
+
+Code: `scripts/bench-edit-checks.ts` (`bench:edits`), `scripts/check-web-build.ts` (`web:check`),
+`test/prebuilt-examples.test.ts` (Bun), `test/web-prebuilt-browser.test.ts` (Chromium). CI:
+`playground-build` in `.github/workflows/backend.yml`.
+
+- **Edit benchmark.** One child process per example, as `bench:playground` does, so the cold check
+  is a true first compile. In that process the text is edited in sequence, and each step is checked
+  against the `ItemCache` the previous step left (what a user typing sees). The edits: body, one
+  number in a statement gets one more digit (else a string literal gets a character; `-` if neither
+  exists); signature, the first top-level `fn` other than `main` is renamed everywhere by whole
+  word, so its signature and its callers change (a rename, not a type change); comment, a line
+  comment at the end. Each row is one run, so the numbers carry noise of roughly 20%; medians are
+  over the rows whose check did not throw.
+- **What the table shows.** A comment edit elaborates nothing, and a body edit elaborates about two
+  definitions, yet a comment re-check still costs about 58 ms: after a cache hit the cost is a
+  per-check floor (parsing, the module graph and key derivation, not elaboration). A signature
+  rename elaborates four to seven definitions (its callers) and costs about 80 ms. Cold medians are
+  about 200 ms. The Phase 3 figure for flow.lm (17 ms warm) was a check of the unedited file; this
+  table is the editing case, so its numbers are higher.
+- **Throwing examples.** 42 examples throw from the check itself (their platform needs a `main`, or
+  the file is a platform fragment), as they do in the playground and as precompile counts them.
+  Their rows are marked `(throws)` and left out of the medians. Some edits make an example that
+  checks cleanly throw (renaming a function a platform calls breaks its requirement); those cells
+  are marked too, so the signature column is only meaningful on the rows that do not throw.
+- **Offline cache check (Bun).** `test/prebuilt-examples.test.ts` reads `dist/web/cache` from disk,
+  checks every picker example as the playground does (`typeErrors: 'defer'`, its path) against an
+  `ItemCache` whose only tier is the prebuilt chunks, and reads its `stats`. Result: 60 examples
+  check with no diagnostic, and every one hits with zero misses. The other 49 (42 throw, 7 have
+  diagnostics) may miss; their 82 misses are items they never store, as designed. The test fails if
+  the index was built from other sources (`bundleVersion()` differs), so it cannot pass on a stale
+  build.
+- **Browser test (Chromium).** Serves `dist/web` from Bun, opens the page, waits for its network to
+  settle, and starts the page's own checker worker (`checker.worker-*.js`, found from the page's
+  script). Then it selects each of the 109 examples in turn (an inspection request carrying the
+  example's id). Asserted per selection: every chunk fetched is one the example's index entry lists,
+  and every fetch succeeds. Asserted for the run: the chunks fetched are exactly the chunks the index
+  lists (100 of 100). Result: 109 of 109 answered, median 44 ms per selection, max 875 ms; 49 replies
+  carry an inspection error (the same examples that do not check cleanly).
+- **What the browser test does not show.** The worker's miss count is `ItemCache.stats`, which the
+  page cannot read. Exposing it would add a field to the inspection reply for a test, so it was not
+  done; the misses are asserted in Bun instead, against the same chunks and the same version. The
+  browser test shows that the worker in Chromium reads the chunks the index names and no others.
+- **Size and determinism (CI).** `bun run web:check` clears `dist/web`, builds it, clears it again,
+  builds again, and compares the SHA-256 of every file. Result: 107 files, identical. The size budget
+  is enforced by the precompile step, which exits non-zero over budget (4.59 MiB gzipped against a
+  6 MiB limit; largest chunk 0.31 MiB against 1.5 MiB; at most 6 chunks per example against 12). It
+  takes about 34 s. Vite does not empty an out directory outside its root, so the check clears
+  `dist/web` first; without that, stale worker files from earlier builds stay in it.
+- **Open finding, not changed here.** The precompile reports 20 conflicting items: keys that two
+  examples store with different bytes, where the first writer is kept. A key that does not determine
+  its item would be a correctness risk for the later example that reads it. None of the 60 clean
+  examples showed a miss, so the zero-miss result does not show this is harmless; it is worth a look
+  before a deploy relies on the cache.
+
+### Results (`bun run bench:edits`, ms)
+
+Median over the examples whose cold check did not throw (67 examples): cold 199, body 67,
+signature 79, comment 58. Cells marked `(diag)` have a different diagnostics count from cold's.
+
+| example | cold | body | signature | comment | elaborations cold / body / sig / comment | diagnostics |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| benchmarks/adler32-packed.lm | 193 | 57 | 53 | 37 | 18 / 2 / 4 / 0 | 0 |
+| benchmarks/adler32-view.lm | 199 | 55 | 48 | 33 | 18 / 2 / 4 / 0 | 0 |
+| benchmarks/adler32.lm | 166 | 51 | 46 | 32 | 14 / 2 / 4 / 0 | 0 |
+| benchmarks/avl-tree.lm | 475 | 115 | 110 | 79 | 48 / 2 / 4 / 0 | 0 |
+| benchmarks/crc32.lm | 187 | 59 | 49 | 31 | 18 / 2 / 4 / 0 | 0 |
+| benchmarks/fnv1a32.lm | 174 | 55 | 46 | 29 | 16 / 2 / 4 / 0 | 0 |
+| benchmarks/hash-map.lm | 320 | 79 | 73 | 50 | 32 / 2 / 4 / 0 | 0 |
+| benchmarks/heap-indexed.lm | 258 | 70 | 61 | 46 | 24 / 2 / 4 / 0 | 0 |
+| benchmarks/heap-swap.lm | 251 | 67 | 64 | 50 | 22 / 2 / 4 / 0 | 0 |
+| benchmarks/heap.lm | 258 | 66 | 61 | 47 | 24 / 2 / 4 / 0 | 0 |
+| benchmarks/mergesort.lm | 309 | 73 | 69 | 50 | 30 / 2 / 4 / 0 | 0 |
+| benchmarks/ring-queue.lm | 257 | 64 | 58 | 44 | 26 / 2 / 4 / 0 | 0 |
+| benchmarks/zlib-stored-packed.lm | 304 | 80 | 71 | 61 | 26 / 2 / 4 / 0 | 0 |
+| benchmarks/zlib-stored.lm | 298 | 72 | 72 | 51 | 24 / 2 / 4 / 0 | 0 |
+| examples/1-plain-fns.lm | 92 (throws) | 35 (throws) | 37 (throws) | 29 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/2-little-lens.lm | 94 (throws) | 36 (throws) | 39 (throws) | 30 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/bump.lm | 86 (throws) | 38 (throws) | 39 (throws) | 30 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/deep-update.lm | 101 (throws) | 41 (throws) | 43 (throws) | 33 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/dual-share.lm | 102 (throws) | 41 (throws) | 38 (throws) | 32 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/errors.lm | 221 | 5 (throws) | 4 (throws) | 6 (throws) | 21 / 0 / 0 / 0 | 0 |
+| **examples/flow.lm** | 541 | 120 | 136 | 112 | 76 / 1 / 5 / 0 | 0 |
+| examples/generic.lm | 109 (throws) | 37 (throws) | 34 (throws) | 28 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/guess-my-number.lm | 181 | 60 | 66 | 59 | 15 / 1 / 3 / 0 | 0 |
+| examples/mandelbrot-pure.lm | 240 | 74 | 91 | 59 | 24 / 1 / 7 / 0 | 0 |
+| examples/mandelbrot.lm | 247 | 76 | 97 | 60 | 24 / 1 / 7 / 0 | 0 |
+| examples/method-calls.lm | 179 | 62 | - | 51 | 24 / 2 / - / 0 | 0 |
+| examples/platforms/async-demo/deadlock.lm | 180 | - | 38 (throws) | 33 (throws) | 16 / - / 0 / 0 | 0 |
+| examples/platforms/async-demo/main.lm | 193 | 101 | 39 (throws) | 25 (throws) | 18 / 4 / 0 / 0 | 0 |
+| examples/platforms/async-demo/outstanding.lm | 190 | 96 | 42 (throws) | 29 (throws) | 18 / 4 / 0 / 0 | 0 |
+| examples/platforms/author-walkthrough/apps/draws.lm | 100 | 37 | 26 (throws) | 19 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/author-walkthrough/apps/env-escape.lm | 110 | 39 | 30 (throws) | 25 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/author-walkthrough/apps/env-invalid.lm | 109 | 43 | 32 (throws) | 23 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/author-walkthrough/apps/env.lm | 120 | 53 | 36 (throws) | 26 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/author-walkthrough/apps/hello.lm | 90 | 30 | 21 (throws) | 14 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/author-walkthrough/apps/lookup.lm | 118 | 49 | 35 (throws) | 24 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/author-walkthrough/apps/union-attempt.lm | 110 | 39 | 31 (throws) | 24 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/demo-io/apps/bad-bound.lm | 116 | 46 | 31 (throws) | 28 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/demo-io/apps/bad-byte.lm | 123 | 56 | 43 (throws) | 28 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/demo-io/apps/conformance.lm | 163 | 79 | 46 (throws) | 31 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/demo-io/apps/missing-file.lm | 127 | 46 | 36 (throws) | 28 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/demo-io/apps/probe.lm | 132 | 51 | - | 40 | 9 / 2 / - / 0 | 0 |
+| examples/platforms/demo-net/apps/conformance.lm | 340 | 110 | 130 | 97 | 30 / 2 / 6 / 0 | 0 |
+| examples/platforms/go-http/apps/server.lm | 359 | 86 | 85 | 86 | 37 / 1 / 3 / 0 | 0 |
+| examples/platforms/go-http/apps/trap.lm | 272 | 89 | 42 (throws) | 41 (throws) | 24 / 5 / 0 / 0 | 1 |
+| examples/platforms/hello-cli/draw.lm | 1282 | 253 | 252 | 226 | 152 / 2 / 4 / 0 | 0 |
+| examples/platforms/hello-cli/main.lm | 84 | 29 | - | 21 | 9 / 2 / - / 0 | 0 |
+| examples/platforms/image-draw-panel/panel.lm | 1492 | 294 | 318 | 273 | 165 / 2 / 4 / 0 | 0 |
+| examples/platforms/portable-cli/apps/hello.lm | 90 | 28 | 22 (throws) | 15 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/portable-cli/main.lm | 74 (throws) | 21 (throws) | 2 (throws) | 2 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/restricted/apps/read.lm | 118 | 49 | 35 (throws) | 25 (throws) | 9 / 2 / 0 / 0 | 0 |
+| examples/platforms/restricted/cross/fs-portable.lm | 10 (throws) | 4 (throws) | 5 (throws) | 4 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/restricted/cross/fs-restricted.lm | 114 | 45 | 34 (throws) | 26 (throws) | 10 / 2 / 0 / 0 | 0 |
+| examples/platforms/restricted/cross/fs-walkthrough.lm | 13 (throws) | 9 (throws) | 7 (throws) | 11 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/restricted/cross/portable.lm | 103 | 38 | 28 (throws) | 23 (throws) | 10 / 3 / 0 / 0 | 1 |
+| examples/platforms/restricted/cross/restricted.lm | 114 | 50 | 39 (throws) | 30 (throws) | 10 / 3 / 0 / 0 | 1 |
+| examples/platforms/restricted/cross/walkthrough.lm | 113 | 49 | 41 (throws) | 32 (throws) | 10 / 3 / 0 / 0 | 1 |
+| examples/platforms/retained-values/apps/ledger/main.lm | 165 | 61 | 29 (throws) | 22 (throws) | 21 / 2 / 0 / 0 | 0 |
+| examples/platforms/sqlite-repl/apps/repl.lm | 105 (throws) | 63 (throws) | 61 (throws) | 65 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite-repl/apps/trap.lm | 136 (throws) | 57 (throws) | 55 (throws) | 55 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/bank-abort.lm | 105 (throws) | 52 (throws) | 53 (throws) | 52 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/bank-verify.lm | 125 (throws) | 61 (throws) | 56 (throws) | 58 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/bank.lm | 143 (throws) | 81 (throws) | 95 (throws) | 97 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/busy.lm | 123 (throws) | 70 (throws) | 64 (throws) | 65 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/errors.lm | 126 (throws) | 72 (throws) | 73 (throws) | 61 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/escape.lm | 113 (throws) | 49 (throws) | 50 (throws) | 48 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/hello.lm | 100 (throws) | 53 (throws) | 50 (throws) | 48 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/int-range.lm | 102 (throws) | 60 (throws) | 54 (throws) | 55 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/notes.lm | 135 (throws) | 66 (throws) | 63 (throws) | 79 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/params.lm | 109 (throws) | 64 (throws) | 61 (throws) | 97 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/query.lm | 129 (throws) | 78 (throws) | 77 (throws) | 71 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/report.lm | 145 (throws) | 73 (throws) | 87 (throws) | 96 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/statements.lm | 174 (throws) | 82 (throws) | 91 (throws) | 72 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/apps/types.lm | 129 (throws) | 75 (throws) | 76 (throws) | 69 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/capture-db.lm | 100 (throws) | - | 54 (throws) | 50 (throws) | 0 / - / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/capture-statement.lm | 103 (throws) | 60 (throws) | 59 (throws) | 59 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/close-borrowed-db.lm | 114 (throws) | - | 60 (throws) | 56 (throws) | 0 / - / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/control-manual-statement.lm | 106 (throws) | 58 (throws) | 57 (throws) | 55 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/control-scoped.lm | 105 (throws) | 52 (throws) | 52 (throws) | 56 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/double-finalize.lm | 122 (throws) | 51 (throws) | 49 (throws) | 46 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/dup-db.lm | 96 (throws) | - | 51 (throws) | 50 (throws) | 0 / - / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/finalize-borrowed-statement.lm | 106 (throws) | 48 (throws) | 52 (throws) | 48 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/leaked-connection.lm | 95 (throws) | 52 (throws) | 49 (throws) | 50 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/leaked-statement.lm | 102 (throws) | 52 (throws) | 50 (throws) | 49 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/owned-db-across-throw.lm | 102 (throws) | 49 (throws) | 49 (throws) | 46 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/return-borrowed-db.lm | 108 (throws) | - | 49 (throws) | 47 (throws) | 0 / - / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/return-statement.lm | 103 (throws) | 55 (throws) | 53 (throws) | 52 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/statement-across-throw.lm | 111 (throws) | 50 (throws) | 48 (throws) | 49 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/sqlite/leaky/statement-in-record.lm | 99 (throws) | 53 (throws) | 50 (throws) | 49 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/platforms/stepper/apps/counter/main.lm | 110 | 35 | 17 (throws) | 12 (throws) | 15 / 1 / 0 / 0 | 0 |
+| examples/platforms/tea-ui/apps/counter/main.lm | 1490 | 338 | 146 (throws) | 119 (throws) | 170 / 2 / 0 / 0 | 0 |
+| examples/platforms/tea-ui/apps/fatal/main.lm | 1485 | 361 | 138 (throws) | 131 (throws) | 169 / 6 / 0 / 0 | 1 |
+| examples/platforms/tea-ui/apps/form/main.lm | 2031 | 475 | 164 (throws) | 153 (throws) | 195 / 2 / 0 / 0 | 0 |
+| examples/platforms/tea-ui/apps/todo/main.lm | 1855 | 442 | 191 (throws) | 130 (throws) | 188 / 2 / 0 / 0 | 0 |
+| examples/platforms/text-game/apps/smoke.lm | 202 | 92 | 27 (throws) | 21 (throws) | 27 / 6 / 0 / 0 | 0 |
+| examples/platforms/text-game/apps/snake-game.lm | 381 | 155 | 156 | 126 | 40 / 6 / 4 / 0 | 0 |
+| examples/platforms/worker-queue/apps/jobs.lm | 312 | 115 | 124 | 97 | 26 / 2 / 4 / 0 | 1 |
+| examples/platforms/worker-queue/apps/trap.lm | 318 | 169 | 56 (throws) | 49 (throws) | 29 / 15 / 0 / 0 | 4 |
+| examples/records.lm | 11 (throws) | 4 (throws) | 97 (throws) | 32 (throws) | 0 / 0 / 0 / 0 | 0 |
+| examples/server-bounded.lm | 555 | 156 | 156 | 165 | 68 / 2 / 4 / 0 | 0 |
+| examples/server-pool.lm | 543 | 153 | 154 | 132 | 68 / 2 / 4 / 0 | 0 |
+| examples/server-workers.lm | 589 | 158 | 160 | 150 | 72 / 2 / 4 / 0 | 0 |
+| examples/server.lm | 509 | 157 | 159 | 172 | 64 / 2 / 4 / 0 | 0 |
+| examples/snake.lm | 331 | 84 | 92 | 58 | 27 / 1 / 5 / 0 | 0 |
+| examples/tic-tac-toe-pure.lm | 300 | 84 | 110 | 69 | 25 / 1 / 6 / 0 | 0 |
+| examples/tic-tac-toe.lm | 332 | 98 | 135 | 79 | 25 / 1 / 6 / 0 | 0 |
+| examples/unions.lm | 121 (throws) | 49 (throws) | 54 (throws) | 40 (throws) | 0 / 0 / 0 / 0 | 0 |
+| generic | 149 | 52 | 51 | 36 | 18 / 4 / 6 / 0 | 0 |
+| hello | 130 | 46 | 50 | 35 | 18 / 2 / 6 / 0 | 0 |
+| repl | 142 | 56 | 56 | 36 | 20 / 6 / 6 / 0 | 0 |
+
+- Deferred: the browser test does not count misses (see above); a real IndexedDB measurement in a
+  browser (Phase 8 noted it); the 20 conflicting items; a signature edit that changes a type, which
+  would need a type-aware edit.
 
 ## Risks and open questions
 
