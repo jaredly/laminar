@@ -22,7 +22,7 @@ import {
     type FormControl,
     type FormValue,
     type FormValues,
-} from './form.ts';
+} from '../ts-browser/form.ts';
 import {
     imageDrawPlatformReducer,
     type ImageDrawPlatformEvent,

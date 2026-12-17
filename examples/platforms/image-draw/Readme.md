@@ -117,10 +117,12 @@ configuration allocates no canvas.
 | --- | --- | --- | --- |
 | `local:image-draw/c-native` | `c-native` | executable | 2 |
 | `local:image-draw/go-native` | `go-native` | executable | 2 |
-| `local:image-draw/ts-browser` | `ts-browser` | embedded module | 2 |
+| `local:image-draw/ts-browser` | `ts-browser` | embedded module | 3 |
 | `local:image-draw/wasm-browser` | `wasm-browser` | embedded bundle | 2 |
 
-ABI 2 is required because the hosted signatures name a resource. `platform.json` declares the
+The native and `wasm-browser` adapters use ABI 2, which carries the resource handles as wire values.
+`ts-browser` uses ABI 3: it declares no operations module, and its `host/ts-browser/host.ts` binds the
+shared `host/ts-browser/operations.ts` through the generated `createHostOperations`. `platform.json` declares the
 complete module inventory, the two entry wrappers, the linker imports/`entry.lm`, both adapters
 and their host sources. The linker-injected `Driver` import is package-private; only `Canvas` and
 `Rgb` are part of the documented application surface.
@@ -173,8 +175,8 @@ the TypeScript host reclaims canvases). Native and Node products keep `single`.
 
 `ts-browser` builds with the pinned TypeScript compiler (DOM lib, ES modules); `wasm-browser` needs
 `emcc` (`-sMODULARIZE -sEXPORT_ES6 -sEXIT_RUNTIME=0 -sENVIRONMENT=web,node`; the Node environment lets
-the same bundle run headlessly). The `ts-browser` form builder and `form.js` in the Wasm host walk
-the same descriptor and are intentionally kept in step.
+the same bundle run headlessly). The `ts-browser` form builder (`host/ts-browser/form.ts`, also used by the playground) and `form.js` in the
+Wasm host walk the same descriptor; `form.js` is a separate copy, kept in step by hand.
 
 ## Conformance corpus
 
@@ -211,8 +213,8 @@ decoder, so the codes agree except where a front end owns the failure (`canonica
 from the built `host/ts-browser` product: `host.ts` (worker-safe: `Canvas.create` handle table,
 `putPixel`, one 32x24 RGBA `pixels` event per `present`, `release`, `Driver.report`, and an
 `entryCall` that hands the view's canonical bytes to `platformRunInput`), `state.ts` (pixels,
-reports, exit status) and `view.tsx` + `form.ts` (a form built from the `Config` schema descriptor
+reports, exit status) and `view.tsx` (a form built from the `Config` schema descriptor
 carried in the document summary, per-field `code:path` errors from the generated `encodeInput`, the
-Run button and the canvas). Engines are `reference` and `ts`; a configuration is encoded on the main
+Run button and the canvas). The operations that `host.ts` binds are the pure `host/ts-browser/operations.ts`, and the form builder is `host/ts-browser/form.ts`; the standalone product compiles both, so the playground and the product share one copy of each. Engines are `reference` and `ts`; a configuration is encoded on the main
 thread and rejected values never start a run. The runnable application is
 `examples/platforms/image-draw-panel/panel.lm` (an application needs its own package root).

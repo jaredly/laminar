@@ -65,7 +65,7 @@
     {
       "id": "local:image-draw/ts-browser",
       "profile": "ts-browser",
-      "abiVersion": 2,
+      "abiVersion": 3,
       "operations": {
         "Canvas.bounds": "bounds",
         "Canvas.create": "create",
@@ -81,8 +81,7 @@
       "product": "embedded",
       "assembly": {
         "module": "host/ts-browser",
-        "entry": "index.ts",
-        "operations": "host.ts"
+        "entry": "index.ts"
       }
     },
     {

@@ -1,5 +1,7 @@
 // `emitBoundary`: inventory generated code and a declarative assembly recipe. This adapter
 // supplies the TypeScript runtime text from disk; browser callers can use `source.ts` directly.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { stableHash, stableHashBytes } from '@/src/stable-hash.ts';
 import { runtimeSource } from '@/src/backends/ts/build.ts';
 import { LM_WASM_RECURSIVE_STACK_BYTES } from '@/src/backend/boundary-wire.ts';
@@ -21,7 +23,8 @@ import { planWasmBoundary } from './plan.ts';
 import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
 import { BRIDGE_VERSION } from '@/src/backends/wasm/bridge.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
-import { isCProfile, isDirectWasmProfile } from '../types.ts';
+import { isCProfile, isDirectWasmProfile, isReferenceAbi } from '../types.ts';
+import { generateHostAdapter, needsHostAdapter } from './host-adapter.ts';
 import { emitCBoundarySource, emitGoBoundarySource, emitTsBoundarySource } from './source.ts';
 import type {
     AssemblyRecipe,
@@ -47,6 +50,14 @@ export type {
     RecipeSourceRoot,
     SchemaArtifactFile,
 } from './types.ts';
+
+let cachedInterpreterSource: string | undefined;
+/** The dependency-free host adapter interpreter, embedded verbatim in a generated product. */
+const hostInterpreterSource = (): string =>
+    (cachedInterpreterSource ??= readFileSync(
+        fileURLToPath(new URL('../../browser-host-interpreter.ts', import.meta.url)),
+        'utf8',
+    ));
 
 const textFile = (path: string, role: EmittedFileRole, text: string): EmittedFile => {
     const bytes = new TextEncoder().encode(text);
@@ -294,6 +305,17 @@ export function emitBoundary(
             textFile('laminar_generated/program.ts', 'source', program),
             ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
             textFile('laminar_generated/program-bindings.json', 'binding', bindingsJson),
+            // ABI 3 hands operations to `createProgram`; the plain-value adapter spares a host
+            // from writing engine values (docs/plans/ts-browser-shared-host-ops.md).
+            ...(isReferenceAbi(boundary.abiVersion) && needsHostAdapter(boundary)
+                ? [
+                      textFile(
+                          'laminar_generated/host-adapter.ts',
+                          'source',
+                          generateHostAdapter(boundary, hostInterpreterSource()),
+                      ),
+                  ]
+                : []),
         );
         const stagedEntry = joinRelative(moduleStage, entry);
         recipe = {
