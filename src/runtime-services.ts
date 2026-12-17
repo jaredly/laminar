@@ -8,6 +8,7 @@ import {
     typeKey,
     ownershipFits,
     type IRScheme,
+    type IRUnit,
     type TypedProgram,
 } from './typed-ir/typed-ir.ts';
 import { nativeSemantics, type NativeSemantics } from './native-semantics.ts';
@@ -293,20 +294,32 @@ export function runtimeDefinition(program: TypedProgram, definition: string): st
         : definition;
 }
 
+/**
+ * Every definition a unit instantiates: each object in it that names one with `arguments`. A
+ * frozen unit is scanned once, whichever program it is in (lowered units are shared by programs).
+ */
+const instantiated = new WeakMap<IRUnit, ReadonlySet<string>>();
+function referencedDefinitions(unit: IRUnit): ReadonlySet<string> {
+    const known = instantiated.get(unit);
+    if (known) return known;
+    const found = new Set<string>();
+    const visit = (value: unknown): void => {
+        if (!value || typeof value !== 'object') return;
+        if ('definition' in value && 'arguments' in value)
+            found.add((value as { definition: string }).definition);
+        for (const child of Object.values(value)) visit(child);
+    };
+    visit(unit);
+    if (Object.isFrozen(unit)) instantiated.set(unit, found);
+    return found;
+}
+
 /** Spawn uses the compiler's ordinary detached-call instruction, behind a checked wrapper. */
 export function installRuntimeWrappers(program: TypedProgram): TypedProgram {
     for (const binding of program.runtimeAuthority?.bindings ?? []) {
         if (binding.service !== 'task.spawn') continue;
-        const referenced = (value: unknown): boolean => {
-            if (!value || typeof value !== 'object') return false;
-            if (
-                'definition' in value &&
-                'arguments' in value &&
-                (value as { definition: string }).definition === binding.operation
-            )
-                return true;
-            return Object.values(value).some(referenced);
-        };
+        const referenced = (unit: IRUnit): boolean =>
+            referencedDefinitions(unit).has(binding.operation);
         if (!program.units.some(referenced)) {
             program.imports = program.imports.filter((i) => i.definition !== binding.operation);
             continue;
@@ -322,7 +335,7 @@ export function installRuntimeWrappers(program: TypedProgram): TypedProgram {
             called = `${id}/called`,
             returned = `${id}/returned`,
             result = `${id}/closure`;
-        const unit: import('./typed-ir/typed-ir.ts').IRUnit = {
+        const unit: IRUnit = {
             id,
             definition: id,
             signature: binding.signature,

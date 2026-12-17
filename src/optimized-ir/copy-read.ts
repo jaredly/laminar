@@ -112,10 +112,12 @@ function retireReadLoans(unit: IRUnit): void {
         unit.loans = unit.loans.filter((l) => l !== loan);
     }
 }
+/** Reads only the unit; `native/dup` is recognized by the definition name its own instance has. */
+export function canonicalizeUnitCopyReads(unit: IRUnit): void {
+    rewriteRoot(unit.entry);
+    unit.functions.forEach((f) => rewriteRoot(f.body));
+    retireReadLoans(unit);
+}
 export function canonicalizeCopyReads(program: TypedProgram): void {
-    for (const unit of program.units) {
-        rewriteRoot(unit.entry);
-        unit.functions.forEach((f) => rewriteRoot(f.body));
-        retireReadLoans(unit);
-    }
+    program.units.forEach(canonicalizeUnitCopyReads);
 }

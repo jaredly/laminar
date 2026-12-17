@@ -10,8 +10,9 @@
 // load), lower (typed IR), optimize (prepareProgram), emit (backend lowering and code or binary
 // emission; for the reference backend this is evaluating the typed program). `bun run
 // bench:playground` runs both reports. `--cached` runs the second report with an item cache
-// shared by the iterations of a process (docs/plans/aggressive-caching.md, Phase 3): iteration 1
-// fills it, so cold is a first check and warm is a check that restores what it can.
+// shared by the iterations of a process (docs/plans/aggressive-caching.md, Phases 3 and 4):
+// iteration 1 fills it, so cold is a first check, lowering and optimization and warm is one that
+// restores or reuses what it can.
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename, join } from 'node:path';
@@ -24,6 +25,7 @@ import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
+import { installRuntimeWrappers } from '../src/runtime-services.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerOptimizedTs } from '../src/backends/ts/lower.ts';
 import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
@@ -108,9 +110,22 @@ function measureIteration(
     t.graph = Math.max(0, graphMs - parseMs);
     const [checked, analyzeMs] = timed(() => analyzeProgram(root, { ...options, itemCache }));
     t.check = Math.max(0, analyzeMs - graphMs);
-    const [lowered, lowerMs] = timed(() => lowerCheckedProgram(checked));
+    // With an item cache the program is lowered through it (so its units are cached units), and
+    // a platform application's is assembled from that as the platform pipeline does, rather than
+    // being the one program the platform pipeline lowered once.
+    const [program, lowerMs] = timed(() => {
+        const lowered = lowerCheckedProgram(checked);
+        if (!platformProgram) return lowered;
+        if (!itemCache) return platformProgram;
+        const assembled = {
+            ...lowered,
+            units: [...lowered.units],
+            imports: [...lowered.imports],
+            runtimeAuthority: platformProgram.runtimeAuthority,
+        };
+        return installRuntimeWrappers(assembled);
+    });
     t.lower = lowerMs;
-    const program = platformProgram ?? lowered;
     if (backend === 'reference') {
         const [, evalMs] = timed(() => executeTypedProgram(program));
         t.emit = evalMs;

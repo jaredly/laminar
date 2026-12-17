@@ -30,6 +30,7 @@ import {
 import { collectLayout, layoutRebase, rebaseValue } from './item-layout.ts';
 import type { ModuleGraphOptions } from './modules.ts';
 import { stableHash } from './stable-hash.ts';
+import { UnitIRCache } from './unit-cache.ts';
 import type { Scheme } from './frontend/types.ts';
 import type { TypeDecl } from './frontend/ast.ts';
 
@@ -71,6 +72,8 @@ export type ItemCacheOptions = {
      */
     maxDefinitions?: number;
     backing?: ItemBacking;
+    /** The most lowered, and the most optimized, units kept (`UnitIRCache`). */
+    maxUnits?: number;
 };
 
 export const DEFAULT_MAX_DEFINITIONS = 4000;
@@ -79,12 +82,15 @@ export const DEFAULT_MAX_DEFINITIONS = 4000;
 export class ItemCache {
     readonly version: string;
     readonly stats: ItemCacheStats = { hits: 0, misses: 0, stores: 0, rebased: 0, evictions: 0 };
+    /** What lowering and optimizing make of the definitions this cache holds (Phase 4). */
+    readonly units: UnitIRCache;
     readonly #entries = new Map<string, CheckedItem>();
     readonly #maxDefinitions: number;
     readonly #backing: ItemBacking | undefined;
     #weight = 0;
 
-    constructor({ version = '', maxDefinitions, backing }: ItemCacheOptions = {}) {
+    constructor({ version = '', maxDefinitions, backing, maxUnits }: ItemCacheOptions = {}) {
+        this.units = new UnitIRCache(maxUnits);
         this.version = version;
         this.#maxDefinitions = maxDefinitions ?? DEFAULT_MAX_DEFINITIONS;
         this.#backing = backing;
@@ -136,6 +142,7 @@ export class ItemCache {
 
     clear(): void {
         this.#entries.clear();
+        this.units.clear();
         this.#weight = 0;
     }
 
@@ -293,6 +300,22 @@ export class UnitItems {
         );
     }
 
+    /**
+     * Tell the unit cache what each definition of a group is: the group's key, which of its
+     * definitions, and the id it has (a test or top-level expression is renamed on a restore).
+     * Where it is written is not part of that, as a lowered unit holds it apart.
+     */
+    #identify(position: number, definitions: readonly AnalysisDefinition[]): void {
+        const base = this.#keys[position]!;
+        definitions.forEach((definition, i) => {
+            if (isElaboration(definition))
+                this.#cache.units.identify(
+                    definition,
+                    stableHash(`${base}\0${i}\0${definition.id}`),
+                );
+        });
+    }
+
     #layout(position: number): number[] {
         const { prepared, groups } = this.graph;
         return collectLayout(
@@ -375,6 +398,7 @@ export class UnitItems {
             this.#cache.set(key, item);
         }
         for (const [ref, hash] of item.published) this.#interfaces.set(ref, hash);
+        if (group.kind !== 'types') this.#identify(position, item.definitions);
         return group.kind === 'types'
             ? []
             : group.members.map(({ index }, i) => [index, item.definitions[i]!]);
@@ -405,12 +429,9 @@ export class UnitItems {
                 ]);
             });
         for (const [ref, hash] of published) this.#interfaces.set(ref, hash);
-        this.#cache.set(this.#keys[position]!, {
-            definitions,
-            delta,
-            published,
-            layout: this.#layout(position),
-        });
+        const layout = this.#layout(position);
+        this.#cache.set(this.#keys[position]!, { definitions, delta, published, layout });
+        this.#identify(position, definitions);
         this.#cache.stats.stores++;
     }
 

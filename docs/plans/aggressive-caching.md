@@ -344,7 +344,7 @@ missed; `elaborated` counts `ElaborationBuilder.finish` calls, including the pla
   restored or checked; nothing but the single-file editor path reads them, and that path takes
   no cache.
 
-## Phase 4: incremental lowering and optimization (complex)
+## Phase 4: incremental lowering and optimization (complex) — COMPLETE
 
 - `lowerTypedUnit` is already per definition. Cache `IRUnit` by item key, so `lowerTypedProgram`
   only lowers misses and installs runtime wrappers once.
@@ -355,6 +355,132 @@ missed; `elaborated` counts `ElaborationBuilder.finish` calls, including the pla
   call recognition) either depends on the callee's interface hash only, or its key includes the
   callee's body key. Decide per pass and document it.
 - Verification (`LAMINAR_VERIFY_IR`) still runs on the assembled program in tests.
+
+### Implementation notes
+
+Code: `src/unit-cache.ts` (`UnitIRCache`, `ImportIndex`, `optimizedUnit`), per-unit passes in
+`src/optimized-ir/` (`simplifyUnit`, `canonicalizeUnitCopyReads`, `canonicalizeUnitNativeCalls`,
+`optimizeTypedProgram` in `optimize.ts`, `freezeFresh` in `walk.ts`), `SchemeSource` and
+`findScheme` in `src/typed-ir/typed-ir.ts`, `lowerTypedProgram`'s `cache` argument and `unitOrigins`
+in `src/typed-ir/lower-typed.ts`. Tests: `test/unit-cache.test.ts` (shares `settled`, `canonical`
+and `difference` with `test/item-cache.test.ts` through `test/cache-equivalence.ts`). Benchmark:
+`bun run bench:playground -- --cached` now lowers through the cache and assembles a platform
+application's program from that, so its optimize and emit stages see cached units.
+
+- **One object, owned by the item cache.** `ItemCache.units` is a `UnitIRCache`; the host still
+  passes one `itemCache` and `analyzeProgram` returns it, so `lowerCheckedProgram(checked)` lowers
+  through it with no new option. The cache is told what each definition is (`identify`, by
+  `UnitItems.restore`/`store`: `H(group item key, index in group, elaboration id)`), and the key is
+  carried through the two places that copy an elaboration (`qualify` in `frontend.ts`, `named` in
+  `module-check.ts`; `derive`). An elaboration with no key (recovered, trapped, the test lowering
+  of `checkProgramTests`, the single-file paths) is lowered as before.
+- **Lowering dependence: recorded reads, not a hash of callee interfaces.** `lowerTypedUnit` reads
+  its elaboration (which the item key stands for) and, through `findScheme`, `constructorsOfType`,
+  `nominalCase` and `semanticDomain`, the program's imports. Those helpers now take `Schemes`
+  (an array, or a `SchemeSource`); the cache lowers against an indexed, recording source, and an
+  entry keeps what was asked and what it was told (`[kind, name, digest]`). It is used only if
+  the imports now answer the same. This is exact whatever lowering comes to read (a hand-argued
+  "interface hash of the callees" would have missed a type's constructor list read for a `...rest`
+  arm), and unrelated imports do not matter: adding a function re-lowers only that function. As a
+  side effect an indexed lookup replaces the array scan of every `constructorsOfType` call.
+- **Layout is not in the key.** A lowered unit says where its definition is only in `origins`
+  (the one `loc` in a unit; recovered and trapped units are never cached), so a unit held for
+  another layout of the file is returned with `origins` of the current elaboration
+  (`placed`: a shallow frozen copy, which the cache then holds). A comment on top of a file moves
+  every item and re-lowers and re-optimizes none of them. The optimized cache does the same
+  (the passes do not touch `origins`; a hit copies the input's origins, so nothing is shared
+  between a program and the optimized form of it).
+- **Optimizer: per unit, keyed by unit content.** `optimizeTypedProgram` validates and clones
+  everything but the units (`{...input, units: []}`), runs each unit through `optimizedUnit`, and
+  builds the facts over the assembled body. A unit is cached only if the unit cache lowered it:
+  that set a tag (cache plus content key `H(lowering key, recorded reads)`) on the frozen unit,
+  found in a `WeakMap`, so `prepareProgram` keeps its signature and any program built from cached
+  units (platform assembly, wrappers installed on a copy) benefits. The optimized key is
+  `(OPTIMIZER_VERSION, passes enabled, content key)`. Every other unit (wrappers, hand-built test
+  programs) is cloned, optimized and frozen every time.
+- **Per-pass decision (documented in `src/unit-cache.ts`).** Alias/branch/dead-constant
+  simplification, copy-read canonicalization (including `retireReadLoans`) and native-call
+  canonicalization each read the one unit. What they know of a callee is its definition name,
+  which the unit's own `Instance` carries (`native/dup`, `directCall` natives), plus the table in
+  `native-semantics.ts`, which is the compiler's own (bump `OPTIMIZER_VERSION` with it). There is
+  no inlining pass in this stage (specialization, which does look across units, is Phase 5's
+  whole-program territory). So no key includes a callee's interface hash or body key; the
+  optimized unit is a function of its own content. The test applies the three per-unit passes
+  alone to a copy of each unit and requires the cached optimized unit.
+- **Whole-program facts are rebuilt.** `indexProgram` (use counts, checked-error and storage
+  permissions, completion summaries, instruction facts, `nodes`) is made for every program from
+  the assembled body: about 3 ms on `flow.lm`, of which the node walk is about 1.4 ms. Making its
+  per-unit parts cacheable is possible (use counts, `provenance`) but the cross-unit ones are not,
+  and 3 ms did not justify splitting the contract of `ProgramIndex`. The freeze of the result no
+  longer walks the whole program: `freezeFresh` stops at frozen objects, and cached units arrive
+  frozen.
+- **Verification.** `verifyTypedProgram(input)`, `verifyOptimizedProgram(result)` (which recomputes
+  `indexProgram` and compares) and the lowering-time `verifyElaboration` and `verifyTypedProgram`
+  run as before, on the whole assembled program, under `LAMINAR_VERIFY_IR` (set by Bun tests); only
+  `verifyElaboration` is skipped for a unit that is not lowered again, as it ran when it was.
+- **Runtime wrappers.** `installRuntimeWrappers` scanned every unit's whole object graph for each
+  `task.spawn` binding on every program; it now scans a frozen unit once (`referencedDefinitions`,
+  a `WeakMap` over the shared units). The wrapper unit itself is a function of the binding alone,
+  is one instruction long, and is still built per program (untagged, so also optimized per
+  program).
+- **Equivalence property.** As Phase 3's: a cached lowering equals lowering `canonicalElaboration`
+  of an uncached check, and an optimized program from cached units equals the optimized program of
+  those. The test (`over every example`) runs every picker example cold and warm through one cache
+  and compares both programs (canonical form, as in Phase 3) with the uncached, settled pipeline,
+  and the reference evaluator's outcome of each (bounded by `maxSteps`, since a few examples run
+  until stopped). Other cases: the unit read-set, the optimizer alone-per-unit property, sharing
+  and freezing, the `maxUnits` bound, and the counter tests below.
+
+Counter test (`editing one item of a large file`, 126 units; each row checked against an uncached
+lower and optimize of the same text):
+
+| edit                                          | lowered | optimized | reused |
+| --------------------------------------------- | ------: | --------: | -----: |
+| first compile                                 |     126 |       126 |      0 |
+| nothing                                       |       0 |         0 |    126 |
+| body of `base`, interface unchanged           |       1 |         1 |    125 |
+| `base` returns another type (3 users follow)  |       6 |         6 |    120 |
+| `user1` body, interface unchanged             |       1 |         1 |    125 |
+| an unrelated function added                   |       1 |         1 |    126 |
+| comments and blank lines everywhere           |       0 |         0 |    126 |
+
+### Results
+
+`bun run bench:playground -- --cached`, `flow.lm` (ts and wasm), one process, ms cold / warm. Phase 3
+cells are from its table, the rest from this run (uncached rows are Phase 0's method on the new
+code: `prepared.program` lowered once by the platform pipeline).
+
+| Stage    | uncached (ts)  | Phase 3 (ts) | Phase 4 (ts)    | Phase 4 (wasm)  |
+| -------- | -------------: | -----------: | --------------: | --------------: |
+| check    |      196 / 176 |     191 / 17 |       209 / 19  |       197 / 17  |
+| lower    |          4 / 3 |            - |         3 / 1   |         3 / 1   |
+| optimize |        66 / 60 |            - |        27 / 10  |        22 / 9   |
+| emit     |          5 / 1 |            - |         5 / 1   |        30 / 20  |
+| total    |      283 / 253 |    279 / 86  |       257 / 38  |       265 / 55  |
+
+- Optimize falls from about 60 ms to about 10 ms warm (Phase 0's 53 ms). A cold run is also
+  faster (27 against 66 ms), as the per-unit path does no whole-program graph walks. Warm `flow.lm`
+  on ts is 38 ms in total (Phase 3: 86, Phase 0: 242); on wasm 55 ms (Phase 3: 166, Phase 0: 321).
+- Most of what is left of optimize is the facts and the freeze of them. The wasm emit cell is not
+  comparable with the uncached row: the units that come out of a cached check are canonical, with
+  the dead global bindings of Phase 3 removed, and concrete lowering walks bindings (uncached
+  elaborations of the same program take 124 ms against 29 ms there; the optimized programs are
+  not equal until the uncached one is `settled`). Phase 5 will want to report it separately.
+
+### Deferred
+
+- Per-unit caching of `indexProgram`'s facts and `nodes` (see above), and of the whole-program
+  verification, which is a test-time cost.
+- A persistent form of `UnitIRCache`: entries are live frozen objects in memory (as the item cache
+  holds them), with `LOWERING_VERSION`, `OPTIMIZER_VERSION` and the item cache's compiler version
+  in their keys so that a store can use them, but there is no codec for an `IRUnit` yet. Phase 6
+  and 7 decide whether they are stored or recomputed from the cached items (lowering is 1 to 4 ms
+  for `flow.lm`, so recomputing is probably right; the optimized form is the one worth storing).
+- Byte equality with uncached output (Phase 3's follow-up of making the checker's own output
+  canonical) would let the equivalence tests drop `settled`.
+- The wrapper unit of `installRuntimeWrappers`, and the lowering of `checkProgramTests` (a test's
+  program is lowered for each test from `checked.elaborations`, without the cache), are not
+  cached.
 
 ## Phase 5: backend emission caching (complex)
 

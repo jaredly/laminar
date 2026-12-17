@@ -864,19 +864,25 @@ export function analyzeUnit(
             docs: options.docs,
             itemChecking: options.itemChecking,
         });
-        const qualify = (e: Elaboration): Elaboration => ({
-            ...e,
-            sourceId: source.id,
-            ...(e.traps
-                ? {
-                      traps: e.traps.map((t) => ({
-                          ...t,
-                          trapPath: source.path,
-                          diagnostic: place(t.diagnostic),
-                      })),
-                  }
-                : {}),
-        });
+        const units = options.itemChecking?.cache.units;
+        const qualify = (e: Elaboration): Elaboration => {
+            const result: Elaboration = {
+                ...e,
+                sourceId: source.id,
+                ...(e.traps
+                    ? {
+                          traps: e.traps.map((t) => ({
+                              ...t,
+                              trapPath: source.path,
+                              diagnostic: place(t.diagnostic),
+                          })),
+                      }
+                    : {}),
+            };
+            // The same definition, said to be in this file: the unit cache's key stands for both.
+            units?.derive(e, result);
+            return result;
+        };
         // A cause that came with an import already says which file it is in.
         const place = (d: Diagnostic): Diagnostic => ({
             ...d,

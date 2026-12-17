@@ -400,10 +400,29 @@ export type IRScheme = {
     callsOnce?: readonly number[];
     type: SemanticType;
 };
+/**
+ * What lowering asks of a program's imports. An array answers by scanning. An index answers by
+ * lookup, and the unit cache (`src/unit-cache.ts`) uses one that records what was asked, so that
+ * a cached lowered unit can be checked against the imports it is wanted with.
+ */
+export interface SchemeSource {
+    /** The first import for `definition`. */
+    scheme(definition: string): IRScheme | undefined;
+    /** The tags of the constructors that make the nominal type `name`, in declared order. */
+    constructors(name: string): string[];
+}
+export type Schemes = readonly IRScheme[] | SchemeSource;
+const isSource = (imports: Schemes): imports is SchemeSource => !Array.isArray(imports);
+/** The import for `definition`. */
+export const findScheme = (imports: Schemes, definition: string): IRScheme | undefined =>
+    isSource(imports)
+        ? imports.scheme(definition)
+        : (imports as readonly IRScheme[]).find((i) => i.definition === definition);
 /** The tags of the constructors that make the nominal type `name`, in declared order. */
-export const constructorsOfType = (imports: readonly IRScheme[], name: string): string[] => {
+export const constructorsOfType = (imports: Schemes, name: string): string[] => {
+    if (isSource(imports)) return imports.constructors(name);
     const prefix = `constructor/${name}/`;
-    return imports.flatMap((i) =>
+    return (imports as readonly IRScheme[]).flatMap((i) =>
         i.definition.startsWith(prefix) ? [i.definition.slice(prefix.length)] : [],
     );
 };
@@ -412,11 +431,11 @@ export const constructorsOfType = (imports: readonly IRScheme[], name: string): 
  * with the type's arguments filled in.
  */
 export function nominalCase(
-    imports: readonly IRScheme[],
+    imports: Schemes,
     type: SemanticType & { tag: 'con' },
     tag: string,
 ): SemanticType[] | undefined {
-    const scheme = imports.find((i) => i.definition === `constructor/${type.name}/${tag}`)?.type;
+    const scheme = findScheme(imports, `constructor/${type.name}/${tag}`)?.type;
     if (scheme?.tag !== 'fn' || scheme.result.tag !== 'plain' || scheme.result.value.tag !== 'con')
         return undefined;
     const filled = new Map(

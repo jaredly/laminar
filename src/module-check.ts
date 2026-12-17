@@ -735,7 +735,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     ...bindings.get(unit)!.types,
                 ]),
             });
-            const named = (definition: AnalysisDefinition): AnalysisDefinition => {
+            const display = (definition: AnalysisDefinition): AnalysisDefinition => {
                 if (isElaboration(definition))
                     return {
                         ...definition,
@@ -768,6 +768,13 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     diagnostic: report([definition.diagnostic])[0]!,
                     ...(sourceId ? { trapPath: graph.sources.get(sourceId).path } : {}),
                 };
+            };
+            // Display names are a function of the definition, so what a unit cache knows of one
+            // it knows of the other.
+            const named = (definition: AnalysisDefinition): AnalysisDefinition => {
+                const result = display(definition);
+                itemCache?.units.derive(definition, result);
+                return result;
             };
             const firstElaboration = elaborations.length;
             elaborations.push(...checked.executable.map(named));
@@ -994,6 +1001,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         rootBindings: bindings.get(graph.root)!,
         rootScope: scopeBindings.get(graph.root)!,
         elaborations,
+        itemCache,
         imports: [...imports.values()],
         hostedDeclarations: [...analyses.values()].flatMap((a) => a.hostedDeclarations),
         root: analyses.get(graph.root)!,
@@ -1018,6 +1026,7 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
             checked.imports,
             [...nominalTypes.values()],
             checked.runtimeAuthority,
+            checked.itemCache?.units,
         );
         // Retained aliases may reference canonical types from transitive imports.
         // Public abstract definitions override private backing definitions.

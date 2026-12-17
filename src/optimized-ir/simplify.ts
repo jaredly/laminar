@@ -3,6 +3,7 @@ import {
     nestedBlocks,
     type Instruction,
     type IRBlock,
+    type IRUnit,
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
 import { scalarCopyType } from '../typed-ir/place-semantics.ts';
@@ -168,9 +169,12 @@ function simplifyRoot(root: IRBlock): void {
     }
 }
 
+/** Reads only the unit: no pass here looks at another unit's body or interface. */
+export function simplifyUnit(unit: IRUnit): void {
+    simplifyRoot(unit.entry);
+    unit.functions.forEach((fn) => simplifyRoot(fn.body));
+}
+
 export function simplifyProgram(body: TypedProgram): void {
-    for (const unit of body.units) {
-        simplifyRoot(unit.entry);
-        unit.functions.forEach((fn) => simplifyRoot(fn.body));
-    }
+    body.units.forEach(simplifyUnit);
 }
