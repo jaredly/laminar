@@ -38,7 +38,7 @@ likewise a copy of `browser/form.ts`. The two drift (e.g. a `boudnds` export typ
 4. Point `ts-browser` at shared ops (complex) - COMPLETE (see Phase 4 findings). Replace `ts-browser/host.ts` with a thin module that
    wraps `operations.ts` via the adapter; keep `index.ts`'s `draw`, `setTarget`, `takeBalance`,
    `reclaim` surface. Fix `Canvas.bounds` symbol naming in the process.
-5. Share the form builder (simple). Delete `ts-browser/form.ts`; `ts-browser/index.ts` imports
+5. Share the form builder (simple) - COMPLETE (see Phase 5 findings). Delete `ts-browser/form.ts`; `ts-browser/index.ts` imports
    `host/browser/form.ts` (it must stay free of `laminar_generated` imports, which it already is
    apart from the descriptor argument). Reconcile the 253 vs 100 line difference first.
 6. Tests and docs (simple). Update `test/platforms/image-draw-form.test.ts`, `phase5-*` tests and
@@ -230,3 +230,25 @@ move to ABI 3 fixes `ts-browser`; the `c-native`, `go-native` and `wasm-browser`
   those files (30) are all other adapters: `c-native`, `go-native` and `wasm-browser` still declare
   ABI 2 without `Canvas.bounds` (`platform/operation-bindings`), so any test that prepares them
   fails, including the native-vs-ts-browser pixel comparison. Needs a separate fix.
+
+## Phase 5 findings
+
+- The 253 vs 100 line gap is not a behaviour difference. `host/browser/form.ts` is the whole form
+  module: the `formModel` control builder plus the value half the playground view needs
+  (`initialValues`, `rebaseValues`, `configValue`, `encodeForm`, the `SOME` key). The 100-line copy
+  held only the control builder, which `ts-browser/index.ts` is the sole consumer of (`formModel`).
+  A token-level diff of the two `control` builders shows only formatting and the copy's extra
+  `Shape` type, so the shared file keeps the logic the product already ran.
+- The import cannot stay outside the module: the Phase 1 findings say `tsc` compiles and staging
+  reaches only the declared `module` tree. So the fallback applied. `browser/form.ts` moved (git
+  rename) to `host/ts-browser/form.ts`, the old 100-line copy was deleted, and
+  `host/browser/view.tsx` now imports `../ts-browser/form.ts`, the same pattern as `operations.ts`.
+  The file has no imports, so it is free of `laminar_generated`.
+- `test/platforms/image-draw-form.test.ts`: the "pinned to the standalone copy" case compared the
+  one builder with itself, so it was removed; the other 10 cases keep their coverage.
+- Verification: `image-draw-form` and `image-draw-browser` pass (20 tests). `phase5-browser -t ts-browser`
+  passes 7 of 8; the one failure is "agrees with the native executable pixel for pixel", failing in
+  the native adapter with `platform/operation-bindings` (`c-native` still lacks `Canvas.bounds`), the
+  pre-existing issue from Phase 4. `typecheck`, `format:check` and `web:build` pass.
+- Not changed here (Phase 6): `examples/platforms/image-draw/Readme.md` still describes the form as
+  `view.tsx` + `form.ts`, and `host/wasm-browser/js/form.js` is an independent copy.

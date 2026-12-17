@@ -1,6 +1,6 @@
 // Phase 6b of docs/plans/browser-platform-general.md: the `image-draw` form and view. The form
-// model is unit-tested against the corpus descriptor that crosses the document summary, pinned to
-// the standalone `host/ts-browser` product's builder (design decision 10), and driven through the
+// model is unit-tested against the corpus descriptor that crosses the document summary (the one
+// shared `host/ts-browser/form.ts` serves both the product and the view), and driven through the
 // same submit helper the view uses: a rejected value never starts a run.
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -13,8 +13,7 @@ import {
     type EncodeInput,
     type FormControl,
     type FormValues,
-} from '@/examples/platforms/image-draw/host/browser/form.ts';
-import { formModel as standaloneFormModel } from '@/examples/platforms/image-draw/host/ts-browser/form.ts';
+} from '@/examples/platforms/image-draw/host/ts-browser/form.ts';
 import { imageDrawPlatformReducer } from '@/examples/platforms/image-draw/host/browser/state.ts';
 import { browserPlatformView } from '@/web/browser-platform-views.tsx';
 import { checkPlaygroundSource } from '@/web/platform.ts';
@@ -149,11 +148,6 @@ describe('the image-draw form model', () => {
         });
         expect(controls.border).toMatchObject({ kind: 'checkbox', default: true });
         expect(controls.title).toMatchObject({ kind: 'text', default: 'image' });
-    });
-
-    it('is pinned to the standalone ts-browser product form model', () => {
-        // The descriptor format is the compiler's; a change must keep both builders in step.
-        expect(model).toEqual(standaloneFormModel(descriptor));
     });
 
     it('starts from declared defaults and an absent option', () => {
