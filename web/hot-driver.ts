@@ -394,6 +394,8 @@ export class HotDriver {
         source: string,
         accepted: readonly ReplFragment[],
         options: HotStartOptions = {},
+        /** Reports how the restarted document's entry ends, as `start`'s settle does. */
+        settle?: HotDriverSettle,
     ): Promise<HotReloadResult> => {
         const snapshots = options.snapshots ?? this.#snapshots();
         const platform = this.#state.platform;
@@ -401,6 +403,7 @@ export class HotDriver {
         this.#discard();
         const request = this.#nextRequest++;
         this.#operation = request;
+        this.#documentSettle = settle;
         this.#programStatus = 'running';
         let worker: HotDriverWorker;
         try {

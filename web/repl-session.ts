@@ -559,12 +559,17 @@ export class ReplSession {
         this.#publish(automatic ? 'Running the edited document' : 'Reloaded and restarted');
         this.#hotBusy = true;
         void hot
-            .reload(source, survivors, {
-                ...(path !== undefined ? { path } : {}),
-                engine,
-                args,
-                ...(checked !== undefined ? { checked } : {}),
-            })
+            .reload(
+                source,
+                survivors,
+                {
+                    ...(path !== undefined ? { path } : {}),
+                    engine,
+                    args,
+                    ...(checked !== undefined ? { checked } : {}),
+                },
+                (end) => this.#endHotDocument(end),
+            )
             .then((result) => {
                 this.#hotBusy = false;
                 if (this.#hot !== hot || !this.#hotLive) return;
@@ -598,12 +603,9 @@ export class ReplSession {
         this.#adoptSummary(summary);
         this.#documentImports = parseImports(source);
         this.#automaticRun = this.#automaticRun && summary.entry;
-        this.#document =
-            hot.getState().status !== 'idle'
-                ? { ...emptyDocument, status: 'running' }
-                : summary.entry
-                  ? { ...emptyDocument, status: 'finished' }
-                  : emptyDocument;
+        // The restarted entry reports its own end through `#endHotDocument`, which may already
+        // have run; only a document without an entry has nothing to report.
+        if (!summary.entry && this.#document.status === 'running') this.#document = emptyDocument;
         this.#activeSource = source;
         this.#activePath = path;
         this.#hostMessage = undefined;
@@ -1525,11 +1527,16 @@ export class ReplSession {
         this.#publish('Reloaded and restarted');
         this.#hotBusy = true;
         void hot
-            .reload(proposal.source, proposal.survivors, {
-                ...(proposal.path !== undefined ? { path: proposal.path } : {}),
-                engine: proposal.engine,
-                args: proposal.args,
-            })
+            .reload(
+                proposal.source,
+                proposal.survivors,
+                {
+                    ...(proposal.path !== undefined ? { path: proposal.path } : {}),
+                    engine: proposal.engine,
+                    args: proposal.args,
+                },
+                (end) => this.#endHotDocument(end),
+            )
             .then((result) => {
                 this.#hotBusy = false;
                 if (this.#hot !== hot || !this.#hotLive) return;

@@ -59,7 +59,7 @@ main
 - Tests: update the existing CLI string tests; add a small React render test if the panel has
   one, otherwise cover the CLI.
 
-## Phase C: stale `main` type after the swap (complex)
+## Phase C: stale `main` type after the swap (complex) (done)
 
 Repro (from the task): blank playground, `fn main() {()}`, run; change the body to
 `{throw Foo}`; Continue; the run silently does nothing; click Run and get
@@ -88,6 +88,14 @@ Steps:
   Check `docs/tasks/allow-toplevel-errors.md` for overlap before implementing.
 
 Complex because the cause is unknown and spans the session, driver and default platform.
+
+Outcome: the swap was not stale. `HotDriver.reload` never installed a document settle, so a
+restarted run's end (result or error) was dropped, and `#adoptReload` then marked the document
+`finished`. Both reload paths now pass `#endHotDocument`. The non-strict default driver already
+accepted a throwing `main` (`allow-toplevel-errors` landed, see `docs/done/`); the defect left was
+the strict diagnostic, now `uncaught-error` at the user's `main` (`uncaughtMain` in
+`src/platform.ts`, for every platform, not just the default one). The hot worker also now flushes
+buffered output before reporting a failure.
 
 ## Phase D: main-less programs run as REPL cells (complex)
 

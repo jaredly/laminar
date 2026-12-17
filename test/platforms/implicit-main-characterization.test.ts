@@ -95,8 +95,8 @@ describe('demo-io application with top-level expressions and no main', () => {
         const app = CONSOLE + `Console.print("hi")\nthrow Boom\n`;
         const failure = check(app);
         expect(failure).toBeInstanceOf(CompileError);
-        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['throws-mismatch']);
-        expect(failure!.diagnostics[0]!.primary?.label).toBe('required main interface');
+        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['uncaught-error']);
+        expect(failure!.diagnostics[0]!.message).toBe('Nothing catches Boom, thrown from `main`');
         const reported: CompileError[] = [];
         const project = prepareProject({
             ...workspace(app).request(),

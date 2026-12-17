@@ -44,6 +44,8 @@ import {
 } from './boundary/types.ts';
 import { CompileError } from './frontend.ts';
 import { parseSource } from './parse.ts';
+import { helpFor } from './frontend/help.ts';
+import { isElaboration } from './frontend/elaborated.ts';
 import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
 import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js.ts';
 import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
@@ -552,10 +554,91 @@ function applicationTypeLocation(
     };
 }
 
+/**
+ * Strict mode: the generated `Driver.run(main)` call rejects a `main` that throws more than the
+ * platform's contract allows, and the diagnostic lands on code the user never wrote. When every
+ * diagnostic is in that generated call, re-check permissively to learn which errors escape and
+ * report `uncaught-error` at the user's `main` instead. Returns undefined if this is not that case.
+ */
+function uncaughtMain(
+    root: SourceUnit,
+    options: ModuleGraphOptions,
+    error: unknown,
+    generatedStart: number | undefined,
+): CompileError | undefined {
+    if (generatedStart === undefined || !(error instanceof CompileError)) return undefined;
+    const generated = (d: Diagnostic) =>
+        d.stage === 'type' &&
+        d.code === 'throws-mismatch' &&
+        d.primary?.sourceId === root.id &&
+        d.primary.span.start >= generatedStart;
+    if (!error.diagnostics.length || !error.diagnostics.every(generated)) return undefined;
+    let lenient: CheckedProgram;
+    try {
+        lenient = analyzeProgram(root, {
+            ...options,
+            typeErrors: 'defer',
+            onTypeErrors: undefined,
+        });
+    } catch {
+        return undefined;
+    }
+    // The permissive check records, at each generated call, the cases the callee cannot catch.
+    const escaping = new Set<string>();
+    for (const definition of lenient.elaborations)
+        if (isElaboration(definition))
+            for (const { expected, actual } of definition.throwsCoercions ?? []) {
+                if (expected.tag !== 'fn' || actual.tag !== 'fn') continue;
+                const allowed = new Set(
+                    expected.throws?.tag === 'record'
+                        ? expected.throws.fields.map((f) => f.name)
+                        : [],
+                );
+                if (actual.throws?.tag === 'record')
+                    for (const { name } of actual.throws.fields)
+                        if (!allowed.has(name)) escaping.add(name);
+            }
+    if (!escaping.size) return undefined;
+    const main = lenient.rootScope.values.get('main');
+    const loc =
+        lenient.graph.root.implicitMainLoc ??
+        lenient.elaborations.find((e) => e.id === main)?.source.loc;
+    if (loc === undefined) return undefined;
+    const implicit = lenient.graph.root.implicitMainLoc !== undefined;
+    // An explicit `main` is marked by its name rather than the `fn` keyword before it.
+    const name = implicit ? -1 : root.text.indexOf('main', loc);
+    const mark = {
+        sourceId: root.id,
+        span:
+            name >= loc && name - loc < 16
+                ? { start: name, end: name + 4 }
+                : { start: loc, end: loc + 1 },
+    };
+    return CompileError.inSources(lenient.graph.sources, [
+        {
+            stage: 'type',
+            code: 'uncaught-error',
+            message: `Nothing catches ${[...escaping].join(', ')}, thrown from \`main\``,
+            primary: { ...mark, label: '`main` may throw this' },
+            related: implicit
+                ? [
+                      {
+                          ...mark,
+                          label: "`main` is implicit: it is made from this file's top-level expressions",
+                      },
+                  ]
+                : [],
+            help: helpFor('uncaught-error'),
+        },
+    ]);
+}
+
 export function checkPlatformApplication(
     root: SourceUnit,
     platform: LocalPlatform,
     options: ModuleGraphOptions,
+    /** Where the compiler-appended driver call starts; text from here on is not the user's. */
+    generatedStart: number | undefined = options.implicitMain?.linkStart,
 ) {
     let prefix = 'platformCheck';
     while (root.text.includes(prefix)) prefix += 'Internal';
@@ -604,6 +687,8 @@ export function checkPlatformApplication(
     try {
         checked = analyzeProgram(root, options);
     } catch (error) {
+        const uncaught = uncaughtMain(root, options, error, generatedStart);
+        if (uncaught) throw uncaught;
         // The linked driver may reject the inferred main before we reach the requirement probe.
         // Give the probe priority only if it confirms a contract mismatch for an implicit main.
         const linkStart = options.implicitMain?.linkStart;
@@ -752,6 +837,8 @@ export type PlatformProjectInput = {
     linkedModules?: readonly string[];
     /** End of the application text (including injected imports), before appended link source. */
     linkStart?: number;
+    /** Where compiler-appended driver code starts, when that is not `linkStart`. */
+    generatedStart?: number;
     /** Called with deferred diagnostics, so the caller can report what recovery accepted. */
     onTypeErrors?: (errors: CompileError) => void;
     /** Dependency units kept across checks by a long-lived host; see `CheckedDependencyCache`. */
@@ -1025,7 +1112,12 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             service: binding.service,
         });
     options.serviceBindings = compilerBindings;
-    let checked = checkPlatformApplication(input.root, contractPlatform, options);
+    let checked = checkPlatformApplication(
+        input.root,
+        contractPlatform,
+        options,
+        input.generatedStart ?? input.linkStart,
+    );
     checked.graph.sources.add(input.contract);
     checked.graph.sources.add(input.config);
     const hostedNames = new Map<string, string>();
@@ -1123,7 +1215,12 @@ export function preparePlatformProject(input: PlatformProjectInput) {
                 ];
             }),
         );
-        checked = checkPlatformApplication(input.root, contractPlatform, options);
+        checked = checkPlatformApplication(
+            input.root,
+            contractPlatform,
+            options,
+            input.generatedStart ?? input.linkStart,
+        );
         checked.graph.sources.add(input.contract);
         checked.graph.sources.add(input.config);
     }

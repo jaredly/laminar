@@ -138,6 +138,24 @@ it('keeps explicit stdout before an uncaught app error', () => {
     }
 });
 
+it('reports a throwing main at the user main in strict mode and runs it in defer', () => {
+    const file = app('throwing-main', 'fn main() {throw Foo}\n');
+    const checked = cli('check', file);
+    expect(checked.status).not.toBe(0);
+    expect(checked.stderr + checked.stdout).toContain('[uncaught-error]');
+    expect(checked.stderr + checked.stdout).toContain('Nothing catches Foo');
+    expect(checked.stderr + checked.stdout).toContain('1 | fn main() {throw Foo}');
+    expect(checked.stderr + checked.stdout).not.toContain('laminarDefaultRun');
+    const strictRun = cli('run', file, '--target', 'reference', ...strict);
+    expect(strictRun.status).not.toBe(0);
+    expect(strictRun.stderr + strictRun.stdout).toContain('[uncaught-error]');
+    // Without strict, the check passes and the error is reported when it is thrown.
+    const deferred = cli('run', file, '--target', 'reference');
+    expect(deferred.status).not.toBe(0);
+    expect(deferred.stderr + deferred.stdout).toContain('uncaught-error');
+    expect(deferred.stderr + deferred.stdout).not.toContain('throws-mismatch');
+});
+
 it('preserves exact TypeScript integers when printing an application result', () => {
     const file = app('exact', 'Console.print("${9007199254740993}")');
     const result = cli('run', file, '--target', 'ts', '--ints', 'exact', ...strict);

@@ -79,7 +79,7 @@ describe('async-cli main that throws beyond the contract', () => {
         expect(project.profile).toBe('ts-node');
     });
 
-    it('strict still reports throws-mismatch at Driver.run(main)', () => {
+    it('strict reports uncaught-error at the user main, not the generated Driver.run(main)', () => {
         let failure: CompileError | undefined;
         try {
             prepareProject(workspace().request('strict'));
@@ -87,12 +87,10 @@ describe('async-cli main that throws beyond the contract', () => {
             if (error instanceof CompileError) failure = error;
         }
         expect(failure).toBeInstanceOf(CompileError);
-        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['throws-mismatch']);
+        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['uncaught-error']);
         const [diagnostic] = failure!.diagnostics;
-        expect(markedText(failure!, diagnostic!)).toBe('Driver.run(main)');
-        expect(diagnostic!.message).toBe(
-            'These functions throw different errors: [OutputFailed] and [Boom, OutputFailed, ...a]',
-        );
+        expect(markedText(failure!, diagnostic!)).toBe('main');
+        expect(diagnostic!.message).toBe('Nothing catches Boom, thrown from `main`');
     });
 });
 

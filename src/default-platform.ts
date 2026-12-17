@@ -252,6 +252,7 @@ ${entry}()
         // An implicit `main` folds only the authored document's expressions: the prompt body
         // starts at the boundary and must remain its own executable root.
         linkStart: assembled.layout.bodyStart,
+        generatedStart: assembled.text.length,
     });
     return {
         ...prepared,

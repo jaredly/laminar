@@ -49,6 +49,8 @@ const messageOf = (error: unknown): string =>
     error instanceof Error ? error.message : String(error);
 
 function fail(request: number | undefined, message: string): void {
+    // What the program printed before it failed still belongs on the console.
+    flushOutput();
     send({ kind: 'failed', ...(request !== undefined ? { request } : {}), message });
 }
 

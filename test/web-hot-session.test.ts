@@ -467,3 +467,48 @@ it('Stop ends the live program but keeps its console and scope', async () => {
     );
     session.dispose();
 });
+
+it('reruns and reports an uncaught error after main starts throwing', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath('/playground/bump.lm');
+    await session.runDocument('fn main() {()}\n', { engine: 'reference' });
+    await waitFor(
+        () => session.getState().document.status === 'finished',
+        'the first run to finish',
+    );
+
+    session.setEditorSource('fn main() {throw Foo}\n');
+    await waitFor(
+        () =>
+            session.getState().proposal !== undefined ||
+            session.getState().document.status === 'failed',
+        'the reload',
+    );
+    // A finished program restarts without a prompt; a live one asks first.
+    if (session.getState().proposal) session.continueProposal();
+    await waitFor(() => session.getState().document.status === 'failed', 'the rerun to fail');
+    const { result } = session.getState().document;
+    expect(result?.kind).toBe('error');
+    expect(JSON.stringify(result)).toContain('Foo');
+    expect(JSON.stringify(result)).not.toContain('throws-mismatch');
+    session.dispose();
+}, 20_000);
+
+it('Continue on a restart prompt reruns a main that now throws and reports the error', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    await session.runDocument(tickSource('tick'));
+    await waitFor(() => liveTick(session), 'the live program');
+
+    const throwing = tickSource('tick').replace(
+        'tick(0)\n}',
+        'Console.print("boom")\n    throw Foo\n}',
+    );
+    session.setEditorSource(throwing);
+    await waitFor(() => session.getState().proposal?.kind === 'hot-full', 'the restart proposal');
+    expect(session.continueProposal()).toEqual({ kind: 'activated', entry: true });
+    await waitFor(() => session.getState().document.status === 'failed', 'the rerun to fail');
+    expect(session.getState().output).toContain('boom');
+    expect(JSON.stringify(session.getState().document.result)).toContain('Foo');
+    session.dispose();
+}, 20_000);
