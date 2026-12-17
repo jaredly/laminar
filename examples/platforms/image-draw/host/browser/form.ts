@@ -6,7 +6,12 @@
 
 /** One form control, described from the schema descriptor. Layout is the page's concern. */
 export type FormControl =
-    | { kind: 'group'; key: string; label: string; controls: readonly FormControl[] }
+    | {
+          kind: 'group';
+          key: string;
+          label: string;
+          controls: readonly FormControl[];
+      }
     | { kind: 'optional'; key: string; label: string; control: FormControl }
     | {
           kind: 'number';
@@ -55,7 +60,12 @@ const INTEGER_RANGES: Record<string, [number, number]> = {
 
 type Shape = {
     kind: string;
-    fields?: readonly { key: string; description?: string; shape: Shape; default?: any }[];
+    fields?: readonly {
+        key: string;
+        description?: string;
+        shape: Shape;
+        default?: any;
+    }[];
     cases?: readonly { name: string; description?: string }[];
     inner?: Shape;
     name?: string;
@@ -73,7 +83,12 @@ const control = (key: string, label: string, shape: Shape, fallback?: any): Form
                 ),
             };
         case 'option':
-            return { kind: 'optional', key, label, control: control(key, label, shape.inner!) };
+            return {
+                kind: 'optional',
+                key,
+                label,
+                control: control(key, label, shape.inner!),
+            };
         case 'enum':
             return {
                 kind: 'select',
@@ -109,7 +124,9 @@ const control = (key: string, label: string, shape: Shape, fallback?: any): Form
                 ...(range ? { min: range[0], max: range[1] } : {}),
                 step: name === 'Float' ? 0 : 1,
                 ...(fallback
-                    ? { default: fallback.kind === 'int' ? Number(fallback.text) : fallback.value }
+                    ? {
+                          default: fallback.kind === 'int' ? Number(fallback.text) : fallback.value,
+                      }
                     : {}),
             };
         }
@@ -169,7 +186,7 @@ export function rebaseValues(model: FormControl, previous: FormValues): FormValu
 
 /**
  * The plain object the generated encoder expects: groups become records, an optional becomes
- * `{tag: 'None'}` or `{tag: 'Some', value}`, an enum a case name, and a number a parsed number.
+ * `{tag: 'None'}` or `{tag: 'Some', value}`, an enum a case name, and a small integer or float a parsed number, and an `Int`/`U64` its decimal text.
  * Text that does not parse passes through unchanged so the encoder reports `type` for that field.
  */
 export function configValue(control: FormControl, values: FormValues): unknown {
@@ -192,6 +209,8 @@ function valueOf(control: FormControl, path: string, values: FormValues): unknow
         case 'number': {
             const raw = values[path];
             if (typeof raw !== 'string') return raw;
+            // `Int` and `U64` cross the codec as canonical decimal text, not as JS numbers.
+            if (control.scalar === 'Int' || control.scalar === 'U64') return raw.trim();
             const parsed = Number(raw);
             return raw.trim() !== '' && Number.isFinite(parsed) ? parsed : raw;
         }

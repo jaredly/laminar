@@ -36,8 +36,11 @@ const model = formModel(descriptor);
 
 /** Evaluate the compiler's generated codec, exactly as the view does. */
 function encoderFor(runtime: string): EncodeInput {
-    return (new Function(`${runtime}\nreturn { encodeInput };`)() as { encodeInput: EncodeInput })
-        .encodeInput;
+    return (
+        new Function(`${runtime}\nreturn { encodeInput };`)() as {
+            encodeInput: EncodeInput;
+        }
+    ).encodeInput;
 }
 
 const encodeInput = encoderFor(schema.runtime);
@@ -67,7 +70,11 @@ describe('the image-draw form model', () => {
         expect(checked.linkedEntry).toBe(true);
         expect(checked.hosted?.platform).toBe('local:image-draw');
         expect(checked.schemas.map((one) => one.name)).toEqual(['Config']);
-        expect(model).toMatchObject({ kind: 'group', key: 'config', label: 'Configuration' });
+        expect(model).toMatchObject({
+            kind: 'group',
+            key: 'config',
+            label: 'Configuration',
+        });
     });
 
     it('describes the controls from the descriptor and its doc comments', () => {
@@ -175,7 +182,12 @@ describe('the image-draw form model', () => {
 
     it('rebuilds values for a new model, keeping the fields that still exist', () => {
         const next = rebaseValues(model, { width: '20', stale: 'dropped' });
-        expect(next).toMatchObject({ width: '20', height: '12', mode: 'Blocks', border: true });
+        expect(next).toMatchObject({
+            width: '20',
+            height: '12',
+            mode: 'Blocks',
+            border: true,
+        });
         expect(Object.hasOwn(next, 'stale')).toBe(false);
     });
 
@@ -187,7 +199,10 @@ describe('the image-draw form model', () => {
             border: true,
             title: 'image',
         };
-        expect(configValue(model, corpusValues())).toEqual({ ...baseConfig, ...explicitDefaults });
+        expect(configValue(model, corpusValues())).toEqual({
+            ...baseConfig,
+            ...explicitDefaults,
+        });
         // An option is None unless its toggle says Some; then its value is the inner record.
         expect(
             configValue(model, {

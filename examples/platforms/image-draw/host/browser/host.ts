@@ -34,7 +34,11 @@ const allocate = (store: Canvases, width: number, height: number): bigint => {
     if (!(width > 0 && height > 0 && width <= 4096 && height <= 4096))
         fatal('canvas dimensions must be positive');
     const handle = store.next++;
-    store.live.set(handle, { width, height, pixels: new Uint8Array(width * height * 4) });
+    store.live.set(handle, {
+        width,
+        height,
+        pixels: new Uint8Array(width * height * 4),
+    });
     return handle;
 };
 

@@ -48,7 +48,7 @@ const configSchema = (schemas?: readonly PlatformSchema[]) =>
 function FieldError({ errors }: { errors?: readonly string[] }) {
     if (!errors?.length) return null;
     return (
-        <span className="image-draw-error" role="alert" style={{color:'red'}}>
+        <span className="image-draw-error" role="alert" style={{ color: 'red' }}>
             Errors: {errors.join(', ')}
         </span>
     );
@@ -201,7 +201,11 @@ function FrameCanvas({ frame }: { frame?: ImageDrawPlatformState['pixels'] }) {
             width={width}
             height={height}
             aria-label="Drawn panel"
-            style={{ width: width * 10, height: height * 10, imageRendering: 'pixelated' }}
+            style={{
+                width: width * 10,
+                height: height * 10,
+                imageRendering: 'pixelated',
+            }}
         />
     );
 }
@@ -247,8 +251,6 @@ export function ImageDrawView({
 
     return (
         <div className="platform-console image-draw">
-            Hello here
-            {JSON.stringify({model,values,errors,idle})}
             <ConsoleStatus status={status} exitStatus={state.exitStatus} />
             <div className="image-draw-pane">
                 {model && (

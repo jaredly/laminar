@@ -28,7 +28,12 @@ export const imageDrawPlatformReducer: BrowserPlatformReducer<
     ImageDrawPlatformEvent
 > = {
     initial: () => ({ reports: [] }),
-    begin: (state) => ({ ...state, pixels: undefined, reports: [], exitStatus: undefined }),
+    begin: (state) => ({
+        ...state,
+        pixels: undefined,
+        reports: [],
+        exitStatus: undefined,
+    }),
     reduce(state, event) {
         if (event.kind === 'exit') return { ...state, exitStatus: event.status };
         if (event.kind === 'pixels')
