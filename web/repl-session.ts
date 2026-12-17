@@ -1093,7 +1093,7 @@ export class ReplSession {
         // An automatic edit replays the last explicit run's arguments when the schema agrees.
         const args = this.#runArgs(document, preparing.automatic, preparing.args);
         if (check.disagreements.length) {
-            this.#proposal = {
+            const restart: ReplProposal = {
                 kind: 'hot-full',
                 source: preparing.source,
                 editorRevision: preparing.editorRevision,
@@ -1108,6 +1108,16 @@ export class ReplSession {
                 args,
                 automatic: preparing.automatic,
             };
+            // A finished program (idle: nothing suspended) has no live state to discard, so the
+            // restart needs no confirmation. Dropped prompt cells still ask, and #continueHotFull
+            // announces the restart in the transcript.
+            if (hot.getState().status === 'idle' && check.drops.length === 0) {
+                preparing.resolve({ kind: 'activated', entry: document.entry });
+                this.#continueHotFull(restart);
+                this.#drainAuto();
+                return;
+            }
+            this.#proposal = restart;
             this.#publish(
                 `Reload ready: ${check.disagreements.length} live ${
                     check.disagreements.length === 1 ? 'type disagrees' : 'types disagree'

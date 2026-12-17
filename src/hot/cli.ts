@@ -132,6 +132,12 @@ const isYes = (answer: string | undefined): boolean => {
     return text === 'y' || text === 'yes';
 };
 
+/**
+ * Statuses with nothing running or suspended: a reload here discards no live state. `idle` is a
+ * document with no entry (or one already finished); `exited` and `failed` are a program that ended.
+ */
+const FINISHED_STATUSES: ReadonlySet<HotStatus['kind']> = new Set(['idle', 'exited', 'failed']);
+
 /** A status as one short terminal line. */
 function renderStatus(status: HotStatus): string {
     const where = status.platform ? ` on ${status.platform}` : '';
@@ -220,21 +226,25 @@ export function runHotCli(options: HotCliOptions): number {
 
         if (checked.disagreements.length) {
             say(renderDisagreements(checked.disagreements));
-            write('Restart and discard state? [y/N] ');
-            const answer = options.input.line();
-            if (isYes(answer)) {
-                const reloaded = session.fullReload(text, options.path, ledger);
-                if (!reloaded.ok) {
-                    oops(`reload rejected: ${reloaded.message}`);
+            // A finished program has no live state to discard, so the restart needs no
+            // confirmation. Dropped prompt cells still ask. The restart is reported below.
+            const finished = FINISHED_STATUSES.has(session.status().kind) && !checked.drops.length;
+            if (!finished) {
+                write('Restart and discard state? [y/N] ');
+                if (!isYes(options.input.line())) {
+                    say('kept the running program and its old definitions');
                     return undefined;
                 }
-                ledger.splice(0, ledger.length, ...reloaded.survivors);
-                reportApplied(checked.changed);
-                if (reloaded.drops.length) say(formatDrops(reloaded.drops));
-                return 'restarted';
             }
-            say('kept the running program and its old definitions');
-            return undefined;
+            const reloaded = session.fullReload(text, options.path, ledger);
+            if (!reloaded.ok) {
+                oops(`reload rejected: ${reloaded.message}`);
+                return undefined;
+            }
+            ledger.splice(0, ledger.length, ...reloaded.survivors);
+            reportApplied(checked.changed);
+            if (reloaded.drops.length) say(formatDrops(reloaded.drops));
+            return 'restarted';
         }
 
         if (checked.drops.length) {

@@ -152,6 +152,32 @@ fn main() {
 }
 `;
 
+/** A program that prints once and ends, so its live program is finished (idle). */
+const finishSource = (label: string) => `app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn tick(n) {
+    Console.print("${label} \${!n}")
+}
+
+fn main() {
+    tick(0)
+}
+`;
+
+/** The finished program with a Float parameter: a type change against the live definition. */
+const finishFloatSource = (label: string) => `app { pf: platform "./platforms/demo-io" }
+import pf.Console
+
+fn tick(n: Float) {
+    Console.print("${label} \${!n}")
+}
+
+fn main() {
+    tick(0.0)
+}
+`;
+
 /** A tick program with an extra document function a prompt cell can reference. */
 const dropSource = (withF: boolean) => `app { pf: platform "./platforms/demo-io" }
 import pf.Console
@@ -252,6 +278,25 @@ it('offers a restart on a type change; Cancel keeps the program, Continue restar
     expect(session.getState().hot).toBe(true);
     // The restart is a fresh worker; the previous one was released.
     expect(hotWorkers.length).toBeGreaterThan(1);
+    session.dispose();
+});
+
+it('restarts a finished program on a type change without a prompt, and announces it', async () => {
+    const { session, hotWorkers } = await sessionFor();
+    session.setDocumentPath(tickPath);
+    await session.runDocument(finishSource('done'));
+    await waitFor(
+        () => session.getState().status === 'idle' && session.getState().output.includes('done 0'),
+        'the finished program',
+    );
+    const before = hotWorkers.length;
+
+    session.setEditorSource(finishFloatSource('float'));
+    await waitFor(() => session.getState().output.includes('float'), 'the restarted program');
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().announcement).toBe('Reloaded and restarted');
+    expect(session.getState().output).not.toContain('done 0');
+    expect(hotWorkers.length).toBeGreaterThan(before);
     session.dispose();
 });
 

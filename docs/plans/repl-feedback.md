@@ -24,7 +24,7 @@ ordered so the small fixes land first; D is last because it changes what a "prog
 - Main-less files get an implicit `main` from `src/implicit-main.ts`
   ([done plan](../done/implicit-main.md)). Item D replaces that for the REPL.
 
-## Phase A: skip the prompt when the program has finished (simple)
+## Phase A: skip the prompt when the program has finished (simple) (done)
 
 If the program is `idle` (finished, nothing suspended), there is no state to discard, so a
 `hot-full` swap should apply directly.
