@@ -1302,6 +1302,24 @@ DOM — the worker imports it — so `host.ts` and `state.ts` import only `src/`
 holds the contract: `BrowserPlatformContext`, `BrowserPlatformRun`, `BrowserPlatformHost`,
 `BrowserPlatformReducer`, `hostedDefinitions`); only `view.tsx` is main-thread code.
 
+The `ts-browser` host has one operations file, shared with the playground. `host/ts-browser/operations.ts`
+holds the hosted operations as plain JavaScript values (image-draw's `canvases()` and
+`imageDrawOperations(store, emit)`). It imports nothing, so it compiles inside the product's module tree
+and bundles into the worker; `host/browser/host.ts` imports it by relative path, and no second copy exists.
+The product binds that file through the generated `laminar_generated/host-adapter.ts`, which exports
+`createHostOperations(operations)`: it wraps each plain-value operation for the program's own runtime values
+(the `LmHostOperations` object; see [Passing values by reference](#passing-values-by-reference-on-typescript-abi-3)).
+`host/ts-browser/host.ts` wraps the shared operations with `createHostOperations` and adds only the product's
+sinks (the ambient canvas target, diagnostics and the balance check), and `index.ts` calls
+`createProgram(hostOperations)` once per entry. The adapter is `abiVersion: 3` and has no
+`assembly.operations` field: the program never imports an operations module, so the adapter's `module` and
+`entry` are the only assembly fields. `host/ts-browser/form.ts`, the form builder, is shared the same way:
+`index.ts` (`formModel`) and the playground view import it.
+
+Because `module` is the only directory the assembly compiles and stages, every file a `ts-browser` host shares
+with the playground must sit inside that directory, as `operations.ts` and `form.ts` do. A file outside it is
+unreachable from the product.
+
 `createHost(context)` receives a `BrowserPlatformContext` (`stdout`, `emit`, `suspend`,
 `operations`, `snapshot`, `args`) and returns a `BrowserPlatformRun` whose `operations` is the single
 record of hosted operations, keyed by each operation's Laminar qualified name (`Canvas.create`). Each

@@ -41,7 +41,7 @@ likewise a copy of `browser/form.ts`. The two drift (e.g. a `boudnds` export typ
 5. Share the form builder (simple) - COMPLETE (see Phase 5 findings). Delete `ts-browser/form.ts`; `ts-browser/index.ts` imports
    `host/browser/form.ts` (it must stay free of `laminar_generated` imports, which it already is
    apart from the descriptor argument). Reconcile the 253 vs 100 line difference first.
-6. Tests and docs (simple). Update `test/platforms/image-draw-form.test.ts`, `phase5-*` tests and
+6. Tests and docs (simple) - COMPLETE (see Phase 6 findings). Update `test/platforms/image-draw-form.test.ts`, `phase5-*` tests and
    `docs/platform-author-guide.md` (the `ts-browser` host section) to describe the single ops file.
 
 ## Verification
@@ -252,3 +252,20 @@ move to ABI 3 fixes `ts-browser`; the `c-native`, `go-native` and `wasm-browser`
   pre-existing issue from Phase 4. `typecheck`, `format:check` and `web:build` pass.
 - Not changed here (Phase 6): `examples/platforms/image-draw/Readme.md` still describes the form as
   `view.tsx` + `form.ts`, and `host/wasm-browser/js/form.js` is an independent copy.
+
+## Phase 6 findings
+
+- `docs/platform-author-guide.md` (Browser playground support) describes the single ops file:
+  `host/ts-browser/operations.ts` is imported by `host/browser/host.ts`, bound through the generated
+  `createHostOperations`, ABI 3, no `assembly.operations`; `form.ts` is shared the same way.
+- `examples/platforms/image-draw/Readme.md`: the adapter table lists `ts-browser` at ABI 3, the playground
+  section no longer names a `form.ts` copy in `host/browser`, and the form-builder note now says
+  `form.js` is the only independent copy.
+- `web/bundled-platform-files.ts` regenerated with `bun scripts/bundle-playground-platforms.ts` and
+  formatted. The `ts-browser` entry is now ABI 3 with no `operations` field.
+- No test in `test/platforms/` referenced the removed layout (the `pf/host/ts-browser/host.ts` path in
+  `phase5-cache.test.ts` still exists), so no test edits were needed.
+- Verification: `image-draw-form`, `image-draw-browser` and `host-adapter-emit` pass (31). `phase5-browser
+  -t ts-browser` passes 7 of 8; the failing case is the pre-existing native comparison
+  (`platform/operation-bindings`, `c-native` lacks `Canvas.bounds`), out of scope for this phase.
+  `typecheck`, `format:check` and `web:build` pass.
