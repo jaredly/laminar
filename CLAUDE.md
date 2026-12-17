@@ -37,6 +37,7 @@ How to write a plan:
 - call out any design decisions made
 - in a choice between a clean design and backwards compatability, choose the clean design
 - performance is important, but not so much that it should lead to a convoluted design
+- if the plan is based on a task in docs/tasks/, add a link at the bottom of the task pointing to the plan
 
 Difficulty estimates for different phases:
 - mark each phase as "simple" or "complex", based on the amount of complexity involved. An easy phase can be executed by a less-powerful (and far less expensive) model. This isn't strictly about "the amount of time it will take"; there can be simple but lengthy phases, or complex but short phases.
