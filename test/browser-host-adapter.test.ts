@@ -380,6 +380,25 @@ describe('checked errors', () => {
         expect(((thrownBy(() => scalar.ts()) as LaminarThrow).value as any).items).toEqual([4]);
     });
 
+    it('recognizes a declared case thrown as a platform-local class, structurally', () => {
+        // A standalone product's host cannot import the compiler's `LaminarThrow`: it throws its
+        // own class named `LaminarThrow`, and the adapter re-wraps it in the engine's class.
+        class PlatformThrow extends Error {
+            override name = 'LaminarThrow';
+            constructor(readonly value: unknown) {
+                super('platform throw');
+            }
+        }
+        const { reference, ts } = harness(fn([], unit, outOfBounds), () => {
+            throw new PlatformThrow({ tag: 'Plain', items: [4] });
+        });
+        for (const call of [reference, ts]) {
+            const failure = thrownBy(() => call()) as LaminarThrow;
+            expect(failure).toBeInstanceOf(LaminarThrow);
+            expect((failure.value as any).tag).toBe('Plain');
+        }
+    });
+
     it('traps on a tag outside the declared row, or a wrong payload size', () => {
         const undeclared = harness(fn([], unit, outOfBounds), throwing({ tag: 'Nope', items: [] }));
         expect(thrownBy(() => undeclared.reference())).toBeInstanceOf(LaminarTrap);

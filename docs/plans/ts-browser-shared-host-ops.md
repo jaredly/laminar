@@ -27,7 +27,7 @@ likewise a copy of `browser/form.ts`. The two drift (e.g. a `boudnds` export typ
    `operations`, whether it can bundle files outside the package (`src/browser-host-adapter.ts`,
    `src/runtime-values.ts`), and what the cache key must include. Write the answer into this plan;
    pick between bundling `src/` into the product or emitting a small adapter-runtime file.
-2. Make the adapter bundleable (complex). Remove or isolate any dependency of
+2. Make the adapter bundleable (complex) - COMPLETE (see Phase 2 findings; as adjusted by Phase 1 findings). Remove or isolate any dependency of
    `browser-host-adapter.ts` that a standalone product cannot carry (`./repl.ts`, `./eval-typed.ts`
    types are type-only; verify). Expose a build-time entry that returns `hostOperations` only.
 3. Split image-draw ops (simple). Move the canvas store and operations from
@@ -148,3 +148,64 @@ do not match for anything beyond scalars, records and resource handles.
 - Phase 4 switches image-draw `ts-browser` to `abiVersion: 3`, drops the `operations` assembly field and
   the symbol list drift (`Canvas.bounds` -> `bounds` mapping stays authoritative in `platform.json`), and
   makes `index.ts` call `createProgram(createHostOperations(operations))`.
+
+## Phase 2 findings
+
+Implemented as the Phase 1 adjustment describes. The adapter is now three pieces:
+
+- `src/browser-host-plan.ts` (compile time): `planOperation(name, signature, program, resources)` turns a
+  checked hosted signature into a JSON-serializable `OperationPlan` (`CodecPlan` tree per parameter,
+  result and declared error payload). `HostAdapterError` lives here and is re-exported by
+  `browser-host-adapter.ts`.
+- `src/browser-host-interpreter.ts` (run time): imports nothing. It executes a plan for one engine and
+  takes every runtime class through `HostRuntime` (`LaminarThrow`, `LaminarTrap`, and `Char`/`Vector` for
+  `ts`, `named`/`construct`/`list` for `reference`). A thrown declared case is recognized as the injected
+  class or structurally (`name === 'LaminarThrow'` with a `value`), then re-wrapped in the engine's class,
+  so a platform-local error class works. One interpreter serves both engines (the engine switch is a
+  `reference` flag inside each codec), so the reference and `ts` mappings cannot drift.
+- `src/browser-host-adapter.ts` keeps `createBrowserHostAdapter` unchanged in behavior: it plans each
+  supplied operation once and binds it with the compiler's runtime classes.
+
+`emitBoundary` writes `laminar_generated/host-adapter.ts` for ABI 3 TS-profile boundaries that declare
+hosted operations (`src/boundary/emit/host-adapter.ts`; the interpreter source is read from disk like
+`runtimeSource()`). It imports `Char`, `LaminarThrow`, `LaminarTrap`, `Vector` from `./program.js` (the
+inlined runtime exports them) and `LmHostOperations` from `./bindings.js`, embeds the interpreter verbatim
+and the plans as data, and exports `createHostOperations(operations)`, keyed by Laminar qualified name. An
+operation whose signature has no plain form (e.g. `Option`) is recorded with its error message instead of
+failing the emit, and throws from `createHostOperations` only if the host implements it; such an operation
+can be hand-written beside the adapted ones (`{...createHostOperations({...}), hostMaybe}`). Tests:
+`test/ts/host-adapter-emit.test.ts` (emission, execution through `createProgram`, `tsc` under the
+production options for `ts-node` and `ts-browser`) and a structural-throw case in
+`test/browser-host-adapter.test.ts`.
+
+Notes for later phases:
+
+- `createProgram` requires every declared hosted operation to be a function, so the host must supply (or
+  hand-write) all of them; omitting one fails at `createProgram`, naming the symbol.
+- The cache needs no new key input: `host-adapter.ts` is in the emitted inventory.
+
+### Answer to the ABI 3 question
+
+Verified end to end by building a throwaway copy of image-draw with the `ts-browser` adapter at
+`abiVersion: 3` (no `assembly.operations`), a host that calls `createProgram(createHostOperations({...}))`,
+and running the built product:
+
+- Schema encoders: supported. Schema artifacts are staged by profile, not ABI (`schemaArtifactFiles`), so
+  `laminar_generated/schema/config.js` (`encodeInput`, `decodeConfigInput`, `descriptor`) exists at ABI 3
+  (tea-ui already uses it).
+- `platformRunInput`: a method of the `createProgram(...)` result, not a module export. The `Vector(U8)`
+  argument is the program's own vector, built with `program.values.copyFromUint8Array(bytes)` (`new Vector`
+  from `program.js` also works but `values` is the supported path). It returns a plain `number` status
+  (`0`), and a second call on the same instance works, so repeated draws are fine.
+- Resources (`Canvas` handles, `~Canvas` borrows), nominal `Rgb`, the tuple result of `Canvas.bounds` and
+  the declared `BoundsError` all go through the adapter. ABI 3 also accepts tuples at the boundary, which
+  ABI 2 rejects (`boundary/unsupported-tuple`).
+- Phase 4 must therefore: build one program instance per `draw` (or per module, with `setTarget` state in
+  the ops closure), use `program.values.copyFromUint8Array`, and check whether the adapter needs
+  `"entryPolicy": "repeatable"` (not needed for the experiment, which ran two entries on one instance).
+
+Pre-existing breakage found (not caused by this phase): commit `46566ec` added `hosted bounds ::
+(~Canvas) => (Int, Int)`, which ABI 2 refuses, so `test/platforms/phase5-browser.test.ts` (19 tests) and
+the other ABI 2 image-draw product builds fail at HEAD with `boundary/unsupported-tuple: result`. Phase 4's
+move to ABI 3 fixes `ts-browser`; the `c-native`, `go-native` and `wasm-browser` adapters still declare
+`Canvas.bounds` at ABI 2 and need a separate fix.
