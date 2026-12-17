@@ -48,6 +48,7 @@ import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
 import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js.ts';
 import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
 import { lowerCheckedProgram } from './modules.ts';
+import type { ModuleInterface } from './module-check.ts';
 import type { TargetConfig } from './backend/target.ts';
 import { validateBoundary } from './boundary/validate.ts';
 import type { BindingFileInput, BoundarySpec, AssemblyInput } from './boundary/types.ts';
@@ -559,12 +560,17 @@ export function checkPlatformApplication(
     while (root.text.includes(prefix)) prefix += 'Internal';
     const inProbe = (d: Diagnostic) =>
         d.primary?.sourceId === root.id && d.primary.span.start >= root.text.length;
-    const compare = (requirement: Extract<PlatformRequirement, { kind: 'value' }>, i: number) => {
+    const compare = (
+        requirement: Extract<PlatformRequirement, { kind: 'value' }>,
+        i: number,
+        // Interfaces the real pass already checked, so the probe re-checks only the root.
+        moduleInterfaces?: ReadonlyMap<string, ModuleInterface>,
+    ) => {
         const declarations = `${prefix}${i} :: (${requirement.signature}) => ()\nfn ${prefix}${i}(value) { () }\nfn ${prefix}Require${i}() { ${prefix}${i}(${requirement.name}) }`;
         try {
             const compared = analyzeProgram(
                 { ...root, text: `${root.text}\n${declarations}\n` },
-                options,
+                moduleInterfaces ? { ...options, moduleInterfaces } : options,
             );
             return compared.diagnostics.filter(inProbe);
         } catch (error) {
@@ -639,9 +645,15 @@ export function checkPlatformApplication(
                 `Application must supply ${requirement.kind} ${requirement.name}`,
             );
     }
+    // Only the root text differs in the probe, and dependency interfaces do not depend on it.
+    const dependencyInterfaces = new Map(
+        [...checked.interfaces]
+            .filter(([unit]) => unit !== checked.graph.root)
+            .map(([unit, iface]) => [unit.source.id, iface] as const),
+    );
     for (const [i, requirement] of platform.requirements.entries()) {
         if (requirement.kind !== 'value') continue;
-        const mismatch = compare(requirement, i);
+        const mismatch = compare(requirement, i, dependencyInterfaces);
         if (mismatch.length) {
             const definition = checked.rootScope.values.get(requirement.name);
             const entry = checked.elaborations.find((e) => e.id === definition);

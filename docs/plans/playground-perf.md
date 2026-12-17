@@ -44,7 +44,7 @@ Make the numbers reproducible so every later phase can show its win.
 
 Done when: the script runs and prints median ms and elaboration count.
 
-## Phase 1: requirement probe reuses the real pass's interfaces (complex)
+## Phase 1: requirement probe reuses the real pass's interfaces (complex) — COMPLETE
 
 In `checkPlatformApplication` (`src/platform.ts:553`):
 
@@ -180,7 +180,7 @@ verification tests with `LAMINAR_VERIFY_IR=1`.
 | phase    | check ms (warm, draw.lm) | elaborations | select+Run checks |
 | -------- | -----------------------: | -----------: | ----------------: |
 | baseline |                     1217 |          292 |                3+ |
-| 1        |                        — |            — |                 — |
+| 1        |                      817 |          153 |                3+ |
 | 4        |                        — |            — |                 — |
 | 5        |                        — |            — |                 — |
 

@@ -29,6 +29,7 @@ import { generatedBrowserHosts } from '../web/browser-platforms.generated.ts';
 import { generatedBrowserViews } from '../web/browser-platform-views.generated.tsx';
 import { consolePlatformReducer } from '../src/browser-platform.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
+import { countElaborations } from '../scripts/count-elaborations.ts';
 
 it('embeds the current platform compiler inputs without host assets', () => {
     // Run `bun run web:platforms` after editing a bundled input.
@@ -284,4 +285,21 @@ fn wrapped() {
     // The supplied call replaces the default: the link's own `platformRun()` is not repeated.
     expect(replaced.root.text.match(/platformRun\(\)/g)).toHaveLength(1);
     expect(replaced.root.text.endsWith('wrapped()\n')).toBe(true);
+});
+
+it('checks a platform app without re-elaborating dependencies for the requirement probe', () => {
+    // The probe re-checks only the root against the real pass's interfaces. Before that, every
+    // value requirement re-elaborated all dependencies (292 elaborations for draw.lm, now ~153).
+    const source = readFileSync(
+        join(import.meta.dir, '../examples/platforms/hello-cli/draw.lm'),
+        'utf8',
+    );
+    const { value, elaborations } = countElaborations(() =>
+        checkPlaygroundSource(source, {
+            path: '/playground/platforms/hello-cli/draw.lm',
+            typeErrors: 'strict',
+        }),
+    );
+    expect(value.diagnostics).toEqual([]);
+    expect(elaborations).toBeLessThan(200);
 });

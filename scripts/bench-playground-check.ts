@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import '../web/bundled-platform-files.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
-import { ElaborationBuilder } from '../src/frontend/elaborated.ts';
+import { countElaborations } from './count-elaborations.ts';
 
 const runs = 6;
 const documentPath = '/playground/platforms/hello-cli/draw.lm';
@@ -14,27 +14,6 @@ const source = readFileSync(
     join(import.meta.dir, '../examples/platforms/hello-cli/draw.lm'),
     'utf8',
 );
-
-/**
- * Counts `ElaborationBuilder.finish` calls while `run` executes. Each call elaborates one
- * definition, including those performed by the requirement probe, so this is the work a check does.
- * Patches the prototype only for the duration of the call.
- */
-function countElaborations<T>(run: () => T): { value: T; elaborations: number } {
-    const original = ElaborationBuilder.prototype.finish;
-    let elaborations = 0;
-    ElaborationBuilder.prototype.finish = function (this: ElaborationBuilder, ...args) {
-        elaborations++;
-        return (original as (...a: unknown[]) => unknown).apply(this, args) as ReturnType<
-            typeof original
-        >;
-    } as typeof original;
-    try {
-        return { value: run(), elaborations };
-    } finally {
-        ElaborationBuilder.prototype.finish = original;
-    }
-}
 
 const times: number[] = [];
 let elaborations = 0;
