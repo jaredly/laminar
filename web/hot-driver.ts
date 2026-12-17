@@ -25,6 +25,7 @@ import {
     type TerminalSuspension,
 } from '../src/browser-platform.ts';
 import { browserPlatformReducer } from './browser-platforms.ts';
+import type { CheckedRun } from './checked-run.ts';
 import {
     defaultMaxOutputChars,
     type ReplDriverState,
@@ -56,6 +57,11 @@ export type HotStartOptions = {
     engine?: HotEngine;
     /** Structured-cloneable platform snapshots; the driver's own state is used when omitted. */
     snapshots?: unknown;
+    /**
+     * The checker's strict check of this source with `args`. The worker adopts it instead of
+     * checking the source itself.
+     */
+    checked?: CheckedRun;
 };
 
 export type HotSwapCheckResult =
@@ -303,6 +309,7 @@ export class HotDriver {
                 engine: this.#engine,
                 ...(options.path !== undefined ? { path: options.path } : {}),
                 args: options.args,
+                ...(options.checked !== undefined ? { checked: options.checked } : {}),
                 snapshots,
             });
         } catch (error) {
@@ -421,6 +428,7 @@ export class HotDriver {
                 engine: this.#engine,
                 ...(options.path !== undefined ? { path: options.path } : {}),
                 args: options.args,
+                ...(options.checked !== undefined ? { checked: options.checked } : {}),
                 snapshots,
             });
         } catch (error) {

@@ -27,8 +27,8 @@ import {
     noBrowserHostMessage,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
+import { restoreChecked, type RunnableCheck } from './checked-run.ts';
 import {
-    checkPlaygroundDocument,
     checkPlaygroundSource,
     playgroundPromptChecker,
     missingImportMessage,
@@ -37,7 +37,6 @@ import type {
     ReplCellRequest,
     ReplDocumentOutcome,
     ReplDocumentRequest,
-    ReplPrepareRequest,
     ReplWorkerMessage,
     ReplWorkerRequest,
 } from './repl-protocol.ts';
@@ -242,7 +241,7 @@ function describeFailure(error: unknown): string {
  * value, collected apart from it, is formatted for the document result. Every failure is one
  * terminal result, and the worker never retains the instance, so the next run starts clean.
  */
-function runWasmDocument(state: RunState, checked: ReturnType<typeof checkPlaygroundSource>) {
+function runWasmDocument(state: RunState, checked: RunnableCheck) {
     if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
         documentError(
             state,
@@ -293,17 +292,22 @@ function startDocument(request: ReplDocumentRequest) {
         nextRequest: 0,
         done: false,
     };
-    let checked;
+    let checked: RunnableCheck;
     try {
-        checked = checkPlaygroundSource(request.source, {
-            typeErrors: 'defer',
-            onTypeErrors: (errors: CompileError) => {
-                state.typeErrors = errors.render();
-            },
-            path: request.path,
-            // The platform's browser host turns the view's input into the entry call.
-            args: request.args,
-        });
+        checked =
+            // The checker already checked this source with these arguments, strictly, so there are
+            // no deferred type errors to report either.
+            request.checked !== undefined
+                ? restoreChecked(request.checked)
+                : checkPlaygroundSource(request.source, {
+                      typeErrors: 'defer',
+                      onTypeErrors: (errors: CompileError) => {
+                          state.typeErrors = errors.render();
+                      },
+                      path: request.path,
+                      // The platform's browser host turns the view's input into the entry call.
+                      args: request.args,
+                  });
     } catch (error) {
         const message =
             error instanceof CompileError && error.code === 'import-loader-required'
@@ -534,55 +538,6 @@ function startCell(request: ReplCellRequest) {
     }
 }
 
-/**
- * Prepare a reload: check the candidate strictly on its own, then replay the retained fragments
- * on top of it. Neither step runs any code, and the candidate is never adopted here; the client
- * decides whether to apply the survivors. A candidate that fails its own check is a rejection,
- * not a proposal, so the old document stays usable.
- */
-function startPrepare(request: ReplPrepareRequest) {
-    try {
-        const candidate = checkPlaygroundDocument(request.source, request.path);
-        if (!candidate.ok) {
-            send({
-                kind: 'prepare-rejected',
-                operation: request.operation,
-                message: candidate.message,
-            });
-            return;
-        }
-        // The same deferred mode under which cells were accepted; the document's own strict
-        // check above is what guarantees its types before any fragment is replayed.
-        const checker = playgroundPromptChecker(request.source, {
-            typeErrors: 'defer',
-            path: request.path,
-        });
-        const replay = replayReplLedger(request.accepted, checker);
-        if (replay.kind === 'aborted') {
-            send({ kind: 'failed', operation: request.operation, message: replay.message });
-            return;
-        }
-        send({
-            kind: 'prepared',
-            operation: request.operation,
-            document: {
-                ...candidate.document,
-                runnable:
-                    browserPlatform(candidate.document.platform ?? defaultPlatformId) !== undefined,
-            },
-            survivors: replay.survivors,
-            declared: replay.declared,
-            drops: replay.drops,
-        });
-    } catch (error) {
-        send({
-            kind: 'failed',
-            operation: request.operation,
-            message: error instanceof Error ? error.message : String(error),
-        });
-    }
-}
-
 /** The one document or cell operation this worker is running; a worker is created per operation. */
 let active: RunState | undefined;
 
@@ -597,8 +552,16 @@ self.onmessage = (event: MessageEvent<ReplWorkerRequest>) => {
         advance(state, message);
         return;
     }
+    if (message.kind === 'prepare') {
+        // Checking a candidate is the checker's job; a run worker never prepares.
+        send({
+            kind: 'failed',
+            operation: message.operation,
+            message: 'A run worker does not prepare reloads',
+        });
+        return;
+    }
     if (active) return;
     if (message.kind === 'document') startDocument(message);
-    else if (message.kind === 'prepare') startPrepare(message);
     else startCell(message);
 };

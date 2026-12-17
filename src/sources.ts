@@ -18,6 +18,10 @@ export class SourceRegistry {
     byPath(path: string): SourceUnit | undefined {
         return [...this.units.values()].find((unit) => unit.path === path);
     }
+    /** Every source this invocation read, so a registry can be rebuilt on the far side of a clone. */
+    list(): SourceUnit[] {
+        return [...this.units.values()];
+    }
     get(id: SourceId): SourceUnit {
         const source = this.units.get(id);
         if (!source) throw new Error(`Unknown source identity ${id}`);

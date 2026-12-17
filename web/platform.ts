@@ -14,6 +14,7 @@ import {
 } from '../src/frontend.ts';
 import { CompileError } from '../src/frontend.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/modules.ts';
+import { CheckedDependencyCache } from '../src/checked-dependencies.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
 import { locate, spanAt, type Diagnostic, type Span } from '../src/diagnostics.ts';
 import { parseSource } from '../src/parse.ts';
@@ -75,6 +76,17 @@ export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeE
     args?: unknown;
 };
 
+/**
+ * Checked dependency units (the platform's and the bundled libraries') kept for this worker's
+ * checks. A check re-analyzes only the document and any unit whose text or options changed.
+ */
+const dependencyCache = new CheckedDependencyCache();
+
+/** Forget every kept dependency unit. Tests use it to compare cached and uncached checks. */
+export function clearPlaygroundDependencyCache(): void {
+    dependencyCache.clear();
+}
+
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
@@ -89,6 +101,7 @@ export function checkPlaygroundSource(
         const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, {
             ...options,
             entryCall: browserPlatform(id)?.entryCall?.(args),
+            checkedDependencies: dependencyCache,
         });
         return {
             program: project.program,
@@ -121,7 +134,7 @@ export function checkPlaygroundSource(
 
     const project = prepareDefaultPlatform(
         { id: path, path, text: source },
-        { ...options, profile: 'ts-browser' },
+        { ...options, profile: 'ts-browser', checkedDependencies: dependencyCache },
     );
     return {
         program: project.program,
@@ -235,12 +248,27 @@ function renderDiagnostics(
 export function checkPlaygroundDocument(
     source: string,
     path?: string,
-): { ok: true; document: PlaygroundDocumentSummary } | { ok: false; message: string } {
+    /** The checker to use; the checker worker passes its caching one. */
+    check: typeof checkPlaygroundSource = checkPlaygroundSource,
+    /** The view's input for a run. It reaches the entry call, so it is part of what is checked. */
+    args?: unknown,
+):
+    | {
+          ok: true;
+          document: PlaygroundDocumentSummary;
+          /** The check itself, for a caller that hands the checked program on. */
+          checked: ReturnType<typeof checkPlaygroundSource>;
+      }
+    | { ok: false; message: string } {
     try {
-        const checked = checkPlaygroundSource(source, { typeErrors: 'strict', path });
+        const checked = check(source, {
+            typeErrors: 'strict',
+            path,
+            ...(args !== undefined ? { args } : {}),
+        });
         if (checked.diagnostics.length)
             return { ok: false, message: renderDiagnostics(source, checked) };
-        return { ok: true, document: playgroundDocumentSummary(source, checked) };
+        return { ok: true, document: playgroundDocumentSummary(source, checked), checked };
     } catch (error) {
         const message =
             error instanceof CompileError
@@ -332,7 +360,11 @@ function preparePromptProject(
     const rootText = assembled.text;
     try {
         if (bundled !== undefined) {
-            const project = prepareBundledPlatform(application, bundled, { ...options, prompt });
+            const project = prepareBundledPlatform(application, bundled, {
+                ...options,
+                prompt,
+                checkedDependencies: dependencyCache,
+            });
             return {
                 application,
                 layout: assembled.layout,
@@ -348,6 +380,7 @@ function preparePromptProject(
                 ...options,
                 profile: 'ts-browser',
                 prompt,
+                checkedDependencies: dependencyCache,
             });
             return {
                 application,
@@ -658,7 +691,7 @@ export function playgroundPromptChecker(
  * contain. Platforms that are bundled but have no browser host are not this case; they check and
  * compile, and the REPL reports them as not runnable.
  *
- * This module must stay free of React and evaluator imports: the compiler worker uses it. (The
+ * This module must stay free of React and evaluator imports: the checker worker uses it. (The
  * REPL types it uses are type-only; the evaluator lives in `src/repl.ts`.)
  */
 export function missingImportMessage(

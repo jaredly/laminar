@@ -70,6 +70,12 @@ export type HotLoadRequest = {
      * reads the selected platform's entry to seed its host.
      */
     snapshots?: unknown;
+    /**
+     * A document a browser checker already checked with these `args`, in that client's own
+     * cloneable shape. A worker that understands it runs it without checking `source` again;
+     * every other consumer ignores it.
+     */
+    checked?: unknown;
     /** The engine to run; only `reference` is hot in this landing. */
     engine?: HotEngine;
 };

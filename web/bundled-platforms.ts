@@ -15,6 +15,7 @@ import {
 import { contractCheckTarget } from '../src/platform-target.ts';
 import type { CompileError, TypeErrorMode } from '../src/frontend.ts';
 import type { SourceUnit } from '../src/sources.ts';
+import type { CheckedDependencyCache } from '../src/checked-dependencies.ts';
 
 /** A package's files by name relative to its directory: `platform.json`, `Console.lm`, … */
 export type PlatformFiles = Readonly<Record<string, string>>;
@@ -182,6 +183,8 @@ export function prepareBundledPlatform(
          * not take zero arguments.
          */
         entryCall?: string;
+        /** Dependency units a long-lived host keeps across checks. */
+        checkedDependencies?: CheckedDependencyCache;
     } = {},
 ) {
     const { config, contract, host, source } = bundledPlatformProject(name);
@@ -231,6 +234,7 @@ export function prepareBundledPlatform(
             target: inProcess ? tsTarget(name) : contractCheckTarget(profile),
             typeErrors: options.typeErrors,
             onTypeErrors: options.onTypeErrors,
+            checkedDependencies: options.checkedDependencies,
             linkedModules: configured.link?.imports ?? [],
             // An implicit `main` folds only the authored document's expressions.
             linkStart: assembled.layout.bodyStart,

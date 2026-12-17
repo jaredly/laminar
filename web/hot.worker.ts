@@ -32,10 +32,12 @@ import {
     noBrowserHostMessage,
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
+import { restoreChecked, type CheckedRun, type RunnableCheck } from './checked-run.ts';
 import {
     checkPlaygroundSource,
     playgroundDocumentSummary,
     playgroundPromptChecker,
+    type PlaygroundDocumentSummary,
 } from './platform.ts';
 
 /** Largest output message. A bigger write is split, so one message can never be unbounded. */
@@ -137,6 +139,51 @@ function renderDiagnostics(
     }
 }
 
+/** What the session needs of a clean check, from a check made here or one the checker made. */
+function programInfo(checked: RunnableCheck, summary: PlaygroundDocumentSummary): HotProgramInfo {
+    const selected = checked.hosted?.platform ?? defaultPlatformId;
+    const entry = checked.program.units.some((unit) => !unit.definition);
+    return {
+        program: checked.program,
+        sources: checked.sources,
+        platform: selected,
+        ...(checked.hosted
+            ? {
+                  hosted: {
+                      platform: selected,
+                      operations: checked.hosted.operations,
+                      hostOperations: checked.hosted.hostOperations,
+                  },
+              }
+            : {}),
+        entry,
+        summary,
+    };
+}
+
+/**
+ * Take a check the checker already made for this (source, path, arguments), as `checkProgram`'s
+ * cached answer. The session's loader asks for the same triple, so nothing is checked again. The
+ * checker's check was strict, so it has no deferred type errors to report.
+ */
+function adoptChecked(
+    source: string,
+    path: string | undefined,
+    args: unknown,
+    run: CheckedRun,
+): void {
+    const checked = restoreChecked(run);
+    precheck = {
+        source,
+        path,
+        argsKey: argsKeyOf(args),
+        outcome: { ok: true, info: programInfo(checked, run.summary) },
+        hosted: checked.hosted,
+        typeErrors: '',
+        platform: checked.platform,
+    };
+}
+
 /**
  * Check a document into a hot program, caching the last (source, path, arguments) so a load and
  * its session start check once. The arguments reach the platform's entry call, so they are part
@@ -173,26 +220,9 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
         if (checked.diagnostics.length) {
             outcome = { ok: false, message: renderDiagnostics(source, checked) };
         } else {
-            const selected = checked.hosted?.platform ?? defaultPlatformId;
-            const entry = checked.program.units.some((unit) => !unit.definition);
             outcome = {
                 ok: true,
-                info: {
-                    program: checked.program,
-                    sources: checked.sources,
-                    platform: selected,
-                    ...(checked.hosted
-                        ? {
-                              hosted: {
-                                  platform: selected,
-                                  operations: checked.hosted.operations,
-                                  hostOperations: checked.hosted.hostOperations,
-                              },
-                          }
-                        : {}),
-                    entry,
-                    summary: playgroundDocumentSummary(source, checked),
-                },
+                info: programInfo(checked, playgroundDocumentSummary(source, checked)),
             };
         }
     } catch (error) {
@@ -340,6 +370,8 @@ function handleLoad(request: HotLoadRequest): void {
     documentRequest = request.request;
     engine = requested;
 
+    if (request.checked !== undefined)
+        adoptChecked(request.source, request.path, request.args, request.checked as CheckedRun);
     const checked = checkProgram(request.source, request.path, request.args);
     typeErrors = checked.typeErrors;
     platformDocument = checked.platform;

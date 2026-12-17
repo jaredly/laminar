@@ -6,11 +6,12 @@ import type {
     ReplOutcome,
     ReplReplayDrop,
 } from '../src/repl.ts';
+import type { CheckedRun } from './checked-run.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 
 /**
  * Messages between a REPL client and `repl.worker.ts`. Every request runs one operation on one
- * fresh worker, and every reply carries that operation's ID, so a client can drop anything from an
+ * fresh worker (preparing a reload is not one of them: that is the checker's),  and every reply carries that operation's ID, so a client can drop anything from an
  * operation it has stopped. A pending host suspension also carries its own request ID: the
  * worker accepts exactly one reply for it and ignores duplicates or late ones.
  */
@@ -32,6 +33,11 @@ export type ReplDocumentRequest = {
     snapshots?: ReplPlatformSnapshots;
     /** Opaque platform startup arguments supplied by the view. */
     args?: unknown;
+    /**
+     * The checker's strict check of this source with these arguments. When present the worker
+     * runs it without checking `source` again.
+     */
+    checked?: CheckedRun;
 };
 
 /** Check and run one prompt cell, optionally against a playground document. */
@@ -51,7 +57,9 @@ export type ReplCellRequest = {
 
 /**
  * Check a candidate document and replay the retained fragments on top of it, without running
- * either. The answer is a reload proposal, or the reason the candidate itself was rejected.
+ * either. The answer is a reload proposal, or the reason the candidate itself was rejected. The
+ * checker worker (`checker.worker.ts`) answers it, never a run worker; the driver speaks this
+ * shape to its preparer and the replies reuse the messages below.
  */
 export type ReplPrepareRequest = {
     kind: 'prepare';
@@ -62,9 +70,11 @@ export type ReplPrepareRequest = {
     path?: string;
     /** The retained ledger snapshot to recheck, in submission order. */
     accepted: ReplFragment[];
+    /** The input of the run this prepares, which the checked program is built with. */
+    args?: unknown;
 };
 
-export type ReplRunRequest = ReplDocumentRequest | ReplCellRequest | ReplPrepareRequest;
+export type ReplRunRequest = ReplDocumentRequest | ReplCellRequest;
 
 /** Resume the matching suspension with a platform-owned value. */
 export type ReplReplyRequest = {
@@ -74,7 +84,11 @@ export type ReplReplyRequest = {
     value: unknown;
 };
 
-export type ReplWorkerRequest = ReplRunRequest | ReplReplyRequest;
+/**
+ * What a driver posts to a worker. A prepare is answered by the checker (through `checkerPreparer`),
+ * never by a run worker.
+ */
+export type ReplWorkerRequest = ReplRunRequest | ReplPrepareRequest | ReplReplyRequest;
 
 /** A chunk of stdout. A large write is split, so no single message is unbounded. */
 export type ReplOutputMessage = {
@@ -135,6 +149,8 @@ export type ReplPreparedMessage = {
     /** The survivors' declarations, with types refreshed from the candidate check. */
     declared: ReplDeclared[];
     drops: ReplReplayDrop[];
+    /** The checked program for the run, when there is one; see `CheckerPreparedReply`. */
+    checked?: CheckedRun;
 };
 
 /** The candidate document itself failed its strict check; the old document stays active. */

@@ -13,6 +13,7 @@ import {
 } from '../src/repl.ts';
 import { parseSource } from '../src/parse.ts';
 import { noBrowserHostMessage } from './browser-platforms.ts';
+import type { CheckedRun } from './checked-run.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
 import type { PlatformSchema } from '../src/browser-platform.ts';
 import type { ReplCellEngine, ReplDocumentOutcome, ReplSuspensionToken } from './repl-protocol.ts';
@@ -112,6 +113,8 @@ export type ReplProposal = {
     /** The candidate's authored virtual path. */
     path?: string;
     args?: unknown;
+    /** The checker's program for `args`, handed to the runner when Continue starts it. */
+    checked?: CheckedRun;
     /** Whether the proposal came from an editor edit, so its run should not take focus. */
     automatic: boolean;
 };
@@ -179,6 +182,8 @@ export type ReplState = {
 
 export type ReplSessionOptions = {
     createWorker: () => ReplWorkerLike;
+    /** What checks a candidate document for a run or reload; see `ReplDriverOptions`. */
+    createPreparer: () => ReplWorkerLike;
     /**
      * A persistent worker for the reference engine's live program. When absent, every run and
      * cell keeps the one-worker-per-operation behavior.
@@ -221,6 +226,12 @@ type Preparing = {
     engine: ReplCellEngine;
     path?: string;
     args?: unknown;
+    /**
+     * The arguments the checker was asked to check with. An explicit Run's own; an automatic
+     * reload's best guess, the remembered ones. A checked program is only handed to the runner
+     * when the arguments finally chosen are these.
+     */
+    checkArgs?: unknown;
     /** Whether the preparation came from an editor edit rather than Run. */
     automatic: boolean;
     resolve: (result: ReplRunResult) => void;
@@ -370,6 +381,7 @@ export class ReplSession {
         this.#platformReducer = options.platformReducer;
         this.#driver = new ReplDriver({
             createWorker: options.createWorker,
+            createPreparer: options.createPreparer,
             platformReducer: options.platformReducer,
             timeoutMs: options.timeoutMs,
             maxOutputChars: this.#options.maxOutputChars,
@@ -536,6 +548,7 @@ export class ReplSession {
         automatic: boolean,
         args: unknown,
         path: string | undefined,
+        checked?: CheckedRun,
     ) {
         const hot = this.#hot;
         if (!hot) return;
@@ -550,6 +563,7 @@ export class ReplSession {
                 ...(path !== undefined ? { path } : {}),
                 engine,
                 args,
+                ...(checked !== undefined ? { checked } : {}),
             })
             .then((result) => {
                 this.#hotBusy = false;
@@ -964,6 +978,7 @@ export class ReplSession {
     }): Promise<ReplRunResult> {
         const preparing: Preparing = {
             ...request,
+            checkArgs: request.automatic ? this.#lastArgs : request.args,
             ledgerVersion: this.#ledgerVersion,
             resolve: () => {},
         };
@@ -983,6 +998,7 @@ export class ReplSession {
                         source: preparing.source,
                         ...(preparing.path !== undefined ? { path: preparing.path } : {}),
                         accepted: this.#ledger,
+                        args: preparing.checkArgs,
                     },
                     (end) => this.#endPrepare(preparing, end),
                 );
@@ -1230,6 +1246,9 @@ export class ReplSession {
         // An explicit Run keeps its own arguments; an automatic edit replays the remembered ones
         // while the platform and schema descriptors agree.
         const args = this.#runArgs(document, preparing.automatic, preparing.args);
+        // The checker's program carries the arguments it was checked with in its entry call.
+        // Dropped remembered arguments leave nothing to adopt, so the runner checks for itself.
+        const checked = args === preparing.checkArgs ? end.prepare.checked : undefined;
         if (!drops.length) {
             // An explicit Run on a live reference program is a restart: a fresh worker replays
             // the surviving prompt cells, and the console starts over.
@@ -1243,6 +1262,7 @@ export class ReplSession {
                     preparing.automatic,
                     args,
                     preparing.path,
+                    checked,
                 );
                 preparing.resolve({ kind: 'activated', entry: true });
                 this.#drainAuto();
@@ -1258,6 +1278,7 @@ export class ReplSession {
                 preparing.automatic,
                 args,
                 preparing.path,
+                checked,
             );
             preparing.resolve({ kind: 'activated', entry });
             this.#drainAuto();
@@ -1283,6 +1304,7 @@ export class ReplSession {
             engine: preparing.engine,
             ...(preparing.path !== undefined ? { path: preparing.path } : {}),
             args,
+            ...(checked !== undefined ? { checked } : {}),
             automatic: preparing.automatic,
         };
         this.#publish(
@@ -1302,6 +1324,7 @@ export class ReplSession {
         automatic: boolean,
         args?: unknown,
         path?: string,
+        checked?: CheckedRun,
     ): boolean {
         this.#activeSource = source;
         this.#activePath = path;
@@ -1340,12 +1363,20 @@ export class ReplSession {
                     ...(path !== undefined ? { path } : {}),
                     engine,
                     args,
+                    ...(checked !== undefined ? { checked } : {}),
                 });
                 return true;
             }
             this.#forgetHot();
             this.#publish(automatic ? 'Running the edited document' : 'Running the document');
-            this.#driver.startDocument(source, (end) => this.#endDocument(end), engine, args, path);
+            this.#driver.startDocument(
+                source,
+                (end) => this.#endDocument(end),
+                engine,
+                args,
+                path,
+                checked,
+            );
         } else {
             this.#forgetHot();
             this.#driver.clearConsole();
@@ -1403,6 +1434,7 @@ export class ReplSession {
                 proposal.automatic,
                 proposal.args,
                 proposal.path,
+                proposal.checked,
             );
             return { kind: 'activated', entry: true };
         }
@@ -1417,6 +1449,7 @@ export class ReplSession {
             proposal.automatic,
             proposal.args,
             proposal.path,
+            proposal.checked,
         );
         return { kind: 'activated', entry };
     }

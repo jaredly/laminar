@@ -16,6 +16,7 @@ import {
     type TerminalSuspension,
 } from '../src/browser-platform.ts';
 import { browserPlatformReducer } from './browser-platforms.ts';
+import type { CheckedRun } from './checked-run.ts';
 import type { PlaygroundDocumentSummary } from './platform.ts';
 import type {
     ReplCellEngine,
@@ -54,6 +55,8 @@ export type ReplPrepareRun = {
     source: string;
     path?: string;
     accepted: readonly ReplFragment[];
+    /** The input of the run this prepares; the checked program is built with it. */
+    args?: unknown;
 };
 
 /** What preparation found: a proposal's survivors and drops, or a rejected document. */
@@ -64,6 +67,8 @@ export type ReplPrepareOutcome =
           survivors: ReplFragment[];
           declared: ReplDeclared[];
           drops: ReplReplayDrop[];
+          /** The checked program for the run, to hand to the runner so it need not check. */
+          checked?: CheckedRun;
       }
     | { kind: 'rejected'; message: string };
 
@@ -91,6 +96,11 @@ export type ReplDriverState = {
 export type ReplDriverOptions = {
     /** A fresh worker per operation: Stop and timeouts terminate it. */
     createWorker: () => ReplDriverWorker;
+    /**
+     * What answers a prepare operation: the shared checker, presented as a worker (see
+     * `checkerPreparer`). Terminating it abandons the operation without stopping the checker.
+     */
+    createPreparer: () => ReplDriverWorker;
     /** Pure reducers; defaults to the built-in platform reducers. */
     platformReducer?: (id: string) => BrowserPlatformReducer | undefined;
     /** Wall-clock limit on one compute stretch, paused while waiting for input. */
@@ -214,6 +224,8 @@ export class ReplDriver {
         engine: ReplCellEngine = 'reference',
         args?: unknown,
         path?: string,
+        /** The checker's result for this source and `args`; the worker then does not check. */
+        checked?: CheckedRun,
     ) => {
         this.#begin('document', engine, settle, (worker, operation) =>
             worker.postMessage({
@@ -223,6 +235,7 @@ export class ReplDriver {
                 source,
                 ...(path !== undefined ? { path } : {}),
                 args,
+                ...(checked !== undefined ? { checked } : {}),
                 snapshots: this.#snapshots(),
             }),
         );
@@ -258,6 +271,7 @@ export class ReplDriver {
                 source: request.source,
                 ...(request.path !== undefined ? { path: request.path } : {}),
                 accepted: [...request.accepted],
+                ...(request.args !== undefined ? { args: request.args } : {}),
             }),
         );
     };
@@ -283,7 +297,8 @@ export class ReplDriver {
                   };
         let worker: ReplDriverWorker;
         try {
-            worker = this.#options.createWorker();
+            worker =
+                kind === 'prepare' ? this.#options.createPreparer() : this.#options.createWorker();
         } catch (error) {
             const message = `Could not start the program worker: ${String(error)}`;
             this.#publish({ ...consolePatch, status: 'idle', suspension: undefined });
@@ -410,6 +425,7 @@ export class ReplDriver {
                         survivors: message.survivors,
                         declared: message.declared,
                         drops: message.drops,
+                        ...(message.checked !== undefined ? { checked: message.checked } : {}),
                     },
                 });
                 break;

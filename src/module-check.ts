@@ -29,6 +29,7 @@ import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
+import { dependencyFingerprint } from './checked-dependencies.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
@@ -83,8 +84,20 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         constructors: new Map(),
         implementation: { types: new Map(), constructors: new Map() },
     };
+    // Dependency units restored from `options.checkedDependencies`. A unit is reused only if every
+    // import was, so a changed module invalidates everything that imports it.
+    const cache = options.checkedDependencies;
+    const fingerprint = cache ? dependencyFingerprint(options, graph) : '';
+    const reused = new Set<ModuleUnit>();
     for (const unit of graph.order) {
-        const supplied = options.moduleInterfaces?.get(unit.source.id);
+        const hit =
+            cache &&
+            unit !== graph.root &&
+            !options.moduleInterfaces?.has(unit.source.id) &&
+            unit.imports.every((edge) => reused.has(edge.target))
+                ? cache.lookup(unit.source.id, unit.source.text, fingerprint)
+                : undefined;
+        const supplied = hit?.interface ?? options.moduleInterfaces?.get(unit.source.id);
         if (supplied) {
             if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
                 throw Error('Unsupported effect interface version');
@@ -102,10 +115,12 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 if (entry.constant) constants.add(name);
             }
             bindings.set(unit, { values, types, constants });
-            for (const value of supplied.checked.values.values()) {
-                const entry = importScheme(value.definition, value.scheme);
-                imports.set(entry.definition, entry);
-            }
+            // A reused unit's own definitions are not external: its stored analysis supplies them.
+            if (!hit)
+                for (const value of supplied.checked.values.values()) {
+                    const entry = importScheme(value.definition, value.scheme);
+                    imports.set(entry.definition, entry);
+                }
             for (const [name, value] of supplied.checked.types)
                 (metadata.types as Map<string, typeof value>).set(name, value);
             for (const [name, value] of supplied.checked.constructors)
@@ -117,6 +132,17 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     name,
                     value,
                 );
+            if (hit) {
+                reused.add(unit);
+                bindings.set(unit, hit.bindings);
+                analyses.set(unit, hit.analysis);
+                elaborations.push(...hit.elaborations);
+                for (const entry of hit.analysis.imports) {
+                    const previous = imports.get(entry.definition);
+                    if (entry.serviceTemplate && previous) continue;
+                    imports.set(entry.definition, entry);
+                }
+            }
             continue;
         }
         const errors: Diagnostic[] = [];
@@ -676,6 +702,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     ...(sourceId ? { trapPath: graph.sources.get(sourceId).path } : {}),
                 };
             };
+            const firstElaboration = elaborations.length;
             elaborations.push(...checked.executable.map(named));
             analyses.set(unit, {
                 ...checked,
@@ -859,6 +886,17 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                         .map(([name]) => name),
                 ),
             });
+            // Deferred errors are reported through `diagnostics`, so a unit is stored only while
+            // none exist: a unit's diagnostics must come from checking it, never from the cache.
+            if (cache && unit !== graph.root && !diagnostics.length)
+                cache.store(unit.source.id, {
+                    text: unit.source.text,
+                    fingerprint,
+                    interface: interfaces.get(unit)!,
+                    bindings: bindings.get(unit)!,
+                    analysis: analyses.get(unit)!,
+                    elaborations: elaborations.slice(firstElaboration),
+                });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;
             blocking = true;

@@ -2,12 +2,17 @@ import React from 'react';
 import type { ReplCellEngine } from './repl-protocol.ts';
 import { ReplSession, type ReplWorkerLike } from './repl-session.ts';
 import type { HotDriverWorker } from './hot-driver.ts';
+import { checkerPreparer } from './checker-client.ts';
+import { sharedChecker } from './shared-checker.ts';
 
 /** A fresh module worker per operation: Stop and timeouts terminate it. */
 const createWorker = () =>
     new Worker(new URL('./repl.worker.ts', import.meta.url), {
         type: 'module',
     }) as unknown as ReplWorkerLike;
+
+/** Checking a document for Run goes to the page's shared checker, not to a worker of its own. */
+const createPreparer = () => checkerPreparer(sharedChecker())();
 
 /** A persistent worker for the reference engine's live program: cells and edits attach to it. */
 const createHotWorker = () =>
@@ -21,7 +26,9 @@ const createHotWorker = () =>
  * subscribes to it and adapts the recall history to the component.
  */
 export function useRepl() {
-    const [session] = React.useState(() => new ReplSession({ createWorker, createHotWorker }));
+    const [session] = React.useState(
+        () => new ReplSession({ createWorker, createPreparer, createHotWorker }),
+    );
     const state = React.useSyncExternalStore(session.subscribe, session.getState);
     /** Index into the transcript while recalling with the keyboard; undefined when not. */
     const recalling = React.useRef<number | undefined>(undefined);

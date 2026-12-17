@@ -7,8 +7,9 @@ import { ReplSession } from '../web/repl-session.ts';
 import { starterExamples } from '../web/starter-examples.ts';
 // Registers the bundled platforms the main-thread strict check and both workers resolve.
 import '../web/bundled-platform-files.ts';
+import { inProcessChecker } from './web-checker-support.ts';
 
-/** The one-shot worker bundle: the prepare path for an explicit Run. */
+/** The one-shot worker bundle: the run path for an explicit Run. */
 const replBundle = Bun.build({
     entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
     target: 'browser',
@@ -100,7 +101,9 @@ const sessionFor = async (debounceMs = 0) => {
     const hot = await hotBundle;
     const replWorkers: ReturnType<typeof simulatedReplWorker>[] = [];
     const hotWorkers: ReturnType<typeof simulatedHotWorker>[] = [];
+    const checker = inProcessChecker();
     const session = new ReplSession({
+        createPreparer: checker.createPreparer,
         createWorker: () => {
             const made = simulatedReplWorker(repl);
             replWorkers.push(made);
@@ -114,7 +117,7 @@ const sessionFor = async (debounceMs = 0) => {
         debounceMs,
         timeoutMs: 5_000,
     });
-    return { session, replWorkers, hotWorkers };
+    return { session, replWorkers, hotWorkers, checker };
 };
 
 const tickPath = '/playground/tick.lm';
@@ -183,6 +186,10 @@ it('runs a reference document on a persistent worker and evaluates cells against
     expect(session.getState().status).toBe('key');
     expect(session.getState().document.status).toBe('running');
     expect(hotWorkers).toHaveLength(1);
+    // The worker loaded the checker's program instead of checking the document itself.
+    expect(hotWorkers[0]!.requests.find((request) => request.kind === 'load')).toMatchObject({
+        checked: { platform: true, summary: { entry: true } },
+    });
 
     // A declaration, then an expression, both checked and run against the live tables.
     expect(await session.submit('fn twice(n) { n * 2 }')).toBe('accepted');
@@ -342,7 +349,7 @@ it('hot-reloads the compiled TypeScript engine with cells and an automatic body 
 });
 
 it('does not auto-reload a Wasm document; only an explicit Run restarts it', async () => {
-    const { session, replWorkers } = await sessionFor();
+    const { session, replWorkers, checker } = await sessionFor();
     const hello = starterExamples.hello.source;
     expect(await session.runDocument(hello, { engine: 'wasm' })).toEqual({
         kind: 'activated',
@@ -352,12 +359,13 @@ it('does not auto-reload a Wasm document; only an explicit Run restarts it', asy
         () => session.getState().status === 'idle' && session.getState().output.includes('world'),
         'the Wasm run',
     );
-    const operations = () =>
-        replWorkers.flatMap((worker) =>
-            worker.requests.flatMap((request) =>
-                request.kind === 'document' || request.kind === 'prepare' ? [request.kind] : [],
-            ),
-        );
+    // A run is a document request to a worker; a preparation is a check request to the checker.
+    const operations = () => [
+        ...replWorkers.flatMap((worker) =>
+            worker.requests.flatMap((request) => (request.kind === 'document' ? ['document'] : [])),
+        ),
+        ...checker.requests.flatMap((request) => (request.kind === 'check' ? ['check'] : [])),
+    ];
     const before = operations().length;
 
     // An edit on a backend with no hot reload only explains how to restart; nothing is posted.
