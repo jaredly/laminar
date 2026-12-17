@@ -46,9 +46,19 @@ Such an error is not caught by anything that does not name it; it unwinds, is re
 the run, like an uncaught exception. This is a reported abort, not a trap. `check` and
 `--type-errors strict` still reject it.
 
-A file with no header runs as an application on the bundled `laminar:default` platform.
-Top-level expressions become its zero-argument `main`; the last expression must return
-`()` (unit). Use `Console.print` to see a result. See
+A file with no header runs as an application on the bundled `laminar:default` platform. If the
+file has no `main`, its top-level expressions run as REPL-style **cells**, in file order: each is
+checked and run on its own, like a line typed at the REPL, and declarations stay declarations.
+This applies in the reference evaluator only: the playground's Reference interpreter, the hot CLI
+(`run --hot-reload`, `run --repl`) and `run --target reference`. A cell's value is shown with its
+type, a unit result is not shown, and a failing cell is reported at its line while the remaining
+cells still run. A file of cells need not end in `()`. Output comes from `Console.print` calls, in
+either form.
+
+The expressions fold into an implicit `main` instead in these cases: compiled targets and
+`laminar test`; `run --target reference` with `--type-errors strict`, `--source-root`, `--ints`, a
+lockfile, or an import that leaves the document's directory; and the playground's TypeScript
+backend, which has no cells yet. See the implicit `main` rule below. See
 [Platforms and host operations](#platforms-and-host-operations) for the entry rules.
 
 ```laminar
@@ -937,7 +947,9 @@ a default platform.
 If the contract requires a zero-argument `main`, you can omit it and write one or more
 expressions at the top level of the application root. These run in file order as the body of
 an **implicit `main`**. Earlier values are discarded, and the last expression returns a value
-of the type required by the contract. Definitions and tests stay at the top level. The
+of the type required by the contract. A main-less file on the bundled platform runs its
+expressions as cells instead in the reference evaluator (see above); this implicit `main` is
+the rule for every other target and for explicit platforms. Definitions and tests stay at the top level. The
 application still uses the platform's driver; it does not automatically print the result.
 For example, [hello-cli](../examples/platforms/hello-cli/main.lm) ends with a `Console.line(...)`
 call, which prints a message and returns the required unit value `()`.

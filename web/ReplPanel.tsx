@@ -334,7 +334,9 @@ export function ReplPanel({
                 )}
                 {state.cells.length === 0 ? (
                     <div className="empty-state">
-                        Run the document to load its definitions, then use them here.
+                        Run the document to load its definitions, then use them here. On the
+                        Reference interpreter, a document without main also runs its top-level
+                        expressions here as cells.
                     </div>
                 ) : (
                     <ol className="repl-entries">

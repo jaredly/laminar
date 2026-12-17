@@ -19,6 +19,7 @@ Console.print(greet("world"))
 // Paste a cell there and press Enter (or Ctrl/Cmd+Enter) to submit.
 // Shift+Enter always adds a new line; Enter also adds one if the cell is incomplete.
 // A cell is any declarations followed by at most one expression.
+// On the Reference interpreter, this document's top-level expressions also run as cells.
 //
 // const vs let:
 //   const is literal data at the top level. The REPL keeps it for later cells.

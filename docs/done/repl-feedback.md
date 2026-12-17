@@ -1,5 +1,19 @@
 # REPL feedback fixes
 
+## Remaining
+
+Phases A to E and D2 to D4 are done. What D1 and D3 left undone:
+
+- Compiled targets (`run`, `build`, `emit`, `test` on native, go, ts, wasm, js) and `laminar test`
+  still fold the expressions into an implicit `main`. Lowering cells to an entry sequence needs a
+  per-cell failure-isolation design and a way to show values without the reference evaluator.
+- The TS hot engine has no cells, so a document with a value-typed or broken expression still
+  fails there.
+- Explicit-platform applications still use the implicit `main`.
+- `implicit-main.ts` is not retired.
+- Ledger deviation: document cells are not `ReplFragment` ledger entries; ownership is the
+  session's cell list and the transcript `origin` (see D3).
+
 Request: [`docs/tasks/repl-feedback.md`](../tasks/repl-feedback.md).
 
 Five items from playing with the playground REPL. Three are contained fixes (A, B, E), one
@@ -22,7 +36,7 @@ ordered so the small fixes land first; D is last because it changes what a "prog
 - `laminarDefaultRun` comes from `src/default-platform.ts:194`, which wraps a no-platform
   file's `main` in a generated `DefaultDriver…run(main)` call. Item C's error names it.
 - Main-less files get an implicit `main` from `src/implicit-main.ts`
-  ([done plan](../done/implicit-main.md)). Item D replaces that for the REPL.
+  ([done plan](implicit-main.md)). Item D replaces that for the REPL.
 
 ## Phase A: skip the prompt when the program has finished (simple) (done)
 
@@ -231,7 +245,15 @@ Sub-phases:
   - Not covered: the `ts` hot engine has no cells; a swap that turns a running `main` program into
     a main-less one (or the reverse) keeps the running program and ignores the cells; the
     superseded running-cell path has no test.
-- D4 (simple): docs. Update `docs/language-guide.md` and the playground help text.
+- D4 (simple) (done): docs. Update `docs/language-guide.md` and the playground help text.
+
+  Landed: the language guide's entry-point paragraph describes main-less bundled-platform files
+  as cells in the reference evaluator (playground Reference interpreter, hot CLI, `run --target
+  reference`), lists the cases that still fold into an implicit `main` (compiled targets,
+  `laminar test`, reference runs with strict/`--source-root`/`--ints`/lockfile/out-of-directory
+  imports, the playground TypeScript backend), and the implicit-`main` rule notes the cell
+  exception. The REPL empty state (`web/ReplPanel.tsx`) and the REPL starter's header comment
+  say the same for the Reference interpreter.
 
 Do D after A–C so the prompt and reload paths are already clean.
 
