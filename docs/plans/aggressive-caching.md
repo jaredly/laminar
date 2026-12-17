@@ -633,11 +633,17 @@ leaving no store, and `cache clear items`.
 
 ### Risks and deferred
 
-- **Stale items after a front-end change.** `COMPILER_VERSION` is a manual revision
-  (`COMPILER_REVISION`), so a change to the checker that does not bump it is served from the disk
-  store until `laminar cache clear items`. The in-memory caches cannot have this problem. The fix
-  is to fold a digest of the compiler's own sources into the CLI's version; that costs a read of
-  the source tree on each start, so it was left out of this phase.
+- **Stale items after a front-end change (fixed after the phase).** `COMPILER_VERSION` used to
+  be a manual revision, so a checker change that forgot to bump it was served from the disk store.
+  It is now `src<digest>.lower<N>.opt<N>.emit<N>` (`src/compiler-version.ts`), where the digest
+  covers every compiler source: `src/` and `parser-generator/` (`.ts`, `.tsx`, `.cst`, `.json`,
+  no tests; the generated parsers live in `src/`), by `src/compiler-sources.ts`. The CLI running
+  from source uses `statDigest` (paths, sizes and mtimes: about 3 ms for 300 files, so it is
+  computed at startup); a build that must be reproducible, the playground bundle in Phase 7, uses
+  `contentDigest` (paths and bytes: about 12 ms, the same on every checkout). A touched but
+  unchanged file only costs a miss. The stage constants stay: they name what changed and key the
+  in-memory caches, but nothing has to be remembered for the disk store or `build-cache.ts` to
+  stay correct. `COMPILER_REVISION` is gone. Test: `test/compiler-version.test.ts`.
 - Hot reload and the REPL do not use the store.
 - No persistent form of `IRUnit` or emitted text (see Phase 4 and 5 deferrals).
 
