@@ -52,6 +52,7 @@ import {
 } from './elaborated.ts';
 import type { ThrowSighting } from '../throws.ts';
 import type { EffectSightings } from '../effect-sightings.ts';
+import type { Spot } from './mismatch.ts';
 import type { EffectEntry } from '../effects.ts';
 import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import {
@@ -93,6 +94,36 @@ export type RecoveredSignature = {
     declaration: Decl;
     scheme: Scheme;
 };
+
+/**
+ * What checking one group of top-level definitions changed in a checker: enough for `restore` to
+ * leave another checker as this one is, without checking the group again. Positions in it are
+ * offsets of the file it was checked in.
+ */
+export type GroupDelta =
+    | {
+          kind: 'types';
+          types: [string, TypeDefinition][];
+          constructors: [string, Scheme][];
+          /** Where each type was declared, by `type X`. */
+          declarations: [string, Spot][];
+      }
+    | {
+          kind: 'functions';
+          /** As published: the scheme, the identity of the definition, and where it was written. */
+          values: { name: string; scheme: Scheme; definition: DefinitionId; loc: number }[];
+          throwSightings: [DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>][];
+          /** Worked out when the group was checked, since the thunks that find them cannot be kept. */
+          effectSightings: [DefinitionId, EffectSightings][];
+      }
+    /** A top-level expression, which gets the next number and no name. */
+    | {
+          kind: 'expression';
+          throwSightings: [DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>][];
+          effectSightings: [DefinitionId, EffectSightings][];
+      }
+    /** A test, checked on a copy, which changes nothing. */
+    | { kind: 'test' };
 
 /**
  * A copy of what another file declared, where its effect bounds were written no longer
@@ -532,9 +563,9 @@ export class Checker {
 
     /**
      * Declare types that may refer to each other. All of them are published, or none is:
-     * a failure leaves this checker as it was.
+     * a failure leaves this checker as it was. What it changed is returned, by reference.
      */
-    addTypes(incoming: readonly TypeDecl[]): void {
+    addTypes(incoming: readonly TypeDecl[]): GroupDelta & { kind: 'types' } {
         // `type resource Name` is surface sugar: a linear opaque nominal over a compiler-owned
         // handle scalar. Normalize before the shared checks so every later phase sees the
         // implied `linear`/`opaque` flags.
@@ -599,6 +630,9 @@ export class Checker {
                     );
             }
         }
+        const declarations = [...inferencer.declarations].filter(
+            ([key, spot]) => this.declaredAt.get(key) !== spot,
+        );
         this.declaredAt = inferencer.declarations;
         for (const [name, definition] of definitions) {
             this.types.set(name, definition);
@@ -608,6 +642,124 @@ export class Checker {
             this.constructors.set(name, scheme);
             this.localConstructors.add(name);
         }
+        return {
+            kind: 'types',
+            types: [...definitions],
+            constructors: [...constructors],
+            declarations,
+        };
+    }
+
+    /**
+     * What publishing the members of a group that `checkGroup` just returned changed, which
+     * `restore` can do again. The effect sightings are worked out now: they are found by
+     * thunks over the state of the inference, which a delta cannot keep.
+     */
+    functionsDelta(members: readonly CheckedExpression[]): GroupDelta & { kind: 'functions' } {
+        return {
+            kind: 'functions',
+            values: members.map((member) => {
+                const stored = this.checked.get(member)!;
+                const ast = stored.ast as Linear & { type: 'fn' };
+                return {
+                    name: ast.name!,
+                    scheme: structuredClone(stored.scheme),
+                    definition: stored.definitionId,
+                    loc: ast.loc,
+                };
+            }),
+            throwSightings: members.flatMap((member) =>
+                member.throwSightings
+                    ? [[member.elaboration.id, member.throwSightings] as const]
+                    : [],
+            ),
+            effectSightings: members.flatMap((member) =>
+                member.effectSightings
+                    ? [[member.elaboration.id, member.effectSightings()] as const]
+                    : [],
+            ),
+        };
+    }
+
+    /**
+     * The identity the next top-level expression, or the test at `loc`, is elaborated under. A
+     * test is checked on a copy of its own, in which it is the first expression.
+     */
+    useId(kind: 'expression' | 'test', loc: number): string {
+        return kind === 'test'
+            ? `${this.unitId}/test/${loc}/expression/0`
+            : `${this.unitId}/expression/${this.nextExpression}`;
+    }
+
+    /** What checking a top-level expression changed, which `restore` can do again. */
+    expressionDelta(member: CheckedExpression): GroupDelta & { kind: 'expression' } {
+        return {
+            kind: 'expression',
+            throwSightings: member.throwSightings
+                ? [[member.elaboration.id, member.throwSightings]]
+                : [],
+            effectSightings: member.effectSightings
+                ? [[member.elaboration.id, member.effectSightings()]]
+                : [],
+        };
+    }
+
+    /**
+     * Leave this checker as checking and publishing the group `delta` came from would have, if
+     * that is possible: it is not when this checker already has one of the names, where the
+     * check itself would say so. Nothing is changed then. `nodes` are the group's declarations,
+     * for the rule that a case and a nested type may not share a name.
+     */
+    restore(delta: GroupDelta, nodes: readonly TypeDecl[] = []): boolean {
+        if (delta.kind === 'test') return true;
+        if (delta.kind === 'expression') {
+            this.nextExpression++;
+            for (const [id, sightings] of delta.throwSightings)
+                this.throwSightings.set(id, sightings);
+            for (const [id, sightings] of delta.effectSightings)
+                this.effectSightings.set(id, () => sightings);
+            return true;
+        }
+        if (delta.kind === 'functions') {
+            if (delta.values.some(({ name }) => this.environment.has(name))) return false;
+            for (const { name, scheme, definition, loc } of structuredClone(delta.values)) {
+                this.definedAt.set(name, loc);
+                this.environment.set(name, scheme);
+                this.definitionIds.set(name, definition);
+            }
+            for (const [id, sightings] of delta.throwSightings)
+                this.throwSightings.set(id, sightings);
+            for (const [id, sightings] of delta.effectSightings)
+                this.effectSightings.set(id, () => sightings);
+            return true;
+        }
+        if (
+            delta.types.some(([name]) => this.types.has(name)) ||
+            delta.constructors.some(([key]) => this.constructors.has(key))
+        )
+            return false;
+        try {
+            this.refuseCaseNamedTypes(
+                nodes,
+                new Map(delta.types),
+                new Map(delta.constructors),
+                new Map(delta.declarations),
+            );
+        } catch (error) {
+            if (error instanceof TypeDiagnostic) return false;
+            throw error;
+        }
+        const { types, constructors, declarations } = structuredClone(delta);
+        this.declaredAt = new Map([...this.declaredAt, ...declarations]);
+        for (const [name, definition] of types) {
+            this.types.set(name, definition);
+            this.localTypes.add(name);
+        }
+        for (const [name, scheme] of constructors) {
+            this.constructors.set(name, scheme);
+            this.localConstructors.add(name);
+        }
+        return true;
     }
 
     /**

@@ -36,7 +36,15 @@ import {
     isHeader,
     type ImportItem,
 } from './frontend/ast.ts';
-import { Checker, type CheckedExpression, type CheckedInterface } from './frontend/check.ts';
+import {
+    Checker,
+    type CheckedExpression,
+    type CheckedInterface,
+    type GroupDelta,
+} from './frontend/check.ts';
+import { buildItemGraph } from './frontend/item-graph.ts';
+import { canonicalElaboration } from './frontend/canonical-elaboration.ts';
+import { UnitItems, type ItemChecking } from './item-cache.ts';
 import { PoisonedUse } from './frontend/infer.ts';
 import {
     checkingOrder,
@@ -766,11 +774,18 @@ const orphaned = (declaration: Decl) =>
 
 /**
  * Check one step of a program, and make what it declares visible to the steps after it.
- * Returns the elaboration of each of its items that has one.
+ * Returns the elaboration of each of its items that has one. `keep` is given what the step
+ * changed in the checker, once it has checked, if it changed anything a cache could restore.
  */
-function checkUnit(checker: Checker, unit: Unit): [number, Elaboration][] {
+function checkUnit(
+    checker: Checker,
+    unit: Unit,
+    keep?: (delta: GroupDelta) => void,
+): [number, Elaboration][] {
     if (unit.kind === 'types') {
-        checker.addTypes(unit.types.map((t) => t.item));
+        const delta = checker.addTypes(unit.types.map((t) => t.item));
+        // What was declared is the checker's own, so a copy is what is kept.
+        keep?.(structuredClone(delta));
         return [];
     }
     if (unit.kind === 'functions') {
@@ -788,10 +803,13 @@ function checkUnit(checker: Checker, unit: Unit): [number, Elaboration][] {
             unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
         );
         checker.publishGroup(members);
+        keep?.(checker.functionsDelta(members));
         return members.map((member, i) => [unit.indices[i]!, member.elaboration]);
     }
     const item = unit.entry.item as Linear;
-    return [[unit.entry.index, checker.check(item, unit.entry.pending).elaboration]];
+    const checked = checker.check(item, unit.entry.pending);
+    keep?.(checker.expressionDelta(checked));
+    return [[unit.entry.index, checked.elaboration]];
 }
 
 /** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
@@ -820,6 +838,8 @@ export function analyzeUnit(
         schemaImports?: ReadonlyMap<string, string>;
         /** The unit's documentation index, for descriptions in generated schemas. */
         docs?: DocIndex;
+        /** Check the unit group by group against a cache of earlier checks. */
+        itemChecking?: ItemChecking;
     },
 ) {
     options.sources.add(source);
@@ -842,20 +862,27 @@ export function analyzeUnit(
             poisoned: options.poisoned,
             schemaImports: options.schemaImports,
             docs: options.docs,
+            itemChecking: options.itemChecking,
         });
-        const qualify = (e: Elaboration): Elaboration => ({
-            ...e,
-            sourceId: source.id,
-            ...(e.traps
-                ? {
-                      traps: e.traps.map((t) => ({
-                          ...t,
-                          trapPath: source.path,
-                          diagnostic: place(t.diagnostic),
-                      })),
-                  }
-                : {}),
-        });
+        const units = options.itemChecking?.cache.units;
+        const qualify = (e: Elaboration): Elaboration => {
+            const result: Elaboration = {
+                ...e,
+                sourceId: source.id,
+                ...(e.traps
+                    ? {
+                          traps: e.traps.map((t) => ({
+                              ...t,
+                              trapPath: source.path,
+                              diagnostic: place(t.diagnostic),
+                          })),
+                      }
+                    : {}),
+            };
+            // The same definition, said to be in this file: the unit cache's key stands for both.
+            units?.derive(e, result);
+            return result;
+        };
         // A cause that came with an import already says which file it is in.
         const place = (d: Diagnostic): Diagnostic => ({
             ...d,
@@ -937,6 +964,7 @@ function analyze(
         schemaImports?: ReadonlyMap<string, string>;
         /** The file's documentation index, for descriptions in generated schemas. */
         docs?: DocIndex;
+        itemChecking?: ItemChecking;
     },
 ) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
@@ -1282,9 +1310,18 @@ function analyze(
         }
     };
     let typesDone = false;
+    // A file with a mistake in an `impl` is not checked item by item: its items are not what
+    // they were written as.
+    const cached =
+        options.itemChecking && !prepared.errors.length
+            ? new UnitItems(options.itemChecking, buildItemGraph(prepared))
+            : undefined;
+    if (cached && cached.graph.groups.length !== units.length)
+        throw new Error('The item graph and the checking order disagree');
     // Types and functions first, so that everything after may use any of them.
-    for (const unit of units) {
+    for (const [position, unit] of units.entries()) {
         if (unit.kind === 'use') continue;
+        cached?.begin(position);
         if (unit.kind === 'functions' && !typesDone) {
             typesDone = true;
             if (defer) poisonHolders();
@@ -1332,8 +1369,28 @@ function analyze(
             continue;
         }
         try {
-            for (const [index, elaboration] of checkUnit(checker, unit))
-                checked.set(index, elaboration);
+            // A group that something it uses could not define is not looked up: it is not
+            // checked as it is written. A hosted declaration has no body to save checking.
+            const cacheable =
+                !poisoned &&
+                !(unit.kind === 'functions' && unit.functions.some((f) => f.item.hosted));
+            const restored = cacheable ? cached?.restore(position, checker) : undefined;
+            if (restored)
+                for (const [index, definition] of restored) checked.set(index, definition);
+            else {
+                let delta: GroupDelta | undefined;
+                const made = checkUnit(checker, unit, (changed) => (delta = changed));
+                // Checked for a cache, an elaboration says only what its definition does.
+                const results = cached
+                    ? made.map(([index, elaboration]): [number, Elaboration] => [
+                          index,
+                          canonicalElaboration(elaboration),
+                      ])
+                    : made;
+                for (const [index, elaboration] of results) checked.set(index, elaboration);
+                // Getting here means no diagnostic: a group that has one throws, or is recovered.
+                if (delta && cacheable) cached?.store(position, delta, results);
+            }
         } catch (error) {
             // Only a failed group is recovered, so a valid one checks exactly as in strict mode.
             if (defer && unit.kind === 'functions' && error instanceof TypeDiagnostic) {
@@ -1408,6 +1465,8 @@ function analyze(
         else checked.set(order, trapped);
     };
     if (defer) for (const { order, item, cause } of dropped) trap(order, item, cause);
+    /** What each test restored from the cache reports, which is the same for all of them. */
+    let shared: { imports: Checker['imports']; nominalTypes: Checker['nominalTypes'] } | undefined;
     for (const { item, pending, index } of prepared.items) {
         if (item.type === 'rejects') {
             const hidden = hiddenFrom(
@@ -1450,6 +1509,9 @@ function analyze(
         }
         if (!prepared.uses.has(index)) continue;
         const poisoned = failed.usedBy(item, pending);
+        const position = units.findIndex((u) => u.kind === 'use' && u.entry.index === index);
+        if (!poisoned) cached?.begin(position);
+        const reusable = !!cached && !poisoned;
         if (poisoned && (!defer || failed.typeUsedBy(item, pending))) {
             if (defer) trap(index, item, poisoned.cause!);
             continue;
@@ -1468,34 +1530,74 @@ function analyze(
                     throw error;
                 }
                 names.set(item.name, item.loc);
+                const restored = reusable
+                    ? cached?.restore(position, checker, { kind: 'test', loc: item.loc })
+                    : undefined;
+                if (restored) {
+                    // Every test is checked on a copy of the same checker.
+                    shared ??= {
+                        imports: checker.fork(`${unitId}/test`).imports,
+                        nominalTypes: checker.nominalTypes,
+                    };
+                    tests.push({
+                        name: item.name,
+                        location: locate(source, item.loc),
+                        elaborations: [...definitions, restored[0]![1]],
+                        ...shared,
+                    });
+                    continue;
+                }
                 let result: ReturnType<Checker['checkTest']> | undefined;
+                let clean = true;
                 try {
                     result = checker.checkTest(item);
                 } catch (error) {
                     if (!defer || !(error instanceof TypeDiagnostic)) throw error;
+                    clean = false;
                     result = salvage(error, () => checker.checkTest(item));
                     if (!result) throw error;
                 }
                 const { checked: test, imports } = result;
+                const elaboration = cached
+                    ? canonicalElaboration(test.elaboration)
+                    : test.elaboration;
+                if (clean && reusable)
+                    cached?.store(position, { kind: 'test' }, [[index, elaboration]]);
                 tests.push({
                     name: item.name,
                     location: locate(source, item.loc),
-                    elaborations: [...definitions, test.elaboration],
+                    elaborations: [...definitions, elaboration],
                     imports,
                     nominalTypes: checker.nominalTypes,
                 });
                 continue;
             }
-            const unit = units.find((u) => u.kind === 'use' && u.entry.index === index)!;
+            const unit = units[position]!;
+            const restored = reusable
+                ? cached?.restore(position, checker, { kind: 'expression', loc: item.loc })
+                : undefined;
+            if (restored) {
+                for (const [at, definition] of restored) checked.set(at, definition);
+                continue;
+            }
             let results: [number, Elaboration][] | undefined;
+            let delta: GroupDelta | undefined;
+            let clean = true;
             try {
-                results = checkUnit(checker, unit);
+                results = checkUnit(checker, unit, (changed) => (delta = changed));
             } catch (error) {
                 if (!defer || !(error instanceof TypeDiagnostic)) throw error;
+                clean = false;
                 results = salvage(error, () => checkUnit(checker, unit));
                 if (!results) throw error;
             }
+            if (cached)
+                results = results.map(([at, elaboration]) => [
+                    at,
+                    canonicalElaboration(elaboration),
+                ]);
             for (const [at, elaboration] of results) checked.set(at, elaboration);
+            if (clean && reusable && delta) cached?.store(position, delta, results);
         } catch (error) {
             if (error instanceof PoisonedUse) {
                 trap(index, item, error.origin);
@@ -1517,7 +1619,14 @@ function analyze(
             'rejects' in test ? locate(source, test.rejects.loc).line : test.location.line;
         tests.sort((a, b) => line(a) - line(b));
     }
-    const executable = inOrder();
+    // Checked for a cache, every elaboration of the unit says only what its definition does,
+    // whether it was restored or not.
+    const settle = (definition: AnalysisDefinition): AnalysisDefinition =>
+        cached && isElaboration(definition) ? canonicalElaboration(definition) : definition;
+    const executable = inOrder().map(settle);
+    if (cached)
+        for (const test of tests)
+            if (!('rejects' in test)) test.elaborations = test.elaborations.map(settle);
     return {
         executable,
         runtimeAuthority: checker.platformSelection?.authority,
@@ -1542,6 +1651,8 @@ function analyze(
         names: prepared.names,
         docs,
         ...(prepared.schemaShapes ? { schemaShapes: prepared.schemaShapes } : {}),
+        /** What each definition publishes, by `refId`, when the file was checked group by group. */
+        published: cached?.publishedInterfaces(),
     };
 }
 

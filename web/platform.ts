@@ -14,7 +14,8 @@ import {
 } from '../src/frontend.ts';
 import { CompileError } from '../src/frontend.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/modules.ts';
-import { CheckedDependencyCache } from '../src/checked-dependencies.ts';
+import { ItemCache } from '../src/item-cache.ts';
+import { compilerBuildVersion } from './build-version.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
 import { locate, spanAt, type Diagnostic, type Span } from '../src/diagnostics.ts';
 import { parseSource } from '../src/parse.ts';
@@ -72,27 +73,34 @@ function platformSchemas(
  * asks the platform's browser host for its harmless default entry call.
  */
 export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> & {
+    /** The cache to check against instead of the worker's: tests and the precompile script. */
+    itemCache?: ItemCache;
     path?: string;
     args?: unknown;
 };
 
 /**
- * Checked dependency units (the platform's and the bundled libraries') kept for this worker's
- * checks. A check re-analyzes only the document and any unit whose text or options changed.
+ * Checked items (of the document, the platform and the bundled libraries) kept for this worker's
+ * checks. A check re-analyzes only the groups of definitions whose text, or whatever they use,
+ * has changed.
  */
-const dependencyCache = new CheckedDependencyCache();
+const itemCache = new ItemCache({ version: compilerBuildVersion });
 
-/** Forget every kept dependency unit. Tests use it to compare cached and uncached checks. */
-export function clearPlaygroundDependencyCache(): void {
-    dependencyCache.clear();
+/** The playground worker's item cache, for tests and benchmarks that read its statistics. */
+export const playgroundItemCache = itemCache;
+
+/** Forget every kept item. Tests use it to compare cached and uncached checks. */
+export function clearPlaygroundItemCache(): void {
+    itemCache.clear();
 }
 
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 export function checkPlaygroundSource(
     source: string,
-    { path = playgroundMainPath, args, ...options }: PlaygroundCheckOptions = {},
+    { path = playgroundMainPath, args, itemCache: given, ...options }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ) {
+    const cache = given ?? itemCache;
     const bundled = selectedBundledPlatform(source, path);
     if (bundled !== undefined) {
         // A platform's browser host decides the entry call: the view's input for a run, or its
@@ -101,7 +109,7 @@ export function checkPlaygroundSource(
         const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, {
             ...options,
             entryCall: browserPlatform(id)?.entryCall?.(args),
-            checkedDependencies: dependencyCache,
+            itemCache: cache,
         });
         return {
             program: project.program,
@@ -134,7 +142,7 @@ export function checkPlaygroundSource(
 
     const project = prepareDefaultPlatform(
         { id: path, path, text: source },
-        { ...options, profile: 'ts-browser', checkedDependencies: dependencyCache },
+        { ...options, profile: 'ts-browser', itemCache: cache },
     );
     return {
         program: project.program,
@@ -363,7 +371,7 @@ function preparePromptProject(
             const project = prepareBundledPlatform(application, bundled, {
                 ...options,
                 prompt,
-                checkedDependencies: dependencyCache,
+                itemCache,
             });
             return {
                 application,
@@ -380,7 +388,7 @@ function preparePromptProject(
                 ...options,
                 profile: 'ts-browser',
                 prompt,
-                checkedDependencies: dependencyCache,
+                itemCache,
             });
             return {
                 application,

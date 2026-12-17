@@ -1,6 +1,8 @@
-// The checker worker's result cache. Selecting an example inspects it (a deferred check) and the
-// next Run prepares it (a strict check) of the same document; with this cache the document is
-// checked once. It is pure: the check function is a parameter, so tests count calls.
+// The checker worker's result cache: a short-circuit for identical re-requests, not the way edits
+// are made cheap (that is the item cache, `src/item-cache.ts`, which a check goes through).
+// Selecting an example inspects it (a deferred check) and the next Run prepares it (a strict
+// check) of the same document; with this cache the document is checked once. It is pure: the
+// check function is a parameter, so tests count calls.
 import type { CompileError } from '../src/frontend.ts';
 
 /** The options the cache understands. Anything else is passed through, uncached keys aside. */

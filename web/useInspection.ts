@@ -14,6 +14,8 @@ export function useInspection(
     source: string,
     backend: Backend,
     path?: string,
+    /** The picker example the document starts as, so its precompiled items can be fetched. */
+    example?: string,
 ): Pick<State, 'pending' | 'result'> {
     const [state, setState] = React.useState<State>({
         source,
@@ -31,7 +33,7 @@ export function useInspection(
         const timer = setTimeout(() => {
             try {
                 void sharedChecker()
-                    .inspect({ source, backend, path })
+                    .inspect({ source, backend, path, example })
                     .then(
                         (result) => result && publish(result),
                         (error) => publish(failedInspection(String(error))),
@@ -44,7 +46,7 @@ export function useInspection(
             active = false;
             clearTimeout(timer);
         };
-    }, [source, backend, path]);
+    }, [source, backend, path, example]);
     // Effects run after render; never display old output under a new backend/source label.
     return state.source === source && state.backend === backend ? state : { pending: true };
 }

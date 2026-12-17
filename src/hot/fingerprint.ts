@@ -8,8 +8,16 @@
  *
  * This module is browser-safe: it reads typed IR and semantic types only.
  */
-import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import {
+    isElaboration,
+    type AnalysisDefinition,
+    type Elaboration,
+    type SemanticEffects,
+    type SemanticFlow,
+    type SemanticType,
+} from '../frontend/elaborated.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
+import { stableHash } from '../stable-hash.ts';
 import { printSemanticType } from '../typed-ir/print-typed.ts';
 import {
     flowKey,
@@ -43,6 +51,130 @@ const alphaRenamer = (quantified: readonly string[] | undefined) => {
 /** The canonical fingerprint of a definition's scheme type. */
 export function schemeFingerprint(scheme: SchemeShape): string {
     return typeKey(mapSemantic(scheme.type, alphaRenamer(scheme.quantified)));
+}
+
+/**
+ * Visit the type names and effect sets a type mentions, in a fixed order. `effects` is called
+ * at every function type and owned lens position, with nothing where there are none.
+ */
+function walkSemantic(
+    type: SemanticType,
+    on: { con(name: string): void; effects(effects: SemanticEffects | undefined): void },
+): void {
+    const flow = (f: SemanticFlow): void => {
+        if (f.tag === 'plain') return walk(f.value);
+        walk(f.read);
+        walk(f.write);
+        if (f.replaceability) walk(f.replaceability);
+        if (f.owned) on.effects(f.effects);
+    };
+    const walk = (t: SemanticType): void => {
+        switch (t.tag) {
+            case 'variable':
+                return;
+            case 'con':
+                on.con(t.name);
+                t.args.forEach(walk);
+                return;
+            case 'tuple':
+                t.items.forEach(walk);
+                return;
+            case 'record':
+                t.fields.forEach((f) => walk(f.type));
+                if (t.rest) walk(t.rest);
+                return;
+            case 'union':
+                walk(t.row);
+                return;
+            case 'fn':
+                on.effects(t.effects);
+                t.args.forEach(flow);
+                flow(t.result);
+                if (t.needs) walk(t.needs);
+                if (t.throws) walk(t.throws);
+                return;
+            case 'needs':
+                t.entries.forEach((e) => walk(e.type));
+                if (t.rest) walk(t.rest);
+                return;
+        }
+    };
+    walk(type);
+}
+
+/**
+ * What a type says its calls and lens endings perform. Effect sets are named locally to one
+ * signature, so each is renamed by the order it is met; `typeKey` leaves them out entirely.
+ */
+export function effectsFingerprint(type: SemanticType): string {
+    const trail: (string | null)[] = [],
+        sets = new Map<string, SemanticEffects>();
+    walkSemantic(type, {
+        con: () => {},
+        effects: (effects) => {
+            trail.push(effects?.id ?? null);
+            if (effects && !sets.has(effects.id)) sets.set(effects.id, effects);
+        },
+    });
+    const ordinal = new Map([...sets.keys()].map((id, i) => [id, i]));
+    const name = (id: string) => ordinal.get(id) ?? id;
+    return JSON.stringify([
+        trail.map((id) => (id === null ? null : name(id))),
+        [...sets.values()].map((set) => [
+            [...set.names].sort(),
+            set.includes.map(name).sort(),
+            (set.limits ?? []).map((l) => [[...l.names].sort(), l.vars.map(name).sort()]),
+        ]),
+    ]);
+}
+
+/** The parts of a checked signature that a caller's check depends on. */
+export type InterfaceShape = SchemeShape &
+    Partial<Pick<Elaboration['signature'], 'bounds' | 'rows' | 'callsOnce'>>;
+
+/**
+ * The hash of what other definitions can see of one: its scheme, with the constraints on its
+ * parameters, what it needs, throws and performs, and which of its parameters it calls exactly
+ * once. A body that changes none of these leaves it unchanged, which is what lets a callee's
+ * edit stop at the callee.
+ *
+ * A type name in the scheme stands for that type's declaration too: a caller that never names
+ * the type is still checked against its fields. So `typeInterface` says what each named type
+ * is now (a name it does not know is skipped, as the prelude's are), and it is hashed in.
+ */
+export function interfaceFingerprint(
+    signature: InterfaceShape,
+    typeInterface: (name: string) => string | undefined = () => undefined,
+): string {
+    const named = new Set<string>();
+    walkSemantic(signature.type, { con: (name) => named.add(name), effects: () => {} });
+    return stableHash(
+        JSON.stringify([
+            schemeFingerprint(signature),
+            effectsFingerprint(signature.type),
+            signature.quantified?.length ?? 0,
+            signature.bounds ?? [],
+            signature.rows ?? [],
+            signature.callsOnce ?? [],
+            [...named].sort().flatMap((name) => {
+                const hash = typeInterface(name);
+                return hash === undefined ? [] : [[name, hash]];
+            }),
+        ]),
+    );
+}
+
+/**
+ * The interface hash of a checked definition, or nothing for one that was recovered or
+ * trapped: it has a diagnostic, so it is never cached.
+ */
+export function definitionInterfaceFingerprint(
+    definition: AnalysisDefinition,
+    typeInterface?: (name: string) => string | undefined,
+): string | undefined {
+    return isElaboration(definition)
+        ? interfaceFingerprint(definition.signature, typeInterface)
+        : undefined;
 }
 
 /** The canonical fingerprint of a unit's declared signature. */

@@ -3,6 +3,7 @@ import type {
     Instruction,
     IRBlock,
     IRFunction,
+    IRUnit,
     TypedProgram,
     ValueId,
 } from '../typed-ir/typed-ir.ts';
@@ -165,11 +166,13 @@ function canonicalizeFunction(f: IRFunction): void {
     rewriteBlock(f.body, uses);
 }
 
+/** Reads only the unit and the table of native semantics, which is the compiler's own. */
+export function canonicalizeUnitNativeCalls(unit: IRUnit): void {
+    const uses = new Map<ValueId, number>();
+    useIndex(unit.entry).computational.forEach((n, id) => uses.set(id, n));
+    rewriteBlock(unit.entry, uses);
+    unit.functions.forEach(canonicalizeFunction);
+}
 export function canonicalizeNativeCalls(program: TypedProgram): void {
-    for (const unit of program.units) {
-        const uses = new Map<ValueId, number>();
-        useIndex(unit.entry).computational.forEach((n, id) => uses.set(id, n));
-        rewriteBlock(unit.entry, uses);
-        unit.functions.forEach(canonicalizeFunction);
-    }
+    program.units.forEach(canonicalizeUnitNativeCalls);
 }

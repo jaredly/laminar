@@ -47,6 +47,7 @@ import {
 import { countUses } from '@/src/optimized-ir/native.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
 import { definitionTableKey, unitSchemeFingerprint } from '@/src/hot/fingerprint.ts';
+import type { EmitCache, EmitKind } from '@/src/emit-cache.ts';
 import {
     identifier,
     printExpression,
@@ -140,6 +141,11 @@ export type TsOptions = {
     hot?: true;
     /** Hot mode: emit definitions and `__lm_register` only, with no program entry. */
     registerOnly?: true;
+    /**
+     * Keep the emitted text by the optimized program and the options above, so emitting the same
+     * program again costs a lookup (`src/emit-cache.ts`). Never changes the text.
+     */
+    emitCache?: EmitCache;
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
 
@@ -216,6 +222,21 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
 
 /** Internal lowering consumes the explicit verified generic optimization stage. */
 export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions = {}): TsLowered {
+    const { emitCache, ...emitted } = options;
+    if (!emitCache) return emitOptimizedTs(optimized, emitted);
+    const text = emitCache.memo(tsKind, optimized, emitted, () => {
+        const { code, castCount } = emitOptimizedTs(optimized, emitted);
+        return { code, castCount };
+    });
+    return { ...text, optimized };
+}
+
+const tsKind: EmitKind<{ code: string; castCount: number }> = {
+    domain: 'ts',
+    size: (text) => text.code.length,
+};
+
+function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLowered {
     if (verifyIR) verifyOptimizedProgram(optimized);
     const program = optimized.body;
     const instructionFacts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f]));

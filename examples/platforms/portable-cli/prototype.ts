@@ -89,12 +89,10 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
         [`${packageRoot}/Console.lm`]: read('Console.lm'),
         [`${packageRoot}/Driver.lm`]: read('Driver.lm'),
     };
+    const application = `app { pf: platform "./platform" }\nimport pf.Driver\n${options.application ?? exampleApplication()}\n`;
     const fixture = preparePlatformProject({
-        root: {
-            id: root,
-            path: root,
-            text: `app { pf: platform "./platform" }\nimport pf.Driver\n${options.application ?? exampleApplication()}\n${read('entry.lm')}`,
-        },
+        root: { id: root, path: root, text: `${application}${read('entry.lm')}` },
+        linkStart: application.length,
         contract,
         config: {
             id: `${packageRoot}/platform.json`,

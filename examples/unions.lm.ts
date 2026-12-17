@@ -1,13 +1,13 @@
-import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarTrap, LaminarThrow, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName} from '../src/backends/ts/runtime.ts';
+import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarTrap, LaminarThrow, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName} from '../src/backends/ts/runtime.ts';
 import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBits, scalarEqual, scalarDisplay, scalarDescribe, roundInt, scalarOrder, numU32, numU64} from '../src/backends/ts/numeric.ts';
 
-type _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+type _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
     | { readonly tag: 'Leaf'; readonly items: readonly [number] }
     | {
           readonly tag: 'Node';
           readonly items: readonly [
-              _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree,
-              _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree,
+              _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree,
+              _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree,
           ];
       };
 type ErrorRow1 =
@@ -221,14 +221,14 @@ function double<T, U>(shape: Lens<ErrorRow5<T>, ErrorRow5<T>>): null {
     }
 }
 function total(
-    tree: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree,
+    tree: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree,
 ): number {
     let n: unknown;
     let l: unknown;
     let r: unknown;
     {
-        const matched: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
-            tree as _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree;
+        const matched: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+            tree as _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree;
         switch (matched['tag']) {
             case 'Leaf': {
                 n = matched.items[0];
@@ -244,18 +244,18 @@ function total(
                 l = matched.items[0];
                 r = matched.items[1];
 
-                const tmp_2: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+                const tmp_2: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
                     (() => {
                         const value =
-                            l as _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree;
+                            l as _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree;
                         l = EMPTY;
                         return value;
                     })();
                 const tmp_3 = total(tmp_2);
-                const tmp_4: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+                const tmp_4: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
                     (() => {
                         const value =
-                            r as _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree;
+                            r as _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree;
                         r = EMPTY;
                         return value;
                     })();
@@ -266,8 +266,8 @@ function total(
 }
 function leaf(
     n: number,
-): _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree {
-    const tmp: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+): _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree {
+    const tmp: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
         { tag: 'Leaf', items: [n] };
     return tmp;
 }
@@ -328,15 +328,15 @@ function program(): ErrorRow7<T_2, T_3> {
                     })();
                     let tmp_13: readonly [number, number, ErrorRow5<T_2>, number];
                     {
-                        const tmp_14: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+                        const tmp_14: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
                             leaf(1);
-                        const tmp_15: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+                        const tmp_15: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
                             leaf(2);
-                        const tmp_16: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+                        const tmp_16: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
                             leaf(3);
-                        const tmp_17: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+                        const tmp_17: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
                             { tag: 'Node', items: [tmp_15, tmp_16] };
-                        const tmp_18: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Fno_u2d_builtin_u2d_effects_u2d_stages_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
+                        const tmp_18: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2F_u25_2Eclaude_u25_2Fworktrees_u25_2Faggressive_u2d_caching_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree =
                             { tag: 'Node', items: [tmp_14, tmp_17] };
                         let tmp_19: readonly [number, number, ErrorRow5<T_2>, number];
                         {

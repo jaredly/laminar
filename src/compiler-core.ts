@@ -43,6 +43,7 @@ import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
 import { declaredInts, type Mode } from './frontend/mode.ts';
 import { emitTs } from './backends/ts/emit.ts';
+import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems, resolvePolicy } from './frontend.ts';
@@ -85,6 +86,33 @@ export type CompileOptions = SourceOptions & {
     dispatch?: readonly string[];
     /** Inspect the verified generic boundary before target lowering. */
     onOptimized?: (optimized: OptimizedProgram) => void;
+    /**
+     * Keep the emitted source or binary by the optimized program and these options, so emitting
+     * the same program again skips target lowering and emission (`src/emit-cache.ts`). The
+     * `concrete` program of the result is then made only if it is read. A caller that inspects
+     * the program on the way (`onConcrete`, `onLowered`) is never served from it.
+     */
+    emitCache?: EmitCache;
+};
+
+/** `result` with `concrete` made when first read, and then kept. */
+function lazyConcrete<T extends object>(
+    result: Omit<T, 'concrete'>,
+    concrete: () => ConcreteProgram,
+): T {
+    let made: ConcreteProgram | undefined;
+    return Object.defineProperty(result, 'concrete', {
+        enumerable: true,
+        get: () => (made ??= concrete()),
+    }) as T;
+}
+
+/** A Wasm binary is held as its own bytes, and handed out as a copy a caller may write to. */
+const wasmKind: EmitKind<Uint8Array<ArrayBuffer>> = {
+    domain: 'wasm',
+    contentKeys: true,
+    size: (bytes) => bytes.byteLength,
+    share: (bytes) => bytes.slice(),
 };
 export type Compiled = {
     program: TypedProgram;
@@ -132,42 +160,65 @@ export function compileWasmSource(
     };
 }
 
+type WasmProgramOptions = Omit<CompileOptions, 'target'> &
+    Omit<WasmEmitOptions, 'dispatch'> & {
+        target?: TargetConfig;
+        /** Inspect the concrete program before binary lowering, which may still reject it. */
+        onConcrete?: (concrete: ConcreteProgram) => void;
+    };
+
 /** Direct Wasm lowering for an already checked program, including linked applications. */
 export function compileWasmProgram(
     program: TypedProgram,
     source: string | SourceRegistry,
-    options: Omit<CompileOptions, 'target'> &
-        Omit<WasmEmitOptions, 'dispatch'> & {
-            target?: TargetConfig;
-            /** Inspect the concrete program before binary lowering, which may still reject it. */
-            onConcrete?: (concrete: ConcreteProgram) => void;
-        } = {},
+    options: WasmProgramOptions = {},
 ): CompiledWasm {
     try {
         const optimized = prepareProgram(program, options.optimization);
         options.onOptimized?.(optimized);
-        const last = optimized.body.units.findLast((u) => !u.definition);
-        const entries = options.dispatch ?? (last ? [last.id] : []);
-        if (!entries.length)
-            throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
-        const concrete = compileOptimizedConcreteProgram(
-            optimized,
-            options.target ?? wasmTarget(),
-            entries.map((unit) => ({ unit, arguments: [] })),
-            { specializeLenses: options.specializeLenses },
-        );
-        options.onConcrete?.(concrete);
-        const bytes = emitWasm(concrete, {
-            maxMemoryPages: options.maxMemoryPages,
-            dispatch: !!options.dispatch,
-            exitCode: options.exitCode,
-            singleValue: options.singleValue,
-            onLowered: options.onLowered,
-        });
-        return { program, optimized, concrete, language: 'wasm', bytes, diagnostics: [] };
+        return emitOptimizedWasm(program, optimized, options);
     } catch (error) {
         throw backendError(error, source, program);
     }
+}
+
+/** The binary of a program that is already optimized (`program` is what it was made from). */
+export function emitOptimizedWasm(
+    program: TypedProgram,
+    optimized: OptimizedProgram,
+    options: WasmProgramOptions = {},
+): CompiledWasm {
+    const last = optimized.body.units.findLast((u) => !u.definition);
+    const entries = options.dispatch ?? (last ? [last.id] : []);
+    if (!entries.length)
+        throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
+    const target = options.target ?? wasmTarget();
+    const roots = entries.map((unit) => ({ unit, arguments: [] }));
+    const lowering = { specializeLenses: options.specializeLenses };
+    const emit = {
+        maxMemoryPages: options.maxMemoryPages,
+        dispatch: !!options.dispatch,
+        exitCode: options.exitCode,
+        singleValue: options.singleValue,
+    };
+    const lower = () => compileOptimizedConcreteProgram(optimized, target, roots, lowering);
+    if (options.emitCache && !options.onConcrete && !options.onLowered) {
+        let lowered: ConcreteProgram | undefined;
+        const bytes = options.emitCache.memo(
+            wasmKind,
+            optimized,
+            { target, roots, lowering, emit },
+            () => emitWasm((lowered = lower()), emit),
+        );
+        return lazyConcrete<CompiledWasm>(
+            { program, optimized, language: 'wasm', bytes, diagnostics: [] },
+            () => lowered ?? lower(),
+        );
+    }
+    const concrete = lower();
+    options.onConcrete?.(concrete);
+    const bytes = emitWasm(concrete, { ...emit, onLowered: options.onLowered });
+    return { program, optimized, concrete, language: 'wasm', bytes, diagnostics: [] };
 }
 
 /** Root source spellings resolve before canonical module identities reach specialization. */
@@ -204,22 +255,29 @@ export function compileProgram(
         const entries = options.dispatch ?? (last ? [last.id] : []);
         if (!entries.length)
             throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
-        const concrete = compileOptimizedConcreteProgram(
-            optimized,
-            options.target,
-            entries.map((unit) => ({ unit, arguments: [] })),
-            { specializeLenses: options.specializeLenses },
-        );
+        const roots = entries.map((unit) => ({ unit, arguments: [] }));
+        const lowering = { specializeLenses: options.specializeLenses };
+        const lower = () =>
+            compileOptimizedConcreteProgram(optimized, options.target, roots, lowering);
         const emit = { dispatch: !!options.dispatch };
         const language = options.target.abi === 'go' ? 'go' : 'c';
-        return {
-            program,
-            optimized,
-            concrete,
-            language,
-            code: language === 'go' ? emitGo(concrete, emit) : emitC(concrete, emit),
-            diagnostics: [],
-        };
+        const print = (concrete: ConcreteProgram) =>
+            language === 'go' ? emitGo(concrete, emit) : emitC(concrete, emit);
+        if (options.emitCache) {
+            let lowered: ConcreteProgram | undefined;
+            const code = options.emitCache.memo(
+                textKind(language),
+                optimized,
+                { target: options.target, roots, lowering, emit },
+                () => print((lowered = lower())),
+            );
+            return lazyConcrete<Compiled>(
+                { program, optimized, language, code, diagnostics: [] },
+                () => lowered ?? lower(),
+            );
+        }
+        const concrete = lower();
+        return { program, optimized, concrete, language, code: print(concrete), diagnostics: [] };
     } catch (error) {
         throw backendError(error, source, program);
     }

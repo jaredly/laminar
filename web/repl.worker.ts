@@ -28,6 +28,7 @@ import {
     type BrowserPlatformRun,
 } from './browser-platforms.ts';
 import { restoreChecked, type RunnableCheck } from './checked-run.ts';
+import { EmitCache } from '../src/emit-cache.ts';
 import {
     checkPlaygroundSource,
     playgroundPromptChecker,
@@ -75,6 +76,13 @@ type RunState = {
 };
 
 const send = (message: ReplWorkerMessage) => self.postMessage(message);
+
+/**
+ * The Wasm binaries of the documents this worker has run. A document arrives from the checker
+ * worker as a clone, with none of the keys its units had there, so a run is keyed by hashing the
+ * whole program (`contentKeys`); running the same document again skips lowering and emission.
+ */
+const documentEmitCache = new EmitCache();
 
 /** The compiler, not the caller, chooses the platform ID. Create only that platform's host. */
 function selectHost(
@@ -251,7 +259,9 @@ function runWasmDocument(state: RunState, checked: RunnableCheck) {
     }
     let bytes;
     try {
-        bytes = compileWebWasm(checked, checked.platform ? 'status' : 'value').bytes;
+        bytes = compileWebWasm(checked, checked.platform ? 'status' : 'value', {
+            emitCache: documentEmitCache,
+        }).bytes;
     } catch (error) {
         documentError(state, describeFailure(error));
         return;

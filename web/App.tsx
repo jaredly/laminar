@@ -98,7 +98,7 @@ export function App() {
         if (!busy && engine !== undefined && hostMessage === undefined)
             void repl.runDocument(code, { engine });
     };
-    const inspection = useInspection(code, backend, path);
+    const inspection = useInspection(code, backend, path, sample);
     const editor = React.useRef<SourceEditorHandle>(null);
     return (
         <main className="workspace">
