@@ -3,14 +3,21 @@
 // encodes the canonical transport bytes and runs the checked program against a canvas target.
 // The generated Laminar decoder remains the only constructor of the nominal `Config`; the
 // validation here is the same early, agreeing check the native CLI performs.
-import { Vector, platformRunInput } from '../../laminar_generated/program.js';
+import { createProgram } from '../../laminar_generated/program.js';
 import {
     decodeConfigInput,
     descriptor,
     encodeInput,
     type ConfigInput,
 } from '../../laminar_generated/schema/config.js';
-import { reclaim, setTarget, takeBalance, takeDiagnostics, type CanvasTarget } from './host.js';
+import {
+    hostOperations,
+    reclaim,
+    setTarget,
+    takeBalance,
+    takeDiagnostics,
+    type CanvasTarget,
+} from './host.js';
 import { formModel as buildFormModel, type FormControl } from './form.js';
 
 export type { CanvasTarget, ConfigInput, FormControl };
@@ -48,7 +55,11 @@ export function draw(target: CanvasTarget, config: unknown): DrawResult {
     takeDiagnostics();
     takeBalance();
     try {
-        const status = platformRunInput(new Vector(Array.from(encoded.bytes as Uint8Array)));
+        // One program instance per entry keeps each run's arena independent.
+        const program = createProgram(hostOperations);
+        const status = program.platformRunInput(
+            program.values.copyFromUint8Array(encoded.bytes as Uint8Array),
+        );
         const balance = takeBalance();
         if (status === 0 && balance.allocated !== balance.released)
             return { ok: false, kind: 'fatal', message: 'a canvas was not released' };

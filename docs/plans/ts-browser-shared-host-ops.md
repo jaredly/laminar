@@ -35,7 +35,7 @@ likewise a copy of `browser/form.ts`. The two drift (e.g. a `boudnds` export typ
    `examples/platforms/image-draw/host/ts-browser/operations.ts` (pure, no imports; a local `DeclaredThrow`
    carries the `LaminarThrow` name and `value` the adapter checks structurally); `host.ts` imports it.
    Pure refactor; playground behaviour unchanged.
-4. Point `ts-browser` at shared ops (complex). Replace `ts-browser/host.ts` with a thin module that
+4. Point `ts-browser` at shared ops (complex) - COMPLETE (see Phase 4 findings). Replace `ts-browser/host.ts` with a thin module that
    wraps `operations.ts` via the adapter; keep `index.ts`'s `draw`, `setTarget`, `takeBalance`,
    `reclaim` surface. Fix `Canvas.bounds` symbol naming in the process.
 5. Share the form builder (simple). Delete `ts-browser/form.ts`; `ts-browser/index.ts` imports
@@ -211,3 +211,22 @@ Pre-existing breakage found (not caused by this phase): commit `46566ec` added `
 the other ABI 2 image-draw product builds fail at HEAD with `boundary/unsupported-tuple: result`. Phase 4's
 move to ABI 3 fixes `ts-browser`; the `c-native`, `go-native` and `wasm-browser` adapters still declare
 `Canvas.bounds` at ABI 2 and need a separate fix.
+
+## Phase 4 findings
+
+- image-draw's `ts-browser` adapter is `abiVersion: 3` with no `assembly.operations`. `host/ts-browser/host.ts`
+  is now a thin module: it builds `hostOperations = createHostOperations(imageDrawOperations(store, emit))`
+  from the generated `laminar_generated/host-adapter.ts` and the shared `operations.ts`, and keeps the
+  `setTarget` / `takeDiagnostics` / `takeBalance` / `reclaim` helpers. `present`'s event is copied into
+  the ambient target (with the old too-small-target check); `report` events become diagnostics.
+- `index.ts` builds one program per `draw`: `createProgram(hostOperations)`, then
+  `program.platformRunInput(program.values.copyFromUint8Array(bytes))`.
+- Every declared operation is supplied (`imageDrawOperations` covers all six, including
+  `Canvas.bounds`). The `boudnds` typo is gone with the old copy; `platform.json` keeps
+  `"Canvas.bounds": "bounds"`.
+- `entryPolicy: "repeatable"` is not needed: browser profiles default to `repeatable`
+  (`conventionsFor`), and a fresh program per draw does not depend on it anyway.
+- `phase5-browser` and `phase5-conformance` ts-browser tests pass (10 pass). Remaining failures in
+  those files (30) are all other adapters: `c-native`, `go-native` and `wasm-browser` still declare
+  ABI 2 without `Canvas.bounds` (`platform/operation-bindings`), so any test that prepares them
+  fails, including the native-vs-ts-browser pixel comparison. Needs a separate fix.
