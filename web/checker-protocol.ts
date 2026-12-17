@@ -18,6 +18,11 @@ export type CheckerInspectRequest = {
     backend: Backend;
     /** The document's authored virtual path; omitted for custom source (`/playground/main.lm`). */
     path?: string;
+    /**
+     * The picker example the document is, if it is one: a hint that lets the worker fetch the
+     * example's precompiled items before it checks. It never changes what is found.
+     */
+    example?: string;
 };
 
 /**

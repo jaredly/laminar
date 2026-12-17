@@ -29,7 +29,11 @@ import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
-import { dependencyFingerprint } from './checked-dependencies.ts';
+import { optionsFingerprint, unitSalt, type ItemChecking } from './item-cache.ts';
+import { encodeValue } from './item-codec.ts';
+import { interfaceFingerprint } from './hot/fingerprint.ts';
+import { stableHash } from './stable-hash.ts';
+import type { ExternalInterfaces } from './frontend/item-graph.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
@@ -84,20 +88,18 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         constructors: new Map(),
         implementation: { types: new Map(), constructors: new Map() },
     };
-    // Dependency units restored from `options.checkedDependencies`. A unit is reused only if every
-    // import was, so a changed module invalidates everything that imports it.
-    const cache = options.checkedDependencies;
-    const fingerprint = cache ? dependencyFingerprint(options, graph) : '';
-    const reused = new Set<ModuleUnit>();
+    // What every unit checked so far publishes, by `refId` (`value:<identity>`, `type:<identity>`):
+    // the hash of a definition's interface, or of a type's declaration. The keys of the items of a
+    // unit that uses them are made from these, so an edit that leaves a definition's interface as
+    // it was does not reach the units that use it.
+    const itemCache = options.itemCache;
+    const publishedHashes = new Map<string, string>();
+    const optionsKey = itemCache ? optionsFingerprint(options, graph) : '';
+    /** Units whose definitions publish no hash, and so those that use them cannot be keyed. */
+    const unkeyed = new Set<ModuleUnit>();
+    let unhashable = 0;
     for (const unit of graph.order) {
-        const hit =
-            cache &&
-            unit !== graph.root &&
-            !options.moduleInterfaces?.has(unit.source.id) &&
-            unit.imports.every((edge) => reused.has(edge.target))
-                ? cache.lookup(unit.source.id, unit.source.text, fingerprint)
-                : undefined;
-        const supplied = hit?.interface ?? options.moduleInterfaces?.get(unit.source.id);
+        const supplied = options.moduleInterfaces?.get(unit.source.id);
         if (supplied) {
             if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
                 throw Error('Unsupported effect interface version');
@@ -115,12 +117,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 if (entry.constant) constants.add(name);
             }
             bindings.set(unit, { values, types, constants });
-            // A reused unit's own definitions are not external: its stored analysis supplies them.
-            if (!hit)
-                for (const value of supplied.checked.values.values()) {
-                    const entry = importScheme(value.definition, value.scheme);
-                    imports.set(entry.definition, entry);
-                }
+            for (const value of supplied.checked.values.values()) {
+                const entry = importScheme(value.definition, value.scheme);
+                imports.set(entry.definition, entry);
+            }
             for (const [name, value] of supplied.checked.types)
                 (metadata.types as Map<string, typeof value>).set(name, value);
             for (const [name, value] of supplied.checked.constructors)
@@ -132,16 +132,30 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     name,
                     value,
                 );
-            if (hit) {
-                reused.add(unit);
-                bindings.set(unit, hit.bindings);
-                analyses.set(unit, hit.analysis);
-                elaborations.push(...hit.elaborations);
-                for (const entry of hit.analysis.imports) {
-                    const previous = imports.get(entry.definition);
-                    if (entry.serviceTemplate && previous) continue;
-                    imports.set(entry.definition, entry);
-                }
+            if (itemCache) {
+                // Only the interface is known, so what it publishes is a hash of that.
+                const hashed = (value: unknown): string => {
+                    try {
+                        return stableHash(encodeValue(value));
+                    } catch {
+                        return stableHash(`unhashable ${unhashable++}`);
+                    }
+                };
+                for (const [name, value] of supplied.checked.types)
+                    publishedHashes.set(`type:${name}`, hashed(value));
+                for (const [name, value] of supplied.checked.values)
+                    publishedHashes.set(
+                        `value:${name}`,
+                        hashed([
+                            interfaceFingerprint(
+                                importScheme(value.definition, value.scheme),
+                                (t) => publishedHashes.get(`type:${t}`),
+                            ),
+                            value.scheme.loopedErrors,
+                            value.scheme.silenced,
+                            value.scheme.heldAcrossThrow,
+                        ]),
+                    );
             }
             continue;
         }
@@ -455,6 +469,57 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
             }));
         };
+        // Check the unit group by group, when what it imports can be keyed, and nothing about
+        // how it was imported is wrong.
+        let itemChecking: ItemChecking | undefined;
+        if (
+            itemCache &&
+            !errors.length &&
+            !poisoned.size &&
+            !unit.imports.some((edge) => unkeyed.has(edge.target))
+        ) {
+            /** What each member name of the imports means, by the name written after its dot. */
+            let shorts: Map<string, string[]> | undefined;
+            const hashes = new Map<string, string | undefined>();
+            const members = (name: string): string | undefined => {
+                if (!shorts) {
+                    shorts = new Map();
+                    for (const identity of importedValues.keys()) {
+                        const path = decodeDeclarationIdentity(identity)?.path;
+                        if (!path || path.length < 2) continue;
+                        const short = path[path.length - 1]!;
+                        shorts.set(short, [...(shorts.get(short) ?? []), identity]);
+                    }
+                }
+                if (hashes.has(name)) return hashes.get(name);
+                const found = (shorts.get(name) ?? []).sort();
+                const hash = found.length
+                    ? stableHash(
+                          JSON.stringify(
+                              found.map((id) => [id, publishedHashes.get(`value:${id}`)]),
+                          ),
+                      )
+                    : undefined;
+                hashes.set(name, hash);
+                return hash;
+            };
+            const external: ExternalInterfaces = (kind, name) =>
+                kind === 'method' ? members(name) : publishedHashes.get(`${kind}:${name}`);
+            itemChecking = {
+                cache: itemCache,
+                external,
+                salt: unitSalt({
+                    version: itemCache.version,
+                    options: optionsKey,
+                    sourceId: unit.source.id,
+                    typeName: unit.typeName,
+                    values,
+                    types,
+                    constants: outer.constants,
+                    schemaImports,
+                }),
+            };
+        } else if (itemCache) unkeyed.add(unit);
         try {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
@@ -477,7 +542,9 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 poisoned,
                 schemaImports,
                 docs: unit.docs,
+                itemChecking,
             });
+            for (const [ref, hash] of checked.published ?? []) publishedHashes.set(ref, hash);
             diagnostics.push(...report(checked.diagnostics));
             /** The public path of an identity this file declares, if it has one. */
             const publicPath = (name: string): string | undefined => {
@@ -668,7 +735,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     ...bindings.get(unit)!.types,
                 ]),
             });
-            const named = (definition: AnalysisDefinition): AnalysisDefinition => {
+            const display = (definition: AnalysisDefinition): AnalysisDefinition => {
                 if (isElaboration(definition))
                     return {
                         ...definition,
@@ -701,6 +768,13 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     diagnostic: report([definition.diagnostic])[0]!,
                     ...(sourceId ? { trapPath: graph.sources.get(sourceId).path } : {}),
                 };
+            };
+            // Display names are a function of the definition, so what a unit cache knows of one
+            // it knows of the other.
+            const named = (definition: AnalysisDefinition): AnalysisDefinition => {
+                const result = display(definition);
+                itemCache?.units.derive(definition, result);
+                return result;
             };
             const firstElaboration = elaborations.length;
             elaborations.push(...checked.executable.map(named));
@@ -886,17 +960,6 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                         .map(([name]) => name),
                 ),
             });
-            // Deferred errors are reported through `diagnostics`, so a unit is stored only while
-            // none exist: a unit's diagnostics must come from checking it, never from the cache.
-            if (cache && unit !== graph.root && !diagnostics.length)
-                cache.store(unit.source.id, {
-                    text: unit.source.text,
-                    fingerprint,
-                    interface: interfaces.get(unit)!,
-                    bindings: bindings.get(unit)!,
-                    analysis: analyses.get(unit)!,
-                    elaborations: elaborations.slice(firstElaboration),
-                });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;
             blocking = true;
@@ -938,6 +1001,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         rootBindings: bindings.get(graph.root)!,
         rootScope: scopeBindings.get(graph.root)!,
         elaborations,
+        itemCache,
         imports: [...imports.values()],
         hostedDeclarations: [...analyses.values()].flatMap((a) => a.hostedDeclarations),
         root: analyses.get(graph.root)!,
@@ -962,6 +1026,7 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
             checked.imports,
             [...nominalTypes.values()],
             checked.runtimeAuthority,
+            checked.itemCache?.units,
         );
         // Retained aliases may reference canonical types from transitive imports.
         // Public abstract definitions override private backing definitions.

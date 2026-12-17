@@ -51,7 +51,7 @@ import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js
 import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
 import { lowerCheckedProgram } from './modules.ts';
 import type { ModuleInterface } from './module-check.ts';
-import type { CheckedDependencyCache } from './checked-dependencies.ts';
+import type { ItemCache } from './item-cache.ts';
 import type { TargetConfig } from './backend/target.ts';
 import { validateBoundary } from './boundary/validate.ts';
 import type { BindingFileInput, BoundarySpec, AssemblyInput } from './boundary/types.ts';
@@ -841,8 +841,8 @@ export type PlatformProjectInput = {
     generatedStart?: number;
     /** Called with deferred diagnostics, so the caller can report what recovery accepted. */
     onTypeErrors?: (errors: CompileError) => void;
-    /** Dependency units kept across checks by a long-lived host; see `CheckedDependencyCache`. */
-    checkedDependencies?: CheckedDependencyCache;
+    /** Checked items kept across checks by a long-lived host; see `ItemCache`. */
+    itemCache?: ItemCache;
 };
 
 export function preparePlatformProject(input: PlatformProjectInput) {
@@ -1006,7 +1006,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     options.ints = input.ints;
     options.typeErrors = input.typeErrors ?? 'strict';
     options.onTypeErrors = input.onTypeErrors;
-    options.checkedDependencies = input.checkedDependencies;
+    options.itemCache = input.itemCache;
     // Contract type names resolve in the platform scope, independently of application
     // spelling. Fresh compiler-only aliases cannot be named by application source.
     let contractPrefix = 'PlatformContract';

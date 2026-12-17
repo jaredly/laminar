@@ -20,3 +20,22 @@ export function countElaborations<T>(run: () => T): { value: T; elaborations: nu
         ElaborationBuilder.prototype.finish = original;
     }
 }
+
+/** `countElaborations` for work that finishes later: the patch stays until `run` settles. */
+export async function countElaborationsAsync<T>(
+    run: () => Promise<T>,
+): Promise<{ value: T; elaborations: number }> {
+    const original = ElaborationBuilder.prototype.finish;
+    let elaborations = 0;
+    ElaborationBuilder.prototype.finish = function (this: ElaborationBuilder, ...args) {
+        elaborations++;
+        return (original as (...a: unknown[]) => unknown).apply(this, args) as ReturnType<
+            typeof original
+        >;
+    } as typeof original;
+    try {
+        return { value: await run(), elaborations };
+    } finally {
+        ElaborationBuilder.prototype.finish = original;
+    }
+}

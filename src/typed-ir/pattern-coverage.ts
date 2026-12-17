@@ -4,7 +4,7 @@ import {
     constructorsOfType,
     nominalCase,
     typeKey,
-    type IRScheme,
+    type Schemes,
     type IRNominalType,
     type IRPattern,
 } from './typed-ir.ts';
@@ -25,7 +25,7 @@ export function irPattern(p: IRPattern): CoveragePattern {
 }
 export function semanticDomain(
     type: SemanticType,
-    imports: readonly IRScheme[],
+    imports: Schemes,
     nominalTypes: readonly IRNominalType[] = [],
 ): CoverageDomain {
     const cache = new Map<string, CoverageDomain>();

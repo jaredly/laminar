@@ -8,7 +8,7 @@ import {
     type ThrowProvenanceGraph,
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
-import { checkPlaygroundSource, missingImportMessage } from './platform.ts';
+import { checkPlaygroundSource, missingImportMessage, playgroundItemCache } from './platform.ts';
 import { emitPlatformSource } from './platform-emit.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
@@ -103,6 +103,7 @@ export function inspectSource(
         if (backend === 'ts') {
             const lowered = lowerTs(program, {
                 ...(checked.hosted && { hostOperations: checked.hosted.hostOperations }),
+                emitCache: playgroundItemCache.emitted,
             });
             result.optimized = printOptimizedProgram(lowered.optimized);
             result.code = refmt(lowered.code);

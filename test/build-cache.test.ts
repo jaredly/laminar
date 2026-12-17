@@ -18,6 +18,9 @@ import { buildAndRun } from '../src/backends/c/build.ts';
 import { buildAndRunGo } from '../src/backends/go/build.ts';
 import { buildCompiled } from '../src/build.ts';
 import { goTarget, targetConfig } from '../src/backend/target.ts';
+import { COMPILER_VERSION } from '../src/compiler-version.ts';
+import { EMIT_VERSION } from '../src/emit-cache.ts';
+import { LOWERING_VERSION, OPTIMIZER_VERSION } from '../src/unit-cache.ts';
 
 let root: string;
 let compiler: string;
@@ -127,6 +130,55 @@ describe('external build artifact cache', () => {
                     ),
                 ).not.toContain('secret');
         }
+    });
+    it('invalidates when the compiler that emitted the source changes', () => {
+        const count = { n: 0 };
+        const run = (changes: Partial<BuildCacheInput> = {}) => {
+            const i = input(changes);
+            return cachedBuildSync(i, builder(i.output, count)).outcome;
+        };
+        // The same source, flags and toolchain, from another compiler: not that compiler's build.
+        expect(run()).toBe('miss');
+        expect(run({ compilerVersion: COMPILER_VERSION })).toBe('hit');
+        expect(run({ compilerVersion: `${COMPILER_VERSION}.next` })).toBe('miss');
+        expect(run({ compilerVersion: `${COMPILER_VERSION}.next` })).toBe('hit');
+        expect(run()).toBe('hit');
+        expect(count.n).toBe(2);
+        const versions = new Set<string>();
+        for (const entry of readdirSync(process.env.LAMINAR_BUILD_CACHE_DIR!))
+            if (/^[a-f0-9]{64}$/.test(entry))
+                versions.add(
+                    JSON.parse(
+                        readFileSync(
+                            join(process.env.LAMINAR_BUILD_CACHE_DIR!, entry, 'manifest.json'),
+                            'utf8',
+                        ),
+                    ).compilerVersion,
+                );
+        expect(versions).toEqual(new Set([COMPILER_VERSION, `${COMPILER_VERSION}.next`]));
+    });
+    it('does not restore an entry another compiler published under the same key', () => {
+        const count = { n: 0 };
+        const run = () => {
+            const i = input();
+            return cachedBuildSync(i, builder(i.output, count)).outcome;
+        };
+        expect(run()).toBe('miss');
+        const [entry] = readdirSync(process.env.LAMINAR_BUILD_CACHE_DIR!).filter((n) =>
+            /^[a-f0-9]{64}$/.test(n),
+        );
+        const manifest = join(process.env.LAMINAR_BUILD_CACHE_DIR!, entry!, 'manifest.json');
+        writeFileSync(
+            manifest,
+            JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), compilerVersion: '?' }),
+        );
+        expect(run()).toBe('miss');
+        expect(run()).toBe('hit');
+    });
+    it('names a compiler version by every stage whose output a cache holds', () => {
+        expect(COMPILER_VERSION).toContain(`lower${LOWERING_VERSION}`);
+        expect(COMPILER_VERSION).toContain(`opt${OPTIMIZER_VERSION}`);
+        expect(COMPILER_VERSION).toContain(`emit${EMIT_VERSION}`);
     });
     it('coalesces concurrent builders and recovers when the builder fails', async () => {
         const i = input();

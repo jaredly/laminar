@@ -341,11 +341,33 @@ jobs:
           LAMINAR_REQUIRE_DISTRIBUTION: '1'
         run: bun test test/platforms/phase6-distribution.test.ts
 
+  # Phase-9 gate for the playground build: two builds from empty output are byte-identical and the
+  # precompiled cache is within its budget (the build fails over it), and every picker example,
+  # selected in headless Chromium, is answered from the prebuilt chunks it lists. Never skipped: a
+  # missing build or browser fails it.
+  playground-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - run: bun install
+      - name: Install Chromium
+        run: bunx playwright-core install --with-deps chromium
+      - name: Playground build is deterministic and within the cache budget (builds twice)
+        run: bun run web:check
+      - name: Picker examples answer from the prebuilt cache, in Chromium (never skipped)
+        env:
+          LAMINAR_REQUIRE_BUILD: '1'
+          LAMINAR_REQUIRE_BROWSER: '1'
+        run: bun test test/prebuilt-examples.test.ts test/web-prebuilt-browser.test.ts
+
   # Keep the original required check name for the complete backend gate.
   backend:
     runs-on: ubuntu-24.04
-    needs: [regression, typescript, direct-wasm, direct-wasm-browser, execution, algorithms, browser-platforms, platform-extensibility]
+    needs: [regression, typescript, direct-wasm, direct-wasm-browser, execution, algorithms, browser-platforms, platform-extensibility, playground-build]
     if: ${{ always() }}
     steps:
       - name: Require all backend jobs to pass
-        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.direct-wasm.result }} ${{ needs.direct-wasm-browser.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }} ${{ needs.platform-extensibility.result }}' = 'success success success success success success success success'
+        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.direct-wasm.result }} ${{ needs.direct-wasm-browser.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.browser-platforms.result }} ${{ needs.platform-extensibility.result }} ${{ needs.playground-build.result }}' = 'success success success success success success success success success'

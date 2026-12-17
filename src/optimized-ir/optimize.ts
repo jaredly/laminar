@@ -1,37 +1,62 @@
 import { verifyIR } from '../verification.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import type { TypedProgram } from '../typed-ir/typed-ir.ts';
+import type { IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
+import { optimizedUnit } from '../unit-cache.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
-import { simplifyProgram } from './simplify.ts';
-import { canonicalizeCopyReads } from './copy-read.ts';
-import { canonicalizeNativeCalls } from './native.ts';
-import { graphNodes, indexProgram } from './walk.ts';
+import { simplifyUnit } from './simplify.ts';
+import { canonicalizeUnitCopyReads } from './copy-read.ts';
+import { canonicalizeUnitNativeCalls } from './native.ts';
+import { freezeFresh, graphNodes, indexProgram } from './walk.ts';
 import { verifyOptimizedProgram } from './verify.ts';
 
-/** Single preparation boundary. No target-specific options and no input mutation. */
+/**
+ * One unit prepared: cloned, so the input is never mutated, then run through the passes, which
+ * each read that unit alone (see `src/unit-cache.ts`), then frozen whole.
+ */
+function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
+    // Validate before cloning: structuredClone can silently erase custom prototypes.
+    graphNodes(unit);
+    const clone = structuredClone(unit);
+    if (passes) {
+        // Alias cleanup must precede recognizers so newly direct operations are
+        // canonical in this envelope, rather than only on a second optimization.
+        simplifyUnit(clone);
+        canonicalizeUnitCopyReads(clone);
+        canonicalizeUnitNativeCalls(clone);
+    }
+    for (const node of graphNodes(clone).reverse()) Object.freeze(node);
+    return clone;
+}
+
+/**
+ * Single preparation boundary. No target-specific options and no input mutation.
+ *
+ * Units are prepared one at a time, and one a unit cache lowered (`src/unit-cache.ts`) is
+ * prepared once: later programs share the frozen result. Only what is whole-program is made for
+ * every program: the clone of everything but the units, and the facts (`indexProgram`).
+ */
 export function optimizeTypedProgram(
     input: TypedProgram,
     options: OptimizationOptions = {},
 ): OptimizedProgram {
     if (verifyIR) verifyTypedProgram(input);
-    // Validate before cloning: structuredClone can silently erase custom prototypes.
-    graphNodes(input);
-    const body = structuredClone(input);
-    if (options.optimize !== false) {
-        // Alias cleanup must precede recognizers so newly direct operations are
-        // canonical in this envelope, rather than only on a second optimization.
-        simplifyProgram(body);
-        canonicalizeCopyReads(body);
-        canonicalizeNativeCalls(body);
-    }
+    const passes = options.optimize !== false;
+    const shell = { ...input, units: [] };
+    graphNodes(shell);
+    const body: TypedProgram = {
+        ...structuredClone(shell),
+        units: input.units.map((unit) =>
+            optimizedUnit(unit, passes, () => optimizeUnit(unit, passes)),
+        ),
+    };
     const result: OptimizedProgram = {
         format: 'laminar-optimized',
         version: 3,
         body,
-        passesEnabled: options.optimize !== false,
+        passesEnabled: passes,
         facts: indexProgram(body),
     };
-    for (const node of graphNodes(result).reverse()) Object.freeze(node);
+    freezeFresh(result);
     if (verifyIR) verifyOptimizedProgram(result);
     return result;
 }

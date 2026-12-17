@@ -20,7 +20,8 @@ import { delimiter, join, resolve } from 'node:path';
 import type { TargetConfig } from './backend/target.ts';
 
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
-const schema = 2;
+import { COMPILER_VERSION } from './compiler-version.ts';
+const schema = 3;
 const cHeaders = new Set([
     'assert.h',
     'ctype.h',
@@ -112,6 +113,12 @@ export type BuildCacheInput = {
     environmentOverrides?: NodeJS.ProcessEnv;
     /** Wasm companions and builds with extra inputs are deliberately not cached. */
     bypass?: boolean;
+    /**
+     * The compiler that emitted `source`, which is in the key beside it: the source says what to
+     * build, but not what else a compiler change alters (the runtime a build links, the flags
+     * chosen for it). Defaults to this compiler's `COMPILER_VERSION`.
+     */
+    compilerVersion?: string;
 };
 export type CacheEvent = { outcome: 'hit' | 'miss' | 'bypass'; key?: string; buildMs: number };
 function report(event: CacheEvent) {
@@ -271,6 +278,110 @@ function identity(input: BuildCacheInput, environment: string) {
     identities.set(fingerprint, result);
     return result;
 }
+/** The directory the builds are kept in: `LAMINAR_BUILD_CACHE_DIR`, or one under the temp dir. */
+export function buildCacheRoot(): string {
+    return resolve(
+        process.env.LAMINAR_BUILD_CACHE_DIR ?? join(tmpdir(), 'laminar-backend-cache-v1'),
+    );
+}
+
+/** An entry is a directory named by its key (a hash), holding `program` and `manifest.json`. */
+const entryName = /^[a-f0-9]{64}$/;
+
+export type BuildCacheStats = {
+    root: string;
+    /** Builds kept. */
+    entries: number;
+    /** What they take, in bytes. */
+    bytes: number;
+    /** When the least and the most recently written was (ms since the epoch), if any. */
+    oldest?: number;
+    newest?: number;
+    /** Builds in progress, or left behind by one that died, and half-published ones. */
+    inFlight: number;
+};
+
+/** What the build cache holds. A cache that does not exist yet holds nothing. */
+export function buildCacheStats(): BuildCacheStats {
+    const root = buildCacheRoot();
+    const stats: BuildCacheStats = { root, entries: 0, bytes: 0, inFlight: 0 };
+    let names: string[];
+    try {
+        names = readdirSync(root);
+    } catch {
+        return stats;
+    }
+    for (const name of names) {
+        if (name.endsWith('.lock') || name.startsWith('.publish-')) {
+            stats.inFlight++;
+            continue;
+        }
+        if (!entryName.test(name)) continue;
+        try {
+            const path = join(root, name);
+            const time = statSync(path).mtimeMs;
+            stats.bytes +=
+                statSync(join(path, 'program')).size + statSync(join(path, 'manifest.json')).size;
+            stats.entries++;
+            stats.oldest = Math.min(stats.oldest ?? time, time);
+            stats.newest = Math.max(stats.newest ?? time, time);
+        } catch {
+            // Not an entry that can be read: `restore` treats it as a miss too.
+        }
+    }
+    return stats;
+}
+
+export type BuildCacheClear = {
+    root: string;
+    /** Builds removed, and what they took. */
+    removed: number;
+    bytes: number;
+    /** Builds left alone, because a process is building them now. */
+    skipped: number;
+};
+
+/**
+ * Remove every build, and the remnants of crashed publishers. An entry its builder holds the lock
+ * of is left, as the pruning that runs after a build leaves it.
+ */
+export function clearBuildCache(): BuildCacheClear {
+    const root = buildCacheRoot();
+    const result: BuildCacheClear = { root, removed: 0, bytes: 0, skipped: 0 };
+    let names: string[];
+    try {
+        names = readdirSync(root);
+    } catch {
+        return result;
+    }
+    for (const name of names) {
+        const path = join(root, name);
+        if (name.startsWith('.publish-')) {
+            // A publisher still copying into it would lose its stage; give it time to finish.
+            try {
+                if (Date.now() - statSync(path).mtimeMs > 60000)
+                    rmSync(path, { recursive: true, force: true });
+            } catch {}
+            continue;
+        }
+        if (!entryName.test(name)) continue;
+        if (existsSync(path + '.lock')) {
+            result.skipped++;
+            continue;
+        }
+        try {
+            const bytes = statSync(join(path, 'program')).size;
+            rmSync(path, { recursive: true, force: true });
+            result.removed++;
+            result.bytes += bytes;
+        } catch {
+            rmSync(path, { recursive: true, force: true });
+            result.removed++;
+        }
+    }
+    return result;
+}
+
 function settings(input: BuildCacheInput) {
     if (process.env.LAMINAR_BUILD_CACHE === '0' || input.bypass || extraInputs(input)) return;
     try {
@@ -279,10 +390,12 @@ function settings(input: BuildCacheInput) {
         );
         const toolchain = identity(input, environment);
         const source = digest(input.source);
+        const compilerVersion = input.compilerVersion ?? COMPILER_VERSION;
         const key = digest(
             stable({
                 schema,
                 effectInterfaceVersion: EFFECT_INTERFACE_VERSION,
+                compilerVersion,
                 source,
                 language: input.language,
                 target: input.target ?? { host: [platform(), arch(), endianness()], toolchain },
@@ -292,11 +405,9 @@ function settings(input: BuildCacheInput) {
                 salt: process.env.LAMINAR_BUILD_CACHE_SALT ?? '',
             }),
         );
-        const root = resolve(
-            process.env.LAMINAR_BUILD_CACHE_DIR ?? join(tmpdir(), 'laminar-backend-cache-v1'),
-        );
+        const root = buildCacheRoot();
         mkdirSync(root, { recursive: true, mode: 0o700 });
-        return { key, root, entry: join(root, key), source };
+        return { key, root, entry: join(root, key), source, compilerVersion };
     } catch {
         return;
     } // Cache availability must not change ordinary build behavior.
@@ -310,6 +421,7 @@ function restore(s: Settings, output: string) {
             m.schema !== schema ||
             m.key !== s.key ||
             m.source !== s.source ||
+            m.compilerVersion !== s.compilerVersion ||
             !statSync(binary).isFile() ||
             !(statSync(binary).mode & 0o111) ||
             m.sha256 !== digest(readFileSync(binary))
@@ -425,6 +537,7 @@ function publish(s: Settings, output: string) {
                 schema,
                 key: s.key,
                 source: s.source,
+                compilerVersion: s.compilerVersion,
                 sha256: digest(readFileSync(output)),
             }),
         );

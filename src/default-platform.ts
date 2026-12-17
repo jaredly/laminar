@@ -18,7 +18,7 @@ import {
     type PlatformAdapter,
 } from './platform.ts';
 import type { SourceUnit } from './sources.ts';
-import type { CheckedDependencyCache } from './checked-dependencies.ts';
+import type { ItemCache } from './item-cache.ts';
 
 /** Extra source a checker appends to an application: hoisted imports and prompt declarations. */
 export type PromptSource = { imports?: string; body?: string };
@@ -186,7 +186,7 @@ export function prepareDefaultPlatform(
         /** Prompt source checked on top of the document, but not part of its runnable program. */
         prompt?: PromptSource;
         /** Dependency units a long-lived host keeps across checks. */
-        checkedDependencies?: CheckedDependencyCache;
+        itemCache?: ItemCache;
     } = {},
 ) {
     // Append instead of prepending a synthetic header or imports; authored spans stay intact.
@@ -241,7 +241,7 @@ ${entry}()
         mode: options.mode,
         typeErrors: options.typeErrors,
         onTypeErrors: options.onTypeErrors,
-        checkedDependencies: options.checkedDependencies,
+        itemCache: options.itemCache,
         host: {
             load(request) {
                 return request.sourceRoot !== defaultPlatformRoot && options.host

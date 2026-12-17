@@ -8,13 +8,13 @@ import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import {
     buildCompiled,
+    checkSource,
     checkSourceWithItems,
     compileLibrary,
     compileSource,
     compileTs,
-} from '../src/compiler.ts';
+} from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { checkSource } from '../src/frontend.ts';
 import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
@@ -117,14 +117,14 @@ try { f(0) } catch { Bad -> f(1) }`)) {
         const directory = mkdtempSync(join(tmpdir(), 'laminar-uncaught-'));
         try {
             const file = join(directory, 'main.lm');
-            writeFileSync(file, outputThenFail);
+            // The bundled default platform supplies Console and reports the uncaught error.
+            writeFileSync(file, outputThenFail.replace('print(s)', 'Console.print(s)'));
             const run = Bun.spawn(
                 [
                     process.execPath,
                     join(import.meta.dir, '../cli/laminar.ts'),
                     'run',
                     file,
-                    '--no-default-platform',
                     '--target',
                     'ts',
                 ],
@@ -136,8 +136,8 @@ try { f(0) } catch { Bad -> f(1) }`)) {
                 run.exited,
             ]);
             expect(stdout).toBe('before\n');
-            expect(stderr).toBe('laminar uncaught error: Failed(2)\n');
-            expect(status).toBe(1);
+            expect(stderr).toBe('LaminarUncaught: Failed(2)\n');
+            expect(status).toBe(70);
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }

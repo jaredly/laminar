@@ -191,7 +191,7 @@ describe('tool-free emission', () => {
     test('unknown targets and adapters fail before probing', () => {
         const w = workspace();
         expect(() => prepareProject(w.request('browser'))).toThrow(
-            /native, wasm32, go, ts, ts-browser, wasm-browser or wasm/,
+            /native, wasm32, go, ts, ts-browser, wasm-browser, wasm or wasm-direct-browser/,
         );
         // wasm32 is a known environment, but this package advertises no Emscripten adapter.
         expect(() => prepareProject(w.request('wasm32'))).toThrow(

@@ -51,6 +51,19 @@ export function graphNodes(value: object): object[] {
     return nodes;
 }
 
+/**
+ * Freeze everything reachable from `value` that is not frozen yet, not looking inside what is:
+ * a frozen object here is a unit the optimizer made, which was frozen whole.
+ */
+export function freezeFresh(value: object): void {
+    const visit = (node: unknown): void => {
+        if (!node || typeof node !== 'object' || Object.isFrozen(node)) return;
+        Object.freeze(node);
+        for (const child of Object.values(node)) visit(child);
+    };
+    visit(value);
+}
+
 export function indexProgram(body: TypedProgram): ProgramIndex {
     const blocks: IRBlock[] = [];
     const instructions: ProgramIndex['instructions'][number][] = [];

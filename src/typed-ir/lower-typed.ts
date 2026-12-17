@@ -56,7 +56,9 @@ import {
     type ValueId,
     nestedBlocks,
     constructorsOfType,
+    findScheme,
     nominalCase,
+    type Schemes,
     mapSemantic,
     irUnit,
 } from './typed-ir.ts';
@@ -348,8 +350,20 @@ function markUncaughtThrows(block: IRBlock, caught: boolean): void {
     }
 }
 
+/**
+ * Where each node of an elaboration is written: the one thing in a lowered unit that says where
+ * its definition is, so that a unit lowered for another layout of the file is this one with these.
+ */
+export function unitOrigins(e: Elaboration): IRUnit['origins'] {
+    return e.nodes.map((n) => ({
+        id: n.id,
+        loc: n.loc,
+        ...(e.sourceId ? { sourceId: e.sourceId } : {}),
+    }));
+}
+
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
-export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme[]): IRUnit {
+export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit {
     if (!isElaboration(e))
         return e.kind === 'recovery' ? lowerRecoveredUnit(e) : lowerTrappedUnit(e);
     if (verifyIR) verifyElaboration(e);
@@ -847,8 +861,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
     /** The specialization of a constructor or native named by `definition`. */
     const specialize = (definition: string, args: SemanticType[]): Instance => {
         const scheme =
-            imports.find((i) => i.definition === definition) ??
-            fail(`Missing definition ${definition}`, e.source);
+            findScheme(imports, definition) ?? fail(`Missing definition ${definition}`, e.source);
         if (scheme.quantified.length !== args.length)
             fail(`Wrong specialization arity for ${definition}`, e.source);
         const filled = new Map(scheme.quantified.map((parameter, i) => [parameter, args[i]!]));
@@ -993,8 +1006,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
     /** How the program uses the one constructor of the wrapper `t`. */
     const wrapperInstance = (t: SemanticType & { tag: 'con' }): Instance => {
         const definition = `constructor/${t.name}/${t.name}`;
-        const scheme =
-            imports.find((i) => i.definition === definition) ?? fail('Missing wrapper', e.source);
+        const scheme = findScheme(imports, definition) ?? fail('Missing wrapper', e.source);
         const made = scheme.type as SemanticType & { tag: 'fn' };
         const result = (made.result as { value: SemanticType & { tag: 'con' } }).value;
         const filled = new Map(
@@ -1766,11 +1778,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
             quantified: e.signature.quantified,
             type: e.signature.type,
         },
-        origins: e.nodes.map((n) => ({
-            id: n.id,
-            loc: n.loc,
-            ...(e.sourceId ? { sourceId: e.sourceId } : {}),
-        })),
+        origins: unitOrigins(e),
         bindings: e.bindings,
         loans: e.borrows,
         functions,
@@ -1783,14 +1791,17 @@ export function lowerTypedProgram(
     imports = defaultIRImports(),
     nominalTypes?: IRNominalType[],
     authority?: import('../runtime-services.ts').RuntimeAuthority,
+    /** Lowered units to reuse, and to keep for the next program (`src/unit-cache.ts`). */
+    cache?: import('../unit-cache.ts').UnitIRCache,
 ): TypedProgram {
+    const lower = cache?.lowerer(imports);
     const program: TypedProgram = {
         schemaVersion: 1,
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
         // Units are frozen and share only frozen (elaboration) or freshly built data, so they
         // need no detaching clone. The array itself is fresh so wrappers can be installed.
-        units: definitions.map((e) => lowerTypedUnit(e, imports)),
+        units: definitions.map((e) => (lower ? lower(e) : lowerTypedUnit(e, imports))),
     };
     if (authority) {
         program.runtimeAuthority = structuredClone(authority);
