@@ -147,7 +147,17 @@ describe('the command line routes the TypeScript backend', () => {
     test('emit writes a module with the chosen integer mode', () =>
         withSource((file) => {
             const output = file + '.ts';
-            const result = runCli('emit', file, '--no-default-platform', '--target', 'ts', '--ints', 'exact', '-o', output);
+            const result = runCli(
+                'emit',
+                file,
+                '--no-default-platform',
+                '--target',
+                'ts',
+                '--ints',
+                'exact',
+                '-o',
+                output,
+            );
             expect(result.status).toBe(0);
             const text = readFileSync(output, 'utf8');
             expect(text).toContain('numExact');
@@ -161,7 +171,15 @@ describe('the command line routes the TypeScript backend', () => {
         }));
     test('run honors exact integers', () =>
         withSource((file) => {
-            const result = runCli('run', file, '--no-default-platform', '--target', 'ts', '--ints', 'exact');
+            const result = runCli(
+                'run',
+                file,
+                '--no-default-platform',
+                '--target',
+                'ts',
+                '--ints',
+                'exact',
+            );
             expect(result.status).toBe(0);
             expect(result.stdout.trim()).toBe('42');
         }));
