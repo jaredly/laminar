@@ -1,0 +1,140 @@
+# Playground performance spike: `platforms/hello-cli/draw.lm`
+
+Selecting `platforms/hello-cli/draw.lm` in the playground and pressing Run takes seconds at
+every stage. A 34-line program should be near-instant. This spike measures where the time goes.
+It changes no product code. The numbers come from an Apple Silicon Mac, Bun 1.4.2 and headless
+Google Chrome. Treat them as relative sizes, not absolute budgets.
+
+## Summary
+
+The program is tiny, but it is an application of the `image-draw` platform. Checking it means
+checking the platform's package source (`Cli.lm`, `Text.lm`, `Driver.lm`, …) and the
+`laminar:schema` library, because `Config` uses `derive schema`. The playground does this from
+source, from scratch, **in a fresh cold worker, three or more times per select-and-run**. Each
+check costs about 1.25s warm. The causes, largest first:
+
+1. **Each check analyzes the whole module graph twice.** `checkPlatformApplication` re-runs
+   `analyzeProgram` over the entire graph as a "requirement probe" for each of the platform's value
+   requirements, even when the first pass succeeded. This is about 480ms of 1250ms (39%).
+2. **Dependency modules are re-checked from source every time.** `laminar:schema` (42 KB) alone costs
+   about 270ms per analysis, so about 540ms per check once the doubling above is counted. The
+   platform's own modules cost about 190ms per analysis. `AnalyzeProgram` already accepts
+   pre-checked `moduleInterfaces`, but the playground never supplies them.
+3. **The playground checks the same document in three separate workers**, and the compile worker is
+   thrown away after every edit. Nothing is shared or cached between them.
+4. **Cloning and freezing is a significant tax.** The whole-program `structuredClone` and the
+   `freezeTree` calls are about 25–30% of the check (details below).
+
+## What the user sees
+
+Timeline from headless Chrome against the production build (`bun run web:build`, served
+statically). Times are ms since page load. "Compiler" is `compiler.worker`, "REPL" is
+`repl.worker`, "hot" is `hot.worker`.
+
+| t (ms) | event                                                                                  |
+| -----: | -------------------------------------------------------------------------------------- |
+|    418 | compiler worker spawned for the default "Hello" source; replies in 209ms               |
+|   1276 | example `hello-cli/draw.lm` selected; compiler worker spawned after the 300ms debounce |
+|   1471 | REPL worker spawned (it also checks the document)                                      |
+|   2667 | REPL worker reports `prepared` (1.2s after spawn)                                      |
+|   2668 | hot worker spawned for Run                                                             |
+|   2994 | compiler worker replies: **1.7s** after spawn                                          |
+|   4072 | hot worker `ready` / `document-complete`: **1.4s** after spawn                         |
+
+So selecting the example takes about 1.7s to get a compile result, and Run takes a further
+1.4s on top of the REPL worker's own 1.2s. The two phases are serial: the hot worker starts only
+once the REPL worker is `prepared`. The trivial default program compiles in 209ms, including
+worker startup. Fetching and evaluating the 2.3 MB worker bundle is therefore at most about 200ms,
+and the rest is checking `draw.lm`'s platform.
+
+## Where a check goes
+
+`checkPlaygroundSource` on `draw.lm`, steady state in Bun (about 1250ms; the first call is about
+1.9s with a cold JIT). A trivial pure program takes about 50ms through the same function.
+
+| phase                                     |   ms | notes                                                                                                     |
+| ----------------------------------------- | ---: | --------------------------------------------------------------------------------------------------------- |
+| `analyzeProgram`, real pass               | ~460 | `laminar:schema` 267, `Cli.lm` 50, `Text.lm` 50, `draw.lm` 35, `Driver.lm` 19, `Rgb.lm` 20, `Canvas.lm` 8 |
+| `analyzeProgram`, requirement probe       | ~460 | same graph again, with a probe declaration appended to the root (`compare` in `src/platform.ts`)          |
+| `lowerCheckedProgram`                     | ~155 |                                                                                                           |
+| `structuredClone` of the lowered program  |  ~90 | `src/platform.ts`, `structuredClone(lowerCheckedProgram(checked))`                                        |
+| install wrappers and `verifyTypedProgram` |  ~40 |                                                                                                           |
+
+Instrumenting `ElaborationBuilder.finish` confirms the doubling: 292 elaborations per check,
+against 145 typed units in the result.
+
+CPU profile (`bun --cpu-prof`, six checks): `structuredClone` is 32% of self time. It is called
+from `ElaborationBuilder.finish` (once per elaborated definition, about 40% of the clones by
+sample), `preparePlatformProject` and `lowerTypedProgram`. `Object.freeze` and `freezeTree` add
+about 5% more self time.
+
+### Experiments
+
+Both experiments were throwaway edits, reverted afterwards.
+
+| change                                                         |                         check time |
+| -------------------------------------------------------------- | ---------------------------------: |
+| baseline                                                       |                             1250ms |
+| `freezeTree` no-op                                             |                             1100ms |
+| `freezeTree` no-op and no clone in `ElaborationBuilder.finish` |                             1020ms |
+| skip the requirement probe (`compare`)                         | **770ms** (elaborations 292 → 145) |
+
+Removing the probe is the largest single win. Clone and freeze removal is worth about 18% and
+is not safe to do unconditionally, because the builder's contract is a detached, frozen DTO.
+
+## Recommendations
+
+Roughly in order of payoff per effort.
+
+1. **Do not re-analyze the whole graph for the requirement probe.** The probe exists to produce a
+   good diagnostic when `main` does not match the platform's signature. Options: run it only after
+   the real pass fails; or check the requirement's signature against the already-inferred scheme
+   (no second analysis); or probe with `moduleInterfaces` for every dependency, so only the root is
+   re-checked. Saves about 480ms per check.
+2. **Feed pre-checked interfaces for dependencies.** `analyzeProgram` takes
+   `moduleInterfaces` and `src/boundary/fixture.ts` already uses it. The playground could
+   precompute the interfaces of `laminar:schema` and each bundled platform package at bundle
+   time (`bun run web:platforms`) or lazily once per worker. That removes about 270ms (schema) and
+   about 190ms (platform modules) per analysis. With recommendation 1 it takes a check from about
+   1250ms to roughly 300ms (root module, lowering, verify).
+3. **Check once and share the result.** The compiler, REPL and hot workers each repeat the check.
+   Options: have the hot worker accept the REPL worker's `prepared` program; or keep one long-lived
+   worker for checking instead of spawning and terminating a compiler worker per edit
+   (`web/useInspection.ts`; the comment there says a fresh worker is used to cancel stale work, which
+   could instead be a request id). A long-lived worker also keeps its JIT warm, which matters:
+   the first check in a worker is about 50% slower than later ones.
+4. **Overlap the REPL and hot phases.** Run waits for the REPL worker's `prepared` before spawning
+   the hot worker. Spawning the hot worker at selection time would hide up to 1.2s.
+5. **Reduce clone and freeze cost.** Have the lowering stage structure-share instead of cloning
+   the whole program, and freeze only in tests or under `LAMINAR_VERIFY_IR`. Worth about 20%, but
+   it touches immutability guarantees, so do it after the items above.
+
+## Caveats and things not verified
+
+- Browser numbers are from one headless Chrome run, with the compiler and REPL workers running
+  concurrently. Two workers on a busy or low-core machine will be slower than shown.
+- I did not count the checks the hot worker performs internally. `web/hot.worker.ts` calls
+  `checkPlaygroundSource` once at line 159, and the load path may check again through the session
+  loader. If it does, Run is slower than this measurement suggests.
+- Only the TypeScript backend was exercised in the browser. In Bun, `inspect` for the TS backend
+  adds about 0.7s on top of the check (lowering and printing); the C and Go views add 1.4–2.3s
+  and currently fail for this platform with an adapter-bindings error, which is a separate issue.
+- The probe skip was measured, not validated: it removes the diagnostics for signature
+  mismatches against the platform's requirements, so a real change needs tests for that path.
+
+## Reproducing
+
+```sh
+bun run web:build                  # production build into dist/web
+# serve dist/web statically, open it, switch to "Generated source",
+# select platforms/hello-cli/draw.lm, and watch worker spawn/reply times
+```
+
+In-process timing and CPU profile, with the bundled platform files imported first:
+
+```ts
+import './web/bundled-platform-files.ts';
+const { checkPlaygroundSource } = await import('./web/platform.ts');
+checkPlaygroundSource(src, { path: '/playground/platforms/hello-cli/draw.lm', typeErrors: 'defer' });
+// bun --cpu-prof --cpu-prof-md script.ts
+```
