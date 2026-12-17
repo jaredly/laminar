@@ -97,7 +97,7 @@ Roughly in order of payoff per effort.
    time (`bun run web:platforms`) or lazily once per worker. That removes about 270ms (schema) and
    about 190ms (platform modules) per analysis. With recommendation 1 it takes a check from about
    1250ms to roughly 300ms (root module, lowering, verify).
-3. **Check once and share the result.** The compiler, REPL and hot workers each repeat the check.
+3. **Check once and share the result** (see [Worker consolidation](#worker-consolidation)). The compiler, REPL and hot workers each repeat the check.
    Options: have the hot worker accept the REPL worker's `prepared` program; or keep one long-lived
    worker for checking instead of spawning and terminating a compiler worker per edit
    (`web/useInspection.ts`; the comment there says a fresh worker is used to cancel stale work, which
@@ -108,6 +108,61 @@ Roughly in order of payoff per effort.
 5. **Reduce clone and freeze cost.** Have the lowering stage structure-share instead of cloning
    the whole program, and freeze only in tests or under `LAMINAR_VERIFY_IR`. Worth about 20%, but
    it touches immutability guarantees, so do it after the items above.
+
+## Worker consolidation
+
+Do we need three workers? The split follows the history in
+[the hot-reload plan](../done/hot-reload.md), not a requirement that three be separate. The
+hot-reload phases added a persistent worker next to the existing REPL worker without retiring it.
+
+| worker            | lifetime                                 | does                                                                                                                                                                                                                               |
+| ----------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `compiler.worker` | one per edit, terminated after one reply | the inspection views (typed IR, optimized IR, generated code, types)                                                                                                                                                               |
+| `repl.worker`     | one per operation                        | (a) the **prepare** step: strict check of a candidate document plus replay of the REPL ledger, replying `prepared`; (b) the one-shot runner for engines with no hot support (direct Wasm, and TS when no hot worker is configured) |
+| `hot.worker`      | one per running document                 | a persistent reference or TS session: `load`, `swap-check`, `swap-apply`, `eval`, `reply`, `stop`                                                                                                                                  |
+
+Two things in the plan explain the duplicated check on Run:
+
+- Phase 4b says: "Explicit Run while a live program exists is a restart: the prepare worker still
+  performs the strict check and ledger replay, then `HotDriver.reload` starts a fresh worker."
+  So Run is prepare (check #1, in `repl.worker`) followed by a fresh hot worker (check #2, in
+  `hot.worker`). This matches the timeline above, where the hot worker spawns at 2668 right after
+  `prepared` at 2667.
+- Phase 4a says the hot worker's `load` checks "through the playground checker (cached by source
+  and path, so the first load checks once)". That cache lives inside one worker. Because a full
+  reload is a fresh worker, it is cold every time and never sees the prepare worker's result.
+
+What each split is actually for:
+
+- **Prepare as a separate step** is a gate. A candidate that fails its strict check is rejected
+  before anything touches the live program. That is a decision about the checker's result, and
+  it does not need its own worker.
+- **A runner separate from the checker** is worth keeping. Stop must be able to kill a running
+  program, and a long-running program should not block checking. The hot worker's persistent
+  design already has this property.
+- **The compiler worker** is separate only so that a fresh worker cancels stale work. A request
+  id does the same job without the per-edit cold start. It does not appear in the hot-reload plan
+  at all.
+
+Proposed shape, in two steps:
+
+1. **One long-lived checker worker** for the inspection views and the prepare step. They then share
+   one cache keyed by source and path, so selecting an example and pressing Run check it once instead of
+   twice. This is a modest change: both are already "check this source, return a result" requests.
+   Cancellation becomes a request id that discards stale replies. The cost is that a runaway check
+   can no longer be killed by terminating the worker. The fallback is to terminate and respawn the
+   checker only when a request exceeds a timeout.
+2. **Make the runner take a checked program instead of source.** `hot.worker` `load` would
+   accept the checker's output and skip its own check. The lowered program is documented as a
+   detached, serializable DTO, so it should survive `postMessage`. I did not verify that the hosted
+   operation tables and schema descriptors that `checkPlaygroundSource` also returns survive it,
+   and they are the likely sticking point. This step is more work, and it also needs the TS-engine
+   path in `repl.worker` (the non-hot runner) to take a program instead of source.
+
+Ordering: recommendations 1 and 2 above (drop the probe, supply dependency interfaces) shrink a
+check to roughly 300ms, which makes three checks tolerable. Consolidation is the structural fix
+that stops the cost multiplying again as the platform grows. Step 1 is cheap enough to do
+alongside them. Step 2 is optional after that.
 
 ## Caveats and things not verified
 
