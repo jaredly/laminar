@@ -9,7 +9,9 @@
 // Stages: parse, graph (module graph load, excluding parse), check (analysis, excluding graph
 // load), lower (typed IR), optimize (prepareProgram), emit (backend lowering and code or binary
 // emission; for the reference backend this is evaluating the typed program). `bun run
-// bench:playground` runs both reports.
+// bench:playground` runs both reports. `--cached` runs the second report with an item cache
+// shared by the iterations of a process (docs/plans/aggressive-caching.md, Phase 3): iteration 1
+// fills it, so cold is a first check and warm is a check that restores what it can.
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename, join } from 'node:path';
@@ -19,6 +21,7 @@ import { countElaborations } from './count-elaborations.ts';
 import { parseSource, programSource, type SourceOptions } from '../src/frontend.ts';
 import { loadModuleGraph, type ModuleGraphOptions } from '../src/modules.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
+import { ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
@@ -35,6 +38,9 @@ type SourceUnit = ReturnType<typeof programSource>;
 
 const examplesDirectory = join(import.meta.dir, '../examples');
 const childMarker = 'BENCH_STAGE_JSON ';
+/** Check with an item cache that lives as long as the process. */
+const cached = process.argv.includes('--cached');
+const itemCache = cached ? new ItemCache() : undefined;
 const iterations = 4;
 const childTimeoutMs = 120_000;
 
@@ -100,7 +106,7 @@ function measureIteration(
     // The module graph load parses again, so its time includes the parse measured above.
     const [, graphMs] = timed(() => loadModuleGraph(root, options));
     t.graph = Math.max(0, graphMs - parseMs);
-    const [checked, analyzeMs] = timed(() => analyzeProgram(root, options));
+    const [checked, analyzeMs] = timed(() => analyzeProgram(root, { ...options, itemCache }));
     t.check = Math.max(0, analyzeMs - graphMs);
     const [lowered, lowerMs] = timed(() => lowerCheckedProgram(checked));
     t.lower = lowerMs;
@@ -179,11 +185,16 @@ function measureExample(file: string, backend: Backend): ChildResult {
 
 /** Parent side: runs each (example, backend) in a fresh child process so iteration 1 is cold. */
 function runChild(file: string, backend: Backend): ChildResult {
-    const result = spawnSync(process.execPath, [import.meta.path, '--child', file, backend], {
-        encoding: 'utf8',
-        timeout: childTimeoutMs,
-        maxBuffer: 256 << 20,
-    });
+    const flags = cached ? ['--cached'] : [];
+    const result = spawnSync(
+        process.execPath,
+        [import.meta.path, '--child', file, backend, ...flags],
+        {
+            encoding: 'utf8',
+            timeout: childTimeoutMs,
+            maxBuffer: 256 << 20,
+        },
+    );
     const line = result.stdout?.split('\n').find((l) => l.startsWith(childMarker));
     if (line) return JSON.parse(line.slice(childMarker.length)) as ChildResult;
     if (result.signal) return { timings: [], error: `killed (${result.signal}) after timeout` };
@@ -264,6 +275,6 @@ if (process.argv[2] === '--child') {
     })();
     console.log(`${childMarker}${JSON.stringify(result)}`);
 } else {
-    playgroundCheck();
+    if (!cached) playgroundCheck();
     stageReport();
 }

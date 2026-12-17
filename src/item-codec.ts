@@ -1,10 +1,10 @@
 // Serialization of checked items (docs/plans/aggressive-caching.md, Phase 2).
 //
-// A checked item is what a cache needs to stand in for checking it: its elaborated definitions,
-// the interface entries it publishes, and the nominal and hosted metadata lowering reads. All of
-// it is plain data except `Map` and `Set`, explicitly-`undefined` properties and the thunks in
-// `effectSightings`, so the codec is a structural one: it knows these value kinds and nothing
-// else, and refuses anything it cannot reproduce exactly (functions, class instances, cycles).
+// A checked item is what a cache needs to stand in for checking it: its elaborated definitions
+// and what publishing it changed in the checker. All of it is plain data except `Map` and `Set`
+// and explicitly-`undefined` properties, so the codec is a structural one: it knows these value
+// kinds and nothing else, and refuses anything it cannot reproduce exactly (functions, class
+// instances, cycles).
 //
 // The text is JSON, so the host's native `JSON.parse` does the scanning and the result gzips
 // well. Objects are written by shape: one table lists each distinct key sequence once, and an
@@ -13,9 +13,7 @@
 // `Bun.deepEquals` tells `{end: undefined}` from `{}`).
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
-import type { CheckedInterface } from './frontend/check.ts';
-import type { IRNominalType, IRScheme } from './typed-ir/typed-ir.ts';
-import type { ThrowSighting } from './throws.ts';
+import type { GroupDelta } from './frontend/check.ts';
 
 /**
  * The version of the encoding and of what an item holds. It is mixed into every item key
@@ -23,7 +21,7 @@ import type { ThrowSighting } from './throws.ts';
  * into each entry, so one that is found by other means reads as a miss. Change it whenever the
  * encoding, `CheckedItem` or the shape of any checked definition changes.
  */
-export const ITEM_CODEC_VERSION = 1;
+export const ITEM_CODEC_VERSION = 2;
 
 /** A value the codec cannot reproduce, or text that is not an entry this codec wrote. */
 export class ItemCodecError extends Error {
@@ -229,26 +227,24 @@ export function decodeDefinition(text: string): AnalysisDefinition | undefined {
 }
 
 /**
- * What a checked item (a strongly connected group of top-level definitions) stands for.
+ * What a checked item (a strongly connected group of top-level definitions) stands for: the
+ * definitions it elaborated, in the order of its members, and the `delta` of what publishing
+ * it changed in the checker (its types and constructors, or its values with their schemes and
+ * sightings), which is everything a later check reads of it. The interface, the imports and
+ * the nominal types a unit reports are then what a checker holding these deltas reports.
  *
- * `interface` holds the entries the group publishes: values with their schemes, types,
- * constructors, and the compiler-only implementation types. `imports`, `hosted` and
- * `nominalTypes` are the lowering metadata its definitions contribute, as the checker reports
- * them (`Checker.imports`, `hostedImports` and `nominalTypes`).
+ * `published` is the interface hash of each definition that has one (by `refId`); one left out
+ * publishes the group's own key. `layout` is the offsets the group's items held when it was
+ * stored (`collectLayout`), which a restore pairs with the current ones to move every position.
  *
- * `effectSightings` is deliberately not here: it is a map of thunks over the checker's
- * unification state and cannot be serialized. Only the editor's effect provenance reads it, for
- * the authored items of the file being edited, so a restored item has none and a host that
- * wants provenance for it checks that item again. Thrown-type sightings are plain data and are
- * kept.
+ * The effect sightings in the delta are already worked out: in the checker they are thunks over
+ * its unification state, which no codec can reproduce.
  */
 export type CheckedItem = {
     definitions: readonly AnalysisDefinition[];
-    interface: CheckedInterface;
-    imports: readonly IRScheme[];
-    hosted: readonly IRScheme[];
-    nominalTypes: readonly IRNominalType[];
-    throwSightings?: ReadonlyMap<string, ReadonlyMap<string, readonly ThrowSighting[]>>;
+    delta: GroupDelta;
+    published: [string, string][];
+    layout: number[];
 };
 
 /** The definitions are stored apart from the rest so a reader can decode them one at a time. */

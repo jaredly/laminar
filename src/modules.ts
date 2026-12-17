@@ -55,11 +55,11 @@ export type ModuleGraphOptions = {
     /** Compiler-owned checked module interfaces. No source syntax can register these. */
     moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
     /**
-     * Reuse (and fill) checked dependency units from earlier calls. Unlike `moduleInterfaces` this
-     * restores everything lowering needs, so the result equals an uncached check. The root is
-     * always checked.
+     * Check every unit, the root included, group by group against checks of earlier calls, and
+     * keep what is checked cleanly. Unlike `moduleInterfaces` this restores everything lowering
+     * needs, so the result equals an uncached check.
      */
-    checkedDependencies?: import('./checked-dependencies.ts').CheckedDependencyCache;
+    itemCache?: import('./item-cache.ts').ItemCache;
     host?: ModuleHost;
     /** Compiler-selected package authority; source paths alone never grant hosted access. */
     validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;

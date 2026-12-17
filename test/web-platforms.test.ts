@@ -28,7 +28,7 @@ import {
 import { generatedBrowserHosts } from '../web/browser-platforms.generated.ts';
 import { generatedBrowserViews } from '../web/browser-platform-views.generated.tsx';
 import { consolePlatformReducer } from '../src/browser-platform.ts';
-import { checkPlaygroundSource, clearPlaygroundDependencyCache } from '../web/platform.ts';
+import { checkPlaygroundSource, clearPlaygroundItemCache } from '../web/platform.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
 import { CompileError } from '../src/frontend.ts';
 
@@ -313,7 +313,7 @@ const drawSource = readFileSync(
 
 /** One check with the playground's dependency cache either empty (uncached) or as left by earlier checks. */
 function checkCounted(source: string, path: string, typeErrors: 'strict' | 'defer', cold: boolean) {
-    if (cold) clearPlaygroundDependencyCache();
+    if (cold) clearPlaygroundItemCache();
     return countElaborations(() => checkPlaygroundSource(source, { path, typeErrors }));
 }
 

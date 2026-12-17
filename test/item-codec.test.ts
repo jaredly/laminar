@@ -2,6 +2,7 @@
 // exactly, over every example's elaborations, and what cannot be written is refused.
 import { describe, expect, it } from 'bun:test';
 import { checkedExamples } from '../scripts/checked-examples.ts';
+import { ItemCache } from '../src/item-cache.ts';
 import {
     decodeDefinition,
     decodeItem,
@@ -13,12 +14,19 @@ import {
     ItemCodecError,
     type CheckedItem,
 } from '../src/item-codec.ts';
-import { isElaboration, type AnalysisDefinition } from '../src/frontend/elaborated.ts';
+import { isElaboration } from '../src/frontend/elaborated.ts';
 
 /** The first example that checks; the generator is lazy, so no other is checked. */
 const someChecked = () => {
     for (const { checked } of checkedExamples()) if (checked) return checked;
     throw new Error('no example checks');
+};
+
+/** The items the item cache keeps after checking one example: the biggest has the most to read. */
+const someItems = (): CheckedItem[] => {
+    const cache = new ItemCache();
+    for (const { checked } of checkedExamples(cache)) if (checked) break;
+    return [...cache.entries()].map(([, item]) => item);
 };
 
 /** Strict, as the dependency cache's equivalence tests are: `{a: undefined}` is not `{}`. */
@@ -98,16 +106,13 @@ describe('item codec', () => {
     });
 
     it('decodes the definitions of an item one at a time, and only on request', () => {
-        const checked = someChecked();
-        const analysis = checked.root;
+        // Groups are small, so make one of the definitions of several.
+        const some = someItems().filter((i) => i.definitions.length);
         const item: CheckedItem = {
-            definitions: analysis.executable,
-            interface: analysis.interface,
-            imports: analysis.imports,
-            hosted: analysis.hostedDeclarations,
-            nominalTypes: analysis.nominalTypes,
+            ...some[0]!,
+            definitions: some.slice(0, 3).flatMap((i) => i.definitions),
         };
-        expect(item.definitions.length).toBeGreaterThan(1);
+        expect(item.definitions.length).toBeGreaterThan(2);
         const encoded = encodeItem(item);
         // A definition nobody asks for is never read, so it need not be valid.
         const damaged = { ...encoded, definitions: [...encoded.definitions] };
@@ -127,12 +132,14 @@ describe('item codec', () => {
 });
 
 describe('round trip over the examples', () => {
-    it('reproduces every checked unit and the interface it publishes', () => {
+    it('reproduces every definition, every item and every module interface', () => {
         let examples = 0;
         let definitions = 0;
+        let items = 0;
         let schemas = 0;
         const seen = new Set<string>();
-        for (const { id, checked, error } of checkedExamples()) {
+        const cache = new ItemCache();
+        for (const { id, checked, error } of checkedExamples(cache)) {
             // A few platforms have no entry the playground can name; the rest all check.
             if (!checked) {
                 expect(error).toBeDefined();
@@ -144,37 +151,31 @@ describe('round trip over the examples', () => {
                 if (!same(back, definition)) throw new Error(`${id}: ${definition.id} differs`);
                 definitions++;
             }
-            for (const [unit, analysis] of checked.analyses) {
+            for (const [unit] of checked.analyses) {
                 // A dependency is the same text in many examples; one check of it is enough.
                 const once = `${unit.source.id}\0${unit.source.text.length}`;
                 if (seen.has(once)) continue;
                 seen.add(once);
                 if (unit.source.id === 'laminar:schema') schemas++;
-                const item: CheckedItem = {
-                    definitions: analysis.executable,
-                    interface: analysis.interface,
-                    imports: analysis.imports,
-                    hosted: analysis.hostedDeclarations,
-                    nominalTypes: analysis.nominalTypes,
-                    throwSightings: analysis.throwSightings,
-                };
-                const back = decodeItem(encodeItem(item))!;
-                const { definition: _one, definitions: all, count: _count, ...rest } = back;
-                const { definitions: _expected, ...expected } = item;
-                if (!same(rest, expected)) throw new Error(`${id}: ${unit.source.id} metadata`);
-                const restored: AnalysisDefinition[] = all();
-                if (!same(restored, item.definitions))
-                    throw new Error(`${id}: ${unit.source.id} definitions`);
                 const published = checked.interfaces.get(unit)!;
                 if (!same(roundTrip(published), published))
                     throw new Error(`${id}: ${unit.source.id} module interface`);
-                for (const definition of restored) {
-                    expect(isElaboration(definition) || 'kind' in definition).toBe(true);
-                }
             }
+        }
+        // Every item the cache kept: what the checker changed, and what it elaborated.
+        for (const [key, item] of cache.entries()) {
+            const back = decodeItem(encodeItem(item))!;
+            const { definition: _one, definitions: all, count: _count, ...rest } = back;
+            const { definitions: _expected, ...expected } = item;
+            if (!same(rest, expected)) throw new Error(`${key}: ${item.delta.kind} item metadata`);
+            if (!same(all(), item.definitions)) throw new Error(`${key}: item definitions`);
+            for (const definition of all())
+                expect(isElaboration(definition) || 'kind' in definition).toBe(true);
+            items++;
         }
         expect(examples).toBeGreaterThan(40);
         expect(definitions).toBeGreaterThan(1000);
+        expect(items).toBeGreaterThan(500);
         // `laminar:schema` is the largest dependency; it must be among those covered.
         expect(schemas).toBe(1);
     }, 300_000);

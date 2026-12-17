@@ -198,7 +198,7 @@ first; the first decode in a fresh process was within about 10 ms of it everywhe
   be dominated by the schema and platform units, which are shared by content address (Phase 7),
   so about 0.65 MB gzip for `laminar:schema` is paid once.
 
-## Phase 3: item-level incremental checking (complex)
+## Phase 3: item-level incremental checking (complex) — COMPLETE
 
 - Change `analyzeProgram` so the root is also checked per SCC: look up each SCC's key, restore its
   interface and elaborations on a hit, infer only misses, in dependency order.
@@ -209,6 +209,140 @@ first; the first decode in a fresh process was within about 10 ms of it everywhe
   graph order. Either make rendering order-independent or include the relevant names in the key.
 - Tests: the equivalence suite above, plus a counter test that editing one function in a large file
   elaborates exactly that function and its changed-interface dependents.
+
+### Implementation notes
+
+Code: `src/item-cache.ts` (`ItemCache`, `UnitItems`, `optionsFingerprint`, `unitSalt`),
+`src/item-layout.ts` (position rebasing), `src/frontend/canonical-elaboration.ts`, the group loop
+in `analyze` (`src/frontend.ts`), `Checker.restore`/`GroupDelta` (`src/frontend/check.ts`) and the
+program-wide key bookkeeping in `analyzeProgram` (`src/module-check.ts`). `src/checked-dependencies.ts`
+and its test are gone; `ModuleGraphOptions.checkedDependencies` is now `itemCache`, and the
+playground's `clearPlaygroundDependencyCache` is `clearPlaygroundItemCache`. Tests:
+`test/item-cache.test.ts`, `test/item-layout.test.ts`, `test/canonical-elaboration.test.ts`;
+`test/item-codec.test.ts` now round-trips every item the cache keeps. Benchmark: `bun run
+bench:item-cache`, and `bun run bench:playground -- --cached` for the Phase 0 tables.
+
+- **Every unit goes through one path.** `analyzeProgram` makes one `ItemCache` option into an
+  `ItemChecking` per unit: a salt (cache version, options fingerprint, unit id, and what the unit's
+  scope maps each name to) and an `external` lookup of what the units checked before it publish
+  (interface hashes of definitions, group keys of types, and for `x.m()` candidates the hash of
+  every imported member called `m`). `analyze` builds the Phase 1 item graph, keys each group in
+  order, and for each type or function group (and each test and top-level expression) either
+  restores it (`UnitItems.restore`) or checks it and stores it if it checked without a diagnostic
+  (`UnitItems.store`). A unit supplied through `moduleInterfaces` publishes a hash of its
+  interface instead. The whole-unit hit of the old cache is gone: a dependency's groups are each
+  restored, and the unit-level work after them (exports, leak checks, the checker's final
+  interface snapshot) is redone every time. That is where the warm 17 ms of `flow.lm` goes; a
+  unit-level shortcut on top of the item keys is possible later but is not needed to meet the goal.
+- **What restoring does.** A restored group leaves the checker exactly as checking it would:
+  `GroupDelta` records, per group, the types, constructors and `type X` declaration spots it added
+  (`addTypes`), or the published schemes, definition ids, positions and sightings of its functions
+  (`functionsDelta`), and `Checker.restore` replays it (refusing, so that the group is checked
+  after all, if the checker already has one of its names or a case and nested type would now
+  clash, so a duplicate definition still errors as without the cache). Everything a unit
+  reports (`interface`, `imports`, `nominalTypes`, hosted imports) is then read from the checker
+  as before, not stored per item, so `CheckedItem` (codec version 2) is now `definitions`,
+  `delta`, `published` hashes and `layout`.
+- **Positions.** A key ignores layout, so a hit can be for a file laid out differently, inside an
+  item as well as around it. Instead of item-relative spans, the entry keeps `layout`, the offsets
+  (`loc`/`end`) of the written item in a fixed order; a restore pairs it with the current item's
+  list and moves every `loc`/`end` in the stored elaborations and delta by what its token moved
+  (`layoutRebase`, `rebaseValue`; a stored and a current layout that do not pair up are a miss).
+  `locate`/`spanAt` need nothing: they read the rebased offsets as ordinary ones.
+  Tests and top-level expressions are elaborated under identities made from their position or
+  number (`.../test/<loc>/expression/0`, `.../expression/<n>`): a restore renames those ids
+  (`Checker.useId`) in the stored value, and `Checker.restore` advances the expression counter.
+- **Elaborations are made canonical when a cache is in use** (deviation, and the one real
+  surprise). The checker puts every name of the environment in scope as a global binding before
+  it reads a body, then numbers bindings, places and type variables after them, so an
+  elaboration depended on every definition checked before it: add an unrelated function above it
+  and its `bindings` gain a record and every id after it shifts. No item key can say that. For a
+  unit checked against a cache every elaboration therefore goes through `canonicalElaboration`:
+  it drops the global bindings nothing refers to, orders the rest by name and numbers the ids
+  (`b`, `p`, `t`, `r`) in the order they are met. It is idempotent, leaves the syntax alone,
+  passes `verifyElaboration` on the first 400 elaborations of the examples, and lowers to the same program apart from the dead
+  bindings. **A hit is therefore equal to `canonicalElaboration` of what an uncached check makes,
+  not byte-equal to it**; the equivalence test compares that way (and also canonicalizes the
+  scheme variable and effect numbers, which come from process-global counters even without a
+  cache, and which are self-contained per scheme). Uncached checking is untouched, so no existing
+  output or snapshot changed. Phase 4's cached `IRUnit`s need the same property, and making
+  canonical the checker's own output (in `ElaborationBuilder.finish`, with the two snapshot files
+  that print `p46`) is the follow-up that would restore byte equality.
+- **Never cached, and why that is enough.** An item is stored only when its check threw nothing
+  and was not salvaged or recovered, so no stored elaboration has a trap or recovery, and the
+  trap-text display-name ordering risk of the old plan does not arise: the only text that
+  depends on graph order is in diagnostics and trap diagnostics, which are never stored and are
+  rebuilt by `report` on every check. A group that uses a name that failed to define is not
+  looked up. Hosted declarations are always run (they have no body to save). Files with a mistake
+  in an `impl` (`prepared.errors`), units with import conflicts or poisoned names, and units
+  that import one of those are not checked item by item at all.
+- **Effect provenance.** The editor's effect provenance reads `effectSightings`, thunks over the
+  unification state that no codec can keep. Rather than re-checking root items that need
+  provenance, `functionsDelta` runs each thunk when the group is stored and the delta keeps the
+  resulting plain data; a restore installs `() => data`. Provenance of restored items equals
+  that of checked ones (the example test compares the resolved sightings, and the throw ones).
+- **Option fingerprint** is the old `dependencyFingerprint` unchanged in content
+  (`typeErrors`, `platformSelected`, `published`, policy, `ints`, service bindings, platform
+  selection, effect aliases), moved to `optionsFingerprint` with the same unit test, plus the
+  unit id, its scope's name-to-identity maps, imported constants and schema imports in the unit
+  salt. Interface hashes also include the parts of a published scheme that its elaboration's
+  signature leaves out (`loopedErrors`, `silenced`, `heldAcrossThrow`).
+- **Impl and derive edges** are as modelled in Phase 1 (an `impl` member is a function, a derive
+  is its generated items, a method call has an edge to every member of its name); the cache adds
+  conservatism where names cannot say enough: a unit's scope and its imported schema members are
+  in every key, and a restore is refused if the group would clash with what the checker has.
+- **The cache** is an LRU of groups bounded by definitions (`maxDefinitions`, default 4000), with
+  an `ItemBacking` interface for a second tier of codec-encoded entries (sync; Phases 6 to 8 fill
+  it from a directory, a prebuilt bundle or IndexedDB, with async fetches done before checking).
+  An entry that does not decode is a miss. `ItemCache.entries()` lists the held items for
+  Phase 7's bundle writer. `ItemCache.stats` counts hits, misses, stores, rebases and evictions.
+
+### Results
+
+Phase 0's baseline is an uncached check every time. `bun run bench:playground -- --cached`
+repeats it with one cache per process: cold is the first check (empty cache, so it also stores),
+warm is the median of the three later ones, with nothing edited. Cells are ms, cold / warm; Phase
+0's check cell is in brackets.
+
+| Example (backend) | check | total |
+| ----------------- | ----: | ----: |
+| flow.lm (ts)      | 191 / 17 (188 / 176) | 279 / 86 (267 / 242) |
+| flow.lm (wasm)    | 212 / 16 (186 / 175) | 393 / 166 (349 / 321) |
+
+- Warm check is about a tenth of what it was on `flow.lm`, and the warm total falls by 64% on ts
+  and 48% on wasm (check was the cost; optimize is now the largest ts stage, so Phase 4 is next).
+- Other platform apps (ts): warm check 12 to 14 ms, warm totals 31 to 65 ms (were 48 to 117).
+  Standalone examples: warm check 3 to 5 ms, warm totals 5 to 15 ms on ts (were 8 to 25).
+- A cold check costs a little more than an uncached one (the keys, the canonical form and the
+  stores): 191 against 188 ms for `flow.lm` on ts, 212 against 186 on wasm. Run to run noise is
+  of that size, and a profile of the cached path puts the canonical form at about 8 ms of it.
+
+`bun run bench:item-cache` (`flow.lm`, ts platform, median of 8 checks in one process):
+
+| check of flow.lm                 |  ms | elaborated | restored | checked |
+| -------------------------------- | --: | ---------: | -------: | ------: |
+| no cache                         | 182 |         69 |        0 |       0 |
+| cold cache                       | 188 |         69 |        0 |      81 |
+| warm, unchanged                  |  21 |          0 |       81 |       0 |
+| warm, one body edited            |  23 |          1 |       80 |       1 |
+| warm, a comment on top           |  27 |          0 |       81 |       0 |
+| warm, whitespace in one function |  24 |          0 |       81 |       0 |
+| warm, one test added             |  24 |          1 |       81 |       1 |
+
+(`checked` counts groups, among them each platform and library unit's, that were looked up and
+missed; `elaborated` counts `ElaborationBuilder.finish` calls, including the platform probe.)
+
+### Deferred
+
+- Byte equality with uncached output (see canonical elaborations above); the unit-level shortcut
+  for unchanged dependency units; caching `rejects` blocks (they are checked on forks of the
+  restored checker, every time); hosted-declaration groups.
+- The cache holds live objects; encoding happens only through a backing store. Whether the
+  encode cost on store (about the cost of a decode, per Phase 2) is paid eagerly or lazily is
+  Phase 6's decision.
+- `analysis.effectSightings`/`throwSightings` of a unit are the sightings of its definitions as
+  restored or checked; nothing but the single-file editor path reads them, and that path takes
+  no cache.
 
 ## Phase 4: incremental lowering and optimization (complex)
 

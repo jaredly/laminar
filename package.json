@@ -34,6 +34,7 @@
     "web:build": "vite build web --outDir ../dist/web",
     "bench:playground": "bun scripts/bench-playground-check.ts",
     "bench:codec": "bun scripts/bench-item-codec.ts",
+    "bench:item-cache": "bun scripts/bench-item-cache.ts",
     "test:wasm": "bun test test/wasm"
   },
   "dependencies": {
