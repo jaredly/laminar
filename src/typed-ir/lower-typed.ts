@@ -193,7 +193,7 @@ function trapDiagnostic(diagnostic: Diagnostic, file: string): TrapDiagnostic {
     return {
         code: diagnostic.code,
         message: diagnostic.message,
-        ...(diagnostic.primary ? { source: { file, span: diagnostic.primary.span } } : {}),
+        ...(diagnostic.primary ? { source: { file, span: { ...diagnostic.primary.span } } } : {}),
     };
 }
 
@@ -1788,7 +1788,9 @@ export function lowerTypedProgram(
         schemaVersion: 1,
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
-        units: structuredClone(definitions.map((e) => lowerTypedUnit(e, imports))),
+        // Units are frozen and share only frozen (elaboration) or freshly built data, so they
+        // need no detaching clone. The array itself is fresh so wrappers can be installed.
+        units: definitions.map((e) => lowerTypedUnit(e, imports)),
     };
     if (authority) {
         program.runtimeAuthority = structuredClone(authority);

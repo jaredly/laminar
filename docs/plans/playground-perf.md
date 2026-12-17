@@ -379,18 +379,63 @@ touches, so about 85 ms of blocked main thread for `draw.lm`. See "Not done" bel
   runner over a `MessageChannel` port, so the main thread never deserializes the program. Worth it
   only if the main-thread block (about 85 ms for `draw.lm`) shows up in a browser profile.
 
-## Phase 7: reduce clone and freeze cost (complex, optional)
+## Phase 7: reduce clone and freeze cost (complex, optional) — COMPLETE
 
 Only if profiles still show it after the above.
 
-- `src/platform.ts:1164`: replace `structuredClone(lowerCheckedProgram(checked))` with structure
+- `src/platform.ts`: replace `structuredClone(lowerCheckedProgram(checked))` with structure
   sharing, if lowering can be shown not to alias checker-owned mutable state.
 - `ElaborationBuilder.finish`: stop cloning per definition where the result is already owned.
 - Make `freezeTree` a no-op unless `LAMINAR_VERIFY_IR` or a test flag is set. Bun tests already set
   `LAMINAR_VERIFY_IR=1`, so the existing suite keeps the guarantee.
 
-Expected: about 18% of the remaining check. Verify with the Phase 0 benchmark, and run the IR
-verification tests with `LAMINAR_VERIFY_IR=1`.
+### Profile (draw.lm, warm, before Phase 7: about 400 ms)
+
+`bun --cpu-prof` plus a call-site-labelled wrapper over `structuredClone` (scratch scripts, not
+committed). `structuredClone` was 200 ms of the 400 ms warm check, by call site (median over runs):
+
+| call site                                              | ms (warm) | calls |
+| ------------------------------------------------------ | --------: | ----: |
+| `platform.ts` `structuredClone(lowerCheckedProgram(checked))` | 92 |     1 |
+| `lower-typed.ts` `lowerTypedProgram`: `structuredClone(units)` | 88 |     1 |
+| `ElaborationBuilder.finish` `structuredClone(result)`  |        14 |    14 |
+| `check.ts` (other small clones), `prepare`, schemes    |       ~3  |  ~1500 |
+
+Other inclusive costs (cold run included, so they overstate): `freezeTree` about 22 ms (6%, mostly the
+fresh data `finish` freezes), `verifyTypedProgram` in `platform.ts` about 50 ms (unconditional,
+separate from `verifyIR`; not part of this phase), `lowerCheckedProgram` about 26 ms once the
+clones are gone. The two big clones were 90% of the clone cost, so they were the target.
+
+### Decisions and as built
+
+1. **Program clone and unit clone removed (done).** Lowered units are `freezeTree`d; they share only
+   data that is itself frozen (elaboration fields: `finish` freezes the elaboration) or built fresh by
+   lowering. The recovered/trapped unit paths alias only small plain checker data; `lowerTrappedUnit`
+   now copies the diagnostic span so freezing the program cannot freeze a checker-owned object.
+   Sharing frozen elaboration subtrees is also strictly safer for the Phase 4 dependency cache than
+   a clone: a stray write throws instead of silently diverging. `lowerTypedProgram` no longer clones
+   `units` (the array is fresh, so `installRuntimeWrappers` can still `unshift`), and `platform.ts`
+   copies just the containers `installRuntimeWrappers` rewrites (`units`, `imports`) and then sets
+   `runtimeAuthority`. Consumers that need a mutable program already clone it themselves
+   (`eval-typed`, `specialize`, `postMessage`). The checked-dependencies mutation guard test stays
+   green.
+2. **`finish` clone (partly done, rest skipped).** The detaching clone also copied the whole `source`
+   and `declaration` syntax trees only to overwrite them with the originals on the next line; the
+   result is now built with placeholders and the originals are attached after the clone. What is
+   left (about 14 ms warm, 3.5%) detaches builder-owned arrays and the scheme's `bounds`/`rows`
+   (aliased from a scheme that later definitions still use), so it is a real detachment and is kept.
+3. **`freezeTree` as a no-op (skipped).** At most about 22 ms (6%), and now less because the shared
+   subtrees are already frozen. It is also what makes elaborations safe to share: the dependency
+   cache shares them across checks and the lowered program now shares them too, so the freeze is the
+   guard that turns an accidental write into an error in production, not only under
+   `LAMINAR_VERIFY_IR`. The saving does not justify weakening that, and `finish` documents a frozen
+   DTO.
+
+Not done: `verifyTypedProgram` in `platform.ts` (about 50 ms cold, unconditional) is a candidate
+for a later phase; it validates the checked program that platform assembly depends on, so it was
+left alone here.
+
+Result: warm `draw.lm` check 407 ms to 187 ms.
 
 ## Results
 
@@ -402,6 +447,7 @@ verification tests with `LAMINAR_VERIFY_IR=1`.
 | 4        |                      384 |           14 |                 — |
 | 5        |   inspect 413-424, then check 1 (same document, in process) |            — | 1 (not measured in a browser) |
 | 6        | check unchanged; runner `load` of `draw.lm` (cold hot worker, in process): 1084-1210 without `checked`, 257-263 with it, plus one 89-96 clone | runner: 0 | 1 (asserted by test); the runner makes 0 |
+| 7        |                      187 |           14 |                 1 |
 
 ## Risks
 

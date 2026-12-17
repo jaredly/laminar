@@ -659,8 +659,10 @@ export class ElaborationBuilder {
         const result: Elaboration = {
             schemaVersion: 1,
             id: this.context.id,
-            source,
-            declaration,
+            // Placeholders: the checker's own syntax objects are attached after the detaching
+            // clone below, so the clone does not copy the whole syntax tree just to discard it.
+            source: undefined as unknown as Linear,
+            declaration: undefined,
             root: this.node(source),
             nodes: this.nodes.map((n) => ({ ...n, type: n.type ? flow(n.type) : undefined })),
             bindings: this.bindings.map((b) => ({ ...b, initialType: type(b.initialType) })),

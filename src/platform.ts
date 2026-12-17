@@ -1177,7 +1177,10 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             fingerprint: schemaFingerprint(resolution.identity, shapes),
         };
     });
-    const program = structuredClone(lowerCheckedProgram(checked));
+    // The lowered units are frozen and share no checker-owned mutable state, so they are not cloned.
+    // Only the containers `installRuntimeWrappers` rewrites (`units`, `imports`) are copied.
+    const lowered = lowerCheckedProgram(checked);
+    const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };
     program.runtimeAuthority = runtimeAuthority;
     installRuntimeWrappers(program);
     verifyTypedProgram(program);
