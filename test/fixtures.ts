@@ -211,7 +211,7 @@ Ok we've got our items. Next step:
         '<=': (_: any, a: number, b: number) => a <= b,
         round: (_: any, n: number) => Math.round(n),
         charList: (_: any, v: string) => {
-            console.log('got teh chars', v);
+            // console.log('got teh chars', v);
             return [...v];
         },
         fst: (_stack: Frame[], pointer: Pointer): [Pointer, () => void] => {

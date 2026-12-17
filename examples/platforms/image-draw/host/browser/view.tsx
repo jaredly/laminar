@@ -48,8 +48,8 @@ const configSchema = (schemas?: readonly PlatformSchema[]) =>
 function FieldError({ errors }: { errors?: readonly string[] }) {
     if (!errors?.length) return null;
     return (
-        <span className="image-draw-error" role="alert">
-            {errors.join(', ')}
+        <span className="image-draw-error" role="alert" style={{color:'red'}}>
+            Errors: {errors.join(', ')}
         </span>
     );
 }
@@ -247,6 +247,8 @@ export function ImageDrawView({
 
     return (
         <div className="platform-console image-draw">
+            Hello here
+            {JSON.stringify({model,values,errors,idle})}
             <ConsoleStatus status={status} exitStatus={state.exitStatus} />
             <div className="image-draw-pane">
                 {model && (

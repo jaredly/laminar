@@ -145,9 +145,9 @@ export const tee2 = (
 ) => {
     const tmp = genid();
     recv(scope, value, tmp);
-    console.log('calling completion');
+    // console.log('calling completion');
     let final = continuation(tmp);
-    console.log('called completion', tmp);
+    // console.log('called completion', tmp);
     recv(scope, completion(get(scope, tmp)), as);
     return final;
 };
