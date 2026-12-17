@@ -1,4 +1,9 @@
 
+- aggressive caching?
+- 
+
+---
+
 I'm wondering about "readonly lens".
 In dual mode, a readonly lens would accept any kind of value (shared, owned, or lens).
 And then a readwrite lens would be `mut ~lens`, distinct from `my ~lens` which would be the new way to indicate 'owned'.
