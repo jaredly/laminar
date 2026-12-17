@@ -11,6 +11,11 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
 - On compiled targets a failing top-level expression may **crash out**. No per-cell failure
   isolation, no value printing.
 - `laminar test` ignores top-level expressions altogether.
+- A platform is not one way of running a program, it is the only way. There is no standalone
+  mode: `--no-default-platform` goes away, and the APIs that are platform-less today
+  (`check --published`, `emit --export ... --header ...`, `emit --concrete`, `--runtime`, the
+  standalone compiler APIs) take a platform like everything else. Tests that want a pure
+  compiler run use a minimal test platform.
 
 ## Findings
 
@@ -62,8 +67,13 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
    `uncaught-error` at the expression's own location (the generated-call offset plumbing,
    `generatedStart`, stays only for the default platform's `Driver.run(...)` wrapper). The
    "`main` is implicit" related note and `implicitMainLoc` go away.
-6. **Standalone mode is unchanged.** `--no-default-platform` scripts keep last-value printing;
-   they are not platform applications and have no contract.
+6. **No standalone mode.** `--no-default-platform` and last-value printing are removed. Every
+   run, check and emit selects a platform; the default is the bundled one. A minimal
+   **test platform** (`requires main: () -> ()`, no throws row, no effects, plus a single
+   `print` hosted op only if inventory shows tests need it) replaces the flag for compiler and
+   IR tests. It lives under `examples/platforms/` so the platform tooling treats it like any
+   other. The platform-less APIs listed above gain a platform parameter, defaulting to the
+   bundled platform at the CLI and to the test platform in test helpers.
 7. **Explicit-platform apps with no `main` and no expressions** keep
    `platform/missing-requirement`; the default platform keeps its empty `main`.
 
@@ -79,6 +89,19 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
   runs and discards the value; a contract with a non-unit result and no `main` reports
   `platform/entry-needs-main`) and decision 4 (a broken top-level expression does not fail
   `laminar test`).
+
+### Phase 1b: the test platform (complex)
+
+- Create the minimal test platform and a test helper that selects it.
+- Migrate every `--no-default-platform` user (about 20 test files, `Readme.md`, docs) to it,
+  using the phase 1 inventory to decide which need `print`. Regenerate IR and emitted-code
+  snapshots once; the platform's wrapper is tiny and stable.
+- Give `check --published`, `emit --export ... --header ...`, `emit --concrete`, `--runtime`
+  and the standalone compiler APIs a platform parameter, and delete the platform-less code
+  paths they used. `src/compiler-core.ts` keeps its explicit-inputs shape; the platform is one
+  more input.
+- Keep `--no-default-platform` working as a deprecated alias until phase 5 deletes it, so the
+  migration can land incrementally.
 
 ### Phase 2: one classifier, one synthesizer (complex)
 
@@ -113,6 +136,9 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
 
 - Delete `src/implicit-main.ts`; rewrite the three test files against `synthesizeEntry`
   (rename `implicit-main*.test.ts` to `entry-*.test.ts`).
+- Delete the `--no-default-platform` flag, `--default-platform`, and the standalone code paths
+  and their documentation (language guide's "pure compiler demonstration" paragraph,
+  `Readme.md`). `examples/1-plain-fns.lm` documents its output as a cell value instead.
 - `docs/language-guide.md`: replace the "implicit `main`" paragraph with the cell rule, the
   crash-out rule for compiled targets, and the `entry-needs-main` requirement. Update
   `docs/platform-author-guide.md` where it mentions implicit `main`. Move
@@ -120,7 +146,7 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
 
 ## Order and verification
 
-Phase 1 first (it fixes the semantics in tests). 2 before 3, 4, 5. 3 is independent of 4. Each
+Phase 1 first (it fixes the semantics in tests). 1b before 2, so the compiler tests no longer depend on standalone mode. 2 before 3, 4, 5. 3 is independent of 4. Each
 phase is its own commit. Targeted tests only (`bun test ./test/<file>.test.ts`; preview
 `bun run test:changed --dry-run` first, since module-loading changes select the full suite),
 plus `bun run typecheck` and `bun run format:check` before each commit.
@@ -132,10 +158,13 @@ plus `bun run typecheck` and `bun run format:check` before each commit.
 - Phase 2 touches the platform probe's relabelling; the characterization tests in
   `test/platforms/implicit-main-characterization.test.ts` are the safety net, so keep them
   passing (renamed, not weakened) except where decision 2 or 5 deliberately changes the answer.
+- Phase 1b is the largest single change: it touches many test files and several public
+  entry points (`check --published`, `emit --export`). `emit --concrete` and `--runtime` may
+  depend on the platform-less path in ways not yet inspected; phase 1b starts by auditing them.
 - Phase 4 may be larger than it looks; the plan allows landing a minimal slice.
 
 ## Open questions
 
 None blocking. If you would rather compiled targets *print* the final expression's value (as
-`--no-default-platform` scripts do), that is a new phase after 2 and needs a value printer in
+`--no-default-platform` scripts did), that is a new phase after 2 and needs a value printer in
 compiled code; it is deliberately out of scope here.
