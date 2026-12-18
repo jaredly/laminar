@@ -1,5 +1,6 @@
-// Public surface of stage 1: the internal boundary input API and its validator. Later stages add
-// `emitBoundary` and `assembleArtifact`; nothing here generates or assembles code yet.
+// Public surface of the boundary layer: the internal boundary input API and its validator,
+// plus emission (`emitBoundary`, `compileBoundary`), planning, and artifact assembly
+// (`assembleArtifact`, `runArtifact`).
 //
 // `sealValidatedBoundary` is deliberately not exported: the branded `ValidatedBoundary` type is
 // constructible only by `validateBoundary`.

@@ -1,12 +1,12 @@
 {
-  "name": "ts",
+  "name": "laminar-ts",
   "version": "1.0.0",
-  "description": "",
+  "description": "The Laminar flow-typed language compiler, reference evaluator, CLI, and browser playground.",
   "keywords": [],
   "license": "ISC",
   "author": "",
   "type": "module",
-  "main": "index.js",
+  "private": true,
   "scripts": {
     "format": "oxfmt --write '**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,css,html}'",
     "format:check": "oxfmt --check '**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,css,html}'",
