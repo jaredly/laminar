@@ -144,7 +144,7 @@ import { Checker } from '../src/frontend/check.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Linear, TypeDecl } from '../src/frontend/ast.ts';
-import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
+import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 it('retains and independently checks the elaboration of a focus', () => {
     const [type, body] = readLines(samples[0][1]).nodes;
     const declaration = grammar.parse<TypeDecl>('TypeDecl', type!);

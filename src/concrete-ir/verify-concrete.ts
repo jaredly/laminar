@@ -1,5 +1,5 @@
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
-import { erasedCases } from '../frontend/erase-unions.ts';
+import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
 import { handleStorage, isScalarStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import {
@@ -13,7 +13,7 @@ import { concreteName, sumLensFields } from './concrete-layouts.ts';
 import { memberKey, representationKey } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
 import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
-import { errorTypes } from '../frontend/error-types.ts';
+import { errorTypes } from '../lowering/error-types.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 import type {
     CallableMember,

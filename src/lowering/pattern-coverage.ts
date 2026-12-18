@@ -1,6 +1,6 @@
-import type { Pat } from './ast.ts';
-import type { TypeDefinitions } from './infer.ts';
-import { mapType, type Ty } from './types.ts';
+import type { Pat } from '../frontend/ast.ts';
+import type { TypeDefinitions } from '../frontend/infer.ts';
+import { mapType, type Ty } from '../frontend/types.ts';
 import type { CoverageDomain, CoveragePattern, CoverageConstructor } from '../pattern-coverage.ts';
 
 export function sourcePattern(p: Pat | undefined): CoveragePattern {

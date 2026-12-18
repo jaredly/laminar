@@ -1,6 +1,6 @@
 import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
-import { utf8 } from '../c/strings.ts';
+import { utf8 } from '@/src/backend/text.ts';
 import type { GoFunction } from './syntax.ts';
 
 /** A Go interpreted string literal for the UTF-8 bytes of source text. */

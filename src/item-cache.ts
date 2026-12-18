@@ -19,7 +19,7 @@ import {
     type ItemGraph,
     type ItemRef,
 } from './frontend/item-graph.ts';
-import { definitionInterfaceFingerprint } from './hot/fingerprint.ts';
+import { definitionInterfaceFingerprint } from './runtime/fingerprint.ts';
 import {
     decodeItem,
     encodeItem,

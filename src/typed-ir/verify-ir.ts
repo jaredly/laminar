@@ -52,7 +52,7 @@ import {
     rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
-import { erasedCases } from '../frontend/erase-unions.ts';
+import { erasedCases } from '../lowering/erase-unions.ts';
 import { runtimeImportErrors } from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';

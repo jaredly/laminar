@@ -47,14 +47,14 @@ import {
     type Run,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
-import { LaminarThrow } from './backends/ts/runtime.ts';
-import type { DefinitionTable } from './hot/table.ts';
+import { LaminarThrow } from './runtime/errors.ts';
+import type { DefinitionTable } from './runtime/definition-table.ts';
 import {
     flowFingerprint,
     programDefinitionFingerprints,
     typeFingerprint,
     unitSchemeFingerprint,
-} from './hot/fingerprint.ts';
+} from './runtime/fingerprint.ts';
 import {
     charList,
     construct,

@@ -33,7 +33,7 @@ import { importScheme } from '../core/ir-scheme.ts';
 
 // `importScheme` lives in core; re-exported here so existing import sites keep working.
 export { importScheme } from '../core/ir-scheme.ts';
-import { verifyElaboration } from '../backend/verify-elaboration.ts';
+import { verifyElaboration } from '../frontend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 import { effectSealer, schemeEffects } from '../frontend/elaborated.ts';
 import {

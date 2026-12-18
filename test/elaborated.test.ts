@@ -14,7 +14,7 @@ import {
     wasm32Emscripten,
 } from '../src/backend/target.ts';
 import { dupAt, evalExpr, type Ctx, type Pointer } from '../src/eval.ts';
-import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
+import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 
 function parse(source: string): FlatItem[] {
     return readLines(source).nodes.map((node) => {

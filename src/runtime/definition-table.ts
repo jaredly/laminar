@@ -1,5 +1,6 @@
 /**
- * The hot-reload definition table (docs/plans/hot-reload.md).
+ * The definition table the runtime resolves definitions through: hot reload
+ * (docs/plans/hot-reload.md) and the reference evaluator share it.
  *
  * Entries are keyed by definition identity and the fingerprint of its scheme type. Registering
  * an edit that keeps a definition's type replaces that entry; an edit that changes it adds a new

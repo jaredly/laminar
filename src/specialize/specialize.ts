@@ -27,8 +27,8 @@ import {
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import { eraseRecordForms } from '../frontend/erase-records.ts';
-import { UnionEraser } from '../frontend/erase-unions.ts';
+import { eraseRecordForms } from '../lowering/erase-records.ts';
+import { UnionEraser } from '../lowering/erase-unions.ts';
 import { lowerImportNeeds, lowerNeeds } from './lower-needs.ts';
 
 export type SpecializationRoot = { unit: string; arguments: SemanticType[] };

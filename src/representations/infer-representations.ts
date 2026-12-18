@@ -15,7 +15,7 @@ import {
 } from './representations.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
 import { type IRUnit, type IRBlock, positions, focusViewType } from '../typed-ir/typed-ir.ts';
-import { errorTypes } from '../frontend/error-types.ts';
+import { errorTypes } from '../lowering/error-types.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { memberKey, representationKey } from './representation-key.ts';

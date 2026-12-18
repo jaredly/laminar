@@ -2,7 +2,7 @@
  * What the functions of a specialized program throw. A concrete call ABI says how an error is
  * returned, and a callable is known there only by the key of its function type.
  */
-import type { SemanticType } from './elaborated.ts';
+import type { SemanticType } from '../core/semantic.ts';
 import { typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
 
 /** For each function type that may throw, by its key, the erased union it throws. */

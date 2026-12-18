@@ -32,7 +32,7 @@ for (const source of [
     });
 
 import { Checker } from '../src/frontend/check.ts';
-import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
+import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Linear, TypeDecl } from '../src/frontend/ast.ts';

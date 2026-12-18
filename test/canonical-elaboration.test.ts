@@ -2,7 +2,7 @@
 // Phase 3): the same wherever the definition was checked.
 import { describe, expect, it } from 'bun:test';
 import { canonicalElaboration, isCanonical } from '../src/frontend/canonical-elaboration.ts';
-import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
+import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 import { checkedExamples } from '../scripts/checked-examples.ts';
 import { isElaboration, type Elaboration } from '../src/frontend/elaborated.ts';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from '../src/modules.ts';

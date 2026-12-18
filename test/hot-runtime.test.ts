@@ -8,7 +8,7 @@ import {
     type ReferenceValue,
 } from '../src/eval-typed.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
-import { DefinitionTable } from '../src/hot/table.ts';
+import { DefinitionTable } from '../src/runtime/definition-table.ts';
 import {
     collectTypeFingerprints,
     programDefinitionFingerprints,
@@ -16,7 +16,7 @@ import {
     schemeFingerprint,
     typeFingerprint,
     unitSchemeFingerprint,
-} from '../src/hot/fingerprint.ts';
+} from '../src/runtime/fingerprint.ts';
 
 /** The one definition unit's identity and scheme fingerprint. */
 function definition(program: TypedProgram): { id: string; fingerprint: string } {

@@ -3,8 +3,8 @@
  * the tuple of its name-sorted fields: field paths become positions, record patterns become
  * tuple patterns, and record updates become moves out of their sources and one tuple.
  */
-import { semanticRecord, type SemanticType, type Step } from './elaborated.ts';
-import { BackendDiagnostic } from '../backend/target.ts';
+import { semanticRecord, type SemanticType, type Step } from '../core/semantic.ts';
+import { BackendDiagnostic } from '../core/errors.ts';
 import {
     eraseRecords,
     irPlain,

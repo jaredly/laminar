@@ -16,7 +16,8 @@
 // and this file wires plans to the in-process engines, supplying their runtime classes.
 // Worker-safe: no DOM and no React.
 
-import { LaminarThrow, LaminarTrap, Char, Vector } from './backends/ts/runtime.ts';
+import { LaminarThrow, LaminarTrap } from './runtime/errors.ts';
+import { Char, Vector } from './backends/ts/runtime.ts';
 import {
     bindOperation,
     convertOperation,

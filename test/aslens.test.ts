@@ -1,5 +1,5 @@
 import { Checker } from '../src/frontend/check.ts';
-import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
+import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { aslensSamples } from './backend/aslens-samples.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';

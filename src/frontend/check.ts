@@ -41,7 +41,7 @@ import {
 } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { literalToLinear } from './literal-data.ts';
-import { verifyElaboration } from '../backend/verify-elaboration.ts';
+import { verifyElaboration } from './verify-elaboration.ts';
 import {
     OPENED,
     UNWRAP,

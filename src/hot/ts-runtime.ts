@@ -14,7 +14,7 @@ import * as numeric from '../backends/ts/numeric.ts';
 import * as runtime from '../backends/ts/runtime.ts';
 import { tsValueToReplValue } from '../backends/ts/repl-value.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
-import { definitionTableKey, unitSchemeFingerprint } from './fingerprint.ts';
+import { definitionTableKey, unitSchemeFingerprint } from '../runtime/fingerprint.ts';
 import type { ReplPreparedExpression } from '../repl.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { EmitCache } from '../emit-cache.ts';

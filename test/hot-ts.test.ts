@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lowerTs } from '../src/backends/ts/lower.ts';
 import type { Request, Run } from '../src/backends/ts/runtime.ts';
-import { definitionTableKey, unitSchemeFingerprint } from '../src/hot/fingerprint.ts';
+import { definitionTableKey, unitSchemeFingerprint } from '../src/runtime/fingerprint.ts';
 import {
     compileHotTs,
     createTsRuntime,

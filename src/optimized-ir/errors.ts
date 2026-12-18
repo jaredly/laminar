@@ -1,7 +1,7 @@
 import { cleanupPermissions, type CleanupPermission } from './permissions.ts';
 import type { InstructionFacts } from './optimized-ir.ts';
 import type { Obligations } from './focus.ts';
-import { erasedCases } from '../frontend/erase-unions.ts';
+import { erasedCases } from '../lowering/erase-unions.ts';
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import {
     nestedBlocks,

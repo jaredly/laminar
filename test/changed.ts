@@ -70,6 +70,17 @@ const relocated = new Set([
     'src/frontend/policy.ts',
     'src/frontend/unit-check.ts',
     'src/module-graph.ts',
+    // Relocated shared runtime/lowering pieces (tech-debt step 4).
+    'src/backend/text.ts',
+    'src/frontend/verify-elaboration.ts',
+    'src/lowering/erase-records.ts',
+    'src/lowering/erase-unions.ts',
+    'src/lowering/error-types.ts',
+    'src/lowering/pattern-coverage.ts',
+    'src/lowering/type-aliases.ts',
+    'src/runtime/definition-table.ts',
+    'src/runtime/errors.ts',
+    'src/runtime/fingerprint.ts',
 ]);
 
 export function selectChanges(root: string, base: string, changes: Change[]): Selection {

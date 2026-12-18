@@ -17,7 +17,7 @@ import {
     definitionInterfaceFingerprint,
     interfaceFingerprint,
     type InterfaceShape,
-} from '../src/hot/fingerprint.ts';
+} from '../src/runtime/fingerprint.ts';
 import { SourceRegistry } from '../src/sources.ts';
 
 const UNIT = 'unit';

@@ -7,8 +7,8 @@
  * A constructor of a synthesized union is imported as `constructor/<union>/<label>`, so two
  * unions can share a label. Its layout field, and anything printed, is the label alone.
  */
-import type { SemanticType } from './elaborated.ts';
-import { BackendDiagnostic } from '../backend/target.ts';
+import type { SemanticType } from '../core/semantic.ts';
+import { BackendDiagnostic } from '../core/errors.ts';
 import { lowerImportNeeds } from '../specialize/lower-needs.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import type {

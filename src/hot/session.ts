@@ -43,7 +43,7 @@ import {
     readableType,
     referencedDefinitions,
     schemeFingerprint,
-} from './fingerprint.ts';
+} from '../runtime/fingerprint.ts';
 import type {
     HotCellChange,
     HotCellSwap,
@@ -51,7 +51,7 @@ import type {
     HotStatus,
     HotSuspension,
 } from './protocol.ts';
-import { DefinitionTable } from './table.ts';
+import { DefinitionTable } from '../runtime/definition-table.ts';
 
 /** What a checked document gives the session. */
 export type HotProgramInfo = {

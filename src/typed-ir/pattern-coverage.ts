@@ -1,5 +1,5 @@
 import { OPENED, type SemanticType } from '../frontend/elaborated.ts';
-import { erasedCases } from '../frontend/erase-unions.ts';
+import { erasedCases } from '../lowering/erase-unions.ts';
 import {
     constructorsOfType,
     nominalCase,

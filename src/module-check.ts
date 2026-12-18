@@ -1,5 +1,5 @@
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
-import { retainedTypeAliases } from './frontend/type-aliases.ts';
+import { retainedTypeAliases } from './lowering/type-aliases.ts';
 // File scopes and linking, without filesystem access. Metadata is carried separately from
 // source-visible names: a dependency's private implementation never enters an importer scope.
 import { analyzeUnit, backendError, settleRejection } from './frontend/unit-check.ts';
@@ -33,7 +33,7 @@ import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
 import { optionsFingerprint, unitSalt, type ItemChecking } from './item-cache.ts';
 import { encodeValue } from './item-codec.ts';
-import { interfaceFingerprint } from './hot/fingerprint.ts';
+import { interfaceFingerprint } from './runtime/fingerprint.ts';
 import { stableHash } from './stable-hash.ts';
 import type { ExternalInterfaces } from './frontend/item-graph.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';

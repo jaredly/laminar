@@ -30,7 +30,7 @@ export const movedHostServiceNames = new Map<string, { operation: string; platfo
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
-import { sourceDomain, sourcePattern } from './pattern-coverage.ts';
+import { sourceDomain, sourcePattern } from '../lowering/pattern-coverage.ts';
 import { isScalarType, isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {

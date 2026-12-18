@@ -1,4 +1,10 @@
 /** Platform-neutral runtime for generated TypeScript. Never imports the evaluator. */
+import { LaminarThrow, LaminarTrap } from '../../runtime/errors.ts';
+
+// The shared throw vocabulary lives in `runtime/` so the evaluator and the browser host
+// adapter need no edge into this backend; re-exported here so generated programs keep it.
+export { LaminarThrow, LaminarTrap };
+
 export class Char {
     readonly code: number;
     constructor(code: number) {
@@ -43,30 +49,6 @@ export type Tagged<
     readonly tag: Tag;
     readonly items: Items;
 };
-
-export class LaminarTrap extends Error {
-    readonly code: string;
-    readonly source?: { file: string; span: { start: number; end: number } };
-    constructor(
-        code: string,
-        message: string = code,
-        source?: { file: string; span: { start: number; end: number } },
-    ) {
-        super(message);
-        this.name = 'LaminarTrap';
-        this.code = code;
-        this.source = source;
-    }
-}
-
-export class LaminarThrow extends Error {
-    readonly value: unknown;
-    constructor(value: unknown) {
-        super('Laminar throw');
-        this.name = 'LaminarThrow';
-        this.value = value;
-    }
-}
 
 /**
  * An error beyond the row of the scope it left, so nothing in the program names it. It is

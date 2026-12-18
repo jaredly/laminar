@@ -1,5 +1,6 @@
 import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { utf8 } from '@/src/backend/text.ts';
 import type { Statement, TranslationUnit } from './syntax.ts';
 
 /**
@@ -8,16 +9,6 @@ import type { Statement, TranslationUnit } from './syntax.ts';
  * so a zeroed slot is a valid string and the empty literal never allocates.
  */
 export const stringType = 'laminar_string';
-
-/** UTF-8 bytes of source text. Lone surrogates have no UTF-8 form and are rejected. */
-export function utf8(text: string): Uint8Array {
-    if (!text.isWellFormed())
-        throw new BackendDiagnostic(
-            'unsupported-string',
-            'String text contains an unpaired surrogate and has no UTF-8 form',
-        );
-    return new TextEncoder().encode(text);
-}
 
 /** A C string literal for arbitrary bytes, with its exact byte length (NUL bytes included). */
 export function cBytes(text: string): { literal: string; length: number } {

@@ -1,7 +1,7 @@
-import { Inferencer } from './infer.ts';
-import type { CheckedInterface } from './check.ts';
-import { mapType } from './types.ts';
-import { decodeDeclarationIdentity } from './identity.ts';
+import { Inferencer } from '../frontend/infer.ts';
+import type { CheckedInterface } from '../frontend/check.ts';
+import { mapType } from '../frontend/types.ts';
+import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 

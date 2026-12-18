@@ -1,4 +1,4 @@
-import { retainedTypeAliases } from './frontend/type-aliases.ts';
+import { retainedTypeAliases } from './lowering/type-aliases.ts';
 import {
     analyzeProgram,
     checkProgramTests,

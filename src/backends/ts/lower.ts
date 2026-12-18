@@ -46,7 +46,7 @@ import {
 } from './wire.ts';
 import { countUses } from '@/src/optimized-ir/native.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
-import { definitionTableKey, unitSchemeFingerprint } from '@/src/hot/fingerprint.ts';
+import { definitionTableKey, unitSchemeFingerprint } from '@/src/runtime/fingerprint.ts';
 import type { EmitCache, EmitKind } from '@/src/emit-cache.ts';
 import {
     identifier,

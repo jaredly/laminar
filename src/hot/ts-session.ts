@@ -35,7 +35,7 @@ import {
     definitionDisplayName,
     programDefinitionFingerprints,
     readableSignature,
-} from './fingerprint.ts';
+} from '../runtime/fingerprint.ts';
 import type {
     HotCellChange,
     HotCellSwap,

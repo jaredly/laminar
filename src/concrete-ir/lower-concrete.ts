@@ -1,6 +1,6 @@
 import { verifyIR } from '../verification.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
-import { erasedCases } from '../frontend/erase-unions.ts';
+import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
@@ -24,7 +24,7 @@ import {
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
-import { errorTypes } from '../frontend/error-types.ts';
+import { errorTypes } from '../lowering/error-types.ts';
 import { concreteBlocks } from './concrete-ir.ts';
 import {
     layoutDefinitionsKey,

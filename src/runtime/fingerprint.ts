@@ -1,5 +1,7 @@
 /**
- * Canonical type fingerprints for hot reload (docs/plans/hot-reload.md).
+ * Canonical type fingerprints: interface, definition and unit identities. Hot reload
+ * (docs/plans/hot-reload.md), the item cache and the reference evaluator all consume them, so
+ * they live in `runtime/`, not under `hot/`.
  *
  * A definition's table key is its identity plus the fingerprint of its scheme type. The
  * fingerprint is structural (`typeKey`), with quantified variables renamed by their position in
@@ -12,10 +14,8 @@ import {
     isElaboration,
     type AnalysisDefinition,
     type Elaboration,
-    type SemanticEffects,
-    type SemanticFlow,
-    type SemanticType,
 } from '../frontend/elaborated.ts';
+import type { SemanticEffects, SemanticFlow, SemanticType } from '../core/semantic.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { stableHash } from '../stable-hash.ts';
 import { printSemanticType } from '../typed-ir/print-typed.ts';
