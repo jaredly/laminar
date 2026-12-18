@@ -13,7 +13,7 @@ import {
     selectPlatformAdapter,
 } from '../src/platform.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
-import type { CompileError, TypeErrorMode } from '../src/frontend.ts';
+import type { CheckOptions } from '../src/check-options.ts';
 import type { SourceUnit } from '../src/sources.ts';
 import type { ItemCache } from '../src/item-cache.ts';
 
@@ -163,9 +163,7 @@ export function assembleBundledPrompt(application: SourceUnit, name: string, pro
 export function prepareBundledPlatform(
     application: SourceUnit,
     name: string,
-    options: {
-        typeErrors?: TypeErrorMode;
-        onTypeErrors?: (errors: CompileError) => void;
+    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
         /** Prompt source checked on top of the document, but not part of its runnable program. */
         prompt?: PromptSource;
         /**

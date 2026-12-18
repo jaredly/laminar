@@ -24,7 +24,12 @@ import {
     type ModuleHost,
     ModuleHostError,
 } from './modules.ts';
-import type { GraphOptions, PlatformAuthority, SplitOptions } from './check-options.ts';
+import type {
+    CheckOptions,
+    GraphOptions,
+    PlatformAuthority,
+    SplitOptions,
+} from './check-options.ts';
 import {
     importFilename,
     normalizeModulePath,
@@ -788,39 +793,33 @@ export function headerItems(source: SourceUnit): HeaderItem[] {
     return headers;
 }
 
-export type PlatformProjectInput = {
-    root: SourceUnit;
-    /** The caller mounted the bundled package, possibly selected without a source header. */
-    bundledDefault?: { linkImports: ReadonlyMap<string, string> };
-    /** Optional application import root. */
-    sourceRoot?: string;
-    ints?: 'default' | 'exact';
-    /** Host-resolved platform.lm, whose directory is the canonical package root. */
-    contract: SourceUnit;
-    config: SourceUnit;
-    host: ModuleHost;
-    /** Complete module inventory, including private and unused hosted modules. */
-    modules?: readonly string[];
-    profile?: BoundaryProfile;
-    adapterId?: string;
-    /** Source-level entry wrapper names; resolved only in the application root. */
-    exports?: readonly string[];
-    target: TargetConfig;
-    bindings?: BindingFileInput;
-    assembly?: AssemblyInput;
-    mode?: 'pure' | 'dual';
-    typeErrors?: 'strict' | 'defer';
-    /** Trusted `link.imports` names the linker injects into the application root. */
-    linkedModules?: readonly string[];
-    /** End of the application text (including injected imports), before appended link source. */
-    linkStart?: number;
-    /** Where compiler-appended driver code starts, when that is not `linkStart`. */
-    generatedStart?: number;
-    /** Called with deferred diagnostics, so the caller can report what recovery accepted. */
-    onTypeErrors?: (errors: CompileError) => void;
-    /** Checked items kept across checks by a long-lived host; see `ItemCache`. */
-    itemCache?: ItemCache;
-};
+export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot'> &
+    Required<Pick<GraphOptions, 'host'>> &
+    Pick<CheckOptions, 'ints' | 'mode' | 'typeErrors' | 'onTypeErrors'> & {
+        root: SourceUnit;
+        /** The caller mounted the bundled package, possibly selected without a source header. */
+        bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+        /** Host-resolved platform.lm, whose directory is the canonical package root. */
+        contract: SourceUnit;
+        config: SourceUnit;
+        /** Complete module inventory, including private and unused hosted modules. */
+        modules?: readonly string[];
+        profile?: BoundaryProfile;
+        adapterId?: string;
+        /** Source-level entry wrapper names; resolved only in the application root. */
+        exports?: readonly string[];
+        target: TargetConfig;
+        bindings?: BindingFileInput;
+        assembly?: AssemblyInput;
+        /** Trusted `link.imports` names the linker injects into the application root. */
+        linkedModules?: readonly string[];
+        /** End of the application text (including injected imports), before appended link source. */
+        linkStart?: number;
+        /** Where compiler-appended driver code starts, when that is not `linkStart`. */
+        generatedStart?: number;
+        /** Checked items kept across checks by a long-lived host; see `ItemCache`. */
+        itemCache?: ItemCache;
+    };
 
 export function preparePlatformProject(input: PlatformProjectInput) {
     const appHeaders = headerItems(input.root);

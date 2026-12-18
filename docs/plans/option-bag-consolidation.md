@@ -172,7 +172,7 @@ platform tests that exercise `checkPlatformApplication` (grep for it).
 
 Run: `bun run typecheck`, the platform tests named in phase 2, and `bun test ./test/web-examples.test.ts`.
 
-### 4. One spelling and derived types — simple
+### 4. One spelling and derived types — simple — complete
 Rename `InferOptions.platformSelected` to `selected` and make `InferOptions`, `PlatformProjectInput`,
 `PlaygroundCheckOptions` and the default-platform options derive from the three groups with `Pick`.
 Remove the translation lines in `frontend.ts`. Fix `grep`-able fallout only.

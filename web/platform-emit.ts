@@ -3,7 +3,8 @@
 // bindings, as `laminar emit` would stage them, without the adapter's host sources.
 import type { BoundaryProfile } from '../src/boundary/types.ts';
 import { emitCBoundarySource, emitGoBoundarySource } from '../src/boundary/emit/source.ts';
-import { CompileError, type TypeErrorMode } from '../src/frontend.ts';
+import { CompileError } from '../src/frontend.ts';
+import type { CheckOptions } from '../src/check-options.ts';
 import type { OptimizedProgram } from '../src/optimized-ir/optimized-ir.ts';
 import type { ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
 import {
@@ -37,9 +38,7 @@ const banner = (comment: string, file: string, text: string) =>
 export function emitPlatformSource(
     source: string,
     backend: Backend,
-    options: {
-        typeErrors?: TypeErrorMode;
-        onTypeErrors?: (errors: CompileError) => void;
+    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
         /** The document's authored virtual path; defaults to `/playground/main.lm`. */
         path?: string;
     } = {},

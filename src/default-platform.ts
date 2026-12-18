@@ -4,8 +4,8 @@ import type { TargetConfig } from './backend/target.ts';
 import { tsTarget } from './backend/target.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
 import type { Mode } from './frontend/mode.ts';
-import type { CompileError, TypeErrorMode } from './frontend.ts';
-import { MemoryModuleHost, type ModuleHost } from './modules.ts';
+import type { CheckOptions, GraphOptions } from './check-options.ts';
+import { MemoryModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
 import { isHeader } from './frontend/ast.ts';
 import {
@@ -173,22 +173,17 @@ const source = (name: string, text: string): SourceUnit => {
 
 export function prepareDefaultPlatform(
     application: SourceUnit,
-    options: {
-        profile?: BoundaryProfile;
-        target?: TargetConfig;
-        resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
-        adapterId?: string;
-        host?: ModuleHost;
-        sourceRoot?: string;
-        ints?: 'default' | 'exact';
-        mode?: Mode;
-        typeErrors?: TypeErrorMode;
-        onTypeErrors?: (errors: CompileError) => void;
-        /** Prompt source checked on top of the document, but not part of its runnable program. */
-        prompt?: PromptSource;
-        /** Dependency units a long-lived host keeps across checks. */
-        itemCache?: ItemCache;
-    } = {},
+    options: Pick<GraphOptions, 'host' | 'sourceRoot'> &
+        Pick<CheckOptions, 'ints' | 'mode' | 'typeErrors' | 'onTypeErrors'> & {
+            profile?: BoundaryProfile;
+            target?: TargetConfig;
+            resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
+            adapterId?: string;
+            /** Prompt source checked on top of the document, but not part of its runnable program. */
+            prompt?: PromptSource;
+            /** Dependency units a long-lived host keeps across checks. */
+            itemCache?: ItemCache;
+        } = {},
 ) {
     // Append instead of prepending a synthetic header or imports; authored spans stay intact.
     const assembled = assemblePromptRoot(application, options.prompt ?? {});

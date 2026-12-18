@@ -39,8 +39,8 @@ import { collectFile, collectTree } from './boundary/assemble/index.ts';
 import { defaultPlatformHostFiles } from './default-platform-hosts.ts';
 import { prepareDefaultPlatform, usesDefaultPlatform } from './default-platform.ts';
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
-import { CompileError, type TypeErrorMode } from './frontend.ts';
-import type { Mode } from './frontend/mode.ts';
+import { CompileError } from './frontend.ts';
+import type { CheckOptions, GraphOptions } from './check-options.ts';
 import type { ItemCache } from './item-cache.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
@@ -121,40 +121,37 @@ function failure(code: string, message: string, source?: SourceUnit): CompileErr
     ]);
 }
 
-export type PlatformProjectRequest = {
-    /** The application root as the user named it. */
-    file: string;
-    text: string;
-    /** Canonical identity of the application root. */
-    sourceId: string;
-    /** A CLI target name (`native`, `go`, `ts`, etc.). */
-    target: string;
-    adapterId?: string;
-    defaultPlatform?: boolean;
-    sourceRoot?: string;
-    ints?: 'default' | 'exact';
-    typeErrors: TypeErrorMode;
-    mode?: Mode;
-    optimize?: boolean;
-    /** Supply a target without probing a foreign toolchain (tool-free emission). */
-    resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
-    onTypeErrors?: (errors: CompileError) => void;
-    /**
-     * The module host used to load application and library sources. Defaults to the filesystem
-     * host. A caller that mounts content-addressed packages (`cli/distribution`) supplies a host
-     * that assigns every source a path-independent id; the platform package itself is always
-     * loaded from the directory the application header names.
-     */
-    moduleHost?: ModuleHost;
-    /** Checked items kept across checks by the host; see `ItemCache`. */
-    itemCache?: ItemCache;
-    /**
-     * Also mirror emitted `laminar_generated/` files into the authored platform package source
-     * tree so host imports resolve while developing. Defaults to `true` for local packages;
-     * bundled and locked immutable packages must pass `false`.
-     */
-    writeGeneratedSources?: boolean;
-};
+export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot'> &
+    Required<Pick<CheckOptions, 'typeErrors'>> &
+    Pick<CheckOptions, 'ints' | 'mode' | 'onTypeErrors'> & {
+        /** The application root as the user named it. */
+        file: string;
+        text: string;
+        /** Canonical identity of the application root. */
+        sourceId: string;
+        /** A CLI target name (`native`, `go`, `ts`, etc.). */
+        target: string;
+        adapterId?: string;
+        defaultPlatform?: boolean;
+        optimize?: boolean;
+        /** Supply a target without probing a foreign toolchain (tool-free emission). */
+        resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
+        /**
+         * The module host used to load application and library sources. Defaults to the filesystem
+         * host. A caller that mounts content-addressed packages (`cli/distribution`) supplies a host
+         * that assigns every source a path-independent id; the platform package itself is always
+         * loaded from the directory the application header names.
+         */
+        moduleHost?: ModuleHost;
+        /** Checked items kept across checks by the host; see `ItemCache`. */
+        itemCache?: ItemCache;
+        /**
+         * Also mirror emitted `laminar_generated/` files into the authored platform package source
+         * tree so host imports resolve while developing. Defaults to `true` for local packages;
+         * bundled and locked immutable packages must pass `false`.
+         */
+        writeGeneratedSources?: boolean;
+    };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
     try {

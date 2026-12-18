@@ -25,7 +25,7 @@ import {
     programSource,
     type SourceOptions,
 } from './frontend.ts';
-import { splitOptions } from './check-options.ts';
+import { splitOptions, type CheckOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
@@ -77,7 +77,6 @@ export type CompileOptions = SourceOptions & {
     target: TargetConfig;
     specializeLenses?: readonly string[];
     optimization?: OptimizationOptions;
-    mode?: Mode;
     /**
      * Root these entry units, in order, and emit a program that runs only the one whose index is
      * its argument. Without this, the last top-level expression is the entry.
@@ -327,8 +326,7 @@ function requireLinearMode(mode?: Mode): void {
 export function compileLinearProgram(
     program: TypedProgram,
     source: string | SourceRegistry,
-    options: {
-        mode?: Mode;
+    options: Pick<CheckOptions, 'mode'> & {
         optimization?: OptimizationOptions;
         onInvalid?: (program: LinearProgram) => void;
     } = {},
@@ -417,7 +415,6 @@ export function compileLibrary(
         exports: readonly HostExport[];
         specializeLenses?: readonly string[];
         optimization?: OptimizationOptions;
-        mode?: Mode;
     },
 ): CompiledLibrary {
     const checked = checkedInput(source, options);

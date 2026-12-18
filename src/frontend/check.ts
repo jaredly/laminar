@@ -608,7 +608,7 @@ export class Checker {
             {
                 linearTypes: this.policy.linearTypes,
                 effectAliases: this.effectAliases,
-                platformSelected: this.platformSelected,
+                selected: this.platformSelected,
                 spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
                 declarations: this.declaredAt,
@@ -1006,7 +1006,7 @@ export class Checker {
                 {
                     linearTypes: this.policy.linearTypes,
                     effectAliases: this.effectAliases,
-                    platformSelected: this.platformSelected,
+                    selected: this.platformSelected,
                     spawnOperations: this.spawnOperations,
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
@@ -1194,7 +1194,7 @@ export class Checker {
             {
                 linearTypes: this.policy.linearTypes,
                 effectAliases: this.effectAliases,
-                platformSelected: this.platformSelected,
+                selected: this.platformSelected,
                 spawnOperations: this.spawnOperations,
                 aliasDefinitions: this.implementationTypes,
                 allowEntryThrows: this.allowEntryThrows,

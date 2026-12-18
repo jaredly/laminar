@@ -4,11 +4,10 @@
 // check) of the same document; with this cache the document is checked once. It is pure: the
 // check function is a parameter, so tests count calls.
 import type { CompileError } from '../src/frontend.ts';
+import type { CheckOptions } from '../src/check-options.ts';
 
 /** The options the cache understands. Anything else is passed through, uncached keys aside. */
-export type CachedCheckOptions = {
-    typeErrors?: 'strict' | 'defer';
-    onTypeErrors?: (errors: CompileError) => void;
+export type CachedCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
     path?: string;
     args?: unknown;
     /** Whether a main-less document's expressions are split out as cells. */

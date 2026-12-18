@@ -7,15 +7,10 @@ import {
     type PromptLayout,
     type PromptSource,
 } from '../src/default-platform.ts';
-import {
-    checkSourceWithItems,
-    summarize,
-    type SourceOptions,
-    type TopLevelItem,
-} from '../src/frontend.ts';
+import { checkSourceWithItems, summarize, type TopLevelItem } from '../src/frontend.ts';
 import { CompileError } from '../src/frontend.ts';
 import { analyzeProgram, lowerCheckedProgram, type CheckedProgram } from '../src/modules.ts';
-import { splitOptions } from '../src/check-options.ts';
+import { splitOptions, type CheckOptions } from '../src/check-options.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { compilerBuildVersion } from './build-version.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
@@ -75,7 +70,7 @@ function platformSchemas(
  * the initiating view supplied for this run; a check without any (an editor check or a proposal)
  * asks the platform's browser host for its harmless default entry call.
  */
-export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'> & {
+export type PlaygroundCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
     /** The cache to check against instead of the worker's: tests and the precompile script. */
     itemCache?: ItemCache;
     path?: string;
@@ -408,7 +403,7 @@ function preparePromptProject(
     document: string,
     bundled: string | undefined,
     prompt: PromptSource,
-    options: Pick<SourceOptions, 'typeErrors' | 'onTypeErrors'>,
+    options: Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'>,
     defaultPlatform: boolean,
     path: string,
 ): PromptProject {

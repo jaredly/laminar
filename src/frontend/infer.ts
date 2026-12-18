@@ -1,4 +1,5 @@
 import { isHostService } from '../host-services.ts';
+import type { PlatformAuthority } from '../check-options.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-table.ts';
 
@@ -298,14 +299,7 @@ type LensArgument = {
     effects: number;
     end: Pending<Root>;
 };
-export type InferOptions = {
-    /**
-     * Short effect spellings an in-repo test platform supplies. Production selections leave
-     * this undefined, so an undeclared effect name is always an error.
-     */
-    effectAliases?: ReadonlyMap<string, string>;
-    /** A platform is selected, so an ungranted host service is a platform gap, not a typo. */
-    platformSelected?: boolean;
+export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'> & {
     /** Coordinator-certified task operations, independent of effect names. */
     spawnOperations?: ReadonlySet<string>;
     /** Linear types exist, so a closure may take an owned lens or become linear. */
@@ -1297,7 +1291,7 @@ export class Inferencer {
         return env.get(name) ?? this.unbound(env, name, loc, near);
     }
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
-        if (this.options.platformSelected && isHostService(name))
+        if (this.options.selected && isHostService(name))
             this.error(
                 ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
                     ? 'platform/unauthorized-task'
