@@ -159,7 +159,7 @@ describe('demo-io application with explicit main and dead top-level expressions'
 });
 
 // The entry discards the values of its top-level expressions (decision 2 of
-// docs/plans/retire-implicit-main.md).
+// docs/done/retire-implicit-main.md).
 describe('demo-io application whose final expression is a value (retire-implicit-main decision 2)', () => {
     it('runs a script ending in a value on a unit-main contract and discards the value', () => {
         expect(check(CONSOLE + 'Console.print("hi")\n1 + 2\n')).toBeUndefined();

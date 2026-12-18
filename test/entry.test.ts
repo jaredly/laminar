@@ -388,7 +388,7 @@ main()
     });
 });
 
-// Phase 3 of docs/plans/retire-implicit-main.md (decision 4): a test run ignores top-level
+// Phase 3 of docs/done/retire-implicit-main.md (decision 4): a test run ignores top-level
 // expressions, so one that cannot compile cannot fail `laminar test`. This covers both a
 // header-less file (bundled default platform) and an explicit-platform application.
 describe('laminar test with a broken top-level expression (retire-implicit-main decision 4)', () => {

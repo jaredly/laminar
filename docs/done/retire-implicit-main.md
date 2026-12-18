@@ -523,7 +523,16 @@ Phase 2 must delete the `1 + 2` pin at line 79-92 at the same time it flips the 
   ./test/hot-cli-runner.test.ts ./test/hot-cli.test.ts ./test/wasm/cli.test.ts
   ./test/ts/phase8.test.ts ./test/ts/readability.test.ts` (56 pass),
   `./test/optimized-ir/boundary.test.ts ./test/examples.test.ts ./test/item-store.test.ts`
-  (44 pass), `./test/modules.test.ts ./test/module-integration.test.ts` (34 pass; the one
-  `module-integration` failure -- `test --source-root --dependencies` prints nothing --
-  reproduces on the phase 4 HEAD and predates this phase), `bun run typecheck`,
-  `bun run format:check`.
+  (44 pass), `./test/modules.test.ts ./test/module-integration.test.ts` (34 pass),
+  `bun run typecheck`, `bun run format:check`.
+
+### Final verification
+
+- Final integration testing found that `synthesizeEntry`'s bundled empty-entry path
+  (`allowEmpty`, used by the default platform for definition/test-only documents) prepended the
+  synthesized `main` before the file's imports. Once Phase 3 blanked top-level expressions, a
+  test command on an application with imports hit `import-position`. Fixed by inserting the
+  empty entry after leading headers and imports; pinned by `test/module-integration.test.ts`
+  ("CLI supplies canonical filesystem identity, source root, tests and diagnostics") and covered
+  by the entry/document-cell suites (70 pass). All phases complete; plan moved to
+  `docs/done/retire-implicit-main.md`.

@@ -4,7 +4,7 @@ Status: Done. Part 1 (Phases 0–5) and Part 2 (Stages A–C) landed.
 Request: [`docs/tasks/implicit-main.md`](../tasks/implicit-main.md).
 
 > **Historical note:** the implicit `main` described here has since been retired.
-> [`docs/plans/retire-implicit-main.md`](../plans/retire-implicit-main.md) replaced it with
+> [`docs/done/retire-implicit-main.md`](retire-implicit-main.md) replaced it with
 > document cells and a synthesized entry that drops every value, and removed the standalone
 > mode this plan's last phase introduced.
 
