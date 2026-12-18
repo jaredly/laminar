@@ -30,6 +30,76 @@ declared again elsewhere.
 - `SourceOptions` also holds `source` and `platform`, which are entry inputs and not check options.
   `platform` is resolved into `platformSelection` by `withPlatform` and then ignored.
 
+## Inventory
+
+Line references are from main at `2592bfbb` (the state this plan was written against).
+
+### Functions that take `SourceOptions`
+
+- `src/frontend.ts:49` `requirePlatform(options, what)` — reads `platform ?? platformSelection`.
+- `src/frontend.ts:64` `withPlatform(options, what)` — returns the bag extended with a resolved
+  `platformSelection`.
+- `src/frontend.ts:78` `programSource(text, options)` — reads only `source`.
+- `src/frontend.ts:122` `checkSource` (public entry).
+- `src/frontend.ts:130` `checkSourceWithItems` (public entry); calls `withPlatform`, then
+  `analyzeProgram`.
+- `src/frontend.ts:317` `checkTests` (public entry); `SourceOptions & { dependencies?: boolean }`.
+- `src/module-check.ts:93` `analyzeProgram` — one call below the entries; runs `splitOptions`.
+- `src/module-check.ts:1039` `checkProgram`.
+- `src/module-check.ts:1080` `checkProgramTests` — `SourceOptions & { dependencies?: boolean }`.
+- `src/compiler-core.ts:131` `compileSource` (public entry) — via `CompileOptions`.
+- `src/compiler-core.ts:517` `checkedInput` — the `compiler-core` counterpart of `withPlatform` +
+  `analyzeProgram`.
+- `src/platform.ts:443` `platformModuleOptions(...)` — *returns* a `SourceOptions` bag with
+  `platformSelected: true` (line 469), graph fields and no `platform` selection (phase 3's builder).
+- `src/platform.ts:563` `uncaughtMain(root, options, error, generatedStart)`.
+- `src/platform.ts:631` `checkPlatformApplication(root, platform, options, generatedStart)` (public
+  entry).
+- Bag-building call sites outside `src/`: `scripts/bench-playground-check.ts:188`,
+  `scripts/checked-examples.ts:89`.
+
+### `SourceOptions & {...}` extensions
+
+- `src/frontend.ts:64` `withPlatform`'s return type (adds resolved `platformSelection`).
+- `src/frontend.ts:317` `checkTests` parameter (adds `dependencies`).
+- `src/module-check.ts:1080` `checkProgramTests` parameter (adds `dependencies`).
+- `src/test-runner.ts:36` `TestOptions` (adds `dependencies`, `mode` — also in `CheckOptions` —
+  `filter`, `linkStart`, and `TestHost`); used by `selectTests` (`:57`) and `runTests` (`:82`).
+- `src/compiler-core.ts:76` `CompileOptions` (adds `target`, `specializeLenses`, `optimization`,
+  `mode`, `dispatch`, `onOptimized`, cache fields).
+- `src/compiler-core.ts:289` `compileLinear` parameter (adds `optimization`, `onInvalid`).
+- `src/compiler-core.ts:300` `compileLinearWithDiagnostics` parameter (same additions).
+- `src/compiler-core.ts:413` `compileLibrary` parameter (adds `target`, `exports`,
+  `specializeLenses`, `optimization`, `mode`).
+- `web/platform.ts:77` `PlaygroundCheckOptions` — `Pick<SourceOptions, 'typeErrors' |
+  'onTypeErrors'> & {...}`; already `Pick`-based, plus the same `Pick` at `web/platform.ts:410`.
+- Unrelated namesake: `src/boundary/emit/source.ts:17` declares a local
+  `type SourceOptions = Pick<EmitOptions, 'optimization'>` for boundary emission; not part of the
+  checking bag.
+
+### Redeclarations of a graph, check or authority field outside `src/check-options.ts`
+
+- `src/frontend/infer.ts:301` `InferOptions`: `effectAliases` (`:306`), `platformSelected`
+  (`:308`).
+- `src/frontend/check.ts:174-190` `Checker` fields/constructor parameters: `platformSelection`,
+  `effectAliases`, `selectedByPlatform`; derived `platformSelected` getter (`:216`). Checker
+  internals, but they restate the authority spelling.
+- `src/platform.ts:776` `PlatformProjectInput`: `sourceRoot` (`:781`), `ints` (`:782`), `mode`
+  (`:796`), `typeErrors` (`:797`), `onTypeErrors` (`:805`), `itemCache` (`:807`).
+- `src/platform-project.ts:124` `PlatformProjectRequest`: `sourceRoot` (`:134`), `ints` (`:135`),
+  `typeErrors` (`:136`), `mode` (`:137`), `onTypeErrors` (`:141`), `moduleHost` (`:148`),
+  `itemCache` (`:150`).
+- `src/default-platform.ts:174` `prepareDefaultPlatform`'s inline options: `sourceRoot` (`:182`),
+  `ints` (`:183`), `mode` (`:184`), `typeErrors` (`:185`), `onTypeErrors` (`:186`), `itemCache`
+  (`:188`).
+- `src/platform.ts:469` `platformModuleOptions` writes `platformSelected: true` — the alias
+  spelling the phase 3 builder produces.
+- `src/frontend.ts:53` `requirePlatform` translates `platform ?? platformSelection`;
+  `src/frontend.ts:71` `withPlatform` writes `platformSelection` back into the bag.
+- `src/item-cache.ts:278` `optionsFingerprint` already takes the split groups
+  (`CheckOptions`, `PlatformAuthority`) and reads `selection` / `selected` / `effectAliases` from
+  them — no redeclaration left there.
+
 ## Design decisions
 
 - **The entry takes the bag; everything under it takes `SplitOptions`.** Public entry points keep
@@ -72,7 +142,7 @@ declared again elsewhere.
 
 ## Phases
 
-### 1. Inventory and guard test — simple
+### 1. Inventory and guard test — simple — complete
 List every function that takes `SourceOptions`, every `SourceOptions & {...}` extension, and every
 redeclaration of a graph, check or authority field (start from the greps behind this plan:
 `SourceOptions`, `platformSelected`, `effectAliases`, `sourceRoot`). Put the list in this plan under
