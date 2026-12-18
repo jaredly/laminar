@@ -1,9 +1,9 @@
 # Phase-owned caches: take the cache out of the checker and lowerer
 
-Status: proposed; [graph-first-checking.md](../done/graph-first-checking.md) has landed, so this can start.
-Implements step 7 of [tech-debt spike §10.4](../spikes/tech-debt.md) (§4.2 and §4.3). The cache
-keys and invalidation rules come from [aggressive-caching.md](../done/aggressive-caching.md) and
-must not change.
+Status: done (all seven phases). [graph-first-checking.md](graph-first-checking.md) landed first,
+as this plan needed. Implements step 7 of [tech-debt spike §10.4](../spikes/tech-debt.md) (§4.2
+and §4.3). The cache keys and invalidation rules come from
+[aggressive-caching.md](aggressive-caching.md) and must not change.
 
 ## Problem
 
@@ -184,13 +184,24 @@ exports `playgroundSession` next to `playgroundItemCache`, and the inspect, hot 
 read `playgroundSession.emit` and `playgroundSession.optimization`. The phase 1 key and stats
 snapshots pass unchanged.
 
-### 7. Re-home tests and move files — simple
+### 7. Re-home tests and move files — simple — ✅ complete
 Existing cache tests keep their assertions but go through each memo's interface rather than
 `Checker` internals. Move `item-codec.ts`, `item-layout.ts`, `item-store.ts`,
 `persistent-items.ts` and `prebuilt-items.ts` under a `src/cache/` folder if the earlier phases
 left them where they are. Update docs and mark step 7 in the spike's §10.4.
 
 Run: `bun run typecheck`, `bun run format:check`, each cache test file named above.
+
+The cache tests already went through the memo interfaces in phases 2–6 (`sessionOf`, the
+`session` option, `GroupMemo`/`LoweringMemo`/`OptimizationMemo`, `EmitCache`), and the plan's
+"Done when" conditions hold: `Checker`, `module-check.ts`, `lowerTypedProgram` and
+`src/optimized-ir/` import no `ItemCache`, the phase 1 snapshots are byte-identical to phase 1
+(`git diff 2c63c6e4 -- test/__snapshots__/cache-keys.test.ts.snap` is empty), and the only
+module-level `WeakMap`s left (`emit-cache.ts`'s `unkeyedTexts`, `item-cache.ts`'s fingerprint
+`memo`) cache rendered text, not a unit-to-cache link; `UnitIRCache`'s key `WeakMap`s are
+instance fields. The five files moved under `src/cache/` with every importer updated;
+`ITEM_CODEC_VERSION` and the wire format are unchanged, and `bun run web:precompile` regenerates
+the browser prebuilt bundle from the new paths.
 
 ## Done when
 

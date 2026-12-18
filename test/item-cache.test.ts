@@ -12,7 +12,7 @@ import {
     optionsFingerprint,
 } from '../src/item-cache.ts';
 import { splitOptions } from '../src/check-options.ts';
-import type { EncodedItem } from '../src/item-codec.ts';
+import type { EncodedItem } from '../src/cache/item-codec.ts';
 import {
     analyzeProgram,
     lowerCheckedProgram,

@@ -5,7 +5,7 @@
 // with `bun run bench:codec`.
 import { gzipSync } from 'node:zlib';
 import { checkedExamples } from './checked-examples.ts';
-import { decodeDefinition, encodeDefinition } from '../src/item-codec.ts';
+import { decodeDefinition, encodeDefinition } from '../src/cache/item-codec.ts';
 import type { AnalysisDefinition } from '../src/frontend/elaborated.ts';
 
 const median = (values: readonly number[]) =>

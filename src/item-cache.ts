@@ -29,8 +29,8 @@ import {
     ItemCodecError,
     type CheckedItem,
     type EncodedItem,
-} from './item-codec.ts';
-import { collectLayout, layoutRebase, rebaseValue } from './item-layout.ts';
+} from './cache/item-codec.ts';
+import { collectLayout, layoutRebase, rebaseValue } from './cache/item-layout.ts';
 import type { CheckOptions, PlatformAuthority } from './check-options.ts';
 import { stableHash } from './stable-hash.ts';
 import { EmitCache } from './emit-cache.ts';

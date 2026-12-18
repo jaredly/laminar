@@ -1,8 +1,8 @@
-// A small in-memory IndexedDB, with the part of the API `src/persistent-items.ts` uses: databases
+// A small in-memory IndexedDB, with the part of the API `src/cache/persistent-items.ts` uses: databases
 // with object stores of out-of-line keys, transactions that commit or abort as a whole, and
 // requests that answer asynchronously. It can be told to fail the way a browser does (a denied
 // open, a quota error on a write, a read that errors), and it records what was asked.
-import type { IndexedDbFactory } from '../src/persistent-items.ts';
+import type { IndexedDbFactory } from '../src/cache/persistent-items.ts';
 
 export type FakeFailures = {
     /** `open` fails (private browsing in some browsers). */

@@ -6,14 +6,14 @@ import { pickerCatalog } from '../scripts/checked-examples.ts';
 import { countElaborationsAsync } from '../scripts/count-elaborations.ts';
 import { precompileExamples } from '../scripts/precompile-examples.ts';
 import { sessionOf, ItemCache, type ItemBacking } from '../src/item-cache.ts';
-import type { EncodedItem } from '../src/item-codec.ts';
+import type { EncodedItem } from '../src/cache/item-codec.ts';
 import {
     openIndexedItemDatabase,
     PersistentItemBacking,
     TieredItemBacking,
     type ItemDatabase,
     type PersistentItemOptions,
-} from '../src/persistent-items.ts';
+} from '../src/cache/persistent-items.ts';
 import type { CheckerReplyBody, CheckerRequestBody } from '../web/checker-protocol.ts';
 import { checkerCacheEntries, createChecker } from '../web/checker-core.ts';
 import { createTieredServer, openItemTiers, pageItemDatabase, scopeOf } from '../web/item-tiers.ts';

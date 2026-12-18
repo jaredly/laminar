@@ -1125,7 +1125,7 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 4 | Move `hot/fingerprint` and `hot/table` shared pieces, `verify-elaboration`, erasure/post-check adapters out of their current folders; fix `go/strings.ts` → `c/strings.ts` | simple |
 | 5 | Remove legacy `Checker.lower`/`checkFile`; make `cli/run.ts` use the public compiler API or delete it | simple |
 | 6 | Unify single-file and module checking onto a graph-first pipeline; split `CheckOptions` from graph/platform options. **Done**: [`graph-first-checking.md`](../done/graph-first-checking.md) | complex |
-| 7 | Extract cache decorators/memos and phase-owned codecs from `GraphOptions`/`check`/`lower` | complex |
+| 7 | Extract cache decorators/memos and phase-owned codecs from `GraphOptions`/`check`/`lower`. **Done**: [`phase-owned-caches.md`](../done/phase-owned-caches.md) | complex |
 | 8 | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends | complex |
 | 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks | complex |
 | 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics) | complex |
@@ -1134,7 +1134,7 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 13 | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test | complex |
 
 Implementation plans: step 6 [`graph-first-checking.md`](../done/graph-first-checking.md) (done),
-step 7 [`phase-owned-caches.md`](../plans/phase-owned-caches.md), step 8
+step 7 [`phase-owned-caches.md`](../done/phase-owned-caches.md) (done), step 8
 [`boundary-target-registry.md`](../plans/boundary-target-registry.md).
 
 Steps 3–5 are intentionally small and unblock the larger refactors. Step 6 should

@@ -5,7 +5,7 @@
 // that is added later (Phase 6's directory of checked items) is one more entry in `cacheStores`
 // and nothing else changes.
 import { buildCacheStats, clearBuildCache } from './build-cache.ts';
-import { clearItemStore, itemStoreRoot, itemStoreStats } from './item-store.ts';
+import { clearItemStore, itemStoreRoot, itemStoreStats } from './cache/item-store.ts';
 
 export type StoreStats = {
     /** Where it is kept. */

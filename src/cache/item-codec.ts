@@ -11,9 +11,9 @@
 // object is `[1, shape, ...values]`. A shape marks a key whose value is `undefined` by wrapping
 // it (`["end"]`), so such a property costs nothing and survives the round trip (a strict
 // `Bun.deepEquals` tells `{end: undefined}` from `{}`).
-import type { AnalysisDefinition } from './frontend/elaborated.ts';
-import { freezeTree } from './frontend/elaborated.ts';
-import type { GroupDelta } from './frontend/check.ts';
+import type { AnalysisDefinition } from '../frontend/elaborated.ts';
+import { freezeTree } from '../frontend/elaborated.ts';
+import type { GroupDelta } from '../frontend/check.ts';
 
 /**
  * The version of the encoding and of what an item holds. It is mixed into every item key

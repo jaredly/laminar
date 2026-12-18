@@ -1,11 +1,11 @@
 // Keying for the check layer: what each unit publishes to the units that import it, which
 // units cannot be keyed, and the options and salt every item key of a unit starts from.
-// `analyzeProgram` calls this object and never sees a hash (docs/plans/phase-owned-caches.md,
+// `analyzeProgram` calls this object and never sees a hash (docs/done/phase-owned-caches.md,
 // phase 3).
 import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { importScheme } from '../core/ir-scheme.ts';
-import { encodeValue } from '../item-codec.ts';
+import { encodeValue } from '../cache/item-codec.ts';
 import { optionsFingerprint, unitSalt } from '../item-cache.ts';
 import type { GroupMemo } from '../cache-types.ts';
 import type { ModuleUnit } from '../module-graph.ts';

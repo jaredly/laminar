@@ -15,8 +15,8 @@ import {
     TieredItemBacking,
     type IndexedDbFactory,
     type ItemDatabase,
-} from '../src/persistent-items.ts';
-import { PrebuiltItemBacking, type FetchText } from '../src/prebuilt-items.ts';
+} from '../src/cache/persistent-items.ts';
+import { PrebuiltItemBacking, type FetchText } from '../src/cache/prebuilt-items.ts';
 import type { CheckerReplyBody, CheckerRequestBody } from './checker-protocol.ts';
 import { playgroundMainPath } from './bundled-platforms.ts';
 

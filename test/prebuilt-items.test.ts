@@ -8,7 +8,7 @@ import { openPrebuiltCache, prebuiltCacheUrl, prebuiltFetch } from '../web/prebu
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { sessionOf, ItemCache } from '../src/item-cache.ts';
 import type { CompileSession } from '../src/cache-types.ts';
-import type { EncodedItem } from '../src/item-codec.ts';
+import type { EncodedItem } from '../src/cache/item-codec.ts';
 import {
     chunkName,
     fetchTextFrom,
@@ -16,7 +16,7 @@ import {
     PREBUILT_FORMAT,
     PrebuiltItemBacking,
     type PrebuiltIndex,
-} from '../src/prebuilt-items.ts';
+} from '../src/cache/prebuilt-items.ts';
 import { pickerCatalog } from '../scripts/checked-examples.ts';
 import {
     budgetViolations,

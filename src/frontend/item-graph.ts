@@ -15,7 +15,7 @@
 //
 // The tree is the one after `prepareFile`, so an `impl` is its members, a constant is a
 // function, and a `derive` is whatever it generated: each keys like what was written by hand.
-import { ITEM_CODEC_VERSION } from '../item-codec.ts';
+import { ITEM_CODEC_VERSION } from '../cache/item-codec.ts';
 import { stableHash } from '../stable-hash.ts';
 import {
     checkingOrder,

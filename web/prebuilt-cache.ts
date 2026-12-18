@@ -1,12 +1,12 @@
 // The playground's prebuilt item cache, on the page's side of the worker: see
-// `src/prebuilt-items.ts` for the format and `scripts/precompile-examples.ts` for how it is made.
+// `src/cache/prebuilt-items.ts` for the format and `scripts/precompile-examples.ts` for how it is made.
 import type { ItemCache } from '../src/item-cache.ts';
 import {
     fetchTextFrom,
     PREBUILT_DIRECTORY,
     PrebuiltItemBacking,
     type FetchText,
-} from '../src/prebuilt-items.ts';
+} from '../src/cache/prebuilt-items.ts';
 
 /**
  * Where the build puts the cache relative to a worker script (`assets/<worker>.js`): the build

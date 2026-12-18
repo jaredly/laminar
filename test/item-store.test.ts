@@ -17,13 +17,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sessionOf, ItemCache } from '../src/item-cache.ts';
-import { ITEM_CODEC_VERSION, encodeValue, type EncodedItem } from '../src/item-codec.ts';
+import { ITEM_CODEC_VERSION, encodeValue, type EncodedItem } from '../src/cache/item-codec.ts';
 import {
     clearItemStore,
     DirectoryItemBacking,
     itemStoreRoot,
     itemStoreStats,
-} from '../src/item-store.ts';
+} from '../src/cache/item-store.ts';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { canonical, difference, settled } from './cache-equivalence.ts';
 

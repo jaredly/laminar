@@ -1,7 +1,7 @@
 // Moving the positions of a cached item to where its text is now (docs/done/aggressive-caching.md,
 // Phase 3).
 import { describe, expect, it } from 'bun:test';
-import { collectLayout, layoutRebase, rebaseValue } from '../src/item-layout.ts';
+import { collectLayout, layoutRebase, rebaseValue } from '../src/cache/item-layout.ts';
 
 describe('collectLayout', () => {
     it('lists the offsets of a tree in an order that does not depend on how it was built', () => {

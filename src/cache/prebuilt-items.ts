@@ -6,9 +6,9 @@
 // and is named by a hash of its text, so it never changes under its name and the HTTP cache can
 // keep it forever. The index names the compiler it was made by (`version`) and lists, for every
 // picker example, the chunks that hold every item a check of that example looks up.
-import type { ItemBacking } from './item-cache.ts';
+import type { ItemBacking } from '../item-cache.ts';
 import type { EncodedItem } from './item-codec.ts';
-import { stableHash } from './stable-hash.ts';
+import { stableHash } from '../stable-hash.ts';
 
 export const PREBUILT_FORMAT = 1;
 

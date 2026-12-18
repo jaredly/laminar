@@ -26,7 +26,7 @@
 //
 // The keys live on the cache instance, not in module-level WeakMaps: a unit lowered or optimized
 // by a cache is known to that cache only. The optimizer receives the cache explicitly as its
-// `OptimizationMemo` (docs/plans/phase-owned-caches.md, phase 5), and `EmitCache` reads the key
+// `OptimizationMemo` (docs/done/phase-owned-caches.md, phase 5), and `EmitCache` reads the key
 // of an optimized unit through the same memo.
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import { stableHash } from './stable-hash.ts';

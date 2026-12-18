@@ -2,7 +2,7 @@
 // second CLI run would. Exit status 1 means a read returned something other than what was
 // written under that key.
 import { createHash } from 'node:crypto';
-import { DirectoryItemBacking } from '../src/item-store.ts';
+import { DirectoryItemBacking } from '../src/cache/item-store.ts';
 
 const [root, worker = '0', rounds = '20'] = process.argv.slice(2);
 const backing = new DirectoryItemBacking(root!);

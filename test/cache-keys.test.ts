@@ -1,4 +1,4 @@
-// The cache keys of docs/plans/phase-owned-caches.md, phase 1: the options fingerprint, the
+// The cache keys of docs/done/phase-owned-caches.md, phase 1: the options fingerprint, the
 // salt of each unit, the key of each item group, the lowering keys, and the hit/miss counts, of
 // three representative programs: a module with imports, a platform project, and a test file.
 // They are checked in as snapshots, so that phases 2–5, which move the keying out of
@@ -12,7 +12,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { splitOptions, type SourceOptions } from '../src/check-options.ts';
-import type { EncodedItem } from '../src/item-codec.ts';
+import type { EncodedItem } from '../src/cache/item-codec.ts';
 import { defaultPlatformId } from '../src/platform.ts';
 import { sessionOf, ItemCache, optionsFingerprint, unitSalt } from '../src/item-cache.ts';
 import { buildItemGraph, keyItemGraph } from '../src/frontend/item-graph.ts';

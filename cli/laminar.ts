@@ -100,7 +100,7 @@ import { format as formatTypeScript } from 'oxfmt';
 import { runCacheCommand } from '../src/cache-command.ts';
 import { COMPILER_VERSION } from '../src/compiler-version.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
-import { DirectoryItemBacking, itemStoreRoot } from '../src/item-store.ts';
+import { DirectoryItemBacking, itemStoreRoot } from '../src/cache/item-store.ts';
 import {
     buildArtifact,
     contractCheckTarget,

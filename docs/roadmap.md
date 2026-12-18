@@ -56,7 +56,7 @@ plans, research notes, and duplicate logs/handoffs are not separate tasks.
 
 - [ ] [GLSL backend and shader dependency injection](plans/glsl-backend-proposal.md) — Proposed procedural fragment shader, wider shader-compatible subset and graphics integration. No unfinished-plan prerequisite is stated.
 
-- [ ] [Graph-first checking](plans/graph-first-checking.md) — Proposed phases 1–6 (tech-debt step 6): one checking pipeline for single files and modules, with a characterization harness, unified test checking and deletion of dead branches. Prerequisite for [phase-owned caches](plans/phase-owned-caches.md) and the checker/lowering split in the [language server plan](plans/language-server-plan.md).
+- [ ] [Graph-first checking](plans/graph-first-checking.md) — Proposed phases 1–6 (tech-debt step 6): one checking pipeline for single files and modules, with a characterization harness, unified test checking and deletion of dead branches. Prerequisite for [phase-owned caches](done/phase-owned-caches.md) and the checker/lowering split in the [language server plan](plans/language-server-plan.md).
 
 - [ ] [Language server for Zed and the web editor](plans/language-server-plan.md) — Proposed source-analysis contracts, stdio server, tolerant indexing/queries, browser client, polish and distribution. The prerequisite [parser recovery release](done/parser-recovery-plan.md) is implemented; tolerant source analysis still belongs to this plan. **Depends on:** [graph-first checking](plans/graph-first-checking.md) for the checker/lowering split. Tree-sitter grammar upkeep is separate work, tracked by the generation plan below; it does not block the initial server.
 
@@ -66,7 +66,7 @@ plans, research notes, and duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](plans/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md).
 
-- [ ] [Phase-owned caches](plans/phase-owned-caches.md) — Proposed phases 1–7 (tech-debt step 7): replace the shared `ItemCache` with phase-owned cache stores, a memo and a compile session without changing keys or invalidation rules. **Depends on:** [graph-first checking](plans/graph-first-checking.md).
+- [ ] [Phase-owned caches](done/phase-owned-caches.md) — Proposed phases 1–7 (tech-debt step 7): replace the shared `ItemCache` with phase-owned cache stores, a memo and a compile session without changing keys or invalidation rules. **Depends on:** [graph-first checking](plans/graph-first-checking.md).
 
 - [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented.
 

@@ -13,7 +13,7 @@ import {
     ITEM_CODEC_VERSION,
     ItemCodecError,
     type CheckedItem,
-} from '../src/item-codec.ts';
+} from '../src/cache/item-codec.ts';
 import { isElaboration } from '../src/frontend/elaborated.ts';
 
 /** The first example that checks; the generator is lazy, so no other is checked. */

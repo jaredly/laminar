@@ -9,7 +9,7 @@
 // writes the queue in one transaction. Nothing here ever throws into a check: a database that
 // cannot be opened, a read or write that fails (quota, private browsing, a blocked upgrade) is
 // no tier, or a tier that no longer writes.
-import type { ItemBacking } from './item-cache.ts';
+import type { ItemBacking } from '../item-cache.ts';
 import type { EncodedItem } from './item-codec.ts';
 
 /** The two tables of an item database. */

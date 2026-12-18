@@ -3,7 +3,7 @@
 Status: done (all five phases). Follow-up to [graph-first-checking.md](graph-first-checking.md), whose
 "Done when" bullet 2 landed only in part: _no option type is declared more than once, and no
 function takes the 25-field bag past the entry._ This plan finishes it. It touches no cache keys,
-so it does not conflict with [phase-owned-caches.md](../plans/phase-owned-caches.md); do it first, since
+so it does not conflict with [phase-owned-caches.md](../done/phase-owned-caches.md); do it first, since
 that plan's `CheckMemo` wants `CheckOptions` + `PlatformAuthority` as its key inputs.
 
 ## Problem

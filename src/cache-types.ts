@@ -1,4 +1,4 @@
-// The generic cache types of docs/plans/phase-owned-caches.md: storage written once, and the
+// The generic cache types of docs/done/phase-owned-caches.md: storage written once, and the
 // composition type a host hands the pipeline.
 //
 // The rule: generic storage once — a `CacheStore` is bytes by key and a `Memo<In, Out>` is values
@@ -13,7 +13,7 @@
 // Note the unrelated `CacheStore` type in `cache-command.ts`, which names a store the `laminar
 // cache` command reports and clears; it is a different thing and keeps its name.
 import type { ItemBacking } from './item-cache.ts';
-import type { CheckedItem, EncodedItem } from './item-codec.ts';
+import type { CheckedItem, EncodedItem } from './cache/item-codec.ts';
 import type { EmitCache } from './emit-cache.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import type { IRUnit, IRScheme } from './typed-ir/typed-ir.ts';

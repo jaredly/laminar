@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import '../web/bundled-platform-files.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { sessionOf, ItemCache } from '../src/item-cache.ts';
-import { PrebuiltItemBacking, type FetchText } from '../src/prebuilt-items.ts';
+import { PrebuiltItemBacking, type FetchText } from '../src/cache/prebuilt-items.ts';
 import { pickerCatalog } from '../scripts/checked-examples.ts';
 import { bundleVersion } from '../scripts/precompile-examples.ts';
 

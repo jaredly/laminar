@@ -25,7 +25,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import type { ItemBacking } from './item-cache.ts';
+import type { ItemBacking } from '../item-cache.ts';
 import type { EncodedItem } from './item-codec.ts';
 
 /** The most bytes the item store keeps before it evicts. */

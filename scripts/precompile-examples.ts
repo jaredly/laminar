@@ -21,14 +21,14 @@ import { checkPlaygroundSource } from '../web/platform.ts';
 import { contentDigest } from '../src/compiler-sources.ts';
 import { compilerVersionOf } from '../src/compiler-version.ts';
 import { sessionOf, ItemCache, type ItemBacking } from '../src/item-cache.ts';
-import type { EncodedItem } from '../src/item-codec.ts';
+import type { EncodedItem } from '../src/cache/item-codec.ts';
 import {
     chunkName,
     PREBUILT_FORMAT,
     PREBUILT_INDEX,
     type PrebuiltChunk,
     type PrebuiltIndex,
-} from '../src/prebuilt-items.ts';
+} from '../src/cache/prebuilt-items.ts';
 import { pickerCatalog } from './checked-examples.ts';
 
 /**
