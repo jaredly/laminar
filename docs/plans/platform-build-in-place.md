@@ -76,7 +76,7 @@ such as `program.ts` are overwritten by the next application build).
 
 ## Phases
 
-### 1. Place generated files in the platform source tree — complex
+### 1. Place generated files in the platform source tree — complex — complete
 
 Add `src/platform-generated.ts` with pure path mapping and the writer:
 
