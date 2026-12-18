@@ -1,5 +1,5 @@
 type error [schema-unsupported]: Cannot derive schema: `callback` has a function or lens, which a schema cannot describe
-  --> codes/schema-unsupported.lm:1:29
+  --> codes/schema-unsupported.lm:2:29
     |
-  1 | type Settings := {callback: () ={![]}> Int}
+  2 | type Settings := {callback: () ={![]}> Int}
     |                             ^

@@ -2,14 +2,12 @@
 // module checker. It imports no front-end API module, so `frontend.ts`, `modules.ts` and
 // `module-check.ts` can all depend on it without importing one another.
 import { BackendDiagnostic, CompileError } from '../core/errors.ts';
-import { parseSource } from '../parse.ts';
-import { indexDocComments, type DocIndex } from './doc-comments.ts';
+import type { DocIndex } from './doc-comments.ts';
 import { excerpt, locate, spanAt, type Diagnostic, type SourceLocation } from '../diagnostics.ts';
 import type { SourceRegistry, SourceUnit } from '../sources.ts';
 import { Failed } from './recovery.ts';
 import { helpFor } from './help.ts';
 import {
-    isHeader,
     isTypeDecl,
     type Decl,
     type FlatTopItem,
@@ -27,6 +25,7 @@ import {
 } from './check.ts';
 import { buildItemGraph } from './item-graph.ts';
 import { UnitItems, type ItemChecking } from '../item-cache.ts';
+import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import { PoisonedUse } from './infer.ts';
 import { checkingOrder, hiddenFrom, outerScope, prepareFile, type Unit } from './dependencies.ts';
 import type { Names, Scope, Expansion } from './impls.ts';
@@ -41,8 +40,8 @@ import {
 import { decodeDeclarationIdentity, unitIdentity } from './identity.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import { TypeDiagnostic } from './types.ts';
-import { type Mode, type Policy } from './mode.ts';
-import { resolvePolicy, type TypeErrorMode } from './policy.ts';
+import type { Policy } from './mode.ts';
+import { resolvePolicy } from './policy.ts';
 
 /** A fault in the compiler, met while checking the item at `loc`. */
 function internalDiagnostic(source: string, loc: number, error: unknown): Diagnostic {
@@ -215,7 +214,8 @@ export function settleRejection(
     // The block has a graph of its own. A signature is one item with the function after it,
     // so the last logical item is the last one, whatever it is. An `impl` is one item as
     // written, however many it expands to, so any of those may be what is refused.
-    const prepared = prepareFile(block.items, outer, scope, transform);
+    const { names, imported } = writtenView(outer, scope);
+    const prepared = prepareFile(block.items, names, imported, transform);
     checker.noteNames(prepared.names);
     const last = block.items.length - 1;
     const earlier = prepared.errors.find((e) => e.source < last);
@@ -278,6 +278,48 @@ export function settleRejection(
     return fail('accepted', `Every item was accepted; expected the last to be ${block.code}`);
 }
 
+/**
+ * What a `rejects` block sees of its file, spelled as the block writes it. A unit of a module
+ * graph names its own declarations by identity (`@source@T`) in `outer`, and maps what is written
+ * to those identities in `scope`; the rules of an `impl` look names up as they are written. So
+ * each of the file's own names is also entered under its written spelling, and `imported` leaves
+ * the file's own names out, since a type of the file is not an imported one.
+ */
+function writtenView(outer: Names, scope: Scope | undefined): { names: Names; imported?: Scope } {
+    if (!scope) return { names: outer };
+    const spelled = new Map<string, string[]>();
+    for (const table of [scope.types, scope.values])
+        for (const [name, identity] of table)
+            if (!spelled.has(identity)) spelled.set(identity, [name]);
+            else spelled.get(identity)!.push(name);
+    const own = (identity: string) =>
+        outer.types.has(identity) || outer.values.has(identity) || outer.members.has(identity);
+    const alias = <T>(table: ReadonlyMap<string, T>) =>
+        new Map([
+            ...table,
+            ...[...table].flatMap(([k, v]) => (spelled.get(k) ?? []).map((n) => [n, v] as const)),
+        ]);
+    const without = (table: ReadonlyMap<string, string>) =>
+        new Map([...table].filter(([, identity]) => !own(identity)));
+    return {
+        names: {
+            types: alias(outer.types),
+            values: alias(outer.values),
+            members: alias(outer.members),
+            constants: new Set([
+                ...outer.constants,
+                ...[...outer.constants].flatMap((identity) => spelled.get(identity) ?? []),
+            ]),
+        },
+        imported: {
+            ...scope,
+            types: without(scope.types),
+            values: without(scope.values),
+            ...(scope.methods ? { methods: without(scope.methods) } : {}),
+        },
+    };
+}
+
 /** The items a step checks, each with its signature if it has one. */
 const unitItems = (unit: Unit): { item: FlatTopItem; signature?: Decl }[] =>
     unit.kind === 'types'
@@ -329,18 +371,13 @@ function checkUnit(
     return [[unit.entry.index, checked.elaboration]];
 }
 
-/** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
- * Interfaces contain already-resolved bindings; choosing public paths belongs to the module layer.
+/**
+ * What `analyze` and `analyzeUnit` check one unit with: the check's options, the platform
+ * authority, and the per-unit context that its imports and scope provide.
  */
-export function analyzeUnit(
-    source: SourceUnit,
-    options: {
-        sources: SourceRegistry;
-        policy: Policy;
-        serviceBindings?: import('../runtime-services.ts').CompilerServiceBindings;
-        platformSelection?: import('../runtime-services.ts').ResolvedPlatformSelection;
-        effectAliases?: ReadonlyMap<string, string>;
-        platformSelected?: boolean;
+export type UnitCheckOptions = CheckOptions &
+    PlatformAuthority & {
+        policy?: Policy;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -348,8 +385,9 @@ export function analyzeUnit(
         transform?: (expanded: Expansion) => Expansion;
         rejectionScope?: Scope;
         rejectionTransform?: (expanded: Expansion) => Expansion;
-        items?: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
-        typeErrors?: TypeErrorMode;
+        /** The unit's authored items, without its imports and header: the loader's job. */
+        items: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
+        /** Imported names that could not be defined, with why. */
         poisoned?: ReadonlyMap<string, Diagnostic>;
         /** Imported type identities that publish a schema, with their `schema` member identity. */
         schemaImports?: ReadonlyMap<string, string>;
@@ -357,29 +395,20 @@ export function analyzeUnit(
         docs?: DocIndex;
         /** Check the unit group by group against a cache of earlier checks. */
         itemChecking?: ItemChecking;
-    },
+    };
+
+/** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
+ * Interfaces contain already-resolved bindings; choosing public paths belongs to the module layer.
+ */
+export function analyzeUnit(
+    source: SourceUnit,
+    options: UnitCheckOptions & { sources: SourceRegistry; policy: Policy },
 ) {
     options.sources.add(source);
     try {
         const result = analyze(source.text, {
-            policy: options.policy,
-            serviceBindings: options.serviceBindings,
-            platformSelection: options.platformSelection,
-            effectAliases: options.effectAliases,
-            platformSelected: options.platformSelected,
+            ...options,
             unitId: options.unitId ?? unitIdentity(source.id),
-            interfaces: options.interfaces,
-            outer: options.outer,
-            scope: options.scope,
-            transform: options.transform,
-            rejectionScope: options.rejectionScope,
-            rejectionTransform: options.rejectionTransform,
-            items: options.items,
-            typeErrors: options.typeErrors,
-            poisoned: options.poisoned,
-            schemaImports: options.schemaImports,
-            docs: options.docs,
-            itemChecking: options.itemChecking,
         });
         const units = options.itemChecking?.cache.units;
         const qualify = (e: Elaboration): Elaboration => {
@@ -453,103 +482,24 @@ export function analyzeUnit(
                     sourceId: r.sourceId ?? source.id,
                 })),
             })),
+            error.omitted,
         );
     }
 }
 
-export function analyze(
-    source: string,
-    options: {
-        mode?: Mode;
-        policy?: Policy;
-        serviceBindings?: import('../runtime-services.ts').CompilerServiceBindings;
-        platformSelection?: import('../runtime-services.ts').ResolvedPlatformSelection;
-        effectAliases?: ReadonlyMap<string, string>;
-        platformSelected?: boolean;
-        unitId?: string;
-        interfaces?: readonly CheckedInterface[];
-        outer?: Names;
-        scope?: Scope;
-        transform?: (expanded: Expansion) => Expansion;
-        rejectionScope?: Scope;
-        rejectionTransform?: (expanded: Expansion) => Expansion;
-        items?: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
-        typeErrors?: TypeErrorMode;
-        /** Imported names that could not be defined, with why. */
-        poisoned?: ReadonlyMap<string, Diagnostic>;
-        /** Imported type identities that publish a schema, with their `schema` member identity. */
-        schemaImports?: ReadonlyMap<string, string>;
-        /** The file's documentation index, for descriptions in generated schemas. */
-        docs?: DocIndex;
-        itemChecking?: ItemChecking;
-    },
-) {
+export function analyze(source: string, options: UnitCheckOptions) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
-    let items = options.items;
-    let docs = options.docs;
-    if (!items) {
-        const report = parseSource(source);
-        if (report.diagnostics.length || !report.complete)
-            throw CompileError.of(source, report.diagnostics);
-        docs = docs ?? indexDocComments(source, report);
-        const parsed = report.items.map((parsed) => {
-            if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
-            return parsed.value;
-        });
-        const findHosted = (
-            items: readonly TopItem[],
-        ): { loc: number; effectDeclaration?: true } | undefined => {
-            for (const item of items) {
-                if (item.type === 'decl' && item.hosted) return item;
-                if (item.type === 'type-alias' && item.effectDeclaration) return item;
-                if (item.type === 'impl') {
-                    const found = findHosted(item.items);
-                    if (found) return found;
-                }
-            }
-        };
-        const unauthorized = findHosted(parsed);
-        if (unauthorized)
-            throw CompileError.of(source, [
-                {
-                    stage: 'usage',
-                    code: unauthorized.effectDeclaration
-                        ? 'platform/unauthorized-effect'
-                        : 'platform/unauthorized-hosted',
-                    message:
-                        'Effect and hosted declarations require selected platform package authority',
-                    primary: { span: { start: unauthorized.loc, end: unauthorized.loc + 1 } },
-                    related: [],
-                    help: [],
-                },
-            ]);
-        const imported = parsed.find((item) => item.type === 'import' || isHeader(item));
-        if (imported)
-            throw CompileError.of(source, [
-                {
-                    stage: 'usage',
-                    code: 'import-loader-required',
-                    message: 'Imports require an explicit module host',
-                    primary: { span: { start: imported.loc, end: imported.loc + 6 } },
-                    related: [],
-                    help: [],
-                },
-            ]);
-        items = parsed.filter(
-            (item): item is Exclude<TopItem, ImportItem | HeaderItem> =>
-                item.type !== 'import' && !isHeader(item),
-        );
-    }
+    const { items, docs } = options;
     const defer = options.typeErrors === 'defer';
     const checker = new Checker(
         undefined,
         options.unitId,
         policy,
         options.serviceBindings,
-        options.platformSelection,
+        options.selection,
         defer,
         options.effectAliases,
-        options.platformSelected,
+        options.selected,
     );
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(

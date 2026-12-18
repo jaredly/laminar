@@ -8,6 +8,7 @@ import {
     type IRScheme,
 } from '@/src/typed-ir/typed-ir.ts';
 import { OPENED } from '@/src/frontend/elaborated.ts';
+import { reportingName } from '@/src/reporting.ts';
 import { TsNames, genericName } from './names.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
@@ -37,7 +38,7 @@ export function tsTypes(
     for (const i of imports) {
         if (!i.definition.startsWith('constructor/')) continue;
         const n = i.definition.split('/')[1]!;
-        if (!nominalNames.has(n)) nominalNames.set(n, names.get(`nominal/${n}`, n));
+        if (!nominalNames.has(n)) nominalNames.set(n, names.get(`nominal/${n}`, reportingName(n)));
     }
     const nominal = (n: string): string => {
         needed.add(n);

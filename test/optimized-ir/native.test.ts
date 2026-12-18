@@ -12,6 +12,7 @@ import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import { selectedBackends, expectRun } from '../backend/backends.ts';
 import { differential } from './observations.ts';
 import { witnesses } from './fixtures.ts';
+import { rootDefinition } from '../root-identity.ts';
 
 const nativeDefinitions = (program: TypedProgram): string[] => {
     const found: string[] = [];
@@ -180,7 +181,7 @@ test('the verifier rejects malformed direct calls', () => {
     const nonNative = structuredClone(body);
     firstNative(nonNative).instance = {
         ...firstNative(nonNative).instance,
-        definition: 'unit/definition/add5',
+        definition: rootDefinition('add5'),
     };
     expect(() => verifyTypedProgram(nonNative)).toThrow('non-native definition');
 

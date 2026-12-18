@@ -1,6 +1,6 @@
 # Phase-owned caches: take the cache out of the checker and lowerer
 
-Status: proposed; start only after [graph-first-checking.md](graph-first-checking.md) lands.
+Status: proposed; [graph-first-checking.md](../done/graph-first-checking.md) has landed, so this can start.
 Implements step 7 of [tech-debt spike §10.4](../spikes/tech-debt.md) (§4.2 and §4.3). The cache
 keys and invalidation rules come from [aggressive-caching.md](../done/aggressive-caching.md) and
 must not change.

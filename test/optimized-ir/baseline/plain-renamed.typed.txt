@@ -1,5 +1,5 @@
 typed-ir 1
-unit unit/definition/renamed_add5 : (Int) -> Int {
+unit module/source/definition/%40source%40renamed_add5 : (Int) -> Int {
     fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
         %1: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
         %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
@@ -16,7 +16,7 @@ unit unit/definition/renamed_add5 : (Int) -> Int {
         return %0
     }
 }
-unit unit/definition/renamed_width : () -> Int {
+unit module/source/definition/%40source%40renamed_width : () -> Int {
     fn lambda0 : () -> Int captures () parameters () {
         %1: Int = 20: Int
         return %1
@@ -26,7 +26,7 @@ unit unit/definition/renamed_width : () -> Int {
         return %0
     }
 }
-unit unit/definition/renamed_fib : (Int) -> Int {
+unit module/source/definition/%40source%40renamed_fib : (Int) -> Int {
     fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
         %1: (shared Int, shared Int) -> Bool = global native/< <native/</q0: Int>
         %2: Int / Int = acquire $p0
@@ -42,7 +42,7 @@ unit unit/definition/renamed_fib : (Int) -> Int {
             }
             false -> {
                 %9: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
-                %10: (Int) -> Int = global unit/definition/renamed_fib
+                %10: (Int) -> Int = global module/source/definition/%40source%40renamed_fib
                 %11: (shared Int, shared Int) -> Int = global native/- <native/-/q0: Int>
                 %12: Int / Int = acquire $p0
                 %13: (Int / Int) -> Int = global native/dup <native/dup/q0: Int, native/dup/q1: $replaceable>
@@ -65,11 +65,11 @@ unit unit/definition/renamed_fib : (Int) -> Int {
 }
 unit entry3 : (Int, Int) {
     entry {
-        %0: (Int) -> Int = global unit/definition/renamed_add5
-        %1: () -> Int = global unit/definition/renamed_width
+        %0: (Int) -> Int = global module/source/definition/%40source%40renamed_add5
+        %1: () -> Int = global module/source/definition/%40source%40renamed_width
         %2: Int = call %1()
         %3: Int = call %0(%2)
-        %4: (Int) -> Int = global unit/definition/renamed_fib
+        %4: (Int) -> Int = global module/source/definition/%40source%40renamed_fib
         %5: Int = 5: Int
         %6: Int = call %4(%5)
         %7: (Int, Int) = (%3, %6)

@@ -1,5 +1,6 @@
 import { expect, it } from 'bun:test';
 import { checkSource } from './backend/checked-source.ts';
+import { rootDefinition } from './root-identity.ts';
 import {
     executeTypedProgram,
     startTypedProgram,
@@ -185,18 +186,18 @@ it('reports live frames, closures and produced types', () => {
         type: (scope) => events.push(`type ${scope}`),
     };
     load(checkSource(DOUBLE), table, live);
-    expect(events).toContain('closure unit/definition/double');
+    expect(events).toContain(`closure ${rootDefinition('double')}`);
 
     events.length = 0;
     expect(evaluate(checkSource(DOUBLE_CALL), table, live).value).toBe(42);
     const enters = events.filter((e) => e.startsWith('enter '));
     const leaves = events.filter((e) => e.startsWith('leave '));
-    expect(enters).toEqual(['enter unit/definition/double']);
+    expect(enters).toEqual([`enter ${rootDefinition('double')}`]);
     // Balanced, in the order the frames were left.
     expect(leaves.map((e) => e.slice('leave '.length))).toEqual(
         enters.map((e) => e.slice('enter '.length)),
     );
-    expect(events).toContain('type unit/definition/double');
+    expect(events).toContain(`type ${rootDefinition('double')}`);
 });
 
 it('records each generation so an earlier unit keeps its own fingerprints', () => {
@@ -217,17 +218,17 @@ it('records each generation so an earlier unit keeps its own fingerprints', () =
     // The evaluator freezes a clone of each program; the values it registers carry those units,
     // and a frame or closure compiled in the first generation still resolves its own signature.
     const oldUnit = (
-        table.resolve('unit/definition/f', oldFingerprint)!.value as {
+        table.resolve(rootDefinition('f'), oldFingerprint)!.value as {
             unit: TypedProgram['units'][number];
         }
     ).unit;
     const newUnit = (
-        table.resolve('unit/definition/f', newFingerprint)!.value as {
+        table.resolve(rootDefinition('f'), newFingerprint)!.value as {
             unit: TypedProgram['units'][number];
         }
     ).unit;
-    expect(generations.get(oldUnit)?.get('unit/definition/f')).toBe(oldFingerprint);
-    expect(generations.get(newUnit)?.get('unit/definition/f')).toBe(newFingerprint);
+    expect(generations.get(oldUnit)?.get(rootDefinition('f'))).toBe(oldFingerprint);
+    expect(generations.get(newUnit)?.get(rootDefinition('f'))).toBe(newFingerprint);
 });
 
 it('tells a live tracker which generation an old frame runs', () => {
@@ -265,8 +266,8 @@ it('tells a live tracker which generation an old frame runs', () => {
         }),
     );
     expect(seen).toHaveLength(1);
-    expect(seen[0]!.generation?.get('unit/definition/f')).toBe(oldFingerprint);
-    expect(seen[0]!.generation?.get('unit/definition/f')).not.toBe(newFingerprint);
+    expect(seen[0]!.generation?.get(rootDefinition('f'))).toBe(oldFingerprint);
+    expect(seen[0]!.generation?.get(rootDefinition('f'))).not.toBe(newFingerprint);
 });
 
 it('registers only the definitions a link selects', () => {
@@ -274,8 +275,8 @@ it('registers only the definitions a link selects', () => {
     const program = checkSource('fn f(n) { n + 1 }\nfn g(n) { n + 2 }\n0');
     load(program, table);
     expect([...programDefinitionFingerprints(program).keys()]).toEqual([
-        'unit/definition/f',
-        'unit/definition/g',
+        rootDefinition('f'),
+        rootDefinition('g'),
     ]);
     expect(table.entries()).toHaveLength(2);
 
@@ -286,9 +287,9 @@ it('registers only the definitions a link selects', () => {
             link: {
                 table: narrow,
                 definitionsOnly: true,
-                definitions: new Set(['unit/definition/f']),
+                definitions: new Set([rootDefinition('f')]),
             },
         }),
     );
-    expect(narrow.entries().map((e) => e.definition)).toEqual(['unit/definition/f']);
+    expect(narrow.entries().map((e) => e.definition)).toEqual([rootDefinition('f')]);
 });

@@ -2,10 +2,12 @@ import { expect, it } from 'bun:test';
 import { SourceRegistry } from '../src/sources.ts';
 import { declarationIdentity, definitionIdentity, unitIdentity } from '../src/frontend/identity.ts';
 import { checkSource, CompileError } from './backend/checked-source.ts';
-import { analyzeUnit, backendError } from '../src/frontend.ts';
+import { backendError } from '../src/frontend/unit-check.ts';
+import { analyzeText } from './unit-items.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { pureMode } from '../src/frontend/mode.ts';
+import { rootDefinition } from './root-identity.ts';
 
 const a = { id: 'canonical/a', path: 'A.lm', text: 'fn a() { missingA }' };
 const b = { id: 'canonical/b', path: 'B.lm', text: 'fn b() { missingB }' };
@@ -32,7 +34,7 @@ it('keeps equal offsets and related marks in their own sources', () => {
 it('attributes analyzer failures to the explicit source identity', () => {
     for (const source of [a, b]) {
         try {
-            analyzeUnit(source, { sources: new SourceRegistry([a, b]), policy: pureMode });
+            analyzeText(source, { sources: new SourceRegistry([a, b]), policy: pureMode });
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);
             expect((error as CompileError).render()).toContain(source.path);
@@ -46,7 +48,7 @@ it('attributes analyzer failures to the explicit source identity', () => {
 it('maps backend origins to the unit that supplied them', () => {
     const source = { ...b, text: 'fn b() { 42 }\nb()' };
     const sources = new SourceRegistry([a, source]);
-    const checked = analyzeUnit(source, { sources, policy: pureMode });
+    const checked = analyzeText(source, { sources, policy: pureMode });
     const program = lowerTypedProgram(
         checked.elaborations,
         checked.imports,
@@ -75,11 +77,11 @@ it('encodes declaration paths and source identities injectively', () => {
 
 it('returns checked metadata and keeps imported definitions out of native imports', () => {
     const sources = new SourceRegistry();
-    const first = analyzeUnit(
+    const first = analyzeText(
         { id: 'a', path: 'A.lm', text: 'fn helper(x) { x }' },
         { sources, policy: pureMode },
     );
-    const second = analyzeUnit(
+    const second = analyzeText(
         { id: 'b', path: 'B.lm', text: 'helper(1)' },
         {
             sources,
@@ -98,10 +100,11 @@ it('returns checked metadata and keeps imported definitions out of native import
     ).toBe(true);
 });
 
-it('preserves synchronous legacy IDs and checking', () => {
+it('gives a single file the identities of a one-unit graph', () => {
     const program = checkSource('fn id(x) { x }\nid(1)');
-    expect(program.units[0]!.definition).toBe('unit/definition/id');
-    expect(program.units[0]!.origins.every((o) => o.sourceId === undefined)).toBe(true);
+    expect(program.units[0]!.definition).toBe(rootDefinition('id'));
+    // A single file is the one-unit graph, so its origins name the root source.
+    expect(program.units[0]!.origins.every((o) => o.sourceId === 'source')).toBe(true);
 });
 
 it('does not silently replace an already registered source with different contents', () => {
@@ -113,11 +116,11 @@ it('does not silently replace an already registered source with different conten
 
 it('maps equal backend offsets in a combined program without mixing excerpts', () => {
     const sources = new SourceRegistry();
-    const left = analyzeUnit(
+    const left = analyzeText(
         { id: 'left', path: 'Left.lm', text: 'fn f() { 41 }' },
         { sources, policy: pureMode },
     );
-    const right = analyzeUnit(
+    const right = analyzeText(
         { id: 'right', path: 'Right.lm', text: 'fn f() { 42 }' },
         { sources, policy: pureMode },
     );
@@ -144,11 +147,11 @@ it('maps equal backend offsets in a combined program without mixing excerpts', (
 
 it('keeps checked snapshots independent and does not re-export imported metadata', () => {
     const sources = new SourceRegistry();
-    const first = analyzeUnit(
+    const first = analyzeText(
         { id: 'first', path: 'First.lm', text: 'type First := Int\nfn f(x) { x }' },
         { sources, policy: pureMode },
     );
-    const second = analyzeUnit(
+    const second = analyzeText(
         { id: 'second', path: 'Second.lm', text: 'f(1)' },
         { sources, policy: pureMode, interfaces: [first.interface] },
     );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { checkSource, CompileError } from './backend/checked-source.ts';
 import { parseSource } from '../src/frontend.ts';
-import { loadModuleGraph, MemoryModuleHost, type ModuleGraphOptions } from '../src/modules.ts';
+import { loadModuleGraph, MemoryModuleHost, type SourceOptions } from '../src/modules.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 const root = { id: '/app/main.lm', path: '/app/main.lm', text: '' };
 const module = (name: string) => `type ${name} := Int`;
-function graph(text: string, files: Record<string, string> = {}, options: ModuleGraphOptions = {}) {
+function graph(text: string, files: Record<string, string> = {}, options: SourceOptions = {}) {
     return loadModuleGraph(
         { ...root, text },
         { host: new MemoryModuleHost(files), sourceRoot: '/app', ...options },

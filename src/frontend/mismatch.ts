@@ -1,4 +1,5 @@
 // Saying why two types had to be the same, which only whoever asked for that knows.
+import { decodeDeclarationIdentity } from './identity.ts';
 import { TypeDiagnostic, type Mismatch, type PathStep, type Solver, type Ty } from './types.ts';
 
 /** Some source, which a node is. */
@@ -87,7 +88,12 @@ export function explainMismatch(
     error.message = message;
     error.reasoned = true;
     // Where the two types differ deep down, the whole of them says too much to repeat.
-    if (!path.length && found.length <= 40) error.label = `\`${found}\``;
+    // (A declared type is measured by the name it is written with, not its identity.)
+    const written = found.replace(
+        /@[^@\s,()[\]{}|]+@[\w.%]+/g,
+        (identity) => decodeDeclarationIdentity(identity)?.path.join('.') ?? identity,
+    );
+    if (!path.length && written.length <= 40) error.label = `\`${found}\``;
     if (reason.at) {
         error.loc = reason.at.loc;
         error.end = reason.at.end;

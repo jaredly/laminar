@@ -29,7 +29,7 @@ test('checked-edge summaries preserve contracts, partial handlers, callback rows
     const original = checkSource(exampleSource('errors'));
     const before = JSON.stringify(original),
         p = prepareProgram(original);
-    const digits = p.body.units.find((u) => u.id.endsWith('/digits'))!.functions[0]!;
+    const digits = p.body.units.find((u) => u.id.endsWith('%40digits'))!.functions[0]!;
     const edges = p.facts.checked.edges.filter(
         (e) =>
             e.instruction.origin === digits.body.origin || e.possible.cases.includes('NotADigit'),
@@ -51,7 +51,7 @@ test('checked-edge summaries preserve contracts, partial handlers, callback rows
                 !h.residual.cases.includes('Empty'),
         ),
     ).toBe(true);
-    const twice = p.body.units.find((u) => u.id.endsWith('/twice'))!;
+    const twice = p.body.units.find((u) => u.id.endsWith('%40twice'))!;
     const callback = p.facts.checked.edges.filter(
         (e) => 'out' in e.instruction && e.instruction.out.id.startsWith(twice.id + '/'),
     );

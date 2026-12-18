@@ -17,6 +17,7 @@ import { runTests, checkSource, CompileError } from './backend/checked-source.ts
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { plain, con, type Scheme } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
+import { rootDefinition, rootId } from './root-identity.ts';
 
 const items = (source: string): TopItem[] => {
     const report = parseSource(source);
@@ -564,7 +565,7 @@ fn f(t: T) { t.take(1) }`;
     it('lowers to the same direct calls as the qualified form, with no wrapper', () => {
         const callees = (source: string) => {
             const program = checkSource(source);
-            const unit = program.units.find((u) => u.id === 'unit/expression/0')!;
+            const unit = program.units.find((u) => u.id === rootId('expression/0'))!;
             const instructions = unit.entry.instructions as {
                 op: string;
                 instance?: { definition: string };
@@ -580,9 +581,9 @@ fn f(t: T) { t.take(1) }`;
         const direct = callees(`${counter}\nCounter.make(4).add(3).value()`);
         expect(direct).toEqual({
             globals: [
-                'unit/definition/Counter.add',
-                'unit/definition/Counter.make',
-                'unit/definition/Counter.value',
+                rootDefinition('Counter.add'),
+                rootDefinition('Counter.make'),
+                rootDefinition('Counter.value'),
             ],
             calls: 3,
         });
@@ -910,7 +911,7 @@ Counter.make(1).add(2)`;
 describe('builtin and prelude receivers', () => {
     const globals = (source: string) => {
         const program = checkSource(source);
-        const unit = program.units.find((entry) => entry.id === 'unit/expression/0')!;
+        const unit = program.units.find((entry) => entry.id === rootId('expression/0'))!;
         return (unit.entry.instructions as { op: string; instance?: { definition: string } }[])
             .filter((instruction) => instruction.op === 'global')
             .map((instruction) => instruction.instance!.definition);

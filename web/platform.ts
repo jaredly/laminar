@@ -9,12 +9,12 @@ import {
 } from '../src/default-platform.ts';
 import {
     checkSourceWithItems,
-    describeSourceItems,
+    summarize,
     type SourceOptions,
     type TopLevelItem,
 } from '../src/frontend.ts';
 import { CompileError } from '../src/frontend.ts';
-import { analyzeProgram, lowerCheckedProgram } from '../src/modules.ts';
+import { analyzeProgram, lowerCheckedProgram, type CheckedProgram } from '../src/modules.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { compilerBuildVersion } from './build-version.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
@@ -131,11 +131,7 @@ export function checkPlaygroundSource(
             sources: project.checked.graph.sources,
             diagnostics: project.checked.diagnostics,
             // Authored items only: the injected link and entry are past the document's end.
-            ...describeSourceItems(
-                source,
-                project.checked.root,
-                project.checked.graph.policy.linearTypes,
-            ),
+            ...summarize(project.checked, source),
             /** An application with no authored `main` still runs the platform's entry call. */
             linkedEntry: project.entry,
             /** What a host needs to run the program's hosted operations. */
@@ -174,11 +170,7 @@ export function checkPlaygroundSource(
         platform: true,
         sources: project.checked.graph.sources,
         diagnostics: project.checked.diagnostics,
-        ...describeSourceItems(
-            checkSource,
-            project.checked.root,
-            project.checked.graph.policy.linearTypes,
-        ),
+        ...summarize(project.checked, checkSource),
         // The document's cells are its entry; they run after the (empty) platform `main`.
         linkedEntry: split !== undefined,
         hosted: undefined,
@@ -402,7 +394,7 @@ type PromptProject = {
     application: SourceUnit;
     layout: PromptLayout;
     rootText: string;
-    checked?: ReturnType<typeof analyzeProgram>;
+    checked?: CheckedProgram;
     program?: TypedProgram;
     sources?: SourceRegistry;
     /** The bundled platform whose hosted operations the program links, when it has one. */
@@ -618,11 +610,7 @@ function promptProgram(project: PromptProject): TypedProgram {
 function promptItems(project: PromptProject): ReplCheckedResult['items'] {
     const checked = project.checked!;
     const { bodyStart, bodyEnd } = project.layout;
-    const described = describeSourceItems(
-        project.rootText,
-        checked.root,
-        checked.graph.policy.linearTypes,
-    );
+    const described = summarize(checked, project.rootText);
     return described.items
         .filter((item) => item.loc >= bodyStart && item.loc < bodyEnd)
         .map((item: TopLevelItem) => ({

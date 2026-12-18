@@ -1,11 +1,12 @@
 import { checkedEntry } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from './backend/checked-source.ts';
+import { rootDefinition } from './root-identity.ts';
 
 /** `mut` marks an owned position, `shared` a plain one. */
 const modes = (source: string, name: string, mode: 'pure' | 'dual' = 'dual') => {
     const unit = checkSource(source, { mode }).units.find(
-        (u) => u.definition === `unit/definition/${name}`,
+        (u) => u.definition === rootDefinition(name),
     )!;
     const type = unit.signature.type;
     if (type.tag !== 'fn') throw new Error('not a function');

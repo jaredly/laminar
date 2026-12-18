@@ -10,7 +10,8 @@ import { parseSource } from '../src/parse.ts';
 import type { HeaderItem, ImportItem, Linear, TopItem } from '../src/frontend/ast.ts';
 import { synthesizeEntry, type SynthesizeEntryOptions } from '../src/document-cells.ts';
 import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
-import { analyzeUnit } from '../src/frontend.ts';
+import { analyzeUnit } from '../src/frontend/unit-check.ts';
+import { analyzeText } from './unit-items.ts';
 import { SourceRegistry } from '../src/sources.ts';
 import { pureMode } from '../src/frontend/mode.ts';
 
@@ -298,7 +299,7 @@ double(21)
         expect([...checked.interface.values.keys()].sort()).toEqual(['double', 'main']);
 
         // And it is the same program shape as the hand-written equivalent.
-        const handwritten = analyzeUnit(
+        const handwritten = analyzeText(
             {
                 id: 'handwritten',
                 path: 'Handwritten.lm',

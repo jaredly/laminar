@@ -1,3 +1,4 @@
+// laminar: dual
 type Other := Int
 type Settings := {other: Other}
 

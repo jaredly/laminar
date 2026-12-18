@@ -1,3 +1,10 @@
+/**
+ * The id of a source checked on its own, with no module host to name it. Its declarations are
+ * plain names in a backend's ABI (`laminar_Point`); those of a unit a host named carry a digest
+ * of its id, since two modules may declare the same name.
+ */
+export const defaultSourceId = 'source';
+
 /** Stable encoding; delimiters inside a component are always escaped. */
 const component = (value: string): string => encodeURIComponent(value).replaceAll('.', '%2E');
 export const unitIdentity = (sourceId: string): string => `module/${component(sourceId)}`;

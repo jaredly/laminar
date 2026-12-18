@@ -11,6 +11,7 @@ import {
 } from '../src/hot/ts-runtime.ts';
 import { checkReplCell } from '../src/repl.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
+import { rootDefinition } from './root-identity.ts';
 
 /** A checked program with an entry (and any declarations) from one prompt cell. */
 function programOf(text: string): TypedProgram {
@@ -21,7 +22,7 @@ function programOf(text: string): TypedProgram {
 }
 
 function keyOf(program: TypedProgram, name: string): string {
-    const definition = `unit/definition/${name}`;
+    const definition = rootDefinition(name);
     const unit = program.units.find((candidate) => candidate.definition === definition);
     if (!unit) throw new Error(`no definition ${name}`);
     return definitionTableKey(definition, unitSchemeFingerprint(unit));

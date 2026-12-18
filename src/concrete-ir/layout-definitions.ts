@@ -2,6 +2,7 @@ import { isScalarType } from '../scalars.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
+import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 export type NominalLayoutDefinition = {
     name: string;
     parameters: string[];
@@ -41,7 +42,7 @@ const constructorName = (definition: string): string =>
     definition.slice(definition.lastIndexOf('/') + 1);
 /** How a nominal type is spelled in names meant to be read. */
 export const presentationName = (name: string): string => {
-    if (!name.startsWith('$')) return name;
+    if (!name.startsWith('$')) return decodeDeclarationIdentity(name)?.path.join('.') ?? name;
     const labels = name.slice(1).split('$').filter(Boolean);
     return ['Union', ...labels.map((l) => l.slice(0, l.lastIndexOf('.')))].join('_');
 };

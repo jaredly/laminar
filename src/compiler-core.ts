@@ -17,18 +17,16 @@ export type {
 export { collectSchemaShapes, schemaEncodingVersion, schemaFingerprint } from './schema-shapes.ts';
 export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
-import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { SourceRegistry } from './sources.ts';
 import {
     CompileError,
-    backendError,
     checkSource,
     resolvePolicy,
     programSource,
-    analyzeUnit,
     withPlatform,
     type SourceOptions,
 } from './frontend.ts';
+import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
 import type { LinearProgram } from './linear-ir/linear-ir.ts';
@@ -42,7 +40,7 @@ import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
-import { declaredInts, type Mode } from './frontend/mode.ts';
+import type { Mode } from './frontend/mode.ts';
 import { emitTs } from './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import { lowerTs } from './backends/ts/lower.ts';
@@ -515,60 +513,14 @@ export function compileLibrary(
     }
 }
 
-/** Preserve legacy source identities and ABI names unless an explicit program context is supplied. */
+/** A single file is the one-unit graph, so its identities and ABI names are the graph's. */
 function checkedInput(source: string, options: SourceOptions) {
     const resolved = withPlatform(options, 'compiling');
-    if (resolved.source || resolved.host || resolved.sourceRoot || resolved.ints) {
-        const checked = analyzeProgram(programSource(source, resolved), resolved);
-        return {
-            program: lowerCheckedProgram(checked),
-            sources: checked.graph.sources,
-            rootBindings: checked.rootBindings,
-            diagnostics: checked.diagnostics,
-        };
-    }
-    const root = programSource(source, resolved);
-    const sources = new SourceRegistry([root]);
-    let checked: ReturnType<typeof analyzeUnit>;
-    try {
-        checked = analyzeUnit(root, {
-            sources,
-            policy: resolvePolicy(source, resolved.mode),
-            unitId: 'unit',
-            typeErrors: resolved.typeErrors,
-            serviceBindings: resolved.serviceBindings,
-            platformSelection: resolved.platformSelection,
-            effectAliases: resolved.effectAliases,
-            platformSelected: resolved.platformSelected,
-        });
-    } catch (error) {
-        if (error instanceof CompileError && error.sources)
-            throw CompileError.of(source, error.diagnostics);
-        throw error;
-    }
-    if (checked.diagnostics.length)
-        resolved.onTypeErrors?.(CompileError.inSources(sources, checked.diagnostics));
-    const ints = declaredInts(source);
-    if (typeof ints === 'object')
-        throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
-    try {
-        const program = lowerTypedProgram(
-            checked.executable,
-            checked.imports,
-            checked.nominalTypes,
-            checked.runtimeAuthority,
-        );
-        return {
-            program: ints ? { ...program, ints } : program,
-            sources: source,
-            rootBindings: {
-                values: new Map(
-                    [...checked.interface.values].map(([name, value]) => [name, value.definition]),
-                ),
-            },
-            diagnostics: checked.diagnostics,
-        };
-    } catch (e) {
-        throw backendError(e, source);
-    }
+    const checked = analyzeProgram(programSource(source, resolved), resolved);
+    return {
+        program: lowerCheckedProgram(checked),
+        sources: checked.graph.sources,
+        rootBindings: checked.rootBindings,
+        diagnostics: checked.diagnostics,
+    };
 }

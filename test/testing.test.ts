@@ -58,13 +58,13 @@ test "still runs" { () }`;
 
     it('reports the checked failure origin and what the test printed', () => {
         const source = 'test "a" {\n    print("before")\n    panic("here")\n}';
-        const reports = runTests(source);
+        const reports = runTests(source, { source: { id: 'f', path: 'f.lm' } });
         expect(reports[0]).toMatchObject({
             output: 'before\n',
             failure: { location: { line: 3, column: 5 } },
         });
         expect(formatReports(reports, 'f.lm')).toBe(
-            'FAIL a\n  f.lm:3:5: panic: here\n' +
+            'FAIL f.lm: a\n  f.lm:3:5: panic: here\n' +
                 '    |\n  3 |     panic("here")\n    |     ^^^^^\n' +
                 '  output:\n    before\n0 passed, 1 failed\n',
         );
@@ -301,9 +301,11 @@ describe('rejects', () => {
     });
 
     it('says where the refused item was, and what the checker said', () => {
-        const reports = runTests('rejects "type-mismatch" {\n    fn f() { nope }\n}');
+        const reports = runTests('rejects "type-mismatch" {\n    fn f() { nope }\n}', {
+            source: { id: 'f', path: 'f.lm' },
+        });
         expect(formatReports(reports, 'f.lm')).toBe(
-            'FAIL rejects type-mismatch (line 1)\n' +
+            'FAIL f.lm: rejects type-mismatch (line 1)\n' +
                 '  f.lm:2:14: wrong-code: Expected type-mismatch, but the checker said\n' +
                 '  unbound-name: Unbound name nope\n' +
                 '    |\n  2 |     fn f() { nope }\n    |              ^^^^\n' +

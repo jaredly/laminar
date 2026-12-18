@@ -6,12 +6,13 @@ import { checkedExamples } from '../scripts/checked-examples.ts';
 import { canonical, difference, settled } from './cache-equivalence.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
 import { DEFAULT_MAX_DEFINITIONS, ItemCache, optionsFingerprint } from '../src/item-cache.ts';
+import { splitOptions } from '../src/check-options.ts';
 import type { EncodedItem } from '../src/item-codec.ts';
 import {
     analyzeProgram,
     lowerCheckedProgram,
     MemoryModuleHost,
-    type ModuleGraphOptions,
+    type SourceOptions,
 } from '../src/modules.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
@@ -57,7 +58,7 @@ export function observe(checked: Checked) {
     };
 }
 
-function check(text: string, files: Record<string, string>, options: Partial<ModuleGraphOptions>) {
+function check(text: string, files: Record<string, string>, options: Partial<SourceOptions>) {
     return countElaborations(() =>
         analyzeProgram(root(text), { host: new MemoryModuleHost(files), ...options }),
     );
@@ -68,7 +69,7 @@ function both(
     text: string,
     files: Record<string, string>,
     cache: ItemCache,
-    options: Partial<ModuleGraphOptions> = {},
+    options: Partial<SourceOptions> = {},
 ) {
     const uncached = check(text, files, options);
     const cached = check(text, files, { ...options, itemCache: cache });
@@ -360,13 +361,15 @@ describe('the cache itself', () => {
 describe('options fingerprint', () => {
     const graph = { policy: { linearTypes: false }, ints: 'default' };
     const binding = (definition: string) => ({ scheme: { vars: [], type: 'Int' }, definition });
-    const fingerprint = (options: ModuleGraphOptions, g = graph) =>
-        optionsFingerprint(options, g as never);
+    const fingerprint = (options: SourceOptions, g = graph) => {
+        const split = splitOptions(options);
+        return optionsFingerprint(split.check, split.authority, g as never);
+    };
 
     it('is stable for equal options and sensitive to each input', () => {
         const base = fingerprint({});
         expect(fingerprint({})).toBe(base);
-        const variants: ModuleGraphOptions[] = [
+        const variants: SourceOptions[] = [
             { typeErrors: 'defer' },
             { platformSelected: true },
             { published: true },

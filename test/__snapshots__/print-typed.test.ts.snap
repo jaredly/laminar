@@ -2,7 +2,7 @@
 
 exports[`prints generic functions, lens parameters and cleanup as readable typed IR 1`] = `
 "typed-ir 1
-unit unit/definition/bump : (Int / Int) -> Int {
+unit module/source/definition/%40source%40bump : (Int / Int) -> Int {
     fn lambda0 : (Int / Int) -> Int captures () parameters (lens $p0 $p0: Int) {
         %1: Int / Int = acquire $p0
         %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
@@ -26,7 +26,7 @@ unit entry1 : Int {
         %1: Int = scope {
             bind $p0: Int = %0
             %2: Int / Int = acquire $p0
-            %3: (Int / Int) -> Int = global unit/definition/bump
+            %3: (Int / Int) -> Int = global module/source/definition/%40source%40bump
             %4: Int = call %3(%2)
             %5: Int = scope {
                 bind _: Int = %4

@@ -16,7 +16,7 @@ completions {
   block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
 }
 uses {
-  block 0: [{"cleanup":0,"computational":1,"value":"unit/expression/0/v0"}]
+  block 0: [{"cleanup":0,"computational":1,"value":"module/source/expression/0/v0"}]
 }
 checked-errors {
   block 0: {"cases":[],"open":false}

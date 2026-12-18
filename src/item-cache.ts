@@ -28,7 +28,7 @@ import {
     type EncodedItem,
 } from './item-codec.ts';
 import { collectLayout, layoutRebase, rebaseValue } from './item-layout.ts';
-import type { ModuleGraphOptions } from './modules.ts';
+import type { CheckOptions, PlatformAuthority } from './check-options.ts';
 import { stableHash } from './stable-hash.ts';
 import { EmitCache } from './emit-cache.ts';
 import { UnitIRCache } from './unit-cache.ts';
@@ -276,29 +276,28 @@ const remembered = (value: object, render: () => string): string => {
  * rendered once and remembered.
  */
 export function optionsFingerprint(
-    options: ModuleGraphOptions,
+    check: CheckOptions,
+    authority: PlatformAuthority,
     graph: { policy: unknown; ints: unknown },
 ): string {
-    const { serviceBindings, platformSelection, effectAliases } = options;
+    const { serviceBindings, selection, effectAliases } = authority;
     return stringify([
-        options.typeErrors ?? null,
-        options.platformSelected ?? null,
-        options.published ?? null,
+        check.typeErrors ?? null,
+        authority.selected ?? null,
+        check.published ?? null,
         graph.policy,
         graph.ints,
         serviceBindings
             ? remembered(serviceBindings, () => stringify(withoutCounters([...serviceBindings])))
             : null,
-        platformSelection
-            ? remembered(platformSelection, () =>
+        selection
+            ? remembered(selection, () =>
                   stringify(
                       withoutCounters([
-                          platformSelection.ownerId,
-                          platformSelection.authority,
-                          [...platformSelection.bindings],
-                          platformSelection.effectAliases
-                              ? [...platformSelection.effectAliases]
-                              : null,
+                          selection.ownerId,
+                          selection.authority,
+                          [...selection.bindings],
+                          selection.effectAliases ? [...selection.effectAliases] : null,
                       ]),
                   ),
               )

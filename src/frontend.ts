@@ -1,30 +1,22 @@
-import { retainedTypeAliases } from './lowering/type-aliases.ts';
 import {
     analyzeProgram,
     checkProgramTests,
     lowerCheckedProgram,
-    type ModuleGraphOptions,
+    type CheckedProgram,
 } from './modules.ts';
+import type { SourceOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
-import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import { decodeDeclarationIdentity, defaultSourceId } from './frontend/identity.ts';
+import { reportingName } from './reporting.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
 export { parseSource } from './parse.ts';
 export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import { CompileError } from './core/errors.ts';
-import {
-    analyze,
-    analyzeUnit,
-    backendError,
-    settleRejection,
-    type CheckedRejection,
-    type CheckedTest,
-} from './frontend/unit-check.ts';
-import { resolvePolicy } from './frontend/policy.ts';
+import type { CheckedRejection, CheckedTest } from './frontend/unit-check.ts';
 import { descriptionAt, type DocIndex } from './frontend/doc-comments.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import { importScheme } from './core/ir-scheme.ts';
-import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { printSemanticType } from './typed-ir/print-typed.ts';
 import {
     isElaboration,
@@ -39,33 +31,19 @@ import {
     type ThrowProvenanceGraph,
 } from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
-import { printSchemeSpans, printType, type Scheme } from './frontend/types.ts';
-import { declaredInts } from './frontend/mode.ts';
+import { mapType, printSchemeSpans, printType, type Scheme, type Ty } from './frontend/types.ts';
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
 export { CompileError } from './core/errors.ts';
 export type { RecoveredDefinition } from './frontend/elaborated.ts';
 // The checking helpers live in `unit-check.ts`, which neither this module nor the module
-// layers import in a cycle; re-exported here so the public API is unchanged.
-export {
-    analyzeUnit,
-    backendError,
-    settleRejection,
-    typeDiagnostic,
-} from './frontend/unit-check.ts';
+// layers import in a cycle; `typeDiagnostic` is re-exported here so the public API is unchanged.
+export { typeDiagnostic } from './frontend/unit-check.ts';
 export { resolvePolicy } from './frontend/policy.ts';
 export type { TypeErrorMode } from './frontend/policy.ts';
 export type { CheckedRejection, CheckedTest, TestFailure } from './frontend/unit-check.ts';
 
-/** Explicit source identity and loading services; omitting them preserves single-source APIs. */
-export type SourceOptions = ModuleGraphOptions & {
-    source?: Omit<SourceUnit, 'text'>;
-    /**
-     * The selected platform's compiler authority. Every source-compiling API takes one: the CLI
-     * defaults it to the bundled platform and test helpers default it to the test platform.
-     */
-    platform?: import('./runtime-services.ts').ResolvedPlatformSelection;
-};
+export type { SourceOptions } from './check-options.ts';
 
 /** The platform parameter of a source-compiling API, or a clear error when it is missing. */
 export function requirePlatform(
@@ -92,13 +70,16 @@ export function withPlatform(
     const platform = requirePlatform(options, what);
     return { ...options, platformSelection: platform };
 }
+/**
+ * The root unit of a source checked on its own. Its id names its identities (`module/source/...`),
+ * so it is a plain word rather than the `<source>.lm` path it is displayed as; a host's canonical
+ * ids carry a file extension and cannot collide with it.
+ */
 export const programSource = (text: string, options: SourceOptions): SourceUnit => ({
-    id: options.source?.id ?? '<source>.lm',
+    id: options.source?.id ?? defaultSourceId,
     path: options.source?.path ?? '<source>.lm',
     text,
 });
-const hasProgramHost = (options: SourceOptions) =>
-    !!(options.source || options.host || options.sourceRoot || options.ints);
 
 /** One case listed under an item's `[N Exceptions]` abbreviation. */
 export type ThrownCase = {
@@ -144,14 +125,11 @@ export function checkSource(source: string, options: SourceOptions = {}): TypedP
 
 /**
  * As {@link checkSource}, with a summary of each top-level item's inferred type and position.
- * Items are absent when a module host checks a whole program, whose interfaces span files.
+ * The items are the root file's own; a module host's imports contribute none.
  */
 export function checkSourceWithItems(
     source: string,
-    options: SourceOptions & {
-        /** The file runtime reports name, for a caller that checks without a module host. */
-        trapFile?: string;
-    } = {},
+    options: SourceOptions = {},
 ): {
     program: TypedProgram;
     items: TopLevelItem[];
@@ -160,89 +138,56 @@ export function checkSourceWithItems(
     effectProvenance: ThrowProvenanceGraph;
     diagnostics: readonly Diagnostic[];
 } {
-    const empty = { definitions: [] };
     const resolved = withPlatform(options, 'checking');
-    if (hasProgramHost(resolved)) {
-        const checked = analyzeProgram(programSource(source, resolved), resolved);
-        return {
-            program: lowerCheckedProgram(checked),
-            items: [],
-            throwProvenance: empty,
-            effectProvenance: empty,
-            diagnostics: checked.diagnostics,
-        };
-    }
-    const checked = analyze(source, resolved);
-    const {
-        executable,
-        runtimeAuthority,
-        imports,
-        nominalTypes,
-        interface: iface,
-        diagnostics,
-    } = checked;
-
-    if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
-    const trapFile = options.trapFile;
-    const placed = !trapFile
-        ? executable
-        : executable.map((definition) =>
-              isElaboration(definition)
-                  ? {
-                        ...definition,
-                        ...(definition.traps
-                            ? {
-                                  traps: definition.traps.map((t) => ({
-                                      ...t,
-                                      trapPath: trapFile,
-                                  })),
-                              }
-                            : {}),
-                    }
-                  : { ...definition, trapPath: trapFile },
-          );
-    try {
-        const program = {
-            ...lowerTypedProgram(placed, imports, nominalTypes, runtimeAuthority),
-            typeAliases: retainedTypeAliases(iface),
-        };
-        const ints = declaredInts(source);
-        if (typeof ints === 'object')
-            throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
-        const marks = resolvePolicy(source, options.mode).linearTypes;
-        return {
-            program: ints ? { ...program, ints } : program,
-            ...describeSourceItems(source, checked, marks),
-            diagnostics,
-        };
-    } catch (error) {
-        throw backendError(error, source);
-    }
+    // A single file is the one-unit graph: a host, a source root and imports are only more units.
+    const checked = analyzeProgram(programSource(source, resolved), resolved);
+    return {
+        program: lowerCheckedProgram(checked),
+        ...summarize(checked, source),
+        diagnostics: checked.diagnostics,
+    };
 }
 
-/** Summarize the authored items in one checked file, excluding any appended link source. */
-export function describeSourceItems(
-    source: string,
-    checked: ReturnType<typeof analyzeUnit>,
-    marks: boolean,
-) {
+/**
+ * The root unit's authored items and the provenance of its thrown errors and effects, excluding
+ * any appended link source. Imported names are not items.
+ */
+export function summarize(checked: CheckedProgram, source: string) {
+    const root = checked.root;
     const authored = (item: AnalysisDefinition) => item.source.loc < source.length;
     const input = {
         source,
-        elaborations: checked.elaborations.filter(authored),
-        values: checked.interface.values,
+        elaborations: root.elaborations.filter(authored),
+        values: root.interface.values,
     };
     return {
         items: topLevelItems(
-            checked.executable.filter(authored),
-            checked.interface,
-            marks,
-            checked.docs,
+            root.executable.filter(authored),
+            root.interface,
+            checked.graph.policy.linearTypes,
+            root.docs,
         ),
-        throwProvenance: buildThrowProvenance({ ...input, sightings: checked.throwSightings }),
-        effectProvenance: buildEffectProvenance({ ...input, sightings: checked.effectSightings }),
+        throwProvenance: buildThrowProvenance({ ...input, sightings: root.throwSightings }),
+        effectProvenance: buildEffectProvenance({ ...input, sightings: root.effectSightings }),
     };
 }
+
+/**
+ * A module graph names a declared type by its canonical identity, `@<source>@Tree`. An item shows
+ * the spelling a reader wrote, as a single file's checker does.
+ */
+const spelledNominals = (t: Ty): Ty =>
+    mapType(t, (v) =>
+        v.tag === 'con' && decodeDeclarationIdentity(v.name)
+            ? { ...v, name: reportingName(v.name), args: v.args.map(spelledNominals) }
+            : undefined,
+    );
+const spelledScheme = (scheme: Scheme): Scheme => ({
+    ...scheme,
+    body: spelledNominals(scheme.body),
+});
+const spelledText = (text: string) =>
+    text.replace(/@[^@\s,()[\]{}|]+@[\w.%]+/g, (identity) => reportingName(identity));
 
 /** The checker's own schemes print names, rows and bounds; the entry has only a semantic type. */
 function topLevelItems(
@@ -267,17 +212,18 @@ function topLevelItems(
             return {
                 name: 'entry',
                 kind: 'entry',
-                type: printSemanticType(inferred.type, inferred.quantified),
+                type: spelledText(printSemanticType(inferred.type, inferred.quantified)),
                 loc,
             };
         // Only named declarations are documentable, so an entry expression never has one.
         const description = docs ? descriptionAt(docs, loc) : undefined;
-        const scheme = iface.values.get(ast.name)?.scheme;
+        const written = iface.values.get(ast.name)?.scheme;
+        const scheme = written && spelledScheme(written);
         const constant = ast.constant === true;
         let shown: Abbreviated;
         if (!scheme)
             shown = {
-                type: printSemanticType(inferred.type, inferred.quantified),
+                type: spelledText(printSemanticType(inferred.type, inferred.quantified)),
                 throws: [],
             };
         else if (
@@ -373,34 +319,5 @@ export function checkTests(
     options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
     const resolved = withPlatform(options, 'test checking');
-    if (hasProgramHost(resolved))
-        return checkProgramTests(programSource(source, resolved), resolved);
-    const { tests, diagnostics, runtimeAuthority } = analyze(source, resolved);
-    if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
-    const ints = declaredInts(source);
-    if (typeof ints === 'object')
-        throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
-    return tests.map((test) => {
-        if ('rejects' in test)
-            return settleRejection(
-                source,
-                test.rejects,
-                test.checker,
-                test.outer,
-                test.scope,
-                test.transform,
-            );
-        const { name, location, elaborations, imports, nominalTypes } = test;
-        try {
-            const program = lowerTypedProgram(
-                elaborations,
-                imports,
-                nominalTypes,
-                runtimeAuthority,
-            );
-            return { name, location, program: ints ? { ...program, ints } : program };
-        } catch (error) {
-            throw backendError(error, source);
-        }
-    });
+    return checkProgramTests(programSource(source, resolved), resolved);
 }

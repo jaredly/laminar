@@ -359,6 +359,8 @@ const nodeId = (node: object): string | undefined => (node as { nodeId?: string 
 export type DeclaredNames = {
     types: ReadonlySet<string>;
     members: ReadonlySet<string>;
+    /** The identity of each declared type that a module graph names by one, by its spelling. */
+    spelled: ReadonlyMap<string, string>;
 };
 /** The full name of a member, such as `Point.add`. */
 const memberName = (name: string) => {
@@ -779,8 +781,13 @@ export class Inferencer {
             '[]': ['what is indexed', 'the index'],
             '[:push:]': ['the vector', 'this element of the vector'],
         };
+        // A declared name is spelled by its identity (`@<source>@name`), which is no operator.
         const operator =
-            !negation && name !== undefined && /^[^\w[]/.test(name) && args.length === 2;
+            !negation &&
+            name !== undefined &&
+            /^[^\w[]/.test(name) &&
+            decodeDeclarationIdentity(name) === undefined &&
+            args.length === 2;
         const subject = negation
             ? 'what `-` negates'
             : name !== undefined && written[name]?.[index]
@@ -1309,16 +1316,24 @@ export class Inferencer {
         if (memberName(name)) {
             const type = name.slice(0, dot),
                 member = name.slice(dot + 1);
+            // A name that resolved to nothing is still as written; its type may be declared
+            // by an identity, and its members listed by identities too.
+            const identityOf = (written: string) =>
+                this.options.declaredNames?.spelled.get(written) ?? written;
+            const spelledName = (v: string) => decodeDeclarationIdentity(v)?.path.join('.') ?? v;
+            const owner = identityOf(type);
             const declared =
                 isBuiltinTypeName(type) ||
-                this.typeDefinitions.has(type) ||
-                !!this.options.declaredNames?.types.has(type);
+                this.typeDefinitions.has(owner) ||
+                !!this.options.declaredNames?.types.has(owner);
             // `C.Red.x` reads the same as a member of a type `C.Red`, but `Red` is a case.
             const last = type.lastIndexOf('.');
             if (
                 !declared &&
                 last >= 0 &&
-                this.constructors.has(constructorKey(type.slice(0, last), type.slice(last + 1)))
+                this.constructors.has(
+                    constructorKey(identityOf(type.slice(0, last)), type.slice(last + 1)),
+                )
             )
                 this.fieldTarget(loc);
             this.error(
@@ -1327,7 +1342,7 @@ export class Inferencer {
                 declared
                     ? `\`${type}\` has no member \`${member}\`${this.meant(
                           name,
-                          [...members].filter((v) => v.startsWith(`${type}.`)),
+                          [...members].map(spelledName).filter((v) => v.startsWith(`${type}.`)),
                       )}`
                     : `There is no type \`${type}\`, so \`${name}\` names no member`,
             );
@@ -3811,7 +3826,9 @@ export class Inferencer {
         this.solver.unify(type, tuple(...items), loc);
         return items;
     }
-    private reserved(name: string, loc: number): void {
+    private reserved(identity: string, loc: number): void {
+        // A module graph names a declaration by its identity; the word is what was written.
+        const name = decodeDeclarationIdentity(identity)?.path.join('.') ?? identity;
         if (name === 'try' || name === 'catch' || name === 'throw')
             this.error('reserved-word', loc, `\`${name}\` is a keyword, so it cannot be a name`);
     }

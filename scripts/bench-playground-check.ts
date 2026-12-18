@@ -21,7 +21,7 @@ import '../web/bundled-platform-files.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { countElaborations } from './count-elaborations.ts';
 import { parseSource, programSource, type SourceOptions } from '../src/frontend.ts';
-import { loadModuleGraph, type ModuleGraphOptions } from '../src/modules.ts';
+import { loadModuleGraph, type GraphOptions } from '../src/modules.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
@@ -99,7 +99,7 @@ function playgroundCheck(): void {
  */
 function measureIteration(
     root: SourceUnit,
-    options: ModuleGraphOptions,
+    options: GraphOptions,
     backend: Backend,
     t: Timings,
     platformProgram?: TypedProgram,

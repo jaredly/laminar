@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { checkSource, CompileError } from './backend/checked-source.ts';
-import { analyzeUnit } from '../src/frontend.ts';
+import { analyzeText } from './unit-items.ts';
 import { parseSource } from '../src/parse.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
@@ -9,7 +9,7 @@ import { SourceRegistry } from '../src/sources.ts';
 import { policyFor } from '../src/frontend/mode.ts';
 
 const analyze = (text: string, options: { mode?: 'pure' | 'dual' } = {}) =>
-    analyzeUnit(
+    analyzeText(
         { id: 'test', path: 'test.lm', text },
         { sources: new SourceRegistry(), policy: policyFor(options.mode ?? 'pure') },
     );

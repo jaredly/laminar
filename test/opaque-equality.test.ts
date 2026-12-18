@@ -6,6 +6,8 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { irCon } from '../src/typed-ir/typed-ir.ts';
+import { reportingName } from '../src/reporting.ts';
+import { rootType } from './root-identity.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const module = (derive = false, backing = 'Int') => `type opaque Token := ${backing}
@@ -181,19 +183,21 @@ fn make(x) { Token.(x) }
                 'type opaque Empty := []\nimpl Empty { derive eq }\nfn same(x: Empty, y: Empty) { x == y }',
             ),
         );
-        empty.nominalTypes = empty.nominalTypes!.filter((t) => t.name !== 'Empty');
+        empty.nominalTypes = empty.nominalTypes!.filter((t) => reportingName(t.name) !== 'Empty');
         expect(() => verifyTypedProgram(empty)).toThrow();
         const callback = structuredClone(checkSource('type opaque Callback := () ={![]}> Int'));
-        callback.nominalTypes!.find((t) => t.name === 'Callback')!.deriveEq = { loc: 0 };
+        callback.nominalTypes!.find((t) => reportingName(t.name) === 'Callback')!.deriveEq = {
+            loc: 0,
+        };
         expect(() => verifyTypedProgram(callback)).toThrow('Invalid derived equality metadata');
     });
     it('checks opaque equality obligations on explicit specialization roots', () => {
         for (const derive of [false, true]) {
             const p = checkSource(`${module(derive)}\nfn same(a, b) { a == b }`);
-            const same = p.units.find((u) => u.definition?.endsWith('/same'))!;
+            const same = p.units.find((u) => u.definition?.endsWith('%40same'))!;
             const specialize = () =>
                 specializeProgram(p, wasm32Emscripten('test'), [
-                    { unit: same.id, arguments: [irCon('Token')] },
+                    { unit: same.id, arguments: [irCon(rootType('Token'))] },
                 ]);
             if (derive) expect(specialize).not.toThrow();
             else expect(specialize).toThrow('Comparable');
@@ -205,7 +209,8 @@ fn make(x) { Token.(x) }
             `${module(true)}\nfn same(a, b) { a == b }\nsame(Token.(1), Token.(1))`,
         ]) {
             const p = JSON.parse(JSON.stringify(checkSource(source)));
-            delete p.nominalTypes.find((t: { name: string }) => t.name === 'Token').deriveEq;
+            delete p.nominalTypes.find((t: { name: string }) => reportingName(t.name) === 'Token')
+                .deriveEq;
             expect(() => verifyTypedProgram(p)).toThrow();
             expect(() =>
                 specializeProgram(p, wasm32Emscripten('test'), [

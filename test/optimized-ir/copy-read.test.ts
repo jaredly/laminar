@@ -44,7 +44,7 @@ test('generic copy reads retain language copying and have verified linear expans
 
 test('digits retires native cleanup-only references and preserves both checked arithmetic operations', () => {
     const p = checkSource(exampleSource('errors'));
-    const digits = p.units.find((u) => u.id.endsWith('/digits'))!.functions[0]!;
+    const digits = p.units.find((u) => u.id.endsWith('%40digits'))!.functions[0]!;
     const uses = useIndex(digits.body);
     const add = instructions(p).find(
         (i) => i.op === 'global' && i.instance.definition === 'native/+',
@@ -52,11 +52,11 @@ test('digits retires native cleanup-only references and preserves both checked a
     expect('out' in add && uses.computational.get(add.out.id)).toBe(1);
     expect('out' in add && uses.cleanup.get(add.out.id)).toBeGreaterThan(0);
     const optimized = prepareProgram(p);
-    const fn = optimized.body.units.find((u) => u.id.endsWith('/digits'))!.functions[0]!;
+    const fn = optimized.body.units.find((u) => u.id.endsWith('%40digits'))!.functions[0]!;
     expect(fn.body.instructions.some((i) => i.op === 'copy-read')).toBe(true);
     const all = instructions({
         ...optimized.body,
-        units: optimized.body.units.filter((u) => u.id.endsWith('/digits')),
+        units: optimized.body.units.filter((u) => u.id.endsWith('%40digits')),
     });
     expect(
         all.filter((i) => i.op === 'native' && i.instance.definition === 'native/*'),
@@ -194,7 +194,7 @@ test('generic equality copies and both effect-polymorphic callback calls remain 
         ),
     ).toHaveLength(4);
     const errors = prepareProgram(checkSource(exampleSource('errors')));
-    const twice = errors.body.units.find((u) => u.id.endsWith('/twice'))!;
+    const twice = errors.body.units.find((u) => u.id.endsWith('%40twice'))!;
     const callbacks = instructions({ ...errors.body, units: [twice] }).filter(
         (i) => i.op === 'call',
     );
