@@ -20,9 +20,9 @@ must not change.
 - `lowerTypedProgram` takes a `UnitIRCache` directly (`lower-typed.ts:1714`).
 - `optimizedUnit` (`unit-cache.ts:170`) finds its cache through a module-level `WeakMap` tag
   set at lowering time, so the optimizer's memo is an invisible global link, not a parameter.
-- `optionsFingerprint(options: ModuleGraphOptions, …)` makes the cache know every option that
+- `optionsFingerprint(options: GraphOptions, …)` makes the cache know every option that
   can change checking.
-- `itemCache` is threaded through `ModuleGraphOptions`, `PlatformProjectInput`,
+- `itemCache` is threaded through `GraphOptions`, `PlatformProjectInput`,
   `PlatformProjectRequest`, `default-platform.ts`, `web/bundled-platforms.ts`,
   `web/platform.ts` and `cli/laminar.ts`.
 
@@ -126,7 +126,7 @@ Run: `bun test ./test/unit-cache.test.ts ./test/emit-cache.test.ts ./test/build-
 plus `bun run laminar run examples/method-calls.lm --target reference` with a warm cache twice.
 
 ### 6. Replace `itemCache` with `session` at every entry point — simple
-Rename the option across `ModuleGraphOptions`/`GraphOptions`, `PlatformProjectInput`,
+Rename the option across `GraphOptions`, `PlatformProjectInput`,
 `PlatformProjectRequest`, `default-platform.ts`, `web/bundled-platforms.ts`, `web/platform.ts`,
 `web/checker.worker.ts`, `cli/laminar.ts`. `playgroundItemCache.emitted` becomes
 `session.emit`. Mechanical, but compile-checked with `typecheck`.

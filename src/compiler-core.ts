@@ -17,7 +17,7 @@ export type {
 export { collectSchemaShapes, schemaEncodingVersion, schemaFingerprint } from './schema-shapes.ts';
 export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
-import { SourceRegistry } from './sources.ts';
+import { SourceRegistry, type SourceUnit } from './sources.ts';
 import {
     CompileError,
     checkSource,
@@ -25,7 +25,7 @@ import {
     programSource,
     type SourceOptions,
 } from './frontend.ts';
-import { splitOptions, type CheckOptions } from './check-options.ts';
+import { splitOptions, type CheckOptions, type SplitOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
@@ -128,7 +128,10 @@ export type Compiled = {
  * symbol names depend only on the program and target.
  */
 export function compileSource(source: string, options: CompileOptions): Compiled {
-    const checked = checkedInput(source, options);
+    const checked = checkedInput(
+        programSource(source, options),
+        splitOptions(options, 'compiling'),
+    );
     return {
         ...compileProgram(checked.program, checked.sources, {
             ...options,
@@ -148,7 +151,10 @@ export function compileWasmSource(
     options: Omit<CompileOptions, 'target'> &
         Omit<WasmEmitOptions, 'dispatch'> & { target?: TargetConfig } = {},
 ): CompiledWasm {
-    const checked = checkedInput(source, options);
+    const checked = checkedInput(
+        programSource(source, options),
+        splitOptions(options, 'compiling'),
+    );
     return {
         ...compileWasmProgram(checked.program, checked.sources, {
             ...options,
@@ -305,7 +311,10 @@ export function compileLinearWithDiagnostics(
 ): { program: LinearProgram; diagnostics: readonly import('./diagnostics.ts').Diagnostic[] } {
     const mode = resolvePolicy(source, options.mode).mode;
     requireLinearMode(mode);
-    const checked = checkedInput(source, options);
+    const checked = checkedInput(
+        programSource(source, options),
+        splitOptions(options, 'compiling'),
+    );
     return {
         program: compileLinearProgram(checked.program, checked.sources, { ...options, mode }),
         diagnostics: checked.diagnostics,
@@ -417,7 +426,10 @@ export function compileLibrary(
         optimization?: OptimizationOptions;
     },
 ): CompiledLibrary {
-    const checked = checkedInput(source, options);
+    const checked = checkedInput(
+        programSource(source, options),
+        splitOptions(options, 'compiling'),
+    );
     const program = checked.program;
     if (options.target.abi !== 'c11')
         throw new CompileError('backend', 'unsupported-export', 'Host exports use the C ABI');
@@ -511,11 +523,8 @@ export function compileLibrary(
 }
 
 /** A single file is the one-unit graph, so its identities and ABI names are the graph's. */
-function checkedInput(source: string, options: SourceOptions) {
-    const checked = analyzeProgram(
-        programSource(source, options),
-        splitOptions(options, 'compiling'),
-    );
+function checkedInput(root: SourceUnit, split: SplitOptions) {
+    const checked = analyzeProgram(root, split);
     return {
         program: lowerCheckedProgram(checked),
         sources: checked.graph.sources,

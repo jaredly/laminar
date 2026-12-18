@@ -1,4 +1,4 @@
-// Guard for docs/plans/option-bag-consolidation.md: a platform selection and effect aliases
+// Guard for docs/done/option-bag-consolidation.md: a platform selection and effect aliases
 // passed to any public source-compiling entry must reach the checker, so an ungranted host
 // service reports a platform gap. The selection's spelling (`platform` vs `platformSelection`)
 // is resolved by the entry; both spellings are covered where the bag documents them.

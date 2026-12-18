@@ -486,7 +486,7 @@ Then provide phase-owned wrappers/decorators:
   serialized `CheckOptions` + compiler version; checks a group by asking the
   checker or restoring `CheckedUnit`. Its codec belongs to the check layer. It is
   created by the host/caller and attached at the `CheckerSession`/`analyzeProgram`
-  boundary, not inside `ModuleGraphOptions`.
+  boundary, not inside `GraphOptions`.
 - `TypedLoweringMemo`: keys a unit by its elaboration and the import reads it made
   (the existing `ImportIndex` logic is good and should stay, just move it behind the
   lowering boundary); the unit cache should take a `lowerUnit` callback or use a
@@ -499,7 +499,7 @@ Then provide phase-owned wrappers/decorators:
   checked-item semantics.
 
 `ItemCache` becomes a composition object: it holds stores and memos, but the
-`Checker`, `ModuleGraphOptions`, and `lowerTypedProgram` no longer mention
+`Checker`, `GraphOptions`, and `lowerTypedProgram` no longer mention
 `ItemCache`. `ItemBacking` remains useful as a byte store adapter behind the
 directory/IndexedDB/prebuilt tiers.
 
@@ -707,7 +707,7 @@ interface PlatformProjectAssembler {
 Keep the Node/filesystem and toolchain adapters in `platform-project.ts` (or a
 `platform/node.ts`); keep browser/playground host selection in `browser-platform*.ts`.
 `preparePlatformProject` should orchestrate these interfaces rather than own
-schema/boundary/config details itself. The `ModuleGraphOptions` split from section
+schema/boundary/config details itself. The `GraphOptions` split from section
 3.4 is a prerequisite so platform code is not forwarding a 20-field bag blindly.
 
 ### 6.4 Implicit main
@@ -1042,7 +1042,7 @@ interface CheckMemo {
 }
 ```
 
-The memo decorator lives outside the checker. `ModuleGraphOptions.itemCache` and
+The memo decorator lives outside the checker. `GraphOptions.itemCache` and
 `ItemChecking` disappear from the checker API.
 
 **Pipeline/backends**
@@ -1125,7 +1125,7 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 4 | Move `hot/fingerprint` and `hot/table` shared pieces, `verify-elaboration`, erasure/post-check adapters out of their current folders; fix `go/strings.ts` → `c/strings.ts` | simple |
 | 5 | Remove legacy `Checker.lower`/`checkFile`; make `cli/run.ts` use the public compiler API or delete it | simple |
 | 6 | Unify single-file and module checking onto a graph-first pipeline; split `CheckOptions` from graph/platform options. **Done**: [`graph-first-checking.md`](../done/graph-first-checking.md) | complex |
-| 7 | Extract cache decorators/memos and phase-owned codecs from `ModuleGraphOptions`/`check`/`lower` | complex |
+| 7 | Extract cache decorators/memos and phase-owned codecs from `GraphOptions`/`check`/`lower` | complex |
 | 8 | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends | complex |
 | 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks | complex |
 | 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics) | complex |
@@ -1155,7 +1155,7 @@ happen before step 7 so cache decorators wrap a single pipeline instead of two.
   `CheckerSession` split in this audit is a prerequisite for that work.
 - [`aggressive-caching.md`](../done/aggressive-caching.md): documents why the cache
   keys contain what they do. Preserve those invalidation requirements while moving
-  the cache out of `ModuleGraphOptions` and the checker internals.
+  the cache out of `GraphOptions` and the checker internals.
 
 ### 10.6 Things not to "fix"
 

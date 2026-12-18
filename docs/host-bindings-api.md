@@ -232,7 +232,7 @@ The builder:
 
 Fixture modules use ordinary checked Laminar functions to produce their checked interfaces.
 The builder then checks callers against those synthetic interfaces through the compiler-only
-`ModuleGraphOptions.moduleInterfaces` hook. Hosted bodies are checked for typing when producing
+`GraphOptions.moduleInterfaces` hook. Hosted bodies are checked for typing when producing
 interfaces, then dropped before lowering; no unchecked placeholder can execute as a function.
 Production supplies the same checked declaration schemes and `HostedOperationInput` table from
 its authorized platform contracts. The hook introduces no source syntax or ambient registration.
@@ -339,7 +339,7 @@ The Go fixture validates without `go` installed; `emitBoundary` emits the `bindi
 ## Stage-1 handoff notes
 
 - Synthetic checked module interfaces are injected through the compiler-only
-  `ModuleGraphOptions.moduleInterfaces` hook; it does not admit native names to source.
+  `GraphOptions.moduleInterfaces` hook; it does not admit native names to source.
 - Operation signatures are checked against `program.hostedDeclarations` at the public validator,
   so later production callers cannot bypass consistency checks by skipping the fixture builder.
 - Production must establish declaration authority and opaque representation visibility. This
