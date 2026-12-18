@@ -4,3 +4,4 @@ coverage/
 
 dist/
 test/ts/results/
+laminar_generated/

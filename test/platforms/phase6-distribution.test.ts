@@ -377,6 +377,30 @@ describe('bundle archive', () => {
             expect((error as DistributionError).message).toMatch(pattern);
         });
 
+    it('ignores laminar_generated directories at any depth', () => {
+        const dirty = tmp('laminar-dist-generated-');
+        const clean = tmp('laminar-dist-generated-clean-');
+        for (const root of [dirty, clean]) {
+            writeFileSync(join(root, 'a.txt'), 'one');
+            mkdirSync(join(root, 'laminar_generated'));
+            writeFileSync(join(root, 'laminar_generated/program.ts'), 'derived');
+            mkdirSync(join(root, 'host/go/laminar_generated/bindings'), { recursive: true });
+            writeFileSync(join(root, 'host/go/laminar_generated/bindings/bindings.go'), 'derived');
+            // A sibling directory whose name merely starts the same way is still content.
+            mkdirSync(join(root, 'host/go/laminar_generatedish'));
+            writeFileSync(join(root, 'host/go/laminar_generatedish/note.txt'), 'note');
+        }
+        rmSync(join(clean, 'laminar_generated'), { recursive: true });
+        rmSync(join(clean, 'host/go/laminar_generated'), { recursive: true });
+        const dirtyFiles = unpackBundle(packDirectory(dirty)).map((file) => file.path);
+        expect(dirtyFiles).not.toContain('laminar_generated/program.ts');
+        expect(dirtyFiles.some((path) => path.startsWith('host/go/laminar_generated/'))).toBe(
+            false,
+        );
+        expect(dirtyFiles).toContain('host/go/laminar_generatedish/note.txt');
+        expect(hashBytes(packDirectory(dirty))).toBe(hashBytes(packDirectory(clean)));
+    });
+
     it('refuses to pack unsafe paths, symlinks and archives over the limits', () => {
         expect(() => packBundle([{ path: '../escape', bytes: new Uint8Array() }])).toThrow(
             /navigation/,

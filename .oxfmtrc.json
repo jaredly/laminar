@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [".claude/**", "examples/*.lm.ts", "examples/generic.ts"],
+  "ignorePatterns": [".claude/**", "examples/*.lm.ts", "examples/generic.ts", "**/laminar_generated/**"],
   "tabWidth": 4,
   "singleQuote": true,
   "embeddedLanguageFormatting": "off"

@@ -21,6 +21,7 @@ import type { EmittedBoundary } from '@/src/boundary/index.ts';
 import {
     emitArtifact,
     emitProject,
+    GENERATED_BINDINGS_PATH,
     prepareProject,
     type PlatformProjectRequest,
 } from '@/src/platform-project.ts';
@@ -89,9 +90,7 @@ function expectMirrored(packageRoot: string, emitted: EmittedBoundary) {
 describe('generated files in the platform source tree', () => {
     test('ts-node writes program.ts and program-bindings.json under the package root', () => {
         const w = testPlatformWorkspace();
-        const project = prepareProject(
-            w.request('ts', { resolveTarget: () => tsTarget('test') }),
-        );
+        const project = prepareProject(w.request('ts', { resolveTarget: () => tsTarget('test') }));
         expect(project.profile).toBe('ts-node');
         expect(project.generatedSourceRoot).toBe(realpathSync(w.pf));
         const emitted = emitProject(project);
@@ -141,9 +140,7 @@ describe('generated files in the platform source tree', () => {
 
     test('go-native writes inside the authored module root', () => {
         const w = testPlatformWorkspace();
-        const project = prepareProject(
-            w.request('go', { resolveTarget: () => goNativeTarget }),
-        );
+        const project = prepareProject(w.request('go', { resolveTarget: () => goNativeTarget }));
         expect(project.profile).toBe('go-native');
         const emitted = emitProject(project);
         expect(emitted.recipe.kind).toBe('go-native');
@@ -165,9 +162,7 @@ describe('generated files in the platform source tree', () => {
 
     test('wasm-direct-node writes loader, declarations, wasm and bindings under the package root', () => {
         const w = testPlatformWorkspace();
-        const project = prepareProject(
-            w.request('wasm', { resolveTarget: () => wasmTarget() }),
-        );
+        const project = prepareProject(w.request('wasm', { resolveTarget: () => wasmTarget() }));
         expect(project.profile).toBe('wasm-direct-node');
         const emitted = emitProject(project);
         const artifact = emitArtifact(project, {
@@ -185,6 +180,45 @@ describe('generated files in the platform source tree', () => {
             expect(readFileSync(join(w.pf, path)).equals(Buffer.from(expected.bytes))).toBe(true);
         }
         expectMirrored(w.pf, emitted);
+    });
+
+    test('a dirty Go module: project files exclude the mirror and match a clean copy', () => {
+        const w = testPlatformWorkspace();
+        const clean = testPlatformWorkspace();
+        const dirty = prepareProject(w.request('go', { resolveTarget: () => goNativeTarget }));
+        const emitted = emitArtifact(dirty, {
+            destination: w.destination('out'),
+            cache: noCache,
+        });
+        expect(emitted.description.state).toBe('emitted');
+        expect(existsSync(join(w.pf, 'host/go/laminar_generated/bindings/bindings.go'))).toBe(true);
+        // Re-preparing the same workspace sees the mirror on disk, but it must not leak into
+        // the assembly inputs: the file set is exactly the clean workspace's, bytes included.
+        const dirtyAgain = prepareProject(w.request('go', { resolveTarget: () => goNativeTarget }));
+        const pristine = prepareProject(
+            clean.request('go', { resolveTarget: () => goNativeTarget }),
+        );
+        expect(dirtyAgain.files.map((file) => file.path)).toEqual(
+            pristine.files.map((file) => file.path),
+        );
+        expect(dirtyAgain.files.map((file) => file.path)).toEqual(
+            dirty.files.map((file) => file.path),
+        );
+        // The coordinator-assigned bindings file is generated from the spec, not read from the
+        // tree; every other laminar_generated path is derived output and must be absent.
+        expect(
+            dirtyAgain.files.some(
+                (file) =>
+                    file.path !== GENERATED_BINDINGS_PATH &&
+                    /(^|\/)laminar_generated\//.test(file.path),
+            ),
+        ).toBe(false);
+        // And building from the dirty tree still works.
+        const rebuilt = emitArtifact(dirtyAgain, {
+            destination: w.destination('out-again'),
+            cache: noCache,
+        });
+        expect(rebuilt.description.state).toBe('emitted');
     });
 
     test('writeGeneratedSources: false writes no laminar_generated directory', () => {
@@ -227,9 +261,7 @@ describe('generated files in the platform source tree', () => {
 
     test('repeated writes skip unchanged files', () => {
         const w = testPlatformWorkspace();
-        const project = prepareProject(
-            w.request('ts', { resolveTarget: () => tsTarget('test') }),
-        );
+        const project = prepareProject(w.request('ts', { resolveTarget: () => tsTarget('test') }));
         emitArtifact(project, { destination: w.destination('one'), cache: noCache });
         const program = join(w.pf, 'laminar_generated/program.ts');
         const fixed = new Date(1_000_000_000_000);
