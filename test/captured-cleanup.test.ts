@@ -2,7 +2,6 @@ import { indirectCallSamples } from './backend/indirect-call-samples.ts';
 import { expect, it } from 'bun:test';
 import { capturedCleanupSamples } from './backend/captured-cleanup-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
@@ -16,7 +15,6 @@ for (const sample of capturedCleanupSamples)
         const p = JSON.parse(JSON.stringify(typedProgram(sample.source)));
         verifyTypedProgram(p);
         expect<unknown>(executeTypedProgram(p)).toEqual(sample.expected);
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
         const roots = [{ unit: p.units.at(-1)!.id, arguments: [] }];
         const specialized = JSON.parse(
             JSON.stringify(specializeProgram(p, wasm32Emscripten('test'), roots).program),
@@ -154,7 +152,6 @@ for (const sample of indirectCallSamples)
     it(`emits typed indirect calls: ${sample.name}`, () => {
         const p = typedProgram(sample.source);
         expect<unknown>(executeTypedProgram(p)).toEqual(sample.expected);
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
         const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);

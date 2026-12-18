@@ -11,7 +11,7 @@ The main path through the compiler is:
 5. `src/concrete-ir/`: concrete layouts, lowering, verification and printing for C, Go and direct Wasm. The generic TypeScript backend instead lowers optimized IR without requiring concrete layouts.
 6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/` contains the target emitters.
 
-[Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. Some older experiments and evaluators remain at the root of `src/`; they are useful for comparison but are not the compiler pipeline above. The interactive hot-reload runtime is separate from this compile pipeline: `src/hot/` holds the definition table, session and adapters, and `web/hot.worker.ts` with `web/hot-driver.ts` is the browser side (see [hot reload and the live REPL](hot-reload.md)).
+[Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. The older pointer evaluator and legacy decomposition have been removed; the path above is the only checking and lowering path in `src/frontend/` and `cli/`. The interactive hot-reload runtime is separate from this compile pipeline: `src/hot/` holds the definition table, session and adapters, and `web/hot.worker.ts` with `web/hot-driver.ts` is the browser side (see [hot reload and the live REPL](hot-reload.md)).
 
 ## Parser generation
 
@@ -86,7 +86,7 @@ failures, including missing base revisions in shallow clones, select full valida
 
 | Changed input | Additional coverage or fallback |
 | --- | --- |
-| `src/systematic.test.lm`, `test/flow.test.lm` | Legacy pointer snapshots, corpus classifications, every reference/C/Go corpus batch. |
+| `src/systematic.test.lm`, `test/flow.test.lm` | Snapshot corpus classifications, every reference/C/Go corpus batch. |
 | `test/diagnostics/**/*.lm` or `.txt` | Diagnostic messages and diagnostic-code coverage. |
 | `examples/*.lm` | Reference examples, diagnostic mutations, and Go spawn/example checking. |
 | `parser-generator/self.cst` | Generator self-hosting tests. |

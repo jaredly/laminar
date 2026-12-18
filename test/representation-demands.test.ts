@@ -2,7 +2,6 @@ import { expect, it } from 'bun:test';
 import { demandSamples } from './backend/demand-samples.ts';
 import { callableFocusSamples } from './backend/callable-focus-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
@@ -21,7 +20,6 @@ function concrete(source: string) {
 for (const s of demandSamples)
     it(s.name, () => {
         expect(executeTypedProgram(typedProgram(s.source))).toEqual(s.expected);
-        expect(legacyReference(s.source)).toEqual(s.expected);
         expect(() => emitC(concrete(s.source))).not.toThrow();
     });
 it('uses ordinary lens contracts without replacement demands', () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
-import { Checker, checkFile, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printType } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
@@ -308,15 +308,14 @@ let q = bump(p)
 (q.x, q.y)}`;
         expect(run(src)).toEqual([5, 9]);
     });
-    it('agrees with the legacy decomposition', () => {
-        const ir = checkFile(
+    it('fills omitted defaults at lowering, in declaration order', () => {
+        const { program } = checkTypedFile(
             parseFile(`type P := {x: Int = 1, y: Int}
 {let {x, y} = P.{y: 2}
 (x, y)}`),
-        ).ir;
+        );
         // The tuple is the constructed record in name order: the default x then the written y.
-        expect(JSON.stringify(ir)).toContain('"value":1');
-        expect(JSON.stringify(ir)).toContain('"value":2');
+        expect(executeTypedProgram(program)).toEqual([1, 2]);
     });
 });
 
@@ -347,9 +346,10 @@ fn bumpx(~{x, y}) {
 }`),
         ).toEqual(6);
     });
-    it('goes through the legacy decomposition too', () => {
-        const file = parseFile('{\n let {y, x} = {x: 1, y: 2}\n (y, x)\n}');
-        expect(() => checkFile(file)).not.toThrow();
+    it('checks as well as executes a destructuring block', () => {
+        expect(() =>
+            checkTypedFile(parseFile('{\n let {y, x} = {x: 1, y: 2}\n (y, x)\n}')),
+        ).not.toThrow();
     });
 });
 
@@ -402,9 +402,7 @@ describe('records: attribute access', () => {
 }`;
         expect(run(src)).toEqual([2, 10]);
     });
-    it('is not available to the legacy decomposition', () => {
-        const file = parseFile('{\n let r = {x: 1}\n r.x\n}');
-        expect(checkFile(file).expressions).toHaveLength(1);
-        expect(() => checkFile(file).ir).toThrow('legacy');
+    it('checks a bare field read', () => {
+        expect(checkTypedFile(parseFile('{\n let r = {x: 1}\n r.x\n}')).program).toBeDefined();
     });
 });

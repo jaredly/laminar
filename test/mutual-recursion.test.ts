@@ -14,12 +14,7 @@ import { buildAndRun } from '../src/backends/c/build.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
-import {
-    Checker,
-    checkFile,
-    checkTypedFile,
-    type CheckedExpression,
-} from '../src/frontend/check.ts';
+import { Checker, checkTypedFile, type CheckedExpression } from '../src/frontend/check.ts';
 import { dualMode, pureMode, type Mode, type Policy } from '../src/frontend/mode.ts';
 import { runTests } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
@@ -919,7 +914,6 @@ fn a(~p, n) {
         expect(() => checker.publish(members[0]!)).toThrow('published whole');
         expect(() => checker.publishGroup([members[0]!, members[0]!])).toThrow('published whole');
         expect(() => fresh(pureMode).publishGroup(members)).toThrow('owned');
-        expect(() => checker.lower(members[0]!)).toThrow('mutual recursion');
         expect(checker.definitions.has('even')).toBe(false);
         checker.publishGroup(members);
         expect(checker.definitions.has('odd')).toBe(true);
@@ -1272,11 +1266,11 @@ fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }`),
         ).toEqual(['before: ok', 'between: ok']);
     });
 
-    it('leaves the legacy lowering to what it can express', () => {
-        const file = (source: string) => checkFile(items(source) as never);
-        expect(() => file('fn a() { b() }\nfn b() { 1 }').ir).toThrow('later definition');
-        expect(() => file('fn b() { 1 }\nfn a() { b() }').ir).not.toThrow();
-        expect(file('a()\nfn a() { 1 }').expressions.length).toBe(2);
+    it('parses a call that precedes the definition it uses', () => {
+        expect(parseSource('a()\nfn a() { 1 }').items.map((i) => i.kind)).toEqual([
+            'valid',
+            'valid',
+        ]);
     });
 
     it('reports each independent mistake once, in the order of the source', () => {

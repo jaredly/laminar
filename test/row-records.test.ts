@@ -7,7 +7,7 @@ import { rmSync } from 'node:fs';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
-import { Checker, checkFile } from '../src/frontend/check.ts';
+import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
@@ -348,13 +348,13 @@ describe('row records: execution', () => {
         // A base that is not a place runs where it is written.
         expect(output).toEqual(['base', 'one', 'base', 'two']);
     });
-    it('is not available to the legacy decomposition', () => {
+    it('checks spread construction and rest patterns', () => {
         for (const source of [
             '{...{a: 1}, b: 2}',
             '{\n let {a} = {a: 1, b: 2}\n a\n }',
             '{\n let {...r} = {a: 1}\n r\n }',
         ])
-            expect(() => checkFile(items(source)).ir).toThrow('legacy');
+            expect(() => checkTypedFile(items(source))).not.toThrow();
     });
 });
 

@@ -2,7 +2,6 @@ import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
@@ -14,7 +13,6 @@ import { callableStorageSamples } from './backend/callable-storage-samples.ts';
 for (const sample of callableStorageSamples) {
     it(`retains callable aggregate provenance: ${sample.name}`, () => {
         const p = typedProgram(sample.source);
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
         expect(executeTypedProgram(p)).toEqual(sample.expected);
         const source = specializeProgram(p, wasm32Emscripten('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },

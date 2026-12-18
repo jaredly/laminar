@@ -5,7 +5,7 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { FlatItem, Linear } from '../src/frontend/ast.ts';
 import { dualMode } from '../src/frontend/mode.ts';
-import { Checker, checkFile } from '../src/frontend/check.ts';
+import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import {
     Solver,
     TypeDiagnostic,
@@ -16,7 +16,8 @@ import {
     printType,
     printScheme,
 } from '../src/frontend/types.ts';
-import { runSnapshot } from './fixtures.ts';
+import { typedProgram } from './backend/typed-program.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
 
 function parse(source: string): FlatItem[] {
     return readLines(source).nodes.map((node) => {
@@ -446,19 +447,17 @@ describe('checked compilation', () => {
         rejects('fn id(x) true', 'duplicate-definition', checker);
     });
     it('checks generic signatures rigidly and accepts valid flow signatures', () => {
-        const good = parse('id :: (a) => a\nfn id(x) x');
-        expect(checkFile(good).ir).toHaveLength(1);
-        expect(() => checkFile(parse('bad :: (a) => a\nfn bad(x) {x + 1}'))).toThrow(
-            TypeDiagnostic,
-        );
-        expect(checkFile(parse('take :: (a/()) => a\nfn take(~x) {x := ()}')).ir).toHaveLength(1);
-        expect(checkFile(parse('inc :: (~Float) => ()\nfn inc(~x) {x := x + 1}')).ir).toHaveLength(
-            1,
-        );
+        const checked = (source: string) => checkTypedFile(parse(source)).program.units;
+        expect(checked('id :: (a) => a\nfn id(x) x')).toHaveLength(1);
+        expect(() => checked('bad :: (a) => a\nfn bad(x) {x + 1}')).toThrow(TypeDiagnostic);
+        expect(checked('take :: (a/()) => a\nfn take(~x) {x := ()}')).toHaveLength(1);
+        expect(checked('inc :: (~Float) => ()\nfn inc(~x) {x := x + 1}')).toHaveLength(1);
     });
     it('diagnoses mismatched and orphan declarations without publishing failures', () => {
-        expect(() => checkFile(parse('other :: (a) => a\nfn id(x) x'))).toThrow(TypeDiagnostic);
-        expect(() => checkFile(parse('other :: Float'))).toThrow(TypeDiagnostic);
+        expect(() => checkTypedFile(parse('other :: (a) => a\nfn id(x) x'))).toThrow(
+            TypeDiagnostic,
+        );
+        expect(() => checkTypedFile(parse('other :: Float'))).toThrow(TypeDiagnostic);
         const checker = new Checker();
         expect(() =>
             checker.define(expression('fn bad(x) x(x)') as Linear & { type: 'fn' }),
@@ -472,54 +471,34 @@ describe('checked compilation', () => {
         ).not.toThrow();
         rejects('fn loop(x) loop([x])', 'infinite-type');
     });
-    it('keeps lowering tied to a successful check and its source snapshot', () => {
-        const checker = new Checker(),
-            ast = expression('1');
-        const checked = checker.check(ast);
-        if (ast.type === 'number') ast.value = 99;
-        expect(checker.lower(checked)).toMatchObject({ type: 'const', value: 1 });
-        expect(() => new Checker().lower(checked)).toThrow();
-    });
-    it('checks and executes snapshot bodies with unchanged IR', () => {
-        const source = `fn take(~x) {x := ()}
-{
-    let x = 1
-    (take(~x), x)
-}
-(1, ())`;
-        const unchecked = runSnapshot(source, 'in-memory');
-        const checked = runSnapshot(source, 'in-memory', false, { checked: true });
-        expect(checked.testResults.every((r) => !r.failure)).toBe(true);
-        expect(checked.text).toBe(unchecked.text);
-    });
     it('executes checked type-changing tuple aliases and computed lenses', () => {
-        const source = `{
+        const checked = (source: string, expected: unknown) =>
+            expect(executeTypedProgram(typedProgram(source)) as unknown).toEqual(expected);
+        checked(
+            `{
     let x = (1, 2)
     {
         let (a, b) = ~x
         a := true
     }
     x
-}
-(true, 2)
-{
+}`,
+            [true, 2],
+        );
+        checked(
+            `{
     let x = (1, 2)
     fst(~x) := true
     x
-}
-(true, 2)`;
-        const checked = runSnapshot(source, 'in-memory', false, { checked: true });
-        expect(checked.testResults).toHaveLength(2);
-        expect(checked.testResults.every((r) => !r.failure)).toBe(true);
-        expect(checked.text).toBe(runSnapshot(source, 'in-memory').text);
-    });
-    it('rejects a bad expected result before executing either side', () => {
-        const result = runSnapshot('{let x = 1\n x}\ntrue', 'in-memory', false, { checked: true });
-        expect(result.testResults[0].failure).toBeInstanceOf(TypeDiagnostic);
-        expect(result.text).not.toContain('ir->');
+}`,
+            [true, 2],
+        );
     });
     it('moves closure captures by value, retaining the alias storage for restoration', () => {
-        const source = `{
+        const checked = (source: string, expected: unknown) =>
+            expect(executeTypedProgram(typedProgram(source)) as unknown).toEqual(expected);
+        checked(
+            `{
     let x = 1
     let f = {
         let y = ~x
@@ -528,17 +507,17 @@ describe('checked compilation', () => {
         f
     }
     (f(()), x)
-}
-(1, 2)
-{
+}`,
+            [1, 2],
+        );
+        checked(
+            `{
     let x = 1
     let f = fn (()) x
     f(())
-}
-1`;
-        const checked = runSnapshot(source, 'in-memory', false, { checked: true });
-        expect(checked.testResults).toHaveLength(2);
-        expect(checked.testResults.map((r) => r.failure)).toEqual([undefined, undefined]);
+}`,
+            1,
+        );
     });
     it('captures first-class callees used inside lens expressions by value', () => {
         const source = `{
@@ -549,19 +528,17 @@ describe('checked compilation', () => {
     let x = 1
     g(~x) := true
     x
-}
-true`;
-        const result = runSnapshot(source, 'in-memory', false, { checked: true });
-        expect(result.testResults.map((r) => r.failure)).toEqual([undefined]);
+}`;
+        expect(executeTypedProgram(typedProgram(source))).toBe(true);
     });
 });
 
 describe('type declarations', () => {
     const definition = (source: string, name: string) =>
-        printType(checkFile(parse(source)).definitions.get(name)!.body);
+        printType(checkTypedFile(parse(source)).definitions.get(name)!.body);
     const rejectsFile = (source: string, code: string) => {
         try {
-            checkFile(parse(source));
+            checkTypedFile(parse(source));
             throw new Error('Expected type error');
         } catch (e) {
             expect(e).toBeInstanceOf(TypeDiagnostic);

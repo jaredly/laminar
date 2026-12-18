@@ -39,11 +39,7 @@ const selectedTests = (path: string) => selection(path).commands.flat();
 test('dynamic inputs select all file-read consumers and standalone benchmark gates', () => {
     for (const path of ['src/systematic.test.lm', 'test/flow.test.lm'])
         expect(selectedTests(path)).toEqual(
-            expect.arrayContaining([
-                './test/pointers.test.ts',
-                './test/corpus.test.ts',
-                './test/corpus/',
-            ]),
+            expect.arrayContaining(['./test/corpus.test.ts', './test/corpus/']),
         );
     for (const path of [
         'test/diagnostics/codes/unbound-name.lm',
@@ -74,7 +70,6 @@ test('dynamic inputs select all file-read consumers and standalone benchmark gat
 test('shared infrastructure, toolchains, unknown inputs, new modules and removals require full validation', () => {
     for (const path of [
         'test/backend/lm-corpus.ts',
-        'test/fixtures.ts',
         'test/run-tier.ts',
         'test/changed.ts',
         'src/build.ts',

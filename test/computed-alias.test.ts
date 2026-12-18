@@ -1,6 +1,5 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
@@ -13,7 +12,6 @@ for (const sample of computedAliases)
         const artifact = JSON.parse(JSON.stringify(typedProgram(sample.source)));
         verifyTypedProgram(artifact);
         expect(executeTypedProgram(artifact)).toEqual(sample.expected);
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
     });
 for (const [body, code] of [
     ['pair', 'use-while-borrowed'],
@@ -60,7 +58,6 @@ it('preserves empty slots when a tuple lens becomes a persistent alias', () => {
         true,
         2,
     ]);
-    expect(legacyReference(source)).toEqual([true, 2]);
 });
 
 it('requires computed alias restoration and rejects premature release', () => {
@@ -111,7 +108,6 @@ it('retains one active loan identity for multiple projections of the same owner'
         true,
         false,
     ]);
-    expect(legacyReference(source)).toEqual([true, false]);
 });
 
 it('rejects an overlapping move and refill even when the final owner type is unchanged', () => {

@@ -5,7 +5,6 @@ import { nativeJoinSamples } from './backend/native-join-samples.ts';
 import { expect, it } from 'bun:test';
 import { callableJoinSamples } from './backend/callable-join-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
@@ -33,7 +32,6 @@ for (const sample of [
     it(`normalizes callable joins: ${sample.name}`, () => {
         const p = typedProgram(sample.source);
         expect<unknown>(executeTypedProgram(p)).toEqual(sample.expected);
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
         const c = JSON.parse(
             JSON.stringify(
                 compileConcreteProgram(p, wasm32Emscripten('test'), [

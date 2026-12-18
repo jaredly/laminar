@@ -4,7 +4,6 @@ import { specializeProgram } from '../src/specialize/specialize.ts';
 import { expect, it } from 'bun:test';
 import { deferredStorageSamples } from './backend/deferred-storage-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
@@ -13,7 +12,6 @@ import { emitC } from '../src/backends/c/emit.ts';
 for (const sample of deferredStorageSamples)
     it(sample.name, () => {
         const p = typedProgram(sample.source);
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
         expect(executeTypedProgram(p)).toEqual(sample.expected);
         const specialized = specializeProgram(p, wasm32Emscripten('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
@@ -65,7 +63,6 @@ it('normalizes deferred replacement of divergent storage', () => {
  focus := 2}
  x}`;
     const p = typedProgram(source);
-    expect(legacyReference(source)).toEqual(2);
     expect(executeTypedProgram(p)).toEqual(2);
     expect(() =>
         compileConcreteProgram(p, wasm32Emscripten('test'), [
@@ -91,7 +88,6 @@ for (const condition of ['true', 'false'])
  focus := true}
  (f(), x)}`;
         const p = typedProgram(source);
-        expect(legacyReference(source)).toEqual([condition === 'true' ? 9 : 3, true]);
         expect(executeTypedProgram(p)).toEqual([condition === 'true' ? 9 : 3, true]);
         expect(() =>
             compileConcreteProgram(p, wasm32Emscripten('test'), [
@@ -113,7 +109,6 @@ it('normalizes distinct cleanup callable provenance with matching result types',
  focus := true}
  (f(), x)}`;
     const p = typedProgram(source);
-    expect(legacyReference(source)).toEqual([9, true]);
     expect(executeTypedProgram(p)).toEqual([9, true]);
     expect(() =>
         compileConcreteProgram(p, wasm32Emscripten('test'), [
@@ -155,7 +150,6 @@ it('completes callee-local replacement restoration before escape', () => {
  let old = select(true, fn () a, fn () b, ~x) := true
  (old, x)}`;
     const p = typedProgram(source);
-    expect(legacyReference(source)).toEqual([1, true]);
     expect(executeTypedProgram(p)).toEqual([1, true]);
     expect(() =>
         compileConcreteProgram(p, wasm32Emscripten('test'), [

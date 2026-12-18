@@ -3,7 +3,7 @@ import { checkSource, CompileError, runTests } from './backend/checked-source.ts
 import { isHostService } from '../src/host-services.ts';
 import { expect, it } from 'bun:test';
 
-import { Checker, checkFile, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import { builtinMemberBindings, builtinSourceBindings } from '../src/frontend/builtin-modules.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
@@ -154,9 +154,12 @@ it('installs source aliases separately from native contracts and local dependenc
         checker.imports.length,
     );
     expect(executeTypedProgram(checkTypedFile(file('Bool.not(false)')).program)).toBe(true);
-    // The legacy decomposition also uses the existing native spelling.
-    expect(JSON.stringify(checkFile(file('Bool.not(false)')).ir)).toContain('"text":"not"');
-    expect(JSON.stringify(checkFile(file('Bool.not(false)')).ir)).not.toContain('Bool.not');
+    // The lowered call imports the existing native spelling, not the qualified name.
+    const lowered = JSON.stringify(
+        checkTypedFile(file('Bool.not(false)')).program.units.at(-1)!.entry,
+    );
+    expect(lowered).toContain('"native/not"');
+    expect(lowered).not.toContain('Bool.not');
 });
 
 it('preserves explicit custom environments without inventing targets from qualified names', () => {

@@ -11,8 +11,6 @@ import {
     type TestItem,
     type TypeDecl,
 } from './ast.ts';
-import { linearToExpr, type Scope } from '../decompose.ts';
-import type { Expr } from '../expr.ts';
 import {
     Group,
     Inferencer,
@@ -39,8 +37,6 @@ import {
     type Scheme,
     type Ty,
 } from './types.ts';
-import { desugarRecords } from './desugar-records.ts';
-import { literalToLinear } from './literal-data.ts';
 import { verifyElaboration } from './verify-elaboration.ts';
 import {
     OPENED,
@@ -1119,45 +1115,6 @@ export class Checker {
     private duplicate(name: string, loc: number): TypeDiagnostic {
         return new TypeDiagnostic('duplicate-definition', loc, `Definition ${name} already exists`);
     }
-    lower(expression: CheckedExpression): Expr {
-        const stored = this.checked.get(expression);
-        if (!stored) throw new Error('Expression was not checked by this checker');
-        if (stored.group.length > 1)
-            throw new Error('The legacy decomposition cannot express mutual recursion');
-        const scope: Scope = Object.fromEntries(
-            stored.names.map((name) => {
-                const definition = this.definitionIds.get(name);
-                return [
-                    name,
-                    {
-                        type: 'builtin',
-                        ...(definition?.startsWith('native/') ? { name: definition.slice(7) } : {}),
-                    },
-                ];
-            }),
-        );
-        if (stored.ast.type === 'fn' && stored.ast.name)
-            scope[stored.ast.name] = { type: 'builtin' };
-        const types = new Map(stored.elaboration.nodes.map((n) => [n.id, n.type]));
-        const fieldCount = (node: object) => {
-            const type = types.get((node as { nodeId: string }).nodeId);
-            if (type?.tag !== 'plain' || type.value.tag !== 'record') return undefined;
-            return type.value.rest ? Infinity : type.value.fields.length;
-        };
-        const defaults = new Map(
-            (stored.elaboration.recordDefaults ?? []).map((d) => [d.node, d.fields]),
-        );
-        const fieldDefaults = (node: object) => {
-            const found = defaults.get((node as { nodeId: string }).nodeId);
-            if (!found) return undefined;
-            const loc = (node as { loc?: number }).loc ?? 0;
-            return found.map((f) => ({ name: f.name, value: literalToLinear(f.value, loc) }));
-        };
-        return linearToExpr(
-            { scope, counter: { current: 0 } },
-            desugarRecords(stored.ast, fieldCount, fieldDefaults),
-        );
-    }
     lowerTyped(expression: CheckedExpression): IRUnit {
         const stored = this.checked.get(expression);
         if (!stored) throw new Error('Expression was not checked by this checker');
@@ -1328,48 +1285,16 @@ export class Checker {
         return published;
     }
 
-    define(
-        ast: Linear & { type: 'fn' },
-        declaration?: Decl,
-    ): { checked: CheckedExpression; ir: Expr } {
+    define(ast: Linear & { type: 'fn' }, declaration?: Decl): { checked: CheckedExpression } {
         if (!ast.name)
             throw new TypeDiagnostic('unnamed-definition', ast.loc, 'Definition needs a name');
         const checked = this.check(ast, declaration);
-        const ir = this.lower(checked);
         this.publish(checked);
-        return { checked, ir };
+        return { checked };
     }
 }
 
-/**
- * Check the entire source file before decomposing any item. Its types and functions may
- * refer to each other in any order; the results are in the order of the file.
- */
-export function checkFile(
-    file: File,
-    environment: TypeEnvironment | undefined = undefined,
-    unitId = 'unit',
-): {
-    expressions: CheckedExpression[];
-    ir: Expr[];
-    definitions: TypeEnvironment;
-} {
-    const { checker, expressions, refersAhead } = checkItems(file, environment, unitId);
-    return {
-        expressions,
-        // Lowered on demand: the legacy decomposition cannot express every checked program.
-        get ir() {
-            if (refersAhead)
-                throw new Error(
-                    'The legacy decomposition cannot express a reference to a later definition',
-                );
-            return expressions.map((e) => checker.lower(e));
-        },
-        definitions: checker.definitions,
-    };
-}
-
-/** Checked, verified generic IR, with no legacy decomposition or source re-inference. */
+/** Checked, verified generic IR for a whole file, in the order of the file. */
 export function checkTypedFile(
     file: File,
     environment: TypeEnvironment | undefined = undefined,
@@ -1394,7 +1319,6 @@ function checkItems(
 ): {
     checker: Checker;
     expressions: CheckedExpression[];
-    refersAhead: boolean;
 } {
     const checker = new Checker(environment, unitId);
     const orphaned = (declaration: Decl) =>
@@ -1431,9 +1355,6 @@ function checkItems(
         checker,
         // Holes are the items that give no expression.
         expressions: checked.filter(() => true),
-        refersAhead: [...prepared.functions.values(), ...prepared.uses.values()].some((node) =>
-            node.functions.some((to) => to > node.index),
-        ),
     };
 }
 

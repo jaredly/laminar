@@ -39,7 +39,7 @@ export function changedFiles(root: string, base: string): Change[] {
 }
 
 const tier = (name: string, ...args: string[]) => ['test/run-tier.ts', name, ...args];
-const corpus = ['./test/pointers.test.ts', './test/corpus.test.ts', './test/corpus/'];
+const corpus = ['./test/corpus.test.ts', './test/corpus/'];
 const diagnostics = ['./test/diagnostics.test.ts', './test/diagnostics-coverage.test.ts'];
 const examples = [
     './test/examples.test.ts',

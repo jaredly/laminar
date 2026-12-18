@@ -5,7 +5,6 @@ import { Checker } from '../src/frontend/check.ts';
 import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
@@ -23,7 +22,6 @@ for (const sample of samples)
         const p = JSON.parse(JSON.stringify(typedProgram(sample.source)));
         verifyTypedProgram(p);
         expect(executeTypedProgram(p)).toEqual(sample.expected);
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
     });
 for (const [source, code] of [
     [
@@ -130,7 +128,6 @@ for (const [condition, count] of [
             `fn counted(~(p, count)) ~{count := count + 1\n first(~p)}\n{let p = (1, 2)\n let count = 0\n {let f = ~{match ${condition} {true -> counted(~(p, count)); false -> {count := count + 10\n first(~p)}}}\n f := true}\n (p, count)}`;
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
         expect(executeTypedProgram(p)).toEqual([[true, 2], count]);
-        expect(legacyReference(source)).toEqual([[true, 2], count]);
     });
 
 it('defers selected branch closure disposal until restoration', () => {
@@ -147,7 +144,6 @@ it('defers selected branch closure disposal until restoration', () => {
         }),
     ).toBe(true);
     expect(events).toEqual(['swap', 'dispose']);
-    expect(legacyReference(source)).toBe(true);
 });
 
 function lensCase(p: ReturnType<typeof typedProgram>) {
@@ -203,13 +199,11 @@ it('retains storage across nested branch selections', () => {
         '{let f = ~{match true {flag -> {match flag {true -> {let n = 1\n n}; false -> {let n = 2\n n}}}}}\n f := true}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     expect(executeTypedProgram(p)).toBe(1);
-    expect(legacyReference(source)).toBe(1);
 });
 
 it('releases owned legacy branch storage after restoration', () => {
     const source = '{{let f = ~{match true {flag -> {let n = 1\n n}}}\n f := true}\n heapsize()}';
     expect(executeTypedProgram(typedProgram(source))).toBe(0);
-    expect(legacyReference(source)).toBe(0);
 });
 
 it('retains and independently validates branch restoration states', () => {

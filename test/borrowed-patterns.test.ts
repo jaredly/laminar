@@ -1,24 +1,14 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 
 import { borrowedNominalSamples as samples, rowType } from './backend/nominal-pattern-samples.ts';
-/** A variant as the legacy evaluator spells it. */
-function legacyShape(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(legacyShape);
-    const variant = value as { kind?: string; name?: string; items?: unknown[] };
-    return variant?.kind === 'variant'
-        ? { type: variant.name, args: variant.items!.map(legacyShape) }
-        : value;
-}
 for (const [name, source, expected] of samples)
     it(name, () => {
         const artifact = JSON.parse(JSON.stringify(typedProgram(source)));
         verifyTypedProgram(artifact);
         expect<unknown>(executeTypedProgram(artifact)).toEqual(expected);
-        expect<unknown>(legacyReference(source)).toEqual(legacyShape(expected));
     });
 
 import { TypeDiagnostic } from '../src/frontend/types.ts';
@@ -113,7 +103,6 @@ for (const sample of borrowedPatternSamples)
         expect<unknown>(executeTypedProgram(JSON.parse(JSON.stringify(p)))).toEqual(
             sample.expected,
         );
-        expect(legacyReference(sample.source)).toEqual(sample.expected);
         const concrete = compileConcreteProgram(p, wasm32Emscripten('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
@@ -171,7 +160,6 @@ for (const source of [
         const p = JSON.parse(JSON.stringify(typedProgram(rowType + source)));
         const expected = { kind: 'variant', name: 'Row', items: [2, 2] };
         expect<unknown>(executeTypedProgram(p)).toEqual(expected);
-        expect<unknown>(legacyReference(rowType + source)).toEqual(legacyShape(expected));
     });
 
 it('preserves selected reconstruction identities inside constructor-pattern parameters', () => {
@@ -181,7 +169,6 @@ it('preserves selected reconstruction identities inside constructor-pattern para
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     const expected = { kind: 'variant', name: 'Row', items: [1, [3]] };
     expect<unknown>(executeTypedProgram(p)).toEqual(expected);
-    expect<unknown>(legacyReference(source)).toEqual(legacyShape(expected));
 });
 
 for (const source of [

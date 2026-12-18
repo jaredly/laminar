@@ -10,7 +10,6 @@ import type { Elaboration } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { elaborateSource } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { Solver, con, fn, plain } from '../src/frontend/types.ts';
 import {
@@ -42,8 +41,6 @@ for (const sample of backendCorpus)
     it(`executes typed IR: ${sample.name}`, () => {
         const ir = program(sample.source);
         expect(executeTypedProgram(ir) as unknown).toEqual(sample.expected);
-        if ((sample as { legacy?: boolean }).legacy !== false)
-            expect(executeTypedProgram(ir) as unknown).toEqual(legacyReference(sample.source));
     });
 
 function allInstructions(p: TypedProgram): Instruction[] {
@@ -117,21 +114,6 @@ it('verifies lens restoration independently of cleanup annotations', () => {
     expect(() => verifyTypedProgram(ir)).toThrow(BackendDiagnostic);
 });
 
-for (const source of [
-    '{let x = 1\n x := x + 1}',
-    '{let x = 1\n x := x := true}',
-    '{let x = 1\n {let y = ~x\n {let z = ~y\n z := true}}\n x}',
-    '{let x = 1\n {let y = ~x\n match true {true -> {y\n ()}; false -> ()}\n y := true}\n x}',
-    'match [1, 2] {[x, ...xs] -> x; [] -> 0}',
-    'fn view(~x) ~x\n{let x = 1\n view(~x) := true\n x}',
-    'fn view(~(a, b)) ~(b, a)\n{let x = (1, 2)\n view(~x) := (true, false)\n x}',
-    '{let g = {let f = fn (~x) ~x\n fn (~y) ~f(~y)}\n let x = 1\n g(~x) := true\n x}',
-    'fn unit(~x) ~()\n{let x = 1\n unit(~x) := ()\n x}',
-])
-    it(`differential typed execution: ${source.slice(0, 45)}`, () => {
-        expect(executeTypedProgram(program(source)) as unknown).toEqual(legacyReference(source));
-    });
-
 it('drops unused closure environments on the right branch without duplicating captures', () => {
     for (const condition of ['true', 'false']) {
         const ir = program(
@@ -166,8 +148,7 @@ it('has an owned typed lowering API and a whole-file typed path', () => {
 });
 
 it('materializes empty unit focuses at call boundaries without reading uninitialized storage', () => {
-    // The legacy evaluator cannot structuredClone its private deleted sentinel.
-    // This expectation follows the checked flow contract rather than that runtime representation.
+    // The expectation follows the checked flow contract.
     expect(executeTypedProgram(program('{let x = ()\n x\n dup(~x)}'))).toBeNull();
 });
 

@@ -1,8 +1,7 @@
-import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FlatItem, Linear } from '../src/frontend/ast.ts';
+import type { FlatItem, Linear } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import type { Elaboration, SemanticType } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
@@ -13,7 +12,8 @@ import {
     targetKey,
     wasm32Emscripten,
 } from '../src/backend/target.ts';
-import { dupAt, evalExpr, type Ctx, type Pointer } from '../src/eval.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 
 function parse(source: string): FlatItem[] {
@@ -212,43 +212,19 @@ for (const sample of backendCorpus)
         }
     });
 
-for (const sample of backendCorpus.filter((s) => (s as { legacy?: boolean }).legacy !== false))
+for (const sample of backendCorpus)
     it(`acceptance reference result: ${sample.name}`, () => {
-        const builtins: Ctx['builtins'] = {
-            '+': (_: Ctx, a: number, b: number) => a + b,
-            '-': (_: Ctx, a: number, b: number) => a - b,
-            dup: (ctx: Ctx, p: Pointer) => dupAt(ctx, p, 0),
-            fst: (_: Ctx, p: Pointer) => [
-                p.type === 'tuple' ? p.items[0] : { ...p, path: [...p.path, 0] },
-                () => null,
-            ],
-        };
-        const context: Ctx = {
-            builtins,
-            scopes: [{ bindings: {} }],
-            stack: [{ values: [], id: 'root' }],
-            heap: { lid: 0, data: {} },
-        };
-        const checker = new Checker();
-        let declaration: Decl | undefined, result: unknown;
-        for (const ast of parse(sample.source)) {
-            if (ast.type === 'decl') {
-                declaration = ast;
-                continue;
-            }
-            if (isTypeDecl(ast)) {
-                checker.addType(ast);
-                continue;
-            }
-            const checked = checker.check(ast, declaration);
-            result = evalExpr(context, checker.lower(checked));
-            if (ast.type === 'fn' && ast.name) {
-                builtins[ast.name] = result;
-                checker.publish(checked);
-            }
-            declaration = undefined;
-        }
-        expect(result).toEqual(sample.expected);
+        const { checker, results } = elaborate(sample.source, `corpus/${sample.name}`);
+        expect(
+            executeTypedProgram(
+                lowerTypedProgram(
+                    results,
+                    checker.imports,
+                    undefined,
+                    checker.platformSelection?.authority,
+                ),
+            ) as unknown,
+        ).toEqual(sample.expected);
     });
 
 it('keys concrete caches by explicit target data rather than the build host', () => {

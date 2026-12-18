@@ -1,7 +1,6 @@
 import { expect, it } from 'bun:test';
 import { abiMigrationSamples, enabledMilestones } from './backend/abi-migration-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
@@ -11,7 +10,6 @@ for (const sample of abiMigrationSamples) {
     const enabled = enabledMilestones.includes(sample.milestone);
     (enabled ? it : it.skip)(`${sample.milestone}: ${sample.name}`, () => {
         const p = typedProgram(sample.source);
-        expect<unknown>(legacyReference(sample.source)).toEqual(sample.expected);
         expect<unknown>(executeTypedProgram(p)).toEqual(sample.expected);
         const c = JSON.parse(
             JSON.stringify(

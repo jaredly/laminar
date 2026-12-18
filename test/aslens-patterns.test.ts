@@ -1,7 +1,6 @@
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
@@ -13,7 +12,6 @@ for (const [name, source, expected] of samples)
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
         verifyTypedProgram(p);
         expect<unknown>(executeTypedProgram(p)).toEqual(expected);
-        expect(legacyReference(source)).toEqual(expected);
         const specialized = specializeProgram(p, wasm32Emscripten('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
@@ -66,7 +64,6 @@ it('restores borrowed lexical storage from owned constructor fields', () => {
         'fn tail(~r) ~{lens Row.Row(h, t) <- r\n r := t}\n {let r = Row.Row(1, [2])\n tail(~r) := Row.Row(2, [3])\n r}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     expect<unknown>(executeTypedProgram(p)).toEqual([3]);
-    expect(legacyReference(source)).toEqual([3]);
 });
 
 for (const [source, code, message] of [
