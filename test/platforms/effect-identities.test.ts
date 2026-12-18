@@ -16,7 +16,6 @@ const split = (
     graph: parts.graph,
     check,
     authority: parts.authority,
-    itemCache: undefined,
 });
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const declaration = `type Hidden := {}

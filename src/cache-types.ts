@@ -8,9 +8,10 @@
 // `ItemBacking` tiers (directory, IndexedDB, prebuilt, tiered) sit behind `CacheStore` through
 // `ItemBackingStore`, which keeps their `EncodedItem` codec.
 //
-// Types and a small adapter only: no call site uses these yet, and the later phases of the plan
-// wire them. Note the unrelated `CacheStore` type in `cache-command.ts`, which names a store the
-// `laminar cache` command reports and clears; it is a different thing and keeps its name.
+// Types and small adapters. `GroupMemo` and `LoweringMemo` are what the checker and lowerer see
+// (phase 4); the optimization and emit slots are wired by later phases. Note the unrelated
+// `CacheStore` type in `cache-command.ts`, which names a store the `laminar cache` command
+// reports and clears; it is a different thing and keeps its name.
 import type { ItemBacking } from './item-cache.ts';
 import type { CheckedItem, EncodedItem } from './item-codec.ts';
 import type { EmitCache } from './emit-cache.ts';
@@ -69,10 +70,42 @@ function isEncodedItem(value: unknown): value is EncodedItem {
 
 /**
  * The check layer's memo: a checked item group by its key. The key and the codec are the check
- * layer's; `ItemCache` plays this role until the plan's later phases attach a `CheckMemo` at the
- * `analyzeProgram` boundary.
+ * layer's; `GroupMemo` is the checker's view of it during phase 4, until later phases attach a
+ * `CheckMemo` at the `analyzeProgram` boundary.
  */
 export type CheckMemo = Memo<string, CheckedItem>;
+
+/**
+ * What the check layer may use of a host's cache: checked groups by key, the counts the checker
+ * updates, the version mixed into every key, and the hand-off of a definition's key to the
+ * lowering side. `ItemCache` is the concrete store a host creates; `groupMemoOf` adapts it.
+ */
+export interface GroupMemo {
+    /** The build of the compiler, mixed into every key (`unitSalt`). */
+    readonly version: string;
+    /** What the check has done: the checker counts hits, misses, stores and rebases. */
+    readonly stats: GroupMemoStats;
+    /** The checked item held under `key`, if any. */
+    lookup(key: string): CheckedItem | undefined;
+    /** Keep `item` under `key`. */
+    store(key: string, item: CheckedItem): void;
+    /** Tell the lowering side what key a definition's content is held under. */
+    identify(definition: AnalysisDefinition, key: string): void;
+    /** `to` is `from` with only what the key already says changed (display names, location). */
+    derive(from: AnalysisDefinition, to: AnalysisDefinition): void;
+}
+
+/** The counts of `GroupMemo`: what the checker adds to as it restores and stores groups. */
+export type GroupMemoStats = {
+    /** Groups restored instead of checked. */
+    hits: number;
+    /** Groups looked up, not found, and checked. */
+    misses: number;
+    /** Groups stored after a check. */
+    stores: number;
+    /** Hits whose positions had to be moved to the current layout of the file. */
+    rebased: number;
+};
 
 /**
  * `typed-ir`'s memo: the lowering side of `UnitIRCache`, with the `ImportIndex` read-tracking

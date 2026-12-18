@@ -122,7 +122,7 @@ graph resolves the policy and integer mode from the root's headers, `CheckKeyer`
 to `CheckOptions` and `PlatformAuthority` and supplies them to `optionsFingerprint`, whose
 signature is unchanged. The phase 1 snapshots pass unchanged.
 
-### 4. Remove `ItemCache` from the checker and lowerer — complex
+### 4. Remove `ItemCache` from the checker and lowerer — complex — ✅ complete
 - `analyzeUnit` / `analyze` take `groupMemo?: GroupMemo` (a narrow interface:
   `lookup(key)`, `store(key, item)`, and `identify(definition, key)` for the lowering side)
   instead of `ItemChecking.cache: ItemCache`. `UnitItems` depends on that interface, not the class.
@@ -133,6 +133,15 @@ signature is unchanged. The phase 1 snapshots pass unchanged.
 
 Run: phase 1 test, `bun test ./test/item-cache.test.ts ./test/unit-cache.test.ts
 ./test/checker-cache.test.ts`, then `bun run typecheck`.
+
+Landed in `src/cache-types.ts` (`GroupMemo` and `GroupMemoStats`, with `ItemChecking` in
+`src/frontend/item-graph.ts`). `analyzeUnit` / `analyze` take `groupMemo?: GroupMemo` and
+`UnitItems` depends on that interface; `lowerTypedProgram` takes `lowering?: LoweringMemo`.
+`item-cache.ts` adapts `ItemCache` through `groupMemoOf` / `cacheMemos`, which `splitOptions`
+and the platform host use to fill `SplitOptions`' `groupMemo` and `lowering` views, and
+`CheckedProgram` carries `lowering` rather than `itemCache`. `CheckKeyer` takes `GroupMemo` and
+exposes `derive` for the display-name hand-off, so `module-check.ts` no longer names the concrete
+cache. The phase 1 snapshots and cache stats pass unchanged.
 
 ### 5. Make the optimizer memo explicit — complex
 Replace the `tags` / `optimizedKeys` `WeakMap`s with an `OptimizationMemo` passed to the

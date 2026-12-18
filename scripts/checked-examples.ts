@@ -14,7 +14,7 @@ import { prepareBundledPlatform, selectedBundledPlatform } from '../web/bundled-
 import { programSource, type SourceOptions } from '../src/frontend.ts';
 import { analyzeProgram } from '../src/module-check.ts';
 import { splitOptions } from '../src/check-options.ts';
-import type { ItemCache } from '../src/item-cache.ts';
+import { cacheMemos, type ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { isPlatformApplication, prepareProject } from '../src/platform-project.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
@@ -85,7 +85,10 @@ export function checkExample(source: string, path: string, file: string, itemCac
             typeErrors: 'defer',
             resolveTarget: contractCheckTarget,
         });
-        return analyzeProgram(prepared.root, { ...prepared.moduleOptions, itemCache });
+        return analyzeProgram(prepared.root, {
+            ...prepared.moduleOptions,
+            ...cacheMemos(itemCache),
+        });
     }
     const options: SourceOptions = {
         source: { id: basename(file), path: file },

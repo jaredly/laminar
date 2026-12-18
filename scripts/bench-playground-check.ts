@@ -24,7 +24,7 @@ import { parseSource, programSource, type SourceOptions } from '../src/frontend.
 import { loadModuleGraph } from '../src/modules.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
 import { splitOptions, type SplitOptions } from '../src/check-options.ts';
-import { ItemCache } from '../src/item-cache.ts';
+import { cacheMemos, ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
 import { installRuntimeWrappers } from '../src/runtime-services.ts';
@@ -116,7 +116,9 @@ function measureIteration(
         }),
     );
     t.graph = Math.max(0, graphMs - parseMs);
-    const [checked, analyzeMs] = timed(() => analyzeProgram(root, { ...options, itemCache }));
+    const [checked, analyzeMs] = timed(() =>
+        analyzeProgram(root, { ...options, ...cacheMemos(itemCache) }),
+    );
     t.check = Math.max(0, analyzeMs - graphMs);
     // With an item cache the program is lowered through it (so its units are cached units), and
     // a platform application's is assembled from that as the platform pipeline does, rather than

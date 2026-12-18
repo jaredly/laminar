@@ -3,11 +3,12 @@
 // what an edit could have changed.
 //
 // A host that lives across checks (the playground's checker worker) makes one `ItemCache` and
-// passes it as `itemCache`. Every unit, the root among them, is then checked group by group
-// (`UnitItems`): a group's key is looked up, and on a hit the checker is left as checking the
-// group would have left it, and on a miss the group is checked and, if that went without any
-// diagnostic, stored. The cache is an optimization only: a hit reproduces what checking would
-// have, and `test/item-cache.test.ts` compares the two over every example.
+// passes it as `itemCache`. The checker sees it through `GroupMemo` (and lowering through
+// `LoweringMemo`). Every unit, the root among them, is then checked group by group (`UnitItems`):
+// a group's key is looked up, and on a hit the checker is left as checking the group would have
+// left it, and on a miss the group is checked and, if that went without any diagnostic, stored.
+// The cache is an optimization only: a hit reproduces what checking would have, and
+// `test/item-cache.test.ts` compares the two over every example.
 import type { Checker, GroupDelta } from './frontend/check.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import { freezeTree, isElaboration } from './frontend/elaborated.ts';
@@ -15,10 +16,11 @@ import { markCanonical } from './frontend/canonical-elaboration.ts';
 import {
     refId,
     itemKey,
-    type ExternalInterfaces,
+    type ItemChecking,
     type ItemGraph,
     type ItemRef,
 } from './frontend/item-graph.ts';
+import type { GroupMemo, LoweringMemo } from './cache-types.ts';
 import { definitionInterfaceFingerprint } from './runtime/fingerprint.ts';
 import {
     decodeItem,
@@ -306,15 +308,6 @@ export function optionsFingerprint(
     ]);
 }
 
-/** What `analyze` is given to check one unit group by group. */
-export type ItemChecking = {
-    cache: ItemCache;
-    /** The cache's version, the options, the unit and what its scope holds: see `unitSalt`. */
-    salt: string;
-    /** What the units checked before this one publish. */
-    external: ExternalInterfaces;
-};
-
 const entries = (table: ReadonlyMap<string, unknown>): [string, unknown][] =>
     [...table].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
@@ -356,6 +349,32 @@ const schemeExtras = (scheme: Scheme) => [
 ];
 
 /**
+ * `cache` as the check layer sees it: checked groups by key, and the hand-off of a definition's
+ * key to the lowering side.
+ */
+export function groupMemoOf(cache: ItemCache): GroupMemo {
+    return {
+        version: cache.version,
+        stats: cache.stats,
+        lookup: (key) => cache.get(key),
+        store: (key, item) => cache.set(key, item),
+        identify: (definition, key) => cache.units.identify(definition, key),
+        derive: (from, to) => cache.units.derive(from, to),
+    };
+}
+
+/**
+ * The narrow views a host's cache gives the pipeline: the check layer's `GroupMemo` and the
+ * lowering layer's `LoweringMemo`. Absent for a host with no cache.
+ */
+export function cacheMemos(cache: ItemCache | undefined): {
+    groupMemo?: GroupMemo;
+    lowering?: LoweringMemo;
+} {
+    return cache ? { groupMemo: groupMemoOf(cache), lowering: cache.units } : {};
+}
+
+/**
  * The items of one file being checked against a cache. Groups are `begin`un in order, each
  * once, and then restored from the cache or checked and `store`d.
  */
@@ -363,14 +382,12 @@ export class UnitItems {
     readonly #keys: string[] = [];
     /** What each group has published, by `refId`; a definition not here publishes its group's key. */
     readonly #interfaces = new Map<string, string>();
-    readonly #cache: ItemCache;
 
     constructor(
         private readonly checking: ItemChecking,
+        private readonly memo: GroupMemo,
         readonly graph: ItemGraph,
-    ) {
-        this.#cache = checking.cache;
-    }
+    ) {}
 
     #published(ref: ItemRef): string | undefined {
         const known = this.#interfaces.get(refId(ref));
@@ -403,10 +420,7 @@ export class UnitItems {
         const base = this.#keys[position]!;
         definitions.forEach((definition, i) => {
             if (isElaboration(definition))
-                this.#cache.units.identify(
-                    definition,
-                    stableHash(`${base}\0${i}\0${definition.id}`),
-                );
+                this.memo.identify(definition, stableHash(`${base}\0${i}\0${definition.id}`));
         });
     }
 
@@ -433,10 +447,10 @@ export class UnitItems {
         checker: Checker,
         use?: { kind: 'expression' | 'test'; loc: number },
     ): [number, AnalysisDefinition][] | undefined {
-        const { stats } = this.#cache;
+        const { stats } = this.memo;
         const group = this.graph.groups[position]!;
         const key = this.#keys[position]!;
-        const found = this.#cache.get(key);
+        const found = this.memo.lookup(key);
         if (!found) {
             stats.misses++;
             return undefined;
@@ -489,7 +503,7 @@ export class UnitItems {
         if (item !== found) {
             if (rebase !== 'same') stats.rebased++;
             // Stored as it is now, so that the next check finds it where it is.
-            this.#cache.set(key, item);
+            this.memo.store(key, item);
         }
         for (const [ref, hash] of item.published) this.#interfaces.set(ref, hash);
         if (group.kind !== 'types') this.#identify(position, item.definitions);
@@ -524,9 +538,9 @@ export class UnitItems {
             });
         for (const [ref, hash] of published) this.#interfaces.set(ref, hash);
         const layout = this.#layout(position);
-        this.#cache.set(this.#keys[position]!, { definitions, delta, published, layout });
+        this.memo.store(this.#keys[position]!, { definitions, delta, published, layout });
         this.#identify(position, definitions);
-        this.#cache.stats.stores++;
+        this.memo.stats.stores++;
     }
 
     /** What every definition of the file publishes, by `refId`. */

@@ -6,18 +6,20 @@ import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import { encodeValue } from '../item-codec.ts';
-import { optionsFingerprint, unitSalt, type ItemCache, type ItemChecking } from '../item-cache.ts';
+import { optionsFingerprint, unitSalt } from '../item-cache.ts';
+import type { GroupMemo } from '../cache-types.ts';
 import type { ModuleUnit } from '../module-graph.ts';
 import type { ModuleInterface } from '../module-check.ts';
 import { interfaceFingerprint } from '../runtime/fingerprint.ts';
 import { stableHash } from '../stable-hash.ts';
+import type { AnalysisDefinition } from './elaborated.ts';
 import { decodeDeclarationIdentity } from './identity.ts';
-import type { ExternalInterfaces } from './item-graph.ts';
+import type { ExternalInterfaces, ItemChecking } from './item-graph.ts';
 import type { Policy } from './mode.ts';
 
 /** The inputs that decide the options part of every key. */
 export type CheckKeyerInput = {
-    cache: ItemCache | undefined;
+    groupMemo: GroupMemo | undefined;
     check: CheckOptions;
     authority: PlatformAuthority;
     /** The policy and integer mode the module graph resolved from the program's root. */
@@ -46,7 +48,7 @@ export type UnitKeyScope = {
  * edit that leaves a definition's interface as it was does not reach the units that use it.
  */
 export class CheckKeyer {
-    readonly #cache: ItemCache | undefined;
+    readonly #groupMemo: GroupMemo | undefined;
     readonly #optionsKey: string;
     readonly #published = new Map<string, string>();
     /** Units whose definitions publish no hash, and so those that use them cannot be keyed. */
@@ -54,8 +56,8 @@ export class CheckKeyer {
     #unhashable = 0;
 
     constructor(input: CheckKeyerInput) {
-        this.#cache = input.cache;
-        this.#optionsKey = input.cache
+        this.#groupMemo = input.groupMemo;
+        this.#optionsKey = input.groupMemo
             ? optionsFingerprint(input.check, input.authority, {
                   policy: input.policy,
                   ints: input.ints,
@@ -68,7 +70,7 @@ export class CheckKeyer {
      * so what it publishes is a hash of that.
      */
     publishSupplied(_unit: ModuleUnit, supplied: ModuleInterface): void {
-        if (!this.#cache) return;
+        if (!this.#groupMemo) return;
         const hashed = (value: unknown): string => {
             try {
                 return stableHash(encodeValue(value));
@@ -93,13 +95,13 @@ export class CheckKeyer {
     }
 
     /**
-     * The checking context of a unit, when it is checked group by group: the cache, the salt of
-     * its scope, and what the units before it publish. A unit that imports an unkeyed unit, or
-     * has errors or poisoned names, is itself unkeyed and gets no context.
+     * The checking context of a unit, when it is checked group by group: the salt of its scope
+     * and what the units before it publish. A unit that imports an unkeyed unit, or has errors or
+     * poisoned names, is itself unkeyed and gets no context.
      */
     keyUnit(unit: ModuleUnit, scope: UnitKeyScope): ItemChecking | undefined {
-        const cache = this.#cache;
-        if (!cache) return undefined;
+        const groupMemo = this.#groupMemo;
+        if (!groupMemo) return undefined;
         if (
             scope.errors.length ||
             scope.poisoned.size ||
@@ -134,10 +136,9 @@ export class CheckKeyer {
         const external: ExternalInterfaces = (kind, name) =>
             kind === 'method' ? members(name) : this.#published.get(`${kind}:${name}`);
         return {
-            cache,
             external,
             salt: unitSalt({
-                version: cache.version,
+                version: groupMemo.version,
                 options: this.#optionsKey,
                 sourceId: unit.source.id,
                 typeName: unit.typeName,
@@ -151,7 +152,12 @@ export class CheckKeyer {
 
     /** Record what a checked unit's definitions publish, by `refId`. */
     publishChecked(published: ReadonlyMap<string, string> | undefined): void {
-        if (!this.#cache || !published) return;
+        if (!this.#groupMemo || !published) return;
         for (const [ref, hash] of published) this.#published.set(ref, hash);
+    }
+
+    /** Hand `from`'s definition key to `to`, a copy that differs only in display names. */
+    derive(from: AnalysisDefinition, to: AnalysisDefinition): void {
+        this.#groupMemo?.derive(from, to);
     }
 }

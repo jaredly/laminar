@@ -166,6 +166,14 @@ export type ExternalInterfaces = (
     name: string,
 ) => string | undefined;
 
+/** What `analyze` is given to check one unit group by group: the salt and what imports publish. */
+export type ItemChecking = {
+    /** The unit's salt: the version, options, unit and what its scope holds; see `unitSalt`. */
+    salt: string;
+    /** What the units checked before this one publish. */
+    external: ExternalInterfaces;
+};
+
 /**
  * The key of a group, given what the definitions it uses publish. Every local one must be
  * known: a group is keyed after the ones it uses.

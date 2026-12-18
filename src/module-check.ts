@@ -32,7 +32,8 @@ import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
-import type { ItemCache, ItemChecking } from './item-cache.ts';
+import type { ItemChecking } from './frontend/item-graph.ts';
+import type { LoweringMemo } from './cache-types.ts';
 import { CheckKeyer } from './frontend/check-keyer.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
@@ -79,7 +80,8 @@ export type CheckedProgram = {
     rootBindings: UnitBindings;
     rootScope: { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> };
     elaborations: AnalysisDefinition[];
-    itemCache: ItemCache | undefined;
+    /** Lowered units to reuse and keep when lowering this program, from the host's cache. */
+    lowering: LoweringMemo | undefined;
     imports: IRScheme[];
     hostedDeclarations: UnitAnalysis['hostedDeclarations'];
     /** The root unit's analysis, from which its items and provenance are described. */
@@ -88,7 +90,7 @@ export type CheckedProgram = {
 
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
-    const { graph: graphOptions, check, authority, itemCache } = split;
+    const { graph: graphOptions, check, authority, groupMemo, lowering } = split;
     const graph = loadModuleGraph(root, { ...graphOptions, mode: check.mode, ints: check.ints });
     const builtinNames = builtinSourceNames();
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
@@ -113,7 +115,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         implementation: { types: new Map(), constructors: new Map() },
     };
     const keyer = new CheckKeyer({
-        cache: itemCache,
+        groupMemo,
         check,
         authority,
         policy: graph.policy,
@@ -499,6 +501,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 schemaImports,
                 docs: unit.docs,
                 itemChecking,
+                groupMemo,
             });
             keyer.publishChecked(checked.published);
             diagnostics.push(...report(checked.diagnostics));
@@ -725,11 +728,11 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     ...(sourceId ? { trapPath: graph.sources.get(sourceId).path } : {}),
                 };
             };
-            // Display names are a function of the definition, so what a unit cache knows of one
-            // it knows of the other.
+            // Display names are a function of the definition, so what the lowering cache knows
+            // of one it knows of the other.
             const named = (definition: AnalysisDefinition): AnalysisDefinition => {
                 const result = display(definition);
-                itemCache?.units.derive(definition, result);
+                keyer.derive(definition, result);
                 return result;
             };
             const firstElaboration = elaborations.length;
@@ -959,7 +962,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         rootBindings: bindings.get(graph.root)!,
         rootScope: scopeBindings.get(graph.root)!,
         elaborations,
-        itemCache,
+        lowering,
         imports: [...imports.values()],
         hostedDeclarations: [...analyses.values()].flatMap((a) => a.hostedDeclarations),
         root: analyses.get(graph.root)!,
@@ -984,7 +987,7 @@ export function lowerCheckedProgram(checked: CheckedProgram) {
             checked.imports,
             [...nominalTypes.values()],
             checked.runtimeAuthority,
-            checked.itemCache?.units,
+            checked.lowering,
         );
         // Retained aliases may reference canonical types from transitive imports.
         // Public abstract definitions override private backing definitions.

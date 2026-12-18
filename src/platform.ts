@@ -56,7 +56,7 @@ import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js
 import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
 import { lowerCheckedProgram } from './modules.ts';
 import type { ModuleInterface } from './module-check.ts';
-import type { ItemCache } from './item-cache.ts';
+import { cacheMemos, type ItemCache } from './item-cache.ts';
 import type { TargetConfig } from './backend/target.ts';
 import { validateBoundary } from './boundary/validate.ts';
 import type { BindingFileInput, BoundarySpec, AssemblyInput } from './boundary/types.ts';
@@ -1103,7 +1103,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             onTypeErrors: input.onTypeErrors,
         },
         authority: { ...parts.authority, serviceBindings: compilerBindings },
-        itemCache: input.itemCache,
+        ...cacheMemos(input.itemCache),
     };
     let checked = checkPlatformApplication(
         input.root,

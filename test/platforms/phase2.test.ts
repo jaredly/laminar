@@ -30,7 +30,7 @@ const files = {
     '/app/Settings.lm': 'type Settings := Int',
 };
 function splitOf(parts: ReturnType<typeof platformModuleOptions>): SplitOptions {
-    return { graph: parts.graph, check: {}, authority: parts.authority, itemCache: undefined };
+    return { graph: parts.graph, check: {}, authority: parts.authority };
 }
 function check(text: string, aliases = {}) {
     return checkPlatformApplication(

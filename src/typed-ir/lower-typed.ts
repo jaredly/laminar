@@ -30,6 +30,7 @@ import { Solver, type Ty, type Scheme } from '../frontend/types.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
+import type { LoweringMemo } from '../cache-types.ts';
 
 // `importScheme` lives in core; re-exported here so existing import sites keep working.
 export { importScheme } from '../core/ir-scheme.ts';
@@ -1710,10 +1711,10 @@ export function lowerTypedProgram(
     imports = defaultIRImports(),
     nominalTypes?: IRNominalType[],
     authority?: import('../runtime-services.ts').RuntimeAuthority,
-    /** Lowered units to reuse, and to keep for the next program (`src/unit-cache.ts`). */
-    cache?: import('../unit-cache.ts').UnitIRCache,
+    /** Lowered units to reuse, and to keep for the next program. */
+    lowering?: LoweringMemo,
 ): TypedProgram {
-    const lower = cache?.lowerer(imports);
+    const lower = lowering?.lowerer(imports);
     const program: TypedProgram = {
         schemaVersion: 1,
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),

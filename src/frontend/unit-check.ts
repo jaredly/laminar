@@ -23,8 +23,9 @@ import {
     type CheckedInterface,
     type GroupDelta,
 } from './check.ts';
-import { buildItemGraph } from './item-graph.ts';
-import { UnitItems, type ItemChecking } from '../item-cache.ts';
+import { buildItemGraph, type ItemChecking } from './item-graph.ts';
+import type { GroupMemo } from '../cache-types.ts';
+import { UnitItems } from '../item-cache.ts';
 import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import { PoisonedUse } from './infer.ts';
 import { checkingOrder, hiddenFrom, outerScope, prepareFile, type Unit } from './dependencies.ts';
@@ -393,8 +394,10 @@ export type UnitCheckOptions = CheckOptions &
         schemaImports?: ReadonlyMap<string, string>;
         /** The unit's documentation index, for descriptions in generated schemas. */
         docs?: DocIndex;
-        /** Check the unit group by group against a cache of earlier checks. */
+        /** The unit's keying context: the salt of its keys and what its imports publish. */
         itemChecking?: ItemChecking;
+        /** Check the unit group by group against a cache of earlier checks. */
+        groupMemo?: GroupMemo;
     };
 
 /** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
@@ -410,7 +413,7 @@ export function analyzeUnit(
             ...options,
             unitId: options.unitId ?? unitIdentity(source.id),
         });
-        const units = options.itemChecking?.cache.units;
+        const groupMemo = options.groupMemo;
         const qualify = (e: Elaboration): Elaboration => {
             const result: Elaboration = {
                 ...e,
@@ -426,7 +429,7 @@ export function analyzeUnit(
                     : {}),
             };
             // The same definition, said to be in this file: the unit cache's key stands for both.
-            units?.derive(e, result);
+            groupMemo?.derive(e, result);
             return result;
         };
         // A cause that came with an import already says which file it is in.
@@ -780,8 +783,8 @@ export function analyze(source: string, options: UnitCheckOptions) {
     // A file with a mistake in an `impl` is not checked item by item: its items are not what
     // they were written as.
     const cached =
-        options.itemChecking && !prepared.errors.length
-            ? new UnitItems(options.itemChecking, buildItemGraph(prepared))
+        options.itemChecking && options.groupMemo && !prepared.errors.length
+            ? new UnitItems(options.itemChecking, options.groupMemo, buildItemGraph(prepared))
             : undefined;
     if (cached && cached.graph.groups.length !== units.length)
         throw new Error('The item graph and the checking order disagree');

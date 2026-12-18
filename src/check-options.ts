@@ -10,7 +10,8 @@ import type { TypeErrorMode } from './frontend/policy.ts';
 import type { SynthesizeEntryOptions } from './document-cells.ts';
 import type { ImportRequest, ModuleHost } from './module-graph.ts';
 import type { ModuleInterface } from './module-check.ts';
-import type { ItemCache } from './item-cache.ts';
+import { cacheMemos, type ItemCache } from './item-cache.ts';
+import type { GroupMemo, LoweringMemo } from './cache-types.ts';
 import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runtime-services.ts';
 
 /**
@@ -102,12 +103,15 @@ export type SourceOptions = GraphOptions &
         platform?: ResolvedPlatformSelection;
     };
 
-/** The three groups a `SourceOptions` bag is divided into, and the cache that stays apart. */
+/** The three groups a `SourceOptions` bag is divided into, and the cache views that stay apart. */
 export type SplitOptions = {
     graph: GraphOptions;
     check: CheckOptions;
     authority: PlatformAuthority;
-    itemCache: ItemCache | undefined;
+    /** What the check layer may use of the host's cache; absent when there is none. */
+    groupMemo?: GroupMemo;
+    /** What lowering may use of the host's cache; absent when there is none. */
+    lowering?: LoweringMemo;
 };
 
 /**
@@ -149,6 +153,6 @@ export function splitOptions(options: SourceOptions, requiredFor?: string): Spli
             effectAliases: options.effectAliases,
             selected: options.platformSelected,
         },
-        itemCache: options.itemCache,
+        ...cacheMemos(options.itemCache),
     };
 }
