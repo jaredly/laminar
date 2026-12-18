@@ -69,13 +69,6 @@ function isEncodedItem(value: unknown): value is EncodedItem {
 }
 
 /**
- * The check layer's memo: a checked item group by its key. The key and the codec are the check
- * layer's; `GroupMemo` is the checker's view of it during phase 4, until later phases attach a
- * `CheckMemo` at the `analyzeProgram` boundary.
- */
-export type CheckMemo = Memo<string, CheckedItem>;
-
-/**
  * What the check layer may use of a host's cache: checked groups by key, the counts the checker
  * updates, the version mixed into every key, and the hand-off of a definition's key to the
  * lowering side. `ItemCache` is the concrete store a host creates; `groupMemoOf` adapts it.
@@ -133,9 +126,14 @@ export interface OptimizationMemo {
 /** Emission is `EmitCache` as it is, passed to a backend as an optional decorator. */
 export type EmitMemo = EmitCache;
 
-/** What a host composes and hands the pipeline as one session. */
+/**
+ * What a host composes and hands the pipeline as one session, in the `session` option of every
+ * source-compiling entry. Each field is that phase's memo; `sessionOf` composes one from an
+ * `ItemCache`.
+ */
 export interface CompileSession {
-    readonly check: CheckMemo;
+    /** What the checker sees: `GroupMemo`, the check layer's memo. */
+    readonly check: GroupMemo;
     readonly lowering: LoweringMemo;
     readonly optimization: OptimizationMemo;
     readonly emit: EmitMemo;

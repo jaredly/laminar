@@ -42,6 +42,7 @@ import {
     checkPlaygroundSource,
     playgroundDocumentSummary,
     playgroundItemCache,
+    playgroundSession,
     playgroundPromptChecker,
     type PlaygroundDocumentSummary,
 } from './platform.ts';
@@ -491,8 +492,8 @@ function handleLoad(request: HotLoadRequest): void {
                           ? { hostOperationsMap: loaded.hosted.hostOperations }
                           : {}),
                       stdout: emit,
-                      emitCache: playgroundItemCache.emitted,
-                      optimizationMemo: playgroundItemCache.units,
+                      emitCache: playgroundSession.emit,
+                      optimizationMemo: playgroundSession.optimization,
                   })
                 : createHotSession({
                       loadDocument,

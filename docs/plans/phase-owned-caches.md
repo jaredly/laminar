@@ -164,7 +164,7 @@ now supplies `SplitOptions.optimization` (and `CheckedProgram` carries it); the 
 hot TS runtime/session, CLI, web inspector/hot/REPL workers and bench script pass the memo from
 the cache that lowered the program. The phase 1 snapshots and all cache stats pass unchanged.
 
-### 6. Replace `itemCache` with `session` at every entry point — simple
+### 6. Replace `itemCache` with `session` at every entry point — simple — ✅ complete
 Rename the option across `GraphOptions`, `PlatformProjectInput`,
 `PlatformProjectRequest`, `default-platform.ts`, `web/bundled-platforms.ts`, `web/platform.ts`,
 `web/checker.worker.ts`, `cli/laminar.ts`. `playgroundItemCache.emitted` becomes
@@ -172,6 +172,17 @@ Rename the option across `GraphOptions`, `PlatformProjectInput`,
 
 Run: `bun run typecheck`, `bun run web:build`, `bun test ./test/web-run-checked.test.ts
 ./test/cache-command.test.ts`.
+
+Landed as `session?: CompileSession` on `SourceOptions`, `PlatformProjectInput`,
+`PlatformProjectRequest`, `prepareDefaultPlatform`, `prepareBundledPlatform` and
+`PlaygroundCheckOptions`, with no `itemCache` alias left. `CompileSession.check` is now
+`GroupMemo` (the phase 2 `CheckMemo` placeholder is gone), and `sessionOf(cache)` in
+`item-cache.ts` composes a session from an `ItemCache` while `sessionMemos(session)` (which
+replaces `cacheMemos`) supplies `splitOptions` with the checker's and lowerer's views. A compile
+entry resolves its optimizer memo as `optimizationMemo ?? session.optimization`. The playground
+exports `playgroundSession` next to `playgroundItemCache`, and the inspect, hot and REPL workers
+read `playgroundSession.emit` and `playgroundSession.optimization`. The phase 1 key and stats
+snapshots pass unchanged.
 
 ### 7. Re-home tests and move files — simple
 Existing cache tests keep their assertions but go through each memo's interface rather than

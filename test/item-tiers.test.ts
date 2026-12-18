@@ -5,7 +5,7 @@ import { describe, expect, it } from 'bun:test';
 import { pickerCatalog } from '../scripts/checked-examples.ts';
 import { countElaborationsAsync } from '../scripts/count-elaborations.ts';
 import { precompileExamples } from '../scripts/precompile-examples.ts';
-import { ItemCache, type ItemBacking } from '../src/item-cache.ts';
+import { sessionOf, ItemCache, type ItemBacking } from '../src/item-cache.ts';
 import type { EncodedItem } from '../src/item-codec.ts';
 import {
     openIndexedItemDatabase,
@@ -281,7 +281,7 @@ describe('when the database does not work', () => {
         const source = 'fn double(x: Int) { x * 2 }\nConsole.print("hi")';
         const plain = new ItemCache({ version: 'v1' });
         const baseline = createChecker((s, o, d) =>
-            checkPlaygroundSource(s, { ...o, itemCache: plain }, d),
+            checkPlaygroundSource(s, { ...o, session: sessionOf(plain) }, d),
         ).handle({ kind: 'inspect', source, backend: 'reference' });
         for (const failures of [{ quota: true }, { read: true }, { clone: true }]) {
             const db = fakeIndexedDb(failures);
@@ -308,7 +308,11 @@ async function tieredPage(
         }),
     });
     const checker = createChecker((source, checkOptions, defaultPlatform) =>
-        checkPlaygroundSource(source, { ...checkOptions, itemCache: cache }, defaultPlatform),
+        checkPlaygroundSource(
+            source,
+            { ...checkOptions, session: sessionOf(cache) },
+            defaultPlatform,
+        ),
     );
     const serve = createTieredServer(cache, tiers, (request) => checker.handle(request));
     const ask = (request: CheckerRequestBody) =>
@@ -623,7 +627,7 @@ describe('the whole-document cache', () => {
 it('records the keys a check read', () => {
     const cache = new ItemCache({ version: 'v1' });
     const check = (source: string) =>
-        cache.recordKeys(() => checkPlaygroundSource(source, { itemCache: cache }));
+        cache.recordKeys(() => checkPlaygroundSource(source, { session: sessionOf(cache) }));
     const first = check(doc());
     expect(first.keys.size).toBeGreaterThan(5);
     // Hits are recorded too, so the second check reads the same keys.

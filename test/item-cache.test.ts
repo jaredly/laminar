@@ -5,7 +5,12 @@ import { beforeEach, describe, expect, it } from 'bun:test';
 import { checkedExamples } from '../scripts/checked-examples.ts';
 import { canonical, difference, settled } from './cache-equivalence.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
-import { DEFAULT_MAX_DEFINITIONS, ItemCache, optionsFingerprint } from '../src/item-cache.ts';
+import {
+    sessionOf,
+    DEFAULT_MAX_DEFINITIONS,
+    ItemCache,
+    optionsFingerprint,
+} from '../src/item-cache.ts';
 import { splitOptions } from '../src/check-options.ts';
 import type { EncodedItem } from '../src/item-codec.ts';
 import {
@@ -72,7 +77,7 @@ function both(
     options: Partial<SourceOptions> = {},
 ) {
     const uncached = check(text, files, options);
-    const cached = check(text, files, { ...options, itemCache: cache });
+    const cached = check(text, files, { ...options, session: sessionOf(cache) });
     expect(
         difference(canonical(observe(cached.value)), canonical(observe(settled(uncached.value)))),
     ).toBeUndefined();
@@ -295,27 +300,28 @@ describe('what is never cached', () => {
         expect(cache.stats.stores).toBe(stores);
         expect(second.cached).toBeLessThan(first.cached);
         expect(second.cached).toBeGreaterThan(0);
-        const diagnostics = check(broken, {}, { ...options, itemCache: cache }).value.diagnostics;
+        const diagnostics = check(broken, {}, { ...options, session: sessionOf(cache) }).value
+            .diagnostics;
         expect(diagnostics.length).toBeGreaterThan(0);
     });
 
     it('rejects an invalid program strictly with a populated cache', () => {
         both('fn good(x: Int) { x }\ngood(1)\n', {}, cache);
-        expect(() => check(broken, {}, { itemCache: cache })).toThrow();
+        expect(() => check(broken, {}, { session: sessionOf(cache) })).toThrow();
         expect(() => check(broken, {}, {})).toThrow();
     });
 
     it('does not let a repeated definition pass because its twin was cached', () => {
         both('fn twin(x: Int) { x }\ntwin(1)\n', {}, cache);
         const text = 'fn twin(x: Int) { x }\nfn twin(x: Int) { x }\ntwin(1)\n';
-        expect(() => check(text, {}, { itemCache: cache })).toThrow(/already exists/);
+        expect(() => check(text, {}, { session: sessionOf(cache) })).toThrow(/already exists/);
         both(text, {}, cache, { typeErrors: 'defer' });
     });
 
     it('does not let a type that clashes with a cached one pass', () => {
         both('type Pair := { a: Int }\n1\n', {}, cache);
         const text = 'type Pair := { a: Int }\ntype Pair := { b: Int }\n1\n';
-        expect(() => check(text, {}, { itemCache: cache })).toThrow();
+        expect(() => check(text, {}, { session: sessionOf(cache) })).toThrow();
         both(text, {}, cache, { typeErrors: 'defer' });
     });
 });

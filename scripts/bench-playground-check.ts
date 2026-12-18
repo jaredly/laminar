@@ -24,7 +24,7 @@ import { parseSource, programSource, type SourceOptions } from '../src/frontend.
 import { loadModuleGraph } from '../src/modules.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
 import { splitOptions, type SplitOptions } from '../src/check-options.ts';
-import { cacheMemos, ItemCache } from '../src/item-cache.ts';
+import { sessionMemos, sessionOf, ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
 import { installRuntimeWrappers } from '../src/runtime-services.ts';
@@ -43,8 +43,9 @@ const childMarker = 'BENCH_STAGE_JSON ';
 /** Check with an item cache that lives as long as the process. */
 const cached = process.argv.includes('--cached');
 const itemCache = cached ? new ItemCache() : undefined;
+const session = itemCache === undefined ? undefined : sessionOf(itemCache);
 /** `--no-emit-cache` leaves out the Phase 5 artifact cache, to see Phase 4's emit stage. */
-const emitCache = process.argv.includes('--no-emit-cache') ? undefined : itemCache?.emitted;
+const emitCache = process.argv.includes('--no-emit-cache') ? undefined : session?.emit;
 const iterations = 4;
 const childTimeoutMs = 120_000;
 
@@ -117,7 +118,7 @@ function measureIteration(
     );
     t.graph = Math.max(0, graphMs - parseMs);
     const [checked, analyzeMs] = timed(() =>
-        analyzeProgram(root, { ...options, ...cacheMemos(itemCache) }),
+        analyzeProgram(root, { ...options, ...sessionMemos(session) }),
     );
     t.check = Math.max(0, analyzeMs - graphMs);
     // With an item cache the program is lowered through it (so its units are cached units), and
@@ -126,7 +127,7 @@ function measureIteration(
     const [program, lowerMs] = timed(() => {
         const lowered = lowerCheckedProgram(checked);
         if (!platformProgram) return lowered;
-        if (!itemCache) return platformProgram;
+        if (!session) return platformProgram;
         const assembled = {
             ...lowered,
             units: [...lowered.units],
@@ -141,7 +142,7 @@ function measureIteration(
         t.emit = evalMs;
         return;
     }
-    const optimizationMemo = cacheMemos(itemCache).optimization;
+    const optimizationMemo = session?.optimization;
     const [optimized, optimizeMs] = timed(() =>
         prepareProgram(program, undefined, optimizationMemo),
     );

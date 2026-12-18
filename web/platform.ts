@@ -11,7 +11,8 @@ import { checkSourceWithItems, summarize, type TopLevelItem } from '../src/front
 import { CompileError } from '../src/frontend.ts';
 import { analyzeProgram, lowerCheckedProgram, type CheckedProgram } from '../src/modules.ts';
 import { splitOptions, type CheckOptions } from '../src/check-options.ts';
-import { ItemCache } from '../src/item-cache.ts';
+import { ItemCache, sessionOf } from '../src/item-cache.ts';
+import type { CompileSession } from '../src/cache-types.ts';
 import { compilerBuildVersion } from './build-version.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
 import { locate, spanAt, type Diagnostic, type Span } from '../src/diagnostics.ts';
@@ -71,8 +72,8 @@ function platformSchemas(
  * asks the platform's browser host for its harmless default entry call.
  */
 export type PlaygroundCheckOptions = Pick<CheckOptions, 'typeErrors' | 'onTypeErrors'> & {
-    /** The cache to check against instead of the worker's: tests and the precompile script. */
-    itemCache?: ItemCache;
+    /** The session to check against instead of the worker's: tests and the precompile script. */
+    session?: CompileSession;
     path?: string;
     args?: unknown;
     /**
@@ -93,6 +94,9 @@ const itemCache = new ItemCache({ version: compilerBuildVersion });
 /** The playground worker's item cache, for tests and benchmarks that read its statistics. */
 export const playgroundItemCache = itemCache;
 
+/** The worker's cache as the session it checks, lowers, optimizes and emits with. */
+export const playgroundSession: CompileSession = sessionOf(itemCache);
+
 /** Forget every kept item. Tests use it to compare cached and uncached checks. */
 export function clearPlaygroundItemCache(): void {
     itemCache.clear();
@@ -105,12 +109,12 @@ export function checkPlaygroundSource(
         path = playgroundMainPath,
         args,
         cells: wantCells,
-        itemCache: given,
+        session: given,
         ...options
     }: PlaygroundCheckOptions = {},
     defaultPlatform = true,
 ) {
-    const cache = given ?? itemCache;
+    const session = given ?? playgroundSession;
     const bundled = selectedBundledPlatform(source, path);
     if (bundled !== undefined) {
         // A platform's browser host decides the entry call: the view's input for a run, or its
@@ -119,7 +123,7 @@ export function checkPlaygroundSource(
         const project = prepareBundledPlatform({ id: path, path, text: source }, bundled, {
             ...options,
             entryCall: browserPlatform(id)?.entryCall?.(args),
-            itemCache: cache,
+            session,
         });
         return {
             program: project.program,
@@ -159,7 +163,7 @@ export function checkPlaygroundSource(
     const checkSource = split?.declarations ?? source;
     const project = prepareDefaultPlatform(
         { id: path, path, text: checkSource },
-        { ...options, profile: 'ts-browser', itemCache: cache },
+        { ...options, profile: 'ts-browser', session },
     );
     return {
         program: project.program,
@@ -418,7 +422,7 @@ function preparePromptProject(
             const project = prepareBundledPlatform(application, bundled, {
                 ...options,
                 prompt,
-                itemCache,
+                session: playgroundSession,
             });
             return {
                 application,
@@ -435,7 +439,7 @@ function preparePromptProject(
                 ...options,
                 profile: 'ts-browser',
                 prompt,
-                itemCache,
+                session: playgroundSession,
             });
             return {
                 application,

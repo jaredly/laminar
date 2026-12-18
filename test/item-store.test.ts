@@ -16,7 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ItemCache } from '../src/item-cache.ts';
+import { sessionOf, ItemCache } from '../src/item-cache.ts';
 import { ITEM_CODEC_VERSION, encodeValue, type EncodedItem } from '../src/item-codec.ts';
 import {
     clearItemStore,
@@ -208,12 +208,12 @@ describe('ItemCache over a directory', () => {
     it('restores what a second process checked, and what a fresh check makes', () => {
         const dir = freshRoot();
         const first = new ItemCache({ version: 'test', backing: new DirectoryItemBacking(dir) });
-        const made = check({ itemCache: first });
+        const made = check({ session: sessionOf(first) });
         expect(first.stats.stores).toBeGreaterThan(0);
 
         // A second process: nothing in memory, everything from the directory.
         const second = new ItemCache({ version: 'test', backing: new DirectoryItemBacking(dir) });
-        const restored = check({ itemCache: second });
+        const restored = check({ session: sessionOf(second) });
         expect(second.stats.misses).toBe(0);
         expect(second.stats.hits).toBeGreaterThan(0);
 
@@ -235,10 +235,12 @@ describe('ItemCache over a directory', () => {
     it('misses everything under another compiler version', () => {
         const dir = freshRoot();
         check({
-            itemCache: new ItemCache({ version: 'one', backing: new DirectoryItemBacking(dir) }),
+            session: sessionOf(
+                new ItemCache({ version: 'one', backing: new DirectoryItemBacking(dir) }),
+            ),
         });
         const other = new ItemCache({ version: 'two', backing: new DirectoryItemBacking(dir) });
-        check({ itemCache: other });
+        check({ session: sessionOf(other) });
         expect(other.stats.hits).toBe(0);
         expect(other.stats.misses).toBeGreaterThan(0);
     });

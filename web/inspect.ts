@@ -8,7 +8,7 @@ import {
     type ThrowProvenanceGraph,
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
-import { checkPlaygroundSource, missingImportMessage, playgroundItemCache } from './platform.ts';
+import { checkPlaygroundSource, missingImportMessage, playgroundSession } from './platform.ts';
 import { emitPlatformSource } from './platform-emit.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
@@ -86,7 +86,7 @@ export function inspectSource(
             try {
                 result.linear = printLinearProgram(
                     compileLinearProgram(program, checked.sources, {
-                        optimizationMemo: playgroundItemCache.units,
+                        optimizationMemo: playgroundSession.optimization,
                         onInvalid: (linear) => {
                             result.linear = printLinearProgram(linear);
                         },
@@ -104,8 +104,8 @@ export function inspectSource(
         if (backend === 'ts') {
             const lowered = lowerTs(program, {
                 ...(checked.hosted && { hostOperations: checked.hosted.hostOperations }),
-                emitCache: playgroundItemCache.emitted,
-                optimizationMemo: playgroundItemCache.units,
+                emitCache: playgroundSession.emit,
+                optimizationMemo: playgroundSession.optimization,
             });
             result.optimized = printOptimizedProgram(lowered.optimized);
             result.code = refmt(lowered.code);
@@ -115,7 +115,7 @@ export function inspectSource(
             // The direct path has its own entry convention and its own text view, so it never
             // goes through the text-only `compileProgram`. Earlier views stay on a failure.
             compileWebWasm(checked, checked.platform ? 'status' : 'value', {
-                optimizationMemo: playgroundItemCache.units,
+                optimizationMemo: playgroundSession.optimization,
                 onOptimized: (optimized) => {
                     result.optimized = printOptimizedProgram(optimized);
                 },
@@ -146,7 +146,7 @@ export function inspectSource(
         }
         const compiled = compileProgram(program, checked.sources, {
             target: backends[backend].target,
-            optimizationMemo: playgroundItemCache.units,
+            optimizationMemo: playgroundSession.optimization,
             onOptimized: (optimized) => {
                 result.optimized = printOptimizedProgram(optimized);
             },

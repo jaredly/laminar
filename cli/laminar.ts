@@ -99,7 +99,7 @@ import {
 import { format as formatTypeScript } from 'oxfmt';
 import { runCacheCommand } from '../src/cache-command.ts';
 import { COMPILER_VERSION } from '../src/compiler-version.ts';
-import { ItemCache } from '../src/item-cache.ts';
+import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { DirectoryItemBacking, itemStoreRoot } from '../src/item-store.ts';
 import {
     buildArtifact,
@@ -525,7 +525,7 @@ async function main(argv: string[]): Promise<number> {
             source: { id: canonical, path: resolve(file) },
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
-            itemCache: args.noCache ? undefined : itemCacheForCommand(),
+            session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
             platform: compilerPlatform,
         };
         async function runPlatformCommand(): Promise<number> {
@@ -619,7 +619,7 @@ async function main(argv: string[]): Promise<number> {
                 mode: args.mode,
                 optimize: args.optimize,
                 onTypeErrors,
-                itemCache: programOptions.itemCache,
+                session: programOptions.session,
             };
             // A lockfile beside the application mounts the locked packages (cli/distribution):
             // the installed tree is re-verified against the lock before anything is checked.
@@ -878,7 +878,7 @@ async function main(argv: string[]): Promise<number> {
                 const lowered = lowerTs(program, {
                     runtimeExports: names.union(nums),
                     ints: args.ints,
-                    optimizationMemo: programOptions.itemCache?.units,
+                    optimizationMemo: programOptions.session?.optimization,
                 });
                 const code =
                     `import {${[...names].join(', ')}} from '${join(args.runtime, 'runtime.ts')}';\n` +
@@ -890,7 +890,7 @@ async function main(argv: string[]): Promise<number> {
             }
             const compiled = compileTs(program, {
                 ints: args.ints,
-                optimizationMemo: programOptions.itemCache?.units,
+                optimizationMemo: programOptions.session?.optimization,
             });
             if (args.command === 'emit') {
                 const code = await refmtTS(compiled.code);

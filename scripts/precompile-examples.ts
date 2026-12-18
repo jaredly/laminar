@@ -20,7 +20,7 @@ import type { PlaygroundExample } from '../web/example-catalog.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { contentDigest } from '../src/compiler-sources.ts';
 import { compilerVersionOf } from '../src/compiler-version.ts';
-import { ItemCache, type ItemBacking } from '../src/item-cache.ts';
+import { sessionOf, ItemCache, type ItemBacking } from '../src/item-cache.ts';
 import type { EncodedItem } from '../src/item-codec.ts';
 import {
     chunkName,
@@ -115,7 +115,7 @@ export function precompileExamples({ version, catalog, include }: PrecompileOpti
             checkPlaygroundSource(example.source, {
                 typeErrors: 'defer',
                 path: example.path,
-                itemCache,
+                session: sessionOf(itemCache),
             });
         } catch (error) {
             failures.push({

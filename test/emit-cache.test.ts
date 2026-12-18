@@ -11,7 +11,7 @@ import { emitOptimizedWasm } from '../src/compiler-core.ts';
 import { compileSource } from './backend/checked-source.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { canonicalText, EmitCache, optimizedProgramKey } from '../src/emit-cache.ts';
-import { ItemCache } from '../src/item-cache.ts';
+import { sessionOf, ItemCache } from '../src/item-cache.ts';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
 
@@ -21,7 +21,7 @@ const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text
 function pipeline(text: string, cache: ItemCache, files: Record<string, string> = {}) {
     const checked = analyzeProgram(root(text), {
         host: new MemoryModuleHost(files),
-        itemCache: cache,
+        session: sessionOf(cache),
     });
     const program = lowerCheckedProgram(checked);
     return {

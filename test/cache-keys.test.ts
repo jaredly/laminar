@@ -14,7 +14,7 @@ import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-
 import { splitOptions, type SourceOptions } from '../src/check-options.ts';
 import type { EncodedItem } from '../src/item-codec.ts';
 import { defaultPlatformId } from '../src/platform.ts';
-import { ItemCache, optionsFingerprint, unitSalt } from '../src/item-cache.ts';
+import { sessionOf, ItemCache, optionsFingerprint, unitSalt } from '../src/item-cache.ts';
 import { buildItemGraph, keyItemGraph } from '../src/frontend/item-graph.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { type ModuleUnit } from '../src/module-graph.ts';
@@ -132,7 +132,7 @@ describe('cache keys: a module with imports', () => {
         const checked = analyzeProgram(root(MODULES), {
             host: new MemoryModuleHost(FILES),
             platform: testPlatformSelection(),
-            itemCache: cache,
+            session: sessionOf(cache),
         });
         expect({
             options,
@@ -151,7 +151,7 @@ describe('cache keys: a module with imports', () => {
             const checked = analyzeProgram(root(MODULES), {
                 host: new MemoryModuleHost(FILES),
                 platform: testPlatformSelection(),
-                itemCache: cache,
+                session: sessionOf(cache),
             });
             pipeline(checked);
             expect({
@@ -170,7 +170,7 @@ describe('cache keys: a module with imports', () => {
         expect(other).not.toBe(options);
         const checked = analyzeProgram(root(MODULES), {
             host: new MemoryModuleHost(FILES),
-            itemCache: cache,
+            session: sessionOf(cache),
         });
         expect({ options: other, keying: keying(checked, cache, other) }).toMatchSnapshot();
     });
@@ -192,7 +192,7 @@ describe('cache keys: a platform project', () => {
         const { cache, backing } = recording();
         const { checked } = prepareDefaultPlatform(application, {
             typeErrors: 'defer',
-            itemCache: cache,
+            session: sessionOf(cache),
         });
         expect({
             keying: keying(checked, cache, ''),
@@ -210,7 +210,7 @@ describe('cache keys: a test file', () => {
         const checked = analyzeProgram(root(TESTS), {
             host: new MemoryModuleHost(TEST_FILES),
             platform: testPlatformSelection(),
-            itemCache: cache,
+            session: sessionOf(cache),
         });
         expect({
             keying: keying(checked, cache, ''),

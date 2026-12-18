@@ -43,7 +43,7 @@ import { emitGo } from './backends/go/emit.ts';
 import type { Mode } from './frontend/mode.ts';
 import { emitTs } from './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
-import type { OptimizationMemo } from './cache-types.ts';
+import type { CompileSession, OptimizationMemo } from './cache-types.ts';
 import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems, resolvePolicy } from './frontend.ts';
@@ -94,17 +94,17 @@ export type CompileOptions = SourceOptions & {
     emitCache?: EmitCache;
     /**
      * The memo optimizing and emitting the checked program may use, passed explicitly by a caller
-     * that holds one. An `itemCache` supplies its own (`itemCache.units`); this is for callers
-     * that hold the memo without the cache object.
+     * that holds one without a session. A `session` supplies its own (`session.optimization`);
+     * an explicit memo wins over it.
      */
     optimizationMemo?: OptimizationMemo;
 };
 
-/** The optimization memo a compile entry's options name: explicit, or the item cache's. */
+/** The optimization memo a compile entry's options name: explicit, or the session's. */
 const optimizationMemoOf = (options: {
-    itemCache?: { units: OptimizationMemo };
     optimizationMemo?: OptimizationMemo;
-}): OptimizationMemo | undefined => options.optimizationMemo ?? options.itemCache?.units;
+    session?: CompileSession;
+}): OptimizationMemo | undefined => options.optimizationMemo ?? options.session?.optimization;
 
 /** `result` with `concrete` made when first read, and then kept. */
 function lazyConcrete<T extends object>(

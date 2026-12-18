@@ -14,7 +14,7 @@ import { prepareBundledPlatform, selectedBundledPlatform } from '../web/bundled-
 import { programSource, type SourceOptions } from '../src/frontend.ts';
 import { analyzeProgram } from '../src/module-check.ts';
 import { splitOptions } from '../src/check-options.ts';
-import { cacheMemos, type ItemCache } from '../src/item-cache.ts';
+import { sessionMemos, sessionOf, type ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { isPlatformApplication, prepareProject } from '../src/platform-project.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
@@ -66,14 +66,16 @@ export function pickerCatalog(): Record<string, PlaygroundExample> {
 
 /**
  * The checked program of one picker example, with deferred type errors as the playground has.
- * `itemCache` is the cache of the checks that make it, if the caller wants them cached.
+ * `itemCache` is the cache of the checks that make it, if the caller wants them cached; each
+ * entry is given it as a `session`.
  */
 export function checkExample(source: string, path: string, file: string, itemCache?: ItemCache) {
+    const session = itemCache === undefined ? undefined : sessionOf(itemCache);
     const bundled = selectedBundledPlatform(source, path);
     if (bundled !== undefined)
         return prepareBundledPlatform({ id: path, path, text: source }, bundled, {
             typeErrors: 'defer',
-            itemCache,
+            session,
         }).checked;
     // Packages the playground does not bundle check as the CLI assembles them.
     if (isPlatformApplication(source)) {
@@ -87,14 +89,14 @@ export function checkExample(source: string, path: string, file: string, itemCac
         });
         return analyzeProgram(prepared.root, {
             ...prepared.moduleOptions,
-            ...cacheMemos(itemCache),
+            ...sessionMemos(session),
         });
     }
     const options: SourceOptions = {
         source: { id: basename(file), path: file },
         host: createFilesystemModuleHost(),
         typeErrors: 'defer',
-        itemCache,
+        session,
     };
     return analyzeProgram(programSource(source, options), splitOptions(options));
 }

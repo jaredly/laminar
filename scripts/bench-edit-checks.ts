@@ -19,7 +19,7 @@
 import { spawnSync } from 'node:child_process';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import '../web/bundled-platform-files.ts';
-import { ItemCache } from '../src/item-cache.ts';
+import { sessionOf, ItemCache } from '../src/item-cache.ts';
 import { countElaborations } from './count-elaborations.ts';
 import { pickerCatalog } from './checked-examples.ts';
 
@@ -92,7 +92,7 @@ function measure(text: string, path: string, cache: ItemCache): Measured {
     const start = performance.now();
     try {
         const counted = countElaborations(() =>
-            checkPlaygroundSource(text, { path, typeErrors: 'defer', itemCache: cache }),
+            checkPlaygroundSource(text, { path, typeErrors: 'defer', session: sessionOf(cache) }),
         );
         return {
             ms: performance.now() - start,

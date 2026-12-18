@@ -5,7 +5,7 @@
 // start from the cache a check of the unedited file left.
 import { readFileSync } from 'node:fs';
 import '../web/bundled-platform-files.ts';
-import { cacheMemos, ItemCache } from '../src/item-cache.ts';
+import { sessionMemos, sessionOf, ItemCache } from '../src/item-cache.ts';
 import { analyzeProgram } from '../src/module-check.ts';
 import { prepareProject } from '../src/platform-project.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
@@ -45,7 +45,7 @@ function measure(name: string, text: string, setup?: (cache: ItemCache) => void,
         const counted = countElaborations(() =>
             analyzeProgram(prepared.root, {
                 ...prepared.moduleOptions,
-                ...cacheMemos(cached ? cache : undefined),
+                ...sessionMemos(cached ? sessionOf(cache) : undefined),
             }),
         );
         times.push(performance.now() - start);
@@ -60,7 +60,7 @@ function measure(name: string, text: string, setup?: (cache: ItemCache) => void,
 /** A cache holding what checking `text` leaves. */
 const filledBy = (text: string) => (cache: ItemCache) => {
     const prepared = prepare(text);
-    analyzeProgram(prepared.root, { ...prepared.moduleOptions, ...cacheMemos(cache) });
+    analyzeProgram(prepared.root, { ...prepared.moduleOptions, ...sessionMemos(sessionOf(cache)) });
 };
 
 const edit = (from: string, to: string) => {

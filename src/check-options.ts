@@ -10,8 +10,8 @@ import type { TypeErrorMode } from './frontend/policy.ts';
 import type { SynthesizeEntryOptions } from './document-cells.ts';
 import type { ImportRequest, ModuleHost } from './module-graph.ts';
 import type { ModuleInterface } from './module-check.ts';
-import { cacheMemos, type ItemCache } from './item-cache.ts';
-import type { GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
+import { sessionMemos } from './item-cache.ts';
+import type { CompileSession, GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runtime-services.ts';
 
 /**
@@ -91,10 +91,10 @@ export type SourceOptions = GraphOptions &
         serviceBindings?: PlatformAuthority['serviceBindings'];
         effectAliases?: PlatformAuthority['effectAliases'];
         /**
-         * Temporary: the check cache, kept out of all three groups until phase-owned caches
-         * replace it (tech-debt step 7).
+         * The host's cache for this compilation: checked items, lowered and optimized units,
+         * and emitted programs.
          */
-        itemCache?: ItemCache;
+        session?: CompileSession;
         source?: Omit<SourceUnit, 'text'>;
         /**
          * The selected platform's compiler authority. Every source-compiling API takes one: the CLI
@@ -155,6 +155,6 @@ export function splitOptions(options: SourceOptions, requiredFor?: string): Spli
             effectAliases: options.effectAliases,
             selected: options.platformSelected,
         },
-        ...cacheMemos(options.itemCache),
+        ...sessionMemos(options.session),
     };
 }

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from 'bun:test';
 import { checkedExamples } from '../scripts/checked-examples.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { isElaboration, type Elaboration } from '../src/frontend/elaborated.ts';
-import { ItemCache } from '../src/item-cache.ts';
+import { sessionOf, ItemCache } from '../src/item-cache.ts';
 import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { canonicalizeUnitCopyReads } from '../src/optimized-ir/copy-read.ts';
 import { canonicalizeUnitNativeCalls } from '../src/optimized-ir/native.ts';
@@ -66,7 +66,7 @@ function reference(text: string, files: Record<string, string> = {}) {
 function cachedRun(text: string, cache: ItemCache, files: Record<string, string> = {}) {
     const checked = analyzeProgram(root(text), {
         host: new MemoryModuleHost(files),
-        itemCache: cache,
+        session: sessionOf(cache),
     });
     return { checked, ...pipeline(checked) };
 }

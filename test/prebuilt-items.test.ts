@@ -6,7 +6,8 @@ import '../web/bundled-platform-files.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { openPrebuiltCache, prebuiltCacheUrl, prebuiltFetch } from '../web/prebuilt-cache.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
-import { ItemCache } from '../src/item-cache.ts';
+import { sessionOf, ItemCache } from '../src/item-cache.ts';
+import type { CompileSession } from '../src/cache-types.ts';
 import type { EncodedItem } from '../src/item-codec.ts';
 import {
     chunkName,
@@ -308,22 +309,22 @@ describe('the precompiled examples', () => {
                 served(Object.fromEntries(result.files)),
             ))!;
             await backing.prepare(id);
-            const check = (itemCache?: ItemCache) => {
+            const check = (session?: CompileSession) => {
                 try {
                     return checkPlaygroundSource(
                         example.source,
-                        { typeErrors: 'defer', path: example.path, itemCache },
+                        { typeErrors: 'defer', path: example.path, session },
                         true,
                     );
                 } catch (error) {
                     return error instanceof Error ? error.message : String(error);
                 }
             };
-            const cached = check(cache);
+            const cached = check(sessionOf(cache));
             // The playground never checks without an item cache, so "uncached" is a cold one (which
             // `item-cache.test.ts` compares with a check that has none, over every example).
             const fresh = new ItemCache({ version: VERSION });
-            const uncached = check(fresh);
+            const uncached = check(sessionOf(fresh));
             // A check misses only for what no check can store: a group with a diagnostic.
             expect(cache.stats.misses).toBe(fresh.stats.misses - fresh.stats.stores);
             if (result.index.examples[id]!.items) expect(cache.stats.hits).toBeGreaterThan(0);

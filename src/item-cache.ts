@@ -3,8 +3,9 @@
 // what an edit could have changed.
 //
 // A host that lives across checks (the playground's checker worker) makes one `ItemCache` and
-// passes it as `itemCache`. The checker sees it through `GroupMemo` (and lowering through
-// `LoweringMemo`). Every unit, the root among them, is then checked group by group (`UnitItems`):
+// passes `sessionOf(cache)` as the `session` option of every entry it calls. The checker sees it
+// through `GroupMemo` (and lowering through `LoweringMemo`). Every unit, the root among them, is
+// then checked group by group (`UnitItems`):
 // a group's key is looked up, and on a hit the checker is left as checking the group would have
 // left it, and on a miss the group is checked and, if that went without any diagnostic, stored.
 // The cache is an optimization only: a hit reproduces what checking would have, and
@@ -20,7 +21,7 @@ import {
     type ItemGraph,
     type ItemRef,
 } from './frontend/item-graph.ts';
-import type { GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
+import type { CompileSession, GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import { definitionInterfaceFingerprint } from './runtime/fingerprint.ts';
 import {
     decodeItem,
@@ -364,16 +365,34 @@ export function groupMemoOf(cache: ItemCache): GroupMemo {
 }
 
 /**
- * The narrow views a host's cache gives the pipeline: the check layer's `GroupMemo`, the lowering
- * layer's `LoweringMemo` and the optimizer's `OptimizationMemo`. Absent for a host with no cache.
+ * `cache` as the `CompileSession` a host hands the pipeline through the `session` option: the
+ * check layer's view, the lowering and optimization memos (both `UnitIRCache`), and the emitter's
+ * `EmitCache`.
  */
-export function cacheMemos(cache: ItemCache | undefined): {
+export function sessionOf(cache: ItemCache): CompileSession {
+    return {
+        check: groupMemoOf(cache),
+        lowering: cache.units,
+        optimization: cache.units,
+        emit: cache.emitted,
+    };
+}
+
+/**
+ * The narrow views a session gives the checker and the lowerer, from the `session` option of an
+ * entry. Absent for a host with no cache.
+ */
+export function sessionMemos(session: CompileSession | undefined): {
     groupMemo?: GroupMemo;
     lowering?: LoweringMemo;
     optimization?: OptimizationMemo;
 } {
-    return cache
-        ? { groupMemo: groupMemoOf(cache), lowering: cache.units, optimization: cache.units }
+    return session
+        ? {
+              groupMemo: session.check,
+              lowering: session.lowering,
+              optimization: session.optimization,
+          }
         : {};
 }
 

@@ -41,7 +41,7 @@ import { prepareDefaultPlatform, usesDefaultPlatform } from './default-platform.
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { CompileError } from './frontend.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
-import type { ItemCache } from './item-cache.ts';
+import type { CompileSession } from './cache-types.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
@@ -143,8 +143,8 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot'> &
          * loaded from the directory the application header names.
          */
         moduleHost?: ModuleHost;
-        /** Checked items kept across checks by the host; see `ItemCache`. */
-        itemCache?: ItemCache;
+        /** The host's cache for this project; see `CompileSession`. */
+        session?: CompileSession;
         /**
          * Also mirror emitted `laminar_generated/` files into the authored platform package source
          * tree so host imports resolve while developing. Defaults to `true` for local packages;
@@ -373,7 +373,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             mode: request.mode,
             typeErrors: request.typeErrors,
             onTypeErrors: request.onTypeErrors,
-            itemCache: request.itemCache,
+            session: request.session,
         });
         return attachAssembly(
             prepared,
@@ -432,7 +432,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         mode: request.mode,
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
-        itemCache: request.itemCache,
+        session: request.session,
         linkedModules: configured.link?.imports ?? [],
         linkStart,
     });

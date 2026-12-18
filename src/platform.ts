@@ -56,7 +56,8 @@ import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js
 import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
 import { lowerCheckedProgram } from './modules.ts';
 import type { ModuleInterface } from './module-check.ts';
-import { cacheMemos, type ItemCache } from './item-cache.ts';
+import { sessionMemos, type ItemCache } from './item-cache.ts';
+import type { CompileSession } from './cache-types.ts';
 import type { TargetConfig } from './backend/target.ts';
 import { validateBoundary } from './boundary/validate.ts';
 import type { BindingFileInput, BoundarySpec, AssemblyInput } from './boundary/types.ts';
@@ -817,8 +818,8 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot'> &
         linkStart?: number;
         /** Where compiler-appended driver code starts, when that is not `linkStart`. */
         generatedStart?: number;
-        /** Checked items kept across checks by a long-lived host; see `ItemCache`. */
-        itemCache?: ItemCache;
+        /** The host's cache for this project; see `CompileSession`. */
+        session?: CompileSession;
     };
 
 export function preparePlatformProject(input: PlatformProjectInput) {
@@ -1103,7 +1104,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             onTypeErrors: input.onTypeErrors,
         },
         authority: { ...parts.authority, serviceBindings: compilerBindings },
-        ...cacheMemos(input.itemCache),
+        ...sessionMemos(input.session),
     };
     let checked = checkPlatformApplication(
         input.root,
