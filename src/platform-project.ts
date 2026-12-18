@@ -45,6 +45,7 @@ import type { ItemCache } from './item-cache.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
+import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
 import {
     headerItems,
@@ -147,6 +148,12 @@ export type PlatformProjectRequest = {
     moduleHost?: ModuleHost;
     /** Checked items kept across checks by the host; see `ItemCache`. */
     itemCache?: ItemCache;
+    /**
+     * Also mirror emitted `laminar_generated/` files into the authored platform package source
+     * tree so host imports resolve while developing. Defaults to `true` for local packages;
+     * bundled and locked immutable packages must pass `false`.
+     */
+    writeGeneratedSources?: boolean;
 };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -253,6 +260,18 @@ export function deriveAssemblyFiles(
         const tree = collectTree(materializer, root, (path) => path, label);
         problems.push(...tree.problems);
         for (const file of tree.files) {
+            // A previous build's in-source mirror is tool output, never a host input.
+            const relativeToRoot =
+                root === '.' || root === ''
+                    ? file.inputPath
+                    : file.inputPath.startsWith(`${root}/`)
+                      ? file.inputPath.slice(root.length + 1)
+                      : file.inputPath;
+            if (
+                relativeToRoot === 'laminar_generated' ||
+                relativeToRoot.startsWith('laminar_generated/')
+            )
+                continue;
             if (seen.has(file.inputPath)) continue;
             seen.add(file.inputPath);
             files.push({ path: file.inputPath, bytes: file.bytes });
@@ -317,6 +336,8 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     /** Offset in `root.text` where platform-appended text (link source, prompt) begins. */
     linkStart: number;
     packageRoot: string;
+    /** Package directory that receives generated source files; unset when writing is disabled. */
+    generatedSourceRoot?: string;
     profile: BoundaryProfile;
     product: 'executable' | 'embedded';
     files: readonly AssemblyFile[];
@@ -362,6 +383,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.root,
             prepared.packageRoot,
             prepared.packageContents,
+            undefined,
             memoryInputMaterializer({ files: defaultPlatformHostFiles }),
             prepared.linkStart,
         );
@@ -434,6 +456,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             modules: moduleSources,
             link,
         },
+        request.writeGeneratedSources === false ? undefined : packageRoot,
         undefined,
         linkStart,
     );
@@ -471,6 +494,7 @@ function attachAssembly(
     root: SourceUnit,
     packageRoot: string,
     packageContents: object,
+    generatedSourceRoot?: string,
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
 ): PreparedPlatformProject {
@@ -529,6 +553,7 @@ function attachAssembly(
         root,
         linkStart,
         packageRoot,
+        generatedSourceRoot,
         profile,
         product: adapter.product ?? (isBrowserProfile(profile) ? 'embedded' : 'executable'),
         files,
@@ -553,6 +578,20 @@ export function emitProject(
         product: project.product,
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
     });
+}
+
+/** Mirror the generated files a host imports into the authored package source tree. */
+function writeInPlaceGeneratedSources(
+    project: PreparedPlatformProject,
+    emitted: EmittedBoundary,
+): void {
+    if (project.generatedSourceRoot === undefined) return;
+    try {
+        writeGeneratedSources(project.generatedSourceRoot, generatedSourceFiles(emitted));
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new CompileError('build', 'generated-source', message);
+    }
 }
 
 /** A resolver that attests the probed toolchain identity is complete enough to key the cache. */
@@ -585,6 +624,7 @@ export type PlatformArtifactOptions = {
 /** `emit`: stage the complete inventory. No foreign tool is invoked. */
 export function emitArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
+    writeInPlaceGeneratedSources(project, emitted);
     const target = project.spec.target;
     const result = writeEmittedArtifact(emitted, {
         destination: resolve(options.destination),
@@ -599,6 +639,7 @@ export function emitArtifact(project: PreparedPlatformProject, options: Platform
 /** `build`: compile the foreign host and generated code, restoring complete cached artifacts. */
 export function buildArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
+    writeInPlaceGeneratedSources(project, emitted);
     const result = assembleArtifact(emitted, {
         destination: resolve(options.destination),
         inputs: memoryInputMaterializer({ files: project.files }),

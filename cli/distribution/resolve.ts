@@ -232,11 +232,13 @@ export function createDistributionHost(
 export function lockedRequest<T extends Pick<PlatformProjectRequest, 'file'>>(
     resolution: Resolution,
     request: T,
-): T & Pick<PlatformProjectRequest, 'sourceId' | 'moduleHost'> {
+): T & Pick<PlatformProjectRequest, 'sourceId' | 'moduleHost' | 'writeGeneratedSources'> {
     return {
         ...request,
         sourceId: applicationSourceId(resolution, request.file),
         moduleHost: createDistributionHost(resolution),
+        // Installed packages are content-addressed and immutable; never write derived files there.
+        writeGeneratedSources: false,
     };
 }
 
