@@ -31,8 +31,8 @@ terminal for that frame's window (or for a key when `fps = 0`) and repaints one 
 place; editing `display` or `fps` applies on the next frame without restarting the game. A running
 game owns the terminal, so with `fps > 0` the REPL prompt is effectively unavailable; `fps = 0`
 is the documented pause a REPL can use, and at a frame boundary a first `:` key opens the prompt.
-Programs run with the deprecated `--no-default-platform` alias work as standalone reference runs
-(`--platform` is the compiler platform parameter and is refused by hot mode). The REPL accepts
+Hot mode always uses the platform the program's own header selects; the `--platform` compiler
+parameter is refused by hot mode. The REPL accepts
 multiline cells (a blank line submits an incomplete multi-line cell); `:help`, `:reload`, `:status`
 and `:quit` are available, and `:reload` re-reads the entry file immediately.
 

@@ -2,7 +2,7 @@
 `laminar:default` for headerless applications and display only explicit `Console` output.
 The bundled platform covers all existing script backends; interactive and filesystem operations
 still require an explicit platform such as `demo-io`.
-See [the plan](../plans/implicit-main.md).
+See [the plan](../done/implicit-main.md).
 
 Original request:
 

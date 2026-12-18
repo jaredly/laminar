@@ -27,7 +27,7 @@ const two = 2
 f(two)
 `;
 
-// Phase 3 of docs/plans/retire-implicit-main.md (decision 4): `laminar test` ignores
+// Phase 3 of docs/done/retire-implicit-main.md (decision 4): `laminar test` ignores
 // top-level expressions by checking a copy with them blanked.
 describe('blankExpressions', () => {
     const helpers = `// helpers

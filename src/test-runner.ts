@@ -48,7 +48,7 @@ export type TestOptions = SourceOptions & {
 /**
  * The tests and `rejects` blocks of a file whose names contain `filter`, in file order.
  *
- * Top-level expressions are blanked first (docs/plans/retire-implicit-main.md, decision 4): a test
+ * Top-level expressions are blanked first (docs/done/retire-implicit-main.md, decision 4): a test
  * run ignores them, so one that cannot compile, or is slow, cannot fail or delay the run. The
  * file must parse cleanly and be an application the CLI would assemble (header-less, or with an
  * app header); anything else is checked as written. Only characters are replaced, so every offset

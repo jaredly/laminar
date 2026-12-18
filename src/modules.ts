@@ -42,8 +42,6 @@ export type ModuleUnit = {
     items: Exclude<TopItem, ImportItem | HeaderItem>[];
     imports: ModuleEdge[];
     headers: HeaderItem[];
-    /** The first expression's location, when this application root supplied a synthesized entry. */
-    entryLoc?: number;
     /** Capitalized canonical filename, or undefined for a program. */
     typeName?: string;
     /** The file's documentation index, cached with this immutable source snapshot. */
@@ -382,7 +380,6 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
             const result = synthesizeEntry(bodyItems, options.entry);
             if (result.kind === 'synthesized') {
                 bodyItems = result.items.filter((i) => !isHeader(i));
-                unit.entryLoc = result.loc;
             } else if (result.kind === 'error') {
                 const { code, message, loc, mainLoc } = result;
                 const detail =

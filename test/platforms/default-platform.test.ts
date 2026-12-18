@@ -30,7 +30,7 @@ const plainFunctions = readFileSync(
     new URL('../../examples/1-plain-fns.lm', import.meta.url),
     'utf8',
 );
-// Migrate the standalone plain-functions example's final tuple to explicit scalar interpolation.
+// Migrate the plain-functions example's final tuple to explicit scalar interpolation.
 // Also pin sequencing, UTF-8, and a trailing write that must not grow a line ending or a result.
 const smoke =
     plainFunctions.slice(0, plainFunctions.lastIndexOf('\n{')) +
@@ -192,12 +192,12 @@ test "output before failure" {
     );
 }
 
-it('discards the final value of a synthesized entry while standalone keeps its result', () => {
+it('discards the final value of a synthesized entry on every target', () => {
     const file = app('unselected', plainFunctions);
     expect(
         cli('run', file, '--platform', testPlatformDirectory, '--target', 'reference', ...strict)
             .stdout,
-    ).toBe('[25,15]\n');
+    ).toBe('');
     const checked = cli('check', file, '--target', 'ts');
     expect(checked.status).toBe(0);
     expect(checked.stderr).toBe('');
@@ -211,12 +211,10 @@ it('allows an explicit import without colliding with the auto-import', () => {
         'explicit',
         header + 'import host.Console\nfn main() { Console.print("explicit") }\n',
     );
-    for (const flag of [[], ['--no-default-platform']]) {
-        const result = cli('run', file, '--target', 'reference', ...strict, ...flag);
-        expect(result.stderr).toBe('');
-        expect(result.status).toBe(0);
-        expect(result.stdout).toBe('explicit\n');
-    }
+    const result = cli('run', file, '--target', 'reference', ...strict);
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('explicit\n');
 });
 
 it('checks a default-platform application without a target toolchain', () => {
@@ -231,13 +229,11 @@ it('checks a default-platform application without a target toolchain', () => {
     }
 });
 
-it('keeps an authored local platform ahead of either default flag', () => {
+it('keeps an authored local platform header', () => {
     const file = join(import.meta.dir, '../../examples/platforms/hello-cli/main.lm');
-    for (const flag of [[], ['--default-platform'], ['--no-default-platform']]) {
-        const result = cli('check', file, '--target', 'ts', ...flag);
-        expect(result.stderr).toBe('');
-        expect(result.status).toBe(0);
-    }
+    const result = cli('check', file, '--target', 'ts');
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
 });
 
 it('allows a silent application, including files with only definitions', () => {
@@ -246,10 +242,8 @@ it('allows a silent application, including files with only definitions', () => {
         ['definitions', 'fn identity(x) { x }'],
     ] as const) {
         const file = app(name, source);
-        for (const flag of [[], ['--default-platform']]) {
-            const result = cli('run', file, '--target', 'reference', ...strict, ...flag);
-            expect([result.status, result.stdout, result.stderr]).toEqual([0, '', '']);
-        }
+        const result = cli('run', file, '--target', 'reference', ...strict);
+        expect([result.status, result.stdout, result.stderr]).toEqual([0, '', '']);
     }
 });
 
@@ -267,7 +261,7 @@ it('does not mount an application contract for modules, published checks or C ex
     expect(readFileSync(output, 'utf8')).toContain('laminar_inc');
 });
 
-it('diagnoses standalone-only flags instead of changing the selected platform', () => {
+it('diagnoses application-incompatible flags instead of changing the selected platform', () => {
     const file = app('flags', 'Console.print("still an app")');
     for (const args of [
         ['run', file, '--time'],
@@ -277,14 +271,14 @@ it('diagnoses standalone-only flags instead of changing the selected platform', 
     ]) {
         const result = cli(...args);
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain('--no-default-platform');
+        expect(result.stderr).toContain('not supported for this platform command');
     }
     expect(cli('emit', file, '--concrete').stdout).toContain('concrete-ir');
     expect(
         cli('run', file, '--target', 'js', '--adapter', 'laminar:default/ts-node').stderr,
     ).toContain('--adapter needs an assembled target');
-    expect(cli('check', file, '--no-default-platform', '--default-platform').stderr).toContain(
-        'Conflicting default platform flags',
+    expect(cli('check', file, '--no-default-platform').stderr).toContain(
+        'Unknown option --no-default-platform',
     );
 });
 

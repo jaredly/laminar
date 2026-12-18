@@ -1,4 +1,5 @@
-// Unit coverage for entry synthesis from top-level expressions, plus executable parity for standalone scripts.
+// Unit coverage for entry synthesis from top-level expressions, plus executable parity for
+// headerless scripts run against a selected platform.
 import { describe, expect, it } from 'bun:test';
 import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
@@ -309,8 +310,9 @@ double(21)
     });
 });
 
-// No bundled compatibility package remains. Exercise the current script runner: `main()`
-// plays the role of an entry driver for the hand-written function, using the same result display.
+// Exercise the current script runner: `main()` plays the role of an entry driver for the
+// hand-written function. Every expression's value is dropped, so a script prints only what it
+// writes, exactly like the synthesized entry.
 describe('platformless script entry on the reference host', () => {
     function run(source: string, typeErrors: 'strict' | 'defer' = 'strict') {
         const dir = mkdtempSync(join(tmpdir(), 'laminar-script-main-'));
@@ -339,7 +341,7 @@ describe('platformless script entry on the reference host', () => {
         }
     }
 
-    it('prints the same final result as a call to an explicit zero-argument main', () => {
+    it('runs silently, dropping every expression value like an explicit zero-argument main', () => {
         const script = `"discarded"
 answer()
 fn answer() { 42 }
@@ -352,7 +354,7 @@ main()
 fn answer() { 42 }
 `;
         const result = run(script);
-        expect(result).toEqual({ status: 0, stdout: '42\n', stderr: '' });
+        expect(result).toEqual({ status: 0, stdout: '', stderr: '' });
         expect(run(explicit)).toEqual(result);
     });
 
@@ -386,7 +388,7 @@ main()
     });
 });
 
-// Phase 3 of docs/plans/retire-implicit-main.md (decision 4): a test run ignores top-level
+// Phase 3 of docs/done/retire-implicit-main.md (decision 4): a test run ignores top-level
 // expressions, so one that cannot compile cannot fail `laminar test`. This covers both a
 // header-less file (bundled default platform) and an explicit-platform application.
 describe('laminar test with a broken top-level expression (retire-implicit-main decision 4)', () => {

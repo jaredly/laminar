@@ -373,7 +373,7 @@ exposes []
 });
 
 // A contract whose result is not unit needs an explicit main; a synthesized entry returns `()`
-// (decision 2 of docs/plans/retire-implicit-main.md).
+// (decision 2 of docs/done/retire-implicit-main.md).
 describe('phase 5 stage 1: non-unit contract without main (retire-implicit-main decision 2)', () => {
     it('reports platform/entry-needs-main when a non-unit contract has no main', () => {
         const error = failure(() =>

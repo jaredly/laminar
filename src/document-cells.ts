@@ -134,7 +134,7 @@ export function splitDocumentCells(source: string): DocumentCells | undefined {
 
 /**
  * Blank every top-level expression of a source, keeping line breaks and therefore every offset.
- * Test mode ignores top-level expressions (docs/plans/retire-implicit-main.md, decision 4): they
+ * Test mode ignores top-level expressions (docs/done/retire-implicit-main.md, decision 4): they
  * are neither run nor type-checked, so a broken or slow one cannot fail or delay a test run.
  * Items at or after `linkStart` are the platform's own text (its link source, or a prompt body)
  * rather than the user's, and are kept. A source that does not parse cleanly is returned
@@ -251,7 +251,14 @@ export function synthesizeEntry(
             body: { type: 'tuple', items: [], loc },
             loc,
         };
-        return { kind: 'synthesized', items: [main, ...items], loc };
+        // Place it after headers and imports: imports must precede every other file item.
+        let at = 0;
+        while (at < items.length && (isHeader(items[at]!) || items[at]!.type === 'import')) at++;
+        return {
+            kind: 'synthesized',
+            items: [...items.slice(0, at), main, ...items.slice(at)],
+            loc,
+        };
     }
     if (!unitEntry) {
         const needs =

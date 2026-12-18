@@ -1,4 +1,4 @@
-// End-to-end checker coverage for linking, probing, and rejecting conflicts with implicit main.
+// End-to-end checker coverage for linking, probing, and rejecting conflicts with a synthesized entry.
 import { afterAll, describe, expect, it } from 'bun:test';
 import {
     cpSync,
@@ -23,7 +23,7 @@ afterAll(() => {
 const examples = join(import.meta.dir, '../../examples/platforms');
 
 function workspace(app: string, files: Record<string, string> = {}) {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-implicit-main-')));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-entry-')));
     roots.push(root);
     cpSync(join(examples, 'demo-io'), join(root, 'pf'), { recursive: true });
     mkdirSync(join(root, 'app'), { recursive: true });
@@ -159,7 +159,7 @@ describe('demo-io application with explicit main and dead top-level expressions'
 });
 
 // The entry discards the values of its top-level expressions (decision 2 of
-// docs/plans/retire-implicit-main.md).
+// docs/done/retire-implicit-main.md).
 describe('demo-io application whose final expression is a value (retire-implicit-main decision 2)', () => {
     it('runs a script ending in a value on a unit-main contract and discards the value', () => {
         expect(check(CONSOLE + 'Console.print("hi")\n1 + 2\n')).toBeUndefined();

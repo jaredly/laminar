@@ -38,8 +38,6 @@ export type HotCommandRequest = {
     repl: boolean;
     /** Re-read the file at safe points and hot-swap changes; implied by `repl`. Default true. */
     watch?: boolean;
-    /** `--no-default-platform`: deprecated alias; check headerless sources on the test platform. */
-    standalone: boolean;
     mode?: Mode | undefined;
 };
 
@@ -197,7 +195,7 @@ export function runHotCommand(request: HotCommandRequest): number {
         registerPlaygroundFiles(mountInventory(mountRoot));
         let checked: ReturnType<typeof checkPlaygroundSource>;
         try {
-            checked = checkPlaygroundSource(source, checkOptions(at), !request.standalone);
+            checked = checkPlaygroundSource(source, checkOptions(at));
         } catch (error) {
             if (error instanceof CompileError) return { ok: false, message: error.render() };
             return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -241,11 +239,10 @@ export function runHotCommand(request: HotCommandRequest): number {
         makeCellChecker: (source, documentPath) =>
             // A cell's deferred type error is reported as that cell's outcome when it runs, so the
             // checker need not also print it, once for every check of every later cell.
-            playgroundPromptChecker(
-                source,
-                { ...checkOptions(documentPath ?? path), onTypeErrors: () => {} },
-                !request.standalone,
-            ),
+            playgroundPromptChecker(source, {
+                ...checkOptions(documentPath ?? path),
+                onTypeErrors: () => {},
+            }),
         foreign,
         readSource: () => readFileSync(file, 'utf8'),
         sourceVersion: () => statSync(file).mtimeMs,

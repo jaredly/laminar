@@ -16,7 +16,7 @@ laminar run  <file> --target js          run it
 
 These take no ABI or layout, and none of `--concrete`, `--export`, `--specialize-lenses`,
 `--optimize` or `--sanitize`. If verification fails, `emit` and `run` print the IR to stderr.
-`run` prints the program's output, then the result as a JSON line, as `--target reference`
+`run` prints the program's output; every expression's value is dropped, as `--target reference`
 does. `compileLinear` in [`src/compiler.ts`](../src/compiler.ts) checks, lowers and verifies.
 
 ## Programs
