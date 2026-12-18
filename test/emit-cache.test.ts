@@ -24,7 +24,11 @@ function pipeline(text: string, cache: ItemCache, files: Record<string, string> 
         itemCache: cache,
     });
     const program = lowerCheckedProgram(checked);
-    return { checked, program, optimized: prepareProgram(program) };
+    return {
+        checked,
+        program,
+        optimized: prepareProgram(program, undefined, checked.optimization),
+    };
 }
 
 /** What `run` makes, or the message it fails with: a failure is as much an output as a text. */
@@ -58,7 +62,11 @@ describe('what emitting costs', () => {
     function emit(text: string, options: TsOptions = tsOptions) {
         const before = cache.emitted.stats.misses;
         const { optimized } = pipeline(text, cache);
-        const lowered = lowerOptimizedTs(optimized, { ...options, emitCache: cache.emitted });
+        const lowered = lowerOptimizedTs(optimized, {
+            ...options,
+            emitCache: cache.emitted,
+            optimizationMemo: cache.units,
+        });
         return { code: lowered.code, emitted: cache.emitted.stats.misses - before, optimized };
     }
 
@@ -102,12 +110,20 @@ describe('what emitting costs', () => {
     it('does not hold what could not be emitted', () => {
         // No top-level expression: a plain program has nothing to run.
         const { optimized } = pipeline('fn f(x: Int) { x }\n', cache);
-        const options = { ...tsOptions, emitCache: cache.emitted };
+        const options = {
+            ...tsOptions,
+            emitCache: cache.emitted,
+            optimizationMemo: cache.units,
+        };
         expect(() => lowerOptimizedTs(optimized, options)).toThrow('No top-level expression');
         expect(cache.emitted.size).toBe(0);
         expect(() => lowerOptimizedTs(optimized, options)).toThrow('No top-level expression');
         // But the same program, emitted as a hot session registers it, is.
-        lowerOptimizedTs(optimized, { ...hotOptions, emitCache: cache.emitted });
+        lowerOptimizedTs(optimized, {
+            ...hotOptions,
+            emitCache: cache.emitted,
+            optimizationMemo: cache.units,
+        });
         expect(cache.emitted.size).toBe(1);
     });
 
@@ -116,21 +132,22 @@ describe('what emitting costs', () => {
         const { optimized } = pipeline(largeFile(), cache);
         const other = pipeline(largeFile('fn base(x: Int) { x + 9 }'), cache).optimized;
         const kind = { domain: 'test', size: (text: string) => text.length };
-        for (let i = 0; i < 5; i++) small.memo(kind, optimized, { i }, () => `artifact ${i}`);
+        for (let i = 0; i < 5; i++)
+            small.memo(kind, optimized, { i }, () => `artifact ${i}`, cache.units);
         expect(small.size).toBe(3);
         expect(small.stats.evictions).toBe(2);
         // Evicted means built again; held means not.
         let built = 0;
         const build = () => `built ${++built}`;
-        small.memo(kind, optimized, { i: 4 }, build);
-        small.memo(kind, optimized, { i: 0 }, build);
-        small.memo(kind, other, { i: 4 }, build);
+        small.memo(kind, optimized, { i: 4 }, build, cache.units);
+        small.memo(kind, optimized, { i: 0 }, build, cache.units);
+        small.memo(kind, other, { i: 4 }, build, cache.units);
         expect(built).toBe(2);
         // Bytes bound it too, but what was just built stays.
         const heavy = new EmitCache(10, 4);
-        heavy.memo(kind, optimized, {}, () => 'a long text');
+        heavy.memo(kind, optimized, {}, () => 'a long text', cache.units);
         expect(heavy.size).toBe(1);
-        heavy.memo(kind, optimized, { again: true }, () => 'another');
+        heavy.memo(kind, optimized, { again: true }, () => 'another', cache.units);
         expect(heavy.size).toBe(1);
         expect(heavy.bytes).toBe('another'.length);
     });
@@ -138,29 +155,50 @@ describe('what emitting costs', () => {
 
 describe('the key of a program', () => {
     it('is the same for the same program, and for what only moves it', () => {
-        const key = optimizedProgramKey(pipeline(largeFile(), cache).optimized);
+        const key = optimizedProgramKey(pipeline(largeFile(), cache).optimized, false, cache.units);
         expect(key).toMatch(/^[0-9a-f]{64}$/);
-        expect(optimizedProgramKey(pipeline(largeFile(), cache).optimized)).toBe(key);
-        expect(optimizedProgramKey(pipeline('// moved\n\n' + largeFile(), cache).optimized)).toBe(
-            key,
-        );
+        expect(
+            optimizedProgramKey(pipeline(largeFile(), cache).optimized, false, cache.units),
+        ).toBe(key);
+        expect(
+            optimizedProgramKey(
+                pipeline('// moved\n\n' + largeFile(), cache).optimized,
+                false,
+                cache.units,
+            ),
+        ).toBe(key);
         // A cache of its own made the same units.
-        expect(optimizedProgramKey(pipeline(largeFile(), new ItemCache()).optimized)).toBe(key);
+        const otherCache = new ItemCache();
+        expect(
+            optimizedProgramKey(
+                pipeline(largeFile(), otherCache).optimized,
+                false,
+                otherCache.units,
+            ),
+        ).toBe(key);
     });
 
     it('differs for a program that differs', () => {
-        const key = optimizedProgramKey(pipeline(largeFile(), cache).optimized);
+        const key = optimizedProgramKey(pipeline(largeFile(), cache).optimized, false, cache.units);
         const edits = [
             largeFile('fn base(x: Int) { x + 2 }'),
             largeFile().replace('user(1)', 'user(2)'),
             largeFile().replace('user(1)', 'fn extra(x: Int) { x }\nuser(1)'),
             largeFile(undefined, 39),
         ];
-        const keys = edits.map((text) => optimizedProgramKey(pipeline(text, cache).optimized));
+        const keys = edits.map((text) =>
+            optimizedProgramKey(pipeline(text, cache).optimized, false, cache.units),
+        );
         expect(new Set([key, ...keys]).size).toBe(edits.length + 1);
         // The passes' setting is part of the program.
         const { program } = pipeline(largeFile(), cache);
-        expect(optimizedProgramKey(prepareProgram(program, { optimize: false }))).not.toBe(key);
+        expect(
+            optimizedProgramKey(
+                prepareProgram(program, { optimize: false }, cache.units),
+                false,
+                cache.units,
+            ),
+        ).not.toBe(key);
     });
 
     it('is made of a program with no cache behind it by its content, only if it is small', () => {
@@ -217,13 +255,18 @@ describe('over every example', () => {
             if (!example.checked) continue;
             examples++;
             const program = lowerCheckedProgram(example.checked);
-            const optimized = prepareProgram(program);
+            const optimized = prepareProgram(program, undefined, shared.units);
             const { emitted } = shared;
             for (const options of [tsOptions, hotOptions]) {
                 const wanted = outcome(() => lowerOptimizedTs(optimized, options).code);
                 const run = () =>
                     outcome(
-                        () => lowerOptimizedTs(optimized, { ...options, emitCache: emitted }).code,
+                        () =>
+                            lowerOptimizedTs(optimized, {
+                                ...options,
+                                emitCache: emitted,
+                                optimizationMemo: shared.units,
+                            }).code,
                     );
                 expect(run()).toEqual(wanted);
                 expect(run()).toEqual(wanted);
@@ -231,7 +274,12 @@ describe('over every example', () => {
             }
             const wanted = outcome(() => emitOptimizedWasm(program, optimized));
             const cached = () =>
-                outcome(() => emitOptimizedWasm(program, optimized, { emitCache: emitted }));
+                outcome(() =>
+                    emitOptimizedWasm(program, optimized, {
+                        emitCache: emitted,
+                        optimizationMemo: shared.units,
+                    }),
+                );
             const first = cached();
             const second = cached();
             if ('error' in wanted) {
@@ -282,7 +330,7 @@ describe('over every example', () => {
 
     it('is not asked for what a caller that looks at the way needs', () => {
         const { program, optimized } = pipeline(largeFile(), cache);
-        const options = { emitCache: cache.emitted };
+        const options = { emitCache: cache.emitted, optimizationMemo: cache.units };
         emitOptimizedWasm(program, optimized, options);
         const hits = cache.emitted.stats.hits;
         let seen = 0;

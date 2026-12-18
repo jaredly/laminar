@@ -5,6 +5,7 @@ import { focusShape } from '../optimized-ir/focus.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/optimized-ir.ts';
+import type { OptimizationMemo } from '../cache-types.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
@@ -714,6 +715,7 @@ export function lowerConcreteProgram(
 
 export type ConcreteCompileOptions = {
     optimization?: OptimizationOptions;
+    optimizationMemo?: OptimizationMemo;
     specializeLenses?: readonly string[];
     maxInstances?: number;
     maxVariants?: number;
@@ -731,7 +733,7 @@ export function compileConcreteProgram(
     options: ConcreteCompileOptions = {},
 ): ConcreteProgram {
     return compileOptimizedConcreteProgram(
-        prepareProgram(generic, options.optimization),
+        prepareProgram(generic, options.optimization, options.optimizationMemo),
         target,
         roots,
         options,

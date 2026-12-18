@@ -39,7 +39,7 @@ function outcome(program: Parameters<typeof executeTypedProgram>[0]): string {
 /** A checked program lowered and optimized, as the compiler does. */
 function pipeline(checked: Checked) {
     const program = lowerCheckedProgram(checked);
-    return { program, optimized: prepareProgram(program) };
+    return { program, optimized: prepareProgram(program, undefined, checked.optimization) };
 }
 
 function expectSame(
@@ -237,7 +237,10 @@ describe('a unit and what it reads of the imports', () => {
 
 describe('the optimizer', () => {
     it('makes of a unit what its passes make of that unit alone', () => {
-        const { program, optimized } = cachedRun(largeFile('fn base(x: Int) { x + 1 }', 5), cache);
+        const { checked, program, optimized } = cachedRun(
+            largeFile('fn base(x: Int) { x + 1 }', 5),
+            cache,
+        );
         expect(optimized.body.units.length).toBe(program.units.length);
         program.units.forEach((unit, i) => {
             // Each pass reads one unit: run alone on a copy of it, they make the optimized unit.
@@ -256,7 +259,9 @@ describe('the optimizer', () => {
         expect(difference(fresh.body, optimized.body)).toBeUndefined();
         // Whole-program facts are rebuilt for the program, from the units it has.
         expect(optimized.facts.units.length).toBe(program.units.length);
-        expect(prepareProgram(program, { optimize: false }).passesEnabled).toBe(false);
+        expect(
+            prepareProgram(program, { optimize: false }, checked.optimization).passesEnabled,
+        ).toBe(false);
     });
 
     it('shares what it made between programs, and shares nothing with the input', () => {
@@ -266,7 +271,11 @@ describe('the optimizer', () => {
         expect(second.optimized.body).not.toBe(first.optimized.body);
         expect(second.optimized.body.units[3]).not.toBe(second.program.units[3]);
         // The passes' setting is part of the key.
-        const unoptimized = prepareProgram(second.program, { optimize: false });
+        const unoptimized = prepareProgram(
+            second.program,
+            { optimize: false },
+            second.checked.optimization,
+        );
         expect(unoptimized.body.units[3]).not.toBe(second.optimized.body.units[3]);
         expect(Object.isFrozen(unoptimized.body.units[3])).toBe(true);
     });

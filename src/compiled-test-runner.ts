@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCompiled, compileProgram, CompileError } from './compiler.ts';
 import { splitOptions, type SplitOptions } from './check-options.ts';
+import type { OptimizationMemo } from './cache-types.ts';
 import type { TargetConfig } from './backend/target.ts';
 import type { CheckedTest } from './frontend.ts';
 import {
@@ -41,14 +42,16 @@ export function runCompiledTestsSplit(
 ): TestReport[] {
     const selected = selectTestsSplit(source, split, options);
     const tests = selected.filter((test): test is CheckedTest => !isRejection(test));
-    const built = tests.length ? buildTogether(source, tests, options) : undefined;
+    const built = tests.length
+        ? buildTogether(source, tests, options, split.optimization)
+        : undefined;
     try {
         let index = 0;
         return selected.map((test) => {
             if (isRejection(test)) return { ...test, output: '' };
             const report = built
                 ? runBuilt(built, [String(index++)], source, test, options)
-                : runAlone(source, test, options);
+                : runAlone(source, test, options, split.optimization);
             return { ...report, source: test.source };
         });
     } finally {
@@ -87,6 +90,7 @@ function buildTogether(
     source: string,
     tests: readonly CheckedTest[],
     options: CompiledTestEntryOptions,
+    optimizationMemo: OptimizationMemo | undefined,
 ): Built | undefined {
     const { target } = options;
     const directory = mkdtempSync(join(tmpdir(), 'laminar-build-'));
@@ -95,6 +99,7 @@ function buildTogether(
         const compiled = compileProgram(program, tests[0]!.sources ?? source, {
             target,
             dispatch: entries,
+            optimizationMemo,
         });
         return buildCompiled(compiled, target, { ...options, directory });
     } catch (error) {
@@ -109,13 +114,14 @@ function runAlone(
     source: string,
     test: CheckedTest,
     options: CompiledTestEntryOptions,
+    optimizationMemo: OptimizationMemo | undefined,
 ): TestReport {
     const { name, location } = test,
         { target } = options;
     let built: Built;
     try {
         built = buildCompiled(
-            compileProgram(test.program, test.sources ?? source, { target }),
+            compileProgram(test.program, test.sources ?? source, { target, optimizationMemo }),
             target,
             options,
         );

@@ -107,7 +107,7 @@ function keying(
 
 /** Lower and optimize, so that the unit cache has lowered and optimized every unit. */
 function pipeline(checked: ReturnType<typeof analyzeProgram>) {
-    prepareProgram(lowerCheckedProgram(checked));
+    prepareProgram(lowerCheckedProgram(checked), undefined, checked.optimization);
 }
 
 /** A cache with a backing that records every key. */

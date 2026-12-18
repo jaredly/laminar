@@ -961,8 +961,9 @@ function findBytesLayout(
 function lowerConcreteBoundary(
     boundary: ValidatedBoundary,
     optimization: EmitOptions['optimization'],
+    optimizationMemo: EmitOptions['optimizationMemo'],
 ): LoweredConcreteBoundary {
-    const optimized = prepareProgram(boundary.program, optimization);
+    const optimized = prepareProgram(boundary.program, optimization, optimizationMemo);
     const roots = boundary.roots.map((root) => ({
         unit: root.unitId,
         arguments: [],
@@ -986,7 +987,11 @@ export function compileBoundary(
         throw Error(
             'Boundary ABI 3 exists only on the TypeScript profiles; there is no concrete lowering',
         );
-    const { optimized, concrete } = lowerConcreteBoundary(boundary, options.optimization);
+    const { optimized, concrete } = lowerConcreteBoundary(
+        boundary,
+        options.optimization,
+        options.optimizationMemo,
+    );
     const wires = new WirePlans(boundary.wireTypes);
     const errors = new Map<string, BoundaryErrorPlan>();
     const rememberError = (plan: BoundaryErrorPlan) => errors.set(plan.fingerprint, plan);
@@ -1488,6 +1493,7 @@ export function planWasmBoundary(
     boundary: ValidatedBoundary,
     options: {
         readonly optimization?: EmitOptions['optimization'];
+        readonly optimizationMemo?: EmitOptions['optimizationMemo'];
         /**
          * The recursion cap in levels; `LM_WIRE_MAX_DEPTH` unless the direct profiles' wire cap is
          * lowered (see `DIRECT_WIRE_MAX_DEPTH`). Tests raise it to measure engine headroom.
@@ -1502,7 +1508,11 @@ export function planWasmBoundary(
         throw Error(
             'Boundary ABI 3 exists only on the TypeScript profiles; the direct Wasm bridge uses ABI 1',
         );
-    const { concrete } = lowerConcreteBoundary(boundary, options.optimization);
+    const { concrete } = lowerConcreteBoundary(
+        boundary,
+        options.optimization,
+        options.optimizationMemo,
+    );
     const wires = new WirePlans(boundary.wireTypes);
     const wireBuild: WasmWireBuild = { concrete, wires, definitions: [], keys: new Map() };
 

@@ -18,6 +18,7 @@ import { definitionTableKey, unitSchemeFingerprint } from '../runtime/fingerprin
 import type { ReplPreparedExpression } from '../repl.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { EmitCache } from '../emit-cache.ts';
+import type { OptimizationMemo } from '../cache-types.ts';
 
 export type TsRuntime = ReturnType<typeof runtime.createRuntime>;
 /** Definitions resolve by `definitionTableKey`, so a null prototype object is enough. */
@@ -34,6 +35,8 @@ export type HotTsHost = {
      * is emitted whole (`src/emit-cache.ts` says why emission is not per definition).
      */
     emitCache?: EmitCache;
+    /** The host's optimizer memo: the cache its checked programs were lowered through. */
+    optimizationMemo?: OptimizationMemo;
 };
 
 /** A hot-compiled module: definition installation plus, for a document, its entry. */
@@ -70,6 +73,7 @@ export function compileHotTs(program: TypedProgram, options: CompileHotTsOptions
         ...(options.registerOnly ? { registerOnly: true as const } : {}),
         ...(options.hostOperationsMap ? { hostOperations: options.hostOperationsMap } : {}),
         ...(options.emitCache ? { emitCache: options.emitCache } : {}),
+        ...(options.optimizationMemo ? { optimizationMemo: options.optimizationMemo } : {}),
     });
     const hasEntry =
         !options.registerOnly && lowered.optimized.body.units.some((unit) => !unit.definition);
@@ -214,6 +218,7 @@ export function startHotTsCell(
             ? { hostOperationsRecord: options.hostOperationsRecord }
             : {}),
         ...(hostOperationsMap ? { hostOperationsMap } : {}),
+        ...(options.optimizationMemo ? { optimizationMemo: options.optimizationMemo } : {}),
     };
     registerHotTsProgram(prepared.program, {
         ...host,

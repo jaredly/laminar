@@ -15,7 +15,7 @@
 // those reads and replay the allocations a hit skips; see Phase 5 of the plan for why that is not
 // done. What can be done soundly is to key the program, and that is cheap:
 //
-// - A unit that came out of a `UnitIRCache` has a key (`optimizedKey`) that says what it is a
+// - A unit the caller's `OptimizationMemo` optimized has a key (`keyOf`) that says what it is a
 //   function of, so it costs a string. The key leaves out where the unit is written (`origins`),
 //   and so does this: no backend reads a unit's origins (the spans a trap reports come from
 //   diagnostics that are part of an uncached unit's content, as no unit with a trap is cached),
@@ -35,7 +35,7 @@ import type { OptimizedProgram } from './optimized-ir/optimized-ir.ts';
 import { stableHash } from './stable-hash.ts';
 import type { IRUnit } from './typed-ir/typed-ir.ts';
 import { EMIT_VERSION } from './stage-versions.ts';
-import { optimizedKey } from './unit-cache.ts';
+import type { OptimizationMemo } from './cache-types.ts';
 
 export { EMIT_VERSION };
 
@@ -109,12 +109,13 @@ function unkeyedText(unit: IRUnit): string | undefined {
 export function optimizedProgramKey(
     optimized: OptimizedProgram,
     hashUnkeyed = false,
+    optimization?: OptimizationMemo,
 ): string | undefined {
     const { units, ...shell } = optimized.body;
     const parts: string[] = [];
     let unkeyed = 0;
     for (const unit of units) {
-        const key = optimizedKey(unit);
+        const key = optimization?.keyOf(unit);
         if (key !== undefined) {
             parts.push(key);
             continue;
@@ -188,11 +189,19 @@ export class EmitCache {
     /**
      * What `build` gives for `optimized` and `options`, built once for each program and options
      * that agree, which are `options` as `canonicalText` writes them. `options` is everything,
-     * besides the program, that the artifact is a function of. A `build` that throws holds
-     * nothing. Nothing is held for a program or options with no key.
+     * besides the program, that the artifact is a function of. `optimization` is the memo whose
+     * `keyOf` supplies each unit's key; a program whose units have no key is hashed whole or, for
+     * a fast backend, not held. A `build` that throws holds nothing. Nothing is held for a
+     * program or options with no key.
      */
-    memo<T>(kind: EmitKind<T>, optimized: OptimizedProgram, options: unknown, build: () => T): T {
-        const program = optimizedProgramKey(optimized, kind.contentKeys);
+    memo<T>(
+        kind: EmitKind<T>,
+        optimized: OptimizedProgram,
+        options: unknown,
+        build: () => T,
+        optimization?: OptimizationMemo,
+    ): T {
+        const program = optimizedProgramKey(optimized, kind.contentKeys, optimization);
         const text = program === undefined ? undefined : canonicalText(options);
         if (program === undefined || text === undefined) {
             this.stats.bypassed++;

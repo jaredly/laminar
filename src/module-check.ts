@@ -33,7 +33,7 @@ import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
 import type { ItemChecking } from './frontend/item-graph.ts';
-import type { LoweringMemo } from './cache-types.ts';
+import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import { CheckKeyer } from './frontend/check-keyer.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
@@ -82,6 +82,8 @@ export type CheckedProgram = {
     elaborations: AnalysisDefinition[];
     /** Lowered units to reuse and keep when lowering this program, from the host's cache. */
     lowering: LoweringMemo | undefined;
+    /** The memo optimizing and emitting this program may use, from the host's cache. */
+    optimization: OptimizationMemo | undefined;
     imports: IRScheme[];
     hostedDeclarations: UnitAnalysis['hostedDeclarations'];
     /** The root unit's analysis, from which its items and provenance are described. */
@@ -90,7 +92,7 @@ export type CheckedProgram = {
 
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
-    const { graph: graphOptions, check, authority, groupMemo, lowering } = split;
+    const { graph: graphOptions, check, authority, groupMemo, lowering, optimization } = split;
     const graph = loadModuleGraph(root, { ...graphOptions, mode: check.mode, ints: check.ints });
     const builtinNames = builtinSourceNames();
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
@@ -963,6 +965,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         rootScope: scopeBindings.get(graph.root)!,
         elaborations,
         lowering,
+        optimization,
         imports: [...imports.values()],
         hostedDeclarations: [...analyses.values()].flatMap((a) => a.hostedDeclarations),
         root: analyses.get(graph.root)!,

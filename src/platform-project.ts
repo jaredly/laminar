@@ -571,6 +571,7 @@ export function emitProject(
         );
     return emitBoundary(validated.value, {
         optimization: { optimize: options.optimize ?? false },
+        optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),

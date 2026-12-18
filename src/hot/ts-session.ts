@@ -545,6 +545,9 @@ class CompiledTsHotSession implements HotSession {
             hostOperationsRecord: this.#options.hostOperations,
             ...(hostOperationsMap ? { hostOperationsMap } : {}),
             ...(this.#options.emitCache ? { emitCache: this.#options.emitCache } : {}),
+            ...(this.#options.optimizationMemo
+                ? { optimizationMemo: this.#options.optimizationMemo }
+                : {}),
         };
     }
 

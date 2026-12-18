@@ -20,7 +20,7 @@ import {
     type ItemGraph,
     type ItemRef,
 } from './frontend/item-graph.ts';
-import type { GroupMemo, LoweringMemo } from './cache-types.ts';
+import type { GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import { definitionInterfaceFingerprint } from './runtime/fingerprint.ts';
 import {
     decodeItem,
@@ -364,14 +364,17 @@ export function groupMemoOf(cache: ItemCache): GroupMemo {
 }
 
 /**
- * The narrow views a host's cache gives the pipeline: the check layer's `GroupMemo` and the
- * lowering layer's `LoweringMemo`. Absent for a host with no cache.
+ * The narrow views a host's cache gives the pipeline: the check layer's `GroupMemo`, the lowering
+ * layer's `LoweringMemo` and the optimizer's `OptimizationMemo`. Absent for a host with no cache.
  */
 export function cacheMemos(cache: ItemCache | undefined): {
     groupMemo?: GroupMemo;
     lowering?: LoweringMemo;
+    optimization?: OptimizationMemo;
 } {
-    return cache ? { groupMemo: groupMemoOf(cache), lowering: cache.units } : {};
+    return cache
+        ? { groupMemo: groupMemoOf(cache), lowering: cache.units, optimization: cache.units }
+        : {};
 }
 
 /**

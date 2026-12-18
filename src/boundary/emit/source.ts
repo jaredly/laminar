@@ -14,7 +14,7 @@ import { compileBoundary, planReferenceBoundary, planTsBoundary } from './plan.t
 import { generateTsBindings, generateTsReferenceBindings } from './ts.ts';
 import type { EmitOptions } from './types.ts';
 
-type SourceOptions = Pick<EmitOptions, 'optimization'>;
+type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
 
 /** Emit C for either the native ABI or the selected Emscripten profile. */
 export function emitCBoundarySource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
@@ -94,6 +94,9 @@ export function emitTsBoundarySource(
               }
             : {}),
         ...(options.optimization !== undefined ? { optimization: options.optimization } : {}),
+        ...(options.optimizationMemo !== undefined
+            ? { optimizationMemo: options.optimizationMemo }
+            : {}),
         entryGuard: true,
         exports: boundary.roots.map((root) => ({
             name: root.binding.symbol,

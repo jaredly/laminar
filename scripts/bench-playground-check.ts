@@ -141,13 +141,17 @@ function measureIteration(
         t.emit = evalMs;
         return;
     }
-    const [optimized, optimizeMs] = timed(() => prepareProgram(program));
+    const optimizationMemo = cacheMemos(itemCache).optimization;
+    const [optimized, optimizeMs] = timed(() =>
+        prepareProgram(program, undefined, optimizationMemo),
+    );
     t.optimize = optimizeMs;
     if (backend === 'ts') {
         const [, emitMs] = timed(() =>
             lowerOptimizedTs(optimized, {
                 runtimeExports: runtimeExportNames(),
                 emitCache,
+                optimizationMemo,
             }),
         );
         t.emit = emitMs;
@@ -155,7 +159,9 @@ function measureIteration(
     }
     if (!optimized.body.units.some((u) => !u.definition))
         throw new Error('no top-level expression to run');
-    const [, emitMs] = timed(() => emitOptimizedWasm(program, optimized, { emitCache }));
+    const [, emitMs] = timed(() =>
+        emitOptimizedWasm(program, optimized, { emitCache, optimizationMemo }),
+    );
     t.emit = emitMs;
 }
 

@@ -33,6 +33,7 @@ import {
     checkPlaygroundSource,
     playgroundPromptChecker,
     missingImportMessage,
+    playgroundItemCache,
 } from './platform.ts';
 import type {
     ReplCellRequest,
@@ -261,6 +262,7 @@ function runWasmDocument(state: RunState, checked: RunnableCheck) {
     try {
         bytes = compileWebWasm(checked, checked.platform ? 'status' : 'value', {
             emitCache: documentEmitCache,
+            optimizationMemo: playgroundItemCache.units,
         }).bytes;
     } catch (error) {
         documentError(state, describeFailure(error));
@@ -380,7 +382,11 @@ function startTs(
 ) {
     const compiled = compileTsJavaScript(
         program,
-        { suspending: true, hostOperations: hosted?.hostOperations },
+        {
+            suspending: true,
+            hostOperations: hosted?.hostOperations,
+            optimizationMemo: playgroundItemCache.units,
+        },
         adapter?.hostOperations ?? {},
     );
     // A document may have several expression roots; TS returns the last one's value.
@@ -441,6 +447,7 @@ function runWasmCell(state: RunState, prepared: ReplPreparedExpression) {
             // and an operation it reaches that has no adapter fails the lowering itself.
             { program: prepared.program, sources: prepared.sources },
             'value',
+            { optimizationMemo: playgroundItemCache.units },
         ).bytes;
     } catch (error) {
         completeError(state, compileRefusal(error, 'wasm', prepared));

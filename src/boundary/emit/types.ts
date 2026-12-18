@@ -2,6 +2,7 @@
 // stage 3 consumes the files and the declarative recipe and does the assembling.
 import type { TargetConfig } from '@/src/backend/target.ts';
 import type { OptimizationOptions } from '@/src/optimized-ir/optimized-ir.ts';
+import type { OptimizationMemo } from '@/src/cache-types.ts';
 import type { AssemblyAsset, BoundaryProfile } from '../types.ts';
 
 /** An explicit additional generated-input fingerprint supplied by the caller. */
@@ -21,6 +22,8 @@ export type EmitOptions = {
     /** Stable compiler build identity supplied by production integration. */
     readonly compilerFingerprint?: string;
     readonly optimization?: OptimizationOptions;
+    /** The host's optimizer memo; absent when the program is not lowered against a cache. */
+    readonly optimizationMemo?: OptimizationMemo;
     readonly additionalFingerprints?: readonly GeneratedInputFingerprint[];
     /**
      * Generated configuration modules the selected profile consumes. Native profiles stage

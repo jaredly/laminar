@@ -11,7 +11,7 @@ import type { SynthesizeEntryOptions } from './document-cells.ts';
 import type { ImportRequest, ModuleHost } from './module-graph.ts';
 import type { ModuleInterface } from './module-check.ts';
 import { cacheMemos, type ItemCache } from './item-cache.ts';
-import type { GroupMemo, LoweringMemo } from './cache-types.ts';
+import type { GroupMemo, LoweringMemo, OptimizationMemo } from './cache-types.ts';
 import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runtime-services.ts';
 
 /**
@@ -112,6 +112,8 @@ export type SplitOptions = {
     groupMemo?: GroupMemo;
     /** What lowering may use of the host's cache; absent when there is none. */
     lowering?: LoweringMemo;
+    /** What the optimizer and emitter may use of the host's cache; absent when there is none. */
+    optimization?: OptimizationMemo;
 };
 
 /**

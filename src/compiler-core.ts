@@ -43,6 +43,7 @@ import { emitGo } from './backends/go/emit.ts';
 import type { Mode } from './frontend/mode.ts';
 import { emitTs } from './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
+import type { OptimizationMemo } from './cache-types.ts';
 import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems, resolvePolicy } from './frontend.ts';
@@ -91,7 +92,19 @@ export type CompileOptions = SourceOptions & {
      * the program on the way (`onConcrete`, `onLowered`) is never served from it.
      */
     emitCache?: EmitCache;
+    /**
+     * The memo optimizing and emitting the checked program may use, passed explicitly by a caller
+     * that holds one. An `itemCache` supplies its own (`itemCache.units`); this is for callers
+     * that hold the memo without the cache object.
+     */
+    optimizationMemo?: OptimizationMemo;
 };
+
+/** The optimization memo a compile entry's options name: explicit, or the item cache's. */
+const optimizationMemoOf = (options: {
+    itemCache?: { units: OptimizationMemo };
+    optimizationMemo?: OptimizationMemo;
+}): OptimizationMemo | undefined => options.optimizationMemo ?? options.itemCache?.units;
 
 /** `result` with `concrete` made when first read, and then kept. */
 function lazyConcrete<T extends object>(
@@ -178,7 +191,11 @@ export function compileWasmProgram(
     options: WasmProgramOptions = {},
 ): CompiledWasm {
     try {
-        const optimized = prepareProgram(program, options.optimization);
+        const optimized = prepareProgram(
+            program,
+            options.optimization,
+            optimizationMemoOf(options),
+        );
         options.onOptimized?.(optimized);
         return emitOptimizedWasm(program, optimized, options);
     } catch (error) {
@@ -213,6 +230,7 @@ export function emitOptimizedWasm(
             optimized,
             { target, roots, lowering, emit },
             () => emitWasm((lowered = lower()), emit),
+            optimizationMemoOf(options),
         );
         return lazyConcrete<CompiledWasm>(
             { program, optimized, language: 'wasm', bytes, diagnostics: [] },
@@ -253,7 +271,8 @@ export function compileProgram(
                 'unsupported-target',
                 'Use compileWasmSource for binary Wasm output',
             );
-        const optimized = prepareProgram(program, options.optimization);
+        const optimization = optimizationMemoOf(options);
+        const optimized = prepareProgram(program, options.optimization, optimization);
         options.onOptimized?.(optimized);
         const last = optimized.body.units.findLast((u) => !u.definition);
         const entries = options.dispatch ?? (last ? [last.id] : []);
@@ -274,6 +293,7 @@ export function compileProgram(
                 optimized,
                 { target: options.target, roots, lowering, emit },
                 () => print((lowered = lower())),
+                optimization,
             );
             return lazyConcrete<Compiled>(
                 { program, optimized, language, code, diagnostics: [] },
@@ -295,6 +315,7 @@ export function compileLinear(
     source: string,
     options: SourceOptions & {
         optimization?: OptimizationOptions;
+        optimizationMemo?: OptimizationMemo;
         onInvalid?: (program: LinearProgram) => void;
     } = {},
 ): LinearProgram {
@@ -306,6 +327,7 @@ export function compileLinearWithDiagnostics(
     source: string,
     options: SourceOptions & {
         optimization?: OptimizationOptions;
+        optimizationMemo?: OptimizationMemo;
         onInvalid?: (program: LinearProgram) => void;
     } = {},
 ): { program: LinearProgram; diagnostics: readonly import('./diagnostics.ts').Diagnostic[] } {
@@ -316,7 +338,11 @@ export function compileLinearWithDiagnostics(
         splitOptions(options, 'compiling'),
     );
     return {
-        program: compileLinearProgram(checked.program, checked.sources, { ...options, mode }),
+        program: compileLinearProgram(checked.program, checked.sources, {
+            ...options,
+            mode,
+            optimizationMemo: optimizationMemoOf(options),
+        }),
         diagnostics: checked.diagnostics,
     };
 }
@@ -337,12 +363,13 @@ export function compileLinearProgram(
     source: string | SourceRegistry,
     options: Pick<CheckOptions, 'mode'> & {
         optimization?: OptimizationOptions;
+        optimizationMemo?: OptimizationMemo;
         onInvalid?: (program: LinearProgram) => void;
     } = {},
 ): LinearProgram {
     requireLinearMode(options.mode);
     try {
-        const optimized = prepareProgram(program, options.optimization);
+        const optimized = prepareProgram(program, options.optimization, options.optimizationMemo);
         // Linear lowering still speaks the original vocabulary.
         const linear = lowerLinearProgram(expandNativeProgram(optimized.body));
         try {
@@ -424,6 +451,7 @@ export function compileLibrary(
         exports: readonly HostExport[];
         specializeLenses?: readonly string[];
         optimization?: OptimizationOptions;
+        optimizationMemo?: OptimizationMemo;
     },
 ): CompiledLibrary {
     const checked = checkedInput(
@@ -490,7 +518,11 @@ export function compileLibrary(
         };
     });
     try {
-        const optimized = prepareProgram(program, options.optimization);
+        const optimized = prepareProgram(
+            program,
+            options.optimization,
+            optimizationMemoOf(options),
+        );
         const concrete = compileOptimizedConcreteProgram(optimized, options.target, roots, {
             specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
         });

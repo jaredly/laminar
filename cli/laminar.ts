@@ -686,6 +686,7 @@ async function main(argv: string[]): Promise<number> {
                     );
                 const concrete = compileBoundary(validated.value, {
                     optimization: { optimize: args.optimize },
+                    optimizationMemo: project.moduleOptions.optimization,
                 }).concrete;
                 const text = printConcreteProgram(concrete) + '\n';
                 if (args.output) writeFileSync(args.output, text);
@@ -700,6 +701,7 @@ async function main(argv: string[]): Promise<number> {
                     project.checked.graph.sources,
                     {
                         mode: project.checked.graph.policy.mode,
+                        optimizationMemo: project.moduleOptions.optimization,
                         onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
                     },
                 );
@@ -718,6 +720,7 @@ async function main(argv: string[]): Promise<number> {
                     {
                         exitCode: true,
                         optimization: { optimize: args.optimize },
+                        optimizationMemo: project.moduleOptions.optimization,
                         specializeLenses: args.specializeLenses.map(
                             (name) => project.checked.rootScope.values.get(name) ?? name,
                         ),
@@ -875,6 +878,7 @@ async function main(argv: string[]): Promise<number> {
                 const lowered = lowerTs(program, {
                     runtimeExports: names.union(nums),
                     ints: args.ints,
+                    optimizationMemo: programOptions.itemCache?.units,
                 });
                 const code =
                     `import {${[...names].join(', ')}} from '${join(args.runtime, 'runtime.ts')}';\n` +
@@ -886,6 +890,7 @@ async function main(argv: string[]): Promise<number> {
             }
             const compiled = compileTs(program, {
                 ints: args.ints,
+                optimizationMemo: programOptions.itemCache?.units,
             });
             if (args.command === 'emit') {
                 const code = await refmtTS(compiled.code);

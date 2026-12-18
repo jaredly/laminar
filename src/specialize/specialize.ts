@@ -5,6 +5,7 @@ import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/optimized-ir.ts';
+import type { OptimizationMemo } from '../cache-types.ts';
 import type { SemanticFlow } from '../frontend/elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
 import { stableHash } from '../stable-hash.ts';
@@ -191,10 +192,14 @@ export function specializeProgram(
     input: TypedProgram,
     target: TargetConfig,
     roots: readonly SpecializationRoot[],
-    options: { maxInstances?: number; optimization?: OptimizationOptions } = {},
+    options: {
+        maxInstances?: number;
+        optimization?: OptimizationOptions;
+        optimizationMemo?: OptimizationMemo;
+    } = {},
 ): SpecializedProgram {
     return specializeOptimizedProgram(
-        prepareProgram(input, options.optimization),
+        prepareProgram(input, options.optimization, options.optimizationMemo),
         target,
         roots,
         options,

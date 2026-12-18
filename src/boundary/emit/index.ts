@@ -233,7 +233,10 @@ export function emitBoundary(
         // Direct Wasm: emit the binary, the self-contained loader, its declarations and the
         // canonical binding map. No host source is compiled, so there is nothing for a toolchain
         // to do; assembly only stages the authored `.mjs` module and makes the entry runnable.
-        const planned = planWasmBoundary(boundary, { optimization: options.optimization });
+        const planned = planWasmBoundary(boundary, {
+            optimization: options.optimization,
+            optimizationMemo: options.optimizationMemo,
+        });
         const wasm = emitWasm(planned.concrete, { boundary: planned.boundary, maxMemoryPages });
         // A browser profile is always an embedded module a page imports; a Node product is
         // embedded only when the adapter says so.

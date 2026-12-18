@@ -492,6 +492,7 @@ function handleLoad(request: HotLoadRequest): void {
                           : {}),
                       stdout: emit,
                       emitCache: playgroundItemCache.emitted,
+                      optimizationMemo: playgroundItemCache.units,
                   })
                 : createHotSession({
                       loadDocument,

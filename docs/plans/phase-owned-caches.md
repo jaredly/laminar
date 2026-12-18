@@ -143,7 +143,7 @@ and the platform host use to fill `SplitOptions`' `groupMemo` and `lowering` vie
 exposes `derive` for the display-name hand-off, so `module-check.ts` no longer names the concrete
 cache. The phase 1 snapshots and cache stats pass unchanged.
 
-### 5. Make the optimizer memo explicit — complex
+### 5. Make the optimizer memo explicit — complex — ✅ complete
 Replace the `tags` / `optimizedKeys` `WeakMap`s with an `OptimizationMemo` passed to the
 optimizer by the caller that has the session. Units still carry their content key (as a plain
 field set at lowering, or kept in the memo's own `WeakMap`, not a module global). `EmitCache`
@@ -153,6 +153,16 @@ playground.
 
 Run: `bun test ./test/unit-cache.test.ts ./test/emit-cache.test.ts ./test/build-cache.test.ts`,
 plus `bun run laminar run examples/method-calls.lm --target reference` with a warm cache twice.
+
+Landed in `src/unit-cache.ts`: `UnitIRCache` implements both `LoweringMemo` and
+`OptimizationMemo`, keeping the lowered content key and optimized-unit key in instance `WeakMap`s;
+the module-level `tags` / `optimizedKeys` and `optimizedKey` / `optimizedUnit` are gone.
+`optimizeTypedProgram` / `prepareProgram` take an explicit `optimization?: OptimizationMemo`, and
+`EmitCache.memo` / `optimizedProgramKey` read each unit's key through `memo.keyOf`. `cacheMemos`
+now supplies `SplitOptions.optimization` (and `CheckedProgram` carries it); the compile entries
+(`compiler-core.ts`, `compileTs`, `lowerTs`, `compileProgram`, boundary emission, compiled tests),
+hot TS runtime/session, CLI, web inspector/hot/REPL workers and bench script pass the memo from
+the cache that lowered the program. The phase 1 snapshots and all cache stats pass unchanged.
 
 ### 6. Replace `itemCache` with `session` at every entry point — simple
 Rename the option across `GraphOptions`, `PlatformProjectInput`,

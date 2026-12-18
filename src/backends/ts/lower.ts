@@ -49,6 +49,7 @@ import { countUses } from '@/src/optimized-ir/native.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
 import { definitionTableKey, unitSchemeFingerprint } from '@/src/runtime/fingerprint.ts';
 import type { EmitCache, EmitKind } from '@/src/emit-cache.ts';
+import type { OptimizationMemo } from '@/src/cache-types.ts';
 import {
     identifier,
     printExpression,
@@ -160,6 +161,11 @@ export type TsOptions = {
      * program again costs a lookup (`src/emit-cache.ts`). Never changes the text.
      */
     emitCache?: EmitCache;
+    /**
+     * The memo optimizing the program and keying its units for `emitCache`, passed explicitly by
+     * a caller that holds one. Never part of the emitted options or the cache key.
+     */
+    optimizationMemo?: OptimizationMemo;
 };
 export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
 
@@ -231,17 +237,26 @@ const needsNumeric = (n: string) =>
     arithmetic.has(n) || n.startsWith('bit') || ['toU8', 'toU32', 'toU64', 'toInt'].includes(n);
 /** Compile verified generic IR, without specialization or evaluation. */
 export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLowered {
-    return lowerOptimizedTs(prepareProgram(program, options.optimization), options);
+    return lowerOptimizedTs(
+        prepareProgram(program, options.optimization, options.optimizationMemo),
+        options,
+    );
 }
 
 /** Internal lowering consumes the explicit verified generic optimization stage. */
 export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions = {}): TsLowered {
-    const { emitCache, ...emitted } = options;
+    const { emitCache, optimizationMemo, ...emitted } = options;
     if (!emitCache) return emitOptimizedTs(optimized, emitted);
-    const text = emitCache.memo(tsKind, optimized, emitted, () => {
-        const { code, castCount } = emitOptimizedTs(optimized, emitted);
-        return { code, castCount };
-    });
+    const text = emitCache.memo(
+        tsKind,
+        optimized,
+        emitted,
+        () => {
+            const { code, castCount } = emitOptimizedTs(optimized, emitted);
+            return { code, castCount };
+        },
+        optimizationMemo,
+    );
     return { ...text, optimized };
 }
 

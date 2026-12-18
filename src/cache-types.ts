@@ -9,9 +9,9 @@
 // `ItemBackingStore`, which keeps their `EncodedItem` codec.
 //
 // Types and small adapters. `GroupMemo` and `LoweringMemo` are what the checker and lowerer see
-// (phase 4); the optimization and emit slots are wired by later phases. Note the unrelated
-// `CacheStore` type in `cache-command.ts`, which names a store the `laminar cache` command
-// reports and clears; it is a different thing and keeps its name.
+// (phase 4); `OptimizationMemo` is passed explicitly to the optimizer and `EmitCache` (phase 5).
+// Note the unrelated `CacheStore` type in `cache-command.ts`, which names a store the `laminar
+// cache` command reports and clears; it is a different thing and keeps its name.
 import type { ItemBacking } from './item-cache.ts';
 import type { CheckedItem, EncodedItem } from './item-codec.ts';
 import type { EmitCache } from './emit-cache.ts';
@@ -124,8 +124,8 @@ export interface OptimizationMemo {
     /** The optimized form of `unit` if one is held, or the one `build` makes. */
     optimize(unit: IRUnit, passes: boolean, build: () => IRUnit): IRUnit;
     /**
-     * The key an optimized unit is held under, which `EmitCache` reads; `undefined` for a unit no
-     * memo lowered.
+     * The key an optimized unit is held under, which `EmitCache` reads through this memo;
+     * `undefined` for a unit no memo lowered.
      */
     keyOf(unit: IRUnit): string | undefined;
 }

@@ -86,6 +86,7 @@ export function inspectSource(
             try {
                 result.linear = printLinearProgram(
                     compileLinearProgram(program, checked.sources, {
+                        optimizationMemo: playgroundItemCache.units,
                         onInvalid: (linear) => {
                             result.linear = printLinearProgram(linear);
                         },
@@ -104,6 +105,7 @@ export function inspectSource(
             const lowered = lowerTs(program, {
                 ...(checked.hosted && { hostOperations: checked.hosted.hostOperations }),
                 emitCache: playgroundItemCache.emitted,
+                optimizationMemo: playgroundItemCache.units,
             });
             result.optimized = printOptimizedProgram(lowered.optimized);
             result.code = refmt(lowered.code);
@@ -113,6 +115,7 @@ export function inspectSource(
             // The direct path has its own entry convention and its own text view, so it never
             // goes through the text-only `compileProgram`. Earlier views stay on a failure.
             compileWebWasm(checked, checked.platform ? 'status' : 'value', {
+                optimizationMemo: playgroundItemCache.units,
                 onOptimized: (optimized) => {
                     result.optimized = printOptimizedProgram(optimized);
                 },
@@ -143,6 +146,7 @@ export function inspectSource(
         }
         const compiled = compileProgram(program, checked.sources, {
             target: backends[backend].target,
+            optimizationMemo: playgroundItemCache.units,
             onOptimized: (optimized) => {
                 result.optimized = printOptimizedProgram(optimized);
             },

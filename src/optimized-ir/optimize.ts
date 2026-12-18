@@ -1,7 +1,7 @@
 import { verifyIR } from '../verification.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import type { IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
-import { optimizedUnit } from '../unit-cache.ts';
+import type { OptimizationMemo } from '../cache-types.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
 import { simplifyUnit } from './simplify.ts';
 import { canonicalizeUnitCopyReads } from './copy-read.ts';
@@ -31,13 +31,16 @@ function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
 /**
  * Single preparation boundary. No target-specific options and no input mutation.
  *
- * Units are prepared one at a time, and one a unit cache lowered (`src/unit-cache.ts`) is
- * prepared once: later programs share the frozen result. Only what is whole-program is made for
- * every program: the clone of everything but the units, and the facts (`indexProgram`).
+ * Units are prepared one at a time, and one the caller's `OptimizationMemo` (`src/unit-cache.ts`)
+ * lowered is prepared once: later programs share the frozen result. Only what is whole-program
+ * is made for every program: the clone of everything but the units, and the facts (`indexProgram`).
+ * Without a memo every unit is prepared fresh. The memo is explicit: nothing global links a unit
+ * to the cache that lowered it.
  */
 export function optimizeTypedProgram(
     input: TypedProgram,
     options: OptimizationOptions = {},
+    optimization?: OptimizationMemo,
 ): OptimizedProgram {
     if (verifyIR) verifyTypedProgram(input);
     const passes = options.optimize !== false;
@@ -45,9 +48,10 @@ export function optimizeTypedProgram(
     graphNodes(shell);
     const body: TypedProgram = {
         ...structuredClone(shell),
-        units: input.units.map((unit) =>
-            optimizedUnit(unit, passes, () => optimizeUnit(unit, passes)),
-        ),
+        units: input.units.map((unit) => {
+            const build = () => optimizeUnit(unit, passes);
+            return optimization ? optimization.optimize(unit, passes, build) : build();
+        }),
     };
     const result: OptimizedProgram = {
         format: 'laminar-optimized',
