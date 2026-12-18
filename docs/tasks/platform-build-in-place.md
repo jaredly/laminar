@@ -2,4 +2,4 @@ Currently, platform 'laminar_generated' files are depended on by backend-specifi
 I presume those files are generated in some temporary directory on an as-needed basis.
 I'd like them to just be generated into the source tree (and .gitignored if the user wants to).
 
-Plan: [`docs/plans/platform-build-in-place.md`](../plans/platform-build-in-place.md)
+Plan: [`docs/done/platform-build-in-place.md`](../done/platform-build-in-place.md)

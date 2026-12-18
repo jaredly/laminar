@@ -146,7 +146,10 @@ adapter `hostFiles` or adapter `output` fail with a migration diagnostic.
   include root). `<…>` system headers are allowed. Non-literal include directives are rejected.
 - Asset destinations are artifact-relative, must start with `assets/`, and may not collide with
   generated paths or with one another.
-- Go reserves `laminar_generated/` inside the module; host input there is rejected.
+- `laminar_generated/` directories are excluded from host tree collection: they are
+  tool-generated output (a build mirrors emitted files into the source tree), not host inputs.
+  Caller-supplied host input under a reserved `laminar_generated/` path — e.g. Go's module — is
+  still rejected by `materialize`.
 
 ## Staging, tool invocation and publication
 

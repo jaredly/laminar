@@ -1,6 +1,6 @@
 # Platform build in place: generated files in the source tree
 
-Status: in progress. Task: [docs/tasks/platform-build-in-place.md](../tasks/platform-build-in-place.md).
+Status: implemented (2026-12-18). Task: [docs/tasks/platform-build-in-place.md](../tasks/platform-build-in-place.md).
 
 ## Problem
 
@@ -122,7 +122,7 @@ Tests in a new `test/platforms/generated-in-source.test.ts` using temporary copi
 Run: `bun test ./test/platforms/generated-in-source.test.ts ./test/platforms/stage4-commands.test.ts`,
 `bun run typecheck`.
 
-### 2. Keep generated directories out of inputs and packages — simple
+### 2. Keep generated directories out of inputs and packages — simple — complete
 
 - In `src/platform-project.ts` `deriveAssemblyFiles`, skip collected tree files whose path
   relative to the collected root is `laminar_generated` or under `laminar_generated/` (apply to
@@ -141,7 +141,7 @@ nested `laminar_generated/` directory and its hash matches the clean copy.
 Run: `bun test ./test/platforms/generated-in-source.test.ts ./test/boundary/assemble.test.ts`,
 plus the archive test in `bun test ./test/platforms/phase6-distribution.test.ts -t 'bundle archive'`.
 
-### 3. Document and finish — simple
+### 3. Document and finish — simple — complete
 
 - Add a short "Generated files in the source tree" section to `docs/platform-author-guide.md`
   (locations per profile, last-build-wins, tool-owned/reserved, safe to gitignore, not used as

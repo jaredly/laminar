@@ -236,6 +236,29 @@ entry, including symbols the program never uses. See the
 [direct Wasm backend](wasm-backend.md#explicit-platforms-wasm-direct-node) for the value
 mapping, the `ok`/`declared-error` protocol and the lifecycle/fatal exit policy.
 
+### Generated files in the source tree
+
+When `laminar emit`, `build` or `run` succeeds in emission, it mirrors the emitted files under
+`laminar_generated/` into the authored platform source tree so your host imports resolve in an IDE:
+
+- `ts-node`, `ts-browser`, `wasm-direct-node` and `wasm-direct-browser`: at the package root,
+  `<packageRoot>/laminar_generated/...`.
+- `go-native`: inside the declared Go module root, so hosts import
+  `host/go/laminar_generated/bindings` (e.g. `examples/platforms/image-draw/host/go/laminar_generated/bindings`).
+- `c-native` and `emscripten-node`: no `laminar_generated/` files; their outputs live under
+  `generated/` and hosts do not import them by that path.
+- `wasm-browser`: the `laminar_generated/schema/` mirror lands at the package root like the other
+  profiles, while its `./program.js` and `./schema/config.js` are separate Emscripten outputs
+  outside `laminar_generated/`.
+
+These files are tool-owned, reserved derived outputs for tooling only. They are never build
+inputs: builds emit from the in-memory boundary, and the assembler skips `laminar_generated/`
+directories when collecting host trees and when building distribution archives. The copy mirrors
+the most recent build using that package; application-specific files such as `program.ts` are
+overwritten by the next application build. Nothing requires you to commit them — add
+`laminar_generated/` to your `.gitignore` if you would rather not. Locked or installed immutable
+packages never receive writes.
+
 ### Linking details that surprised the walkthrough
 
 - `link.imports` names are injected into the **application root** as `import pf.Name`. An
