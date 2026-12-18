@@ -6,7 +6,7 @@ import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { locate, type Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface } from './module-check.ts';
-import { wrapImplicitMain } from './implicit-main.ts';
+import { synthesizeEntry } from './document-cells.ts';
 import {
     isHeader,
     isTypeDecl,
@@ -42,8 +42,8 @@ export type ModuleUnit = {
     items: Exclude<TopItem, ImportItem | HeaderItem>[];
     imports: ModuleEdge[];
     headers: HeaderItem[];
-    /** The first expression's location, when this application root supplied an implicit main. */
-    implicitMainLoc?: number;
+    /** The first expression's location, when this application root supplied a synthesized entry. */
+    entryLoc?: number;
     /** Capitalized canonical filename, or undefined for a program. */
     typeName?: string;
     /** The file's documentation index, cached with this immutable source snapshot. */
@@ -63,8 +63,8 @@ export type ModuleGraphOptions = {
     host?: ModuleHost;
     /** Compiler-selected package authority; source paths alone never grant hosted access. */
     validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;
-    /** Platform contract's main arity and the end of the authored application root. */
-    implicitMain?: { arity: number; linkStart: number; allowEmpty?: boolean };
+    /** Platform contract's main signature and the end of the authored application root. */
+    entry?: import('./document-cells.ts').SynthesizeEntryOptions;
     additionalSources?: readonly SourceUnit[];
     /** Compiler-injected imports: private contract names or shadowable platform defaults. */
     rootImports?: readonly {
@@ -376,13 +376,13 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
         if (
             source.id === rootSource.id &&
             !typeName &&
-            options.implicitMain &&
+            options.entry &&
             !parsed.diagnostics.length
         ) {
-            const result = wrapImplicitMain(bodyItems, options.implicitMain);
-            if (result.kind === 'wrapped') {
+            const result = synthesizeEntry(bodyItems, options.entry);
+            if (result.kind === 'synthesized') {
                 bodyItems = result.items.filter((i) => !isHeader(i));
-                unit.implicitMainLoc = result.loc;
+                unit.entryLoc = result.loc;
             } else if (result.kind === 'error') {
                 const { code, message, loc, mainLoc } = result;
                 const detail =

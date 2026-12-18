@@ -1,4 +1,4 @@
-// Unit coverage for the implicit-main AST rewrite, plus executable parity for standalone scripts.
+// Unit coverage for entry synthesis from top-level expressions, plus executable parity for standalone scripts.
 import { describe, expect, it } from 'bun:test';
 import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSource } from '../src/parse.ts';
 import type { HeaderItem, ImportItem, Linear, TopItem } from '../src/frontend/ast.ts';
-import { wrapImplicitMain } from '../src/implicit-main.ts';
+import { synthesizeEntry, type SynthesizeEntryOptions } from '../src/document-cells.ts';
 import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
 import { analyzeUnit } from '../src/frontend.ts';
 import { SourceRegistry } from '../src/sources.ts';
@@ -22,13 +22,14 @@ function parse(text: string): TopItem[] {
     return items;
 }
 
-const whole = (items: TopItem[]): { arity: number; linkStart: number } => ({
-    arity: 0,
+const unitContract = { signature: '() => ()', result: '()', arity: 0, unitResult: true };
+const whole = (items: TopItem[]): SynthesizeEntryOptions => ({
+    contract: unitContract,
     linkStart: items.length ? items[items.length - 1]!.loc + 1000 : 0,
 });
 
-describe('wrapImplicitMain', () => {
-    it('folds the expressions into a synthesized fn main at the first expression', () => {
+describe('synthesizeEntry', () => {
+    it('drops every expression value into a synthesized fn main at the first expression', () => {
         const text = `fn helper(x) { x }
 helper(1)
 const TWO = 2
@@ -38,9 +39,9 @@ TWO
         // Items: fn helper, helper(1), const TWO, TWO.
         const firstExpr = items[1]! as Linear;
         const lastExpr = items[3]! as Linear;
-        const result = wrapImplicitMain(items, whole(items));
-        expect(result.kind).toBe('wrapped');
-        if (result.kind !== 'wrapped') return;
+        const result = synthesizeEntry(items, whole(items));
+        expect(result.kind).toBe('synthesized');
+        if (result.kind !== 'synthesized') return;
         // The synthesized main stands where the first expression stood; the other expressions
         // are gone, and the definitions are kept, by reference.
         expect(result.items.length).toBe(3);
@@ -54,12 +55,18 @@ TWO
         expect(main.loc).toBe(firstExpr.loc);
         expect((main as { ann?: unknown }).ann).toBeUndefined();
         expect(result.loc).toBe(firstExpr.loc);
-        // The body is block sequencing: the earlier value is dropped, the last is the tail.
+        // The body drops each expression value and ends in unit.
         expect(main.body).toEqual({
             type: 'let',
             pat: { type: 'drop', loc: firstExpr.loc },
             value: firstExpr,
-            body: lastExpr,
+            body: {
+                type: 'let',
+                pat: { type: 'drop', loc: lastExpr.loc },
+                value: lastExpr,
+                body: { type: 'tuple', items: [], loc: lastExpr.loc },
+                loc: lastExpr.loc,
+            },
             loc: firstExpr.loc,
         });
     });
@@ -71,9 +78,9 @@ fn helper(x) { x + A }
 helper(2)
 `;
         const items = parse(text);
-        const result = wrapImplicitMain(items, whole(items));
-        expect(result.kind).toBe('wrapped');
-        if (result.kind !== 'wrapped') return;
+        const result = synthesizeEntry(items, whole(items));
+        expect(result.kind).toBe('synthesized');
+        if (result.kind !== 'synthesized') return;
         // Both definitions stay; the two expressions are replaced by one fn at the first.
         expect(result.items.map((item) => item.type)).toEqual(['const', 'fn', 'fn']);
         expect(result.items[1]!.loc).toBe(items[1]!.loc);
@@ -85,9 +92,16 @@ helper(2)
             body: Linear;
         };
         expect(body.value).toBe(items[1] as Linear);
-        expect(body.body).toBe(items[3] as Linear);
+        expect(body.body).not.toBe(items[3] as Linear);
         expect(body.value.loc).toBe(items[1]!.loc);
         expect(body.body.loc).toBe(items[3]!.loc);
+        const inner = body.body as Extract<Linear, { type: 'let' }> & {
+            value: Linear;
+            body: Linear;
+        };
+        expect(inner.value).toBe(items[3] as Linear);
+        expect(inner.value.loc).toBe(items[3]!.loc);
+        expect(inner.body).toEqual({ type: 'tuple', items: [], loc: items[3]!.loc });
     });
 
     it('does not mutate the parsed items', () => {
@@ -96,33 +110,39 @@ helper(2)
 `;
         const items = parse(text);
         const before = [...items];
-        const result = wrapImplicitMain(items, whole(items));
-        expect(result.kind).toBe('wrapped');
+        const result = synthesizeEntry(items, whole(items));
+        expect(result.kind).toBe('synthesized');
         // The input array and its nodes are untouched; the result is a new array.
         expect(items).toEqual(before);
         expect(items.length).toBe(2);
-        if (result.kind !== 'wrapped') return;
+        if (result.kind !== 'synthesized') return;
         expect(result.items).not.toBe(items);
         expect(result.items.length).toBe(1);
     });
 
-    it('wraps a single expression as the tail, with no dropped let', () => {
+    it('drops a single expression and returns unit, with no result tail', () => {
         const text = `helper(1)
 `;
         const items = parse(text);
-        const result = wrapImplicitMain(items, whole(items));
-        expect(result.kind).toBe('wrapped');
-        if (result.kind !== 'wrapped') return;
+        const result = synthesizeEntry(items, whole(items));
+        expect(result.kind).toBe('synthesized');
+        if (result.kind !== 'synthesized') return;
         const main = result.items[0]!;
         if (main.type !== 'fn') return;
-        expect(main.body).toBe(items[0] as Linear);
+        expect(main.body).toEqual({
+            type: 'let',
+            pat: { type: 'drop', loc: items[0]!.loc },
+            value: items[0] as Linear,
+            body: { type: 'tuple', items: [], loc: items[0]!.loc },
+            loc: items[0]!.loc,
+        });
     });
 
     it('wraps nothing when main exists and there are no expressions', () => {
         const text = `fn main() { 1 }
 `;
         const items = parse(text);
-        expect(wrapImplicitMain(items, whole(items))).toEqual({ kind: 'none' });
+        expect(synthesizeEntry(items, whole(items))).toEqual({ kind: 'none' });
     });
 
     it('wraps nothing when there are no expressions', () => {
@@ -131,7 +151,7 @@ const A = 1
 test "one" { helper(1) }
 `;
         const items = parse(text);
-        expect(wrapImplicitMain(items, whole(items))).toEqual({ kind: 'none' });
+        expect(synthesizeEntry(items, whole(items))).toEqual({ kind: 'none' });
     });
 
     it('does not treat a const, type or import named main as a main definition', () => {
@@ -145,7 +165,7 @@ main
 `,
         ]) {
             const items = parse(text);
-            expect(wrapImplicitMain(items, whole(items))).toEqual({ kind: 'none' });
+            expect(synthesizeEntry(items, whole(items))).toEqual({ kind: 'none' });
         }
     });
 
@@ -156,20 +176,40 @@ impl Foo {
 }
 `;
         const items = parse(text);
-        expect(wrapImplicitMain(items, whole(items))).toEqual({ kind: 'none' });
+        expect(synthesizeEntry(items, whole(items))).toEqual({ kind: 'none' });
     });
 
-    it('reports the arity error at the first expression', () => {
+    it('reports entry-needs-main at the first expression when the contract main takes arguments', () => {
         const text = `helper(1)
 helper(2)
 `;
         const items = parse(text);
-        const result = wrapImplicitMain(items, { arity: 1, linkStart: items.length + 1000 });
+        const result = synthesizeEntry(items, {
+            contract: { signature: '(Config) => ()', result: '()', arity: 1, unitResult: true },
+            linkStart: items.length + 1000,
+        });
         expect(result).toEqual({
             kind: 'error',
-            code: 'implicit-main-args',
+            code: 'entry-needs-main',
             message:
-                "This platform's `main` takes arguments, so it cannot be implicit. Define `fn main(...)`.",
+                "This platform's `main` takes arguments (signature `(Config) => ()`), so top-level expressions cannot supply it. Define `fn main(...)`.",
+            loc: items[0]!.loc,
+        });
+    });
+
+    it('reports entry-needs-main with the contract result type when main returns a value', () => {
+        const text = `1 + 2
+`;
+        const items = parse(text);
+        const result = synthesizeEntry(items, {
+            contract: { signature: '() => Int', result: 'Int', arity: 0, unitResult: false },
+            linkStart: items.length + 1000,
+        });
+        expect(result).toEqual({
+            kind: 'error',
+            code: 'entry-needs-main',
+            message:
+                "This platform's `main` returns `Int`, not `()` (signature `() => Int`), so top-level expressions cannot supply it. Define `fn main(...)`.",
             loc: items[0]!.loc,
         });
     });
@@ -179,7 +219,7 @@ helper(2)
 helper(2)
 `;
         const items = parse(text);
-        const result = wrapImplicitMain(items, whole(items));
+        const result = synthesizeEntry(items, whole(items));
         expect(result).toEqual({
             kind: 'error',
             code: 'unreachable-top-level-expression',
@@ -196,14 +236,20 @@ helper(2)
 `;
         const items = parse(text);
         const linkStart = items[1]!.loc;
-        const result = wrapImplicitMain(items, { arity: 0, linkStart });
-        expect(result.kind).toBe('wrapped');
-        if (result.kind !== 'wrapped') return;
+        const result = synthesizeEntry(items, { contract: unitContract, linkStart });
+        expect(result.kind).toBe('synthesized');
+        if (result.kind !== 'synthesized') return;
         // Only the user expression joins the body; the appended `()` stays where it was.
         expect(result.items.length).toBe(2);
         const main = result.items[0]!;
         if (main.type !== 'fn') return;
-        expect(main.body).toBe(items[0] as Linear);
+        expect(main.body).toEqual({
+            type: 'let',
+            pat: { type: 'drop', loc: items[0]!.loc },
+            value: items[0] as Linear,
+            body: { type: 'tuple', items: [], loc: items[0]!.loc },
+            loc: items[0]!.loc,
+        });
         expect(result.items[1]).toBe(items[1]);
     });
 
@@ -213,7 +259,9 @@ helper(2)
 `;
         const items = parse(text);
         const linkStart = items[0]!.loc + 'fn platformRun() { driver() }'.length;
-        expect(wrapImplicitMain(items, { arity: 0, linkStart })).toEqual({ kind: 'none' });
+        expect(synthesizeEntry(items, { contract: unitContract, linkStart })).toEqual({
+            kind: 'none',
+        });
     });
 });
 
@@ -224,9 +272,9 @@ double(21)
 
     it('checks as if main were hand-written', () => {
         const items = parse(script);
-        const wrapped = wrapImplicitMain(items, whole(items));
-        expect(wrapped.kind).toBe('wrapped');
-        if (wrapped.kind !== 'wrapped') return;
+        const wrapped = synthesizeEntry(items, whole(items));
+        expect(wrapped.kind).toBe('synthesized');
+        if (wrapped.kind !== 'synthesized') return;
 
         // Dependency analysis sees ordinary definitions and nothing left as an expression.
         const prepared = prepareFile(wrapped.items);

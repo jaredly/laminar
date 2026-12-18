@@ -48,6 +48,35 @@ export const namesMain = (item: TopItem): boolean => {
     }
 };
 
+/**
+ * The top-level items of a root file, classified once for both cell extraction and entry
+ * synthesis: an explicit `main`, another binding of the name `main`, and the expressions.
+ */
+export type DocumentItems = {
+    /** An explicit `main` definition: a top-level `fn` or `decl` of that name. */
+    main?: TopItem;
+    /** Another top-level binding of the name `main` (a const, type or import). */
+    otherMain: boolean;
+    /** The top-level expressions, in source order. */
+    expressions: Linear[];
+};
+
+export function classifyDocumentItems(items: readonly TopItem[]): DocumentItems {
+    const expressions: Linear[] = [];
+    let main: TopItem | undefined;
+    let otherMain = false;
+    for (const item of items) {
+        if (definesMain(item)) main ??= item;
+        else if (namesMain(item)) otherMain = true;
+        else if (isTopLevelExpression(item)) expressions.push(item);
+    }
+    return { ...(main ? { main } : {}), otherMain, expressions };
+}
+
+/** Whether a classified document is eligible for REPL cells. */
+const hasDocumentCells = (classified: DocumentItems): boolean =>
+    !classified.main && !classified.otherMain && classified.expressions.length > 0;
+
 /** One top-level expression of a document, as a cell. */
 export type DocumentCell = {
     /** Stable within one document text: `doc-0`, `doc-1`, ... in source order. */
@@ -80,13 +109,16 @@ const blank = (text: string): string => text.replace(/[^\n]/g, ' ');
 export function splitDocumentCells(source: string): DocumentCells | undefined {
     const parsed = parseSource(source);
     if (!parsed.complete || parsed.diagnostics.length) return undefined;
-    const spans: { start: number; end: number }[] = [];
+    const items: TopItem[] = [];
+    const itemSpans = new Map<TopItem, { start: number; end: number }>();
     for (const item of parsed.items) {
         if (item.kind !== 'valid') return undefined;
-        if (namesMain(item.value)) return undefined;
-        if (isTopLevelExpression(item.value)) spans.push(item.span);
+        items.push(item.value);
+        itemSpans.set(item.value, item.span);
     }
-    if (!spans.length) return undefined;
+    const classified = classifyDocumentItems(items);
+    if (!hasDocumentCells(classified)) return undefined;
+    const spans = classified.expressions.map((expression) => itemSpans.get(expression)!);
     let declarations = '';
     let at = 0;
     const cells: DocumentCell[] = [];
@@ -98,6 +130,133 @@ export function splitDocumentCells(source: string): DocumentCells | undefined {
     }
     declarations += source.slice(at);
     return { declarations, cells };
+}
+
+/** The platform contract's `main` signature, as written, for entry synthesis. */
+export type EntryContract = {
+    /** The full signature, e.g. `() => ()` or `(Config, ~Canvas) => ()`. */
+    signature: string;
+    /** The result type as written, e.g. `()` or `Int`. */
+    result: string;
+    /** How many arguments the contract's `main` takes. */
+    arity: number;
+    /** Whether the contract's `main` returns unit `()`. */
+    unitResult: boolean;
+};
+
+export type SynthesizeEntryOptions = {
+    contract: EntryContract;
+    /**
+     * Source offset where appended link and probe text starts; items at or after it are not
+     * authored source and never join the entry.
+     */
+    linkStart: number;
+    /**
+     * The bundled default platform may have a definition-only document, which gets an empty
+     * unit entry.
+     */
+    allowEmpty?: boolean;
+};
+
+export type SynthesizeEntryResult =
+    /** Not eligible; the items are unchanged. */
+    | { kind: 'none' }
+    /** The rewritten items, with the location of the synthesized entry. */
+    | { kind: 'synthesized'; items: TopItem[]; loc: number }
+    /**
+     * A refusal, at a location in the file. `code` is the bare diagnostic code; the caller adds
+     * the `platform/` prefix when it reports it.
+     */
+    | {
+          kind: 'error';
+          code: 'unreachable-top-level-expression' | 'entry-needs-main';
+          message: string;
+          loc: number;
+          mainLoc?: number;
+      };
+
+/**
+ * Synthesize the platform's `entry` from a root file's top-level expressions.
+ *
+ * This is the compiled-target lowering of document cells: the expressions run in source order,
+ * each value is discarded, the first uncaught error aborts, and the entry returns `()`. It uses
+ * the same item classification as {@link splitDocumentCells}. A contract whose `main` takes
+ * arguments or returns anything other than `()` needs an explicit `main`; a definition-only
+ * document is eligible only when `allowEmpty` asks for the bundled default platform's empty entry.
+ */
+export function synthesizeEntry(
+    items: readonly TopItem[],
+    options: SynthesizeEntryOptions,
+): SynthesizeEntryResult {
+    const { contract, linkStart } = options;
+    const written = items.filter((item) => item.loc < linkStart);
+    const classified = classifyDocumentItems(written);
+    const { expressions } = classified;
+    if (classified.main) {
+        if (!expressions.length) return { kind: 'none' };
+        return {
+            kind: 'error',
+            code: 'unreachable-top-level-expression',
+            message: 'Top-level expressions in this application never run',
+            loc: expressions[0]!.loc,
+            mainLoc: classified.main.loc,
+        };
+    }
+    if (classified.otherMain) return { kind: 'none' };
+    const [first] = expressions;
+    const unitEntry = contract.arity === 0 && contract.unitResult;
+    if (!first) {
+        if (!options.allowEmpty || !unitEntry) return { kind: 'none' };
+        // A bundled default application may consist only of definitions or tests.
+        // It has no authored span; keep it out of the editor's item listing.
+        const loc = linkStart;
+        const main: TopItem = {
+            type: 'fn',
+            name: 'main',
+            args: [],
+            body: { type: 'tuple', items: [], loc },
+            loc,
+        };
+        return { kind: 'synthesized', items: [main, ...items], loc };
+    }
+    if (!unitEntry) {
+        const needs =
+            contract.arity > 0 && !contract.unitResult
+                ? `takes arguments and returns \`${contract.result}\``
+                : contract.arity > 0
+                  ? 'takes arguments'
+                  : `returns \`${contract.result}\`, not \`()\``;
+        return {
+            kind: 'error',
+            code: 'entry-needs-main',
+            message: `This platform's \`main\` ${needs} (signature \`${contract.signature}\`), so top-level expressions cannot supply it. Define \`fn main(...)\`.`,
+            loc: first.loc,
+        };
+    }
+    // Fold every expression into a dropped binding, ending in unit: expression values are
+    // discarded, only their effects run.
+    const last = expressions[expressions.length - 1]!;
+    let body: Linear = { type: 'tuple', items: [], loc: last.loc };
+    for (let i = expressions.length - 1; i >= 0; i--) {
+        const value = expressions[i]!;
+        body = {
+            type: 'let',
+            pat: { type: 'drop', loc: value.loc },
+            value,
+            body,
+            loc: value.loc,
+        };
+    }
+    // `ann` stays unset so the body is inferred and the platform probe reports mismatches.
+    const main: TopItem = { type: 'fn', name: 'main', args: [], body, loc: first.loc };
+    // Place the function where the first expression stood; keep everything else, including any
+    // appended text at or after `linkStart`, and never mutate the input items.
+    const folded: ReadonlySet<object> = new Set(expressions);
+    const synthesized = items.flatMap((item) => {
+        if (!folded.has(item)) return [item];
+        return item === first ? [main] : [];
+    });
+    return { kind: 'synthesized', items: synthesized, loc: first.loc };
 }
 
 /**

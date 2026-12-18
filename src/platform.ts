@@ -20,7 +20,6 @@ import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 /** Toolchain-free local package checking and adapter selection. */
 import {
     analyzeProgram,
-    loadModuleGraph,
     type ModuleGraphOptions,
     type ModuleHost,
     ModuleHostError,
@@ -454,7 +453,7 @@ export function platformModuleOptions(
     linkedModules: readonly string[] = [],
     /** The application root source that receives the injected link imports. */
     linkedImporter?: string,
-    implicitMain?: ModuleGraphOptions['implicitMain'],
+    entry?: ModuleGraphOptions['entry'],
     applicationImports: 'package' | 'filesystem' = 'package',
 ): ModuleGraphOptions {
     const inside = (path: string, root: string) =>
@@ -467,7 +466,7 @@ export function platformModuleOptions(
     return {
         host,
         platformSelected: true,
-        implicitMain,
+        entry,
         authorizeHosted: (source) => owners.get(source.id) === true,
         resolveImport(request) {
             const owned = owners.get(request.importer.id) === true;
@@ -558,7 +557,8 @@ function applicationTypeLocation(
  * Strict mode: the generated `Driver.run(main)` call rejects a `main` that throws more than the
  * platform's contract allows, and the diagnostic lands on code the user never wrote. When every
  * diagnostic is in that generated call, re-check permissively to learn which errors escape and
- * report `uncaught-error` at the user's `main` instead. Returns undefined if this is not that case.
+ * report `uncaught-error` at the user's `main` (or the first top-level expression of a synthesized
+ * entry) instead. Returns undefined if this is not that case.
  */
 function uncaughtMain(
     root: SourceUnit,
@@ -600,13 +600,12 @@ function uncaughtMain(
             }
     if (!escaping.size) return undefined;
     const main = lenient.rootScope.values.get('main');
-    const loc =
-        lenient.graph.root.implicitMainLoc ??
-        lenient.elaborations.find((e) => e.id === main)?.source.loc;
+    const loc = lenient.elaborations.find((e) => e.id === main)?.source.loc;
     if (loc === undefined) return undefined;
-    const implicit = lenient.graph.root.implicitMainLoc !== undefined;
-    // An explicit `main` is marked by its name rather than the `fn` keyword before it.
-    const name = implicit ? -1 : root.text.indexOf('main', loc);
+    // An explicit `main` is marked by its name; a synthesized entry marks its first expression
+    // (which is never a `fn` definition).
+    const explicit = root.text.startsWith('fn', loc);
+    const name = explicit ? root.text.indexOf('main', loc) : -1;
     const mark = {
         sourceId: root.id,
         span:
@@ -619,15 +618,11 @@ function uncaughtMain(
             stage: 'type',
             code: 'uncaught-error',
             message: `Nothing catches ${[...escaping].join(', ')}, thrown from \`main\``,
-            primary: { ...mark, label: '`main` may throw this' },
-            related: implicit
-                ? [
-                      {
-                          ...mark,
-                          label: "`main` is implicit: it is made from this file's top-level expressions",
-                      },
-                  ]
-                : [],
+            primary: {
+                ...mark,
+                label: explicit ? '`main` may throw this' : 'this expression may throw',
+            },
+            related: [],
             help: helpFor('uncaught-error'),
         },
     ]);
@@ -638,7 +633,7 @@ export function checkPlatformApplication(
     platform: LocalPlatform,
     options: ModuleGraphOptions,
     /** Where the compiler-appended driver call starts; text from here on is not the user's. */
-    generatedStart: number | undefined = options.implicitMain?.linkStart,
+    generatedStart: number | undefined = options.entry?.linkStart,
 ) {
     let prefix = 'platformCheck';
     while (root.text.includes(prefix)) prefix += 'Internal';
@@ -667,10 +662,8 @@ export function checkPlatformApplication(
         diagnostics: readonly Diagnostic[],
         name: string,
         loc: number,
-        implicitMain = false,
     ): never => {
         const mark = { sourceId: root.id, span: { start: loc, end: loc + 1 } };
-        const note = "`main` is implicit: it is made from this file's top-level expressions";
         throw CompileError.inSources(
             sources,
             diagnostics.map((d) => {
@@ -678,7 +671,6 @@ export function checkPlatformApplication(
                 return {
                     ...d,
                     primary: { ...mark, label: `required ${name} interface` },
-                    related: implicitMain ? [...d.related, { ...mark, label: note }] : d.related,
                 };
             }),
         );
@@ -689,33 +681,6 @@ export function checkPlatformApplication(
     } catch (error) {
         const uncaught = uncaughtMain(root, options, error, generatedStart);
         if (uncaught) throw uncaught;
-        // The linked driver may reject the inferred main before we reach the requirement probe.
-        // Give the probe priority only if it confirms a contract mismatch for an implicit main.
-        const linkStart = options.implicitMain?.linkStart;
-        if (
-            linkStart !== undefined &&
-            error instanceof CompileError &&
-            error.diagnostics.every(
-                (d) =>
-                    d.stage === 'type' &&
-                    d.primary?.sourceId === root.id &&
-                    d.primary.span.start >= linkStart,
-            )
-        ) {
-            const graph = loadModuleGraph(root, options);
-            const loc = graph.root.implicitMainLoc;
-            if (loc !== undefined) {
-                const i = platform.requirements.findIndex(
-                    (r) => r.kind === 'value' && r.name === 'main',
-                );
-                const main = platform.requirements[i];
-                if (main?.kind === 'value') {
-                    const mismatch = compare(main, i).filter(inProbe);
-                    if (mismatch.length)
-                        reportMismatch(graph.sources, mismatch, main.name, loc, true);
-                }
-            }
-        }
         throw error;
     }
     for (const requirement of platform.requirements) {
@@ -743,14 +708,11 @@ export function checkPlatformApplication(
         if (mismatch.length) {
             const definition = checked.rootScope.values.get(requirement.name);
             const entry = checked.elaborations.find((e) => e.id === definition);
-            const implicitMainLoc =
-                requirement.name === 'main' ? checked.graph.root.implicitMainLoc : undefined;
             reportMismatch(
                 checked.graph.sources,
                 mismatch,
                 requirement.name,
-                implicitMainLoc ?? entry?.source.loc ?? 0,
-                implicitMainLoc !== undefined,
+                entry?.source.loc ?? 0,
             );
         }
     }
@@ -965,6 +927,11 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             'Application and platform must have separate package roots',
         );
     const main = requirements.items.find((r) => r.kind === 'value' && r.name.text === 'main');
+    const mainType = main?.kind === 'value' && main.ann.type === 'fn' ? main.ann : undefined;
+    const typeText = (type: unknown): string => {
+        const { loc = 0, end } = type as { loc?: number; end?: number };
+        return input.contract.text.slice(loc, end);
+    };
     const options = platformModuleOptions(
         platform,
         alias,
@@ -973,9 +940,15 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         [input.contract],
         input.linkedModules,
         input.root.id,
-        main?.kind === 'value' && main.ann.type === 'fn'
+        mainType
             ? {
-                  arity: main.ann.args.length,
+                  contract: {
+                      signature: typeText(mainType),
+                      result: typeText(mainType.body),
+                      arity: mainType.args.length,
+                      unitResult:
+                          mainType.body.type === 'tuple' && mainType.body.items.length === 0,
+                  },
                   linkStart: input.linkStart ?? input.root.text.length,
                   allowEmpty: bundled,
               }

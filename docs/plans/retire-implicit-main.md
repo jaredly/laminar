@@ -103,7 +103,7 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
 - Keep `--no-default-platform` working as a deprecated alias until phase 5 deletes it, so the
   migration can land incrementally.
 
-### Phase 2: one classifier, one synthesizer (complex)
+### Phase 2: one classifier, one synthesizer (complex) (complete, see Log)
 
 - Move the eligibility and body-building logic into `src/document-cells.ts` as `synthesizeEntry`,
   driven by `splitDocumentCells`' classification. Same output as today except for decision 2
@@ -352,3 +352,64 @@ Phase 2 must delete the `1 + 2` pin at line 79-92 at the same time it flips the 
   - `test/optimized-ir/aggregate-baseline.test.ts` emitted C differs only in function order from the
     checked-in golden for this worktree's source path (path-dependent concrete ordering); not caused
     by the platform migration.
+
+### Phase 2: one classifier, one synthesizer
+
+- `src/document-cells.ts` now owns entry synthesis. `classifyDocumentItems` is the one classifier
+  (explicit `main`, another binding of `main`, top-level expressions), used by both
+  `splitDocumentCells` and the new `synthesizeEntry`. `synthesizeEntry` encodes the compiled-target
+  cell rule: every authored expression becomes a `let _ = expr` in source order, the entry ends in
+  `()`, and values are never returned. It keeps `unreachable-top-level-expression` for expressions
+  beside an explicit `main`, the bundled default platform's empty definition-only `main`
+  (`allowEmpty`), and ignores linked/probe text at or after `linkStart`. `src/implicit-main.ts` is
+  reduced to a re-export until phase 5 deletes it.
+- Decision 2: the contract's `main` signature and result type are passed to `synthesizeEntry`
+  (`EntryContract`: signature text, result text, arity, `unitResult`). A contract whose `main` takes
+  arguments or returns anything other than `()` and has expressions but no explicit `main` reports
+  `platform/entry-needs-main` at the first expression, with the contract signature/result type in
+  the message; `platform/implicit-main-args` is gone.
+- `main :: Int` decision: entry synthesis runs only when the contract's `main` is a callable
+  (`fn` type) requirement. A non-function `main` value requirement is never synthesized from
+  expressions, so an app with a trailing `1` and `main :: Int` keeps `platform/missing-requirement`
+  ("Application must supply value main"). This stays consistent with decision 2: there is no
+  function signature to satisfy or report.
+- `src/modules.ts`: `implicitMain` -> `entry`, `implicitMainLoc` -> `entryLoc`, using
+  `synthesizeEntry`; the old `implicit-main-args` error path now surfaces `entry-needs-main` through
+  the same prefixed `fail`.
+- Decision 5 in `src/platform.ts`: dropped the "`main` is implicit" related note and all
+  `implicitMainLoc`/entry-loc plumbing; `reportMismatch` no longer threads an implicit flag; the
+  dead probe-priority catch block for an implicit main contract mismatch is removed (synthesis now
+  refuses non-unit/argument contracts before checking). `uncaughtMain` locates the definition via its
+  elaboration source loc (the first top-level expression for a synthesized entry), marks that
+  expression with a label about the expression rather than `main`, emits no related note, and keeps
+  `generatedStart` for the default platform's appended `Driver.run` wrapper (explicit platforms use
+  `linkStart`).
+- Tests:
+  - `test/platforms/implicit-main-characterization.test.ts`: deleted the old `1 + 2` type-mismatch
+    pin, flipped the decision-2 `it.failing` pin to `it`, and removed the implicit-note assertions.
+  - `test/platforms/phase5-requirements.test.ts`: renamed the args pin to `platform/entry-needs-main`
+    (checking the contract signature), flipped the non-unit contract pin, changed the
+    main/helper-note test to expect `entry-needs-main` for `main` and no implicit note for `helper`,
+    and pinned `main :: Int` keeping `platform/missing-requirement`.
+  - `test/implicit-main.test.ts`: tests now call `synthesizeEntry`; expected bodies drop every
+    expression and end in `()`; args test expects `entry-needs-main` and a new non-unit result test
+    checks the result type in the message. The decision-4 `it.failing` pin stays failing until phase 3.
+  - `test/platforms/default-platform.test.ts`: the phase 1 inventory missed this one: the default
+    platform check of `examples/1-plain-fns.lm` used to fail with `required main interface` because
+    its final tuple was the entry result; under decision 2 the value is discarded, so the check now
+    succeeds while the standalone test-platform reference run still prints `[25,15]`. Updated the
+    test accordingly.
+- Surprises:
+  - Removing `entryLoc` from `platform.ts` left `uncaughtMain` needing to distinguish explicit
+    `main` from a synthesized entry; it uses the elaboration source loc and treats a source that
+    starts with `fn` at that loc as explicit (a top-level expression can never be a `fn`
+    definition).
+  - `ModuleUnit.entryLoc` is still recorded by `src/modules.ts` as the renamed field but has no
+    reader after decision 5; it can be deleted with `implicit-main.ts` in phase 5.
+- Targeted verification: `bun test ./test/implicit-main.test.ts
+  ./test/platforms/implicit-main-characterization.test.ts ./test/platforms/phase5-requirements.test.ts
+  ./test/document-cells.test.ts` (59 pass), `./test/platforms/default-platform.test.ts
+  ./test/platforms/allow-toplevel-errors.test.ts` (41 pass), `./test/platforms/phase2.test.ts
+  ./test/platforms/effect-identities.test.ts ./test/platforms/test-platform.test.ts
+  ./test/modules.test.ts ./test/web-platforms.test.ts` (64 pass), `bun run typecheck`,
+  `bun run format:check`.

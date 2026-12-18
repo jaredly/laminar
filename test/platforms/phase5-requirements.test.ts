@@ -277,7 +277,7 @@ describe('phase 5 stage 1: value requirements remain linked', () => {
     const canvas = `type Canvas := {width: U8}\n`;
     const lensContract = `platform "local:stage-one"\nrequires {\n    type Config derives schema\n    main :: (Config, ~Canvas) => ()\n}\nexposes [Canvas]\n`;
 
-    it('rejects implicit main at the first expression when the contract takes arguments', () => {
+    it('reports entry-needs-main at the first expression when the contract takes arguments', () => {
         const text = 'import Settings as Config\nimport pf.Canvas\n\n()\n';
         const error = failure(() =>
             prepare({
@@ -288,9 +288,10 @@ describe('phase 5 stage 1: value requirements remain linked', () => {
                 typeErrors: 'defer',
             }),
         );
-        expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/implicit-main-args']);
+        expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/entry-needs-main']);
         const diagnostic = error.diagnostics[0]!;
         expect(diagnostic.message).toContain('Define `fn main(...)`');
+        expect(diagnostic.message).toContain('(Config, ~Canvas) => ()');
         expect(diagnostic.primary?.sourceId).toBe(ROOT);
         expect(diagnostic.primary?.span.start).toBe(error.sources!.get(ROOT).text.indexOf('()'));
     });
@@ -303,8 +304,7 @@ describe('phase 5 stage 1: value requirements remain linked', () => {
         expect(prepared.validate().ok).toBe(true);
     });
 
-    it('adds the implicit main note only to the mismatch of its own requirement', () => {
-        const note = "`main` is implicit: it is made from this file's top-level expressions";
+    it('reports entry-needs-main for main and keeps helper mismatches without an implicit note', () => {
         for (const name of ['main', 'helper']) {
             const error = failure(() =>
                 prepare({
@@ -318,14 +318,23 @@ exposes []
                     app: `fn platformRun() { 0 }\nfn helper() { ${name === 'helper' ? '1' : '()'} }\n()`,
                 }),
             );
-            expect(error.diagnostics.map((d) => d.code)).toEqual(['type-mismatch']);
-            const diagnostic = error.diagnostics[0]!;
-            expect(diagnostic.primary?.label).toBe(`required ${name} interface`);
-            expect(diagnostic.related.some((r) => r.label === note)).toBe(name === 'main');
+            if (name === 'main') {
+                expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/entry-needs-main']);
+                const diagnostic = error.diagnostics[0]!;
+                expect(diagnostic.message).toContain('Int');
+                expect(diagnostic.primary?.sourceId).toBe(ROOT);
+            } else {
+                expect(error.diagnostics.map((d) => d.code)).toEqual(['type-mismatch']);
+                const diagnostic = error.diagnostics[0]!;
+                expect(diagnostic.primary?.label).toBe('required helper interface');
+                expect(diagnostic.related.some((r) => r.label.includes('implicit'))).toBe(false);
+            }
         }
     });
 
-    it('does not synthesize main for a non-function requirement', () => {
+    it('keeps missing-requirement for a non-function main requirement', () => {
+        // Entry synthesis applies only to a callable `main` contract; `main :: Int` is a value
+        // requirement and top-level expressions cannot supply it.
         const error = failure(() =>
             prepare({
                 contract: `platform "local:stage-one"\nrequires { main :: Int }\nexposes []\n`,
@@ -333,6 +342,7 @@ exposes []
             }),
         );
         expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/missing-requirement']);
+        expect(error.diagnostics[0]!.message).toBe('Application must supply value main');
     });
 
     it('matches a lens parameter and preserves the application source position on mismatch', () => {
@@ -362,10 +372,10 @@ exposes []
     });
 });
 
-// Phase 1 of docs/plans/retire-implicit-main.md (decision 2). A contract whose result is not unit
-// needs an explicit main; an implicit entry cannot return a value. Expected to fail until phase 2.
+// A contract whose result is not unit needs an explicit main; a synthesized entry returns `()`
+// (decision 2 of docs/plans/retire-implicit-main.md).
 describe('phase 5 stage 1: non-unit contract without main (retire-implicit-main decision 2)', () => {
-    it.failing('reports platform/entry-needs-main when a non-unit contract has no main', () => {
+    it('reports platform/entry-needs-main when a non-unit contract has no main', () => {
         const error = failure(() =>
             prepare({
                 contract: `platform "local:stage-one"\nrequires { main :: () => Int }\nexposes []\n`,
@@ -373,5 +383,6 @@ describe('phase 5 stage 1: non-unit contract without main (retire-implicit-main 
             }),
         );
         expect(error.diagnostics.map((d) => d.code)).toEqual(['platform/entry-needs-main']);
+        expect(error.diagnostics[0]!.message).toContain('Int');
     });
 });

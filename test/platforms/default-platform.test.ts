@@ -192,16 +192,15 @@ test "output before failure" {
     );
 }
 
-it('requires a unit result at the authored span and keeps standalone results with an explicit opt-out', () => {
+it('discards the final value of a synthesized entry while standalone keeps its result', () => {
     const file = app('unselected', plainFunctions);
     expect(
         cli('run', file, '--platform', testPlatformDirectory, '--target', 'reference', ...strict)
             .stdout,
     ).toBe('[25,15]\n');
-    const rejected = cli('check', file, '--target', 'ts');
-    expect(rejected.status).toBe(1);
-    expect(rejected.stderr).toContain('required main interface');
-    expect(rejected.stderr).toContain(':12:5');
+    const checked = cli('check', file, '--target', 'ts');
+    expect(checked.status).toBe(0);
+    expect(checked.stderr).toBe('');
     const unbound = cli('check', app('unbound', 'print("not ambient")'), '--target', 'ts');
     expect(unbound.status).toBe(1);
     expect(unbound.stderr).toContain('platform/unauthorized-operation');

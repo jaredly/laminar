@@ -67,28 +67,12 @@ function check(
 
 const HEADER = 'app { pf: platform "../pf" }\n';
 const CONSOLE = HEADER + 'import pf.Console\n\n';
-const implicitMainNote = "`main` is implicit: it is made from this file's top-level expressions";
 
 describe('demo-io application with top-level expressions and no main', () => {
-    it('checks the expressions as main, including references to later definitions', () => {
+    it('checks the expressions as the entry, including references to later definitions', () => {
         const app = CONSOLE + `1 + 2\nConsole.print(message())\nfn message() { "hi" }\n`;
         const project = prepareProject(workspace(app).request());
         expect(project.validate().ok).toBe(true);
-    });
-
-    it('reports the user’s final expression type, not the link trailer’s unit type', () => {
-        const app = CONSOLE + `Console.print("hi")\n1 + 2`;
-        const failure = check(app);
-        expect(failure).toBeInstanceOf(CompileError);
-        expect(failure!.diagnostics.map((d) => d.code)).toEqual(['type-mismatch']);
-        const [diagnostic] = failure!.diagnostics;
-        expect(diagnostic!.primary?.label).toBe('required main interface');
-        expect(markedText(failure!, diagnostic!)).toBe('C');
-        expect(diagnostic!.related).toContainEqual({
-            sourceId: diagnostic!.primary?.sourceId,
-            span: diagnostic!.primary!.span,
-            label: implicitMainNote,
-        });
     });
 
     it('rejects a throw beyond the main contract in strict mode, but accepts it in defer', () => {
@@ -114,7 +98,9 @@ describe('demo-io application with top-level expressions and no main', () => {
         const diagnostic = failure!.diagnostics.find((d) => d.code === 'unbound-name')!;
         expect(diagnostic.primary?.sourceId).toEndWith('/app/main.lm');
         expect(diagnostic.primary?.label).toBeUndefined();
-        expect(diagnostic.related.map((r) => r.label)).not.toContain(implicitMainNote);
+        expect(diagnostic.related.map((r) => r.label)).not.toContain(
+            "`main` is implicit: it is made from this file's top-level expressions",
+        );
         expect(markedText(failure!, diagnostic)).toBe('missingMessage');
     });
 
@@ -172,14 +158,10 @@ describe('demo-io application with explicit main and dead top-level expressions'
     });
 });
 
-// Phase 1 of docs/plans/retire-implicit-main.md (decision 2). The entry discards the values of its
-// top-level expressions. Expected to fail until phase 2; the mirror of the 'reports the user's final
-// expression type' pin above, which phase 2 deletes.
+// The entry discards the values of its top-level expressions (decision 2 of
+// docs/plans/retire-implicit-main.md).
 describe('demo-io application whose final expression is a value (retire-implicit-main decision 2)', () => {
-    it.failing(
-        'runs a script ending in a value on a unit-main contract and discards the value',
-        () => {
-            expect(check(CONSOLE + 'Console.print("hi")\n1 + 2\n')).toBeUndefined();
-        },
-    );
+    it('runs a script ending in a value on a unit-main contract and discards the value', () => {
+        expect(check(CONSOLE + 'Console.print("hi")\n1 + 2\n')).toBeUndefined();
+    });
 });
