@@ -111,20 +111,31 @@ export type HotTsDocument = {
     execution?: Generator<runtime.HostRequest, unknown, unknown>;
 };
 
-/** Start a document: one runtime, one table, and the entry paused before its first step. */
+/**
+ * Start a document: one runtime, one table, and the entry paused before its first step. With
+ * `declarationsOnly`, only the definitions are compiled and installed (a document that runs its
+ * top-level expressions as cells has no entry to start).
+ */
 export function startHotTsDocument(
     program: TypedProgram,
-    options: HotTsHost & { stdout?: (text: string) => void } = {},
+    options: HotTsHost & { stdout?: (text: string) => void; declarationsOnly?: boolean } = {},
 ): HotTsDocument {
+    const { declarationsOnly = false, stdout, ...host } = options;
     const rt = createTsRuntime();
     const defs: HotTsDefinitions = Object.create(null);
-    const compiled = compileHotTs(program, { ...options, rt, defs });
+    const compiled = compileHotTs(program, {
+        ...host,
+        rt,
+        defs,
+        ...(declarationsOnly ? { registerOnly: true } : {}),
+    });
     compiled.register();
+    if (declarationsOnly) return { rt, defs };
     return {
         rt,
         defs,
         ...(compiled.startProgram
-            ? { execution: compiled.startProgram(options.stdout ? { stdout: options.stdout } : {}) }
+            ? { execution: compiled.startProgram(stdout ? { stdout } : {}) }
             : {}),
     };
 }
@@ -164,10 +175,77 @@ export type EvalHotTsCellOptions = HotTsHost & {
     stdout?: (text: string) => void;
 };
 
-const cellError = (error: unknown): unknown =>
+/** Turn a compiled runtime trap into the diagnostic a cell outcome reports. */
+export const hotTsCellError = (error: unknown): unknown =>
     error instanceof runtime.LaminarTrap
         ? new BackendDiagnostic(error.code, error.message, undefined, error.source)
         : error;
+
+/** One checked cell compiled and ready to run, with its verdict formatters. */
+export type StartedHotTsCell = {
+    /** The cell's expression paused before its first step; absent when there is nothing to run. */
+    execution?: Generator<runtime.HostRequest, unknown, unknown>;
+    /** Format the cell's raw compiled result as its outcome. */
+    finish(value: unknown): ReturnType<ReplPreparedExpression['finish']>;
+    /** Format a thrown value, trap or refusal as the cell's outcome. */
+    fault(error: unknown): ReturnType<ReplPreparedExpression['fault']>;
+};
+
+export type StartHotTsCellOptions = EvalHotTsCellOptions & {
+    /**
+     * The runtime the cell's expression runs on. A prompt cell gets a fresh scheduler runtime;
+     * a document cell runs on the live document runtime, so its definitions share the host.
+     */
+    runRt?: TsRuntime;
+};
+
+/**
+ * Register a checked cell's declarations and compile its expression, paused before its first
+ * step. The declarations are registered by a register-only module compiled against the
+ * long-lived REPL runtime; the expression is compiled against the REPL table over the document's.
+ */
+export function startHotTsCell(
+    prepared: ReplPreparedExpression,
+    options: StartHotTsCellOptions,
+): StartedHotTsCell {
+    const hostOperationsMap = prepared.hosted?.hostOperations ?? options.hostOperationsMap;
+    const host: HotTsHost = {
+        ...(options.hostOperationsRecord
+            ? { hostOperationsRecord: options.hostOperationsRecord }
+            : {}),
+        ...(hostOperationsMap ? { hostOperationsMap } : {}),
+    };
+    registerHotTsProgram(prepared.program, {
+        ...host,
+        rt: options.replRt,
+        defs: options.replDefs,
+        only: promptDefinitionKeys(
+            prepared.program,
+            options.documentDefinitions ?? new Set<string>(),
+        ),
+    });
+    const runRt = options.runRt ?? createTsRuntime();
+    const compiled = compileHotTs(prepared.program, {
+        ...host,
+        rt: runRt,
+        defs: options.replDefs,
+    });
+    const body = compiled.optimized.body;
+    const root = body.units.findLast((unit) => !unit.definition);
+    const fault = (error: unknown) => prepared.fault(hotTsCellError(error));
+    const finish = (value: unknown): ReturnType<ReplPreparedExpression['finish']> => {
+        try {
+            return prepared.finish(
+                root ? tsValueToReplValue(value, root.signature.type, body.imports) : value,
+            );
+        } catch (error) {
+            return fault(error);
+        }
+    };
+    if (!compiled.startProgram) return { finish, fault };
+    const execution = compiled.startProgram(options.stdout ? { stdout: options.stdout } : {});
+    return { execution, finish, fault };
+}
 
 /**
  * Run one checked cell against the live REPL table. Its declarations are registered first (by a
@@ -179,43 +257,15 @@ export function evalHotTsCell(
     prepared: ReplPreparedExpression,
     options: EvalHotTsCellOptions,
 ): ReturnType<ReplPreparedExpression['fault']> {
-    const hostOperationsMap = prepared.hosted?.hostOperations ?? options.hostOperationsMap;
-    const host: HotTsHost = {
-        ...(options.hostOperationsRecord
-            ? { hostOperationsRecord: options.hostOperationsRecord }
-            : {}),
-        ...(hostOperationsMap ? { hostOperationsMap } : {}),
-    };
     try {
-        registerHotTsProgram(prepared.program, {
-            ...host,
-            rt: options.replRt,
-            defs: options.replDefs,
-            only: promptDefinitionKeys(
-                prepared.program,
-                options.documentDefinitions ?? new Set<string>(),
-            ),
-        });
-        const cellRt = createTsRuntime();
-        const compiled = compileHotTs(prepared.program, {
-            ...host,
-            rt: cellRt,
-            defs: options.replDefs,
-        });
-        if (!compiled.startProgram) return prepared.finish(undefined);
-        const execution = compiled.startProgram(options.stdout ? { stdout: options.stdout } : {});
+        const started = startHotTsCell(prepared, options);
+        if (!started.execution) return prepared.finish(undefined);
         for (;;) {
-            const step = execution.next();
-            if (step.done) {
-                const body = compiled.optimized.body;
-                const root = body.units.findLast((unit) => !unit.definition)!;
-                return prepared.finish(
-                    tsValueToReplValue(step.value, root.signature.type, body.imports),
-                );
-            }
+            const step = started.execution.next();
+            if (step.done) return started.finish(step.value);
             // The TS engine yields only host requests; there is no poll operation.
             if ((step.value as { op: string }).op === 'poll') continue;
-            return prepared.fault(
+            return started.fault(
                 new BackendDiagnostic(
                     'hot-cell-suspends',
                     'A REPL cell cannot wait for input; the running program owns input',
@@ -223,6 +273,6 @@ export function evalHotTsCell(
             );
         }
     } catch (error) {
-        return prepared.fault(cellError(error));
+        return prepared.fault(hotTsCellError(error));
     }
 }

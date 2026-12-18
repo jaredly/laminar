@@ -88,8 +88,6 @@ type Precheck = {
     typeErrors: string;
     /** Whether the checker treated the document as a platform application. */
     platform: boolean;
-    /** Whether the check ran a main-less document's expressions as cells. */
-    cells: boolean;
 };
 
 /**
@@ -206,8 +204,6 @@ function adoptChecked(
         hosted: checked.hosted,
         typeErrors: '',
         platform: checked.platform,
-        // Adopted only when no expression would become a cell, so either mode checks the same.
-        cells: engine === 'reference',
     };
 }
 
@@ -222,8 +218,7 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
         precheck &&
         precheck.source === source &&
         precheck.path === path &&
-        precheck.argsKey === argsKey &&
-        precheck.cells === (engine === 'reference')
+        precheck.argsKey === argsKey
     )
         return precheck;
     let captured = '';
@@ -237,8 +232,8 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
                 typeErrors: 'defer',
                 path,
                 args,
-                // Only the reference engine runs a document's expressions as REPL cells.
-                cells: engine === 'reference',
+                // Both engines run a document's expressions as REPL cells.
+                cells: true,
                 onTypeErrors: (errors: CompileError) => {
                     captured = errors.render();
                 },
@@ -269,7 +264,6 @@ function checkProgram(source: string, path: string | undefined, args?: unknown):
         hosted,
         typeErrors: captured,
         platform,
-        cells: engine === 'reference',
     };
     return precheck;
 }
@@ -377,8 +371,9 @@ function completeDocument(value: unknown): void {
     }
     const type = info?.program.units.findLast((unit) => !unit.definition)?.signature.type;
     // The compiled engine returns its own runtime values; decode the same way the REPL does.
+    // A document that ran its expressions as cells ends with no value at all.
     let shown = value;
-    if (engine === 'ts' && type) {
+    if (engine === 'ts' && type && value !== undefined) {
         try {
             shown = tsValueToReplValue(value, type, info?.program.imports ?? []);
         } catch (error) {
@@ -426,12 +421,9 @@ function handleLoad(request: HotLoadRequest): void {
     documentRequest = request.request;
     engine = requested;
 
-    // A checker's check folds the expressions into an implicit `main`; a document that runs them
+    // A checker's check folds the expressions into the platform entry; a document that runs them
     // as cells is checked here instead, in the shape the session runs.
-    if (
-        request.checked !== undefined &&
-        !(requested === 'reference' && splitDocumentCells(request.source))
-    ) {
+    if (request.checked !== undefined && !splitDocumentCells(request.source)) {
         adoptChecked(request.source, request.path, request.args, request.checked as CheckedRun);
         // In the background: a swap that comes before it arrives just checks more.
         void tiers?.then((opened) =>

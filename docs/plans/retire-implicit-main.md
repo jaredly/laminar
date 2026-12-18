@@ -122,7 +122,7 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
   expressions blanked. Update the pinned test from phase 1.
 - Document it in `docs/language-guide.md` (tests section).
 
-### Phase 4: TS hot engine cells (complex)
+### Phase 4: TS hot engine cells (complex) (complete, see Log)
 
 - Port the cell session shape (`HotStep {kind: 'cell'}`, `matchDocumentCells`, swap replacement)
   to `src/hot/ts-session.ts` and the web TS hot path, or explicitly decide it keeps using the
@@ -445,3 +445,40 @@ Phase 2 must delete the `1 + 2` pin at line 79-92 at the same time it flips the 
 - Targeted verification: `bun test ./test/document-cells.test.ts ./test/implicit-main.test.ts`
   (37 pass), plus the testing/platform suites listed in the preceding phases,
   `bun run typecheck`, and `bun run format:check`.
+
+### Phase 4: TS hot engine cells
+
+- `src/hot/ts-session.ts` now has the same document-cell session shape as the reference session:
+  `#cells`, `#cellMode`, `#started`, `#cellSerial`, `#cellsEnded`, `#cellRun`, `#checkSource`,
+  `#startDocumentCell`, `#planCells`/`#adoptCells` (`matchDocumentCells` swap replacement), and the
+  `HotStep {kind: 'cell'}` path in `advance` (failing cells are reported and the rest still run;
+  superseded cells are dropped after an edit). `start` compiles a cells document declarations-only
+  (`startHotTsDocument(..., {declarationsOnly: true})`), so its platform entry is not run; a fully
+  definition-only document with no entry also no longer keeps a paused platform entry execution.
+  Document cells run on the live document runtime (`runRt`), while prompt cells keep a fresh
+  scheduler runtime; both register declarations through the long-lived REPL runtime/table.
+- `src/hot/ts-runtime.ts`: extracted `startHotTsCell` (registration + compile + TS result decoding
+  + trap conversion) from `evalHotTsCell`, so document cells can suspend and resume through the
+  session while prompt cells keep the one-shot synchronous path (`evalHotTsCell`). Exported
+  `hotTsCellError` for the session's start-error path.
+- Web TS hot path: `web/hot.worker.ts` now requests `cells: true` for both engines, drops the
+  reference-only adoption guard so cell documents are checked in cell shape by both engines, and
+  skips TS result decoding for a cells document's valueless completion. `web/platform.ts` comment
+  updated for the platform entry wording.
+- `checkPlaygroundDocument` fallback: kept. The TS hot engine no longer needs the folded check, but
+  the fold-first strict check in `checkPlaygroundDocument` is still the single-check path that
+  gives one-shot run workers a runnable folded program and lets an inspection-then-Run share the
+  checker cache entry (`test/web-run-checked.test.ts`, `test/checker-cache.test.ts` pin both).
+  Checking cells-only there makes one-shot workers recheck and splits the inspection cache key.
+- Tests:
+  - `test/document-cells.test.ts`: the document-cell session and reload suites now run against
+    both `reference` and `ts` (`createTsHotSession`), covering cell order and values, failing and
+    broken cells continuing, edited-cell replacement with stale ids, declarations-only reloads,
+    queued cell removal/addition, gaining cells, and stop.
+  - `test/web-hot-session.test.ts`: added TS engine coverage for document cells, value plus
+    failing cells through the checker, prompt cells after document cells, and in-place cell
+    replacement on hot swap.
+- Targeted verification: `bun test ./test/document-cells.test.ts ./test/web-hot-session.test.ts
+  ./test/web-run-checked.test.ts ./test/checker-cache.test.ts ./test/hot-ts.test.ts
+  ./test/web-hot-worker.test.ts ./test/hot-session.test.ts ./test/hot-runtime.test.ts` (100 pass),
+  `bun run typecheck`, `bun run format:check`.

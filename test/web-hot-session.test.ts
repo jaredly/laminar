@@ -595,6 +595,64 @@ it('runs a document with a value cell and a failing cell through the checker', a
     session.dispose();
 }, 20_000);
 
+it('shows document expressions as cells on the compiled TypeScript engine', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath('/playground/cells-ts.lm');
+    expect(await session.runDocument(cellDocument, { engine: 'ts' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(
+        () => session.getState().document.status === 'finished',
+        'the TS document run to finish',
+    );
+    expect(session.getState().output).toBe('one\ntwo\n');
+    const cells = session.getState().cells;
+    expect(cells.map((entry) => [entry.origin?.kind, entry.origin?.line, entry.text])).toEqual([
+        ['document', 3, 'show("one")'],
+        ['document', 4, 'Console.print("two")'],
+    ]);
+    expect(cells[0]!.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', type: '()' },
+    });
+    // Prompt cells run against the live TS table after the document's cells.
+    expect(await session.submit('1 + 1', 'ts')).toBe('accepted');
+    const prompt = session.getState().cells.at(-1);
+    expect(prompt?.cell).toBe('1');
+    expect(prompt?.result).toMatchObject({ kind: 'outcome', outcome: { value: '2' } });
+    session.dispose();
+}, 20_000);
+
+it('runs value and failing cells on the compiled TypeScript engine', async () => {
+    const { session } = await sessionFor();
+    session.setDocumentPath('/playground/value-cells-ts.lm');
+    expect(await session.runDocument(valueCellDocument, { engine: 'ts' })).toEqual({
+        kind: 'activated',
+        entry: true,
+    });
+    await waitFor(
+        () => session.getState().document.status === 'finished',
+        'the TS cell run to finish',
+    );
+    const cells = session.getState().cells;
+    expect(cells.map((entry) => [entry.origin?.kind, entry.origin?.line, entry.text])).toEqual([
+        ['document', 3, 'f(1)'],
+        ['document', 4, 'nope'],
+        ['document', 5, 'f(2)'],
+    ]);
+    expect(cells[0]!.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '2', type: 'Int' },
+    });
+    expect(cells[1]!.result).toMatchObject({ kind: 'outcome', outcome: { kind: 'error' } });
+    expect(cells[2]!.result).toMatchObject({
+        kind: 'outcome',
+        outcome: { kind: 'value', value: '3', type: 'Int' },
+    });
+    session.dispose();
+}, 20_000);
+
 // D3 of docs/plans/repl-feedback.md: editing a main-less document replaces its cells.
 const reloadDocument = (...expressions: string[]) =>
     `fn f(x) { x + 1 }\n\n${expressions.join('\n')}\n`;
@@ -642,6 +700,42 @@ it('replaces an edited expression cell in place when the document is edited', as
     expect(session.getState().proposal).toBeUndefined();
     expect(session.getState().announcement).toBe('Definitions reloaded; document cells 1 edited');
     await waitFor(() => session.getState().document.status === 'finished', 'the document to end');
+    expect(hotWorkers).toHaveLength(1);
+    session.dispose();
+});
+
+it('replaces an edited expression cell in place on the compiled TypeScript engine', async () => {
+    const { session, hotWorkers } = await sessionFor();
+    session.setDocumentPath('/playground/reload-cells-ts.lm');
+    await session.runDocument(reloadDocument('f(1)', 'f(2)', 'f(3)'), { engine: 'ts' });
+    await waitFor(
+        () => session.getState().document.status === 'finished',
+        'the TS document run to finish',
+    );
+    expect(documentCells(session)).toEqual([
+        ['f(1)', 3],
+        ['f(2)', 4],
+        ['f(3)', 5],
+    ]);
+
+    session.setEditorSource(reloadDocument('f(1)', 'f(20)', 'f(3)'), 'ts');
+    await waitFor(
+        () => documentCells(session).some(([text]) => text === 'f(20)'),
+        'the edited TS cell to run',
+    );
+    expect(documentCells(session)).toEqual([
+        ['f(1)', 3],
+        ['f(20)', 4],
+        ['f(3)', 5],
+    ]);
+    const edited = session.getState().cells.find((entry) => entry.text === 'f(20)');
+    expect(edited?.result).toMatchObject({ kind: 'outcome', outcome: { value: '21' } });
+    expect(session.getState().proposal).toBeUndefined();
+    expect(session.getState().announcement).toBe('Definitions reloaded; document cells 1 edited');
+    await waitFor(
+        () => session.getState().document.status === 'finished',
+        'the TS document to end',
+    );
     expect(hotWorkers).toHaveLength(1);
     session.dispose();
 });

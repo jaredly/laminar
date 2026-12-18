@@ -82,8 +82,7 @@ export type PlaygroundCheckOptions = Pick<SourceOptions, 'typeErrors' | 'onTypeE
     /**
      * Run a main-less default-platform document's top-level expressions as REPL cells. The
      * checked program then holds only the declarations, and `cells` carries the expressions.
-     * Without it the expressions are folded into an implicit `main`, as every compiled target
-     * still does.
+     * Without it the expressions are folded into the platform entry, as compiled targets do.
      */
     cells?: boolean;
 };
@@ -317,8 +316,8 @@ export function checkPlaygroundDocument(
             checked = check(source, strict);
             if (checked.diagnostics.length) throw new FoldedCheckFailed(checked);
         } catch (error) {
-            // A main-less document's expressions fold into an implicit `main`, which a value-typed
-            // or broken expression fails. The hot session runs them as cells instead, each checked
+            // A main-less document's expressions fold into the platform entry, which a value-typed
+            // or broken expression fails. The hot sessions run them as cells instead, each checked
             // on its own, so such a document is held only to its declarations here.
             let asCells: ReturnType<typeof checkPlaygroundSource> | undefined;
             try {

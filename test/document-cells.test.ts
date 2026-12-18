@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { blankExpressions, matchDocumentCells, splitDocumentCells } from '../src/document-cells.ts';
 import { runHotCli } from '../src/hot/cli.ts';
-import { createHotSession, type HotStep } from '../src/hot/session.ts';
+import { createHotSession, type HotDocumentLoader, type HotStep } from '../src/hot/session.ts';
+import { createTsHotSession } from '../src/hot/ts-session.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
 import { HotDriver, type HotDriverEnd, type HotDriverWorker } from '../web/hot-driver.ts';
 import type { HotEvent, HotRequest } from '../src/hot/protocol.ts';
@@ -92,11 +93,13 @@ describe('splitDocumentCells', () => {
     });
 });
 
+const engines = ['reference', 'ts'] as const;
+
 /** Drive a session to the end, collecting what each cell reported. */
-function runDocument(source: string) {
+function runDocument(source: string, engine: (typeof engines)[number] = 'reference') {
     const output: string[] = [];
-    const session = createHotSession({
-        loadDocument: (text, path) => {
+    const options = {
+        loadDocument: (text: string, path?: string): ReturnType<HotDocumentLoader> => {
             const checked = checkPlaygroundSource(text, { path, typeErrors: 'defer', cells: true });
             if (checked.diagnostics.length)
                 return { ok: false, message: checked.diagnostics.map((d) => d.message).join('\n') };
@@ -111,10 +114,14 @@ function runDocument(source: string) {
                 },
             };
         },
-        makeCellChecker: (text, path) =>
+        makeCellChecker: (text: string, path?: string) =>
             playgroundPromptChecker(text, { typeErrors: 'defer', path }),
-        stdout: (text) => output.push(text),
-    });
+        stdout: (text: string) => output.push(text),
+    };
+    const session =
+        engine === 'ts'
+            ? createTsHotSession({ ...options, hostOperations: {} })
+            : createHotSession(options);
     const started = session.start(source, '/playground/main.lm');
     expect(started).toMatchObject({ ok: true });
     const steps: HotStep[] = [];
@@ -126,42 +133,44 @@ function runDocument(source: string) {
     return { steps, output: output.join('') };
 }
 
-describe('the hot session', () => {
-    it('runs the expressions as cells, in source order, then completes', () => {
-        const { steps, output } = runDocument(document);
-        const cells = steps.flatMap((step) => (step.kind === 'cell' ? [step] : []));
-        expect(cells.map((step) => step.cell.id)).toEqual(['doc-0', 'doc-1', 'doc-2']);
-        expect(cells[0]!.outcome).toMatchObject({ kind: 'value', value: '2', type: 'Int' });
-        expect(cells[1]!.outcome).toMatchObject({ kind: 'value', type: '()' });
-        expect(cells[2]!.outcome).toMatchObject({ kind: 'value', value: '3' });
-        expect(output).toBe('hi\n');
-        expect(steps.at(-1)).toMatchObject({ kind: 'complete' });
-    });
+for (const engine of engines)
+    describe(`the hot session (${engine})`, () => {
+        it('runs the expressions as cells, in source order, then completes', () => {
+            const { steps, output } = runDocument(document, engine);
+            const cells = steps.flatMap((step) => (step.kind === 'cell' ? [step] : []));
+            expect(cells.map((step) => step.cell.id)).toEqual(['doc-0', 'doc-1', 'doc-2']);
+            expect(cells[0]!.outcome).toMatchObject({ kind: 'value', value: '2', type: 'Int' });
+            expect(cells[1]!.outcome).toMatchObject({ kind: 'value', type: '()' });
+            expect(cells[2]!.outcome).toMatchObject({ kind: 'value', value: '3' });
+            expect(output).toBe('hi\n');
+            expect(steps.at(-1)).toMatchObject({ kind: 'complete' });
+        });
 
-    it('shows a failing cell and still runs the rest', () => {
-        const { steps, output } = runDocument(
-            'fn f(x) { x + 1 }\nf(1)\nf("x")\nConsole.print("after")\nf(2)\n',
-        );
-        const cells = steps.flatMap((step) => (step.kind === 'cell' ? [step] : []));
-        expect(cells.map((step) => step.outcome.kind)).toEqual([
-            'value',
-            'error',
-            'value',
-            'value',
-        ]);
-        const failed = cells[1]!.outcome;
-        if (failed.kind !== 'error') throw new Error('expected an error outcome');
-        expect(failed.diagnostics[0]!.code).toBe('type-mismatch');
-        expect(output).toBe('after\n');
-        expect(cells[3]!.outcome).toMatchObject({ kind: 'value', value: '3' });
-    });
+        it('shows a failing cell and still runs the rest', () => {
+            const { steps, output } = runDocument(
+                'fn f(x) { x + 1 }\nf(1)\nf("x")\nConsole.print("after")\nf(2)\n',
+                engine,
+            );
+            const cells = steps.flatMap((step) => (step.kind === 'cell' ? [step] : []));
+            expect(cells.map((step) => step.outcome.kind)).toEqual([
+                'value',
+                'error',
+                'value',
+                'value',
+            ]);
+            const failed = cells[1]!.outcome;
+            if (failed.kind !== 'error') throw new Error('expected an error outcome');
+            expect(failed.diagnostics[0]!.code).toBe('type-mismatch');
+            expect(output).toBe('after\n');
+            expect(cells[3]!.outcome).toMatchObject({ kind: 'value', value: '3' });
+        });
 
-    it('does not let a broken expression fail the declarations or other cells', () => {
-        const { steps } = runDocument('fn f(x) { x + 1 }\nnoSuchName\nf(1)\n');
-        const cells = steps.flatMap((step) => (step.kind === 'cell' ? [step] : []));
-        expect(cells.map((step) => step.outcome.kind)).toEqual(['error', 'value']);
+        it('does not let a broken expression fail the declarations or other cells', () => {
+            const { steps } = runDocument('fn f(x) { x + 1 }\nnoSuchName\nf(1)\n', engine);
+            const cells = steps.flatMap((step) => (step.kind === 'cell' ? [step] : []));
+            expect(cells.map((step) => step.outcome.kind)).toEqual(['error', 'value']);
+        });
     });
-});
 
 // D3 of docs/plans/repl-feedback.md: reloading a document replaces its cells.
 describe('matchDocumentCells', () => {
@@ -191,142 +200,147 @@ describe('matchDocumentCells', () => {
     });
 });
 
-describe('reloading a document with cells', () => {
-    const declarations = 'fn f(x) { x + 1 }\n';
-    const hotSession = () => {
-        const output: string[] = [];
-        const session = createHotSession({
-            loadDocument: (text, path) => {
-                const checked = checkPlaygroundSource(text, {
-                    path,
-                    typeErrors: 'defer',
-                    cells: true,
-                });
-                if (checked.diagnostics.length)
+for (const engine of engines)
+    describe(`reloading a document with cells (${engine})`, () => {
+        const declarations = 'fn f(x) { x + 1 }\n';
+        const hotSession = () => {
+            const output: string[] = [];
+            const options = {
+                loadDocument: (text: string, path?: string): ReturnType<HotDocumentLoader> => {
+                    const checked = checkPlaygroundSource(text, {
+                        path,
+                        typeErrors: 'defer',
+                        cells: true,
+                    });
+                    if (checked.diagnostics.length)
+                        return {
+                            ok: false,
+                            message: checked.diagnostics.map((d) => d.message).join('\n'),
+                        };
                     return {
-                        ok: false,
-                        message: checked.diagnostics.map((d) => d.message).join('\n'),
+                        ok: true,
+                        info: {
+                            program: checked.program,
+                            sources: checked.sources,
+                            entry: checked.cells.length > 0,
+                            cells: checked.cells,
+                            checkSource: checked.checkSource,
+                        },
                     };
-                return {
-                    ok: true,
-                    info: {
-                        program: checked.program,
-                        sources: checked.sources,
-                        entry: checked.cells.length > 0,
-                        cells: checked.cells,
-                        checkSource: checked.checkSource,
-                    },
-                };
-            },
-            makeCellChecker: (text, path) =>
-                playgroundPromptChecker(text, { typeErrors: 'defer', path }),
-            stdout: (text) => output.push(text),
-        });
-        const path = '/playground/main.lm';
-        /** Advance to the next cell or the end; polls are skipped. */
-        const next = (): HotStep => {
-            for (let step = session.advance(); ; step = session.advance())
-                if (step.kind !== 'poll') return step;
+                },
+                makeCellChecker: (text: string, path?: string) =>
+                    playgroundPromptChecker(text, { typeErrors: 'defer', path }),
+                stdout: (text: string) => output.push(text),
+            };
+            const session =
+                engine === 'ts'
+                    ? createTsHotSession({ ...options, hostOperations: {} })
+                    : createHotSession(options);
+            const path = '/playground/main.lm';
+            /** Advance to the next cell or the end; polls are skipped. */
+            const next = (): HotStep => {
+                for (let step = session.advance(); ; step = session.advance())
+                    if (step.kind !== 'poll') return step;
+            };
+            const swap = (source: string) => {
+                const checked = session.checkSwap(source, path, []);
+                if (!checked.ok) throw new Error(checked.message);
+                return { checked, applied: session.applySwap(checked.token) };
+            };
+            return { session, path, next, swap, output };
         };
-        const swap = (source: string) => {
-            const checked = session.checkSwap(source, path, []);
-            if (!checked.ok) throw new Error(checked.message);
-            return { checked, applied: session.applySwap(checked.token) };
+        const run = (next: () => HotStep): { id: string; value: string }[] => {
+            const ran: { id: string; value: string }[] = [];
+            for (let step = next(); step.kind === 'cell'; step = next())
+                ran.push({
+                    id: step.cell.id,
+                    value: step.outcome.kind === 'value' ? step.outcome.value : step.outcome.kind,
+                });
+            return ran;
         };
-        return { session, path, next, swap, output };
-    };
-    const run = (next: () => HotStep): { id: string; value: string }[] => {
-        const ran: { id: string; value: string }[] = [];
-        for (let step = next(); step.kind === 'cell'; step = next())
-            ran.push({
-                id: step.cell.id,
-                value: step.outcome.kind === 'value' ? step.outcome.value : step.outcome.kind,
+
+        it('reruns only the edited expression, with a new cell and the old one stale', () => {
+            const { session, path, next, swap } = hotSession();
+            session.start(`${declarations}f(1)\nf(2)\nf(3)\n`, path);
+            expect(run(next).map((one) => one.value)).toEqual(['2', '3', '4']);
+            expect(session.status().kind).toBe('exited');
+
+            const { checked, applied } = swap(`${declarations}f(1)\nf(20)\nf(3)\n`);
+            // Only cells changed: nothing to discard.
+            expect(checked).toMatchObject({ drops: [], disagreements: [] });
+            expect(checked.cells).toEqual([
+                { kind: 'edited', text: 'f(20)', oldText: 'f(2)', line: 3 },
+            ]);
+            if (!applied.ok) throw new Error('swap failed');
+            expect(applied.cells).toMatchObject({
+                stale: ['doc-1'],
+                resumed: true,
+                layout: [
+                    { id: 'doc-0', line: 2 },
+                    { id: 'doc-3', line: 3 },
+                    { id: 'doc-2', line: 4 },
+                ],
             });
-        return ran;
-    };
-
-    it('reruns only the edited expression, with a new cell and the old one stale', () => {
-        const { session, path, next, swap } = hotSession();
-        session.start(`${declarations}f(1)\nf(2)\nf(3)\n`, path);
-        expect(run(next).map((one) => one.value)).toEqual(['2', '3', '4']);
-        expect(session.status().kind).toBe('exited');
-
-        const { checked, applied } = swap(`${declarations}f(1)\nf(20)\nf(3)\n`);
-        // Only cells changed: nothing to discard.
-        expect(checked).toMatchObject({ drops: [], disagreements: [] });
-        expect(checked.cells).toEqual([
-            { kind: 'edited', text: 'f(20)', oldText: 'f(2)', line: 3 },
-        ]);
-        if (!applied.ok) throw new Error('swap failed');
-        expect(applied.cells).toMatchObject({
-            stale: ['doc-1'],
-            resumed: true,
-            layout: [
-                { id: 'doc-0', line: 2 },
-                { id: 'doc-3', line: 3 },
-                { id: 'doc-2', line: 4 },
-            ],
+            // The document starts again for the edited expression alone.
+            expect(session.status().kind).toBe('running');
+            expect(run(next)).toEqual([{ id: 'doc-3', value: '21' }]);
+            expect(session.status().kind).toBe('exited');
         });
-        // The document starts again for the edited expression alone.
-        expect(session.status().kind).toBe('running');
-        expect(run(next)).toEqual([{ id: 'doc-3', value: '21' }]);
-        expect(session.status().kind).toBe('exited');
-    });
 
-    it('does not start a document again when only declarations change', () => {
-        const { session, path, next, swap } = hotSession();
-        session.start(`${declarations}f(1)\n`, path);
-        run(next);
-        const { checked, applied } = swap('fn f(x) { x + 2 }\nf(1)\n');
-        expect(checked.cells).toBeUndefined();
-        if (!applied.ok) throw new Error('swap failed');
-        expect(applied.cells).toMatchObject({ changes: [], stale: [], resumed: false });
-        expect(session.status().kind).toBe('exited');
-        expect(next().kind).toBe('idle');
-    });
+        it('does not start a document again when only declarations change', () => {
+            const { session, path, next, swap } = hotSession();
+            session.start(`${declarations}f(1)\n`, path);
+            run(next);
+            const { checked, applied } = swap('fn f(x) { x + 2 }\nf(1)\n');
+            expect(checked.cells).toBeUndefined();
+            if (!applied.ok) throw new Error('swap failed');
+            expect(applied.cells).toMatchObject({ changes: [], stale: [], resumed: false });
+            expect(session.status().kind).toBe('exited');
+            expect(next().kind).toBe('idle');
+        });
 
-    it('replaces queued cells: removed ones never run, added ones do', () => {
-        const { session, path, next, swap } = hotSession();
-        session.start(`${declarations}f(1)\nf(2)\nf(3)\n`, path);
-        const first = next();
-        expect(first).toMatchObject({ kind: 'cell', cell: { id: 'doc-0' } });
+        it('replaces queued cells: removed ones never run, added ones do', () => {
+            const { session, path, next, swap } = hotSession();
+            session.start(`${declarations}f(1)\nf(2)\nf(3)\n`, path);
+            const first = next();
+            expect(first).toMatchObject({ kind: 'cell', cell: { id: 'doc-0' } });
 
-        const { checked, applied } = swap(`${declarations}f(1)\nf(3)\nf(30)\n`);
-        expect(checked.cells).toEqual([
-            { kind: 'removed', text: 'f(2)', line: 3 },
-            { kind: 'added', text: 'f(30)', line: 4 },
-        ]);
-        if (!applied.ok) throw new Error('swap failed');
-        // The document was still running, so it has not started again; nothing ran, so nothing
-        // is stale.
-        expect(applied.cells).toMatchObject({ stale: [], resumed: false });
-        expect(run(next)).toEqual([
-            { id: 'doc-2', value: '4' },
-            { id: 'doc-3', value: '31' },
-        ]);
-    });
+            const { checked, applied } = swap(`${declarations}f(1)\nf(3)\nf(30)\n`);
+            expect(checked.cells).toEqual([
+                { kind: 'removed', text: 'f(2)', line: 3 },
+                { kind: 'added', text: 'f(30)', line: 4 },
+            ]);
+            if (!applied.ok) throw new Error('swap failed');
+            // The document was still running, so it has not started again; nothing ran, so nothing
+            // is stale.
+            expect(applied.cells).toMatchObject({ stale: [], resumed: false });
+            expect(run(next)).toEqual([
+                { id: 'doc-2', value: '4' },
+                { id: 'doc-3', value: '31' },
+            ]);
+        });
 
-    it('lets a document with no expressions gain them', () => {
-        const { session, path, next, swap } = hotSession();
-        session.start(declarations, path);
-        expect(session.status().kind).toBe('idle');
-        const { applied } = swap(`${declarations}f(1)\n`);
-        if (!applied.ok) throw new Error('swap failed');
-        expect(applied.cells).toMatchObject({ resumed: true });
-        expect(run(next).map((one) => one.value)).toEqual(['2']);
-    });
+        it('lets a document with no expressions gain them', () => {
+            const { session, path, next, swap } = hotSession();
+            session.start(declarations, path);
+            expect(session.status().kind).toBe('idle');
+            const { applied } = swap(`${declarations}f(1)\n`);
+            if (!applied.ok) throw new Error('swap failed');
+            expect(applied.cells).toMatchObject({ resumed: true });
+            expect(run(next).map((one) => one.value)).toEqual(['2']);
+        });
 
-    it('stops reporting the cells of a stopped document', () => {
-        const { session, path, next, swap } = hotSession();
-        session.start(`${declarations}f(1)\nf(2)\n`, path);
-        next();
-        session.stop();
-        const { applied } = swap(`${declarations}f(1)\nf(2)\nf(3)\n`);
-        if (!applied.ok) throw new Error('swap failed');
-        expect(applied.cells).toBeUndefined();
-        expect(next().kind).toBe('idle');
+        it('stops reporting the cells of a stopped document', () => {
+            const { session, path, next, swap } = hotSession();
+            session.start(`${declarations}f(1)\nf(2)\n`, path);
+            next();
+            session.stop();
+            const { applied } = swap(`${declarations}f(1)\nf(2)\nf(3)\n`);
+            if (!applied.ok) throw new Error('swap failed');
+            expect(applied.cells).toBeUndefined();
+            expect(next().kind).toBe('idle');
+        });
     });
-});
 
 const cli = join(import.meta.dir, '../cli/laminar.ts');
 const root = join(import.meta.dir, '..');
