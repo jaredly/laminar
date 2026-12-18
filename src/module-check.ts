@@ -2,8 +2,9 @@ import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { retainedTypeAliases } from './frontend/type-aliases.ts';
 // File scopes and linking, without filesystem access. Metadata is carried separately from
 // source-visible names: a dependency's private implementation never enters an importer scope.
-import { analyzeUnit, backendError, CompileError, settleRejection } from './frontend.ts';
-import { loadModuleGraph, type ModuleGraphOptions, type ModuleUnit } from './modules.ts';
+import { analyzeUnit, backendError, settleRejection } from './frontend/unit-check.ts';
+import { CompileError } from './core/errors.ts';
+import { loadModuleGraph, type ModuleGraphOptions, type ModuleUnit } from './module-graph.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
@@ -21,7 +22,8 @@ import { preludeTypes } from './frontend/builtins.ts';
 import { schemaModuleId } from './frontend/schema-library.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
-import { importScheme, lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { importScheme } from './core/ir-scheme.ts';
+import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';

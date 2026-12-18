@@ -3,6 +3,7 @@
 // no undefined values, arrays in their semantic order. Semantic constants never pass through a
 // lossy JSON number: integers are tagged strings and floats are IEEE-754 bit patterns.
 import { stableHash } from '../stable-hash.ts';
+import { compareCodePoints } from '../core/text.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { wireChildren } from './wire-graph.ts';
 import type {
@@ -39,17 +40,8 @@ export function encodeFloat(value: number): { float64Bits: string } {
     return { float64Bits: float64Bits(value) };
 }
 
-/** Compare strings by Unicode scalar value, not UTF-16 code unit. */
-export function compareCodePoints(a: string, b: string): number {
-    const left = [...a];
-    const right = [...b];
-    for (let i = 0; i < Math.min(left.length, right.length); i++) {
-        const x = left[i]!.codePointAt(0)!;
-        const y = right[i]!.codePointAt(0)!;
-        if (x !== y) return x < y ? -1 : 1;
-    }
-    return left.length - right.length;
-}
+/** Re-exported from core so existing import sites keep working. */
+export { compareCodePoints } from '../core/text.ts';
 
 class CanonicalJsonError extends Error {}
 

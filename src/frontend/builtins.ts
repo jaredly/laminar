@@ -10,7 +10,8 @@ import {
     type Scheme,
     type Ty,
 } from './types.ts';
-import { constructorKey, type NominalDefinition } from './infer.ts';
+import { constructorKey } from './identity.ts';
+import type { NominalDefinition } from './nominal.ts';
 import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
 
 /**

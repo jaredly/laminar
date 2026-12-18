@@ -2,7 +2,7 @@ import { Inferencer } from './infer.ts';
 import type { CheckedInterface } from './check.ts';
 import { mapType } from './types.ts';
 import { decodeDeclarationIdentity } from './identity.ts';
-import { importScheme } from '../typed-ir/lower-typed.ts';
+import { importScheme } from '../core/ir-scheme.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 
 /** Presentation metadata only: alias expansion and all type identities stay semantic. */

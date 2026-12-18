@@ -25,7 +25,8 @@ import { dirname, join, resolve } from 'node:path';
 import { stableHash } from '@/src/stable-hash.ts';
 import type { BoundaryDiagnostic } from '../types.ts';
 import { isDirectWasmProfile } from '../types.ts';
-import { canonicalJson, compareCodePoints } from '../fingerprint.ts';
+import { canonicalJson } from '../fingerprint.ts';
+import { compareCodePoints } from '../../core/text.ts';
 import type { EmittedBoundary } from '../emit/types.ts';
 import {
     ARTIFACT_FILE_NAME,

@@ -5,13 +5,21 @@ import {
     isScalarType,
     isWordType,
 } from '../scalars.ts';
-import { OPENED, type SemanticType } from './elaborated.ts';
+import {
+    OPENED,
+    type Bound,
+    type Capture,
+    type NumberPredicate,
+    type Predicate,
+    type SemanticType,
+} from '../core/semantic.ts';
 import type { Ty } from './types.ts';
 import { isBuiltinTypeName } from './type-names.ts';
 
-/** A parameter index is stable across solver renaming and serialized IR. */
-export type Predicate = 'Comparable' | 'Copyable' | 'Droppable' | 'Display' | NumberPredicate;
-export type NumberPredicate = 'Numeric' | 'Ordered' | 'Integer' | 'Word';
+// The constraint vocabulary lives in core; re-exported here so existing import sites keep
+// working.
+export type { Bound, Capture, NumberPredicate, Predicate } from '../core/semantic.ts';
+
 const numberPredicates: Record<NumberPredicate, (name: string) => boolean> = {
     Numeric: isNumericType,
     Ordered: isOrderedType,
@@ -24,13 +32,6 @@ const numberPredicates: Record<NumberPredicate, (name: string) => boolean> = {
  */
 export const isNumberPredicate = (predicate: Predicate): predicate is NumberPredicate =>
     Object.hasOwn(numberPredicates, predicate);
-/**
- * Why a closure is restricted. `linear`: it captured a linear value or an owned lens, so it must
- * be called, and cannot be copied. `state`: it captured a `mut` value it may change, so it cannot
- * be copied, though it may be dropped.
- */
-export type Capture = 'linear' | 'state';
-export type Bound = { predicate: Predicate; parameter: number };
 /** Structural facts stay independent of the public equality capability. */
 export type Nominal = {
     impossible: boolean;

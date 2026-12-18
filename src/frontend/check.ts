@@ -54,7 +54,8 @@ import type { ThrowSighting } from '../throws.ts';
 import type { EffectSightings } from '../effect-sightings.ts';
 import type { Spot } from './mismatch.ts';
 import type { EffectEntry } from '../effects.ts';
-import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
+import { importScheme } from '../core/ir-scheme.ts';
+import { lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import {
     nominalCase,
     type IRScheme,

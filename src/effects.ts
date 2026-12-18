@@ -10,6 +10,11 @@
  */
 
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import { freshEffect, type EffectEntry, type EffectLimit } from './core/semantic.ts';
+
+// The effect vocabulary lives in core; re-exported here so existing import sites keep working.
+export { freshEffect } from './core/semantic.ts';
+export type { EffectEntry, EffectLimit } from './core/semantic.ts';
 
 /**
  * Serialized checked-interface format, covering effect identities and construction semantics
@@ -18,26 +23,6 @@ import { decodeDeclarationIdentity } from './frontend/identity.ts';
  */
 export const EFFECT_INTERFACE_VERSION = 3;
 
-let counter = 0;
-export const freshEffect = (): number => ++counter;
-
-/** An upper bound: at most these names, and whatever these variables hold. */
-export type EffectLimit = {
-    names: string[];
-    vars: number[];
-    /** Where the bound is written. */
-    loc: number;
-    /** It limits what a function is given, so an effect variable would accept more. */
-    parameter?: true;
-};
-/** What a scheme says of one of its effect variables. */
-export type EffectEntry = {
-    id: number;
-    names: string[];
-    /** Other variables of the scheme whose effects this one includes. */
-    includes: number[];
-    limits: EffectLimit[];
-};
 /**
  * Why one variable includes another: the two were made one type, a call was made, or a lens
  * ends.

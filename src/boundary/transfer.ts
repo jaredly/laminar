@@ -4,7 +4,7 @@
 import type { IRNominalType, IRScheme } from '../typed-ir/typed-ir.ts';
 import { nominalCase, typeKey } from '../typed-ir/typed-ir.ts';
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
-import { compareCodePoints } from './fingerprint.ts';
+import { compareCodePoints } from '../core/text.ts';
 import { stronglyConnected, uninhabitedNodes } from './wire-graph.ts';
 import type {
     BoundaryDiagnostic,

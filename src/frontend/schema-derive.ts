@@ -9,7 +9,7 @@
 import type { Linear, Type, TypeDecl } from './ast.ts';
 import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { TypeDiagnostic } from './types.ts';
-import { compareCodePoints } from '../boundary/fingerprint.ts';
+import { compareCodePoints } from '../core/text.ts';
 
 /** What `derive schema` may look at while a file is being expanded. */
 export type SchemaDeriveContext = {

@@ -3,81 +3,13 @@
 import { isHostService } from '../host-services.ts';
 import { runtimeImports, type RuntimeImport } from '../runtime-imports.ts';
 import { builtinTypes } from './builtins.ts';
+import { builtinSourceInventory, type BuiltinSourceEntry } from './builtin-table.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
 
-export type BuiltinSourceEntry = { native: string } & (
-    | { visibility: 'member'; owner: string; member: string }
-    | { visibility: 'global' | 'intrinsic' | 'service' }
-);
-
-/** Every native must have an explicit source-visibility decision, including retained globals. */
-export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
-    { native: 'array', visibility: 'member', owner: 'Vector', member: 'array' },
-    { native: 'size', visibility: 'member', owner: 'Vector', member: 'size' },
-    { native: 'swapElements', visibility: 'member', owner: 'Vector', member: 'swapElements' },
-    { native: 'slice', visibility: 'member', owner: 'Vector', member: 'slice' },
-    { native: 'charList', visibility: 'member', owner: 'String', member: 'charList' },
-    { native: 'charCode', visibility: 'member', owner: 'Char', member: 'code' },
-    { native: 'charFromCode', visibility: 'member', owner: 'Char', member: 'fromCode' },
-    { native: 'toFloat', visibility: 'member', owner: 'Float', member: 'fromInt' },
-    { native: 'round', visibility: 'member', owner: 'Float', member: 'round' },
-    { native: 'floor', visibility: 'member', owner: 'Float', member: 'floor' },
-    { native: 'ceil', visibility: 'member', owner: 'Float', member: 'ceil' },
-    { native: 'trunc', visibility: 'member', owner: 'Float', member: 'trunc' },
-    { native: 'toInt', visibility: 'member', owner: 'Int', member: 'fromInteger' },
-    { native: 'toU8', visibility: 'member', owner: 'U8', member: 'fromInteger' },
-    { native: 'toU32', visibility: 'member', owner: 'U32', member: 'fromInteger' },
-    { native: 'toU64', visibility: 'member', owner: 'U64', member: 'fromInteger' },
-    { native: 'not', visibility: 'member', owner: 'Bool', member: 'not' },
-    ...[
-        '+',
-        '-',
-        '*',
-        '/',
-        '%',
-        '~-',
-        '==',
-        '!=',
-        '<',
-        '>',
-        '>=',
-        '<=',
-        '[]',
-        '[::]',
-        '[:push:]',
-    ].map((native): BuiltinSourceEntry => ({ native, visibility: 'intrinsic' })),
-    ...[
-        // General-purpose operations.
-        'dup',
-        'fst',
-        'panic',
-        'assert',
-        'assertEqual',
-        // Polymorphic word operations retain their generic signatures.
-        'bitAnd',
-        'bitOr',
-        'bitXor',
-        'bitNot',
-        'bitShiftLeft',
-        'bitShiftRight',
-        'bitRotateLeft',
-        'bitRotateRight',
-    ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
-    // Compiler runtime-service templates. Only an explicit platform's runtimeServices table
-    // binds these names; they are never part of the default source prelude.
-    ...[
-        'getInput',
-        'print',
-        'write',
-        'heapsize',
-        'spawn',
-        'sleep',
-        'chanNew',
-        'chanSend',
-        'chanRecv',
-    ].map((native): BuiltinSourceEntry => ({ native, visibility: 'service' })),
-];
+/** The inventory data lives in `builtin-table.ts`; re-exported here for existing import sites. */
+export { builtinSourceInventory, movedBuiltinNames } from './builtin-table.ts';
+export type { BuiltinSourceEntry } from './builtin-table.ts';
 
 /** Reject incomplete inventories and aliases that would silently overwrite one another. */
 export function validateBuiltinSourceInventory(
@@ -156,12 +88,3 @@ export function builtinSourceBindings(
         ...builtinMemberBindings(linearTypes),
     ]);
 }
-
-/** Old spellings are diagnostic hints only, never source bindings. */
-export const movedBuiltinNames = new Map(
-    builtinSourceInventory.flatMap((entry) =>
-        entry.visibility === 'member'
-            ? [[entry.native, `${entry.owner}.${entry.member}`] as const]
-            : [],
-    ),
-);

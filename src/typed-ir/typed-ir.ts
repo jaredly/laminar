@@ -1,3 +1,4 @@
+import type { IRScheme } from '../core/ir-scheme.ts';
 import type { Bound } from '../frontend/constraints.ts';
 import type { WordType } from '../scalars.ts';
 import {
@@ -387,19 +388,9 @@ export type IRUnit = {
     functions: IRFunction[];
     entry: IRBlock;
 };
-export type IRScheme = {
-    /** Coordinator-provided provisional task signature, replaced by the checked declaration. */
-    serviceTemplate?: true;
-    definition: string;
-    linearResult?: true;
-    /** Requires the nominal registry even when no source representation is visible. */
-    opaqueResult?: true;
-    quantified: string[];
-    bounds?: Bound[];
-    rows?: RowConstraint[];
-    callsOnce?: readonly number[];
-    type: SemanticType;
-};
+// `IRScheme` is defined beside `importScheme` in core, so the runtime services and lowering
+// share it without importing each other; re-exported here for existing import sites.
+export type { IRScheme } from '../core/ir-scheme.ts';
 /**
  * What lowering asks of a program's imports. An array answers by scanning. An index answers by
  * lookup, and the unit cache (`src/unit-cache.ts`) uses one that records what was asked, so that

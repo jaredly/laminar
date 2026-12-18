@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { stableHash, stableHashBytes } from '@/src/stable-hash.ts';
 import { runtimeSource } from '@/src/backends/ts/build.ts';
 import { LM_WASM_RECURSIVE_STACK_BYTES } from '@/src/backend/boundary-wire.ts';
-import { canonicalCheckedProgram, canonicalJson, compareCodePoints } from '../fingerprint.ts';
+import { canonicalCheckedProgram, canonicalJson } from '../fingerprint.ts';
+import { compareCodePoints } from '../../core/text.ts';
 import type {
     AssemblyCNativeSection,
     AssemblyGoNativeSection,

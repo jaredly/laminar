@@ -58,6 +58,20 @@ const shared = new Set([
     'src/test-runner.ts',
 ]);
 
+// Relocated shared primitives (tech-debt step 3): new files whose ownership is established, so
+// they select like a modification instead of escalating to the full suite.
+const relocated = new Set([
+    'src/core/errors.ts',
+    'src/core/ir-scheme.ts',
+    'src/core/semantic.ts',
+    'src/core/text.ts',
+    'src/frontend/builtin-table.ts',
+    'src/frontend/nominal.ts',
+    'src/frontend/policy.ts',
+    'src/frontend/unit-check.ts',
+    'src/module-graph.ts',
+]);
+
 export function selectChanges(root: string, base: string, changes: Change[]): Selection {
     const reasons: string[] = [];
     const paths = new Set<string>();
@@ -107,13 +121,14 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
                 /^src\/frontend\/[^/]+\.ts$/.test(path) ||
                 [
                     'src/frontend.ts',
+                    'src/core/errors.ts',
                     'src/throws.ts',
                     'src/typed-ir/lower-typed.ts',
                     'src/typed-ir/verify-ir.ts',
                 ].includes(path)
             )
                 paths.add('./test/diagnostics-coverage.test.ts');
-            if (status !== 'M' && !path.endsWith('.test.ts'))
+            if (status !== 'M' && !path.endsWith('.test.ts') && !relocated.has(path))
                 reasons.push(`${path}: new code without established import ownership`);
         } else {
             reasons.push(

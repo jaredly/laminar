@@ -29,6 +29,10 @@ import {
 import { Solver, type Ty, type Scheme } from '../frontend/types.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
+import { importScheme } from '../core/ir-scheme.ts';
+
+// `importScheme` lives in core; re-exported here so existing import sites keep working.
+export { importScheme } from '../core/ir-scheme.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 import { effectSealer, schemeEffects } from '../frontend/elaborated.ts';
@@ -73,91 +77,6 @@ type Operation = Producing extends infer I
 
 const rowKey = (row: SemanticType | undefined): string => (row ? typeKey(row) : '');
 
-export function importScheme(definition: string, scheme: Scheme): IRScheme {
-    const vars = new Map(scheme.quantified.map((id, i) => [id, `${definition}/q${i}`]));
-    const effects = effectSealer();
-    const type = (t: Ty): SemanticType => {
-        switch (t.tag) {
-            case 'meta': {
-                const id = vars.get(t.id);
-                if (!id)
-                    throw new BackendDiagnostic(
-                        'open-import',
-                        `Import ${definition} has unbound type variables`,
-                    );
-                return { tag: 'variable', id, rigid: false };
-            }
-            case 'rigid':
-                throw new BackendDiagnostic('open-import', 'Rigid variable in import');
-            case 'con':
-                return { ...t, args: t.args.map(type) };
-            case 'tuple':
-                return { ...t, items: t.items.map(type) };
-            case 'record':
-                return semanticRecord(
-                    t.fields.map((f) => ({ name: f.name, type: type(f.type) })),
-                    t.rest && type(t.rest),
-                );
-            case 'union':
-                return semanticUnion(type(t.row));
-            case 'fn': {
-                const made: SemanticType & { tag: 'fn' } = {
-                    tag: 'fn',
-                    args: t.args.map((a) => position(a, false)),
-                    result: position(t.result, true),
-                    ...(t.capture ? { capture: t.capture } : {}),
-                    ...needsProperty(t.needs && type(t.needs)),
-                    ...throwsProperty(t.throws && type(t.throws)),
-                };
-                effects.mark(made, t.effects);
-                return made;
-            }
-            case 'needs':
-                return semanticNeeds(
-                    t.entries.map((e) => ({ name: e.name, type: type(e.type) })),
-                    t.rest && type(t.rest),
-                );
-        }
-    };
-    const flow = (f: import('../frontend/types.ts').FlowTy): SemanticFlow =>
-        f.tag === 'plain'
-            ? {
-                  tag: 'plain',
-                  value: type(f.value),
-                  ...(new Solver().ownership(f) === 'shared' ? { mode: 'shared' as const } : {}),
-              }
-            : {
-                  tag: 'flow',
-                  read: type(f.read),
-                  write: type(f.write),
-                  ...(new Solver().replaceability(f) === 'fixed'
-                      ? { replaceable: false as const }
-                      : {}),
-                  ...(new Solver().replaceability(f) === 'unknown'
-                      ? { replaceability: type(f.replaceable) }
-                      : {}),
-                  ...(new Solver().lensOwnership(f.owned) === 'owned'
-                      ? { owned: true as const }
-                      : {}),
-              };
-    const position = (f: import('../frontend/types.ts').FlowTy, result: boolean): SemanticFlow => {
-        const made = flow(f);
-        // The variable of a borrowed parameter means nothing.
-        if (f.tag === 'flow' && made.tag === 'flow' && (result || made.owned))
-            effects.mark(made, f.effects);
-        return made;
-    };
-    const imported: IRScheme = {
-        definition,
-        ...(scheme.bounds && { bounds: structuredClone(scheme.bounds) }),
-        ...(scheme.rows && { rows: structuredClone(scheme.rows) }),
-        ...(scheme.callsOnce && { callsOnce: scheme.callsOnce }),
-        quantified: [...vars.values()],
-        type: type(scheme.body),
-    };
-    effects.seal(definition, schemeEffects(scheme.effects));
-    return imported;
-}
 export function defaultIRImports(): IRScheme[] {
     return [
         // Effectful services are imported only as checked platform operations.

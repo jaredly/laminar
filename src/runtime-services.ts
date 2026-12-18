@@ -2,7 +2,7 @@
 import { canonicalJson } from './boundary/fingerprint.ts';
 import { nativeScheme } from './frontend/builtins.ts';
 import { Solver } from './frontend/types.ts';
-import { importScheme } from './typed-ir/lower-typed.ts';
+import { importScheme } from './core/ir-scheme.ts';
 import {
     mapSemantic,
     typeKey,

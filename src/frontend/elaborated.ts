@@ -1,213 +1,57 @@
-import type { Capture } from './constraints.ts';
-import type { Bound } from './constraints.ts';
+import {
+    effectSealer,
+    needsProperty,
+    schemeEffects,
+    semanticNeeds,
+    semanticRecord,
+    semanticUnion,
+    throwsProperty,
+    type Bound,
+    type BindingId,
+    type DefinitionId,
+    type NodeId,
+    type PlaceId,
+    type PlaceState,
+    type RowConstraint,
+    type SemanticEffects,
+    type SemanticFlow,
+    type SemanticType,
+    type Step,
+    type TypeVariableId,
+} from '../core/semantic.ts';
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear } from './ast.ts';
 import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
-import type { EffectEntry } from '../effects.ts';
-import { type FlowTy, type RowConstraint, type Scheme, type Solver, type Ty } from './types.ts';
+import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
 
-export type NodeId = string;
-export type BindingId = string;
-export type DefinitionId = string;
-export type PlaceId = string;
-const byName = (a: { name: string }, b: { name: string }) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-/** A row of dependencies, absorbing a remainder that substitution has made known. */
-export function semanticNeeds(
-    entries: { name: string; type: SemanticType }[],
-    rest?: SemanticType,
-): SemanticType {
-    if (rest?.tag === 'needs') return semanticNeeds([...entries, ...rest.entries], rest.rest);
-    if (rest?.tag === 'tuple' && !rest.items.length) rest = undefined;
-    if (rest && !entries.length) return rest;
-    // Stable, so entries of one name keep their order.
-    return { tag: 'needs', entries: [...entries].sort(byName), ...(rest ? { rest } : {}) };
-}
-/** A function type's `needs` property: omitted when it needs nothing. */
-export const needsProperty = (row: SemanticType | undefined): { needs?: SemanticType } =>
-    !row ||
-    (row.tag === 'needs' && !row.entries.length && !row.rest) ||
-    // An unconstrained row specializes to unit.
-    (row.tag === 'tuple' && !row.items.length)
-        ? {}
-        : { needs: row };
-/** A function type's `throws` property: omitted when it throws nothing. */
-export const throwsProperty = (row: SemanticType | undefined): { throws?: SemanticType } =>
-    !row ||
-    (row.tag === 'record' && !row.fields.length && !row.rest) ||
-    // An unconstrained row specializes to unit.
-    (row.tag === 'tuple' && !row.items.length)
-        ? {}
-        : { throws: row };
-/** A record type, absorbing a remainder that substitution has made known. */
-export function semanticRecord(
-    fields: { name: string; type: SemanticType }[],
-    rest?: SemanticType,
-): SemanticType {
-    if (rest?.tag === 'record') return semanticRecord([...fields, ...rest.fields], rest.rest);
-    // An unconstrained row defaults to the unit type, which stands for no more fields.
-    if (rest?.tag === 'tuple' && !rest.items.length) rest = undefined;
-    if (rest && !fields.length) return rest;
-    const sorted = [...fields].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    return { tag: 'record', fields: sorted, ...(rest ? { rest } : {}) };
-}
-/** A structural union over `row`. A row nothing constrained is the union with no cases. */
-export function semanticUnion(row: SemanticType): SemanticType {
-    return {
-        tag: 'union',
-        row: row.tag === 'tuple' && !row.items.length ? semanticRecord([]) : row,
-    };
-}
-export type TypeVariableId = string;
-/**
- * What calling a function, or ending a lens, may do (docs/plans/effects-tracking-plan.md),
- * as a scheme's effect table says it but written where it applies. `id` and the ids in
- * `includes` and `limits` are local: to one published signature or import, or to one
- * definition's body. A signature and its body name their sets separately. `names` and `includes` are
- * complete, so one set is known to be within another exactly when the other includes it.
- * Absent means nothing is ever performed. Not part of type identity (`typeKey`), and gone
- * before specialization.
- */
-export type SemanticEffects = {
-    id: string;
-    names: string[];
-    includes: string[];
-    /** Upper bounds, each of which holds: these names and whatever these sets hold. */
-    limits?: { names: string[]; vars: string[] }[];
-};
-/** Collects the places that have an effect variable, then writes what each holds. */
-export function effectSealer() {
-    const places: { owner: { effects?: SemanticEffects }; id: number }[] = [];
-    return {
-        mark(owner: { effects?: SemanticEffects }, id: number): void {
-            places.push({ owner, id });
-        },
-        /** `table` says what the marked variables hold, under the names `renamed` gives. */
-        seal(
-            prefix: string,
-            table: (ids: number[]) => {
-                renamed: ReadonlyMap<number, number>;
-                entries: readonly EffectEntry[];
-            },
-        ): void {
-            if (!places.length) return;
-            const { renamed, entries } = table(places.map((p) => p.id));
-            const found = new Map(entries.map((e) => [e.id, e]));
-            const referenced = new Set(
-                entries.flatMap((e) => [...e.includes, ...e.limits.flatMap((l) => l.vars)]),
-            );
-            const names = new Map<number, string>();
-            const name = (id: number) => {
-                let known = names.get(id);
-                if (!known) names.set(id, (known = `${prefix}/e${names.size}`));
-                return known;
-            };
-            // Named in the order they are met, so that the same types are written the same.
-            const used = places.map(({ owner, id }) => {
-                const entry = found.get(renamed.get(id) ?? id);
-                const kept =
-                    entry &&
-                    (entry.names.length ||
-                        entry.includes.length ||
-                        entry.limits.length ||
-                        referenced.has(entry.id));
-                if (kept) name(entry.id);
-                return { owner, entry: kept ? entry : undefined };
-            });
-            for (const { owner, entry } of used) {
-                if (!entry) continue;
-                const limits = entry.limits
-                    .map((l) => ({ names: [...l.names].sort(), vars: l.vars.map(name).sort() }))
-                    .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
-                owner.effects = {
-                    id: name(entry.id),
-                    names: [...entry.names].sort(),
-                    includes: entry.includes.map(name).sort(),
-                    ...(limits.length ? { limits } : {}),
-                };
-            }
-        },
-    };
-}
-/** A table for `effectSealer` that is a scheme's own. */
-export const schemeEffects = (entries: readonly EffectEntry[] | undefined) => () => ({
-    renamed: new Map<number, number>(),
-    entries: entries ?? [],
-});
-export type SemanticType =
-    | { tag: 'variable'; id: TypeVariableId; rigid: boolean }
-    | { tag: 'con'; name: string; args: SemanticType[] }
-    | { tag: 'tuple'; items: SemanticType[] }
-    /**
-     * Record, fields sorted by name. `rest` is the row variable of an open record; specialization
-     * replaces it, after which the runtime shape is the tuple of the fields in name order.
-     */
-    | { tag: 'record'; fields: { name: string; type: SemanticType }[]; rest?: SemanticType }
-    /**
-     * A structural union. `row` is a record from constructor labels to the tuple of their
-     * arguments, or the row variable standing for all of them.
-     */
-    | { tag: 'union'; row: SemanticType }
-    /**
-     * `capture`: a closure restricted by what it captured. Not part of type identity.
-     * `needs`: the dependencies a call supplies; absent means none. Specialization turns them
-     * into an ordinary first parameter.
-     * `throws`: the row of errors a call may throw, as a union's row is; absent means none.
-     */
-    | {
-          tag: 'fn';
-          args: SemanticFlow[];
-          result: SemanticFlow;
-          capture?: Capture;
-          needs?: SemanticType;
-          throws?: SemanticType;
-          effects?: SemanticEffects;
-      }
-    /** A row of dependencies. A name may repeat; the first entry hides the later ones. */
-    | { tag: 'needs'; entries: { name: string; type: SemanticType }[]; rest?: SemanticType };
-export type SemanticFlow =
-    /** `mode: 'shared'` marks a plain (shared, immutable) position; absent means owned (`mut`). */
-    | { tag: 'plain'; value: SemanticType; mode?: 'shared' }
-    /** `replaceable: false` marks a constructor of lenses, whose whole value has no storage. */
-    /**
-     * `owned: true` marks an owned lens position in a function type: its callee takes the lens
-     * and ends it. Part of a function type's identity, because the calling convention differs.
-     * A lens value itself carries no flag.
-     */
-    | {
-          tag: 'flow';
-          read: SemanticType;
-          write: SemanticType;
-          replaceable?: false;
-          /** A quantified lens permission, retained until instantiation chooses fixed/storage. */
-          replaceability?: SemanticType;
-          owned?: true;
-          /** Of ending the lens; only on an owned parameter and a result of a function type. */
-          effects?: SemanticEffects;
-      };
-/**
- * One projection of a place: a tuple item by position, a record field by name, or `UNWRAP`.
- * Record erasure makes every step a position; what a wrapper holds is its position 0.
- */
-export type Step = number | string;
-/**
- * The step from a `:=` type over a record to the record it holds. No field has this name.
- */
-export const UNWRAP = '*';
-/**
- * The type of a `:=` type over a record while something under it is moved out: a name no
- * declaration can have, applied to the type itself and to the record as it is now. Once every
- * part is refilled the place has its own type again. No value of it is ever stored.
- */
-export const OPENED = '%open';
-export type PlaceState = {
-    place: PlaceId;
-    type: SemanticType;
-    empty: Step[][];
-    borrows: string[];
-};
+// The semantic vocabulary lives in core; re-exported here so existing import sites keep
+// working.
+export type {
+    BindingId,
+    DefinitionId,
+    NodeId,
+    PlaceId,
+    PlaceState,
+    SemanticEffects,
+    SemanticFlow,
+    SemanticType,
+    Step,
+    TypeVariableId,
+} from '../core/semantic.ts';
+export {
+    effectSealer,
+    needsProperty,
+    OPENED,
+    schemeEffects,
+    semanticNeeds,
+    semanticRecord,
+    semanticUnion,
+    throwsProperty,
+    UNWRAP,
+} from '../core/semantic.ts';
+
 export type BindingRecord = {
     /** Declaring source spelling, separate from canonical module identity. */
     displayName?: string;

@@ -1,0 +1,453 @@
+// The shared semantic vocabulary: the type, scheme and effect definitions every phase speaks,
+// with no dependencies of its own. The checker (`frontend/`), typed IR, boundary and backends
+// all import these names from here; their former homes re-export them unchanged.
+
+/** An upper bound: at most these names, and whatever these variables hold. */
+export type EffectLimit = {
+    names: string[];
+    vars: number[];
+    /** Where the bound is written. */
+    loc: number;
+    /** It limits what a function is given, so an effect variable would accept more. */
+    parameter?: true;
+};
+/** What a scheme says of one of its effect variables. */
+export type EffectEntry = {
+    id: number;
+    names: string[];
+    /** Other variables of the scheme whose effects this one includes. */
+    includes: number[];
+    limits: EffectLimit[];
+};
+
+let counter = 0;
+export const freshEffect = (): number => ++counter;
+
+export type NodeId = string;
+export type BindingId = string;
+export type DefinitionId = string;
+export type PlaceId = string;
+const byName = (a: { name: string }, b: { name: string }) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+/** A row of dependencies, absorbing a remainder that substitution has made known. */
+export function semanticNeeds(
+    entries: { name: string; type: SemanticType }[],
+    rest?: SemanticType,
+): SemanticType {
+    if (rest?.tag === 'needs') return semanticNeeds([...entries, ...rest.entries], rest.rest);
+    if (rest?.tag === 'tuple' && !rest.items.length) rest = undefined;
+    if (rest && !entries.length) return rest;
+    // Stable, so entries of one name keep their order.
+    return { tag: 'needs', entries: [...entries].sort(byName), ...(rest ? { rest } : {}) };
+}
+/** A function type's `needs` property: omitted when it needs nothing. */
+export const needsProperty = (row: SemanticType | undefined): { needs?: SemanticType } =>
+    !row ||
+    (row.tag === 'needs' && !row.entries.length && !row.rest) ||
+    // An unconstrained row specializes to unit.
+    (row.tag === 'tuple' && !row.items.length)
+        ? {}
+        : { needs: row };
+/** A function type's `throws` property: omitted when it throws nothing. */
+export const throwsProperty = (row: SemanticType | undefined): { throws?: SemanticType } =>
+    !row ||
+    (row.tag === 'record' && !row.fields.length && !row.rest) ||
+    // An unconstrained row specializes to unit.
+    (row.tag === 'tuple' && !row.items.length)
+        ? {}
+        : { throws: row };
+/** A record type, absorbing a remainder that substitution has made known. */
+export function semanticRecord(
+    fields: { name: string; type: SemanticType }[],
+    rest?: SemanticType,
+): SemanticType {
+    if (rest?.tag === 'record') return semanticRecord([...fields, ...rest.fields], rest.rest);
+    // An unconstrained row defaults to the unit type, which stands for no more fields.
+    if (rest?.tag === 'tuple' && !rest.items.length) rest = undefined;
+    if (rest && !fields.length) return rest;
+    const sorted = [...fields].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return { tag: 'record', fields: sorted, ...(rest ? { rest } : {}) };
+}
+/** A structural union over `row`. A row nothing constrained is the union with no cases. */
+export function semanticUnion(row: SemanticType): SemanticType {
+    return {
+        tag: 'union',
+        row: row.tag === 'tuple' && !row.items.length ? semanticRecord([]) : row,
+    };
+}
+export type TypeVariableId = string;
+/**
+ * What calling a function, or ending a lens, may do (docs/plans/effects-tracking-plan.md),
+ * as a scheme's effect table says it but written where it applies. `id` and the ids in
+ * `includes` and `limits` are local: to one published signature or import, or to one
+ * definition's body. A signature and its body name their sets separately. `names` and `includes` are
+ * complete, so one set is known to be within another exactly when the other includes it.
+ * Absent means nothing is ever performed. Not part of type identity (`typeKey`), and gone
+ * before specialization.
+ */
+export type SemanticEffects = {
+    id: string;
+    names: string[];
+    includes: string[];
+    /** Upper bounds, each of which holds: these names and whatever these sets hold. */
+    limits?: { names: string[]; vars: string[] }[];
+};
+/** Collects the places that have an effect variable, then writes what each holds. */
+export function effectSealer() {
+    const places: { owner: { effects?: SemanticEffects }; id: number }[] = [];
+    return {
+        mark(owner: { effects?: SemanticEffects }, id: number): void {
+            places.push({ owner, id });
+        },
+        /** `table` says what the marked variables hold, under the names `renamed` gives. */
+        seal(
+            prefix: string,
+            table: (ids: number[]) => {
+                renamed: ReadonlyMap<number, number>;
+                entries: readonly EffectEntry[];
+            },
+        ): void {
+            if (!places.length) return;
+            const { renamed, entries } = table(places.map((p) => p.id));
+            const found = new Map(entries.map((e) => [e.id, e]));
+            const referenced = new Set(
+                entries.flatMap((e) => [...e.includes, ...e.limits.flatMap((l) => l.vars)]),
+            );
+            const names = new Map<number, string>();
+            const name = (id: number) => {
+                let known = names.get(id);
+                if (!known) names.set(id, (known = `${prefix}/e${names.size}`));
+                return known;
+            };
+            // Named in the order they are met, so that the same types are written the same.
+            const used = places.map(({ owner, id }) => {
+                const entry = found.get(renamed.get(id) ?? id);
+                const kept =
+                    entry &&
+                    (entry.names.length ||
+                        entry.includes.length ||
+                        entry.limits.length ||
+                        referenced.has(entry.id));
+                if (kept) name(entry.id);
+                return { owner, entry: kept ? entry : undefined };
+            });
+            for (const { owner, entry } of used) {
+                if (!entry) continue;
+                const limits = entry.limits
+                    .map((l) => ({ names: [...l.names].sort(), vars: l.vars.map(name).sort() }))
+                    .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+                owner.effects = {
+                    id: name(entry.id),
+                    names: [...entry.names].sort(),
+                    includes: entry.includes.map(name).sort(),
+                    ...(limits.length ? { limits } : {}),
+                };
+            }
+        },
+    };
+}
+/** A table for `effectSealer` that is a scheme's own. */
+export const schemeEffects = (entries: readonly EffectEntry[] | undefined) => () => ({
+    renamed: new Map<number, number>(),
+    entries: entries ?? [],
+});
+export type SemanticType =
+    | { tag: 'variable'; id: TypeVariableId; rigid: boolean }
+    | { tag: 'con'; name: string; args: SemanticType[] }
+    | { tag: 'tuple'; items: SemanticType[] }
+    /**
+     * Record, fields sorted by name. `rest` is the row variable of an open record; specialization
+     * replaces it, after which the runtime shape is the tuple of the fields in name order.
+     */
+    | { tag: 'record'; fields: { name: string; type: SemanticType }[]; rest?: SemanticType }
+    /**
+     * A structural union. `row` is a record from constructor labels to the tuple of their
+     * arguments, or the row variable standing for all of them.
+     */
+    | { tag: 'union'; row: SemanticType }
+    /**
+     * `capture`: a closure restricted by what it captured. Not part of type identity.
+     * `needs`: the dependencies a call supplies; absent means none. Specialization turns them
+     * into an ordinary first parameter.
+     * `throws`: the row of errors a call may throw, as a union's row is; absent means none.
+     */
+    | {
+          tag: 'fn';
+          args: SemanticFlow[];
+          result: SemanticFlow;
+          capture?: Capture;
+          needs?: SemanticType;
+          throws?: SemanticType;
+          effects?: SemanticEffects;
+      }
+    /** A row of dependencies. A name may repeat; the first entry hides the later ones. */
+    | { tag: 'needs'; entries: { name: string; type: SemanticType }[]; rest?: SemanticType };
+export type SemanticFlow =
+    /** `mode: 'shared'` marks a plain (shared, immutable) position; absent means owned (`mut`). */
+    | { tag: 'plain'; value: SemanticType; mode?: 'shared' }
+    /** `replaceable: false` marks a constructor of lenses, whose whole value has no storage. */
+    /**
+     * `owned: true` marks an owned lens position in a function type: its callee takes the lens
+     * and ends it. Part of a function type's identity, because the calling convention differs.
+     * A lens value itself carries no flag.
+     */
+    | {
+          tag: 'flow';
+          read: SemanticType;
+          write: SemanticType;
+          replaceable?: false;
+          /** A quantified lens permission, retained until instantiation chooses fixed/storage. */
+          replaceability?: SemanticType;
+          owned?: true;
+          /** Of ending the lens; only on an owned parameter and a result of a function type. */
+          effects?: SemanticEffects;
+      };
+/**
+ * One projection of a place: a tuple item by position, a record field by name, or `UNWRAP`.
+ * Record erasure makes every step a position; what a wrapper holds is its position 0.
+ */
+export type Step = number | string;
+/**
+ * The step from a `:=` type over a record to the record it holds. No field has this name.
+ */
+export const UNWRAP = '*';
+/**
+ * The type of a `:=` type over a record while something under it is moved out: a name no
+ * declaration can have, applied to the type itself and to the record as it is now. Once every
+ * part is refilled the place has its own type again. No value of it is ever stored.
+ */
+export const OPENED = '%open';
+export type PlaceState = {
+    place: PlaceId;
+    type: SemanticType;
+    empty: Step[][];
+    borrows: string[];
+};
+
+/** A parameter index is stable across solver renaming and serialized IR. */
+export type Predicate = 'Comparable' | 'Copyable' | 'Droppable' | 'Display' | NumberPredicate;
+export type NumberPredicate = 'Numeric' | 'Ordered' | 'Integer' | 'Word';
+
+/**
+ * Why a closure is restricted. `linear`: it captured a linear value or an owned lens, so it must
+ * be called, and cannot be copied. `state`: it captured a `mut` value it may change, so it cannot
+ * be copied, though it may be dropped.
+ */
+export type Capture = 'linear' | 'state';
+export type Bound = { predicate: Predicate; parameter: number };
+
+/** Solver types are deliberately separate from parsed annotation syntax. */
+export type Ty =
+    | { tag: 'meta'; id: number }
+    | { tag: 'rigid'; id: number }
+    | { tag: 'con'; name: string; args: Ty[] }
+    | { tag: 'tuple'; items: Ty[] }
+    /**
+     * Structural record. Fields are unique and sorted by name. `rest` is a row variable (a meta
+     * or rigid) standing for the other fields; absent means closed. An open record always has a
+     * field: a record that is only its remainder is written as the row variable itself.
+     */
+    | { tag: 'record'; fields: { name: string; type: Ty }[]; rest?: Ty }
+    /**
+     * A structural union (docs/done/polymorphic-unions-plan.md). `row` is a record whose fields are
+     * the constructor labels, each holding the tuple of that constructor's arguments, or a row
+     * variable standing for the whole row. The empty record is the union with no cases.
+     */
+    | { tag: 'union'; row: Ty }
+    /**
+     * `capture` restricts a closure because of what it captured (see `Capture`). It is decided
+     * where the closure is written, never inferred.
+     * `needs` is the row of dependencies a call supplies; absent means the function needs none.
+     * `throws` is the row of errors a call may throw (docs/done/exceptions-plan.md): a union row, so
+     * a record from labels to argument tuples, or a row variable. Absent means it throws none.
+     */
+    | {
+          tag: 'fn';
+          args: FlowTy[];
+          result: FlowTy;
+          capture?: Capture;
+          needs?: Ty;
+          throws?: Ty;
+          /**
+           * The effect variable of a call (docs/plans/effects-tracking-plan.md): what it
+           * holds is in the solver's `effects` graph, or in the scheme that has this type.
+           */
+          effects: number;
+          /** Worked out from a call, so nothing yet says what kind of function it is. */
+          unstated?: true;
+          /** Carried by a channel with no stated kind: the whole item decides: see `OpenKind`. */
+          open?: OpenKind;
+      }
+    /**
+     * A row of dependencies (docs/done/dependency-injection-plan.md). Unlike a record's fields, a
+     * name may repeat: the first entry hides the later ones. Sorted by name, keeping the order
+     * of equal names. `rest` is a row variable; a row that is only its remainder is written as
+     * the variable.
+     */
+    | { tag: 'needs'; entries: Need[]; rest?: Ty };
+/** The function types that must turn out to be of one kind, not yet chosen. */
+export type OpenKind = {
+    /** The most restricted kind of function sent where this one is expected. */
+    floor: number;
+    /** A path leaves one behind, which only a function that may be dropped allows. */
+    abandoned?: true;
+    members: (Ty & { tag: 'fn' })[];
+};
+/** A kind restricts its holder more than the ones ranked below it. */
+export const kindRank = (capture: Capture | undefined): number =>
+    capture === 'linear' ? 2 : capture === 'state' ? 1 : 0;
+/** `from` is the offset of the `#name` that first required an entry, for diagnostics. */
+export type Need = { name: string; type: Ty; from?: number };
+/**
+ * `replaceable` says whether the whole value of the lens can be replaced (`:=`, move-out,
+ * a stored-lens argument). It is a `Ty` so that it unifies, generalizes and instantiates
+ * with the existing machinery: `REPLACEABLE`, `FIXED` or a meta (see
+ * docs/done/scattered-constructor-lenses.md). Every lens built before constructor lenses
+ * exist is `REPLACEABLE`.
+ *
+ * `owned` says who ends a lens (docs/owned-lenses.md): `OWNED_LENS` moves with its holder,
+ * `BORROWED_LENS` stays with the caller. It only means something on a function's parameters
+ * and result. Also a `Ty`, so that a call to a callee not yet known can leave it open.
+ *
+ * `mode` is the ownership of a plain position (docs/plans/mut-and-linear-plan.md, 5a): `OWNED` for a
+ * `mut` value that nothing else can read, `SHARED` for a plain value. Like `replaceable` it is a
+ * `Ty`, so it unifies, generalizes and instantiates with the existing machinery.
+ */
+export type FlowTy =
+    | { tag: 'plain'; value: Ty; mode: Ty }
+    | {
+          tag: 'flow';
+          read: Ty;
+          write: Ty;
+          replaceable: Ty;
+          owned: Ty;
+          /**
+           * The effect variable of ending the lens. It only means something on an owned
+           * parameter and a result: whoever is handed a borrowed lens cannot end it.
+           */
+          effects: number;
+      };
+export type Scheme = {
+    quantified: number[];
+    bounds?: Bound[];
+    /** The parameters bounded because a value of one is held where a throw could drop it. */
+    heldAcrossThrow?: number[];
+    /**
+     * Errors this may list only because a definition catches them around a call of itself,
+     * each with that definition's name. A diagnostic about one says so.
+     */
+    loopedErrors?: Record<string, string>;
+    /** Why a function this is given must throw nothing, where the body is what says so. */
+    silenced?: string[];
+    /** Callback parameters this callable invokes or forwards exactly once on every path. */
+    callsOnce?: readonly number[];
+    /** What the arrows and lenses of the body say of their effects; absent without any. */
+    effects?: EffectEntry[];
+    /** Quantified parameters that are row variables, with the labels each must lack. */
+    rows?: RowConstraint[];
+    body: Ty;
+};
+export type RowKind = 'record' | 'union';
+/** `kind` absent means the row is a record's remainder. */
+export type RowConstraint = {
+    parameter: number;
+    lacks: string[];
+    kind?: 'union';
+};
+export const con = (name: string, ...args: Ty[]): Ty => ({
+    tag: 'con',
+    name,
+    args,
+});
+export const tuple = (...items: Ty[]): Ty => ({ tag: 'tuple', items });
+/** Build a record, absorbing a remainder that is already known. Use `Solver.row` to check lacks. */
+export const record = (fields: { name: string; type: Ty }[], rest?: Ty): Ty => {
+    if (rest?.tag === 'record') return record([...fields, ...rest.fields], rest.rest);
+    if (rest && !fields.length) return rest;
+    return {
+        tag: 'record',
+        fields: [...fields].sort(byName),
+        ...(rest ? { rest } : {}),
+    };
+};
+export type RecordTy = Ty & { tag: 'record' };
+export const union = (row: Ty): Ty => ({ tag: 'union', row });
+/** A closed or open union of the listed constructors. Use `Solver.cases` to check lacks. */
+export const unionOf = (cases: { name: string; args: Ty[] }[], rest?: Ty): Ty =>
+    union(
+        record(
+            cases.map((c) => ({ name: c.name, type: tuple(...c.args) })),
+            rest,
+        ),
+    );
+export const plain = (value: Ty, mode: Ty = OWNED): FlowTy => ({
+    tag: 'plain',
+    value,
+    mode,
+});
+/** A parameter that only reads its argument, so it accepts shared and owned values alike. */
+export const reads = (value: Ty): FlowTy => plain(value, SHARED);
+/** The builtin channel type, `Chan(a)`. */
+export const CHANNEL = 'Chan';
+/** The names start with `$` so they cannot collide with a user-declared type. */
+export const REPLACEABLE_NAME = '$replaceable';
+export const FIXED_NAME = '$fixed';
+export const OWNED_NAME = '$owned';
+export const SHARED_NAME = '$shared';
+export const OWNED_LENS_NAME = '$owned-lens';
+export const BORROWED_LENS_NAME = '$borrowed-lens';
+export const OWNED_LENS: Ty = con(OWNED_LENS_NAME);
+export const BORROWED_LENS: Ty = con(BORROWED_LENS_NAME);
+export const REPLACEABLE: Ty = con(REPLACEABLE_NAME);
+export const FIXED: Ty = con(FIXED_NAME);
+export const OWNED: Ty = con(OWNED_NAME);
+export const SHARED: Ty = con(SHARED_NAME);
+export const flow = (
+    read: Ty,
+    write: Ty,
+    replaceable: Ty = REPLACEABLE,
+    owned: Ty = BORROWED_LENS,
+    effects: number = freshEffect(),
+): FlowTy => ({
+    tag: 'flow',
+    read,
+    write,
+    replaceable,
+    owned,
+    effects,
+});
+/** Build a row of dependencies, absorbing a remainder that is already known. */
+export const needs = (entries: Need[], rest?: Ty): Ty => {
+    if (rest?.tag === 'needs') return needs([...entries, ...rest.entries], rest.rest);
+    if (rest && !entries.length) return rest;
+    // A stable sort: entries of one name keep their order.
+    return {
+        tag: 'needs',
+        entries: [...entries].sort(byName),
+        ...(rest ? { rest } : {}),
+    };
+};
+export const NO_NEEDS: Ty = needs([]);
+export const isNothing = (t: Ty | undefined): boolean =>
+    !t || (t.tag === 'needs' && !t.entries.length && !t.rest);
+/** The row of a function that throws nothing. */
+export const NO_THROWS: Ty = { tag: 'record', fields: [] };
+export const throwsNothing = (t: Ty | undefined): boolean =>
+    !t || (t.tag === 'record' && !t.fields.length && !t.rest);
+export const fn = (
+    args: FlowTy[],
+    result: FlowTy,
+    capture?: Capture,
+    needed?: Ty,
+    thrown?: Ty,
+    effects: number = freshEffect(),
+): Ty => ({
+    tag: 'fn',
+    args,
+    result,
+    effects,
+    ...(capture ? { capture } : {}),
+    ...(isNothing(needed) ? {} : { needs: needed }),
+    ...(throwsNothing(thrown) ? {} : { throws: thrown }),
+});
+export const mono = (body: Ty): Scheme => ({ quantified: [], body });

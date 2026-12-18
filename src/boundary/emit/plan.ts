@@ -62,7 +62,8 @@ import {
     tsUnionTypeText,
 } from '@/src/backend/boundary-wire.ts';
 import { stableHash } from '@/src/stable-hash.ts';
-import { canonicalJson, compareCodePoints } from '../fingerprint.ts';
+import { canonicalJson } from '../fingerprint.ts';
+import { compareCodePoints } from '../../core/text.ts';
 import {
     REFERENCE_HELPER_API_VERSION,
     REFERENCE_LAYOUT_VERSION,

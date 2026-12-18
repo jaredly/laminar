@@ -1,4 +1,8 @@
 import { freezeTree } from '../frontend/elaborated.ts';
+import { BackendDiagnostic } from '../core/errors.ts';
+
+/** Defined in core so every layer can raise one; re-exported here for existing import sites. */
+export { BackendDiagnostic };
 
 export type TargetConfig = {
     schemaVersion: 1;
@@ -22,18 +26,6 @@ export type TargetConfig = {
         | 'wasm-direct-browser';
     features: readonly string[];
 };
-
-export class BackendDiagnostic extends Error {
-    constructor(
-        public code: string,
-        message: string,
-        public node?: string,
-        public source?: { file: string; span: { start: number; end: number } },
-    ) {
-        super(message);
-        this.name = 'BackendDiagnostic';
-    }
-}
 
 /** A build host never supplies defaults for a target's physical layout. */
 export function targetConfig(config: TargetConfig): TargetConfig {
