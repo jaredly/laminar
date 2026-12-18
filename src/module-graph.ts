@@ -3,12 +3,12 @@
 // can share it without a cycle.
 import { declarationIdentity } from './frontend/identity.ts';
 import { CompileError } from './core/errors.ts';
-import { resolvePolicy, type TypeErrorMode } from './frontend/policy.ts';
+import { resolvePolicy } from './frontend/policy.ts';
 import { parseSource } from './parse.ts';
 import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { locate, type Diagnostic } from './diagnostics.ts';
-import type { ModuleInterface } from './module-check.ts';
+import type { CheckOptions, GraphOptions } from './check-options.ts';
 import { synthesizeEntry } from './document-cells.ts';
 import {
     isHeader,
@@ -17,7 +17,7 @@ import {
     type ImportItem,
     type TopItem,
 } from './frontend/ast.ts';
-import { declaredInts, declaredMode, type Mode } from './frontend/mode.ts';
+import { declaredInts, declaredMode } from './frontend/mode.ts';
 import {
     schemaLibrarySource,
     schemaModuleId,
@@ -49,56 +49,6 @@ export type ModuleUnit = {
     typeName?: string;
     /** The file's documentation index, cached with this immutable source snapshot. */
     docs: DocIndex;
-};
-export type ModuleGraphOptions = {
-    /** Instance-local resolved compiler input for an application that selects a platform. */
-    platformSelection?: import('./runtime-services.ts').ResolvedPlatformSelection;
-    /** Compiler-owned checked module interfaces. No source syntax can register these. */
-    moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
-    /**
-     * Check every unit, the root included, group by group against checks of earlier calls, and
-     * keep what is checked cleanly. Unlike `moduleInterfaces` this restores everything lowering
-     * needs, so the result equals an uncached check.
-     */
-    itemCache?: import('./item-cache.ts').ItemCache;
-    host?: ModuleHost;
-    /** Compiler-selected package authority; source paths alone never grant hosted access. */
-    validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;
-    /** Platform contract's main signature and the end of the authored application root. */
-    entry?: import('./document-cells.ts').SynthesizeEntryOptions;
-    additionalSources?: readonly SourceUnit[];
-    /** Compiler-injected imports: private contract names or shadowable platform defaults. */
-    rootImports?: readonly {
-        source: SourceUnit;
-        alias: string;
-        defaultImport?: true;
-    }[];
-    serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
-    /**
-     * Short effect spellings supplied by an explicit selection. Production platform checking
-     * supplies its declared effects through imports instead; test fixtures may pass aliases.
-     */
-    effectAliases?: ReadonlyMap<string, string>;
-    /** Checking a selected platform package: ungranted host services are platform gaps. */
-    platformSelected?: boolean;
-    authorizeHosted?: (source: SourceUnit) => boolean;
-    /** Package-aware resolver; called before ordinary slash-path resolution. */
-    resolveImport?: (request: ImportRequest) => SourceUnit | undefined;
-    sourceRoot?: string;
-    mode?: Mode;
-    ints?: 'default' | 'exact';
-    /** Strict is the default; deferral only recovers regions with a declared executable interface. */
-    typeErrors?: TypeErrorMode;
-    /**
-     * Check each type module as a published library: every export must state every part of
-     * its type (`inferred-export`).
-     */
-    published?: boolean;
-    /**
-     * Called once, with every diagnostic, when checking succeeds only because errors were
-     * deferred. Rendering it applies the usual limit on how many are shown.
-     */
-    onTypeErrors?: (errors: CompileError) => void;
 };
 
 /** Where the first `derive schema` is written, if the file has one anywhere. */
@@ -173,7 +123,10 @@ export class MemoryModuleHost implements ModuleHost {
 }
 
 /** Parse each canonical file once and return a deterministic dependency-first graph. No checking or execution. */
-export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOptions = {}) {
+export function loadModuleGraph(
+    rootSource: SourceUnit,
+    options: GraphOptions & Pick<CheckOptions, 'mode' | 'ints'> = {},
+) {
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];
     const mark = (source: SourceUnit, loc: number) => ({

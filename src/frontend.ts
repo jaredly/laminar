@@ -1,10 +1,6 @@
 import { retainedTypeAliases } from './lowering/type-aliases.ts';
-import {
-    analyzeProgram,
-    checkProgramTests,
-    lowerCheckedProgram,
-    type ModuleGraphOptions,
-} from './modules.ts';
+import { analyzeProgram, checkProgramTests, lowerCheckedProgram } from './modules.ts';
+import { splitOptions, type SourceOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import { reportingName } from './reporting.ts';
@@ -20,6 +16,7 @@ import {
     settleRejection,
     type CheckedRejection,
     type CheckedTest,
+    type UnitCheckOptions,
 } from './frontend/unit-check.ts';
 import { resolvePolicy, unknownIntsError } from './frontend/policy.ts';
 import { descriptionAt, type DocIndex } from './frontend/doc-comments.ts';
@@ -58,15 +55,13 @@ export { resolvePolicy } from './frontend/policy.ts';
 export type { TypeErrorMode } from './frontend/policy.ts';
 export type { CheckedRejection, CheckedTest, TestFailure } from './frontend/unit-check.ts';
 
-/** Explicit source identity and loading services; omitting them preserves single-source APIs. */
-export type SourceOptions = ModuleGraphOptions & {
-    source?: Omit<SourceUnit, 'text'>;
-    /**
-     * The selected platform's compiler authority. Every source-compiling API takes one: the CLI
-     * defaults it to the bundled platform and test helpers default it to the test platform.
-     */
-    platform?: import('./runtime-services.ts').ResolvedPlatformSelection;
+/** The per-unit checking options of a source bag, for a single unit with no module graph. */
+const unitOptions = (options: SourceOptions): UnitCheckOptions => {
+    const { check, authority } = splitOptions(options);
+    return { ...check, ...authority };
 };
+
+export type { SourceOptions } from './check-options.ts';
 
 /** The platform parameter of a source-compiling API, or a clear error when it is missing. */
 export function requirePlatform(
@@ -171,7 +166,7 @@ export function checkSourceWithItems(
             diagnostics: checked.diagnostics,
         };
     }
-    const checked = analyze(source, resolved);
+    const checked = analyze(source, unitOptions(resolved));
     const {
         executable,
         runtimeAuthority,
@@ -391,7 +386,7 @@ export function checkTests(
     const resolved = withPlatform(options, 'test checking');
     if (hasProgramHost(resolved))
         return checkProgramTests(programSource(source, resolved), resolved);
-    const { tests, diagnostics, runtimeAuthority } = analyze(source, resolved);
+    const { tests, diagnostics, runtimeAuthority } = analyze(source, unitOptions(resolved));
     if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
     const ints = declaredInts(source);
     if (typeof ints === 'object') throw unknownIntsError(source, ints.invalid);

@@ -1,0 +1,141 @@
+// The option types of checking, each declared once. Callers pass the flat `SourceOptions` bag;
+// `splitOptions` divides it once, at the entry, into the three groups the checker reads. Nothing
+// past the entry sees the bag. Type-only imports here keep this module free of checker code.
+import type { CompileError } from './core/errors.ts';
+import type { SourceUnit } from './sources.ts';
+import type { HeaderItem } from './frontend/ast.ts';
+import type { Mode } from './frontend/mode.ts';
+import type { TypeErrorMode } from './frontend/policy.ts';
+import type { SynthesizeEntryOptions } from './document-cells.ts';
+import type { ImportRequest, ModuleHost } from './module-graph.ts';
+import type { ModuleInterface } from './module-check.ts';
+import type { ItemCache } from './item-cache.ts';
+import type { CompilerServiceBindings, ResolvedPlatformSelection } from './runtime-services.ts';
+
+/**
+ * What the module graph is loaded from, and which imports and declarations it admits. None of it
+ * changes how a unit is checked once loaded, so it is not part of the check's fingerprint.
+ */
+export type GraphOptions = {
+    host?: ModuleHost;
+    /** Directory that slash-path imports resolve against. */
+    sourceRoot?: string;
+    /** Package-aware resolver; called before ordinary slash-path resolution. */
+    resolveImport?: (request: ImportRequest) => SourceUnit | undefined;
+    additionalSources?: readonly SourceUnit[];
+    /** Compiler-injected imports: private contract names or shadowable platform defaults. */
+    rootImports?: readonly {
+        source: SourceUnit;
+        alias: string;
+        defaultImport?: true;
+    }[];
+    /** Compiler-selected package authority; source paths alone never grant hosted access. */
+    validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;
+    authorizeHosted?: (source: SourceUnit) => boolean;
+    /** Platform contract's main signature and the end of the authored application root. */
+    entry?: SynthesizeEntryOptions;
+    /**
+     * Compiler-owned checked module interfaces. No source syntax can register these. They
+     * substitute for loading and checking a unit, so they belong with the graph.
+     */
+    moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
+};
+
+/** How a checked program is read: its language mode, integer policy and error handling. */
+export type CheckOptions = {
+    mode?: Mode;
+    ints?: 'default' | 'exact';
+    /** Strict is the default; deferral only recovers regions with a declared executable interface. */
+    typeErrors?: TypeErrorMode;
+    /**
+     * Check each type module as a published library: every export must state every part of
+     * its type (`inferred-export`).
+     */
+    published?: boolean;
+    /**
+     * Called once, with every diagnostic, when checking succeeds only because errors were
+     * deferred. Rendering it applies the usual limit on how many are shown.
+     */
+    onTypeErrors?: (errors: CompileError) => void;
+};
+
+/**
+ * The selected platform's authority, immutable and explicit. Source paths never grant any of it.
+ */
+export type PlatformAuthority = {
+    /** Instance-local resolved compiler input for an application that selects a platform. */
+    readonly selection?: ResolvedPlatformSelection;
+    readonly serviceBindings?: CompilerServiceBindings;
+    /**
+     * Short effect spellings supplied by an explicit selection. Production platform checking
+     * supplies its declared effects through imports instead; test fixtures may pass aliases.
+     */
+    readonly effectAliases?: ReadonlyMap<string, string>;
+    /** Checking a selected platform package: ungranted host services are platform gaps. */
+    readonly selected?: boolean;
+};
+
+/**
+ * The public option bag every source-compiling API takes. It is `GraphOptions` and
+ * `CheckOptions` plus the platform fields under the names callers use, and two entry-only
+ * fields. `splitOptions` reads the platform fields into a `PlatformAuthority`.
+ */
+export type SourceOptions = GraphOptions &
+    CheckOptions & {
+        /** Platform authority, under the name callers pass: see `PlatformAuthority.selection`. */
+        platformSelection?: PlatformAuthority['selection'];
+        /** See `PlatformAuthority.selected`. */
+        platformSelected?: PlatformAuthority['selected'];
+        serviceBindings?: PlatformAuthority['serviceBindings'];
+        effectAliases?: PlatformAuthority['effectAliases'];
+        /**
+         * Temporary: the check cache, kept out of all three groups until phase-owned caches
+         * replace it (tech-debt step 7).
+         */
+        itemCache?: ItemCache;
+        source?: Omit<SourceUnit, 'text'>;
+        /**
+         * The selected platform's compiler authority. Every source-compiling API takes one: the CLI
+         * defaults it to the bundled platform and test helpers default it to the test platform.
+         */
+        platform?: ResolvedPlatformSelection;
+    };
+
+/** The three groups a `SourceOptions` bag is divided into, and the cache that stays apart. */
+export type SplitOptions = {
+    graph: GraphOptions;
+    check: CheckOptions;
+    authority: PlatformAuthority;
+    itemCache: ItemCache | undefined;
+};
+
+/** Divide a public option bag once, at the entry. Each group copies only its own fields. */
+export function splitOptions(options: SourceOptions): SplitOptions {
+    return {
+        graph: {
+            host: options.host,
+            sourceRoot: options.sourceRoot,
+            resolveImport: options.resolveImport,
+            additionalSources: options.additionalSources,
+            rootImports: options.rootImports,
+            validateHeaders: options.validateHeaders,
+            authorizeHosted: options.authorizeHosted,
+            entry: options.entry,
+            moduleInterfaces: options.moduleInterfaces,
+        },
+        check: {
+            mode: options.mode,
+            ints: options.ints,
+            typeErrors: options.typeErrors,
+            published: options.published,
+            onTypeErrors: options.onTypeErrors,
+        },
+        authority: {
+            selection: options.platformSelection,
+            serviceBindings: options.serviceBindings,
+            effectAliases: options.effectAliases,
+            selected: options.platformSelected,
+        },
+        itemCache: options.itemCache,
+    };
+}

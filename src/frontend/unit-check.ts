@@ -27,6 +27,7 @@ import {
 } from './check.ts';
 import { buildItemGraph } from './item-graph.ts';
 import { UnitItems, type ItemChecking } from '../item-cache.ts';
+import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import { PoisonedUse } from './infer.ts';
 import { checkingOrder, hiddenFrom, outerScope, prepareFile, type Unit } from './dependencies.ts';
 import type { Names, Scope, Expansion } from './impls.ts';
@@ -41,8 +42,8 @@ import {
 import { decodeDeclarationIdentity, unitIdentity } from './identity.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import { TypeDiagnostic } from './types.ts';
-import { type Mode, type Policy } from './mode.ts';
-import { resolvePolicy, type TypeErrorMode } from './policy.ts';
+import type { Policy } from './mode.ts';
+import { resolvePolicy } from './policy.ts';
 
 /** A fault in the compiler, met while checking the item at `loc`. */
 function internalDiagnostic(source: string, loc: number, error: unknown): Diagnostic {
@@ -329,18 +330,13 @@ function checkUnit(
     return [[unit.entry.index, checked.elaboration]];
 }
 
-/** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
- * Interfaces contain already-resolved bindings; choosing public paths belongs to the module layer.
+/**
+ * What `analyze` and `analyzeUnit` check one unit with: the check's options, the platform
+ * authority, and the per-unit context that its imports and scope provide.
  */
-export function analyzeUnit(
-    source: SourceUnit,
-    options: {
-        sources: SourceRegistry;
-        policy: Policy;
-        serviceBindings?: import('../runtime-services.ts').CompilerServiceBindings;
-        platformSelection?: import('../runtime-services.ts').ResolvedPlatformSelection;
-        effectAliases?: ReadonlyMap<string, string>;
-        platformSelected?: boolean;
+export type UnitCheckOptions = CheckOptions &
+    PlatformAuthority & {
+        policy?: Policy;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -349,7 +345,7 @@ export function analyzeUnit(
         rejectionScope?: Scope;
         rejectionTransform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
-        typeErrors?: TypeErrorMode;
+        /** Imported names that could not be defined, with why. */
         poisoned?: ReadonlyMap<string, Diagnostic>;
         /** Imported type identities that publish a schema, with their `schema` member identity. */
         schemaImports?: ReadonlyMap<string, string>;
@@ -357,29 +353,20 @@ export function analyzeUnit(
         docs?: DocIndex;
         /** Check the unit group by group against a cache of earlier checks. */
         itemChecking?: ItemChecking;
-    },
+    };
+
+/** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
+ * Interfaces contain already-resolved bindings; choosing public paths belongs to the module layer.
+ */
+export function analyzeUnit(
+    source: SourceUnit,
+    options: UnitCheckOptions & { sources: SourceRegistry; policy: Policy },
 ) {
     options.sources.add(source);
     try {
         const result = analyze(source.text, {
-            policy: options.policy,
-            serviceBindings: options.serviceBindings,
-            platformSelection: options.platformSelection,
-            effectAliases: options.effectAliases,
-            platformSelected: options.platformSelected,
+            ...options,
             unitId: options.unitId ?? unitIdentity(source.id),
-            interfaces: options.interfaces,
-            outer: options.outer,
-            scope: options.scope,
-            transform: options.transform,
-            rejectionScope: options.rejectionScope,
-            rejectionTransform: options.rejectionTransform,
-            items: options.items,
-            typeErrors: options.typeErrors,
-            poisoned: options.poisoned,
-            schemaImports: options.schemaImports,
-            docs: options.docs,
-            itemChecking: options.itemChecking,
         });
         const units = options.itemChecking?.cache.units;
         const qualify = (e: Elaboration): Elaboration => {
@@ -457,33 +444,7 @@ export function analyzeUnit(
     }
 }
 
-export function analyze(
-    source: string,
-    options: {
-        mode?: Mode;
-        policy?: Policy;
-        serviceBindings?: import('../runtime-services.ts').CompilerServiceBindings;
-        platformSelection?: import('../runtime-services.ts').ResolvedPlatformSelection;
-        effectAliases?: ReadonlyMap<string, string>;
-        platformSelected?: boolean;
-        unitId?: string;
-        interfaces?: readonly CheckedInterface[];
-        outer?: Names;
-        scope?: Scope;
-        transform?: (expanded: Expansion) => Expansion;
-        rejectionScope?: Scope;
-        rejectionTransform?: (expanded: Expansion) => Expansion;
-        items?: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
-        typeErrors?: TypeErrorMode;
-        /** Imported names that could not be defined, with why. */
-        poisoned?: ReadonlyMap<string, Diagnostic>;
-        /** Imported type identities that publish a schema, with their `schema` member identity. */
-        schemaImports?: ReadonlyMap<string, string>;
-        /** The file's documentation index, for descriptions in generated schemas. */
-        docs?: DocIndex;
-        itemChecking?: ItemChecking;
-    },
-) {
+export function analyze(source: string, options: UnitCheckOptions) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
     let items = options.items;
     let docs = options.docs;
@@ -547,10 +508,10 @@ export function analyze(
         options.unitId,
         policy,
         options.serviceBindings,
-        options.platformSelection,
+        options.selection,
         defer,
         options.effectAliases,
-        options.platformSelected,
+        options.selected,
     );
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(

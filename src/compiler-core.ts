@@ -6,6 +6,7 @@ import { prepareProgram } from './optimized-ir/optimize.ts';
 import { expandNativeProgram } from './optimized-ir/expand.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir/optimized-ir.ts';
 import { analyzeProgram } from './modules.ts';
+import { splitOptions } from './check-options.ts';
 import { lowerCheckedProgram } from './module-check.ts';
 export { analyzeProgram, checkProgram, checkProgramTests, MemoryModuleHost } from './modules.ts';
 export { generateSchemaArtifact, resolveApplicationSchema } from './schema-js.ts';
@@ -530,17 +531,15 @@ function checkedInput(source: string, options: SourceOptions) {
     }
     const root = programSource(source, resolved);
     const sources = new SourceRegistry([root]);
+    const { check, authority } = splitOptions(resolved);
     let checked: ReturnType<typeof analyzeUnit>;
     try {
         checked = analyzeUnit(root, {
             sources,
-            policy: resolvePolicy(source, resolved.mode),
+            policy: resolvePolicy(source, check.mode),
             unitId: 'unit',
-            typeErrors: resolved.typeErrors,
-            serviceBindings: resolved.serviceBindings,
-            platformSelection: resolved.platformSelection,
-            effectAliases: resolved.effectAliases,
-            platformSelected: resolved.platformSelected,
+            ...check,
+            ...authority,
         });
     } catch (error) {
         if (error instanceof CompileError && error.sources)

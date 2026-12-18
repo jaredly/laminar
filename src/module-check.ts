@@ -4,7 +4,8 @@ import { retainedTypeAliases } from './lowering/type-aliases.ts';
 // source-visible names: a dependency's private implementation never enters an importer scope.
 import { analyzeUnit, backendError, settleRejection } from './frontend/unit-check.ts';
 import { CompileError } from './core/errors.ts';
-import { loadModuleGraph, type ModuleGraphOptions, type ModuleUnit } from './module-graph.ts';
+import { loadModuleGraph, type ModuleUnit } from './module-graph.ts';
+import { splitOptions, type SourceOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
@@ -61,14 +62,15 @@ export type ModuleInterface = {
 };
 
 /** Check each file in its own scope, publishing successful interfaces only. */
-export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
-    const graph = loadModuleGraph(root, options);
+export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}) {
+    const { graph: graphOptions, check, authority, itemCache } = splitOptions(options);
+    const graph = loadModuleGraph(root, { ...graphOptions, mode: check.mode, ints: check.ints });
     const builtinNames = new Set(builtinSourceBindings(graph.policy.linearTypes).keys());
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
     const diagnostics: Diagnostic[] = [];
     let blocking = false;
-    const defer = options.typeErrors === 'defer';
+    const defer = check.typeErrors === 'defer';
     const bindings = new Map<
         ModuleUnit,
         {
@@ -94,14 +96,13 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
     // the hash of a definition's interface, or of a type's declaration. The keys of the items of a
     // unit that uses them are made from these, so an edit that leaves a definition's interface as
     // it was does not reach the units that use it.
-    const itemCache = options.itemCache;
     const publishedHashes = new Map<string, string>();
-    const optionsKey = itemCache ? optionsFingerprint(options, graph) : '';
+    const optionsKey = itemCache ? optionsFingerprint(check, authority, graph) : '';
     /** Units whose definitions publish no hash, and so those that use them cannot be keyed. */
     const unkeyed = new Set<ModuleUnit>();
     let unhashable = 0;
     for (const unit of graph.order) {
-        const supplied = options.moduleInterfaces?.get(unit.source.id);
+        const supplied = graphOptions.moduleInterfaces?.get(unit.source.id);
         if (supplied) {
             if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
                 throw Error('Unsupported effect interface version');
@@ -526,10 +527,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
                 policy: graph.policy,
-                serviceBindings: options.serviceBindings,
-                platformSelection: options.platformSelection,
-                effectAliases: options.effectAliases,
-                platformSelected: options.platformSelected,
+                ...check,
+                ...authority,
                 items: unit.items,
                 interfaces: [
                     metadata,
@@ -540,7 +539,6 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 transform,
                 rejectionScope,
                 rejectionTransform: (expanded) => transform(expanded, true),
-                typeErrors: options.typeErrors,
                 poisoned,
                 schemaImports,
                 docs: unit.docs,
@@ -680,7 +678,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 }
             }
             // The compiler-supplied Schema module is trusted; it is not a user library.
-            if (options.published && unit.typeName && unit.source.id !== schemaModuleId) {
+            if (check.published && unit.typeName && unit.source.id !== schemaModuleId) {
                 const unspecified = inferredExports({
                     sourceId: unit.source.id,
                     items: ownItems,
@@ -992,9 +990,9 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         blocking = true;
     if (reported.length && (!defer || blocking))
         throw CompileError.inSources(graph.sources, reported);
-    if (reported.length) options.onTypeErrors?.(CompileError.inSources(graph.sources, reported));
+    if (reported.length) check.onTypeErrors?.(CompileError.inSources(graph.sources, reported));
     return {
-        runtimeAuthority: options.platformSelection?.authority,
+        runtimeAuthority: authority.selection?.authority,
         diagnostics: reported,
         graph,
         interfaces,
@@ -1011,7 +1009,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
 }
 
 /** Whole-program checking and verified IR, with the root file supplying the execution entry. */
-export function checkProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
+export function checkProgram(root: SourceUnit, options: SourceOptions = {}) {
     return lowerCheckedProgram(analyzeProgram(root, options));
 }
 
@@ -1054,7 +1052,7 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
 /** Run selection changes tests only: all reachable production definitions remain checked. */
 export function checkProgramTests(
     root: SourceUnit,
-    options: ModuleGraphOptions & { dependencies?: boolean } = {},
+    options: SourceOptions & { dependencies?: boolean } = {},
 ) {
     const checked = analyzeProgram(root, options);
     const units = options.dependencies ? checked.graph.order : [checked.graph.root];

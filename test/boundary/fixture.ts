@@ -6,7 +6,7 @@ import {
     MemoryModuleHost,
     analyzeProgram,
     lowerCheckedProgram,
-    type ModuleGraphOptions,
+    type SourceOptions,
 } from '@/src/modules.ts';
 import type { SourceRegistry, SourceUnit } from '@/src/sources.ts';
 import { importScheme } from '@/src/typed-ir/lower-typed.ts';
@@ -119,7 +119,7 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
     if (rootText === undefined)
         throw new FixtureError('missing-root', `Fixture root ${input.root} is not in modules`);
     const root: SourceUnit = { id: input.root, path: input.root, text: rootText };
-    const options: ModuleGraphOptions = {
+    const options: SourceOptions = {
         host: new MemoryModuleHost(input.modules),
         ...(input.mode ? { mode: input.mode } : {}),
         ...(input.typeErrors ? { typeErrors: input.typeErrors } : {}),

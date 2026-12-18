@@ -109,7 +109,7 @@ justified allowlist. No behavior change ships here except deliberate, called-out
 
 Run: the phase 1 test, plus `bun test ./test/modules.test.ts ./test/deferred-type-errors.test.ts`.
 
-### 3. Split the option types — simple
+### 3. Split the option types — simple — DONE
 Introduce `GraphOptions`, `CheckOptions`, `PlatformAuthority`, `UnitCheckOptions` and
 `splitOptions`. Replace the inline option types on `analyzeUnit` / `analyze` and the field
 forwarding in `module-check.ts`. Type changes only; no behavior change, and the equivalence test

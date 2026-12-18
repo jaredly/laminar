@@ -18,12 +18,7 @@ import {
 } from './runtime-services.ts';
 import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 /** Toolchain-free local package checking and adapter selection. */
-import {
-    analyzeProgram,
-    type ModuleGraphOptions,
-    type ModuleHost,
-    ModuleHostError,
-} from './modules.ts';
+import { analyzeProgram, type SourceOptions, type ModuleHost, ModuleHostError } from './modules.ts';
 import {
     importFilename,
     normalizeModulePath,
@@ -453,9 +448,9 @@ export function platformModuleOptions(
     linkedModules: readonly string[] = [],
     /** The application root source that receives the injected link imports. */
     linkedImporter?: string,
-    entry?: ModuleGraphOptions['entry'],
+    entry?: SourceOptions['entry'],
     applicationImports: 'package' | 'filesystem' = 'package',
-): ModuleGraphOptions {
+): SourceOptions {
     const inside = (path: string, root: string) =>
         normalizeModulePath(path).startsWith(normalizeModulePath(root).replace(/\/$/, '') + '/');
     const root = normalizeModulePath(platform.root);
@@ -562,7 +557,7 @@ function applicationTypeLocation(
  */
 function uncaughtMain(
     root: SourceUnit,
-    options: ModuleGraphOptions,
+    options: SourceOptions,
     error: unknown,
     generatedStart: number | undefined,
 ): CompileError | undefined {
@@ -631,7 +626,7 @@ function uncaughtMain(
 export function checkPlatformApplication(
     root: SourceUnit,
     platform: LocalPlatform,
-    options: ModuleGraphOptions,
+    options: SourceOptions,
     /** Where the compiler-appended driver call starts; text from here on is not the user's. */
     generatedStart: number | undefined = options.entry?.linkStart,
 ) {
@@ -986,7 +981,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     while (input.root.text.includes(contractPrefix)) contractPrefix += 'Internal';
     options.rootImports = extras.flatMap((source, i) => {
         const name = modules[i]!;
-        const imports: NonNullable<ModuleGraphOptions['rootImports']>[number][] = [
+        const imports: NonNullable<SourceOptions['rootImports']>[number][] = [
             { source, alias: `${contractPrefix}${i}` },
         ];
         if (bundled && platform.exposes.includes(name))
