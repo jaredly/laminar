@@ -1,6 +1,6 @@
 # Platform unions 04: recursive types across the boundary, in `derive schema`, and native tea-ui
 
-Implementation plan for [task 04](../tasks/04-boundary-recursive-types.md), following the landed plans for
+Implementation plan for [task 04](tasks/04-boundary-recursive-types.md), following the landed plans for
 [01](platform-unions-01-derive-schema-lists-and-unions.md), [02](platform-unions-02-boundary-payload-unions.md)
 and [03](platform-unions-03-boundary-lists.md).
 

@@ -1148,7 +1148,7 @@ happen before step 7 so cache decorators wrap a single pipeline instead of two.
 - [`retire-implicit-main.md`](../plans/retire-implicit-main.md): remove implicit
   `main`, standalone mode, and the offset plumbing that complicates platform
   checking.
-- [`repl-improvements.md`](../plans/repl-improvements.md): consolidates playground
+- [`repl-improvements.md`](../done/repl-improvements.md): consolidates playground
   engines/session behavior; align the driver/session consolidation with it.
 - [`language-server-plan.md`](../plans/language-server-plan.md): will need the
   checker extracted from lowering and a tolerant analysis API. The `CheckOptions`/

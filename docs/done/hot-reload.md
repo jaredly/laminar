@@ -1,6 +1,6 @@
 # Plan: hot reloading and a live-system REPL
 
-Source brief: [hot-reload-live-repl](../tasks/hot-reload-live-repl.md). Settled decisions there are
+Source brief: [hot-reload-live-repl](tasks/hot-reload-live-repl.md). Settled decisions there are
 inputs; this plan resolves the remaining design questions and breaks the work into phases.
 
 Status: implemented (reference web and CLI, TypeScript web; Direct Wasm explicitly unsupported;

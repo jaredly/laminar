@@ -2,7 +2,7 @@
 
 Proposed follow-up to the [benchmark spike](../spikes/ts-wasm-bench-results.md).
 This plan covers direct Wasm after the separate
-[reborrow flattening change](wasm-reborrow-flattening-plan.md). Establish
+[reborrow flattening change](../done/wasm-reborrow-flattening-plan.md). Establish
 measurements and start scalar work independently. Repeat the baseline after
 flattening lands so its reduction in forwarding calls is counted only once.
 

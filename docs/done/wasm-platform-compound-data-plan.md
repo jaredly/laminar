@@ -1,7 +1,7 @@
 # Plan: compound data on the direct Wasm platform bridge (stage 2)
 
 Status: done (phases 1-6 landed on `worktree-wasm-stage2`). Stage 2 of the
-[Wasm platform integration plan](../plans/wasm-platform-integration-plan.md);
+[Wasm platform integration plan](wasm-platform-integration-plan.md);
 it builds on the stage 1 slice (`wasm-direct-node`, bridge version 1, scalars and strings only).
 
 ## Goal and exit gate

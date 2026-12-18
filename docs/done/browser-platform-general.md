@@ -1,6 +1,6 @@
 # Plan: browser platforms live with their platform packages
 
-Source task: [`docs/tasks/browser-platform-general.md`](../tasks/browser-platform-general.md).
+Source task: [`docs/tasks/browser-platform-general.md`](browser-platform-general.md).
 
 Status: implemented (2026-12-16).
 

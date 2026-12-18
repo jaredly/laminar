@@ -1,6 +1,6 @@
 # Plan: `derive schema` for lists and payload unions
 
-Implements [`docs/tasks/01-derive-schema-lists-and-unions.md`](../tasks/01-derive-schema-lists-and-unions.md).
+Implements [`docs/tasks/01-derive-schema-lists-and-unions.md`](tasks/01-derive-schema-lists-and-unions.md).
 Recursion is out of scope (task 04); a recursive type must keep failing with `schema-cycle`.
 
 ## Decisions (settled)

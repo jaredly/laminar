@@ -302,7 +302,7 @@ no temporary directory.
 ## Physical representation
 
 This implementation deliberately replaces the flattening and C-layout proposals in the
-[original plan](plans/wasm-codegen-plan.md). Its initial representation favors stable
+[original plan](done/wasm-codegen-plan.md). Its initial representation favors stable
 addresses and a small, auditable implementation over allocation efficiency:
 
 | Value | Linear-memory representation |
@@ -441,7 +441,7 @@ fixtures check rejection rather than execution.
    stdin/files/network, then provide the scheduler and channel/task operations needed for
    suspending programs while preserving lens restoration and checked-error propagation.
 
-The historical [codegen plan](plans/wasm-codegen-plan.md) contains alternatives for
+The historical [codegen plan](done/wasm-codegen-plan.md) contains alternatives for
 flattening, allocation, and Wasm GC. These are design directions, not implemented features
 or a commitment to its original phase ordering.
 

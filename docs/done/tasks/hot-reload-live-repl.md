@@ -15,7 +15,7 @@ cells only as source text. So:
 - The same limitation applies to the CLI: `laminar run` has no way to talk to a program that is
   running.
 
-`docs/plans/web-repl.md` explicitly deferred "persistent runtime `let` bindings or mutation across
+`docs/done/web-repl.md` explicitly deferred "persistent runtime `let` bindings or mutation across
 cells" as needing "a separate design covering ownership, live lenses/closures, rollback, and state
 transfer across workers or backends". This task is that design.
 
@@ -144,7 +144,7 @@ otherwise:
 
 - A small stop-gap is independent of this task: do not clear the console on prompt cells (only on a
   document Run/reload). It is cosmetic until this lands, because each cell is still a separate run.
-- Builds on [web-repl](../plans/web-repl.md), [repl-improvements](../plans/repl-improvements.md)
+- Builds on [web-repl](../web-repl.md), [repl-improvements](../repl-improvements.md)
   (platform panes, browser platform registry; the pane state reducers there are the web half of
   "platform state survives a swap"), and the retained-values work in
   [06](06-retained-values-and-handles.md). Effects direction (see memory/project notes): DI first,

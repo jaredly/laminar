@@ -1,6 +1,6 @@
 # 05 — Make the snapshot roundtrip fast (native codecs) and measure it
 
-Part of the platform-unions set; see [`README.md`](README.md). This needs no boundary change and can
+Part of the platform-unions set; see [`README.md`](../../tasks/README.md). This needs no boundary change and can
 run in parallel with 01–04.
 
 ## Goal

@@ -1,6 +1,6 @@
 # Platform unions 03: lists and vectors across the boundary
 
-Implementation plan for [task 03](../tasks/03-boundary-lists.md), following
+Implementation plan for [task 03](tasks/03-boundary-lists.md), following
 [task 02's union plan](platform-unions-02-boundary-payload-unions.md) (landed).
 
 ## Outcome

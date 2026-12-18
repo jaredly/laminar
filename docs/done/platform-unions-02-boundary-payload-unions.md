@@ -1,6 +1,6 @@
 # Platform unions 02: boundary payload unions and constructors
 
-Implementation plan for [task 02](../tasks/02-boundary-payload-unions.md), following
+Implementation plan for [task 02](tasks/02-boundary-payload-unions.md), following
 [task 01's schema plan](platform-unions-01-derive-schema-lists-and-unions.md).
 
 ## Outcome

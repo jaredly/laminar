@@ -1,6 +1,6 @@
 # 01 — `derive schema` for lists and payload unions
 
-Part of the platform-unions set; see [`README.md`](README.md) for the order and dependencies.
+Part of the platform-unions set; see [`README.md`](../../tasks/README.md) for the order and dependencies.
 
 ## Goal
 
@@ -11,7 +11,7 @@ values). Recursion is a later extension (see [04](04-boundary-recursive-types.md
 
 The tea-ui platform's `Msg` and `Model` are shaped as a "kind enum plus payload slots" only because
 `derive schema` cannot carry lists or payload unions
-([`platform-author-guide.md`](../platform-author-guide.md), "Application-supplied types and a
+([`platform-author-guide.md`](../../platform-author-guide.md), "Application-supplied types and a
 host-held model"). A collection in the model is something the application has to encode itself, and
 an ineligible type fails the contract with `schema-unsupported`.
 
@@ -46,7 +46,7 @@ an ineligible type fails the contract with `schema-unsupported`.
 - Union cases are ordered alphabetically by case name, matching the error-row convention (see 02).
 
 The implementation plan is
-[`docs/plans/platform-unions-01-derive-schema-lists-and-unions.md`](../plans/platform-unions-01-derive-schema-lists-and-unions.md).
+[`docs/plans/platform-unions-01-derive-schema-lists-and-unions.md`](../platform-unions-01-derive-schema-lists-and-unions.md).
 
 ## Done when
 

@@ -1,27 +1,27 @@
 # 06 — Keep the model in the program: retained values and handles
 
-Part of the platform-unions set; see [`README.md`](README.md). This is the option that removes the
+Part of the platform-unions set; see [`README.md`](../../tasks/README.md). This is the option that removes the
 snapshot roundtrip entirely.
 
 ## Status: done on TypeScript, by reference (2026-12-12)
 
-Implemented as the [platform values by reference plan](../plans/platform-retained-value-bindings.md), not as the
+Implemented as the [platform values by reference plan](../platform-retained-value-bindings.md), not as the
 handle table or session this task and the spike first proposed. ABI 3 on `ts-node` and `ts-browser` passes the
 program's actual runtime values unchanged, generates accurate declarations for them, supplies optional helpers and
 explicit `toHost`/`fromHost` materialization, derives ownership and borrows from the checked signature, and builds
 one `createProgram(hostOperations)` per program instance. There is no handle table, `retain`/`release`, generation
 counter, finalizer, retained-type declaration, language syntax or UI session. tea-ui is migrated to it, and the
-platform author guide has a [section](../platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
+platform author guide has a [section](../../platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
 
 | Done-when item | Evidence |
 | --- | --- |
-| tea-ui steps with no model encode or decode, with a measured difference | [stage 6 note](../plans/platform-retained-value-bindings-stage6.md): at 1000 items the step is 1.5 to 2 times faster than the structural ABI, passing a value is about 5 ns whatever its size, a frame about twice as fast. The comparison baseline is the structural tea-ui of git history (`1eee99e`), not the removed snapshot loop and not 05's codecs |
+| tea-ui steps with no model encode or decode, with a measured difference | [stage 6 note](../platform-retained-value-bindings-stage6.md): at 1000 items the step is 1.5 to 2 times faster than the structural ABI, passing a value is about 5 ns whatever its size, a frame about twice as fast. The comparison baseline is the structural tea-ui of git history (`1eee99e`), not the removed snapshot loop and not 05's codecs |
 | Handle lifecycle behavior covered by conformance tests | Not applicable as written: no handle exists. The lifecycle that does exist (owned transfer, call-scoped borrows with restoration and cleanup, checked and fatal failures, re-entry) is covered by `test/ts/retained-values-calls.test.ts`, `test/ts/retained-values-factory.test.ts` and `test/boundary/retained-values-conformance.test.ts` |
 
 Follow-ups, none started: reference ABIs for C, Go and Wasm (they would need their own backend work and a lifetime
 story for foreign hosts, and tea-ui is TypeScript only); a path-independent nominal tag in the generated declarations
 (today the tag string embeds the declaring module's absolute path); exported escaping lens results and owned lenses
-(blocked on the draft [return-borrow annotations plan](../plans/return-borrow-annotations-plan.md)); function values at
+(blocked on the draft [return-borrow annotations plan](../../plans/return-borrow-annotations-plan.md)); function values at
 the boundary.
 
 The sections below are the original task text and spike findings, kept as history. Where they propose a retained-value
@@ -29,7 +29,7 @@ table, handles, a session or transactional commit, they were superseded.
 
 ## Implementation direction (as of the plan; now implemented)
 
-See the [platform values by reference plan](../plans/platform-retained-value-bindings.md).
+See the [platform values by reference plan](../platform-retained-value-bindings.md).
 It supersedes the spike's tea-ui-specific session proposal: compound values cross as their actual
 TS runtime values, generated types support direct host inspection, conversion to other shapes is
 explicit, and trusted hosts respect the existing Laminar signatures and ownership semantics. The current tea-ui loop already passes real
@@ -47,7 +47,7 @@ structural sharing merely by being put in a table.
 ## Spike findings (historical)
 
 A TS-first investigation and executable prototype are in
-[`spikes/retained-values/README.md`](../../spikes/retained-values/README.md).
+[`spikes/retained-values/README.md`](../../../spikes/retained-values/README.md).
 The generated TS module and its runtime persist across entries; a module-local Map retains the
 identical generated model across another entry. There is no automatic state-reset blocker on TS,
 but there is no supported retained storage API either. Existing resource lending does not supply

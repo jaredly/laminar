@@ -3,7 +3,7 @@
 Status: complete, 2026-12-12. Implements "6. Measure, document and close the task" and the "Validation and
 completion" section of [platform-retained-value-bindings.md](platform-retained-value-bindings.md). No compiler,
 runtime or platform behavior changed in this stage: it adds the three-arm measurement, one test file, and the
-documentation that closes [task 06](../tasks/06-retained-values-and-handles.md).
+documentation that closes [task 06](tasks/06-retained-values-and-handles.md).
 
 | Deliverable | Where |
 | --- | --- |

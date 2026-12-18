@@ -1,9 +1,9 @@
 # 04 — Recursive types across the boundary (and in `derive schema`), then native tea-ui view
 
-Part of the platform-unions set; see [`README.md`](README.md).
+Part of the platform-unions set; see [`README.md`](../../tasks/README.md).
 
 **Status: landed** (all six profiles; plan, log and conformance in
-[the plan](../plans/platform-unions-04-boundary-recursive-types.md)).
+[the plan](../platform-unions-04-boundary-recursive-types.md)).
 
 ## Goal
 
@@ -48,9 +48,9 @@ Part of the platform-unions set; see [`README.md`](README.md).
 ## Plan
 
 The implementation plan is
-[`docs/plans/platform-unions-04-boundary-recursive-types.md`](../plans/platform-unions-04-boundary-recursive-types.md).
+[`docs/plans/platform-unions-04-boundary-recursive-types.md`](../platform-unions-04-boundary-recursive-types.md).
 It records one finding: `Msg` and `Node(m)` are *nominal sums*, which the boundary still rejects, so the plan
-adds nominal-sum support as a prerequisite stage (and narrows [07](07-boundary-option.md)).
+adds nominal-sum support as a prerequisite stage (and narrows [07](../../tasks/07-boundary-option.md)).
 
 ## Done when
 

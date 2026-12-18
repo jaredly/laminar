@@ -1,6 +1,6 @@
 # Hot reload: natural next steps
 
-Follow-up to [hot-reload-live-repl](hot-reload-live-repl.md), which landed reference hot reload in
+Follow-up to [hot-reload-live-repl](../done/tasks/hot-reload-live-repl.md), which landed reference hot reload in
 the browser and CLI, and compiled TypeScript hot reload in the browser. The user-facing description
 is [docs/hot-reload.md](../hot-reload.md); the implemented design and acceptance mapping are in
 [docs/done/hot-reload.md](../done/hot-reload.md).

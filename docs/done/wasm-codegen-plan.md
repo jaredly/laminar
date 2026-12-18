@@ -410,7 +410,7 @@ need boxes is useful even if the profile is never shipped.
 ## 9. Files
 
 ```text
-docs/plans/wasm-codegen-plan.md     this plan
+docs/done/wasm-codegen-plan.md     this plan
 docs/wasm-backend.md          reference, after Phase 7
 src/backend/target.ts         'wasm' ABI, toolchain, runtimes, wasmTarget()
 src/wasm/syntax.ts            folded instruction tree, module structure

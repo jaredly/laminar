@@ -14,7 +14,7 @@ Phases A to E and D2 to D4 are done. What D1 and D3 left undone:
 - Ledger deviation: document cells are not `ReplFragment` ledger entries; ownership is the
   session's cell list and the transcript `origin` (see D3).
 
-Request: [`docs/tasks/repl-feedback.md`](../tasks/repl-feedback.md).
+Request: [`docs/tasks/repl-feedback.md`](repl-feedback.md).
 
 Five items from playing with the playground REPL. Three are contained fixes (A, B, E), one
 is a bug that needs a reproduction before a fix (C), and one is a design change (D). Phases are

@@ -1,9 +1,9 @@
 # 07 — `Option(t)` across the platform boundary
 
 Part of the platform-unions set; see [`README.md`](README.md). Follow-up to
-[03](03-boundary-lists.md), which handled `List` and `Vector` and left `Option` out on purpose.
+[03](../done/tasks/03-boundary-lists.md), which handled `List` and `Vector` and left `Option` out on purpose.
 
-**Narrowed by [04](04-boundary-recursive-types.md).** Declared nominal sums in general (and recursive
+**Narrowed by [04](../done/tasks/04-boundary-recursive-types.md).** Declared nominal sums in general (and recursive
 types) now cross on every profile with the union wire layout, so what remains here is **`Option` only**: its
 public form and its special-casing. A stop-gap exists: the TypeScript profiles accept `Option` as an
 ordinary nominal sum (`TransferPolicy.allowOption`, added in 04 stage 6 because tea-ui's `Model` holds

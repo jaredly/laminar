@@ -1,7 +1,7 @@
 # Uncaught errors in top-level items and at platform boundaries
 
 Status: landed (2026-12-10). Original request:
-[`docs/tasks/allow-toplevel-errors.md`](../tasks/allow-toplevel-errors.md). The platform case
+[`docs/tasks/allow-toplevel-errors.md`](allow-toplevel-errors.md). The platform case
 was added the same day; see [Platform applications](#platform-applications).
 
 ## Landed behavior and per-target limits

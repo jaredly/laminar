@@ -67,6 +67,6 @@ Completed and superseded plans, research notes, and duplicate logs/handoffs are 
 
 - [ ] [Per-definition TypeScript integers](plans/ts-per-definition-integers-plan.md) — Deferred until a real program demonstrates a need for mixed default/exact integer representations. This is optional and does not block the remaining TypeScript backend work.
 
-- [ ] [Direct Wasm backend](plans/wasm-codegen-plan.md) — Draft phases 0–7, with a separate exploratory Wasm GC phase. Start with target/encoder/engine validation. **Related unfinished work:** the plan recommends considering target-neutral lowering extraction before phase 2, overlapping [shared backend core](plans/shared-backend-core.md), step 5; it does not make completing that entire plan a hard prerequisite.
+- [ ] [Direct Wasm backend](done/wasm-codegen-plan.md) — Draft phases 0–7, with a separate exploratory Wasm GC phase. Start with target/encoder/engine validation. **Related unfinished work:** the plan recommends considering target-neutral lowering extraction before phase 2, overlapping [shared backend core](plans/shared-backend-core.md), step 5; it does not make completing that entire plan a hard prerequisite.
 
 - [ ] [Explicit `where` clauses](plans/where-clauses-plan.md) — Proposed syntax, constrained checking, IR evidence/specialization, modules/recovery and execution gates. **Dependency satisfied:** the [method-calls plan](done/method-calls-plan.md) is now complete, including its execution/documentation gate; the `where` proposal's prerequisite status is stale.

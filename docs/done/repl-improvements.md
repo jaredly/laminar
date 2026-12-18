@@ -334,13 +334,13 @@ submit `greet("REPL")`, no engine label anywhere; (b) edit the document and watc
 run on TS (add a `print` and check it appears once in the log); (c) `snake.lm`: the REPL
 prompt is disabled, the platform pane takes focus and arrow/WASD keys reach the game; `guess-my-number.lm`
 answers inline; files written by a program appear in the pane; (d) the hot-reload scenario from
-`docs/plans/web-repl.md` (changing `bigger`'s return type drops `veryBig` and `june` but keeps
+`docs/done/web-repl.md` (changing `bigger`'s return type drops `veryBig` and `june` but keeps
 `bigtwo` and `mouseName`) shows the popover and Cancel keeps everything; (e) switch to C: REPL tab
 disabled, Generated source selected; switch back: REPL restored with its history; (f) open
 `server.lm` (demo-net): compiles to TS/C/Go, Run is disabled with the host message; (g) the picker
 lists no `platform.lm` or module-only files; (h) no Copy button, one IR tab with a dropdown.
 
-Update `docs/plans/web-repl.md` status (it still says compiled TS is Run-only) and move this plan to
+Update `docs/done/web-repl.md` status (it still says compiled TS is Run-only) and move this plan to
 `docs/done/` when every phase has landed, per the repo's development cycle.
 
 ## Risks

@@ -1,7 +1,7 @@
 # Plan: embedded, repeatable and browser direct Wasm platforms (stage 3)
 
 Status: done (2026-12-14), with the results and follow-ups in the last section. Stage 3 of the
-[Wasm platform integration plan](../plans/wasm-platform-integration-plan.md).
+[Wasm platform integration plan](wasm-platform-integration-plan.md).
 Builds on stage 1 (`wasm-direct-node`, scalars and strings) and
 [stage 2](wasm-platform-compound-data-plan.md) (bridge version 2: `Vector(U8)`, closed
 records, closed payload unions, non-byte vectors, checked errors with payloads, `demo-io`).

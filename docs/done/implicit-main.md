@@ -1,7 +1,7 @@
 # Implicit `main` and a default platform
 
 Status: Done. Part 1 (Phases 0–5) and Part 2 (Stages A–C) landed.
-Request: [`docs/tasks/implicit-main.md`](../tasks/implicit-main.md).
+Request: [`docs/tasks/implicit-main.md`](implicit-main.md).
 
 > **Historical note:** the implicit `main` described here has since been retired.
 > [`docs/done/retire-implicit-main.md`](retire-implicit-main.md) replaced it with

@@ -1,6 +1,6 @@
 # 02 — Payload unions across the platform boundary, with constructor functions
 
-Part of the platform-unions set; see [`README.md`](README.md).
+Part of the platform-unions set; see [`README.md`](../../tasks/README.md).
 
 ## Goal
 

@@ -14,7 +14,7 @@ Why it was deferred: it is a compiler and CLI change, not a playground one. Toda
 code 74, and `runtime.print`/`runtime.write` services with per-target adapters and host sources. About
 16 test files and ~24 example/doc/bench files, plus the web starters, print through it.
 
-A sketch of how to approach it (from an earlier draft of `docs/plans/repl-improvements.md`, since
+A sketch of how to approach it (from an earlier draft of `docs/done/repl-improvements.md`, since
 reverted; see git history, commit 3d2f206 on `worktree-repl-improvements-plan`):
 
 1. Read-only spike. Can `platform.lm` express `requires { main :: () ={}> a }` for any return type,
