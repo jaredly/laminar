@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyzeProgram, MemoryModuleHost } from '@/src/modules.ts';
+import { analyzeProgram, MemoryModuleHost } from '@/test/module-check.ts';
 import {
     checkPlatformApplication,
     loadPlatformConfig,

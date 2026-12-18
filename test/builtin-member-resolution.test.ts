@@ -7,7 +7,7 @@ import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import { builtinMemberBindings, builtinSourceBindings } from '../src/frontend/builtin-modules.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 import type { File } from '../src/frontend/ast.ts';

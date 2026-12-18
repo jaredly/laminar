@@ -13,6 +13,7 @@ import {
 import { prepareBundledPlatform, selectedBundledPlatform } from '../web/bundled-platforms.ts';
 import { programSource, type SourceOptions } from '../src/frontend.ts';
 import { analyzeProgram } from '../src/module-check.ts';
+import { splitOptions } from '../src/check-options.ts';
 import type { ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { isPlatformApplication, prepareProject } from '../src/platform-project.ts';
@@ -84,7 +85,10 @@ export function checkExample(source: string, path: string, file: string, itemCac
             typeErrors: 'defer',
             resolveTarget: contractCheckTarget,
         });
-        return analyzeProgram(prepared.root, { ...prepared.moduleOptions, itemCache });
+        return analyzeProgram(
+            prepared.root,
+            splitOptions({ ...prepared.moduleOptions, itemCache }),
+        );
     }
     const options: SourceOptions = {
         source: { id: basename(file), path: file },
@@ -92,7 +96,7 @@ export function checkExample(source: string, path: string, file: string, itemCac
         typeErrors: 'defer',
         itemCache,
     };
-    return analyzeProgram(programSource(source, options), options);
+    return analyzeProgram(programSource(source, options), splitOptions(options));
 }
 
 /** The picker's repository examples (not the benchmarks), checked one at a time. */

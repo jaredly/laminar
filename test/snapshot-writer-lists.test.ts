@@ -7,7 +7,7 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileTs } from './backend/checked-source.ts';
 import { buildTs } from '../src/backends/ts/build.ts';

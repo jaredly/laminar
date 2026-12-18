@@ -153,7 +153,7 @@ service reports a platform gap). It must pass before any change.
 
 Run: `bun test ./test/option-split.test.ts`.
 
-### 2. Split at the entry — complex
+### 2. Split at the entry — complex — complete
 Change `analyzeProgram`, `checkProgram` and `checkProgramTests` to take `SplitOptions`. Move
 `withPlatform` into the split so the platform is resolved once. Update the entries
 (`checkSourceWithItems`, `checkTests`, `checkedInput`, `checkPlatformApplication`, `uncaughtMain`,

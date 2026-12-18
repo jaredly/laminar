@@ -4,7 +4,7 @@
 // them. The fingerprint must follow payload structure and descriptions, and must not depend on
 // the source order of union cases (the shape already sorts them by name).
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { analyzeProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, MemoryModuleHost } from './module-check.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 import {
     collectSchemaShapes,

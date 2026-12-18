@@ -1,7 +1,7 @@
 // Stage 3 of docs/done/derive-schema-plan.md: integer range checks for the unsigned
 // integer scalars, and unknown-key errors sorted by key.
 import { describe, expect, it } from 'bun:test';
-import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });

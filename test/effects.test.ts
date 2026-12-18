@@ -5,7 +5,7 @@ import { prepareFile } from '../src/frontend/dependencies.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { parseSource } from '../src/parse.ts';
-import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import {
     legacySelection,
     legacyTaskSelection,

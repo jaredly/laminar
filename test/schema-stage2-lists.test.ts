@@ -5,7 +5,7 @@
 // code and path the Laminar decoder produces for the new shapes, the published shape and
 // descriptor (cases sorted by name), and the rejections that must remain.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { CompileError } from './backend/checked-source.ts';
 

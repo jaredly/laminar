@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { generateSchemaArtifact } from '../src/schema-js.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';

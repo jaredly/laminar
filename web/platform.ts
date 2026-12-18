@@ -15,6 +15,7 @@ import {
 } from '../src/frontend.ts';
 import { CompileError } from '../src/frontend.ts';
 import { analyzeProgram, lowerCheckedProgram, type CheckedProgram } from '../src/modules.ts';
+import { splitOptions } from '../src/check-options.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { compilerBuildVersion } from './build-version.ts';
 import { SourceRegistry, type SourceUnit } from '../src/sources.ts';
@@ -453,7 +454,7 @@ function preparePromptProject(
         // No platform: the same single-file analysis the standalone checker uses, but with a
         // module host if one was supplied, and with the prompt before no link at all.
         const root: SourceUnit = { ...application, text: rootText };
-        const checked = analyzeProgram(root, options);
+        const checked = analyzeProgram(root, splitOptions(options));
         const program = checked.diagnostics.length ? undefined : lowerCheckedProgram(checked);
         return {
             application,

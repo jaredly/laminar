@@ -7,7 +7,7 @@ import { checkedExamples } from '../scripts/checked-examples.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { isElaboration, type Elaboration } from '../src/frontend/elaborated.ts';
 import { ItemCache } from '../src/item-cache.ts';
-import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { canonicalizeUnitCopyReads } from '../src/optimized-ir/copy-read.ts';
 import { canonicalizeUnitNativeCalls } from '../src/optimized-ir/native.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';

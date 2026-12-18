@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { CompileError } from './backend/checked-source.ts';
 const stack = `type Stack(a) := List(a)

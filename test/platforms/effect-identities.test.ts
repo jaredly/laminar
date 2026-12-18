@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '@/src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from '@/test/module-check.ts';
 import { platformModuleOptions, type LocalPlatform } from '@/src/platform.ts';
 import { declarationIdentity } from '@/src/frontend/identity.ts';
 import { EFFECT_INTERFACE_VERSION, effectPrinter, writeEffects } from '@/src/effects.ts';

@@ -7,7 +7,7 @@ import {
     analyzeProgram,
     lowerCheckedProgram,
     type SourceOptions,
-} from '@/src/modules.ts';
+} from '@/test/module-check.ts';
 import type { SourceRegistry, SourceUnit } from '@/src/sources.ts';
 import { importScheme } from '@/src/typed-ir/lower-typed.ts';
 import type { IRScheme } from '@/src/typed-ir/typed-ir.ts';

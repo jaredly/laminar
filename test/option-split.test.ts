@@ -11,6 +11,7 @@ import {
     programSource,
 } from '@/src/frontend.ts';
 import { checkProgram, MemoryModuleHost } from '@/src/modules.ts';
+import { splitOptions } from '@/src/check-options.ts';
 import { compileSource } from '@/src/compiler-core.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import { checkPlatformApplication, type LocalPlatform } from '@/src/platform.ts';
@@ -50,12 +51,14 @@ test('checkTests passes the selection and aliases to the checker', () => {
 });
 
 test('checkProgram passes the selection and aliases to the checker', () => {
-    // `analyzeProgram` reads the bag directly, so the resolved spelling goes in.
     gap(() =>
-        checkProgram(programSource(source, {}), {
-            platformSelection: selection,
-            effectAliases,
-        }),
+        checkProgram(
+            programSource(source, {}),
+            splitOptions({
+                platformSelection: selection,
+                effectAliases,
+            }),
+        ),
     );
 });
 

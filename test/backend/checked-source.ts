@@ -9,6 +9,13 @@ import * as compiler from '@/src/compiler.ts';
 import { checkTests as baseCheckTests } from '@/src/frontend.ts';
 import { runTests as baseRunTests } from '@/src/test-runner.ts';
 import { runCompiledTests as baseRunCompiledTests } from '@/src/compiled-test-runner.ts';
+import {
+    analyzeProgram as baseAnalyzeProgram,
+    checkProgram as baseCheckProgram,
+    checkProgramTests as baseCheckProgramTests,
+} from '@/src/module-check.ts';
+import { splitOptions, type SourceOptions } from '@/src/check-options.ts';
+import type { SourceUnit } from '@/src/sources.ts';
 import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
 import { testPlatformSelection } from '../platforms/test-platform.ts';
 
@@ -62,8 +69,20 @@ export const compileLibrary: typeof compiler.compileLibrary = (source, options) 
 export const compileWasmSource: typeof compiler.compileWasmSource = (source, options) =>
     compiler.compileWasmSource(source, optionsFor(source, options));
 
-export const analyzeProgram: typeof compiler.analyzeProgram = (entry, options) =>
-    compiler.analyzeProgram(entry, optionsFor(entry.text, options));
+export function analyzeProgram(entry: SourceUnit, options: SourceOptions = {}) {
+    return baseAnalyzeProgram(entry, splitOptions(optionsFor(entry.text, options)));
+}
+
+export function checkProgram(entry: SourceUnit, options: SourceOptions = {}) {
+    return baseCheckProgram(entry, splitOptions(options));
+}
+
+export function checkProgramTests(
+    entry: SourceUnit,
+    options: SourceOptions & { dependencies?: boolean } = {},
+) {
+    return baseCheckProgramTests(entry, splitOptions(options), options.dependencies);
+}
 
 export const runTests: typeof baseRunTests = (source, options) =>
     baseRunTests(source, optionsFor(source, options));

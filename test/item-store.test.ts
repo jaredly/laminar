@@ -24,7 +24,7 @@ import {
     itemStoreRoot,
     itemStoreStats,
 } from '../src/item-store.ts';
-import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 import { canonical, difference, settled } from './cache-equivalence.ts';
 
 let directory: string;

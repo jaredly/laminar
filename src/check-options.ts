@@ -1,7 +1,8 @@
 // The option types of checking, each declared once. Callers pass the flat `SourceOptions` bag;
 // `splitOptions` divides it once, at the entry, into the three groups the checker reads. Nothing
-// past the entry sees the bag. Type-only imports here keep this module free of checker code.
-import type { CompileError } from './core/errors.ts';
+// past the entry sees the bag. Imports here stay foundational so this module is free of checker
+// code.
+import { CompileError } from './core/errors.ts';
 import type { SourceUnit } from './sources.ts';
 import type { HeaderItem } from './frontend/ast.ts';
 import type { Mode } from './frontend/mode.ts';
@@ -109,8 +110,20 @@ export type SplitOptions = {
     itemCache: ItemCache | undefined;
 };
 
-/** Divide a public option bag once, at the entry. Each group copies only its own fields. */
-export function splitOptions(options: SourceOptions): SplitOptions {
+/**
+ * Divide a public option bag once, at the entry. Each group copies only its own fields. The
+ * platform parameter is resolved here, once, with `platform` preferred over `platformSelection`.
+ * Entries that require a selected platform pass `requiredFor` to name the operation in the
+ * missing-platform error; others (platform package checking and prompt analysis) may have none.
+ */
+export function splitOptions(options: SourceOptions, requiredFor?: string): SplitOptions {
+    const selection = options.platform ?? options.platformSelection;
+    if (requiredFor !== undefined && !selection)
+        throw new CompileError(
+            'usage',
+            'missing-platform',
+            `${requiredFor} requires a selected platform; pass \`platform\``,
+        );
     return {
         graph: {
             host: options.host,
@@ -131,7 +144,7 @@ export function splitOptions(options: SourceOptions): SplitOptions {
             onTypeErrors: options.onTypeErrors,
         },
         authority: {
-            selection: options.platformSelection,
+            selection,
             serviceBindings: options.serviceBindings,
             effectAliases: options.effectAliases,
             selected: options.platformSelected,

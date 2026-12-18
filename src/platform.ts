@@ -25,6 +25,7 @@ import {
     type ModuleHost,
     ModuleHostError,
 } from './modules.ts';
+import { splitOptions, type SplitOptions } from './check-options.ts';
 import {
     importFilename,
     normalizeModulePath,
@@ -562,7 +563,7 @@ function applicationTypeLocation(
  */
 function uncaughtMain(
     root: SourceUnit,
-    options: SourceOptions,
+    split: SplitOptions,
     error: unknown,
     generatedStart: number | undefined,
 ): CompileError | undefined {
@@ -576,9 +577,8 @@ function uncaughtMain(
     let lenient: CheckedProgram;
     try {
         lenient = analyzeProgram(root, {
-            ...options,
-            typeErrors: 'defer',
-            onTypeErrors: undefined,
+            ...split,
+            check: { ...split.check, typeErrors: 'defer', onTypeErrors: undefined },
         });
     } catch {
         return undefined;
@@ -635,6 +635,7 @@ export function checkPlatformApplication(
     /** Where the compiler-appended driver call starts; text from here on is not the user's. */
     generatedStart: number | undefined = options.entry?.linkStart,
 ) {
+    const split = splitOptions(options);
     let prefix = 'platformCheck';
     while (root.text.includes(prefix)) prefix += 'Internal';
     const inProbe = (d: Diagnostic) =>
@@ -649,7 +650,9 @@ export function checkPlatformApplication(
         try {
             const compared = analyzeProgram(
                 { ...root, text: `${root.text}\n${declarations}\n` },
-                moduleInterfaces ? { ...options, moduleInterfaces } : options,
+                moduleInterfaces
+                    ? { ...split, graph: { ...split.graph, moduleInterfaces } }
+                    : split,
             );
             return compared.diagnostics.filter(inProbe);
         } catch (error) {
@@ -677,9 +680,9 @@ export function checkPlatformApplication(
     };
     let checked: CheckedProgram;
     try {
-        checked = analyzeProgram(root, options);
+        checked = analyzeProgram(root, split);
     } catch (error) {
-        const uncaught = uncaughtMain(root, options, error, generatedStart);
+        const uncaught = uncaughtMain(root, split, error, generatedStart);
         if (uncaught) throw uncaught;
         throw error;
     }

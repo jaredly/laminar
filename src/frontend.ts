@@ -4,7 +4,7 @@ import {
     lowerCheckedProgram,
     type CheckedProgram,
 } from './modules.ts';
-import type { SourceOptions } from './check-options.ts';
+import { splitOptions, type SourceOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import { decodeDeclarationIdentity, defaultSourceId } from './frontend/identity.ts';
 import { reportingName } from './reporting.ts';
@@ -45,31 +45,6 @@ export type { CheckedRejection, CheckedTest, TestFailure } from './frontend/unit
 
 export type { SourceOptions } from './check-options.ts';
 
-/** The platform parameter of a source-compiling API, or a clear error when it is missing. */
-export function requirePlatform(
-    options: SourceOptions,
-    what = 'checking',
-): import('./runtime-services.ts').ResolvedPlatformSelection {
-    const platform = options.platform ?? options.platformSelection;
-    if (!platform)
-        throw new CompileError(
-            'usage',
-            'missing-platform',
-            `${what} requires a selected platform; pass \`platform\``,
-        );
-    return platform;
-}
-
-/** The options every module-graph/checker path sees, with the platform parameter resolved. */
-export function withPlatform(
-    options: SourceOptions,
-    what?: string,
-): SourceOptions & {
-    platformSelection: import('./runtime-services.ts').ResolvedPlatformSelection;
-} {
-    const platform = requirePlatform(options, what);
-    return { ...options, platformSelection: platform };
-}
 /**
  * The root unit of a source checked on its own. Its id names its identities (`module/source/...`),
  * so it is a plain word rather than the `<source>.lm` path it is displayed as; a host's canonical
@@ -138,9 +113,9 @@ export function checkSourceWithItems(
     effectProvenance: ThrowProvenanceGraph;
     diagnostics: readonly Diagnostic[];
 } {
-    const resolved = withPlatform(options, 'checking');
+    const split = splitOptions(options, 'checking');
     // A single file is the one-unit graph: a host, a source root and imports are only more units.
-    const checked = analyzeProgram(programSource(source, resolved), resolved);
+    const checked = analyzeProgram(programSource(source, options), split);
     return {
         program: lowerCheckedProgram(checked),
         ...summarize(checked, source),
@@ -318,6 +293,9 @@ export function checkTests(
     source: string,
     options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
-    const resolved = withPlatform(options, 'test checking');
-    return checkProgramTests(programSource(source, resolved), resolved);
+    return checkProgramTests(
+        programSource(source, options),
+        splitOptions(options, 'test checking'),
+        options.dependencies,
+    );
 }

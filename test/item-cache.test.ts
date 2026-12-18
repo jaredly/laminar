@@ -13,7 +13,7 @@ import {
     lowerCheckedProgram,
     MemoryModuleHost,
     type SourceOptions,
-} from '../src/modules.ts';
+} from './module-check.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 

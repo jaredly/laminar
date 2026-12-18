@@ -5,7 +5,7 @@ import { canonicalElaboration, isCanonical } from '../src/frontend/canonical-ela
 import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 import { checkedExamples } from '../scripts/checked-examples.ts';
 import { isElaboration, type Elaboration } from '../src/frontend/elaborated.ts';
-import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, lowerCheckedProgram, MemoryModuleHost } from './module-check.ts';
 
 const check = (text: string) =>
     analyzeProgram(

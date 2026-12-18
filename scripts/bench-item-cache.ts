@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import '../web/bundled-platform-files.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { analyzeProgram } from '../src/module-check.ts';
+import { splitOptions } from '../src/check-options.ts';
 import { prepareProject } from '../src/platform-project.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
 import { countElaborations } from './count-elaborations.ts';
@@ -43,10 +44,13 @@ function measure(name: string, text: string, setup?: (cache: ItemCache) => void,
         const before = { ...cache.stats };
         const start = performance.now();
         const counted = countElaborations(() =>
-            analyzeProgram(prepared.root, {
-                ...prepared.moduleOptions,
-                itemCache: cached ? cache : undefined,
-            }),
+            analyzeProgram(
+                prepared.root,
+                splitOptions({
+                    ...prepared.moduleOptions,
+                    itemCache: cached ? cache : undefined,
+                }),
+            ),
         );
         times.push(performance.now() - start);
         elaborations = counted.elaborations;
@@ -60,7 +64,7 @@ function measure(name: string, text: string, setup?: (cache: ItemCache) => void,
 /** A cache holding what checking `text` leaves. */
 const filledBy = (text: string) => (cache: ItemCache) => {
     const prepared = prepare(text);
-    analyzeProgram(prepared.root, { ...prepared.moduleOptions, itemCache: cache });
+    analyzeProgram(prepared.root, splitOptions({ ...prepared.moduleOptions, itemCache: cache }));
 };
 
 const edit = (from: string, to: string) => {

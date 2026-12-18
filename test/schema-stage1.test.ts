@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { CompileError } from './backend/checked-source.ts';
 

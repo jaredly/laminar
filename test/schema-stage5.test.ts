@@ -6,7 +6,7 @@
 // `ConfigInput` JavaScript validator without application-specific parser or UI code.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { resolveApplicationSchema } from '../src/schema-js.ts';
 import { collectSchemaShapes, schemaFingerprint } from '../src/schema-shapes.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';

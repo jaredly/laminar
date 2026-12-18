@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
 
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { runtimeImports } from '../src/runtime-imports.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { captureUses } from '../src/frontend/captures.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { analyzeProgram, MemoryModuleHost } from '@/src/modules.ts';
+import { analyzeProgram, MemoryModuleHost } from '@/test/module-check.ts';
 import { validateBoundary, type HostedOperationInput } from '@/src/boundary/index.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import { bindingFile, boundaryEffectAliases, buildFixture } from './helpers.ts';

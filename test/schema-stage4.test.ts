@@ -5,7 +5,7 @@
 // generated Laminar codec. The parity cases run that codec on the reference evaluator, C
 // (sanitized and optimized), Go and TypeScript, and compare canonical data and error codes.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { generateSchemaArtifact } from '../src/schema-js.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 import { compareModuleBackends, moduleBackends } from './backend/module-backends.ts';

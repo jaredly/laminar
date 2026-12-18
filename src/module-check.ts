@@ -5,7 +5,7 @@ import { retainedTypeAliases } from './lowering/type-aliases.ts';
 import { analyzeUnit, backendError, settleRejection } from './frontend/unit-check.ts';
 import { CompileError } from './core/errors.ts';
 import { loadModuleGraph, type ModuleUnit } from './module-graph.ts';
-import { splitOptions, type SourceOptions } from './check-options.ts';
+import type { SplitOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
@@ -90,8 +90,8 @@ export type CheckedProgram = {
 };
 
 /** Check each file in its own scope, publishing successful interfaces only. */
-export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}): CheckedProgram {
-    const { graph: graphOptions, check, authority, itemCache } = splitOptions(options);
+export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
+    const { graph: graphOptions, check, authority, itemCache } = split;
     const graph = loadModuleGraph(root, { ...graphOptions, mode: check.mode, ints: check.ints });
     const builtinNames = builtinSourceNames();
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
@@ -1036,8 +1036,8 @@ export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}): C
 }
 
 /** Whole-program checking and verified IR, with the root file supplying the execution entry. */
-export function checkProgram(root: SourceUnit, options: SourceOptions = {}) {
-    return lowerCheckedProgram(analyzeProgram(root, options));
+export function checkProgram(root: SourceUnit, split: SplitOptions) {
+    return lowerCheckedProgram(analyzeProgram(root, split));
 }
 
 /** Lower a previously analyzed graph once, preserving source and nominal metadata. */
@@ -1077,12 +1077,9 @@ export function lowerCheckedProgram(checked: CheckedProgram) {
 }
 
 /** Run selection changes tests only: all reachable production definitions remain checked. */
-export function checkProgramTests(
-    root: SourceUnit,
-    options: SourceOptions & { dependencies?: boolean } = {},
-) {
-    const checked = analyzeProgram(root, options);
-    const units = options.dependencies ? checked.graph.order : [checked.graph.root];
+export function checkProgramTests(root: SourceUnit, split: SplitOptions, dependencies = false) {
+    const checked = analyzeProgram(root, split);
+    const units = dependencies ? checked.graph.order : [checked.graph.root];
     const nominalTypes = [
         ...new Map(
             [...checked.analyses.values()].flatMap((a) =>

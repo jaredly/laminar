@@ -21,8 +21,9 @@ import '../web/bundled-platform-files.ts';
 import { checkPlaygroundSource } from '../web/platform.ts';
 import { countElaborations } from './count-elaborations.ts';
 import { parseSource, programSource, type SourceOptions } from '../src/frontend.ts';
-import { loadModuleGraph, type GraphOptions } from '../src/modules.ts';
+import { loadModuleGraph } from '../src/modules.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
+import { splitOptions } from '../src/check-options.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
@@ -99,7 +100,7 @@ function playgroundCheck(): void {
  */
 function measureIteration(
     root: SourceUnit,
-    options: GraphOptions,
+    options: SourceOptions,
     backend: Backend,
     t: Timings,
     platformProgram?: TypedProgram,
@@ -109,7 +110,9 @@ function measureIteration(
     // The module graph load parses again, so its time includes the parse measured above.
     const [, graphMs] = timed(() => loadModuleGraph(root, options));
     t.graph = Math.max(0, graphMs - parseMs);
-    const [checked, analyzeMs] = timed(() => analyzeProgram(root, { ...options, itemCache }));
+    const [checked, analyzeMs] = timed(() =>
+        analyzeProgram(root, splitOptions({ ...options, itemCache })),
+    );
     t.check = Math.max(0, analyzeMs - graphMs);
     // With an item cache the program is lowered through it (so its units are cached units), and
     // a platform application's is assembled from that as the platform pipeline does, rather than

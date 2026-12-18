@@ -23,9 +23,9 @@ import {
     checkSource,
     resolvePolicy,
     programSource,
-    withPlatform,
     type SourceOptions,
 } from './frontend.ts';
+import { splitOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
@@ -515,8 +515,10 @@ export function compileLibrary(
 
 /** A single file is the one-unit graph, so its identities and ABI names are the graph's. */
 function checkedInput(source: string, options: SourceOptions) {
-    const resolved = withPlatform(options, 'compiling');
-    const checked = analyzeProgram(programSource(source, resolved), resolved);
+    const checked = analyzeProgram(
+        programSource(source, options),
+        splitOptions(options, 'compiling'),
+    );
     return {
         program: lowerCheckedProgram(checked),
         sources: checked.graph.sources,
