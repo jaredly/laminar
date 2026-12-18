@@ -258,6 +258,7 @@ ${entry}()
     return {
         ...prepared,
         root,
+        linkStart: assembled.layout.bodyStart,
         promptLayout: assembled.layout,
         packageRoot: defaultPlatformRoot,
         packageContents: { contract, consoleModule, driverModule, platformConfig, link },

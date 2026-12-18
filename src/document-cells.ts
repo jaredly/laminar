@@ -132,6 +132,40 @@ export function splitDocumentCells(source: string): DocumentCells | undefined {
     return { declarations, cells };
 }
 
+/**
+ * Blank every top-level expression of a source, keeping line breaks and therefore every offset.
+ * Test mode ignores top-level expressions (docs/plans/retire-implicit-main.md, decision 4): they
+ * are neither run nor type-checked, so a broken or slow one cannot fail or delay a test run.
+ * Items at or after `linkStart` are the platform's own text (its link source, or a prompt body)
+ * rather than the user's, and are kept. A source that does not parse cleanly is returned
+ * unchanged, since there is nothing to classify.
+ */
+export function blankExpressions(source: string, linkStart = source.length): string {
+    const spans = documentExpressionSpans(source, linkStart);
+    if (!spans.length) return source;
+    // One pass, so the result stays the same length as the source.
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const { start, end } of spans) {
+        parts.push(source.slice(cursor, start), blank(source.slice(start, end)));
+        cursor = end;
+    }
+    return parts.join('') + source.slice(cursor);
+}
+
+/** The spans of a source's top-level expressions before `linkStart`, in source order. */
+function documentExpressionSpans(source: string, linkStart: number) {
+    const parsed = parseSource(source);
+    if (!parsed.complete || parsed.diagnostics.length) return [];
+    const spans: { start: number; end: number }[] = [];
+    for (const item of parsed.items) {
+        if (item.kind !== 'valid' || item.span.start >= linkStart) continue;
+        if (isTopLevelExpression(item.value))
+            spans.push({ start: item.span.start, end: item.span.end });
+    }
+    return spans;
+}
+
 /** The platform contract's `main` signature, as written, for entry synthesis. */
 export type EntryContract = {
     /** The full signature, e.g. `() => ()` or `(Config, ~Canvas) => ()`. */

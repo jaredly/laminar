@@ -16,6 +16,9 @@ import { BackendDiagnostic } from './backend/target.ts';
 import type { Mode } from './frontend/mode.ts';
 import type { SourceOptions } from './frontend.ts';
 import type { SourceUnit } from './sources.ts';
+import { isHeader } from './frontend/ast.ts';
+import { blankExpressions } from './document-cells.ts';
+import { parseSource } from './parse.ts';
 
 export type { TestFailure } from './frontend.ts';
 export type TestReport = {
@@ -35,11 +38,36 @@ export type TestOptions = SourceOptions & {
     mode?: Mode;
     /** Run only the tests whose names contain this. */
     filter?: string;
+    /**
+     * Where platform-appended text begins in `source`, when the source is a linked application
+     * root; defaults to the end of `source`. Top-level expressions at or after it are kept.
+     */
+    linkStart?: number;
 } & TestHost;
 
-/** The tests and `rejects` blocks of a file whose names contain `filter`, in file order. */
+/**
+ * The tests and `rejects` blocks of a file whose names contain `filter`, in file order.
+ *
+ * Top-level expressions are blanked first (docs/plans/retire-implicit-main.md, decision 4): a test
+ * run ignores them, so one that cannot compile, or is slow, cannot fail or delay the run. The
+ * file must parse cleanly and be an application the CLI would assemble (header-less, or with an
+ * app header); anything else is checked as written. Only characters are replaced, so every offset
+ * of the tests and `rejects` blocks is unchanged.
+ */
 export function selectTests(source: string, mode?: Mode, filter = '', options: TestOptions = {}) {
-    return checkTests(source, { ...options, mode }).filter((test) => test.name.includes(filter));
+    const parsed = parseSource(source);
+    const headers = parsed.items.flatMap((item) =>
+        item.kind === 'valid' && isHeader(item.value) ? [item.value] : [],
+    );
+    // A header-less file (the bundled default platform) or a single app header is an
+    // application the CLI assembles. Other headers describe a platform package, not an
+    // application, and are checked as written.
+    const isApplication =
+        headers.length <= 1 && headers.every((header) => header.type === 'app-header');
+    const linkStart = options.linkStart ?? source.length;
+    const text =
+        isApplication && !parsed.diagnostics.length ? blankExpressions(source, linkStart) : source;
+    return checkTests(text, { ...options, mode }).filter((test) => test.name.includes(filter));
 }
 
 /** A `rejects` block is settled already. */

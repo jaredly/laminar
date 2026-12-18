@@ -116,7 +116,7 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
 - Complex because it touches module loading and the platform probe, and the diagnostics
   relabelling in `platform.ts` is subtle.
 
-### Phase 3: `laminar test` ignores expressions (simple)
+### Phase 3: `laminar test` ignores expressions (simple) (complete, see Log)
 
 - In the test path (`src/test-runner.ts`, `src/compiled-test-runner.ts`, CLI `test`), load with
   expressions blanked. Update the pinned test from phase 1.
@@ -413,3 +413,35 @@ Phase 2 must delete the `1 + 2` pin at line 79-92 at the same time it flips the 
   ./test/platforms/effect-identities.test.ts ./test/platforms/test-platform.test.ts
   ./test/modules.test.ts ./test/web-platforms.test.ts` (64 pass), `bun run typecheck`,
   `bun run format:check`.
+
+### Phase 3: `laminar test` ignores expressions
+
+- `src/document-cells.ts` gains `blankExpressions(source, linkStart)`: every top-level expression
+  before `linkStart` is replaced by spaces of its own length (line breaks kept, so every offset is
+  preserved); items at or after `linkStart` are the platform's own appended text and are kept.
+  `linkStart` defaults to the end of the source. A source that does not parse cleanly is returned
+  unchanged.
+- `src/test-runner.ts` `selectTests` blanks the document before `checkTests` when the file parses
+  cleanly and is an application the CLI would assemble (header-less, so the bundled default
+  platform, or a single `app` header). `TestOptions.linkStart` carries where platform-appended
+  text begins (default: end of source). Files with other headers (platform packages), or that do
+  not parse cleanly, are checked as written so their errors still report.
+- CLI test preparation (`cli/laminar.ts`, `runPlatformCommand`) also blanks top-level expressions
+  before `prepareProject`, so the project check never type-checks or rejects them; `runTests` and
+  `runCompiledTests` both go through `selectTests`, lowering only tests from the blanked source.
+- `PreparedPlatformProject` now exposes `linkStart`: `prepareProject` and `prepareDefaultPlatform`
+  report where appended link/prompt text starts in `root.text`, and the CLI test path passes it in
+  `TestOptions`. This keeps the platform's appended link (e.g. the test platform's
+  `fn platformRun() { main() ... }`) intact while blanking only the user's expressions.
+- `test/implicit-main.test.ts`: the decision-4 `it.failing` pin is now a passing `it`; a second
+  case covers an explicit-platform application with an explicit `main` and a broken expression
+  (which would otherwise be `platform/unreachable-top-level-expression`). Both exit 0 with empty
+  stderr and `1 passed, 0 failed`. The `platform/missing-requirement` report phase 1 saw on a
+  header-less file was the broken expression's `unbound-name` going through the platform probe;
+  blanking removes it.
+- `test/document-cells.test.ts`: tests cover in-place blanking with preserved offsets, keeping
+  platform text after `linkStart`, and leaving unparseable sources unchanged.
+- `docs/language-guide.md` (tests section): `laminar test` ignores top-level expressions.
+- Targeted verification: `bun test ./test/document-cells.test.ts ./test/implicit-main.test.ts`
+  (37 pass), plus the testing/platform suites listed in the preceding phases,
+  `bun run typecheck`, and `bun run format:check`.

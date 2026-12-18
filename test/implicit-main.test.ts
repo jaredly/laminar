@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSource } from '../src/parse.ts';
@@ -386,10 +386,21 @@ main()
     });
 });
 
-// Phase 1 of docs/plans/retire-implicit-main.md (decision 4). A broken top-level expression must not
-// fail `laminar test`. Expected to fail until phase 3 blanks expressions in the test path.
+// Phase 3 of docs/plans/retire-implicit-main.md (decision 4): a test run ignores top-level
+// expressions, so one that cannot compile cannot fail `laminar test`. This covers both a
+// header-less file (bundled default platform) and an explicit-platform application.
 describe('laminar test with a broken top-level expression (retire-implicit-main decision 4)', () => {
-    it.failing('does not fail the run for an expression that cannot compile', () => {
+    const cli = (args: string[]) => {
+        const { status, stdout, stderr, error } = spawnSync(
+            process.execPath,
+            [join(import.meta.dir, '../cli/laminar.ts'), ...args],
+            { encoding: 'utf8' },
+        );
+        if (error) throw error;
+        return { status, stdout, stderr };
+    };
+
+    it('does not fail the run for an expression that cannot compile', () => {
         const directory = mkdtempSync(join(tmpdir(), 'laminar-test-expr-'));
         try {
             const file = join(directory, 'tests.lm');
@@ -397,15 +408,37 @@ describe('laminar test with a broken top-level expression (retire-implicit-main 
                 file,
                 'fn double(x) { x * 2 }\ntest "doubles" { assert(double(2) == 4) }\nmissingName()\n',
             );
-            const { status, stdout, stderr, error } = spawnSync(
-                process.execPath,
-                [join(import.meta.dir, '../cli/laminar.ts'), 'test', file],
-                { encoding: 'utf8' },
+            const result = cli(['test', file]);
+            expect(result.stderr).toBe('');
+            expect(result.stdout).toContain('1 passed, 0 failed');
+            expect(result.status).toBe(0);
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    it('does not fail an explicit-platform application either', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'laminar-test-expr-'));
+        try {
+            // A platform app with an explicit main and a broken expression (which would otherwise
+            // be unreachable-top-level-expression); the expression is blanked, so the test runs.
+            cpSync(testPlatformDirectory, join(directory, 'platform'), { recursive: true });
+            const file = join(directory, 'tests.lm');
+            writeFileSync(
+                file,
+                [
+                    'app { pf: platform "./platform" }',
+                    'fn main() { () }',
+                    'fn double(x) { x * 2 }',
+                    'test "doubles" { assert(double(2) == 4) }',
+                    'missingName()',
+                    '',
+                ].join('\n'),
             );
-            if (error) throw error;
-            expect(stderr).toBe('');
-            expect(stdout).toContain('1 passed, 0 failed');
-            expect(status).toBe(0);
+            const result = cli(['test', file]);
+            expect(result.stderr).toBe('');
+            expect(result.stdout).toContain('1 passed, 0 failed');
+            expect(result.status).toBe(0);
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }

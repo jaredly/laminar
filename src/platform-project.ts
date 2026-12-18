@@ -314,6 +314,8 @@ function linkApplication(root: SourceUnit, platform: LocalPlatform, alias: strin
 
 export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> & {
     root: SourceUnit;
+    /** Offset in `root.text` where platform-appended text (link source, prompt) begins. */
+    linkStart: number;
     packageRoot: string;
     profile: BoundaryProfile;
     product: 'executable' | 'embedded';
@@ -361,6 +363,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.packageRoot,
             prepared.packageContents,
             memoryInputMaterializer({ files: defaultPlatformHostFiles }),
+            prepared.linkStart,
         );
     }
     const app = headerItems(application).find((h) => h.type === 'app-header');
@@ -419,14 +422,21 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         name,
         readText(join(packageRoot, `${name}.lm`), `module ${name}`),
     ]);
-    return attachAssembly(prepared, root, packageRoot, {
-        contract: contract.text,
-        // Canonical parsed config, not raw text: reformatting platform.json must not
-        // invalidate the cache, but any recipe change must.
-        config: JSON.parse(config.text),
-        modules: moduleSources,
-        link,
-    });
+    return attachAssembly(
+        prepared,
+        root,
+        packageRoot,
+        {
+            contract: contract.text,
+            // Canonical parsed config, not raw text: reformatting platform.json must not
+            // invalidate the cache, but any recipe change must.
+            config: JSON.parse(config.text),
+            modules: moduleSources,
+            link,
+        },
+        undefined,
+        linkStart,
+    );
 }
 
 function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
@@ -462,6 +472,7 @@ function attachAssembly(
     packageRoot: string,
     packageContents: object,
     materializer?: ReturnType<typeof diskInputMaterializer>,
+    linkStart: number = root.text.length,
 ): PreparedPlatformProject {
     const { adapter } = prepared;
     const { profile } = adapter;
@@ -516,6 +527,7 @@ function attachAssembly(
     return {
         ...prepared,
         root,
+        linkStart,
         packageRoot,
         profile,
         product: adapter.product ?? (isBrowserProfile(profile) ? 'embedded' : 'executable'),

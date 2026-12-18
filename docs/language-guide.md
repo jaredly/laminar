@@ -894,7 +894,8 @@ rejects "use-after-move" {
 that code is refused, independently of deferred runtime error policy. An optional second string
 matches diagnostic message text. Imported module tests retain access to their own private
 helpers. Run `bun run laminar test main.lm --dependencies --type-errors strict` to include
-reachable dependency tests.
+reachable dependency tests. `laminar test` ignores top-level expressions altogether: they are
+neither type-checked nor run, so a broken or slow one cannot fail or delay a test run.
 
 ## Platforms and host operations
 

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { matchDocumentCells, splitDocumentCells } from '../src/document-cells.ts';
+import { blankExpressions, matchDocumentCells, splitDocumentCells } from '../src/document-cells.ts';
 import { runHotCli } from '../src/hot/cli.ts';
 import { createHotSession, type HotStep } from '../src/hot/session.ts';
 import { checkPlaygroundSource, playgroundPromptChecker } from '../web/platform.ts';
@@ -25,6 +25,43 @@ Console.print("hi")  // trailing note
 const two = 2
 f(two)
 `;
+
+// Phase 3 of docs/plans/retire-implicit-main.md (decision 4): `laminar test` ignores
+// top-level expressions by checking a copy with them blanked.
+describe('blankExpressions', () => {
+    const helpers = `// helpers
+fn f(x) { x + 1 }
+`;
+    const expressions = `f(1)
+
+Console.print("hi")
+const two = 2
+f(two)
+`;
+    const appHeader = 'app { pf: platform "../" }\n';
+    const link = 'fn platformRun() { driver() }\n()\n';
+
+    it('blanks the expressions, keeps every offset, and keeps platform text', () => {
+        const authored = helpers + expressions;
+        const blanked = blankExpressions(authored, authored.length);
+        // Only the expression region differs, character for character in place.
+        expect(blanked).toBe(helpers + '    \n\n                   \nconst two = 2\n      \n');
+        expect(blanked.length).toBe(authored.length);
+        const withPlatform = blankExpressions(
+            appHeader + authored + link,
+            appHeader.length + authored.length,
+        );
+        expect(withPlatform).toBe(appHeader + blanked + link);
+    });
+
+    it('leaves a source that does not parse cleanly as written', () => {
+        const source = 'fn f(x) { x\nf(1)\n';
+        expect(blankExpressions(source, source.length)).toBe(source);
+        expect(blankExpressions('fn f(x) { x }\n', 'fn f(x) { x }\n'.length)).toBe(
+            'fn f(x) { x }\n',
+        );
+    });
+});
 
 describe('splitDocumentCells', () => {
     it('blanks each expression in place and records its span', () => {

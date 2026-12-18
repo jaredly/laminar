@@ -5,7 +5,7 @@ import {
     compileWasmSource,
 } from '../src/compiler-core.ts';
 import { defaultPlatformSelection, usesDefaultPlatform } from '../src/default-platform.ts';
-import { splitDocumentCells } from '../src/document-cells.ts';
+import { blankExpressions, splitDocumentCells } from '../src/document-cells.ts';
 import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
@@ -638,7 +638,9 @@ async function main(argv: string[]): Promise<number> {
             }
             const plainRequest: PlatformProjectRequest = {
                 file,
-                text: source,
+                // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
+                // project check never type-checks or runs them.
+                text: args.command === 'test' ? blankExpressions(source) : source,
                 sourceId: canonical,
                 target,
                 adapterId: args.adapter,
@@ -678,6 +680,7 @@ async function main(argv: string[]): Promise<number> {
                     ...project.moduleOptions,
                     platformSelection: project.selection,
                     source: { id: project.root.id, path: project.root.path },
+                    linkStart: project.linkStart,
                     dependencies: args.dependencies,
                     filter: args.filter,
                     ...nodeHost(),
