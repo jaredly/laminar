@@ -39,3 +39,8 @@ without a hand-written mapping.
 ## Depends on
 
 02, 03 and 04 (all landed).
+
+## Plan
+
+The implementation plan is
+[`docs/plans/platform-unions-07-boundary-option.md`](../plans/platform-unions-07-boundary-option.md).
