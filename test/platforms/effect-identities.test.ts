@@ -1,9 +1,23 @@
 import { expect, test } from 'bun:test';
-import { analyzeProgram, checkProgram, MemoryModuleHost } from '@/test/module-check.ts';
+import { analyzeProgram, MemoryModuleHost } from '@/test/module-check.ts';
+import {
+    analyzeProgram as analyzeSplitProgram,
+    checkProgram as checkSplitProgram,
+} from '@/src/modules.ts';
+import type { CheckOptions, SplitOptions } from '@/src/check-options.ts';
 import { platformModuleOptions, type LocalPlatform } from '@/src/platform.ts';
 import { declarationIdentity } from '@/src/frontend/identity.ts';
 import { EFFECT_INTERFACE_VERSION, effectPrinter, writeEffects } from '@/src/effects.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
+const split = (
+    parts: ReturnType<typeof platformModuleOptions>,
+    check: CheckOptions = {},
+): SplitOptions => ({
+    graph: parts.graph,
+    check,
+    authority: parts.authority,
+    itemCache: undefined,
+});
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const declaration = `type Hidden := {}
 impl Hidden { effect Secret }
@@ -33,7 +47,7 @@ function checked(
         '/app',
         new MemoryModuleHost({ [`${p.root}/Console.lm`]: file }),
     );
-    return analyzeProgram(root(text), { ...options, typeErrors: mode, mode: 'dual' });
+    return analyzeSplitProgram(root(text), split(options, { typeErrors: mode, mode: 'dual' }));
 }
 const effect = (c: ReturnType<typeof checked>) =>
     (c.hostedDeclarations[0]!.type as any).effects.names[0] as string;
@@ -78,7 +92,7 @@ fn main() { let output = Console.line
         '/app',
         new MemoryModuleHost({ '/pf/Console.lm': declaration }),
     );
-    const program = checkProgram(root(text), { ...options, mode: 'dual' });
+    const program = checkSplitProgram(root(text), split(options, { mode: 'dual' }));
     expect(() => verifyTypedProgram(program)).not.toThrow();
     expect(JSON.stringify(program)).toContain(effect(c));
     const analyses = [...c.analyses.values()];
@@ -139,11 +153,13 @@ test('checked effect interfaces round trip with identities and reject old format
         new MemoryModuleHost({ '/pf/Console.lm': declaration }),
     );
     const text = 'import pf.Console as C\nf :: () ={!C.Output}> ()\nfn f() ()';
-    expect(() =>
-        analyzeProgram(root(text), { ...options, moduleInterfaces: interfaces }),
-    ).not.toThrow();
+    const withInterfaces = (splitOptions: SplitOptions): SplitOptions => ({
+        ...splitOptions,
+        graph: { ...splitOptions.graph, moduleInterfaces: interfaces },
+    });
+    expect(() => analyzeSplitProgram(root(text), withInterfaces(split(options)))).not.toThrow();
     for (const iface of interfaces.values()) iface.effectInterfaceVersion = 1;
-    expect(() => analyzeProgram(root(text), { ...options, moduleInterfaces: interfaces })).toThrow(
+    expect(() => analyzeSplitProgram(root(text), withInterfaces(split(options)))).toThrow(
         'effect interface version',
     );
 });

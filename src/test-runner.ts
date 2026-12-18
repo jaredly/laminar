@@ -5,7 +5,7 @@ import { backendError } from './frontend/unit-check.ts';
 import { excerpt, locate } from './diagnostics.ts';
 import {
     CompileError,
-    checkTests,
+    programSource,
     type Diagnostic,
     type CheckedRejection,
     type CheckedTest,
@@ -13,6 +13,8 @@ import {
     type TestFailure,
 } from './frontend.ts';
 import { BackendDiagnostic } from './backend/target.ts';
+import { splitOptions, type SplitOptions } from './check-options.ts';
+import { checkProgramTests } from './modules.ts';
 import type { Mode } from './frontend/mode.ts';
 import type { SourceOptions } from './frontend.ts';
 import type { SourceUnit } from './sources.ts';
@@ -33,20 +35,26 @@ export type TestReport = {
 /** The host services the reference evaluator takes from whoever runs the tests. */
 export type TestHost = Pick<ReferenceOptions, 'seed' | 'writeFileSync' | 'maxSteps'>;
 
-export type TestOptions = SourceOptions & {
-    dependencies?: boolean;
-    mode?: Mode;
-    /** Run only the tests whose names contain this. */
-    filter?: string;
+/** Entry-only inputs of a test selection, beside the split check options. */
+export type TestEntryOptions = {
+    /** Identity of the root source checked; defaults to an anonymous `<source>.lm`. */
+    source?: Pick<SourceUnit, 'id' | 'path'>;
     /**
      * Where platform-appended text begins in `source`, when the source is a linked application
      * root; defaults to the end of `source`. Top-level expressions at or after it are kept.
      */
     linkStart?: number;
-} & TestHost;
+    /** Run only the tests whose names contain this. */
+    filter?: string;
+    /** Also include tests declared by imported dependencies. */
+    dependencies?: boolean;
+};
+
+export type TestOptions = SourceOptions & TestEntryOptions & TestHost;
 
 /**
- * The tests and `rejects` blocks of a file whose names contain `filter`, in file order.
+ * The tests and `rejects` blocks of a file whose names contain `filter`, in file order, with
+ * already-split check options.
  *
  * Top-level expressions are blanked first (docs/done/retire-implicit-main.md, decision 4): a test
  * run ignores them, so one that cannot compile, or is slow, cannot fail or delay the run. The
@@ -54,7 +62,11 @@ export type TestOptions = SourceOptions & {
  * app header); anything else is checked as written. Only characters are replaced, so every offset
  * of the tests and `rejects` blocks is unchanged.
  */
-export function selectTests(source: string, mode?: Mode, filter = '', options: TestOptions = {}) {
+export function selectTestsSplit(
+    source: string,
+    split: SplitOptions,
+    options: TestEntryOptions = {},
+): (CheckedTest | CheckedRejection)[] {
     const parsed = parseSource(source);
     const headers = parsed.items.flatMap((item) =>
         item.kind === 'valid' && isHeader(item.value) ? [item.value] : [],
@@ -67,7 +79,17 @@ export function selectTests(source: string, mode?: Mode, filter = '', options: T
     const linkStart = options.linkStart ?? source.length;
     const text =
         isApplication && !parsed.diagnostics.length ? blankExpressions(source, linkStart) : source;
-    return checkTests(text, { ...options, mode }).filter((test) => test.name.includes(filter));
+    return checkProgramTests(
+        programSource(text, { source: options.source }),
+        split,
+        options.dependencies,
+    ).filter((test) => test.name.includes(options.filter ?? ''));
+}
+
+export function selectTests(source: string, mode?: Mode, filter = '', options: TestOptions = {}) {
+    const split = splitOptions({ ...options, mode }, 'test checking');
+    const { source: identity, linkStart, dependencies } = options;
+    return selectTestsSplit(source, split, { source: identity, linkStart, filter, dependencies });
 }
 
 /** A `rejects` block is settled already. */
@@ -75,15 +97,47 @@ export const isRejection = (test: CheckedTest | CheckedRejection): test is Check
     !('program' in test);
 
 /**
- * One report for each test and `rejects` block, in the order of the file.
+ * One report for each test and `rejects` block, in the order of the file, with already-split
+ * check options.
  * Each test runs in an evaluator of its own, and escaping checked errors fail only that test. Input reads see
  * the end of input. A file that does not check throws a `CompileError`.
  */
-export function runTests(source: string, options: TestOptions = {}): TestReport[] {
-    const { mode, filter, ...host } = options;
-    return selectTests(source, mode, filter, options).map((test) =>
+export function runTestsSplit(
+    source: string,
+    split: SplitOptions,
+    options: TestEntryOptions & TestHost = {},
+): TestReport[] {
+    const { source: identity, linkStart, filter, dependencies, ...host } = options;
+    return selectTestsSplit(source, split, {
+        source: identity,
+        linkStart,
+        filter,
+        dependencies,
+    }).map((test) =>
         isRejection(test) ? { ...test, output: '' } : runOnReference(source, test, host),
     );
+}
+
+export function runTests(source: string, options: TestOptions = {}): TestReport[] {
+    const split = splitOptions(options, 'test checking');
+    const {
+        source: identity,
+        linkStart,
+        filter,
+        dependencies,
+        seed,
+        writeFileSync,
+        maxSteps,
+    } = options;
+    return runTestsSplit(source, split, {
+        source: identity,
+        linkStart,
+        filter,
+        dependencies,
+        seed,
+        writeFileSync,
+        maxSteps,
+    });
 }
 
 export function runOnReference(source: string, test: CheckedTest, host: TestHost): TestReport {

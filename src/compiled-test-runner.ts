@@ -4,19 +4,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCompiled, compileProgram, CompileError } from './compiler.ts';
+import { splitOptions, type SplitOptions } from './check-options.ts';
 import type { TargetConfig } from './backend/target.ts';
 import type { CheckedTest } from './frontend.ts';
 import {
     isRejection,
-    selectTests,
+    selectTestsSplit,
     testResult,
     trapFailure,
+    type TestEntryOptions,
     type TestOptions,
     type TestReport,
 } from './test-runner.ts';
 import { mergeTestPrograms } from './typed-ir/merge-programs.ts';
 
-export type CompiledTestOptions = TestOptions & {
+/** Entry-only inputs of a compiled test run, beside the split check options. */
+export type CompiledTestEntryOptions = TestEntryOptions & {
     target: TargetConfig;
     optimize?: boolean;
     sanitize?: boolean;
@@ -24,13 +27,19 @@ export type CompiledTestOptions = TestOptions & {
     timeout?: number;
 };
 
+export type CompiledTestOptions = TestOptions & CompiledTestEntryOptions;
+
 /**
  * The tests are built into one program, which is run once for each of them, so a checked failure
  * ends only that test. If that program cannot be built, each test is built as a program of its
  * own, so something the target does not support fails only the tests that use it.
  */
-export function runCompiledTests(source: string, options: CompiledTestOptions): TestReport[] {
-    const selected = selectTests(source, options.mode, options.filter, options);
+export function runCompiledTestsSplit(
+    source: string,
+    split: SplitOptions,
+    options: CompiledTestEntryOptions,
+): TestReport[] {
+    const selected = selectTestsSplit(source, split, options);
     const tests = selected.filter((test): test is CheckedTest => !isRejection(test));
     const built = tests.length ? buildTogether(source, tests, options) : undefined;
     try {
@@ -47,13 +56,37 @@ export function runCompiledTests(source: string, options: CompiledTestOptions): 
     }
 }
 
+export function runCompiledTests(source: string, options: CompiledTestOptions): TestReport[] {
+    const split = splitOptions(options, 'test checking');
+    const {
+        source: identity,
+        linkStart,
+        filter,
+        dependencies,
+        target,
+        optimize,
+        sanitize,
+        timeout,
+    } = options;
+    return runCompiledTestsSplit(source, split, {
+        source: identity,
+        linkStart,
+        filter,
+        dependencies,
+        target,
+        optimize,
+        sanitize,
+        timeout,
+    });
+}
+
 type Built = ReturnType<typeof buildCompiled>;
 
 /** One program for all the tests, or nothing if the target refuses some part of it. */
 function buildTogether(
     source: string,
     tests: readonly CheckedTest[],
-    options: CompiledTestOptions,
+    options: CompiledTestEntryOptions,
 ): Built | undefined {
     const { target } = options;
     const directory = mkdtempSync(join(tmpdir(), 'laminar-build-'));
@@ -72,7 +105,11 @@ function buildTogether(
     }
 }
 
-function runAlone(source: string, test: CheckedTest, options: CompiledTestOptions): TestReport {
+function runAlone(
+    source: string,
+    test: CheckedTest,
+    options: CompiledTestEntryOptions,
+): TestReport {
     const { name, location } = test,
         { target } = options;
     let built: Built;
@@ -110,7 +147,7 @@ function runBuilt(
     args: readonly string[],
     source: string,
     test: CheckedTest,
-    { timeout = 10_000 }: CompiledTestOptions,
+    { timeout = 10_000 }: CompiledTestEntryOptions,
 ): TestReport {
     const { name, location } = test;
     const ran = spawnSync(built.command, [...built.args, ...args], {

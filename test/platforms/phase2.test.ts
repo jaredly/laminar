@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { analyzeProgram, MemoryModuleHost } from '@/test/module-check.ts';
+import { analyzeProgram as analyzeProgramSplit } from '@/src/modules.ts';
+import type { SplitOptions } from '@/src/check-options.ts';
 import {
     checkPlatformApplication,
     loadPlatformConfig,
@@ -27,11 +29,16 @@ const files = {
     '/pf/Private.lm': 'type Private := {}',
     '/app/Settings.lm': 'type Settings := Int',
 };
+function splitOf(parts: ReturnType<typeof platformModuleOptions>): SplitOptions {
+    return { graph: parts.graph, check: {}, authority: parts.authority, itemCache: undefined };
+}
 function check(text: string, aliases = {}) {
     return checkPlatformApplication(
         source(text),
         platform,
-        platformModuleOptions(platform, 'pf', '/app', new MemoryModuleHost(files, aliases)),
+        splitOf(
+            platformModuleOptions(platform, 'pf', '/app', new MemoryModuleHost(files, aliases)),
+        ),
     );
 }
 const app = 'import pf.Console\nimport ./Settings as Config\nfn main() { 42 }';
@@ -288,17 +295,19 @@ test('wrong required value interfaces report an application source position', ()
 
 test('local package identities survive relocation independently of adapter and physical path', () => {
     const root = source('import pf.Console\nfn main() { 0 }');
-    const original = analyzeProgram(
+    const original = analyzeProgramSplit(
         root,
-        platformModuleOptions(platform, 'pf', '/app', new MemoryModuleHost(files)),
+        splitOf(platformModuleOptions(platform, 'pf', '/app', new MemoryModuleHost(files))),
     );
-    const relocated = analyzeProgram(
+    const relocated = analyzeProgramSplit(
         root,
-        platformModuleOptions(
-            { ...platform, root: '/cache/cli' },
-            'pf',
-            '/app',
-            new MemoryModuleHost({ '/cache/cli/Console.lm': files['/pf/Console.lm'] }),
+        splitOf(
+            platformModuleOptions(
+                { ...platform, root: '/cache/cli' },
+                'pf',
+                '/app',
+                new MemoryModuleHost({ '/cache/cli/Console.lm': files['/pf/Console.lm'] }),
+            ),
         ),
     );
     expect(original.graph.root.imports[0]!.target.source.id).toBe(

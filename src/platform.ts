@@ -21,11 +21,10 @@ import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 import {
     analyzeProgram,
     type CheckedProgram,
-    type SourceOptions,
     type ModuleHost,
     ModuleHostError,
 } from './modules.ts';
-import { splitOptions, type SplitOptions } from './check-options.ts';
+import type { GraphOptions, PlatformAuthority, SplitOptions } from './check-options.ts';
 import {
     importFilename,
     normalizeModulePath,
@@ -440,6 +439,12 @@ export function selectPlatformAdapter(
         );
     return adapter;
 }
+/** The graph and platform-authority parts a platform package contributes to checking. */
+export type PlatformModuleOptions = {
+    graph: GraphOptions;
+    authority: PlatformAuthority;
+};
+
 /** Validate lexical paths and the host's canonical paths, so symlinks cannot grant access. */
 export function platformModuleOptions(
     platform: LocalPlatform,
@@ -455,9 +460,9 @@ export function platformModuleOptions(
     linkedModules: readonly string[] = [],
     /** The application root source that receives the injected link imports. */
     linkedImporter?: string,
-    entry?: SourceOptions['entry'],
+    entry?: GraphOptions['entry'],
     applicationImports: 'package' | 'filesystem' = 'package',
-): SourceOptions {
+): PlatformModuleOptions {
     const inside = (path: string, root: string) =>
         normalizeModulePath(path).startsWith(normalizeModulePath(root).replace(/\/$/, '') + '/');
     const root = normalizeModulePath(platform.root);
@@ -466,57 +471,65 @@ export function platformModuleOptions(
         linked.has(name) && (linkedImporter === undefined || importerId === linkedImporter);
     const owners = new Map<string, boolean>(packageSources.map((s) => [s.id, true]));
     return {
-        host,
-        platformSelected: true,
-        entry,
-        authorizeHosted: (source) => owners.get(source.id) === true,
-        resolveImport(request) {
-            const owned = owners.get(request.importer.id) === true;
-            const match = /^([a-z][a-zA-Z0-9_]*)\.([A-Z][a-zA-Z0-9_']*)$/.exec(request.path);
-            let path = request.path;
-            let sourceRoot = owned ? root : applicationRoot;
-            if (match) {
-                if (match[1] !== alias)
-                    throw new ModuleHostError('import-path', `Unknown package ${match[1]}`);
-                if (
-                    !owned &&
-                    !platform.exposes.includes(match[2]!) &&
-                    !linkedFrom(request.importer.id, match[2]!)
-                )
-                    throw new ModuleHostError('import-path', `Private platform module ${match[2]}`);
-                path = match[2]!;
-                sourceRoot = root;
-            }
-            const owner = !!match || owned;
-            const filename = importFilename(path, request.importer.path, sourceRoot);
-            // Bundled applications keep ordinary filesystem imports (including ../). The
-            // platform's own sources still require a qualified import and package authority.
-            const allowed = (p: string) =>
-                owner
-                    ? inside(p, root)
-                    : !inside(p, root) &&
-                      (applicationImports === 'filesystem' || inside(p, applicationRoot));
-            if (!allowed(filename))
-                throw new ModuleHostError('import-path', `Import escapes package: ${request.path}`);
-            let loaded = host.load({ ...request, path, sourceRoot });
-            if (!allowed(loaded.path))
-                throw new ModuleHostError(
-                    'import-path',
-                    `Canonical import escapes package: ${request.path}`,
-                );
-            if (owner)
-                loaded = {
-                    ...loaded,
-                    id: `package/${encodeURIComponent(platform.id)}/${normalizeModulePath(loaded.path).slice(root.length + 1)}`,
-                };
-            if (owners.has(loaded.id) && owners.get(loaded.id) !== owner)
-                throw new ModuleHostError(
-                    'import-path',
-                    'Canonical module belongs to another package',
-                );
-            owners.set(loaded.id, owner);
-            return loaded;
+        graph: {
+            host,
+            entry,
+            authorizeHosted: (source) => owners.get(source.id) === true,
+            resolveImport(request) {
+                const owned = owners.get(request.importer.id) === true;
+                const match = /^([a-z][a-zA-Z0-9_]*)\.([A-Z][a-zA-Z0-9_']*)$/.exec(request.path);
+                let path = request.path;
+                let sourceRoot = owned ? root : applicationRoot;
+                if (match) {
+                    if (match[1] !== alias)
+                        throw new ModuleHostError('import-path', `Unknown package ${match[1]}`);
+                    if (
+                        !owned &&
+                        !platform.exposes.includes(match[2]!) &&
+                        !linkedFrom(request.importer.id, match[2]!)
+                    )
+                        throw new ModuleHostError(
+                            'import-path',
+                            `Private platform module ${match[2]}`,
+                        );
+                    path = match[2]!;
+                    sourceRoot = root;
+                }
+                const owner = !!match || owned;
+                const filename = importFilename(path, request.importer.path, sourceRoot);
+                // Bundled applications keep ordinary filesystem imports (including ../). The
+                // platform's own sources still require a qualified import and package authority.
+                const allowed = (p: string) =>
+                    owner
+                        ? inside(p, root)
+                        : !inside(p, root) &&
+                          (applicationImports === 'filesystem' || inside(p, applicationRoot));
+                if (!allowed(filename))
+                    throw new ModuleHostError(
+                        'import-path',
+                        `Import escapes package: ${request.path}`,
+                    );
+                let loaded = host.load({ ...request, path, sourceRoot });
+                if (!allowed(loaded.path))
+                    throw new ModuleHostError(
+                        'import-path',
+                        `Canonical import escapes package: ${request.path}`,
+                    );
+                if (owner)
+                    loaded = {
+                        ...loaded,
+                        id: `package/${encodeURIComponent(platform.id)}/${normalizeModulePath(loaded.path).slice(root.length + 1)}`,
+                    };
+                if (owners.has(loaded.id) && owners.get(loaded.id) !== owner)
+                    throw new ModuleHostError(
+                        'import-path',
+                        'Canonical module belongs to another package',
+                    );
+                owners.set(loaded.id, owner);
+                return loaded;
+            },
         },
+        authority: { selected: true },
     };
 }
 
@@ -631,11 +644,10 @@ function uncaughtMain(
 export function checkPlatformApplication(
     root: SourceUnit,
     platform: LocalPlatform,
-    options: SourceOptions,
+    split: SplitOptions,
     /** Where the compiler-appended driver call starts; text from here on is not the user's. */
-    generatedStart: number | undefined = options.entry?.linkStart,
+    generatedStart: number | undefined = split.graph.entry?.linkStart,
 ) {
-    const split = splitOptions(options);
     let prefix = 'platformCheck';
     while (root.text.includes(prefix)) prefix += 'Internal';
     const inProbe = (d: Diagnostic) =>
@@ -935,7 +947,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         const { loc = 0, end } = type as { loc?: number; end?: number };
         return input.contract.text.slice(loc, end);
     };
-    const options = platformModuleOptions(
+    const parts = platformModuleOptions(
         platform,
         alias,
         input.sourceRoot ?? moduleDirectory(input.root.path),
@@ -958,9 +970,10 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             : undefined,
         bundled ? 'filesystem' : 'package',
     );
+    const graph = parts.graph;
     const extras = modules.map((name) => {
         try {
-            return options.resolveImport!({
+            return graph.resolveImport!({
                 path: `${alias}.${name}`,
                 importer: input.contract,
                 sourceRoot: expectedRoot,
@@ -972,24 +985,19 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     });
     // Private inventory modules are loaded with compiler package authority, independently of
     // application imports. They are still invisible to source outside this package.
-    options.additionalSources = extras;
-    options.validateHeaders = (source, found) => {
+    graph.additionalSources = extras;
+    graph.validateHeaders = (source, found) => {
         if (source.id !== input.root.id || found.length !== 1 || found[0]?.type !== 'app-header')
             fail(source, 'header-context', 'Only the application root may select a platform');
         headerItems(source);
     };
-    options.mode = input.mode;
-    options.ints = input.ints;
-    options.typeErrors = input.typeErrors ?? 'strict';
-    options.onTypeErrors = input.onTypeErrors;
-    options.itemCache = input.itemCache;
     // Contract type names resolve in the platform scope, independently of application
     // spelling. Fresh compiler-only aliases cannot be named by application source.
     let contractPrefix = 'PlatformContract';
     while (input.root.text.includes(contractPrefix)) contractPrefix += 'Internal';
-    options.rootImports = extras.flatMap((source, i) => {
+    graph.rootImports = extras.flatMap((source, i) => {
         const name = modules[i]!;
-        const imports: NonNullable<SourceOptions['rootImports']>[number][] = [
+        const imports: NonNullable<GraphOptions['rootImports']>[number][] = [
             { source, alias: `${contractPrefix}${i}` },
         ];
         if (bundled && platform.exposes.includes(name))
@@ -1087,11 +1095,21 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             scheme: serviceScheme(binding.service, binding.effects, input.mode === 'dual'),
             service: binding.service,
         });
-    options.serviceBindings = compilerBindings;
+    let split: SplitOptions = {
+        graph,
+        check: {
+            mode: input.mode,
+            ints: input.ints,
+            typeErrors: input.typeErrors ?? 'strict',
+            onTypeErrors: input.onTypeErrors,
+        },
+        authority: { ...parts.authority, serviceBindings: compilerBindings },
+        itemCache: input.itemCache,
+    };
     let checked = checkPlatformApplication(
         input.root,
         contractPlatform,
-        options,
+        split,
         input.generatedStart ?? input.linkStart,
     );
     checked.graph.sources.add(input.contract);
@@ -1176,25 +1194,32 @@ export function preparePlatformProject(input: PlatformProjectInput) {
                 .filter(([name]) => name.startsWith('@'))
                 .map(([, value]) => value),
         );
-        options.serviceBindings = new Map(
-            [...compilerBindings].map(([name, binding]) => {
-                const value = values.find((v) => v.definition === binding.definition);
-                if (!value) fail(input.config, 'runtime-services', `No checked task slot ${name}`);
-                return [
-                    name,
-                    {
-                        definition: binding.definition,
-                        scheme: value.scheme,
-                        service: (binding as { service?: string }).service,
-                        validated: true as const,
-                    },
-                ];
-            }),
-        );
+        split = {
+            ...split,
+            authority: {
+                ...split.authority,
+                serviceBindings: new Map(
+                    [...compilerBindings].map(([name, binding]) => {
+                        const value = values.find((v) => v.definition === binding.definition);
+                        if (!value)
+                            fail(input.config, 'runtime-services', `No checked task slot ${name}`);
+                        return [
+                            name,
+                            {
+                                definition: binding.definition,
+                                scheme: value.scheme,
+                                service: (binding as { service?: string }).service,
+                                validated: true as const,
+                            },
+                        ];
+                    }),
+                ),
+            },
+        };
         checked = checkPlatformApplication(
             input.root,
             contractPlatform,
-            options,
+            split,
             input.generatedStart ?? input.linkStart,
         );
         checked.graph.sources.add(input.contract);
@@ -1380,13 +1405,13 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         authorizedResources: [...authorizedResources].sort(),
         spec,
         runtimeAuthority,
-        /** Module-graph options of this selection, for callers that check more source with it. */
-        moduleOptions: options,
+        /** Split check options of this selection, for callers that check more source with it. */
+        moduleOptions: split,
         selection: freezePlatformSelection({
             ownerId: platform.id,
             authority: structuredClone(runtimeAuthority),
             bindings: new Map(
-                [...(options.serviceBindings ?? [])]
+                [...(split.authority.serviceBindings ?? [])]
                     .filter(([name]) => !name.startsWith('#runtime/'))
                     .map(([name, binding]) => [name, { ...binding, validated: true as const }]),
             ),

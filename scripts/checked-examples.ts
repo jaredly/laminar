@@ -85,10 +85,7 @@ export function checkExample(source: string, path: string, file: string, itemCac
             typeErrors: 'defer',
             resolveTarget: contractCheckTarget,
         });
-        return analyzeProgram(
-            prepared.root,
-            splitOptions({ ...prepared.moduleOptions, itemCache }),
-        );
+        return analyzeProgram(prepared.root, { ...prepared.moduleOptions, itemCache });
     }
     const options: SourceOptions = {
         source: { id: basename(file), path: file },

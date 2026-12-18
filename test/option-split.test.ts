@@ -87,10 +87,14 @@ test('checkPlatformApplication passes the selection and aliases to the checker',
         text: `fn main() { ${source}\n 1 }`,
     };
     gap(() =>
-        checkPlatformApplication(root, platform, {
-            platformSelection: selection,
-            effectAliases,
-            host: new MemoryModuleHost({ '/pf/Console.lm': 'type Console := {}' }),
-        }),
+        checkPlatformApplication(
+            root,
+            platform,
+            splitOptions({
+                platformSelection: selection,
+                effectAliases,
+                host: new MemoryModuleHost({ '/pf/Console.lm': 'type Console := {}' }),
+            }),
+        ),
     );
 });

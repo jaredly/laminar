@@ -165,7 +165,7 @@ Run: `bun run typecheck`, `bun test ./test/option-split.test.ts ./test/modules.t
 ./test/item-cache.test.ts ./test/checker-cache.test.ts ./test/deferred-type-errors.test.ts`, plus the
 platform tests that exercise `checkPlatformApplication` (grep for it).
 
-### 3. Platform builders return parts — complex
+### 3. Platform builders return parts — complex — complete
 `src/platform.ts` returns `{ graph, authority }` and drops the `platformSelected: true` bag. Update
 `PlatformProjectInput` consumers, `default-platform.ts` and `web/bundled-platforms.ts`. Check that
 `itemCache` still threads through unchanged. Do not touch its keys or its home; step 7 moves it.

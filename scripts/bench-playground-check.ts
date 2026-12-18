@@ -23,7 +23,7 @@ import { countElaborations } from './count-elaborations.ts';
 import { parseSource, programSource, type SourceOptions } from '../src/frontend.ts';
 import { loadModuleGraph } from '../src/modules.ts';
 import { analyzeProgram, lowerCheckedProgram } from '../src/module-check.ts';
-import { splitOptions } from '../src/check-options.ts';
+import { splitOptions, type SplitOptions } from '../src/check-options.ts';
 import { ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
@@ -100,7 +100,7 @@ function playgroundCheck(): void {
  */
 function measureIteration(
     root: SourceUnit,
-    options: SourceOptions,
+    options: SplitOptions,
     backend: Backend,
     t: Timings,
     platformProgram?: TypedProgram,
@@ -108,11 +108,15 @@ function measureIteration(
     const [, parseMs] = timed(() => parseSource(root.text));
     t.parse = parseMs;
     // The module graph load parses again, so its time includes the parse measured above.
-    const [, graphMs] = timed(() => loadModuleGraph(root, options));
-    t.graph = Math.max(0, graphMs - parseMs);
-    const [checked, analyzeMs] = timed(() =>
-        analyzeProgram(root, splitOptions({ ...options, itemCache })),
+    const [, graphMs] = timed(() =>
+        loadModuleGraph(root, {
+            ...options.graph,
+            mode: options.check.mode,
+            ints: options.check.ints,
+        }),
     );
+    t.graph = Math.max(0, graphMs - parseMs);
+    const [checked, analyzeMs] = timed(() => analyzeProgram(root, { ...options, itemCache }));
     t.check = Math.max(0, analyzeMs - graphMs);
     // With an item cache the program is lowered through it (so its units are cached units), and
     // a platform application's is assembled from that as the platform pipeline does, rather than
@@ -194,7 +198,8 @@ function measureExample(file: string, backend: Backend): ChildResult {
         typeErrors: 'defer',
     };
     const root = programSource(text, options);
-    return iterate((t) => measureIteration(root, options, backend, t));
+    const split = splitOptions(options);
+    return iterate((t) => measureIteration(root, split, backend, t));
 }
 
 /** Parent side: runs each (example, backend) in a fresh child process so iteration 1 is cold. */

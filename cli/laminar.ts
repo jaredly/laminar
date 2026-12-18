@@ -86,8 +86,8 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { readLine } from '../src/hot/node-terminal.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
-import { formatReports, runTests } from '../src/test-runner.ts';
-import { runCompiledTests } from '../src/compiled-test-runner.ts';
+import { formatReports, runTests, runTestsSplit } from '../src/test-runner.ts';
+import { runCompiledTests, runCompiledTestsSplit } from '../src/compiled-test-runner.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { emitJs, runJs } from '../src/backends/js/emit.ts';
 import { lowerTs } from '../src/backends/ts/lower.ts';
@@ -642,23 +642,33 @@ async function main(argv: string[]): Promise<number> {
             };
             const project = prepare(request);
             if (args.command === 'test') {
-                const options = {
+                const split = {
                     ...project.moduleOptions,
-                    platformSelection: project.selection,
+                    authority: {
+                        ...project.moduleOptions.authority,
+                        selection: project.selection,
+                    },
+                };
+                const extras = {
                     source: { id: project.root.id, path: project.root.path },
                     linkStart: project.linkStart,
                     dependencies: args.dependencies,
                     filter: args.filter,
-                    ...nodeHost(),
                 };
+                const { seed, writeFileSync, maxSteps } = nodeHost();
                 const reports = compiledTest
-                    ? runCompiledTests(project.root.text, {
-                          ...options,
+                    ? runCompiledTestsSplit(project.root.text, split, {
+                          ...extras,
                           target: project.spec.target,
                           optimize: args.optimize,
                           sanitize: args.sanitize,
                       })
-                    : runTests(project.root.text, options);
+                    : runTestsSplit(project.root.text, split, {
+                          ...extras,
+                          seed,
+                          writeFileSync,
+                          maxSteps,
+                      });
                 process.stdout.write(formatReports(reports, file));
                 return reports.some((r) => r.failure) ? 1 : 0;
             }
