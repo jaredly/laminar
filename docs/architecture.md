@@ -15,6 +15,10 @@ Checking is one graph-first pipeline. `checkSource`, `checkSourceWithItems`, `ch
 
 [Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. The older pointer evaluator and legacy decomposition have been removed; the path above is the only checking and lowering path in `src/frontend/` and `cli/`. The interactive hot-reload runtime is separate from this compile pipeline: `src/hot/` holds the definition table, session and adapters, and `web/hot.worker.ts` with `web/hot-driver.ts` is the browser side (see [hot reload and the live REPL](hot-reload.md)).
 
+## Phase-owned caches
+
+Caching follows one rule ([phase-owned-caches.md](plans/phase-owned-caches.md)): generic storage is written once, and each phase owns its key and codec. `src/cache-types.ts` defines the two generic shapes — a `CacheStore` is bytes by key, a `Memo<In, Out>` is values by the input a phase keys on — and `CompileSession` is the composition a host builds and hands the pipeline: `{ check, lowering, optimization, emit }`. The check layer owns the checked-item keys, the item codec (`src/item-codec.ts`) and the `ItemBacking` tiers (directory, IndexedDB, prebuilt, tiered), which sit behind `CacheStore` through the `ItemBackingStore` adapter; `typed-ir` owns the lowering memo, `optimized-ir` the optimization memo, and emission is `EmitCache` as it is, passed to backends as an optional decorator. A phase never reads another phase's keys: `BuildCache` and `BoundaryArtifactCache` keep their own keys and terminology. The key strings and hit/miss stats are pinned by `test/cache-keys.test.ts`, so any drift in a key is a deliberate, visible change.
+
 ## Parser generation
 
 The shared lexer, grammar runtime, generator, and its tests live in `parser-generator/`. Laminar source uses the default lexer configuration, which recognizes character literals. The generator uses `grammarConfig` when reading grammar files so their embedded JavaScript can contain single-quoted strings.

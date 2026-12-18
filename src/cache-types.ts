@@ -1,0 +1,109 @@
+// The generic cache types of docs/plans/phase-owned-caches.md: storage written once, and the
+// composition type a host hands the pipeline.
+//
+// The rule: generic storage once — a `CacheStore` is bytes by key and a `Memo<In, Out>` is values
+// by input — and each phase owns its key and codec. The check layer keys checked items and owns
+// the item codec; `typed-ir` keys lowered units; `optimized-ir` keys optimized units; emission is
+// `EmitCache` as it is. A host composes the phases' memos into one `CompileSession`. The
+// `ItemBacking` tiers (directory, IndexedDB, prebuilt, tiered) sit behind `CacheStore` through
+// `ItemBackingStore`, which keeps their `EncodedItem` codec.
+//
+// Types and a small adapter only: no call site uses these yet, and the later phases of the plan
+// wire them. Note the unrelated `CacheStore` type in `cache-command.ts`, which names a store the
+// `laminar cache` command reports and clears; it is a different thing and keeps its name.
+import type { ItemBacking } from './item-cache.ts';
+import type { CheckedItem, EncodedItem } from './item-codec.ts';
+import type { EmitCache } from './emit-cache.ts';
+import type { AnalysisDefinition } from './frontend/elaborated.ts';
+import type { IRUnit, IRScheme } from './typed-ir/typed-ir.ts';
+
+/** Bytes by key: what a store (a directory, IndexedDB, a prebuilt bundle, memory) holds. */
+export interface CacheStore {
+    get(key: string): Uint8Array | undefined;
+    set(key: string, value: Uint8Array): void;
+}
+
+/** Values by the input a phase keys on: what a phase's memo holds. */
+export interface Memo<In, Out> {
+    get(input: In): Out | undefined;
+    put(input: In, out: Out): void;
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/**
+ * An `ItemBacking` as a `CacheStore`: entries as the JSON text of their `EncodedItem`, so the
+ * tiers sit behind the generic byte store without changing what they hold. Bytes that are not one
+ * of ours are a miss, and a write that will not parse is dropped, as everywhere in the tiers: the
+ * cache is an optimization, never a failure.
+ */
+export class ItemBackingStore implements CacheStore {
+    constructor(private readonly backing: ItemBacking) {}
+
+    get(key: string): Uint8Array | undefined {
+        const found = this.backing.get(key);
+        return found === undefined ? undefined : encoder.encode(JSON.stringify(found));
+    }
+
+    set(key: string, value: Uint8Array): void {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(decoder.decode(value));
+        } catch {
+            return;
+        }
+        if (isEncodedItem(parsed)) this.backing.set(key, parsed);
+    }
+}
+
+function isEncodedItem(value: unknown): value is EncodedItem {
+    if (typeof value !== 'object' || value === null) return false;
+    const { header, definitions } = value as Record<string, unknown>;
+    return (
+        typeof header === 'string' &&
+        Array.isArray(definitions) &&
+        definitions.every((one: unknown) => typeof one === 'string')
+    );
+}
+
+/**
+ * The check layer's memo: a checked item group by its key. The key and the codec are the check
+ * layer's; `ItemCache` plays this role until the plan's later phases attach a `CheckMemo` at the
+ * `analyzeProgram` boundary.
+ */
+export type CheckMemo = Memo<string, CheckedItem>;
+
+/**
+ * `typed-ir`'s memo: the lowering side of `UnitIRCache`, with the `ImportIndex` read-tracking
+ * that keeps its logic.
+ */
+export interface LoweringMemo {
+    /** A function lowering definitions against `imports`, as `UnitIRCache.lowerer` gives. */
+    lowerer(imports: readonly IRScheme[]): (definition: AnalysisDefinition) => IRUnit;
+}
+
+/**
+ * `optimized-ir`'s memo: optimized units by the key of their content, passed explicitly instead
+ * of through a module-level tag.
+ */
+export interface OptimizationMemo {
+    /** The optimized form of `unit` if one is held, or the one `build` makes. */
+    optimize(unit: IRUnit, passes: boolean, build: () => IRUnit): IRUnit;
+    /**
+     * The key an optimized unit is held under, which `EmitCache` reads; `undefined` for a unit no
+     * memo lowered.
+     */
+    keyOf(unit: IRUnit): string | undefined;
+}
+
+/** Emission is `EmitCache` as it is, passed to a backend as an optional decorator. */
+export type EmitMemo = EmitCache;
+
+/** What a host composes and hands the pipeline as one session. */
+export interface CompileSession {
+    readonly check: CheckMemo;
+    readonly lowering: LoweringMemo;
+    readonly optimization: OptimizationMemo;
+    readonly emit: EmitMemo;
+}

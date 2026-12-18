@@ -93,10 +93,17 @@ optimizing. The platform project is the default-platform assembly of the reposit
 `guess-my-number.lm`; the test file is the Stack module and `test`/`rejects` blocks of
 `test/compiled-single-build.test.ts`.
 
-### 2. Define `CacheStore`, `Memo` and `CompileSession` — simple
+### 2. Define `CacheStore`, `Memo` and `CompileSession` — simple — ✅ complete
 Types and small adapters only: `ItemBacking` implements `CacheStore` through an adapter, and
 `CompileSession` is the composition type. No call site changes yet. Document the
 phase-ownership rule in `docs/architecture.md`.
+
+Landed in `src/cache-types.ts`: `CacheStore`, `Memo<In, Out>`, the `ItemBackingStore` adapter
+(JSON text of an `EncodedItem` as bytes; unparseable bytes are a miss, a bad write is dropped),
+and the `CheckMemo` / `LoweringMemo` / `OptimizationMemo` / `EmitMemo` slots with
+`CompileSession = { check, lowering, optimization, emit }`. The unrelated `CacheStore` type in
+`cache-command.ts` (the `laminar cache` command's store list) keeps its name. The rule is
+documented in `docs/architecture.md` under "Phase-owned caches".
 
 ### 3. Extract `CheckKeyer` from `analyzeProgram` — complex
 Move `publishedHashes`, `unkeyed`, `unhashable`, `members`/`external`, `unitSalt` and
