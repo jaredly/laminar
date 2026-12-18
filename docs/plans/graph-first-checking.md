@@ -87,7 +87,7 @@ effect provenance are derived views of its root unit, not a different result sha
 
 ## Phases
 
-### 1. Characterization harness — simple
+### 1. Characterization harness — simple — DONE
 Add `test/check-paths-equivalence.test.ts`. For each program in a fixed corpus (all
 `examples/*.lm`, plus inline snippets for: type errors, deferred errors, tests, `rejects`,
 `mut` / linear policy, `ints` modes, hosted declarations without authority, imports without a
