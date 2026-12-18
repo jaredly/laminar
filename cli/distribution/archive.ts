@@ -196,6 +196,10 @@ export function readDirectory(
             const path = relative ? `${relative}/${name}` : name;
             if (exclude(path)) continue;
             const stat = lstatSync(join(directory, path));
+            // A previous build's in-source mirror (e.g. host/go/laminar_generated) is derived
+            // output at any depth, never bundle content; it is not read or walked at all. A
+            // symlink or other non-directory of that name keeps the regular handling below.
+            if (name === 'laminar_generated' && stat.isDirectory()) continue;
             if (stat.isDirectory()) walk(path);
             else if (stat.isFile())
                 files.push({ path, bytes: readFileSync(join(directory, path)) });

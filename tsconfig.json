@@ -2,8 +2,9 @@
   // Visit https://aka.ms/tsconfig to read more about this file
   // The no-runtime review artifact is checked with its runtime by readability.test.ts.
   // Platform TypeScript host modules import the generated artifact, which only exists after
-  // emission; the assembler type-checks them in their staged layout.
-  "exclude": ["bench/algorithms/results/**", "examples/generic.ts", "examples/platforms/**/host/ts/**", "examples/platforms/**/host/ts-browser/**", "examples/platforms/**/host/ts-node/**", "test/platforms/phase6-stage0/pf/host/ts/**", "test/ts/results/**"],
+  // emission; the assembler type-checks them in their staged layout. In-source mirrors written
+  // by emit/build (`**/laminar_generated/**`) are derived output and are excluded as well.
+  "exclude": ["**/laminar_generated/**", "bench/algorithms/results/**", "examples/generic.ts", "examples/platforms/**/host/ts/**", "examples/platforms/**/host/ts-browser/**", "examples/platforms/**/host/ts-node/**", "test/platforms/phase6-stage0/pf/host/ts/**", "test/ts/results/**"],
   "compilerOptions": {
     // File Layout
     // "rootDir": "./src",
