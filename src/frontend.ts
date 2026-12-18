@@ -4,7 +4,7 @@ import {
     lowerCheckedProgram,
     type CheckedProgram,
 } from './modules.ts';
-import { splitOptions, type SourceOptions } from './check-options.ts';
+import type { SourceOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
 import { decodeDeclarationIdentity, defaultSourceId } from './frontend/identity.ts';
 import { reportingName } from './reporting.ts';
@@ -13,20 +13,10 @@ export { parseSource } from './parse.ts';
 export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import { CompileError } from './core/errors.ts';
-import {
-    analyze,
-    analyzeUnit,
-    backendError,
-    settleRejection,
-    type CheckedRejection,
-    type CheckedTest,
-    type UnitCheckOptions,
-} from './frontend/unit-check.ts';
-import { unknownIntsError } from './frontend/policy.ts';
+import type { CheckedRejection, CheckedTest } from './frontend/unit-check.ts';
 import { descriptionAt, type DocIndex } from './frontend/doc-comments.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import { importScheme } from './core/ir-scheme.ts';
-import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { printSemanticType } from './typed-ir/print-typed.ts';
 import {
     isElaboration,
@@ -42,7 +32,6 @@ import {
 } from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { mapType, printSchemeSpans, printType, type Scheme, type Ty } from './frontend/types.ts';
-import { declaredInts } from './frontend/mode.ts';
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
 export { CompileError } from './core/errors.ts';
@@ -58,12 +47,6 @@ export {
 export { resolvePolicy } from './frontend/policy.ts';
 export type { TypeErrorMode } from './frontend/policy.ts';
 export type { CheckedRejection, CheckedTest, TestFailure } from './frontend/unit-check.ts';
-
-/** The per-unit checking options of a source bag, for a single unit with no module graph. */
-const unitOptions = (options: SourceOptions): UnitCheckOptions => {
-    const { check, authority } = splitOptions(options);
-    return { ...check, ...authority };
-};
 
 export type { SourceOptions } from './check-options.ts';
 
@@ -102,8 +85,6 @@ export const programSource = (text: string, options: SourceOptions): SourceUnit 
     path: options.source?.path ?? '<source>.lm',
     text,
 });
-const hasProgramHost = (options: SourceOptions) =>
-    !!(options.source || options.host || options.sourceRoot || options.ints);
 
 /** One case listed under an item's `[N Exceptions]` abbreviation. */
 export type ThrownCase = {
@@ -343,33 +324,5 @@ export function checkTests(
     options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
     const resolved = withPlatform(options, 'test checking');
-    if (hasProgramHost(resolved))
-        return checkProgramTests(programSource(source, resolved), resolved);
-    const { tests, diagnostics, runtimeAuthority } = analyze(source, unitOptions(resolved));
-    if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
-    const ints = declaredInts(source);
-    if (typeof ints === 'object') throw unknownIntsError(source, ints.invalid);
-    return tests.map((test) => {
-        if ('rejects' in test)
-            return settleRejection(
-                source,
-                test.rejects,
-                test.checker,
-                test.outer,
-                test.scope,
-                test.transform,
-            );
-        const { name, location, elaborations, imports, nominalTypes } = test;
-        try {
-            const program = lowerTypedProgram(
-                elaborations,
-                imports,
-                nominalTypes,
-                runtimeAuthority,
-            );
-            return { name, location, program: ints ? { ...program, ints } : program };
-        } catch (error) {
-            throw backendError(error, source);
-        }
-    });
+    return checkProgramTests(programSource(source, resolved), resolved);
 }

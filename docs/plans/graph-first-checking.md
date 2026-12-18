@@ -132,7 +132,7 @@ Run: `bun test ./test/modules.test.ts ./test/web-examples.test.ts ./test/deferre
 then `bun run laminar check examples/method-calls.lm` and the REPL latency measure. Stop and
 report if latency regresses more than 10%.
 
-### 5. Unify test checking — complex
+### 5. Unify test checking — complex — DONE
 `checkTests` becomes a call to `checkProgramTests` on the one-unit graph. Delete the loop in
 `frontend.ts`. Check that the merged-imports logic in `checkProgramTests` gives the same
 `TypedProgram` for a test as the old single-file loop did (the equivalence corpus has tests).
@@ -293,3 +293,44 @@ What phase 4 did, and what phases 5 and 6 inherit.
    graph path 229 to 235 ms (about +3 to 5%). The first cut was 260 to 285 ms (+20%): the graph
    path rebuilt every builtin contract (`builtinSourceBindings`) just to read its names, now
    `builtinSourceNames()`. The absolute figures differ from phase 1's 354 ms (a loaded machine).
+
+## Phase 5 notes
+
+What phase 5 did, and what phase 6 inherits.
+
+1. **`checkTests` is `checkProgramTests(programSource(...), withPlatform(...))`.** The single-file loop,
+   `hasProgramHost`, `unitOptions` and the imports they needed are gone from `src/frontend.ts`. There
+   is one call to `analyzeProgram` under `checkSource`, `checkSourceWithItems`, `checkTests` and
+   `checkProgram`. The merged-imports logic gives the same `TypedProgram` the old loop did: the
+   corpus, recorded at the parent commit, matches hash for hash (after the identity mapping), so no
+   change was needed there.
+2. **No snapshot churn from identities.** Nothing in the targeted tests printed a single-file test
+   program's identities; the only expectation changes were the two in `test/testing.test.ts` below.
+3. **Behavior changes for single-file test results** (they now carry `source`/`sources`, like the
+   host-backed ones always did): `formatReports` prefixes a report with `<source>.lm: ` and names that
+   file in the failure line, so API callers that want another name pass `source: { id, path }`
+   (as the CLI does); two tests in `test/testing.test.ts` now do. The platform-header examples
+   report `platform/header-context` where the single-file gate said `import-loader-required` (the
+   loader's result, already decided in phase 2).
+4. **Two graph-path gaps found by the corpus and the targeted tests, fixed:**
+   - A `rejects` block saw the file's own declarations by identity (`@source@T`), where the rules of
+     an `impl` look names up as written, and its scope listed the file's own types as imported. So
+     `impl T {}` for a type of the file said "imported" instead of "declared in an outer scope",
+     and `member-shadows` against a file definition or type was not found (`accepted`). The fix is
+     `writtenView` in `src/frontend/unit-check.ts`: `settleRejection` enters each own name under its
+     written spelling as well, and leaves own names out of the imported scope. Six `impl.test.ts`
+     expectations had caught it.
+   - A runtime failure's code frame was dropped for any test run from a graph (the diagnostic has no one
+     source text), so single-file `laminar test`-style reports lost their excerpt. `runOnReference`
+     now reads the text from the attributed source. Host-backed runs had lost it too.
+5. **Equivalence test.** `test/check-paths-equivalence.test.ts` now records `checkSourceWithItems` and
+   `checkTests` (sections `check` and `tests` of the JSON). The corpus has about 30 new cases (impls,
+   nested and opaque types, refused impls, rejects blocks naming the file's declarations, ints, host-
+   backed imports with and without dependency tests). The `tests` section was recorded from the parent
+   commit's `checkTests` (the old loop); the 12 header examples are the loader's. New `check` cases agree
+   with the phase 3 commit's single-file `checkSourceWithItems`, apart from the known `ints` and header
+   differences. Phase 6 deletes the test, the JSON, `unifyIdentity` and `withoutGraphMetadata`.
+6. **For phase 6.** `frontend.ts` still re-exports `analyzeUnit`, `backendError` and `settleRejection`
+   (no longer imported there); the only remaining caller of `analyze` is `analyzeUnit`
+   (`unit-check.ts:410`). Known unrelated failures in the targeted lane: `--target ts` CLI test,
+   `phase6-distribution` (3 tests), the compiler-core-imports test, all failing at the parent too.

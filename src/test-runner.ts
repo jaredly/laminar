@@ -112,10 +112,15 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
                 sourceMap,
                 program,
             );
+            const attributed = attribution(diagnostic);
             Object.assign(outcome.failure, {
-                ...attribution(diagnostic),
+                ...attributed,
                 location: diagnostic.location,
-                ...marked(diagnostic.source, diagnostic.diagnostics[0]!),
+                ...marked(
+                    // A graph names the source of each mark; it has no one text of its own.
+                    attributed.source?.text ?? diagnostic.source,
+                    diagnostic.diagnostics[0]!,
+                ),
             });
         }
         return { name, location, source: test.source, output, ...outcome };
@@ -141,7 +146,10 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
                 ...(failure instanceof CompileError
                     ? {
                           ...attribution(failure),
-                          ...marked(failure.source, failure.diagnostics[0]!),
+                          ...marked(
+                              attribution(failure).source?.text ?? failure.source,
+                              failure.diagnostics[0]!,
+                          ),
                       }
                     : {}),
             },

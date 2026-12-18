@@ -216,7 +216,8 @@ export function settleRejection(
     // The block has a graph of its own. A signature is one item with the function after it,
     // so the last logical item is the last one, whatever it is. An `impl` is one item as
     // written, however many it expands to, so any of those may be what is refused.
-    const prepared = prepareFile(block.items, outer, scope, transform);
+    const { names, imported } = writtenView(outer, scope);
+    const prepared = prepareFile(block.items, names, imported, transform);
     checker.noteNames(prepared.names);
     const last = block.items.length - 1;
     const earlier = prepared.errors.find((e) => e.source < last);
@@ -277,6 +278,48 @@ export function settleRejection(
                 : refused;
     }
     return fail('accepted', `Every item was accepted; expected the last to be ${block.code}`);
+}
+
+/**
+ * What a `rejects` block sees of its file, spelled as the block writes it. A unit of a module
+ * graph names its own declarations by identity (`@source@T`) in `outer`, and maps what is written
+ * to those identities in `scope`; the rules of an `impl` look names up as they are written. So
+ * each of the file's own names is also entered under its written spelling, and `imported` leaves
+ * the file's own names out, since a type of the file is not an imported one.
+ */
+function writtenView(outer: Names, scope: Scope | undefined): { names: Names; imported?: Scope } {
+    if (!scope) return { names: outer };
+    const spelled = new Map<string, string[]>();
+    for (const table of [scope.types, scope.values])
+        for (const [name, identity] of table)
+            if (!spelled.has(identity)) spelled.set(identity, [name]);
+            else spelled.get(identity)!.push(name);
+    const own = (identity: string) =>
+        outer.types.has(identity) || outer.values.has(identity) || outer.members.has(identity);
+    const alias = <T>(table: ReadonlyMap<string, T>) =>
+        new Map([
+            ...table,
+            ...[...table].flatMap(([k, v]) => (spelled.get(k) ?? []).map((n) => [n, v] as const)),
+        ]);
+    const without = (table: ReadonlyMap<string, string>) =>
+        new Map([...table].filter(([, identity]) => !own(identity)));
+    return {
+        names: {
+            types: alias(outer.types),
+            values: alias(outer.values),
+            members: alias(outer.members),
+            constants: new Set([
+                ...outer.constants,
+                ...[...outer.constants].flatMap((identity) => spelled.get(identity) ?? []),
+            ]),
+        },
+        imported: {
+            ...scope,
+            types: without(scope.types),
+            values: without(scope.values),
+            ...(scope.methods ? { methods: without(scope.methods) } : {}),
+        },
+    };
 }
 
 /** The items a step checks, each with its signature if it has one. */

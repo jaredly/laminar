@@ -1,4 +1,4 @@
-// Characterization of the checking pipelines (graph-first-checking plan, phases 1, 2 and 4).
+// Characterization of the checking pipelines (graph-first-checking plan, phases 1, 2, 4 and 5).
 //
 // Phases 1 and 2 ran every corpus program through the old single-file path (`analyze` directly)
 // and through a one-unit graph (`analyzeProgram`), and made the two agree after normalizing
@@ -11,8 +11,14 @@
 // Regenerate deliberately with `RECORD_CHECK_PATHS=1 bun test ./test/check-paths-equivalence.test.ts`
 // and inspect what changed.
 //
-// `checkTests` is still the single-file loop until phase 5; its results are compared with
-// `checkProgramTests` here, and a header example's tests are a known difference until then.
+// Phase 5 made `checkTests` the same one-unit graph (`checkProgramTests`). Its recorded results
+// (the `tests` section of the same file) were taken from the single-file loop at the parent
+// commit, for the whole corpus except the platform-header examples: those are recorded from the
+// loader, which rejects them where the single-file gate did (`import-loader-required` against
+// `platform/header-context`). The corpus gained cases for impls, nested types, opaque types,
+// refused impls, `rejects` blocks that name the file's declarations, and host-backed imports
+// before the switch, so that a gap in the graph path shows as a difference here. The 12 header
+// examples under `tests` are the loader's result, merged in by hand after recording at the parent.
 //
 // REPL latency baseline (phase 1, before any change): `checkSourceWithItems` over
 // examples/1-plain-fns.lm x50 took 354 ms (median of three 50-call batches after one warm-up;
@@ -24,49 +30,10 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import {
-    checkSourceWithItems,
-    checkTests,
-    programSource,
-    withPlatform,
-    type SourceOptions,
-} from '../src/frontend.ts';
-import { checkProgramTests } from '../src/modules.ts';
+import { checkSourceWithItems, checkTests, type SourceOptions } from '../src/frontend.ts';
+import { MemoryModuleHost } from '../src/modules.ts';
 import { CompileError } from '../src/core/errors.ts';
 import { testPlatformSelection } from './platforms/test-platform.ts';
-
-type Facet = 'tests';
-
-type Reasons = Partial<Record<Facet, string>>;
-
-const HEADER =
-    'the `app { ... }` platform header: `checkTests` still parses with the single-file gate, which reports import-loader-required for it, while the graph loader reports platform/header-context and then an invalid-import-path for each `pf.X` import it cannot resolve. Both reject. The loader result is the one that survives; phase 5 routes `checkTests` through it, so there is nothing to unify.';
-
-/**
- * Each known difference, by corpus case and facet, with why it exists. Only the single-file
- * gate's own handling of a platform header is left, in `checkTests`, until phase 5.
- */
-const KNOWN_DIFFERENCES: Record<string, Reasons> = {};
-
-// Examples that are platform applications: the single-file path never accepts their header.
-const headerExamples = [
-    'errors',
-    'flow',
-    'guess-my-number',
-    'mandelbrot',
-    'mandelbrot-pure',
-    'server',
-    'server-bounded',
-    'server-pool',
-    'server-workers',
-    'snake',
-    'tic-tac-toe',
-    'tic-tac-toe-pure',
-];
-for (const file of headerExamples)
-    KNOWN_DIFFERENCES[`examples/${file}.lm`] = {
-        tests: HEADER,
-    };
 
 /**
  * Phase 2 decision: definition identity. The graph scheme won (`module/<source>/definition/...`
@@ -141,7 +108,7 @@ type Outcome = {
 type Case = {
     name: string;
     source: string;
-    options?: SourceOptions;
+    options?: SourceOptions & { dependencies?: boolean };
 };
 
 /** Sorted-key JSON, with Map order kept (it can be meaningful) and bigints made explicit. */
@@ -213,22 +180,97 @@ const recordedForm = (o: Outcome) => ({
     program: hash(comparableProgram(o.program)),
 });
 
-function singleTests(source: string, options: SourceOptions = {}): Outcome {
-    return attempt(() => {
-        const results = checkTests(source, { ...options, platform: testPlatformSelection() });
-        return { outcome: 'ok', tests: results };
-    });
+/** What `checkTests` makes of a source: each test's name, and the program or rejection result. */
+function tests(source: string, options: Case['options'] = {}): Outcome {
+    return attempt(() => ({
+        outcome: 'ok',
+        tests: checkTests(source, { ...options, platform: testPlatformSelection() }),
+    }));
 }
 
-function graphTests(source: string, options: SourceOptions = {}): Outcome {
-    return attempt(() => {
-        const resolved = withPlatform(
-            { ...options, platform: testPlatformSelection() },
-            'test checking',
-        );
-        const results = checkProgramTests(programSource(source, resolved), resolved);
-        return { outcome: 'ok', tests: results };
-    });
+const recordedTests = (o: Outcome) => ({
+    outcome: o.outcome,
+    diagnostics: hash(o.diagnostics),
+    names: (o.tests as { name: string }[] | undefined)?.map((t) => t.name),
+    tests: hash(comparableProgram(o.tests)),
+});
+
+/** A unit checked as `/app/main.lm` with these modules beside it. */
+const mainOptions = (
+    files: Record<string, string>,
+    extra: Case['options'] = {},
+): Case['options'] => ({
+    source: { id: '/app/main.lm', path: '/app/main.lm' },
+    host: new MemoryModuleHost(files),
+    ...extra,
+});
+
+const stackModule = `type Stack(a) := List(a)
+impl Stack {
+ const empty = Stack.([])
+ fn push(stack, item) { let Stack.(items) = stack
+ Stack.([item, ...items]) }
+ fn of(items) { fill(empty, items) }
+}
+fn fill(stack, items) { match items { [] -> stack
+ [item, ...rest] -> fill(Stack.push(stack, item), rest) } }
+test "same" { assertEqual(fill(Stack.empty, []), Stack.empty) }
+rejects "type-mismatch" { 1 + true }`;
+
+function hostedCases(): Case[] {
+    const files = { '/app/Stack.lm': stackModule };
+    const cell = {
+        '/app/left/Cell.lm': `type Cell := []
+impl Cell { type Box := { value: Int }
+type Choice := [Yes(Box), No]
+fn make(n) { Choice.Yes(Box.{value: n}) }
+fn get(choice) { match choice { Choice.Yes(Box.{value}) -> value
+ Choice.No -> 0 } } }`,
+        '/app/right/Cell.lm': 'type Cell := Int\nimpl Cell { fn get(Cell.(n)) { n } }',
+    };
+    const sameStack =
+        'import Stack as S\ntest "same" { assertEqual(S.push(S.empty, 1), S.of([1])) }';
+    return [
+        {
+            name: 'hosted: a test that uses an import',
+            source: sameStack,
+            options: mainOptions(files),
+        },
+        {
+            name: 'hosted: the same, selecting dependency tests',
+            source: sameStack,
+            options: mainOptions(files, { dependencies: true }),
+        },
+        {
+            name: 'hosted: rejects with imports, exposed names and private helpers',
+            source: `import Stack as S exposing [empty]
+fn privateHelper(x) { S.push(empty, x) }
+rejects "type-mismatch" { privateHelper(1) == S.of([true]) }
+rejects "unknown-member" { S.fill(empty, []) }
+test "uses" { assertEqual(privateHelper(1), S.of([1])) }`,
+            options: mainOptions(files),
+        },
+        {
+            name: 'hosted: imports of equal basenames and nested types, with tests',
+            source: `import left/Cell as A
+import right/Cell as B
+test "both" { assertEqual((A.get(A.make(4)), B.get(B.(5))), (4, 5)) }`,
+            options: mainOptions(cell, { dependencies: true }),
+        },
+        {
+            name: 'hosted: a test that only the root uses, over a module with its own tests',
+            source: 'import Stack\ntest "unrelated" { () }',
+            options: mainOptions(files, { dependencies: true }),
+        },
+        {
+            name: 'hosted: a deferred error in an import, tests of the root',
+            source: 'import Broken\ntest "unrelated" { () }',
+            options: mainOptions(
+                { '/app/Broken.lm': 'type Broken := []\nimpl Broken { fn bad() { missing } }' },
+                { typeErrors: 'defer' },
+            ),
+        },
+    ];
 }
 
 const examplesDirectory = fileURLToPath(new URL('../examples/', import.meta.url));
@@ -309,32 +351,211 @@ const snippetCases: Case[] = [
         name: 'import with a lowercase alias, without a host',
         source: 'import Other as o\nfn f() { 1 }',
     },
+    // Declarations whose identities differ between the paths: impls, nested and opaque types, and
+    // the impls the checker refuses. Each has tests, so the program built for a test names them.
+    {
+        name: 'impl members with tests',
+        source: `type Counter := Int
+impl Counter {
+    const zero = Counter.(0)
+    fn add(Counter.(n), amount) { Counter.(n + amount) }
+    fn value(Counter.(n)) { n }
+}
+fn total() { Counter.zero.add(3).add(4).value() }
+test "adds" { assertEqual(Counter.zero.add(3).value(), 3) }
+test "receiver chain" { assertEqual(total(), 7) }
+rejects "unknown-member" { Counter.zero.missing() }`,
+    },
+    {
+        name: 'generic type with an impl and tests',
+        source: `type Box(a) := { value: a }
+impl Box {
+    fn make(v) { Box.({value: v}) }
+    fn get(Box.({value})) { value }
+}
+test "int" { assertEqual(Box.get(Box.make(1)), 1) }
+test "string" { assertEqual(Box.get(Box.make("a")), "a") }`,
+    },
+    {
+        name: 'nested types and their members, with tests',
+        source: `type Shape := Int
+impl Shape {
+    type Box := { w: Int, h: Int }
+    type Choice := [Yes(Box), No]
+    fn area(Box.{w, h}) { w * h }
+    fn pick(n: Int) { if dup(~n) > 0 then Choice.Yes(Box.{w: n, h: 2}) else Choice.No }
+}
+fn unwrap(c) { match c { Shape.Choice.Yes(b) -> Shape.area(b)\n Shape.Choice.No -> 0 } }
+test "pick" { assertEqual(unwrap(Shape.pick(3)), 6) }`,
+    },
+    {
+        name: 'opaque type with derived equality and tests',
+        source: `type opaque Token := String
+impl Token {
+    derive eq
+    fn make(text) { Token.(text) }
+}
+test "same" { assertEqual(Token.make("a"), Token.make("a")) }
+rejects "type-mismatch" { Token.make(1) }`,
+    },
+    {
+        name: 'recursive declared type with tests',
+        source: `type Tree := [Leaf(Int), Node(Tree, Tree)]
+fn sum(t) { match t { Tree.Leaf(n) -> n\n Tree.Node(l, r) -> sum(l) + sum(r) } }
+test "sum" { assertEqual(sum(Tree.Node(Tree.Leaf(1), Tree.Leaf(2))), 3) }`,
+    },
+    {
+        name: 'duplicate impl, an error',
+        source: `type Id := Int
+impl Id { fn zero() 0 }
+impl Id { fn one() 1 }
+test "zero" { assertEqual(Id.zero(), 0) }`,
+    },
+    {
+        name: 'refused impl, deferred, with tests that use its names',
+        source: `type Id := Int
+impl Id { fn zero() 0 }
+impl Id { fn one() 1 }
+fn useZero() { Id.zero() }
+fn useOne() { Id.one() }
+test "zero" { assertEqual(useZero(), 0) }
+test "one" { assertEqual(useOne(), 1) }
+test "fine" { assertEqual(1, 1) }`,
+        options: { typeErrors: 'defer' },
+    },
+    {
+        name: 'impl on an alias and on a prelude type, deferred, with tests',
+        source: `type Id := Int
+type Wrapped = Id
+impl Wrapped { fn next(n) { n + 1 } }
+impl List { fn size2(l) { 2 } }
+test "fine" { assertEqual(1, 1) }
+test "uses" { assertEqual(Wrapped.next(1), 2) }`,
+        options: { typeErrors: 'defer' },
+    },
+    {
+        name: 'a test that does not type-check, in an impl module, deferred',
+        source: `type Counter := Int
+impl Counter { fn value(Counter.(n)) { n } }
+test "bad" { assertEqual(Counter.value(1), 1) }
+test "good" { assertEqual(Counter.value(Counter.(1)), 1) }`,
+        options: { typeErrors: 'defer' },
+    },
+    {
+        name: 'tests with a later definition and a constant',
+        source: `const limit = 3
+test "uses later" { assertEqual(later(limit), 4) }
+fn later(x) { x + 1 }
+rejects "type-mismatch" { later(true) }`,
+    },
+    {
+        name: 'tests with an effect and a throw',
+        source: `fn risky(n: Int) { if dup(~n) > 0 then throw Boom else n }
+fn guarded(n: Int) { try { risky(n) } catch { Boom -> 0 } }
+test "catches" { assertEqual(guarded(1), 0) }
+test "passes" { assertEqual(guarded(0), 0) }`,
+    },
+    // A `rejects` block sees the declarations of its file by a different spelling on the graph
+    // path (identities); these are the rules of an `impl` that look names up as written.
+    {
+        name: 'rejects: an impl of a type of the file, and one of an imported type',
+        source: `type T := Int
+impl T { fn one() 1 }
+rejects "impl-without-type" { impl T { fn two() 2 } }
+rejects "type-mismatch" { impl T {} }
+rejects "impl-without-type" { impl List {} }`,
+    },
+    {
+        name: 'rejects: members that hide a definition or a type of the file',
+        source: `type Q := Int
+fn helper() 2
+rejects "member-shadows" { type U := Int
+ impl U { fn helper() 1 } }
+rejects "member-shadows" { type T := Int
+ impl T { type Q := Int } }
+rejects "member-shadows" { type T := Int
+ impl T { fn helper() 1 } }`,
+    },
+    {
+        name: 'rejects: constants of the file, and members of its impl',
+        source: `const a = 1
+type P := Int
+impl P { const c = a }
+rejects "type-mismatch" { const d = (a, P.c)
+ fn f() { let (x, y) = d
+ x + "s" } }
+rejects "member-shadows" { type U := Int
+ impl U { fn a() 1 } }
+rejects "duplicate-definition" { const a = 2 }
+rejects "constant-place" { { P.c := 1 } }`,
+    },
+    {
+        name: 'rejects: with imports and an impl, hosted',
+        source: `import Stack as S
+type T := Int
+impl T { fn one() 1 }
+rejects "impl-without-type" { impl T {} }
+rejects "impl-without-type" { impl S {} }`,
+        options: mainOptions({ '/app/Stack.lm': stackModule }),
+    },
+    {
+        name: 'tests under an ints option',
+        source: 'fn f(x) { x + 1 }\ntest "adds" { assertEqual(f(1), 2) }',
+        options: { ints: 'exact' },
+    },
+    {
+        name: 'tests under an ints pragma',
+        source: '// laminar: ints exact\nfn f(x) { x + 1 }\ntest "adds" { assertEqual(f(1), 2) }',
+    },
+    {
+        name: 'tests under an unknown ints pragma',
+        source: '// laminar: ints bogus\ntest "adds" { assertEqual(1, 1) }',
+    },
+    {
+        name: 'tests in dual mode with a mut parameter',
+        source: `// laminar: dual
+fn inc(~x) { x := x + 1 }
+test "inc" { let mut x = 1
+    inc(~x)
+    assertEqual(x, 2) }`,
+    },
+    // Imports. A host makes the unit a module graph on both paths already; these keep the merged
+    // imports and the other units' elaborations in what a test is built from.
+    ...hostedCases(),
 ];
 
 const cases: Case[] = [...exampleCases, ...snippetCases];
-
-function testDifferences(single: Outcome, graph: Outcome): Facet[] {
-    const facets: Facet[] = [];
-    if (single.outcome !== graph.outcome) facets.push('tests');
-    else if (stable(comparableProgram(single.tests)) !== stable(comparableProgram(graph.tests)))
-        facets.push('tests');
-    return facets;
-}
 
 const recordedPath = fileURLToPath(
     new URL('./check-paths-equivalence.recorded.json', import.meta.url),
 );
 const recording = !!process.env.RECORD_CHECK_PATHS;
-const recorded: Record<string, ReturnType<typeof recordedForm>> = recording
-    ? {}
-    : JSON.parse(readFileSync(recordedPath, 'utf8'));
+const recorded: {
+    check: Record<string, ReturnType<typeof recordedForm>>;
+    tests: Record<string, ReturnType<typeof recordedTests>>;
+} = recording ? { check: {}, tests: {} } : JSON.parse(readFileSync(recordedPath, 'utf8'));
 
 describe('checking one source matches the recorded single-file results', () => {
     for (const testCase of cases) {
         it(testCase.name, () => {
             const now = recordedForm(check(testCase.source, testCase.options));
-            if (recording) recorded[testCase.name] = now;
-            else expect(now).toEqual(recorded[testCase.name]!);
+            if (recording) recorded.check[testCase.name] = now;
+            else expect(now).toEqual(recorded.check[testCase.name]!);
+        });
+    }
+    it('records exactly the corpus', () => {
+        if (!recording)
+            expect(Object.keys(recorded.check).sort()).toEqual(cases.map((c) => c.name).sort());
+    });
+});
+
+describe('checking the tests of one source matches the recorded single-file results', () => {
+    for (const testCase of cases) {
+        it(testCase.name, () => {
+            // A source with no tests yields `[]`.
+            const now = recordedTests(tests(testCase.source, testCase.options));
+            if (recording) recorded.tests[testCase.name] = now;
+            else expect(now).toEqual(recorded.tests[testCase.name]!);
         });
     }
     if (recording)
@@ -343,22 +564,6 @@ describe('checking one source matches the recorded single-file results', () => {
         });
     it('records exactly the corpus', () => {
         if (!recording)
-            expect(Object.keys(recorded).sort()).toEqual(cases.map((c) => c.name).sort());
+            expect(Object.keys(recorded.tests).sort()).toEqual(cases.map((c) => c.name).sort());
     });
-});
-
-describe('checkTests and checkProgramTests agree, up to the known differences', () => {
-    for (const testCase of cases) {
-        it(testCase.name, () => {
-            // A source with no tests yields `[]` on both.
-            const found = testDifferences(
-                singleTests(testCase.source, testCase.options),
-                graphTests(testCase.source, testCase.options),
-            );
-            const listed = KNOWN_DIFFERENCES[testCase.name] ?? {};
-            for (const reason of Object.values(listed))
-                expect(reason, `${testCase.name}: empty reason`).toBeTruthy();
-            expect(found.sort()).toEqual(Object.keys(listed).sort() as Facet[]);
-        });
-    }
 });

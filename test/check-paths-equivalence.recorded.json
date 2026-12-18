@@ -1,317 +1,972 @@
 {
-  "examples/1-plain-fns.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "0673c2d730cc55c1",
-    "provenance": "460389cc5aaa4bd5",
-    "program": "595d45dad1f70976"
-  },
-  "examples/2-little-lens.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "1789c563031571f7",
-    "provenance": "77f176e53914f3cc",
-    "program": "7224e41100339d93"
-  },
-  "examples/bump.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "4b2e8ca498509d7d",
-    "provenance": "bae23e915c015667",
-    "program": "e2bccaafb0912f97"
-  },
-  "examples/deep-update.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "ff8a31a0d370065d",
-    "provenance": "a8f48d211b77c960",
-    "program": "93ec4e95924fddbc"
-  },
-  "examples/dual-share.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "90fd3edda4dee32b",
-    "provenance": "c685064d796f715c",
-    "program": "57f19d75b765692a"
-  },
-  "examples/errors.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "4128dccdcccc64fa",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/flow.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "88924f471a6d814e",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/generic.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "5ebe44318dcc6a23",
-    "provenance": "7f9c2d51e84a411d",
-    "program": "d511151eeef51244"
-  },
-  "examples/guess-my-number.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "82e01f388089f01c",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/mandelbrot-pure.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "e6b6cc873216fcab",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/mandelbrot.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "e6b6cc873216fcab",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/method-calls.lm": {
-    "outcome": "error unknown-member",
-    "diagnostics": "5a81b3e5b9147178",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/records.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "401714b367cde2da",
-    "provenance": "49cee9c862a88b75",
-    "program": "3e5102aeab06fa26"
-  },
-  "examples/server-bounded.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "1734805b0ed503c5",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/server-pool.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "e6ddf3ee2ed4ae98",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/server-workers.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "a9b0909ff6e81de1",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/server.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "9498917cc5e8b82b",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/snake.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "c0c1259019b5286b",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/tic-tac-toe-pure.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "57301af7b1fd318f",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/tic-tac-toe.lm": {
-    "outcome": "error platform/header-context",
-    "diagnostics": "57301af7b1fd318f",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "examples/unions.lm": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "95e617b6bc17507d",
-    "provenance": "5e3ef67a263c2d8a",
-    "program": "94a5b68afb140a8d"
-  },
-  "type error": {
-    "outcome": "error not-numeric",
-    "diagnostics": "07da26a27d2db17d",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "deferred errors": {
-    "outcome": "ok",
-    "diagnostics": "c40a4425767e49d6",
-    "items": "b9f737296d500038",
-    "provenance": "26eca9df19b768d0",
-    "program": "cb74b575ca11a8a3"
+  "check": {
+    "examples/1-plain-fns.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "0673c2d730cc55c1",
+      "provenance": "460389cc5aaa4bd5",
+      "program": "595d45dad1f70976"
+    },
+    "examples/2-little-lens.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "1789c563031571f7",
+      "provenance": "77f176e53914f3cc",
+      "program": "7224e41100339d93"
+    },
+    "examples/bump.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "4b2e8ca498509d7d",
+      "provenance": "bae23e915c015667",
+      "program": "e2bccaafb0912f97"
+    },
+    "examples/deep-update.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "ff8a31a0d370065d",
+      "provenance": "a8f48d211b77c960",
+      "program": "93ec4e95924fddbc"
+    },
+    "examples/dual-share.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "90fd3edda4dee32b",
+      "provenance": "c685064d796f715c",
+      "program": "57f19d75b765692a"
+    },
+    "examples/errors.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "4128dccdcccc64fa",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/flow.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "88924f471a6d814e",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/generic.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "5ebe44318dcc6a23",
+      "provenance": "7f9c2d51e84a411d",
+      "program": "d511151eeef51244"
+    },
+    "examples/guess-my-number.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "82e01f388089f01c",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/mandelbrot-pure.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "e6b6cc873216fcab",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/mandelbrot.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "e6b6cc873216fcab",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/method-calls.lm": {
+      "outcome": "error unknown-member",
+      "diagnostics": "5a81b3e5b9147178",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/records.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "401714b367cde2da",
+      "provenance": "49cee9c862a88b75",
+      "program": "3e5102aeab06fa26"
+    },
+    "examples/server-bounded.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "1734805b0ed503c5",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/server-pool.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "e6ddf3ee2ed4ae98",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/server-workers.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "a9b0909ff6e81de1",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/server.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "9498917cc5e8b82b",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/snake.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "c0c1259019b5286b",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/tic-tac-toe-pure.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "57301af7b1fd318f",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/tic-tac-toe.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "57301af7b1fd318f",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "examples/unions.lm": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "95e617b6bc17507d",
+      "provenance": "5e3ef67a263c2d8a",
+      "program": "94a5b68afb140a8d"
+    },
+    "type error": {
+      "outcome": "error not-numeric",
+      "diagnostics": "07da26a27d2db17d",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "deferred errors": {
+      "outcome": "ok",
+      "diagnostics": "c40a4425767e49d6",
+      "items": "b9f737296d500038",
+      "provenance": "26eca9df19b768d0",
+      "program": "cb74b575ca11a8a3"
+    },
+    "tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "a44c6af481561307",
+      "provenance": "de3a5ed8b5443db5",
+      "program": "f4701b41e5196c44"
+    },
+    "tests with a failing test body, deferred": {
+      "outcome": "ok",
+      "diagnostics": "116e02a2e4ea4850",
+      "items": "a44c6af481561307",
+      "provenance": "de3a5ed8b5443db5",
+      "program": "f4701b41e5196c44"
+    },
+    "rejects": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "588fb37e9c5a7ca0",
+      "provenance": "8a70e0b5490bfb8f",
+      "program": "11ce981cd094ce66"
+    },
+    "rejects, deferred": {
+      "outcome": "ok",
+      "diagnostics": "b621224b41599f3d",
+      "items": "4f53cda18c2baa0c",
+      "provenance": "a9c495a4101e1973",
+      "program": "45bbcdab4f9ef53f"
+    },
+    "mut parameter, dual pragma": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "22a46aedd03bd019",
+      "provenance": "77f176e53914f3cc",
+      "program": "a414d53616d97cf4"
+    },
+    "mut parameter, pure mode": {
+      "outcome": "error mode-mismatch",
+      "diagnostics": "e15d21dcf5b41126",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "mut parameter, dual mode option": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "4b27b60646a920f4",
+      "provenance": "bae23e915c015667",
+      "program": "d3832acc6dfd1e89"
+    },
+    "mode option against a pragma": {
+      "outcome": "error mode-mismatch",
+      "diagnostics": "c50a50b137c75e84",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "pure pragma": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "4963314b41355d4f",
+      "provenance": "5a142d8669c8f4b5",
+      "program": "d790530e743fed56"
+    },
+    "dual pragma": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "e4ad4c5d6af297e8",
+      "provenance": "5a142d8669c8f4b5",
+      "program": "c583f9d52a4b9d7f"
+    },
+    "ints exact pragma": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "85523ec99a805b24",
+      "provenance": "8a70e0b5490bfb8f",
+      "program": "ce04164721b50d4a"
+    },
+    "ints default pragma": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "f2143f55a435c037",
+      "provenance": "8a70e0b5490bfb8f",
+      "program": "ee76b4b3b04dde86"
+    },
+    "ints unknown pragma": {
+      "outcome": "error unknown-ints",
+      "diagnostics": "5903f2f955058693",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "ints option": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "fba6e3451ca24733",
+      "provenance": "8a70e0b5490bfb8f",
+      "program": "7410ca3e79e65ddc"
+    },
+    "hosted declaration without authority": {
+      "outcome": "error platform/unauthorized-hosted",
+      "diagnostics": "928b15de17b25eb8",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "import without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "import with alias, without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "import of a lowercase path, without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "entry expression": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "b82a57c1ef558af7",
+      "provenance": "49cee9c862a88b75",
+      "program": "2eeeffc57f84604f"
+    },
+    "declared type in an item and the entry": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "34c04a7f180c00a1",
+      "provenance": "f21ee101cf9063e1",
+      "program": "4749264419d22006"
+    },
+    "argument mismatch in a method call": {
+      "outcome": "error type-mismatch",
+      "diagnostics": "32571c263f46bfec",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "import with a lowercase alias, without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "impl members with tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "ac73a0d5d8be7bd3",
+      "provenance": "faed5f214b86faa2",
+      "program": "c2b9a164adc545d9"
+    },
+    "generic type with an impl and tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "95d4bde036a9206b",
+      "provenance": "3990b8b6f8314453",
+      "program": "4913737559e380a6"
+    },
+    "nested types and their members, with tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "2b62c3c512beb487",
+      "provenance": "c7f239d12e89d70a",
+      "program": "d08c4eb86d0d447c"
+    },
+    "opaque type with derived equality and tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "fbdd15c55cac382f",
+      "provenance": "89d1cbf14de43e35",
+      "program": "6216ea1a0ef343f4"
+    },
+    "recursive declared type with tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "14a201f9413f100c",
+      "provenance": "fe55c1f923729f7d",
+      "program": "b2b5704c91415757"
+    },
+    "duplicate impl, an error": {
+      "outcome": "error duplicate-impl",
+      "diagnostics": "e3d6b7848cc93a41",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "refused impl, deferred, with tests that use its names": {
+      "outcome": "ok",
+      "diagnostics": "e3d6b7848cc93a41",
+      "items": "ebf0ec959f8f20ca",
+      "provenance": "281d4107011b1f1b",
+      "program": "ca94fa242cdd33ae"
+    },
+    "impl on an alias and on a prelude type, deferred, with tests": {
+      "outcome": "ok",
+      "diagnostics": "fc7669c12e07be90",
+      "items": "4f53cda18c2baa0c",
+      "provenance": "a9c495a4101e1973",
+      "program": "584dc6ec99e8ecfe"
+    },
+    "a test that does not type-check, in an impl module, deferred": {
+      "outcome": "ok",
+      "diagnostics": "a1427c642af41c99",
+      "items": "c5023c85db4a7563",
+      "provenance": "34d1d3c0b2292de6",
+      "program": "10ca11a7c87ffbd0"
+    },
+    "tests with a later definition and a constant": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "3a90bb3fc3290d70",
+      "provenance": "984394bd4fc05dd2",
+      "program": "2731f0e969d9adc4"
+    },
+    "tests with an effect and a throw": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "ec3c8c0214a1d386",
+      "provenance": "82ce9bd1670ec8d4",
+      "program": "d0a2ff9e1e4e3a32"
+    },
+    "rejects: an impl of a type of the file, and one of an imported type": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "39f6321f0a4932fe",
+      "provenance": "b44ba8383bc59dc3",
+      "program": "7d5ffa2e0ee174a0"
+    },
+    "rejects: members that hide a definition or a type of the file": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "39b84e181e31b02d",
+      "provenance": "d7bc9e23154c93ac",
+      "program": "8a291f1a40d2371f"
+    },
+    "rejects: constants of the file, and members of its impl": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "da60120af1a15aed",
+      "provenance": "a4c39a39e6fc5460",
+      "program": "2e74fa5d7d85fd44"
+    },
+    "rejects: with imports and an impl, hosted": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "9c51b29309754b0a",
+      "provenance": "54c0d832c905ceb1",
+      "program": "046e4f05b246bd59"
+    },
+    "tests under an ints option": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "dc5a1fbb0c0067db",
+      "provenance": "8a70e0b5490bfb8f",
+      "program": "11b14502d1397253"
+    },
+    "tests under an ints pragma": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "bf94421b229ecf44",
+      "provenance": "8a70e0b5490bfb8f",
+      "program": "25a87bb6792903a5"
+    },
+    "tests under an unknown ints pragma": {
+      "outcome": "error unknown-ints",
+      "diagnostics": "5903f2f955058693",
+      "items": "eb045d78d2731073",
+      "provenance": "eb045d78d2731073",
+      "program": "eb045d78d2731073"
+    },
+    "tests in dual mode with a mut parameter": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "7958cae020e86929",
+      "provenance": "77f176e53914f3cc",
+      "program": "1adf2a68c1812613"
+    },
+    "hosted: a test that uses an import": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "4f53cda18c2baa0c",
+      "provenance": "a9c495a4101e1973",
+      "program": "bbd0021d99e8422f"
+    },
+    "hosted: the same, selecting dependency tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "4f53cda18c2baa0c",
+      "provenance": "a9c495a4101e1973",
+      "program": "bbd0021d99e8422f"
+    },
+    "hosted: rejects with imports, exposed names and private helpers": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "631cb1d6277d88d7",
+      "provenance": "e75ad1d6d8c32b97",
+      "program": "a99ae9db9f622632"
+    },
+    "hosted: imports of equal basenames and nested types, with tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "4f53cda18c2baa0c",
+      "provenance": "a9c495a4101e1973",
+      "program": "6ccc2f87071ac857"
+    },
+    "hosted: a test that only the root uses, over a module with its own tests": {
+      "outcome": "ok",
+      "diagnostics": "4f53cda18c2baa0c",
+      "items": "4f53cda18c2baa0c",
+      "provenance": "a9c495a4101e1973",
+      "program": "bbd0021d99e8422f"
+    },
+    "hosted: a deferred error in an import, tests of the root": {
+      "outcome": "ok",
+      "diagnostics": "8988e133323f4f50",
+      "items": "4f53cda18c2baa0c",
+      "provenance": "a9c495a4101e1973",
+      "program": "a3cec1f333a3a12e"
+    }
   },
   "tests": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "a44c6af481561307",
-    "provenance": "de3a5ed8b5443db5",
-    "program": "f4701b41e5196c44"
-  },
-  "tests with a failing test body, deferred": {
-    "outcome": "ok",
-    "diagnostics": "116e02a2e4ea4850",
-    "items": "a44c6af481561307",
-    "provenance": "de3a5ed8b5443db5",
-    "program": "f4701b41e5196c44"
-  },
-  "rejects": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "588fb37e9c5a7ca0",
-    "provenance": "8a70e0b5490bfb8f",
-    "program": "11ce981cd094ce66"
-  },
-  "rejects, deferred": {
-    "outcome": "ok",
-    "diagnostics": "b621224b41599f3d",
-    "items": "4f53cda18c2baa0c",
-    "provenance": "a9c495a4101e1973",
-    "program": "45bbcdab4f9ef53f"
-  },
-  "mut parameter, dual pragma": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "22a46aedd03bd019",
-    "provenance": "77f176e53914f3cc",
-    "program": "a414d53616d97cf4"
-  },
-  "mut parameter, pure mode": {
-    "outcome": "error mode-mismatch",
-    "diagnostics": "e15d21dcf5b41126",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "mut parameter, dual mode option": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "4b27b60646a920f4",
-    "provenance": "bae23e915c015667",
-    "program": "d3832acc6dfd1e89"
-  },
-  "mode option against a pragma": {
-    "outcome": "error mode-mismatch",
-    "diagnostics": "c50a50b137c75e84",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "pure pragma": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "4963314b41355d4f",
-    "provenance": "5a142d8669c8f4b5",
-    "program": "d790530e743fed56"
-  },
-  "dual pragma": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "e4ad4c5d6af297e8",
-    "provenance": "5a142d8669c8f4b5",
-    "program": "c583f9d52a4b9d7f"
-  },
-  "ints exact pragma": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "85523ec99a805b24",
-    "provenance": "8a70e0b5490bfb8f",
-    "program": "ce04164721b50d4a"
-  },
-  "ints default pragma": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "f2143f55a435c037",
-    "provenance": "8a70e0b5490bfb8f",
-    "program": "ee76b4b3b04dde86"
-  },
-  "ints unknown pragma": {
-    "outcome": "error unknown-ints",
-    "diagnostics": "5903f2f955058693",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "ints option": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "fba6e3451ca24733",
-    "provenance": "8a70e0b5490bfb8f",
-    "program": "7410ca3e79e65ddc"
-  },
-  "hosted declaration without authority": {
-    "outcome": "error platform/unauthorized-hosted",
-    "diagnostics": "928b15de17b25eb8",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "import without a host": {
-    "outcome": "error import-loader-required",
-    "diagnostics": "6ca360b72e638c18",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "import with alias, without a host": {
-    "outcome": "error import-loader-required",
-    "diagnostics": "6ca360b72e638c18",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "import of a lowercase path, without a host": {
-    "outcome": "error import-loader-required",
-    "diagnostics": "6ca360b72e638c18",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "entry expression": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "b82a57c1ef558af7",
-    "provenance": "49cee9c862a88b75",
-    "program": "2eeeffc57f84604f"
-  },
-  "declared type in an item and the entry": {
-    "outcome": "ok",
-    "diagnostics": "4f53cda18c2baa0c",
-    "items": "34c04a7f180c00a1",
-    "provenance": "f21ee101cf9063e1",
-    "program": "4749264419d22006"
-  },
-  "argument mismatch in a method call": {
-    "outcome": "error type-mismatch",
-    "diagnostics": "32571c263f46bfec",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
-  },
-  "import with a lowercase alias, without a host": {
-    "outcome": "error import-loader-required",
-    "diagnostics": "6ca360b72e638c18",
-    "items": "eb045d78d2731073",
-    "provenance": "eb045d78d2731073",
-    "program": "eb045d78d2731073"
+    "examples/1-plain-fns.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "examples/2-little-lens.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "examples/bump.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "examples/deep-update.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "examples/dual-share.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "examples/errors.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "4128dccdcccc64fa",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/flow.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "88924f471a6d814e",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/generic.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "examples/guess-my-number.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "82e01f388089f01c",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/mandelbrot-pure.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "e6b6cc873216fcab",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/mandelbrot.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "e6b6cc873216fcab",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/method-calls.lm": {
+      "outcome": "error unknown-member",
+      "diagnostics": "5a81b3e5b9147178",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/records.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "examples/server-bounded.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "1734805b0ed503c5",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/server-pool.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "e6ddf3ee2ed4ae98",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/server-workers.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "a9b0909ff6e81de1",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/server.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "9498917cc5e8b82b",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/snake.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "c0c1259019b5286b",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/tic-tac-toe-pure.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "57301af7b1fd318f",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/tic-tac-toe.lm": {
+      "outcome": "error platform/header-context",
+      "diagnostics": "57301af7b1fd318f",
+      "tests": "eb045d78d2731073"
+    },
+    "examples/unions.lm": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "type error": {
+      "outcome": "error not-numeric",
+      "diagnostics": "07da26a27d2db17d",
+      "tests": "eb045d78d2731073"
+    },
+    "deferred errors": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "adds",
+        "more"
+      ],
+      "tests": "3e9e3343a20d1d66"
+    },
+    "tests with a failing test body, deferred": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "broken",
+        "fine"
+      ],
+      "tests": "1177d21711283e75"
+    },
+    "rejects": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "rejects type-mismatch (line 2)"
+      ],
+      "tests": "1626781e5870ef43"
+    },
+    "rejects, deferred": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "unrelated",
+        "rejects type-mismatch (line 3)"
+      ],
+      "tests": "499ba99b96ac4cff"
+    },
+    "mut parameter, dual pragma": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "mut parameter, pure mode": {
+      "outcome": "error mode-mismatch",
+      "diagnostics": "e15d21dcf5b41126",
+      "tests": "eb045d78d2731073"
+    },
+    "mut parameter, dual mode option": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "mode option against a pragma": {
+      "outcome": "error mode-mismatch",
+      "diagnostics": "c50a50b137c75e84",
+      "tests": "eb045d78d2731073"
+    },
+    "pure pragma": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "dual pragma": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "ints exact pragma": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "ints default pragma": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "ints unknown pragma": {
+      "outcome": "error unknown-ints",
+      "diagnostics": "5903f2f955058693",
+      "tests": "eb045d78d2731073"
+    },
+    "ints option": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "hosted declaration without authority": {
+      "outcome": "error platform/unauthorized-hosted",
+      "diagnostics": "928b15de17b25eb8",
+      "tests": "eb045d78d2731073"
+    },
+    "import without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "tests": "eb045d78d2731073"
+    },
+    "import with alias, without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "tests": "eb045d78d2731073"
+    },
+    "import of a lowercase path, without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "tests": "eb045d78d2731073"
+    },
+    "entry expression": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "declared type in an item and the entry": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [],
+      "tests": "4f53cda18c2baa0c"
+    },
+    "argument mismatch in a method call": {
+      "outcome": "error type-mismatch",
+      "diagnostics": "32571c263f46bfec",
+      "tests": "eb045d78d2731073"
+    },
+    "import with a lowercase alias, without a host": {
+      "outcome": "error import-loader-required",
+      "diagnostics": "6ca360b72e638c18",
+      "tests": "eb045d78d2731073"
+    },
+    "impl members with tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "adds",
+        "receiver chain",
+        "rejects unknown-member (line 10)"
+      ],
+      "tests": "c32071fa57d248a9"
+    },
+    "generic type with an impl and tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "int",
+        "string"
+      ],
+      "tests": "0f2ae48c21de6a79"
+    },
+    "nested types and their members, with tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "pick"
+      ],
+      "tests": "2b9425134fc48810"
+    },
+    "opaque type with derived equality and tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "same",
+        "rejects type-mismatch (line 7)"
+      ],
+      "tests": "a895b90b524c83a6"
+    },
+    "recursive declared type with tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "sum"
+      ],
+      "tests": "9124206d2a45fe4f"
+    },
+    "duplicate impl, an error": {
+      "outcome": "error duplicate-impl",
+      "diagnostics": "e3d6b7848cc93a41",
+      "tests": "eb045d78d2731073"
+    },
+    "refused impl, deferred, with tests that use its names": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "zero",
+        "one",
+        "fine"
+      ],
+      "tests": "d439b103725cba7a"
+    },
+    "impl on an alias and on a prelude type, deferred, with tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "fine",
+        "uses"
+      ],
+      "tests": "c7279ee4444d41c4"
+    },
+    "a test that does not type-check, in an impl module, deferred": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "bad",
+        "good"
+      ],
+      "tests": "497bd6b30535e0fb"
+    },
+    "tests with a later definition and a constant": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "uses later",
+        "rejects type-mismatch (line 4)"
+      ],
+      "tests": "d0f090789741619b"
+    },
+    "tests with an effect and a throw": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "catches",
+        "passes"
+      ],
+      "tests": "8edc4ad243ef7bb9"
+    },
+    "rejects: an impl of a type of the file, and one of an imported type": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "rejects impl-without-type (line 3)",
+        "rejects type-mismatch (line 4)",
+        "rejects impl-without-type (line 5)"
+      ],
+      "tests": "05e69a0efe0f78b2"
+    },
+    "rejects: members that hide a definition or a type of the file": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "rejects member-shadows (line 3)",
+        "rejects member-shadows (line 5)",
+        "rejects member-shadows (line 7)"
+      ],
+      "tests": "e499da5c73ca0d6d"
+    },
+    "rejects: constants of the file, and members of its impl": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "rejects type-mismatch (line 4)",
+        "rejects member-shadows (line 7)",
+        "rejects duplicate-definition (line 9)",
+        "rejects constant-place (line 10)"
+      ],
+      "tests": "f2a3a71cf2d1fbd6"
+    },
+    "rejects: with imports and an impl, hosted": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "rejects impl-without-type (line 4)",
+        "rejects impl-without-type (line 5)"
+      ],
+      "tests": "a776c97f50684e89"
+    },
+    "tests under an ints option": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "adds"
+      ],
+      "tests": "9f920d5c0125584c"
+    },
+    "tests under an ints pragma": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "adds"
+      ],
+      "tests": "54ca5e4a043a0eb8"
+    },
+    "tests under an unknown ints pragma": {
+      "outcome": "error unknown-ints",
+      "diagnostics": "5903f2f955058693",
+      "tests": "eb045d78d2731073"
+    },
+    "tests in dual mode with a mut parameter": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "inc"
+      ],
+      "tests": "5c8c8aa12eb6aba4"
+    },
+    "hosted: a test that uses an import": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "same"
+      ],
+      "tests": "0790eb85f9d16dae"
+    },
+    "hosted: the same, selecting dependency tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "same",
+        "rejects type-mismatch (line 11)",
+        "same"
+      ],
+      "tests": "091b6050f7222fe8"
+    },
+    "hosted: rejects with imports, exposed names and private helpers": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "rejects type-mismatch (line 3)",
+        "rejects unknown-member (line 4)",
+        "uses"
+      ],
+      "tests": "bad548effdb4534e"
+    },
+    "hosted: imports of equal basenames and nested types, with tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "both"
+      ],
+      "tests": "294c6af357e2bdf2"
+    },
+    "hosted: a test that only the root uses, over a module with its own tests": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "same",
+        "rejects type-mismatch (line 11)",
+        "unrelated"
+      ],
+      "tests": "7e0cfc586939ecad"
+    },
+    "hosted: a deferred error in an import, tests of the root": {
+      "outcome": "ok",
+      "diagnostics": "eb045d78d2731073",
+      "names": [
+        "unrelated"
+      ],
+      "tests": "ede1271d77abb6ac"
+    }
   }
 }
