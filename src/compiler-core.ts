@@ -20,13 +20,13 @@ export type { SourceOptions } from './frontend.ts';
 import { SourceRegistry } from './sources.ts';
 import {
     CompileError,
-    backendError,
     checkSource,
     resolvePolicy,
     programSource,
     withPlatform,
     type SourceOptions,
 } from './frontend.ts';
+import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
 import type { LinearProgram } from './linear-ir/linear-ir.ts';

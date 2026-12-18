@@ -1,8 +1,8 @@
 # Graph-first checking: one pipeline for single files and modules
 
-Status: proposed. Implements step 6 of [tech-debt spike §10.4](../spikes/tech-debt.md)
-(findings in §3.3 and §3.4). Prerequisite for [phase-owned-caches.md](phase-owned-caches.md)
-(step 7) and for the checker/lowering split the [language server plan](language-server-plan.md)
+Status: done (all six phases). Implements step 6 of [tech-debt spike §10.4](../spikes/tech-debt.md)
+(findings in §3.3 and §3.4). Prerequisite for [phase-owned-caches.md](../plans/phase-owned-caches.md)
+(step 7) and for the checker/lowering split the [language server plan](../plans/language-server-plan.md)
 needs.
 
 ## Problem
@@ -139,7 +139,7 @@ report if latency regresses more than 10%.
 
 Run: `bun test ./test/testing-execution.test.ts ./test/deferred-type-errors.test.ts`, plus phase 1's test.
 
-### 6. Delete the dead branches — simple
+### 6. Delete the dead branches — simple — DONE
 `analyze`'s `items` becomes required, and the parse, `findHosted` and import gate in it is
 deleted. Remove `hasProgramHost`, unused re-exports from `frontend.ts`, and the equivalence
 harness's single-file scaffolding. Update `docs/architecture.md` where it names two checking
@@ -334,3 +334,19 @@ What phase 5 did, and what phase 6 inherits.
    (no longer imported there); the only remaining caller of `analyze` is `analyzeUnit`
    (`unit-check.ts:410`). Known unrelated failures in the targeted lane: `--target ts` CLI test,
    `phase6-distribution` (3 tests), the compiler-core-imports test, all failing at the parent too.
+
+## Phase 6 notes
+
+1. **Deleted.** The `items`-absent branch of `analyze` (parse, doc index, `findHosted`, the
+   `import-loader-required` gate) and `hasProgramHost` (no code references remain). `items` is
+   required on `UnitCheckOptions`, so `analyzeUnit` requires it too.
+2. **Tests that start from text** parse through `test/unit-items.ts` (`unitItems`, `analyzeText`).
+   The helper throws the parser's diagnostics and leaves imports and the header out; it does not
+   reproduce the removed gate, and no targeted test depended on it.
+3. **Re-exports.** `frontend.ts` keeps only `typeDiagnostic`. `analyzeUnit` and `backendError` are
+   imported from `src/frontend/unit-check.ts` by `module-check.ts`, `compiler-core.ts`,
+   `test-runner.ts` and four tests. `settleRejection` is imported from `unit-check.ts` only.
+4. **Equivalence harness deleted**, with `check-paths-equivalence.recorded.json`, `unifyIdentity`,
+   `withoutGraphMetadata` and the header allowlist. The recorded hashes are only comparable after
+   those normalizations, so keeping the file meant keeping the scaffolding. The file is in git at
+   c3800051 if the corpus is needed again.

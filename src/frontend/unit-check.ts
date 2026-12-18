@@ -2,14 +2,12 @@
 // module checker. It imports no front-end API module, so `frontend.ts`, `modules.ts` and
 // `module-check.ts` can all depend on it without importing one another.
 import { BackendDiagnostic, CompileError } from '../core/errors.ts';
-import { parseSource } from '../parse.ts';
-import { indexDocComments, type DocIndex } from './doc-comments.ts';
+import type { DocIndex } from './doc-comments.ts';
 import { excerpt, locate, spanAt, type Diagnostic, type SourceLocation } from '../diagnostics.ts';
 import type { SourceRegistry, SourceUnit } from '../sources.ts';
 import { Failed } from './recovery.ts';
 import { helpFor } from './help.ts';
 import {
-    isHeader,
     isTypeDecl,
     type Decl,
     type FlatTopItem,
@@ -387,7 +385,8 @@ export type UnitCheckOptions = CheckOptions &
         transform?: (expanded: Expansion) => Expansion;
         rejectionScope?: Scope;
         rejectionTransform?: (expanded: Expansion) => Expansion;
-        items?: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
+        /** The unit's authored items, without its imports and header: the loader's job. */
+        items: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
         /** Imported names that could not be defined, with why. */
         poisoned?: ReadonlyMap<string, Diagnostic>;
         /** Imported type identities that publish a schema, with their `schema` member identity. */
@@ -490,62 +489,7 @@ export function analyzeUnit(
 
 export function analyze(source: string, options: UnitCheckOptions) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
-    let items = options.items;
-    let docs = options.docs;
-    if (!items) {
-        const report = parseSource(source);
-        if (report.diagnostics.length || !report.complete)
-            throw CompileError.of(source, report.diagnostics);
-        docs = docs ?? indexDocComments(source, report);
-        const parsed = report.items.map((parsed) => {
-            if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
-            return parsed.value;
-        });
-        const findHosted = (
-            items: readonly TopItem[],
-        ): { loc: number; effectDeclaration?: true } | undefined => {
-            for (const item of items) {
-                if (item.type === 'decl' && item.hosted) return item;
-                if (item.type === 'type-alias' && item.effectDeclaration) return item;
-                if (item.type === 'impl') {
-                    const found = findHosted(item.items);
-                    if (found) return found;
-                }
-            }
-        };
-        const unauthorized = findHosted(parsed);
-        if (unauthorized)
-            throw CompileError.of(source, [
-                {
-                    stage: 'usage',
-                    code: unauthorized.effectDeclaration
-                        ? 'platform/unauthorized-effect'
-                        : 'platform/unauthorized-hosted',
-                    message: unauthorized.effectDeclaration
-                        ? 'Associated effect declarations require selected platform type-module authority'
-                        : 'Hosted declarations require selected platform package authority',
-                    primary: { span: { start: unauthorized.loc, end: unauthorized.loc + 1 } },
-                    related: [],
-                    help: [],
-                },
-            ]);
-        const imported = parsed.find((item) => item.type === 'import' || isHeader(item));
-        if (imported)
-            throw CompileError.of(source, [
-                {
-                    stage: 'usage',
-                    code: 'import-loader-required',
-                    message: 'Imports require an explicit module host',
-                    primary: { span: { start: imported.loc, end: imported.loc + 6 } },
-                    related: [],
-                    help: [],
-                },
-            ]);
-        items = parsed.filter(
-            (item): item is Exclude<TopItem, ImportItem | HeaderItem> =>
-                item.type !== 'import' && !isHeader(item),
-        );
-    }
+    const { items, docs } = options;
     const defer = options.typeErrors === 'defer';
     const checker = new Checker(
         undefined,

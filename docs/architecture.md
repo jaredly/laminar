@@ -11,6 +11,8 @@ The main path through the compiler is:
 5. `src/concrete-ir/`: concrete layouts, lowering, verification and printing for C, Go and direct Wasm. The generic TypeScript backend instead lowers optimized IR without requiring concrete layouts.
 6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/` contains the target emitters.
 
+Checking is one graph-first pipeline. `checkSource`, `checkSourceWithItems`, `checkTests` and `checkProgram` all end in `analyzeProgram` (`src/module-check.ts`) on a module graph: a single source is a one-unit graph with no host, and a program is a graph loaded from its root through the host. Each unit is checked by `analyzeUnit` (`src/frontend/unit-check.ts`) from its items, with its imports' interfaces; imports and the platform header are the loader's business, not the checker's. The result is one `CheckedProgram`. `summarize` in `src/frontend.ts` derives the `items` and throw and effect provenance that `checkSourceWithItems` returns from the root unit, and `checkProgramTests` runs the root unit's tests.
+
 [Typed IR](done/typed-ir.md), [optimized IR](optimized-ir.md), [representations](done/representations.md), [concrete IR](done/concrete-ir.md), and the [backend contract](done/backend-contract.md) describe the phase boundaries. The older pointer evaluator and legacy decomposition have been removed; the path above is the only checking and lowering path in `src/frontend/` and `cli/`. The interactive hot-reload runtime is separate from this compile pipeline: `src/hot/` holds the definition table, session and adapters, and `web/hot.worker.ts` with `web/hot-driver.ts` is the browser side (see [hot reload and the live REPL](hot-reload.md)).
 
 ## Parser generation

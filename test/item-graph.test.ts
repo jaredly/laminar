@@ -1,7 +1,8 @@
 // Item graph and keys (docs/done/aggressive-caching.md, Phase 1): a key must change exactly
 // when the check of its item could.
 import { describe, expect, it } from 'bun:test';
-import { analyzeUnit, parseSource, resolvePolicy } from '../src/frontend.ts';
+import { parseSource, resolvePolicy } from '../src/frontend.ts';
+import { analyzeText } from './unit-items.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { indexDocComments } from '../src/frontend/doc-comments.ts';
 import {
@@ -82,7 +83,7 @@ function uncheckedKeys(text: string): Map<string, string> {
 function checkedKeys(text: string): Map<string, string> {
     const graph = graphOf(text);
     const unit = { id: '/a.lm', path: '/a.lm', text };
-    const result = analyzeUnit(unit, {
+    const result = analyzeText(unit, {
         sources: new SourceRegistry(),
         policy: resolvePolicy(text),
         unitId: UNIT,
@@ -385,7 +386,7 @@ fn viaMethod(x: Int) { x.scale(2) }
 
 describe('interface hashes', () => {
     const signatures = (text: string) => {
-        const result = analyzeUnit(
+        const result = analyzeText(
             { id: '/a.lm', path: '/a.lm', text },
             { sources: new SourceRegistry(), policy: resolvePolicy(text), unitId: UNIT },
         );

@@ -1,10 +1,10 @@
 /** Runs a file's tests on the reference evaluator. Platform neutral, as the front end is. */
 import { executeTypedProgram, type ReferenceOptions } from './eval-typed.ts';
 import { displayValue } from './frontend/display.ts';
+import { backendError } from './frontend/unit-check.ts';
 import { excerpt, locate } from './diagnostics.ts';
 import {
     CompileError,
-    backendError,
     checkTests,
     type Diagnostic,
     type CheckedRejection,
