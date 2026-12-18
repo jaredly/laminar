@@ -1,0 +1,461 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`cache keys: a module with imports pins the options fingerprint, the salts, the keys and the stats of a first check 1`] = `
+{
+  "keying": [
+    {
+      "keys": [
+        "cec88afa9d601253b96418ca02fea3a80996a88e7d8951ab993ffadaabbef251",
+        "d88cbe2337fa7743d06a9eb04e9ea67dbb86454dad91deea68657755690d27a9",
+        "e5c8ef5592b9810777acd5dc7954a0fc88cb28c0ed3555277cfbea79e8b31b72",
+      ],
+      "salt": "2c53e46c66dbdd29a438dbaae6865fd05dcfc0e2f6d0f089f77f50236c061d81",
+      "source": "/app/Base.lm",
+      "typeName": "Base",
+    },
+    {
+      "keys": [
+        "061d39049a15a0dafc6f713a45688aa4462b7decedd9c93a9db1e6ae16246119",
+        "25d7d7a4c49a65234ccaa230963c83954b3e52a010c16699b25b7ca1b6ebd97d",
+      ],
+      "salt": "194f9a582ea42223c0720d5e49937869fe3f98c7a68d743db6db0ca47b2e026c",
+      "source": "/app/Mid.lm",
+      "typeName": "Mid",
+    },
+    {
+      "keys": [
+        "eeb48cefc98dc63c9c84ed0cdb11a58cf6b38699c476122125f56b570c8d64b0",
+        "aea974f38e364f325c5b66934bc64013f29494d02f1ccadd24c0dc34da512a32",
+      ],
+      "salt": "9ed22a2cab0258ff7ac967d73ad2b9bc213fd9ae345c6568ad5cc3ff8c672961",
+      "source": "/app/Side.lm",
+      "typeName": "Side",
+    },
+    {
+      "keys": [
+        "8dd8a16f8f7721233ae27c5f6e2d92ff1f0bbf5408e453fc6be5ee6dc82eeb3d",
+      ],
+      "salt": "e2508c61bf7b5a17ea733d156d85cb9697b5f0eea1a49e3024deb16393649894",
+      "source": "/app/main.lm",
+      "typeName": null,
+    },
+  ],
+  "lookups": [
+    "441e0aea547826b47b16bddc7042cc9bb6e0fda11a5b4ec66d8773149e02156a",
+    "441e0aea547826b47b16bddc7042cc9bb6e0fda11a5b4ec66d8773149e02156a",
+    "3b40a2470489cf4ecd343102f4536f4257c63f64fad7f5d84ec05aa941e9c828",
+    "3b40a2470489cf4ecd343102f4536f4257c63f64fad7f5d84ec05aa941e9c828",
+    "fb40d3f4a1997baa8779f812a6b2c1b94ed8719d0009483e17104514c1f15053",
+    "fb40d3f4a1997baa8779f812a6b2c1b94ed8719d0009483e17104514c1f15053",
+    "086cae81226755d518efa4e5b3b9fe095260f6d515cfe23628d329c3f3134feb",
+    "086cae81226755d518efa4e5b3b9fe095260f6d515cfe23628d329c3f3134feb",
+    "713b30e742f63e4f7ae9d6f07c7dbb51b39b80e596e5312de2014054195de9e3",
+    "713b30e742f63e4f7ae9d6f07c7dbb51b39b80e596e5312de2014054195de9e3",
+    "fc0a6e3073f6440e36b8b9cc4affcc5f2d9573a823c2d45df58f2e69a2bbe506",
+    "fc0a6e3073f6440e36b8b9cc4affcc5f2d9573a823c2d45df58f2e69a2bbe506",
+    "7384df750c4cf20d2b680e23e328a572cd5e49b6aa08a9b09b33ac7ac99965c1",
+    "7384df750c4cf20d2b680e23e328a572cd5e49b6aa08a9b09b33ac7ac99965c1",
+    "21504097d7aba267fa4f288281a406be1a21d3aff1fe9efc825749e0e0c8e8f2",
+    "21504097d7aba267fa4f288281a406be1a21d3aff1fe9efc825749e0e0c8e8f2",
+  ],
+  "options": "[null,null,null,null,null,null,"[\\"local:test-platform\\",{\\"schemaVersion\\":1,\\"ownerId\\":\\"local:test-platform\\",\\"slots\\":{},\\"operations\\":[{\\"id\\":\\"module/package%2Flocal%253Atest-platform%2FConsole%2Elm/definition/%40package%252Flocal%25253Atest-platform%252FConsole%252Elm%40Console.print\\",\\"implementation\\":\\"foreign\\"}],\\"bindings\\":[]},[],null]",null]",
+  "stats": {
+    "evictions": 0,
+    "hits": 0,
+    "misses": 8,
+    "rebased": 0,
+    "stores": 8,
+  },
+}
+`;
+
+exports[`cache keys: a module with imports pins the options fingerprint, the salts, the keys and the stats of a first check 2`] = `
+{
+  "size": 10,
+  "units": {
+    "evictions": 0,
+    "lowered": 5,
+    "loweredHits": 0,
+    "optimized": 5,
+    "optimizedHits": 0,
+  },
+}
+`;
+
+exports[`cache keys: a module with imports the second check of the same text hits everything and changes nothing 1`] = `
+{
+  "keying": [
+    {
+      "keys": [
+        "cec88afa9d601253b96418ca02fea3a80996a88e7d8951ab993ffadaabbef251",
+        "d88cbe2337fa7743d06a9eb04e9ea67dbb86454dad91deea68657755690d27a9",
+        "e5c8ef5592b9810777acd5dc7954a0fc88cb28c0ed3555277cfbea79e8b31b72",
+      ],
+      "salt": "2c53e46c66dbdd29a438dbaae6865fd05dcfc0e2f6d0f089f77f50236c061d81",
+      "source": "/app/Base.lm",
+      "typeName": "Base",
+    },
+    {
+      "keys": [
+        "061d39049a15a0dafc6f713a45688aa4462b7decedd9c93a9db1e6ae16246119",
+        "25d7d7a4c49a65234ccaa230963c83954b3e52a010c16699b25b7ca1b6ebd97d",
+      ],
+      "salt": "194f9a582ea42223c0720d5e49937869fe3f98c7a68d743db6db0ca47b2e026c",
+      "source": "/app/Mid.lm",
+      "typeName": "Mid",
+    },
+    {
+      "keys": [
+        "eeb48cefc98dc63c9c84ed0cdb11a58cf6b38699c476122125f56b570c8d64b0",
+        "aea974f38e364f325c5b66934bc64013f29494d02f1ccadd24c0dc34da512a32",
+      ],
+      "salt": "9ed22a2cab0258ff7ac967d73ad2b9bc213fd9ae345c6568ad5cc3ff8c672961",
+      "source": "/app/Side.lm",
+      "typeName": "Side",
+    },
+    {
+      "keys": [
+        "8dd8a16f8f7721233ae27c5f6e2d92ff1f0bbf5408e453fc6be5ee6dc82eeb3d",
+      ],
+      "salt": "e2508c61bf7b5a17ea733d156d85cb9697b5f0eea1a49e3024deb16393649894",
+      "source": "/app/main.lm",
+      "typeName": null,
+    },
+  ],
+  "lookups": [
+    "441e0aea547826b47b16bddc7042cc9bb6e0fda11a5b4ec66d8773149e02156a",
+    "441e0aea547826b47b16bddc7042cc9bb6e0fda11a5b4ec66d8773149e02156a",
+    "3b40a2470489cf4ecd343102f4536f4257c63f64fad7f5d84ec05aa941e9c828",
+    "3b40a2470489cf4ecd343102f4536f4257c63f64fad7f5d84ec05aa941e9c828",
+    "fb40d3f4a1997baa8779f812a6b2c1b94ed8719d0009483e17104514c1f15053",
+    "fb40d3f4a1997baa8779f812a6b2c1b94ed8719d0009483e17104514c1f15053",
+    "086cae81226755d518efa4e5b3b9fe095260f6d515cfe23628d329c3f3134feb",
+    "086cae81226755d518efa4e5b3b9fe095260f6d515cfe23628d329c3f3134feb",
+    "713b30e742f63e4f7ae9d6f07c7dbb51b39b80e596e5312de2014054195de9e3",
+    "713b30e742f63e4f7ae9d6f07c7dbb51b39b80e596e5312de2014054195de9e3",
+    "fc0a6e3073f6440e36b8b9cc4affcc5f2d9573a823c2d45df58f2e69a2bbe506",
+    "fc0a6e3073f6440e36b8b9cc4affcc5f2d9573a823c2d45df58f2e69a2bbe506",
+    "7384df750c4cf20d2b680e23e328a572cd5e49b6aa08a9b09b33ac7ac99965c1",
+    "7384df750c4cf20d2b680e23e328a572cd5e49b6aa08a9b09b33ac7ac99965c1",
+    "21504097d7aba267fa4f288281a406be1a21d3aff1fe9efc825749e0e0c8e8f2",
+    "21504097d7aba267fa4f288281a406be1a21d3aff1fe9efc825749e0e0c8e8f2",
+  ],
+  "pass": 0,
+  "stats": {
+    "evictions": 0,
+    "hits": 0,
+    "misses": 8,
+    "rebased": 0,
+    "stores": 8,
+  },
+  "units": {
+    "evictions": 0,
+    "lowered": 5,
+    "loweredHits": 0,
+    "optimized": 5,
+    "optimizedHits": 0,
+  },
+}
+`;
+
+exports[`cache keys: a module with imports the second check of the same text hits everything and changes nothing 2`] = `
+{
+  "keying": [
+    {
+      "keys": [
+        "cec88afa9d601253b96418ca02fea3a80996a88e7d8951ab993ffadaabbef251",
+        "d88cbe2337fa7743d06a9eb04e9ea67dbb86454dad91deea68657755690d27a9",
+        "e5c8ef5592b9810777acd5dc7954a0fc88cb28c0ed3555277cfbea79e8b31b72",
+      ],
+      "salt": "2c53e46c66dbdd29a438dbaae6865fd05dcfc0e2f6d0f089f77f50236c061d81",
+      "source": "/app/Base.lm",
+      "typeName": "Base",
+    },
+    {
+      "keys": [
+        "061d39049a15a0dafc6f713a45688aa4462b7decedd9c93a9db1e6ae16246119",
+        "25d7d7a4c49a65234ccaa230963c83954b3e52a010c16699b25b7ca1b6ebd97d",
+      ],
+      "salt": "194f9a582ea42223c0720d5e49937869fe3f98c7a68d743db6db0ca47b2e026c",
+      "source": "/app/Mid.lm",
+      "typeName": "Mid",
+    },
+    {
+      "keys": [
+        "eeb48cefc98dc63c9c84ed0cdb11a58cf6b38699c476122125f56b570c8d64b0",
+        "aea974f38e364f325c5b66934bc64013f29494d02f1ccadd24c0dc34da512a32",
+      ],
+      "salt": "9ed22a2cab0258ff7ac967d73ad2b9bc213fd9ae345c6568ad5cc3ff8c672961",
+      "source": "/app/Side.lm",
+      "typeName": "Side",
+    },
+    {
+      "keys": [
+        "8dd8a16f8f7721233ae27c5f6e2d92ff1f0bbf5408e453fc6be5ee6dc82eeb3d",
+      ],
+      "salt": "e2508c61bf7b5a17ea733d156d85cb9697b5f0eea1a49e3024deb16393649894",
+      "source": "/app/main.lm",
+      "typeName": null,
+    },
+  ],
+  "lookups": [
+    "441e0aea547826b47b16bddc7042cc9bb6e0fda11a5b4ec66d8773149e02156a",
+    "441e0aea547826b47b16bddc7042cc9bb6e0fda11a5b4ec66d8773149e02156a",
+    "3b40a2470489cf4ecd343102f4536f4257c63f64fad7f5d84ec05aa941e9c828",
+    "3b40a2470489cf4ecd343102f4536f4257c63f64fad7f5d84ec05aa941e9c828",
+    "fb40d3f4a1997baa8779f812a6b2c1b94ed8719d0009483e17104514c1f15053",
+    "fb40d3f4a1997baa8779f812a6b2c1b94ed8719d0009483e17104514c1f15053",
+    "086cae81226755d518efa4e5b3b9fe095260f6d515cfe23628d329c3f3134feb",
+    "086cae81226755d518efa4e5b3b9fe095260f6d515cfe23628d329c3f3134feb",
+    "713b30e742f63e4f7ae9d6f07c7dbb51b39b80e596e5312de2014054195de9e3",
+    "713b30e742f63e4f7ae9d6f07c7dbb51b39b80e596e5312de2014054195de9e3",
+    "fc0a6e3073f6440e36b8b9cc4affcc5f2d9573a823c2d45df58f2e69a2bbe506",
+    "fc0a6e3073f6440e36b8b9cc4affcc5f2d9573a823c2d45df58f2e69a2bbe506",
+    "7384df750c4cf20d2b680e23e328a572cd5e49b6aa08a9b09b33ac7ac99965c1",
+    "7384df750c4cf20d2b680e23e328a572cd5e49b6aa08a9b09b33ac7ac99965c1",
+    "21504097d7aba267fa4f288281a406be1a21d3aff1fe9efc825749e0e0c8e8f2",
+    "21504097d7aba267fa4f288281a406be1a21d3aff1fe9efc825749e0e0c8e8f2",
+  ],
+  "pass": 1,
+  "stats": {
+    "evictions": 0,
+    "hits": 8,
+    "misses": 8,
+    "rebased": 0,
+    "stores": 8,
+  },
+  "units": {
+    "evictions": 0,
+    "lowered": 5,
+    "loweredHits": 5,
+    "optimized": 5,
+    "optimizedHits": 5,
+  },
+}
+`;
+
+exports[`cache keys: a module with imports a different platform selection salts every unit differently 1`] = `
+{
+  "keying": [
+    {
+      "keys": [
+        "d4ef307e67b64ca141679462804a7449cc0f3aacd5f4039c4ef1ab95f115a424",
+        "f70c63ccc75ed9ca94f09654e6574d276fd0c58e4033c4aa598bf8046a83880e",
+        "18e601c7ca4320854800b35faaf92935a1db7cf13d3062e004b97af2bb3030a2",
+      ],
+      "salt": "617dec147297eeff98223ad8c5bb635fc989db040ec2ee1d49f7404f820b3c5a",
+      "source": "/app/Base.lm",
+      "typeName": "Base",
+    },
+    {
+      "keys": [
+        "fe0cd227336900e9e15a65f095fdf725a0f33d7372a47741471f2e69cc86f2a4",
+        "09471155ef1b902941de1a535a439548824d65805fa9a19029a0f5b0b2698ac8",
+      ],
+      "salt": "1df96d023ac373edd66d026c4d6fe7c07167009bfb317849ef58c49fba5e3af1",
+      "source": "/app/Mid.lm",
+      "typeName": "Mid",
+    },
+    {
+      "keys": [
+        "dbef296ba6b9e7707a99f355f0fe20d82137c81bd05405b4959d42393e49ef44",
+        "5b1d636e82831ce3a9fa7a7f66bdb913b21f8de7402675a632dea686060fedbd",
+      ],
+      "salt": "fe449ffde7d5a613627bf89c376a66d7f41e6d0ebcd427d302a40f2f12491e1c",
+      "source": "/app/Side.lm",
+      "typeName": "Side",
+    },
+    {
+      "keys": [
+        "0ab13450b827a4d19946b78560260981518f0cd87c1c81b120c2e2da7af20ba0",
+      ],
+      "salt": "cfae8013a15d79c6d8aa7a60f56d360a14b77b35b50da80e8cea975e0e7b9575",
+      "source": "/app/main.lm",
+      "typeName": null,
+    },
+  ],
+  "options": "[null,null,null,null,null,null,null,null]",
+}
+`;
+
+exports[`cache keys: a platform project pins the salts, the keys and the stats of checking the example 1`] = `
+{
+  "keying": [
+    {
+      "keys": [
+        "46bbbd3e0a32723db62dd4decbcf5068efa3a986391f88b103bb2c48388cb5aa",
+        "9876327732372d8bb4ae007b894b7e2e33fbe476e802cc24ea386b6f01ea04e4",
+        "72464ec18d4e2e924dec356eac0ad03bff82d139751cbdba82e8e1203e8d7893",
+        "5725e57834f40b800507c2dfc7ff04f925407a2e5d85efdd46ba755fe3efe7d3",
+        "7b0f7ed441011dd0df20aaf83dde02875069f2afde094e5d3acf34e60e220f37",
+      ],
+      "salt": "9e9653bcda753cce718217262d5f1041d100940f1aa91de9920d02c4f639d15c",
+      "source": "package/laminar%3Adefault/Console.lm",
+      "typeName": "Console",
+    },
+    {
+      "keys": [
+        "ad6a5654f9bda849de35ec00b0a2e4e249abbc9b80f1e114c25db41996be4c59",
+        "f2067439a07a37fc7d71fae13a9cfde766434d3aae56d5299cdb9609d570e7b2",
+      ],
+      "salt": "1f228312df296a2dd9ca95764b06252d306169052364d8159ca5fb6b548ba57d",
+      "source": "package/laminar%3Adefault/Driver.lm",
+      "typeName": "Driver",
+    },
+    {
+      "keys": [
+        "a527e851c3b1d5a54ed871fe205e30d744b154d462531c7cf96bae2bd293f5f0",
+        "59babc3417c97696c75d14f5982ba93ab03ec43b64cf0c56d8acb42156dc4c5e",
+        "0fffbd4585ebeeb9c03e549febff3be4f254bc7e01d44bd7a8422da5273e9cbb",
+        "c38235301721a4ebeb198e134678b6c77321e1ab3835b530074947b6b16a4c22",
+        "79a18da3999d8be4a45484b7b198948838566b33dce97c1146a0c425026d1002",
+        "27c5bcffcd5b45a4f27c6f01942696286ef6029586a12d113b3d2049f6cfd523",
+        "a071a66f453498941ba435a5e96ae241c5f0e909722ab8f0f8ab2593c03db59c",
+        "49723782b36f2923cfc81c5e739f46d06a0f9ccf0237705368d955e1d09c6539",
+      ],
+      "salt": "92792bd6b1af992792f97b9603a2ee5af35661e07d9e0bb5f352968e8d1ec122",
+      "source": "/app/main.lm",
+      "typeName": null,
+    },
+  ],
+  "lookups": [
+    "1fbe6995741cd065cec764e2f3857ddf188d53a9541c0c9f2dc3237e42d1527f",
+    "1fbe6995741cd065cec764e2f3857ddf188d53a9541c0c9f2dc3237e42d1527f",
+    "ace30ae9f0b9bf232d5006229e570b2102ac09dbb7b24646340176c06bb3b4d7",
+    "ace30ae9f0b9bf232d5006229e570b2102ac09dbb7b24646340176c06bb3b4d7",
+    "e0e700a5925600a504db631795cbbc3b625eceaefe29bbbfc369216fbbf978cd",
+    "e0e700a5925600a504db631795cbbc3b625eceaefe29bbbfc369216fbbf978cd",
+    "528bf5f8974ace3a366a039bb748afd153945d6b2cfc1b1bb969841d370ed425",
+    "528bf5f8974ace3a366a039bb748afd153945d6b2cfc1b1bb969841d370ed425",
+    "9a163b2ed5f5f89da7af7d85e6543dca784d1b71466843d61409fb78a90658a5",
+    "9a163b2ed5f5f89da7af7d85e6543dca784d1b71466843d61409fb78a90658a5",
+    "ce3466ce0f787d3ab556f5eaa2a230ddab971b0d3a217a2ce6be4d58222f1c8e",
+    "ce3466ce0f787d3ab556f5eaa2a230ddab971b0d3a217a2ce6be4d58222f1c8e",
+    "4ca1335880d625cf915fb8cb4b89a64c3450653600fe6afd64f8f448b547961d",
+    "4ca1335880d625cf915fb8cb4b89a64c3450653600fe6afd64f8f448b547961d",
+    "eda39c4370adec51c43f636abbcdc8d1324331e7df921cd3705133c918e80c0c",
+    "eda39c4370adec51c43f636abbcdc8d1324331e7df921cd3705133c918e80c0c",
+    "b577469e4630ce835157b7885549a5356183fdfe39cd9c4aa4966ef31e740131",
+    "158cd00023109ca4d2aa272704f69931487d114ba374e980208def81cb61cb02",
+    "158cd00023109ca4d2aa272704f69931487d114ba374e980208def81cb61cb02",
+    "bcb3d54e6851d37f0533eb7eb3e553f577ee41509316535115201e4878e72768",
+    "bcb3d54e6851d37f0533eb7eb3e553f577ee41509316535115201e4878e72768",
+    "d463af154da26d37ecbfffce49ec8fd743b3cfd706668c6b9afeec8d8e84de59",
+    "d463af154da26d37ecbfffce49ec8fd743b3cfd706668c6b9afeec8d8e84de59",
+    "b577469e4630ce835157b7885549a5356183fdfe39cd9c4aa4966ef31e740131",
+    "fa64d938d330dbaea2baf5a8be39cdae814ea92a87e26237591fee533b2472ad",
+    "fa64d938d330dbaea2baf5a8be39cdae814ea92a87e26237591fee533b2472ad",
+    "b556014e7ca856bdcd721e27ad515c3e3206d57529d59cd0a1b7326c1ecbe297",
+    "b556014e7ca856bdcd721e27ad515c3e3206d57529d59cd0a1b7326c1ecbe297",
+    "b1512896e50d079224e0bc0dd7abbf9ecf35e89191a9744bc0075dfca37c2dee",
+    "b1512896e50d079224e0bc0dd7abbf9ecf35e89191a9744bc0075dfca37c2dee",
+    "648f0c4cca7d0e6bf97c625a2fd30cf45a6da7efcd502e4a588f7e5afe9a98b9",
+    "648f0c4cca7d0e6bf97c625a2fd30cf45a6da7efcd502e4a588f7e5afe9a98b9",
+    "b46f7b70bfea300f62bcacecb50a3a4ae170bea9e8ff4ed535565e5423fe725b",
+    "b46f7b70bfea300f62bcacecb50a3a4ae170bea9e8ff4ed535565e5423fe725b",
+    "67ba56dca2ee7f2771f86d18dd739aeb9e460acaa3106442074aaa773ec2b975",
+    "67ba56dca2ee7f2771f86d18dd739aeb9e460acaa3106442074aaa773ec2b975",
+    "7555a45026e4fd36f129ceebda8ba9657885925e59d59729833fe0e73844472d",
+    "7555a45026e4fd36f129ceebda8ba9657885925e59d59729833fe0e73844472d",
+    "caa6b201e7bc1a15a8a860c9d3086b85a55307bf63d9876c51ba77ecfc06130f",
+    "caa6b201e7bc1a15a8a860c9d3086b85a55307bf63d9876c51ba77ecfc06130f",
+    "ca19a2f87a79a1e49ac6328a4ef2f57d8dee61429541963ee7b10ff5d22fc9e1",
+    "ca19a2f87a79a1e49ac6328a4ef2f57d8dee61429541963ee7b10ff5d22fc9e1",
+    "5cb21bce17d4c8a9847e073ae1670cefe412ff5b8491257e068262fe1a32b055",
+    "5cb21bce17d4c8a9847e073ae1670cefe412ff5b8491257e068262fe1a32b055",
+    "ffc6219b50a40df85d9093ac2669f214f816498ecb3fdfcb1f91e81593513b56",
+    "ffc6219b50a40df85d9093ac2669f214f816498ecb3fdfcb1f91e81593513b56",
+    "a272d94f8c7d148dcdcc360233d27937cfaec145e2834933e90a30a3f74bb092",
+    "3c9719efd9ddf5a648f693b98559b1e3e1fe8f1a92b0c8b94e19c1b457a4dbf7",
+    "3c9719efd9ddf5a648f693b98559b1e3e1fe8f1a92b0c8b94e19c1b457a4dbf7",
+    "d180f43b1907c75586e3ceaa234f32fb36b79b141f3c00ed3096bc904fd560d9",
+    "d180f43b1907c75586e3ceaa234f32fb36b79b141f3c00ed3096bc904fd560d9",
+    "92f67a73d6c90b78c2441c27195eef7b84b7d6981e4e9e3af834a0e89a3d81ca",
+    "92f67a73d6c90b78c2441c27195eef7b84b7d6981e4e9e3af834a0e89a3d81ca",
+    "a272d94f8c7d148dcdcc360233d27937cfaec145e2834933e90a30a3f74bb092",
+    "5147f1c038d2bd9eef3279b46e0be3c05d0b4510364581996fcb77972195c434",
+    "5147f1c038d2bd9eef3279b46e0be3c05d0b4510364581996fcb77972195c434",
+    "84c9dcd8d26a607f074e2bf9dce6d644636f51c5413fdf93b410bb2e22aa08d6",
+    "84c9dcd8d26a607f074e2bf9dce6d644636f51c5413fdf93b410bb2e22aa08d6",
+    "b8a73117926a79a71177249e6d481f6e46e040ac328dc0fbe20bd249b330693d",
+    "b8a73117926a79a71177249e6d481f6e46e040ac328dc0fbe20bd249b330693d",
+  ],
+  "stats": {
+    "evictions": 0,
+    "hits": 6,
+    "misses": 32,
+    "rebased": 0,
+    "stores": 28,
+  },
+}
+`;
+
+exports[`cache keys: a platform project pins the salts, the keys and the stats of checking the example 2`] = `
+{
+  "size": 10,
+  "units": {
+    "evictions": 0,
+    "lowered": 5,
+    "loweredHits": 5,
+    "optimized": 5,
+    "optimizedHits": 0,
+  },
+}
+`;
+
+exports[`cache keys: a test file pins the keys and the stats of checking the tests 1`] = `
+{
+  "keying": [
+    {
+      "keys": [
+        "cfa590249ec8eb5e9ab7778cbf0001a3d13753e91495a7bb2e3e63e92a76910f",
+        "5bf8e084fb186251d9b08394d6c516d057df7c0d61e8ee1ac2fb67e79aa5ff06",
+        "6a1c1160133a9f0e92a91639178f9d7ba50e8263dadfe4b8eb63be31689385a2",
+        "8778378fcd509e6b86360a8d2cec19e7c964da5815a6ec87bcad7fdb7b6a6ff1",
+        "a80988d13fd541ce059c3c579f6340497d7f7b65062a969adbde1cf02ab3fc3b",
+        "5607de31721aeae3fec73ae08c63261e31f8d7371429baf0b388a73c0c5ae794",
+      ],
+      "salt": "7ebafa5d52e0b7860d4d363ad52608f13d1533cba0547276f849a803a3c04f27",
+      "source": "/app/Stack.lm",
+      "typeName": "Stack",
+    },
+    {
+      "keys": [
+        "df07b503ce1d0560afd50f4e525b4db3064c245c11e97552c30029ef34210bb9",
+        "242f8e3cc6bf672910386a30fa811879cdc26f5b59449618c9b54f442d57b10f",
+        "fef8aca2690fadd6b9431dfbfcc7267146e324303f406bc46ddeac4ccc0134da",
+      ],
+      "salt": "7706a68af7128ff239145f01f034a183b12aee16282735cc973d7a7da15d7860",
+      "source": "/app/main.lm",
+      "typeName": null,
+    },
+  ],
+  "lookups": [
+    "d89efc476a42e8aa883c2ab315a1cd0573e3bd05f66918a87a21655f5e42ac5e",
+    "d89efc476a42e8aa883c2ab315a1cd0573e3bd05f66918a87a21655f5e42ac5e",
+    "c0ce0458c70711f47d5a56f04d14e4fd44d0785f622feb8fe3b5b523adbabab4",
+    "c0ce0458c70711f47d5a56f04d14e4fd44d0785f622feb8fe3b5b523adbabab4",
+    "42f3b2a2f62517555bbd0a408d73d0e36928617f0e59cb2ca35c3dba1c3c0db4",
+    "42f3b2a2f62517555bbd0a408d73d0e36928617f0e59cb2ca35c3dba1c3c0db4",
+    "32656cd4070715fc427fe46789a161710842036f9edfef683c14039fa8199ff9",
+    "32656cd4070715fc427fe46789a161710842036f9edfef683c14039fa8199ff9",
+    "eb699ea3a2326ab603205f6c50e00307c7f233b42fbc3263f9b432919f52f3bd",
+    "eb699ea3a2326ab603205f6c50e00307c7f233b42fbc3263f9b432919f52f3bd",
+    "d8b7ee2326e4ecb77850e28685f73d1c9c6cee24dcc7983eb9ae7766135faac4",
+    "d8b7ee2326e4ecb77850e28685f73d1c9c6cee24dcc7983eb9ae7766135faac4",
+    "0297ff44dc7f992718013464d2f661803945cde5170c7fafdce452a257dfdd14",
+    "0297ff44dc7f992718013464d2f661803945cde5170c7fafdce452a257dfdd14",
+    "20d522d0cc46276d140f92bd9563119f052fcd39ce8028ddc467e4c99b0d81c0",
+    "20d522d0cc46276d140f92bd9563119f052fcd39ce8028ddc467e4c99b0d81c0",
+    "9deb3d4b1015d15bd7a9126fabe9051c78226da8d72ebf747d5edc919479ba3f",
+    "9deb3d4b1015d15bd7a9126fabe9051c78226da8d72ebf747d5edc919479ba3f",
+  ],
+  "stats": {
+    "evictions": 0,
+    "hits": 0,
+    "misses": 9,
+    "rebased": 0,
+    "stores": 9,
+  },
+}
+`;

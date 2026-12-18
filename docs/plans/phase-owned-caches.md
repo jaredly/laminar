@@ -80,12 +80,18 @@ interface Memo<In, Out> { get(input: In): Out | undefined; put(input: In, out: O
 
 ## Phases
 
-### 1. Pin the keys and stats — simple
+### 1. Pin the keys and stats — simple — ✅ complete
 Add `test/cache-keys.test.ts`: for three representative programs (a module with imports, a
 platform project, a test file), record `optionsFingerprint`, every `unitSalt`, every `itemKey`
 and the final stats. Check them in as snapshots. These are the regression net for phases 2–5.
 
 Run: `bun test ./test/cache-keys.test.ts ./test/item-cache.test.ts ./test/unit-cache.test.ts`.
+The snapshots are in `test/__snapshots__/cache-keys.test.ts.snap`: the options fingerprint,
+every unit salt and group key, every key the check looked up or stored (through a recording
+`ItemBacking`), and the `ItemCacheStats` and `UnitIRStats` after checking, lowering and
+optimizing. The platform project is the default-platform assembly of the repository's
+`guess-my-number.lm`; the test file is the Stack module and `test`/`rejects` blocks of
+`test/compiled-single-build.test.ts`.
 
 ### 2. Define `CacheStore`, `Memo` and `CompileSession` — simple
 Types and small adapters only: `ItemBacking` implements `CacheStore` through an adapter, and
