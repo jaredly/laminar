@@ -1,45 +1,50 @@
-// Characterization of the two checking pipelines (graph-first-checking plan, phases 1 and 2).
+// Characterization of the checking pipelines (graph-first-checking plan, phases 1, 2 and 4).
 //
-// "single" is the current single-file path: `checkSourceWithItems` / `checkTests` in
-// `src/frontend.ts` with no host, which calls `analyze` directly. "graph" is a test-only entry
-// that routes the same source through `analyzeProgram` on a one-unit graph, and derives items
-// and provenance from the root unit the way `describeSourceItems` does. Each corpus program is
-// run through both and compared after the normalizations below, which stand for the phase 2
-// decisions (see "Phase 2 decisions" in docs/plans/graph-first-checking.md). A facet that still
-// differs must be listed in `KNOWN_DIFFERENCES` with a reason, and a listed difference that no
-// longer occurs fails the test, so the list stays exact.
+// Phases 1 and 2 ran every corpus program through the old single-file path (`analyze` directly)
+// and through a one-unit graph (`analyzeProgram`), and made the two agree after normalizing
+// the identity spelling (`unit/...` against `module/<source>/...`) and the graph's extra
+// metadata. Phase 4 made `checkSourceWithItems` the graph path, so there is one path left. The
+// single-file results are kept as `check-paths-equivalence.recorded.json`: for each program, the
+// outcome and a hash of each facet (diagnostics, items, provenance, typed program), taken from
+// the single-file path just before it was removed and normalized as below. Platform-header
+// examples are recorded from the graph loader, whose result replaced the single-file gate's.
+// Regenerate deliberately with `RECORD_CHECK_PATHS=1 bun test ./test/check-paths-equivalence.test.ts`
+// and inspect what changed.
+//
+// `checkTests` is still the single-file loop until phase 5; its results are compared with
+// `checkProgramTests` here, and a header example's tests are a known difference until then.
 //
 // REPL latency baseline (phase 1, before any change): `checkSourceWithItems` over
-// examples/1-plain-fns.lm x50 takes 354 ms (median of three 50-call batches after one warm-up;
-// the batches were 432, 354 and 298 ms), i.e. about 7.1 ms per call.
+// examples/1-plain-fns.lm x50 took 354 ms (median of three 50-call batches after one warm-up;
+// the batches were 432, 354 and 298 ms), i.e. about 7.1 ms per call. Phase 4 (one path, through
+// the graph) measured 229 to 235 ms against 222 to 224 ms for the commit before it, alternating,
+// median of five batches (the machine was quieter than for the baseline).
 //
 // Run: bun test ./test/check-paths-equivalence.test.ts
 import { describe, expect, it } from 'bun:test';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
     checkSourceWithItems,
     checkTests,
-    describeSourceItems,
     programSource,
     withPlatform,
     type SourceOptions,
 } from '../src/frontend.ts';
-import { analyzeProgram, checkProgramTests, lowerCheckedProgram } from '../src/modules.ts';
-import { resolvePolicy } from '../src/frontend/policy.ts';
+import { checkProgramTests } from '../src/modules.ts';
 import { CompileError } from '../src/core/errors.ts';
 import { testPlatformSelection } from './platforms/test-platform.ts';
 
-type Facet = 'outcome' | 'diagnostics' | 'items' | 'provenance' | 'program' | 'tests';
+type Facet = 'tests';
 
 type Reasons = Partial<Record<Facet, string>>;
 
 const HEADER =
-    'the `app { ... }` platform header: the single-file parse gate reports import-loader-required for it, while the graph loader reports platform/header-context and then an invalid-import-path for each `pf.X` import it cannot resolve. Both reject. The loader result is the one that survives: phase 6 deletes the single-file gate, so there is nothing to unify.';
+    'the `app { ... }` platform header: `checkTests` still parses with the single-file gate, which reports import-loader-required for it, while the graph loader reports platform/header-context and then an invalid-import-path for each `pf.X` import it cannot resolve. Both reject. The loader result is the one that survives; phase 5 routes `checkTests` through it, so there is nothing to unify.';
 
 /**
- * Each known difference, by corpus case and facet, with why it exists. Phase 2 left only the
- * single-file gate's own handling of a platform header, which phase 6 deletes.
+ * Each known difference, by corpus case and facet, with why it exists. Only the single-file
+ * gate's own handling of a platform header is left, in `checkTests`, until phase 5.
  */
 const KNOWN_DIFFERENCES: Record<string, Reasons> = {};
 
@@ -60,28 +65,23 @@ const headerExamples = [
 ];
 for (const file of headerExamples)
     KNOWN_DIFFERENCES[`examples/${file}.lm`] = {
-        outcome: HEADER,
-        diagnostics: HEADER,
         tests: HEADER,
     };
 
 /**
- * Phase 2 decision: definition identity. The graph scheme wins (`module/<source>/definition/...`
- * for definitions, `module/<source>/...` for the rest, `@<source>@Name` for declared types); the
- * single-file path's `unit/...` and bare names are its own representation, which phase 4
- * replaces. Until then the two are compared with the graph spelling mapped to the single-file
- * one, in program text and in item and provenance ids. Printed item types are not mapped: a
- * declared type must print as its authored name on both paths.
+ * Phase 2 decision: definition identity. The graph scheme won (`module/<source>/definition/...`
+ * for definitions, `module/<source>/...` for the rest, `@<source>@Name` for declared types, with
+ * `source` the default source id). The recorded results predate it and spell the single-file
+ * path's `unit/...` and bare names, so the graph spelling is mapped onto that one, in program
+ * text and in item and provenance ids. Printed item types are not mapped: a declared type must
+ * still print as its authored name.
  */
 function unifyIdentity<T>(value: T): T {
     const mapped = (text: string) =>
         text
-            .replaceAll(
-                'module/%3Csource%3E%2Elm/definition/%40%253Csource%253E%252Elm%40',
-                'unit/definition/',
-            )
-            .replaceAll('module/%3Csource%3E%2Elm/', 'unit/')
-            .replaceAll('@%3Csource%3E%2Elm@', '');
+            .replaceAll('module/source/definition/%40source%40', 'unit/definition/')
+            .replaceAll('module/source/', 'unit/')
+            .replaceAll('@source@', '');
     const walk = (v: unknown): unknown => {
         if (typeof v === 'string') return mapped(v);
         if (Array.isArray(v)) return v.map(walk);
@@ -185,7 +185,8 @@ function attempt(run: () => Outcome): Outcome {
     }
 }
 
-function singleCheck(source: string, options: SourceOptions = {}): Outcome {
+/** What `checkSourceWithItems` makes of a source: the outcome and each facet that is recorded. */
+function check(source: string, options: SourceOptions = {}): Outcome {
     return attempt(() => {
         const r = checkSourceWithItems(source, { ...options, platform: testPlatformSelection() });
         return {
@@ -198,28 +199,19 @@ function singleCheck(source: string, options: SourceOptions = {}): Outcome {
     });
 }
 
-/** The test-only graph entry: the same source as a one-unit program graph. */
-function graphCheck(source: string, options: SourceOptions = {}): Outcome {
-    return attempt(() => {
-        const resolved = withPlatform(
-            { ...options, platform: testPlatformSelection() },
-            'checking',
-        );
-        const checked = analyzeProgram(programSource(source, resolved), resolved);
-        const marks = resolvePolicy(source, resolved.mode).linearTypes;
-        const described = describeSourceItems(source, checked.root, marks);
-        return {
-            outcome: 'ok',
-            diagnostics: normalizeDiagnostics(checked.diagnostics),
-            items: described.items,
-            provenance: {
-                throws: described.throwProvenance,
-                effects: described.effectProvenance,
-            },
-            program: lowerCheckedProgram(checked),
-        };
-    });
-}
+/** The recorded form of an outcome: readable outcome, then a hash of each facet. */
+const hash = (value: unknown) =>
+    new Bun.CryptoHasher('sha256')
+        .update(String(stable(value)))
+        .digest('hex')
+        .slice(0, 16);
+const recordedForm = (o: Outcome) => ({
+    outcome: o.outcome,
+    diagnostics: hash(o.diagnostics),
+    items: hash(unifyItems(o.items as any[])),
+    provenance: hash(unifyIdentity(o.provenance)),
+    program: hash(comparableProgram(o.program)),
+});
 
 function singleTests(source: string, options: SourceOptions = {}): Outcome {
     return attempt(() => {
@@ -310,25 +302,16 @@ const snippetCases: Case[] = [
         source: 'type Tree := [Leaf(Int), Node(Tree, Tree)]\nfn leaf(n) { Tree.Leaf(n) }\nleaf(1)',
     },
     {
+        name: 'argument mismatch in a method call',
+        source: 'type T := Int\nimpl T { fn take(T.(n), x: String) { n } }\nfn f(t: T) { t.take(1) }',
+    },
+    {
         name: 'import with a lowercase alias, without a host',
         source: 'import Other as o\nfn f() { 1 }',
     },
 ];
 
 const cases: Case[] = [...exampleCases, ...snippetCases];
-
-function differences(single: Outcome, graph: Outcome): Facet[] {
-    const facets: Facet[] = [];
-    if (single.outcome !== graph.outcome) facets.push('outcome');
-    const compare = (facet: Facet, a: unknown, b: unknown) => {
-        if (stable(a) !== stable(b)) facets.push(facet);
-    };
-    compare('diagnostics', single.diagnostics, graph.diagnostics);
-    compare('items', unifyItems(single.items as any[]), unifyItems(graph.items as any[]));
-    compare('provenance', unifyIdentity(single.provenance), unifyIdentity(graph.provenance));
-    compare('program', comparableProgram(single.program), comparableProgram(graph.program));
-    return facets;
-}
 
 function testDifferences(single: Outcome, graph: Outcome): Facet[] {
     const facets: Facet[] = [];
@@ -338,16 +321,40 @@ function testDifferences(single: Outcome, graph: Outcome): Facet[] {
     return facets;
 }
 
-describe('single-file and graph checking agree, up to the known differences', () => {
+const recordedPath = fileURLToPath(
+    new URL('./check-paths-equivalence.recorded.json', import.meta.url),
+);
+const recording = !!process.env.RECORD_CHECK_PATHS;
+const recorded: Record<string, ReturnType<typeof recordedForm>> = recording
+    ? {}
+    : JSON.parse(readFileSync(recordedPath, 'utf8'));
+
+describe('checking one source matches the recorded single-file results', () => {
     for (const testCase of cases) {
         it(testCase.name, () => {
-            const single = singleCheck(testCase.source, testCase.options);
-            const graph = graphCheck(testCase.source, testCase.options);
-            const found = differences(single, graph);
-            // The test entries are checked alongside: a source with no tests yields `[]` on both.
-            const singleT = singleTests(testCase.source, testCase.options);
-            const graphT = graphTests(testCase.source, testCase.options);
-            found.push(...testDifferences(singleT, graphT));
+            const now = recordedForm(check(testCase.source, testCase.options));
+            if (recording) recorded[testCase.name] = now;
+            else expect(now).toEqual(recorded[testCase.name]!);
+        });
+    }
+    if (recording)
+        it('writes the recording', () => {
+            writeFileSync(recordedPath, JSON.stringify(recorded, null, 2) + '\n');
+        });
+    it('records exactly the corpus', () => {
+        if (!recording)
+            expect(Object.keys(recorded).sort()).toEqual(cases.map((c) => c.name).sort());
+    });
+});
+
+describe('checkTests and checkProgramTests agree, up to the known differences', () => {
+    for (const testCase of cases) {
+        it(testCase.name, () => {
+            // A source with no tests yields `[]` on both.
+            const found = testDifferences(
+                singleTests(testCase.source, testCase.options),
+                graphTests(testCase.source, testCase.options),
+            );
             const listed = KNOWN_DIFFERENCES[testCase.name] ?? {};
             for (const reason of Object.values(listed))
                 expect(reason, `${testCase.name}: empty reason`).toBeTruthy();

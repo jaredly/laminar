@@ -1,6 +1,6 @@
 import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
-import { definitionIdentity } from './identity.ts';
+import { decodeDeclarationIdentity, definitionIdentity } from './identity.ts';
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
 import {
@@ -150,6 +150,8 @@ export class Checker {
     private declaredNames = {
         types: new Set<string>(),
         members: new Set<string>(),
+        /** Each declared type's identity, by the name it is written with. */
+        spelled: new Map<string, string>(),
     };
     private nextExpression = 0;
     private recovery?: ExpressionRecovery;
@@ -549,7 +551,13 @@ export class Checker {
 
     /** Note what the source declares, so that errors can speak of it before it is checked. */
     noteNames({ types, members }: Names): void {
-        for (const name of types.keys()) this.declaredNames.types.add(name);
+        for (const name of types.keys()) {
+            this.declaredNames.types.add(name);
+            // A unit of a module graph declares by identity (`@<source>@T`), while a name that
+            // resolves to nothing (`T.x`) keeps the spelling it was written with.
+            const spelled = decodeDeclarationIdentity(name)?.path.join('.');
+            if (spelled !== undefined) this.declaredNames.spelled.set(spelled, name);
+        }
         for (const name of members.keys()) this.declaredNames.members.add(name);
     }
 

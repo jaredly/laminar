@@ -6,6 +6,7 @@ import { checkedEntry } from '@/src/entry-boundary.ts';
 import { gate } from './phase6-gate.ts';
 import { throwsSamples } from '../backend/throws-samples.ts';
 import { diSamples } from '../backend/di-samples.ts';
+import { rootDefinition } from '../root-identity.ts';
 test('Phase 6 explicit throws and dependency programs, strict batch, both Int modes and runtimes', () => {
     gate([...throwsSamples, ...diSamples.map(([name, source]) => ({ name, source }))], 'p6');
 }, 180_000);
@@ -147,7 +148,7 @@ test('Phase 6 verified IR injected tail lens result keeps iterative restoration'
                 ),
             ),
         );
-        const u = p.units.find((u) => u.definition === 'unit/definition/pick')!;
+        const u = p.units.find((u) => u.definition === rootDefinition('pick'))!;
         const f = u.functions[0]!,
             body = f.body,
             value = u.id + '/dep',

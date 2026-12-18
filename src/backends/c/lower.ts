@@ -5,7 +5,7 @@ import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
 import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
-import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
+import { decodeDeclarationIdentity, defaultSourceId } from '@/src/frontend/identity.ts';
 import {
     maxCollectionLength,
     maxCollectionBytes,
@@ -5950,7 +5950,10 @@ export function lowerC(
                     const nominal = rest[0] as string;
                     const declaration = decodeDeclarationIdentity(nominal);
                     let name = nominal;
-                    if (declaration) {
+                    if (declaration?.sourceId === defaultSourceId)
+                        // A source checked on its own has no other module to tell apart.
+                        name = declaration.path.join('_');
+                    else if (declaration) {
                         // Keep readable declaration paths while distinct modules retain distinct handles.
                         // A fixed-width identity digest avoids exposing canonical host paths in the ABI.
                         let hash = 14695981039346656037n;

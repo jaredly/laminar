@@ -1,8 +1,12 @@
-import { retainedTypeAliases } from './lowering/type-aliases.ts';
-import { analyzeProgram, checkProgramTests, lowerCheckedProgram } from './modules.ts';
+import {
+    analyzeProgram,
+    checkProgramTests,
+    lowerCheckedProgram,
+    type CheckedProgram,
+} from './modules.ts';
 import { splitOptions, type SourceOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
-import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import { decodeDeclarationIdentity, defaultSourceId } from './frontend/identity.ts';
 import { reportingName } from './reporting.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
 export { parseSource } from './parse.ts';
@@ -18,7 +22,7 @@ import {
     type CheckedTest,
     type UnitCheckOptions,
 } from './frontend/unit-check.ts';
-import { resolvePolicy, unknownIntsError } from './frontend/policy.ts';
+import { unknownIntsError } from './frontend/policy.ts';
 import { descriptionAt, type DocIndex } from './frontend/doc-comments.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import { importScheme } from './core/ir-scheme.ts';
@@ -88,8 +92,13 @@ export function withPlatform(
     const platform = requirePlatform(options, what);
     return { ...options, platformSelection: platform };
 }
+/**
+ * The root unit of a source checked on its own. Its id names its identities (`module/source/...`),
+ * so it is a plain word rather than the `<source>.lm` path it is displayed as; a host's canonical
+ * ids carry a file extension and cannot collide with it.
+ */
 export const programSource = (text: string, options: SourceOptions): SourceUnit => ({
-    id: options.source?.id ?? '<source>.lm',
+    id: options.source?.id ?? defaultSourceId,
     path: options.source?.path ?? '<source>.lm',
     text,
 });
@@ -144,10 +153,7 @@ export function checkSource(source: string, options: SourceOptions = {}): TypedP
  */
 export function checkSourceWithItems(
     source: string,
-    options: SourceOptions & {
-        /** The file runtime reports name, for a caller that checks without a module host. */
-        trapFile?: string;
-    } = {},
+    options: SourceOptions = {},
 ): {
     program: TypedProgram;
     items: TopLevelItem[];
@@ -157,83 +163,36 @@ export function checkSourceWithItems(
     diagnostics: readonly Diagnostic[];
 } {
     const resolved = withPlatform(options, 'checking');
-    if (hasProgramHost(resolved)) {
-        const checked = analyzeProgram(programSource(source, resolved), resolved);
-        // Only the root file's authored items are described; imported names are not items.
-        return {
-            program: lowerCheckedProgram(checked),
-            ...describeSourceItems(source, checked.root, checked.graph.policy.linearTypes),
-            diagnostics: checked.diagnostics,
-        };
-    }
-    const checked = analyze(source, unitOptions(resolved));
-    const {
-        executable,
-        runtimeAuthority,
-        imports,
-        nominalTypes,
-        interface: iface,
-        diagnostics,
-    } = checked;
-
-    if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
-    const trapFile = options.trapFile;
-    const placed = !trapFile
-        ? executable
-        : executable.map((definition) =>
-              isElaboration(definition)
-                  ? {
-                        ...definition,
-                        ...(definition.traps
-                            ? {
-                                  traps: definition.traps.map((t) => ({
-                                      ...t,
-                                      trapPath: trapFile,
-                                  })),
-                              }
-                            : {}),
-                    }
-                  : { ...definition, trapPath: trapFile },
-          );
-    try {
-        const program = {
-            ...lowerTypedProgram(placed, imports, nominalTypes, runtimeAuthority),
-            typeAliases: retainedTypeAliases(iface),
-        };
-        const ints = declaredInts(source);
-        if (typeof ints === 'object') throw unknownIntsError(source, ints.invalid);
-        const marks = resolvePolicy(source, options.mode).linearTypes;
-        return {
-            program: ints ? { ...program, ints } : program,
-            ...describeSourceItems(source, checked, marks),
-            diagnostics,
-        };
-    } catch (error) {
-        throw backendError(error, source);
-    }
+    // A single file is the one-unit graph: a host, a source root and imports are only more units.
+    const checked = analyzeProgram(programSource(source, resolved), resolved);
+    return {
+        program: lowerCheckedProgram(checked),
+        ...summarize(checked, source),
+        diagnostics: checked.diagnostics,
+    };
 }
 
-/** Summarize the authored items in one checked file, excluding any appended link source. */
-export function describeSourceItems(
-    source: string,
-    checked: ReturnType<typeof analyzeUnit>,
-    marks: boolean,
-) {
+/**
+ * The root unit's authored items and the provenance of its thrown errors and effects, excluding
+ * any appended link source. Imported names are not items.
+ */
+export function summarize(checked: CheckedProgram, source: string) {
+    const root = checked.root;
     const authored = (item: AnalysisDefinition) => item.source.loc < source.length;
     const input = {
         source,
-        elaborations: checked.elaborations.filter(authored),
-        values: checked.interface.values,
+        elaborations: root.elaborations.filter(authored),
+        values: root.interface.values,
     };
     return {
         items: topLevelItems(
-            checked.executable.filter(authored),
-            checked.interface,
-            marks,
-            checked.docs,
+            root.executable.filter(authored),
+            root.interface,
+            checked.graph.policy.linearTypes,
+            root.docs,
         ),
-        throwProvenance: buildThrowProvenance({ ...input, sightings: checked.throwSightings }),
-        effectProvenance: buildEffectProvenance({ ...input, sightings: checked.effectSightings }),
+        throwProvenance: buildThrowProvenance({ ...input, sightings: root.throwSightings }),
+        effectProvenance: buildEffectProvenance({ ...input, sightings: root.effectSightings }),
     };
 }
 

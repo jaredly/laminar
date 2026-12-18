@@ -1,3 +1,4 @@
+// laminar: dual
 type Settings := Int
 
 impl Settings {

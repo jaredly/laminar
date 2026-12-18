@@ -120,7 +120,7 @@ tests' option sets before changing, then delete it.
 Run: `bun run typecheck`, `bun test ./test/item-cache.test.ts ./test/checker-cache.test.ts
 ./test/modules.test.ts`.
 
-### 4. Route `checkSource` / `checkSourceWithItems` through the graph — complex
+### 4. Route `checkSource` / `checkSourceWithItems` through the graph — complex — DONE
 Build the one-unit graph in `checkSourceWithItems`; delete the `hasProgramHost` branch and the
 local `analyze` call. Add `summarize(checked: CheckedProgram, source)` (items, provenance,
 `trapFile` replacement, `declaredInts` error) and use it from every caller, including
@@ -236,3 +236,60 @@ Pre-existing failures seen while running the targeted tests (also fail on the ph
 `test/diagnostics-coverage.test.ts` (`invalid-elaboration` has no program), and the tests that build
 TypeScript output with `tsc` in a temp directory (`test/ts/phase1.test.ts` batches, and the
 platform tests that build the ts adapters), which cannot resolve `../../runtime/errors.ts`.
+
+## Phase 4 notes
+
+What phase 4 did, and what phases 5 and 6 inherit.
+
+1. **One path for `checkSourceWithItems` and `compiler-core.checkedInput`.** Both call
+   `analyzeProgram(programSource(...))` and lower with `lowerCheckedProgram`. `CheckedProgram` is
+   now the named return type of `analyzeProgram` (`src/module-check.ts`, re-exported by
+   `modules.ts`). `summarize(checked, source)` (`src/frontend.ts`) replaces `describeSourceItems`
+   and is the one caller of the items/provenance builders, including `web/platform.ts`'s three
+   sites. `trapFile` is gone (the CLI already passed `source.path`), and so is the `declaredInts`
+   check in `frontend.ts`: the loader reports an unknown integer policy (phase 2).
+2. **Still two paths: `checkTests`.** `hasProgramHost` and the single-file `analyze` call survive
+   for `checkTests` until phase 5. **Tests checked that way keep `unit/...` identities** while
+   everything else has `module/source/...`; phase 5 will rename them, so expect the same kind of
+   snapshot churn there (`test/testing*.test.ts`, anything that prints a test program's IR).
+3. **Identities.** The default source id is now `source` (`defaultSourceId`, `src/frontend/identity.ts`),
+   not `<source>.lm`; the display path stays `<source>.lm`. A root definition is
+   `module/source/definition/%40source%40<name>`, and a declared type `@source@<Name>`. Tests build
+   these with `test/root-identity.ts` (`rootDefinition`, `rootId`, `rootType`). A bare `Checker`
+   still uses `unit/...`, which a few tests build by hand (method lookup, `lowered` in
+   `mutual-recursion.test.ts`).
+4. **Backends.** Printed linear IR, TS type names (`src/backends/ts/types.ts`) and the shared
+   layout names (`presentationName`) show a declaration's written name. TS library exports with
+   no `definition` find the one definition authored under `name` (`authoredDefinitionName`), and
+   say so when two modules declare it. C handle names (`laminar_<Type>`) keep their legacy plain
+   spelling for the default source id; a unit a host named still carries the digest of its id, so
+   a single-file C ABI is unchanged. C and Go emit in a different order (it follows a hash of the
+   identity); a diff of generated code for the example corpus is otherwise identical line for line,
+   and `lib|ts`, `lib|c` and headers are byte-identical.
+5. **Diagnostics.** `CompileError.render`/`format` take the file name from the source registry, so
+   `file` is only a fallback: a caller that wants a name in a message passes `source: { id, path }`
+   (as the CLI does). Four tests that relied on the old behavior now say so. The six
+   `schema-*` diagnostic fixtures gain a `// laminar: dual` line: `derive schema` needs dual mode on
+   the graph path (as it always has on the CLI), and the old single-file path skipped that check.
+6. **Graph-path gaps the corpus had not covered, fixed here.** `argument N of` wording for a
+   declared member (`callReason` read the identity as an operator); `T.x` for a declared type
+   (`unbound`: "There is no type" for one that is declared, `field-target` lost, suggestions
+   missing); a refused `impl` no longer silences uses of its names (`lost` names carry the
+   written spelling too); `reserved-word` for `fn catch`; the `[N] more errors` count lost by
+   `analyzeUnit`'s re-wrap (`CompileError.inSources` takes the count already omitted); the
+   primary label of a mismatch was dropped when the identity made it longer than 40 characters.
+   Phase 5 should expect the same class of gap in test checking: it is worth one corpus case per
+   kind of declaration (impl, nested type, opaque type, refused impl) before switching.
+7. **Equivalence test.** `test/check-paths-equivalence.test.ts` now compares `checkSourceWithItems`
+   with `test/check-paths-equivalence.recorded.json`, hashes of the single-file results recorded
+   at the parent commit (header examples: the loader's result). Regenerate deliberately with
+   `RECORD_CHECK_PATHS=1`. `checkTests` is still compared live with `checkProgramTests`, with the
+   header allowlist for tests only. Phase 5 turns that into a recorded comparison too; phase 6
+   deletes the file, `unifyIdentity` and the allowlist.
+8. **Caches.** Nothing persisted keyed a single-file identity (phase 2), and `compilerBuildVersion`
+   changes with any source edit; `ITEM_CODEC_VERSION` is unchanged.
+9. **Latency** (`checkSourceWithItems` over `examples/1-plain-fns.lm` x50, median of five batches
+   after a warm-up, alternating with the parent commit in a sibling worktree): parent 222 to 224 ms,
+   graph path 229 to 235 ms (about +3 to 5%). The first cut was 260 to 285 ms (+20%): the graph
+   path rebuilt every builtin contract (`builtinSourceBindings`) just to read its names, now
+   `builtinSourceNames()`. The absolute figures differ from phase 1's 354 ms (a loaded machine).

@@ -18,6 +18,7 @@ import { referenceRun } from './backend/reference-run.ts';
 import { throwsProgram } from './backend/throws-programs.ts';
 import { throwsSamples } from './backend/throws-samples.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
+import { definitionDisplayName } from '../src/runtime/fingerprint.ts';
 
 /** Runs lowered IR, and holds it to the reference's result and output, which it returns. */
 function differential(program: LinearProgram, source: string): string {
@@ -42,7 +43,9 @@ describe('printed linear IR of programs that throw', () => {
             const program = compileLinear(source, { serviceBindings: internalOutputBindings() });
             const used = {
                 ...program,
-                functions: program.functions.filter((f) => !shared.includes(f.name)),
+                functions: program.functions.filter(
+                    (f) => !shared.includes(definitionDisplayName(f.name)),
+                ),
             };
             const output = differential(program, source);
             expect(
@@ -197,7 +200,10 @@ fn check(mut now) { if now then throw Bad else () }
             const used = {
                 ...program,
                 functions: program.functions.filter(
-                    (f) => !['say', 'connection', 'end', 'check'].includes(f.name),
+                    (f) =>
+                        !['say', 'connection', 'end', 'check'].includes(
+                            definitionDisplayName(f.name),
+                        ),
                 ),
             };
             const output = differential(program, source);

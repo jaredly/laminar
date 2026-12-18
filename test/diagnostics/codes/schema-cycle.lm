@@ -1,3 +1,4 @@
+// laminar: dual
 type A := {b: B}
 type B := {a: A}
 

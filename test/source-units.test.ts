@@ -6,6 +6,7 @@ import { analyzeUnit, backendError } from '../src/frontend.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { pureMode } from '../src/frontend/mode.ts';
+import { rootDefinition } from './root-identity.ts';
 
 const a = { id: 'canonical/a', path: 'A.lm', text: 'fn a() { missingA }' };
 const b = { id: 'canonical/b', path: 'B.lm', text: 'fn b() { missingB }' };
@@ -98,10 +99,11 @@ it('returns checked metadata and keeps imported definitions out of native import
     ).toBe(true);
 });
 
-it('preserves synchronous legacy IDs and checking', () => {
+it('gives a single file the identities of a one-unit graph', () => {
     const program = checkSource('fn id(x) { x }\nid(1)');
-    expect(program.units[0]!.definition).toBe('unit/definition/id');
-    expect(program.units[0]!.origins.every((o) => o.sourceId === undefined)).toBe(true);
+    expect(program.units[0]!.definition).toBe(rootDefinition('id'));
+    // A single file is the one-unit graph, so its origins name the root source.
+    expect(program.units[0]!.origins.every((o) => o.sourceId === 'source')).toBe(true);
 });
 
 it('does not silently replace an already registered source with different contents', () => {

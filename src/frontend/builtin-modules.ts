@@ -88,3 +88,22 @@ export function builtinSourceBindings(
         ...builtinMemberBindings(linearTypes),
     ]);
 }
+
+let sourceNames: ReadonlySet<string> | undefined;
+/**
+ * The names `builtinSourceBindings` binds. They do not depend on the language's linear types,
+ * and a caller that wants only the names has no use for the contracts, which cost a pass over
+ * every runtime import to build.
+ */
+export function builtinSourceNames(): ReadonlySet<string> {
+    sourceNames ??= new Set(
+        builtinSourceInventory.flatMap((entry) =>
+            entry.visibility === 'member'
+                ? [`${entry.owner}.${entry.member}`]
+                : entry.visibility === 'service' || isHostService(entry.native)
+                  ? []
+                  : [entry.native],
+        ),
+    );
+    return sourceNames;
+}

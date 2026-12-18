@@ -18,6 +18,7 @@ import {
 } from './backend/linear-owned-lens-programs.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
+import { definitionDisplayName } from '../src/runtime/fingerprint.ts';
 
 /** Runs lowered IR, and holds it to the reference's result and output, which it returns. */
 function differential(program: LinearProgram, source: string): string {
@@ -141,7 +142,7 @@ describe('printed linear IR of owned lenses', () => {
             const shown = {
                 ...program,
                 functions: program.functions.filter(
-                    (f) => !['connection', 'peek', 'end'].includes(f.name),
+                    (f) => !['connection', 'peek', 'end'].includes(definitionDisplayName(f.name)),
                 ),
             };
             expect(`\n${body}\n---\n${printLinearProgram(shown)}\n`).toMatchSnapshot();

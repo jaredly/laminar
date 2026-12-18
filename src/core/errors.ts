@@ -56,7 +56,12 @@ export class CompileError extends Error {
         );
     }
     /** Multi-source counterpart to `of`; every positioned mark must carry its source ID. */
-    static inSources(sources: SourceRegistry, found: readonly Diagnostic[]): CompileError {
+    static inSources(
+        sources: SourceRegistry,
+        found: readonly Diagnostic[],
+        /** Diagnostics already dropped from `found` by an earlier, narrower report. */
+        alreadyOmitted = 0,
+    ): CompileError {
         const diagnostics = found.slice(0, mostErrors);
         if (found[mostErrors]?.code === 'diagnostic-limit') diagnostics.push(found[mostErrors]!);
         const first = diagnostics[0]!;
@@ -68,7 +73,7 @@ export class CompileError extends Error {
             first.code,
             first.message,
             primary && source !== undefined ? locate(source, primary.span.start) : undefined,
-            { diagnostics, sources, omitted: found.length - diagnostics.length },
+            { diagnostics, sources, omitted: found.length - diagnostics.length + alreadyOmitted },
         );
     }
     /**

@@ -228,7 +228,7 @@ export function referencedDefinitions(unit: IRUnit): Set<string> {
 }
 
 /**
- * A definition's short name for a message: the authored name after `unit/definition/`, or the
+ * A definition's short name for a message: the authored name after `<unit>/definition/`, or the
  * last path segment of any other identity.
  */
 export function definitionDisplayName(definition: string): string {

@@ -15,7 +15,7 @@ const directory = join(import.meta.dir, 'diagnostics');
 /** What `laminar check` prints for a source file. */
 function report(source: string, file: string): string {
     try {
-        checkSource(source);
+        checkSource(source, { source: { id: file, path: file } });
     } catch (error) {
         if (error instanceof CompileError) return error.render(file) + '\n';
         return `${file}: ${(error as Error).message}\n`;

@@ -1,5 +1,5 @@
 typed-ir 1
-unit unit/definition/renamed_inc : (Int / Int) -> () {
+unit module/source/definition/%40source%40renamed_inc : (Int / Int) -> () {
     fn lambda0 : (Int / Int) -> () captures () parameters (lens $p0 $p0: Int) {
         %1: () / Int = acquire $p0
         %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
@@ -26,7 +26,7 @@ unit entry1 : Int {
             %5: Int = scope {
                 bind _: Int = %4
                 %6: Int / Int = acquire $p0
-                %7: (Int / Int) -> () = global unit/definition/renamed_inc
+                %7: (Int / Int) -> () = global module/source/definition/%40source%40renamed_inc
                 %8: () = call %7(%6)
                 %9: Int = scope {
                     bind _: () = %8

@@ -21,7 +21,7 @@ import {
 import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 import { preludeTypes } from './frontend/builtins.ts';
 import { schemaModuleId } from './frontend/schema-library.ts';
-import { builtinSourceBindings } from './frontend/builtin-modules.ts';
+import { builtinSourceNames } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
@@ -32,7 +32,7 @@ import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
-import { optionsFingerprint, unitSalt, type ItemChecking } from './item-cache.ts';
+import { optionsFingerprint, unitSalt, type ItemCache, type ItemChecking } from './item-cache.ts';
 import { encodeValue } from './item-codec.ts';
 import { interfaceFingerprint } from './runtime/fingerprint.ts';
 import { stableHash } from './stable-hash.ts';
@@ -61,24 +61,47 @@ export type ModuleInterface = {
     resourceTypes: ReadonlySet<string>;
 };
 
+type UnitAnalysis = ReturnType<typeof analyzeUnit>;
+type UnitBindings = {
+    values: ReadonlyMap<string, string>;
+    types: ReadonlyMap<string, string>;
+    constants: ReadonlySet<string>;
+};
+
+/**
+ * What checking a graph produces, and the one input to everything after it: lowering, test
+ * lowering, and the item and provenance summary of the root unit.
+ */
+export type CheckedProgram = {
+    runtimeAuthority: UnitAnalysis['runtimeAuthority'];
+    diagnostics: Diagnostic[];
+    graph: ReturnType<typeof loadModuleGraph>;
+    interfaces: Map<ModuleUnit, ModuleInterface>;
+    analyses: Map<ModuleUnit, UnitAnalysis>;
+    bindings: Map<ModuleUnit, UnitBindings>;
+    rootBindings: UnitBindings;
+    rootScope: { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> };
+    elaborations: AnalysisDefinition[];
+    itemCache: ItemCache | undefined;
+    imports: IRScheme[];
+    hostedDeclarations: UnitAnalysis['hostedDeclarations'];
+    /** The root unit's analysis, from which its items and provenance are described. */
+    root: UnitAnalysis;
+};
+
 /** Check each file in its own scope, publishing successful interfaces only. */
-export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}) {
+export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}): CheckedProgram {
     const { graph: graphOptions, check, authority, itemCache } = splitOptions(options);
     const graph = loadModuleGraph(root, { ...graphOptions, mode: check.mode, ints: check.ints });
-    const builtinNames = new Set(builtinSourceBindings(graph.policy.linearTypes).keys());
+    const builtinNames = builtinSourceNames();
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
-    const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
+    const analyses = new Map<ModuleUnit, UnitAnalysis>();
     const diagnostics: Diagnostic[] = [];
     let blocking = false;
+    /** Diagnostics a unit's own report dropped for being past the limit. */
+    let omitted = 0;
     const defer = check.typeErrors === 'defer';
-    const bindings = new Map<
-        ModuleUnit,
-        {
-            values: ReadonlyMap<string, string>;
-            types: ReadonlyMap<string, string>;
-            constants: ReadonlySet<string>;
-        }
-    >();
+    const bindings = new Map<ModuleUnit, UnitBindings>();
     const scopeBindings = new Map<
         ModuleUnit,
         { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> }
@@ -422,9 +445,11 @@ export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}) {
                 items,
                 errors: [...expanded.errors, ...collisions].map((error) => ({
                     ...error,
+                    // A refused declaration is lost by identity, and by the name it was written
+                    // with: a use of what resolved to nothing still has that name.
                     lost: {
-                        values: error.lost.values.map(identity),
-                        types: error.lost.types.map(identity),
+                        values: error.lost.values.flatMap((name) => [identity(name), name]),
+                        types: error.lost.types.flatMap((name) => [identity(name), name]),
                     },
                 })),
                 names: {
@@ -964,6 +989,7 @@ export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}) {
             if (!(e instanceof CompileError)) throw e;
             blocking = true;
             diagnostics.push(...report(e.diagnostics));
+            omitted += e.omitted;
         }
     }
     const chains = new Map<ModuleUnit, Diagnostic['related']>([[graph.root, []]]);
@@ -989,8 +1015,9 @@ export function analyzeProgram(root: SourceUnit, options: SourceOptions = {}) {
     if (reported.some((d) => d.code === 'unknown-effect' || d.code.startsWith('platform/')))
         blocking = true;
     if (reported.length && (!defer || blocking))
-        throw CompileError.inSources(graph.sources, reported);
-    if (reported.length) check.onTypeErrors?.(CompileError.inSources(graph.sources, reported));
+        throw CompileError.inSources(graph.sources, reported, omitted);
+    if (reported.length)
+        check.onTypeErrors?.(CompileError.inSources(graph.sources, reported, omitted));
     return {
         runtimeAuthority: authority.selection?.authority,
         diagnostics: reported,
@@ -1014,7 +1041,7 @@ export function checkProgram(root: SourceUnit, options: SourceOptions = {}) {
 }
 
 /** Lower a previously analyzed graph once, preserving source and nominal metadata. */
-export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) {
+export function lowerCheckedProgram(checked: CheckedProgram) {
     try {
         const nominalTypes = new Map(
             [...checked.analyses.values()].flatMap((a) =>

@@ -31,6 +31,7 @@ import {
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { checkSource, CompileError } from './backend/checked-source.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
+import { rootDefinition } from './root-identity.ts';
 
 const items = (source: string): TopItem[] => {
     const report = parseSource(source);
@@ -957,15 +958,18 @@ const evaluate = (program: TypedProgram) => {
     expect(executeTypedProgram(specialize(program).program)).toEqual(result);
     return result;
 };
+/** A definition of a program made by `checkSource` or by a bare checker (whose ids start `unit/`). */
+const isDefinition = (identity: string | undefined, name: string) =>
+    identity === rootDefinition(name) || identity === `unit/definition/${name}`;
 const unitOf = (program: TypedProgram, name: string) =>
-    program.units.find((u) => u.definition === `unit/definition/${name}`)!;
+    program.units.find((u) => isDefinition(u.definition, name))!;
 /** The first use `unit` makes of the definition `name`. */
 const useOf = (unit: IRUnit, name: string): Instruction & { op: 'global' } => {
     let found: (Instruction & { op: 'global' }) | undefined;
     const visit = (value: unknown): void => {
         if (found || !value || typeof value !== 'object') return;
         const i = value as Instruction;
-        if (i.op === 'global' && i.instance.definition === `unit/definition/${name}`) found = i;
+        if (i.op === 'global' && isDefinition(i.instance.definition, name)) found = i;
         else Object.values(value).forEach(visit);
     };
     visit(unit.functions);
@@ -1236,8 +1240,13 @@ fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
 fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }`;
         const fromItems = checkTypedFile(items(source) as never).program;
         const fromSource = checkSource(source);
+        // The items are checked by a bare checker, whose identities are `unit/definition/<name>`.
         expect(fromSource.units.map((u) => u.definition)).toEqual(
-            fromItems.units.map((u) => u.definition),
+            fromItems.units.map((u) =>
+                u.definition?.startsWith('unit/definition/')
+                    ? rootDefinition(u.definition.slice('unit/definition/'.length))
+                    : u.definition,
+            ),
         );
         // The result is the expression's, though definitions come after it.
         expect(executeTypedProgram(fromSource)).toEqual([true, false]);

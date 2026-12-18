@@ -440,6 +440,7 @@ export function analyzeUnit(
                     sourceId: r.sourceId ?? source.id,
                 })),
             })),
+            error.omitted,
         );
     }
 }

@@ -6,6 +6,7 @@ import { reportingDescriptors, reportingDescriptor } from '@/src/reporting.ts';
 import { matchStatements } from './control.ts';
 import { patternLowering } from './patterns.ts';
 import { tsTypes } from './types.ts';
+import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
 import { TsNames, genericName, localNames } from './names.ts';
 import { scalarLowering } from './scalars.ts';
 import { focusBacking, type SymbolicView } from './views.ts';
@@ -56,14 +57,27 @@ import {
     type Expression,
     type Statement,
 } from './syntax.ts';
+/** The name a definition was authored under, e.g. `f` or `G.make`, or undefined for a non-declaration. */
+function authoredDefinitionName(definition: string): string | undefined {
+    const marker = '/definition/';
+    const at = definition.lastIndexOf(marker);
+    if (at < 0) return undefined;
+    try {
+        return decodeDeclarationIdentity(
+            decodeURIComponent(definition.slice(at + marker.length)),
+        )?.path.join('.');
+    } catch {
+        return undefined;
+    }
+}
 /** One public definition. A generic definition that needs numeric dictionaries chooses
  * their types with `typeArguments`, in the definition's quantified order. */
 export type TsExport = {
     /** Public export name. */
     name: string;
     /**
-     * Checked definition identity to export. Ordinary programs default to
-     * `unit/definition/<name>`; package programs pass their canonical definition identity.
+     * Checked definition identity to export. When absent, the program's one definition
+     * authored as `name` is exported; package programs pass their canonical definition identity.
      */
     definition?: string;
     typeArguments?: readonly SemanticType[];
@@ -278,6 +292,23 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     const name = (id: string) => typeNames.get(id) ?? moduleNames.get(id);
     const exportSpecs = options.exports ?? [];
     const library = exportSpecs.length > 0;
+    /** The definition a spec names: its identity, or else the one definition authored as its name. */
+    const byAuthoredName = new Map<string, IRUnit[]>();
+    for (const unit of program.units) {
+        const authored = unit.definition && authoredDefinitionName(unit.definition);
+        if (authored !== undefined)
+            byAuthoredName.set(authored, [...(byAuthoredName.get(authored) ?? []), unit]);
+    }
+    const exportedUnit = (spec: TsExport): IRUnit | undefined => {
+        if (spec.definition !== undefined) return units.get(spec.definition);
+        const named = byAuthoredName.get(spec.name) ?? [];
+        if (named.length > 1)
+            throw new BackendDiagnostic(
+                'ts-export',
+                `Definition ${spec.name} is ambiguous; export it by its definition identity`,
+            );
+        return named[0];
+    };
     const walk = (b: IRBlock): typeof b.instructions =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
     const taskNatives = new Set(nativeNamesInCategory('task'));
@@ -321,7 +352,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     if (library) {
         const seen = new Set<string>();
         for (const spec of exportSpecs) {
-            const unit = units.get(spec.definition ?? `unit/definition/${spec.name}`);
+            const unit = exportedUnit(spec);
             if (!unit)
                 throw new BackendDiagnostic(
                     'ts-export',
@@ -499,7 +530,7 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     const wrappers: string[] = [];
     const factoryExports: string[] = [];
     for (const spec of exportSpecs) {
-        const unit = units.get(spec.definition ?? `unit/definition/${spec.name}`)!;
+        const unit = exportedUnit(spec)!;
         const signature = unit.signature;
         const rootClosure = unit.entry.instructions.find((i) => i.op === 'closure');
         const rootFunction =

@@ -31,13 +31,18 @@ it('checks source into verified typed IR', () => {
 });
 
 it('reports type errors with stage, code and source position', () => {
-    const error = failure(() => checkSource('fn f(x) x\n{let x = 1\n x + true}'));
+    const error = failure(() =>
+        checkSource('fn f(x) x\n{let x = 1\n x + true}', {
+            source: { id: 'a.lm', path: 'a.lm' },
+        }),
+    );
     expect([error.stage, error.code, error.location]).toEqual([
         'type',
         'type-mismatch',
         { line: 3, column: 6 },
     ]);
-    expect(error.format('a.lm')).toBe(
+    // A file is named by the source it is checked as; the name given to `format` is a fallback.
+    expect(error.format()).toBe(
         'a.lm:3:6: type error [type-mismatch]: the right side of `+` must be `Int`, but it is `Bool`',
     );
     expect(failure(() => checkSource('{let x = 1\n (x, x)}')).code).toBe('use-after-move');

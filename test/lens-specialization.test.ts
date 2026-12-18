@@ -11,6 +11,7 @@ import { detectTarget } from '../src/backend/host.ts';
 import { buildAndRunGo } from '../src/backends/go/build.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import { rootDefinition, rootType } from './root-identity.ts';
 const source = `fn step(~(a, b)) {a := dup(~a) + 1
  ()}
 fn other(~(a, b)) {b := dup(~b) + 2
@@ -26,7 +27,7 @@ fn other(~(a, b)) {b := dup(~b) + 2
 const compile = (specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });
 const bodies = (compiled: ReturnType<typeof compile>, name: string) =>
-    compiled.concrete.code.filter((c) => c.function?.startsWith(`unit/definition/${name}/`));
+    compiled.concrete.code.filter((c) => c.function?.startsWith(`${rootDefinition(name)}/`));
 const execute = (backend: 'native' | 'go') => (executionEnabled(backend) ? it : it.skip);
 
 it('uses one body per semantic instance by default, while retaining local lens shapes', () => {
@@ -45,11 +46,12 @@ it('specializes only the selected source definition', () => {
     expect(bodies(c, 'other')).toHaveLength(1);
     expect(c.code).toContain('func step_thin(');
     expect(c.code).toContain('func step_scattered(');
-    expect(c.concrete.analysis.specializeLenses).toEqual(['step']);
+    // A selector is canonicalized to the definition's binding name, its declaration identity.
+    expect(c.concrete.analysis.specializeLenses).toEqual([rootType('step')]);
     expect(() => verifyConcreteProgram(JSON.parse(JSON.stringify(c.concrete)))).not.toThrow();
 });
 it('supports exact function IDs and a global opt-in', () => {
-    const id = compile().program.units.find((u) => u.definition === 'unit/definition/step')!
+    const id = compile().program.units.find((u) => u.definition === rootDefinition('step'))!
         .functions[0]!.id;
     expect(bodies(compile([id]), 'step')).toHaveLength(2);
     const all = compile(['*']);

@@ -18,7 +18,13 @@ import {
 } from './runtime-services.ts';
 import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 /** Toolchain-free local package checking and adapter selection. */
-import { analyzeProgram, type SourceOptions, type ModuleHost, ModuleHostError } from './modules.ts';
+import {
+    analyzeProgram,
+    type CheckedProgram,
+    type SourceOptions,
+    type ModuleHost,
+    ModuleHostError,
+} from './modules.ts';
 import {
     importFilename,
     normalizeModulePath,
@@ -512,7 +518,6 @@ export function platformModuleOptions(
         },
     };
 }
-type CheckedProgram = ReturnType<typeof analyzeProgram>;
 
 /** Where an application type is declared, for a related diagnostic location. */
 function applicationTypeLocation(

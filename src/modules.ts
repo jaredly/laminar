@@ -10,5 +10,6 @@ export {
     checkProgram,
     checkProgramTests,
     lowerCheckedProgram,
+    type CheckedProgram,
     type ModuleInterface,
 } from './module-check.ts';

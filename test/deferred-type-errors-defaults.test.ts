@@ -36,11 +36,13 @@ describe('library APIs', () => {
         expect(() => checkSource(`${bad}1`)).toThrow(CompileError);
         const reported: string[] = [];
         const onTypeErrors = (e: CompileError) => reported.push(e.format('main.lm'));
-        checkSource(`${bad}1`, { typeErrors: 'defer', onTypeErrors });
+        const source = { id: 'main.lm', path: 'main.lm' };
+        checkSource(`${bad}1`, { typeErrors: 'defer', onTypeErrors, source });
         compileSource(`${bad}1`, {
             target: detectTarget('native'),
             typeErrors: 'defer',
             onTypeErrors,
+            source,
         });
         checkSource('1', { typeErrors: 'defer', onTypeErrors });
         expect(reported).toHaveLength(2);

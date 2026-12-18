@@ -442,8 +442,8 @@ class Printer {
                     : `(${all(pattern.items)})`;
             case 'construct':
                 return pattern.items.length
-                    ? `${pattern.name}(${all(pattern.items)})`
-                    : pattern.name;
+                    ? `${reportingName(pattern.name)}(${all(pattern.items)})`
+                    : reportingName(pattern.name);
             case 'record': {
                 const parts = pattern.fields.map((f) => `${f.name}: ${this.pattern(f.pattern)}`);
                 if (pattern.rest) parts.push(`..${this.pattern(pattern.rest)}`);
@@ -479,7 +479,9 @@ class Printer {
                 return `{${parts.join(', ')}}`;
             }
             case 'construct':
-                return expr.items.length ? `${expr.name}(${this.list(expr.items)})` : expr.name;
+                return expr.items.length
+                    ? `${reportingName(expr.name)}(${this.list(expr.items)})`
+                    : reportingName(expr.name);
             case 'global':
                 return displayName(expr.name);
             case 'lambda': {

@@ -858,7 +858,6 @@ async function main(argv: string[]): Promise<number> {
             const program = checkSourceWithItems(source, {
                 ...programOptions,
                 ints: args.ints,
-                trapFile: resolve(file),
             }).program;
             if (args.runtime && args.command === 'emit') {
                 const names = mainRuntimeExportNames();

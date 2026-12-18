@@ -11,6 +11,7 @@ import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import { differential } from './observations.ts';
 import { expectRun, selectedBackends } from '../backend/backends.ts';
 import { witnesses } from './fixtures.ts';
+import { rootDefinition } from '../root-identity.ts';
 
 const instructions = (body: TypedProgram) => {
     const found: Instruction[] = [];
@@ -114,7 +115,7 @@ test('terminal move permissions are path sensitive, release only, and retain sem
     const fib = prepared(witnesses[0]!.source);
     expect(
         fib.facts.storage.some((s) =>
-            s.releaseTerminalMoves.some((i) => i.slot.place.includes('/fib/')),
+            s.releaseTerminalMoves.some((i) => i.slot.place.includes(`${rootDefinition('fib')}/`)),
         ),
     ).toBe(true);
 });

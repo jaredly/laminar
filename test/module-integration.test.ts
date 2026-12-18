@@ -31,7 +31,8 @@ it('routes source checking and both emitters through the same explicit host', ()
 });
 it('retains absent-loader behavior for browser and legacy source APIs', () => {
     expect(() => checkSource('import Stack')).toThrow('Imports require an explicit module host');
-    expect(checkSource('1').units[0]!.id).toContain('unit/');
+    // A single file is the one-unit graph, so its ids are a module's.
+    expect(checkSource('1').units[0]!.id).toContain('module/source/');
 });
 it('selects root tests by default and dependency tests once in dependency order', () => {
     const text = 'import Stack as S\ntest "same" { assertEqual(S.push(S.empty, 1), S.of([1])) }';
@@ -244,7 +245,10 @@ rejects "type-mismatch" { fn value() { Stack.empty }
 it('preserves legacy compiler diagnostic file formatting', () => {
     for (const text of ['1 + true', 'try { 1 + true } catch { _ -> () }']) {
         try {
-            compileSource(text, { target: wasm32Emscripten('test', 'emscripten-browser') });
+            compileSource(text, {
+                target: wasm32Emscripten('test', 'emscripten-browser'),
+                source: { id: 'legacy.lm', path: 'legacy.lm' },
+            });
             throw Error('accepted invalid compilation');
         } catch (e) {
             expect(e).toBeInstanceOf(CompileError);

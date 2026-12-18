@@ -15,6 +15,7 @@ import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
 import { expectRun, selectedBackends } from '../backend/backends.ts';
 import { differential } from './observations.ts';
 import { witnesses } from './fixtures.ts';
+import { rootDefinition } from '../root-identity.ts';
 
 const instructions = (body: TypedProgram) => {
     const found: Instruction[] = [];
@@ -317,7 +318,7 @@ test('an acquired reference is read at the copy call, after intervening mutation
                 n.op === 'global' ? [[n.out.id, n.instance.definition] as const] : [],
             ),
         );
-        if (globals.get(i.callee) !== 'unit/definition/inc') return;
+        if (globals.get(i.callee) !== rootDefinition('inc')) return;
         const at = block.instructions.indexOf(i);
         const copy = block.instructions
             .slice(at + 1)

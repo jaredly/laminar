@@ -553,7 +553,7 @@ ${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
         const program = structuredClone(
             checkSource(source, { serviceBindings: internalOutputBindings(true) }),
         );
-        const unit = program.units.find((u) => u.definition?.endsWith('/choose'))!;
+        const unit = program.units.find((u) => u.definition?.endsWith('%40choose'))!;
         const branch = unit.functions[0].body.instructions.find((i) => i.op === 'case')!;
         if (branch.op !== 'case') throw new Error('expected a branch');
         edit(branch.cases[1].body.cleanup);

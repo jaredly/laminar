@@ -6,7 +6,6 @@ import { prepareProgram } from './optimized-ir/optimize.ts';
 import { expandNativeProgram } from './optimized-ir/expand.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir/optimized-ir.ts';
 import { analyzeProgram } from './modules.ts';
-import { splitOptions } from './check-options.ts';
 import { lowerCheckedProgram } from './module-check.ts';
 export { analyzeProgram, checkProgram, checkProgramTests, MemoryModuleHost } from './modules.ts';
 export { generateSchemaArtifact, resolveApplicationSchema } from './schema-js.ts';
@@ -18,8 +17,6 @@ export type {
 export { collectSchemaShapes, schemaEncodingVersion, schemaFingerprint } from './schema-shapes.ts';
 export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
-import { unknownIntsError } from './frontend/policy.ts';
-import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { SourceRegistry } from './sources.ts';
 import {
     CompileError,
@@ -27,7 +24,6 @@ import {
     checkSource,
     resolvePolicy,
     programSource,
-    analyzeUnit,
     withPlatform,
     type SourceOptions,
 } from './frontend.ts';
@@ -44,7 +40,7 @@ import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
-import { declaredInts, type Mode } from './frontend/mode.ts';
+import type { Mode } from './frontend/mode.ts';
 import { emitTs } from './backends/ts/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import { lowerTs } from './backends/ts/lower.ts';
@@ -517,57 +513,14 @@ export function compileLibrary(
     }
 }
 
-/** Preserve legacy source identities and ABI names unless an explicit program context is supplied. */
+/** A single file is the one-unit graph, so its identities and ABI names are the graph's. */
 function checkedInput(source: string, options: SourceOptions) {
     const resolved = withPlatform(options, 'compiling');
-    if (resolved.source || resolved.host || resolved.sourceRoot || resolved.ints) {
-        const checked = analyzeProgram(programSource(source, resolved), resolved);
-        return {
-            program: lowerCheckedProgram(checked),
-            sources: checked.graph.sources,
-            rootBindings: checked.rootBindings,
-            diagnostics: checked.diagnostics,
-        };
-    }
-    const root = programSource(source, resolved);
-    const sources = new SourceRegistry([root]);
-    const { check, authority } = splitOptions(resolved);
-    let checked: ReturnType<typeof analyzeUnit>;
-    try {
-        checked = analyzeUnit(root, {
-            sources,
-            policy: resolvePolicy(source, check.mode),
-            unitId: 'unit',
-            ...check,
-            ...authority,
-        });
-    } catch (error) {
-        if (error instanceof CompileError && error.sources)
-            throw CompileError.of(source, error.diagnostics);
-        throw error;
-    }
-    if (checked.diagnostics.length)
-        resolved.onTypeErrors?.(CompileError.inSources(sources, checked.diagnostics));
-    const ints = declaredInts(source);
-    if (typeof ints === 'object') throw unknownIntsError(source, ints.invalid);
-    try {
-        const program = lowerTypedProgram(
-            checked.executable,
-            checked.imports,
-            checked.nominalTypes,
-            checked.runtimeAuthority,
-        );
-        return {
-            program: ints ? { ...program, ints } : program,
-            sources: source,
-            rootBindings: {
-                values: new Map(
-                    [...checked.interface.values].map(([name, value]) => [name, value.definition]),
-                ),
-            },
-            diagnostics: checked.diagnostics,
-        };
-    } catch (e) {
-        throw backendError(e, source);
-    }
+    const checked = analyzeProgram(programSource(source, resolved), resolved);
+    return {
+        program: lowerCheckedProgram(checked),
+        sources: checked.graph.sources,
+        rootBindings: checked.rootBindings,
+        diagnostics: checked.diagnostics,
+    };
 }

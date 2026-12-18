@@ -34,7 +34,7 @@ it('inspects on the reference backend without lowering or generated code', () =>
     const result = inspectSource(source, 'reference');
     expect(result.error).toBeUndefined();
     expect(result.typed).toStartWith('typed-ir 1');
-    expect(result.typed).toContain('unit unit/definition/identity');
+    expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
     expect(result.linear).toContain('identity');
     expect(result.linearError).toBeUndefined();
     // The evaluator runs the checked program directly: no optimized or concrete IR, no code.
@@ -51,7 +51,7 @@ it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
     for (const result of [c, go, wasm]) {
         expect(result.error).toBeUndefined();
         expect(result.typed).toStartWith('typed-ir 1');
-        expect(result.typed).toContain('unit unit/definition/identity');
+        expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
         expect(result.linear).toContain('identity');
         expect(result.linearError).toBeUndefined();
         expect(result.concrete).toContain('concrete-ir 1');
@@ -74,12 +74,13 @@ it('reports invalid source without retaining compiled output', () => {
 it('retains checked IR when a backend has no entry to emit', () => {
     const result = inspectSource('fn identity(x) {x}', 'go');
     expect(result.error).toContain('No top-level expression');
-    expect(result.typed).toContain('unit unit/definition/identity');
+    expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
     expect(result.linear).toContain('identity');
     expect(result.code).toBe('');
 });
 
 import { starterExamples as playgroundExamples } from '../web/starter-examples.ts';
+import { rootDefinition } from './root-identity.ts';
 for (const [name, sample] of Object.entries(playgroundExamples)) {
     it(`checks the ${name} playground example under every backend`, () => {
         for (const backend of ['reference', 'c', 'go', 'c-wasm32', 'wasm', 'ts'] as const) {
@@ -110,7 +111,7 @@ it('summarizes each top-level item with its inferred type and source position', 
             kind: 'function',
             type: '(a) ={![]}> a',
             loc: 0,
-            id: 'unit/definition/identity',
+            id: rootDefinition('identity'),
         },
         {
             name: 'entry',
@@ -125,7 +126,7 @@ it('summarizes each top-level item with its inferred type and source position', 
         kind: 'constant',
         type: 'Int',
         loc: 0,
-        id: 'unit/definition/answer',
+        id: rootDefinition('answer'),
     });
     const invalid = inspectSource('1 + true', 'c');
     expect(invalid.items).toEqual([]);
@@ -144,12 +145,12 @@ it('abbreviates a closed row of thrown errors and keeps its cases', () => {
 it('traces a directly thrown case to its throw line', () => {
     const result = inspectSource('fn fail() { throw Boom }\n{0}', 'c');
     const item = result.items[0]!;
-    expect(item.id).toBe('unit/definition/fail');
+    expect(item.id).toBe(rootDefinition('fail'));
     const paths = throwProvenancePaths(result.throwProvenance, item.id!, 'Boom');
     expect(paths).toHaveLength(1);
-    expect(paths[0]!.end).toEqual({ kind: 'throw', definition: 'unit/definition/fail' });
+    expect(paths[0]!.end).toEqual({ kind: 'throw', definition: rootDefinition('fail') });
     expect(paths[0]!.steps).toMatchObject([
-        { owner: 'unit/definition/fail', site: { kind: 'throw', line: 1, column: 13 } },
+        { owner: rootDefinition('fail'), site: { kind: 'throw', line: 1, column: 13 } },
     ]);
 });
 
@@ -163,9 +164,9 @@ it('follows a call edge to the definition that throws', () => {
     expect(paths[0]!.steps[0]!.site).toMatchObject({
         kind: 'call',
         line: 2,
-        callee: { kind: 'definition', id: 'unit/definition/f', name: 'f' },
+        callee: { kind: 'definition', id: rootDefinition('f'), name: 'f' },
     });
-    expect(paths[0]!.end).toEqual({ kind: 'throw', definition: 'unit/definition/f' });
+    expect(paths[0]!.end).toEqual({ kind: 'throw', definition: rootDefinition('f') });
 });
 
 it('ends a builtin call at the builtin and keeps its call line', () => {
@@ -204,7 +205,7 @@ it('reports a declared case with no throw site', () => {
     expect(item.throws?.map((thrown) => thrown.name)).toEqual(['Boom', 'Zap']);
     const paths = throwProvenancePaths(result.throwProvenance, item.id!, 'Zap');
     expect(paths).toEqual([
-        { case: 'Zap', steps: [], end: { kind: 'declared', definition: 'unit/definition/fail' } },
+        { case: 'Zap', steps: [], end: { kind: 'declared', definition: rootDefinition('fail') } },
     ]);
 });
 
@@ -218,7 +219,7 @@ it('follows an uncaught `try` back to the original throw', () => {
     expect(paths).toHaveLength(1);
     expect(paths[0]!.steps.map((step) => step.site.kind)).toEqual(['call', 'throw']);
     expect(paths[0]!.steps[0]!.site).toMatchObject({ kind: 'call', line: 3 });
-    expect(paths[0]!.end).toEqual({ kind: 'throw', definition: 'unit/definition/two' });
+    expect(paths[0]!.end).toEqual({ kind: 'throw', definition: rootDefinition('two') });
 });
 
 it('honors pure, dual and default-pure source modes', () => {
@@ -398,7 +399,7 @@ describe('Direct Wasm inspection', () => {
     it('reports a missing entry and keeps the checked views', () => {
         const result = inspectApplication('fn identity(x) {x}', 'wasm', false);
         expect(result.error).toContain('missing-entry');
-        expect(result.typed).toContain('unit unit/definition/identity');
+        expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
         expect(result.linear).toContain('identity');
         expect(result.code).toBe('');
     });
@@ -406,7 +407,7 @@ describe('Direct Wasm inspection', () => {
     it('keeps checked and optimized IR when lowering rejects the entry', () => {
         const result = inspectSource('fn f(x) {x}\nf', 'wasm');
         expect(result.error).toContain('unsupported-representation');
-        expect(result.typed).toContain('unit unit/definition/f');
+        expect(result.typed).toContain(`unit ${rootDefinition('f')}`);
         expect(result.linear).toContain('f');
         expect(result.optimized).not.toBe('');
         expect(result.code).toBe('');
