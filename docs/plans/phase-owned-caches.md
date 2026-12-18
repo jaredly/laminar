@@ -105,7 +105,7 @@ and the `CheckMemo` / `LoweringMemo` / `OptimizationMemo` / `EmitMemo` slots wit
 `cache-command.ts` (the `laminar cache` command's store list) keeps its name. The rule is
 documented in `docs/architecture.md` under "Phase-owned caches".
 
-### 3. Extract `CheckKeyer` from `analyzeProgram` — complex
+### 3. Extract `CheckKeyer` from `analyzeProgram` — complex — ✅ complete
 Move `publishedHashes`, `unkeyed`, `unhashable`, `members`/`external`, `unitSalt` and
 `optionsFingerprint` calls out of `module-check.ts` into a `CheckKeyer` in the check layer
 (`src/frontend/check-keyer.ts`). `analyzeProgram` calls its three methods. `optionsFingerprint`
@@ -114,6 +114,13 @@ must be identical.
 
 Run: phase 1 test, `bun test ./test/item-cache.test.ts ./test/checker-cache.test.ts
 ./test/module-interfaces.test.ts`.
+
+Landed in `src/frontend/check-keyer.ts`: `CheckKeyer` owns the published hashes, the unkeyed set
+and the unhashable counter, and exposes `publishSupplied(unit, interface)`,
+`keyUnit(unit, scope) → ItemChecking | undefined` and `publishChecked(refs)`. Because the module
+graph resolves the policy and integer mode from the root's headers, `CheckKeyer` takes those next
+to `CheckOptions` and `PlatformAuthority` and supplies them to `optionsFingerprint`, whose
+signature is unchanged. The phase 1 snapshots pass unchanged.
 
 ### 4. Remove `ItemCache` from the checker and lowerer — complex
 - `analyzeUnit` / `analyze` take `groupMemo?: GroupMemo` (a narrow interface:

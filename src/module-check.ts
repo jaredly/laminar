@@ -32,11 +32,8 @@ import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
 import { inferredExports } from './published.ts';
-import { optionsFingerprint, unitSalt, type ItemCache, type ItemChecking } from './item-cache.ts';
-import { encodeValue } from './item-codec.ts';
-import { interfaceFingerprint } from './runtime/fingerprint.ts';
-import { stableHash } from './stable-hash.ts';
-import type { ExternalInterfaces } from './frontend/item-graph.ts';
+import type { ItemCache, ItemChecking } from './item-cache.ts';
+import { CheckKeyer } from './frontend/check-keyer.ts';
 import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
@@ -115,15 +112,13 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         constructors: new Map(),
         implementation: { types: new Map(), constructors: new Map() },
     };
-    // What every unit checked so far publishes, by `refId` (`value:<identity>`, `type:<identity>`):
-    // the hash of a definition's interface, or of a type's declaration. The keys of the items of a
-    // unit that uses them are made from these, so an edit that leaves a definition's interface as
-    // it was does not reach the units that use it.
-    const publishedHashes = new Map<string, string>();
-    const optionsKey = itemCache ? optionsFingerprint(check, authority, graph) : '';
-    /** Units whose definitions publish no hash, and so those that use them cannot be keyed. */
-    const unkeyed = new Set<ModuleUnit>();
-    let unhashable = 0;
+    const keyer = new CheckKeyer({
+        cache: itemCache,
+        check,
+        authority,
+        policy: graph.policy,
+        ints: graph.ints,
+    });
     for (const unit of graph.order) {
         const supplied = graphOptions.moduleInterfaces?.get(unit.source.id);
         if (supplied) {
@@ -158,31 +153,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     name,
                     value,
                 );
-            if (itemCache) {
-                // Only the interface is known, so what it publishes is a hash of that.
-                const hashed = (value: unknown): string => {
-                    try {
-                        return stableHash(encodeValue(value));
-                    } catch {
-                        return stableHash(`unhashable ${unhashable++}`);
-                    }
-                };
-                for (const [name, value] of supplied.checked.types)
-                    publishedHashes.set(`type:${name}`, hashed(value));
-                for (const [name, value] of supplied.checked.values)
-                    publishedHashes.set(
-                        `value:${name}`,
-                        hashed([
-                            interfaceFingerprint(
-                                importScheme(value.definition, value.scheme),
-                                (t) => publishedHashes.get(`type:${t}`),
-                            ),
-                            value.scheme.loopedErrors,
-                            value.scheme.silenced,
-                            value.scheme.heldAcrossThrow,
-                        ]),
-                    );
-            }
+            keyer.publishSupplied(unit, supplied);
             continue;
         }
         const errors: Diagnostic[] = [];
@@ -499,55 +470,15 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
         };
         // Check the unit group by group, when what it imports can be keyed, and nothing about
         // how it was imported is wrong.
-        let itemChecking: ItemChecking | undefined;
-        if (
-            itemCache &&
-            !errors.length &&
-            !poisoned.size &&
-            !unit.imports.some((edge) => unkeyed.has(edge.target))
-        ) {
-            /** What each member name of the imports means, by the name written after its dot. */
-            let shorts: Map<string, string[]> | undefined;
-            const hashes = new Map<string, string | undefined>();
-            const members = (name: string): string | undefined => {
-                if (!shorts) {
-                    shorts = new Map();
-                    for (const identity of importedValues.keys()) {
-                        const path = decodeDeclarationIdentity(identity)?.path;
-                        if (!path || path.length < 2) continue;
-                        const short = path[path.length - 1]!;
-                        shorts.set(short, [...(shorts.get(short) ?? []), identity]);
-                    }
-                }
-                if (hashes.has(name)) return hashes.get(name);
-                const found = (shorts.get(name) ?? []).sort();
-                const hash = found.length
-                    ? stableHash(
-                          JSON.stringify(
-                              found.map((id) => [id, publishedHashes.get(`value:${id}`)]),
-                          ),
-                      )
-                    : undefined;
-                hashes.set(name, hash);
-                return hash;
-            };
-            const external: ExternalInterfaces = (kind, name) =>
-                kind === 'method' ? members(name) : publishedHashes.get(`${kind}:${name}`);
-            itemChecking = {
-                cache: itemCache,
-                external,
-                salt: unitSalt({
-                    version: itemCache.version,
-                    options: optionsKey,
-                    sourceId: unit.source.id,
-                    typeName: unit.typeName,
-                    values,
-                    types,
-                    constants: outer.constants,
-                    schemaImports,
-                }),
-            };
-        } else if (itemCache) unkeyed.add(unit);
+        const itemChecking: ItemChecking | undefined = keyer.keyUnit(unit, {
+            errors,
+            poisoned,
+            values,
+            types,
+            constants: outer.constants,
+            schemaImports,
+            importedValues,
+        });
         try {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
@@ -569,7 +500,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                 docs: unit.docs,
                 itemChecking,
             });
-            for (const [ref, hash] of checked.published ?? []) publishedHashes.set(ref, hash);
+            keyer.publishChecked(checked.published);
             diagnostics.push(...report(checked.diagnostics));
             /** The public path of an identity this file declares, if it has one. */
             const publicPath = (name: string): string | undefined => {
