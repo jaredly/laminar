@@ -1133,6 +1133,10 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 12 | Unify schema shape/codec specification; add a shared conformance set | complex |
 | 13 | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test | complex |
 
+Implementation plans: step 6 [`graph-first-checking.md`](../plans/graph-first-checking.md),
+step 7 [`phase-owned-caches.md`](../plans/phase-owned-caches.md), step 8
+[`boundary-target-registry.md`](../plans/boundary-target-registry.md).
+
 Steps 3–5 are intentionally small and unblock the larger refactors. Step 6 should
 happen before step 7 so cache decorators wrap a single pipeline instead of two.
 
