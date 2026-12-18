@@ -132,7 +132,7 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
 - Remove the fold-first-then-cells fallback in `checkPlaygroundDocument` (`web/platform.ts`) if the
   TS engine no longer needs the folded check.
 
-### Phase 5: delete `implicit-main.ts` and update docs (simple)
+### Phase 5: delete `implicit-main.ts` and update docs (simple) (complete, see Log)
 
 - Delete `src/implicit-main.ts`; rewrite the three test files against `synthesizeEntry`
   (rename `implicit-main*.test.ts` to `entry-*.test.ts`).
@@ -482,3 +482,48 @@ Phase 2 must delete the `1 + 2` pin at line 79-92 at the same time it flips the 
   ./test/web-run-checked.test.ts ./test/checker-cache.test.ts ./test/hot-ts.test.ts
   ./test/web-hot-worker.test.ts ./test/hot-session.test.ts ./test/hot-runtime.test.ts` (100 pass),
   `bun run typecheck`, `bun run format:check`.
+
+### Phase 5: delete `implicit-main.ts` and update docs
+
+- Deleted `src/implicit-main.ts` (the phase 2 re-export) and `ModuleUnit.entryLoc`. Renamed
+  `test/implicit-main.test.ts` -> `test/entry.test.ts` and
+  `test/platforms/implicit-main-characterization.test.ts` ->
+  `test/platforms/entry-characterization.test.ts`; both already exercised `synthesizeEntry`
+  (phase 2), so only stale comments and a temp-dir prefix changed. `phase5-requirements.test.ts`
+  keeps its name; its negative "main is implicit" assertions stay true.
+- Deleted `--no-default-platform` and `--default-platform`: CLI parsing and help
+  (`cli/laminar.ts`), the `HotCommandRequest.standalone` field and its `checkPlaygroundSource` /
+  `playgroundPromptChecker` arguments (`src/hot/cli-runner.ts`), and the "use
+  --no-default-platform ..." hint on the unsupported-flags error.
+- Removed last-value printing from the CLI: `printResult` and its call sites (the headerless
+  `run --target reference` script result and the `linear`/`js` run result) are gone; a run prints
+  only what the program writes. The C/Go/native, direct Wasm and generic TS hosts still print
+  their own entry result protocol for pure compiler runs; removing that is backend surgery
+  outside this phase (follow-up if wanted).
+- Tests updated where they pinned the flags or the printed result:
+  `default-platform.test.ts` (flag loops removed; the synthesized-entry run now expects empty
+  stdout; unknown-flag diagnosis pinned), `entry.test.ts` (the script run now expects no stdout),
+  `deferred-type-errors-defaults.test.ts` (reference and js runs print nothing; the ts module's
+  result protocol still prints `2`). `wasm/cli.test.ts`, `ts/phase8.test.ts` and the native half
+  of `compiler.test.ts` keep their printed values (backend protocols, unchanged).
+- Docs: `Readme.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `docs/language-guide.md` (cells paragraph,
+  the pure compiler demonstration paragraph, and the implicit-`main` paragraph replaced with the
+  synthesized-entry rule, the compiled-target crash-out rule and `platform/entry-needs-main`),
+  `docs/language-cheatsheet.md`, `docs/hot-reload.md`, `docs/platform-author-guide.md`
+  (`implicit-main-args` -> `entry-needs-main`), `docs/linear-ir.md` (no JSON-line result),
+  `docs/tasks/implicit-main.md` (link). `examples/1-plain-fns.lm` gained a comment documenting
+  its output as a cell value (the emitted goldens are unchanged; comments do not reach them).
+- Moved `docs/plans/implicit-main.md` to `docs/done/implicit-main.md` with a historical note
+  pointing here.
+- Targeted verification: `bun test ./test/entry.test.ts
+  ./test/platforms/entry-characterization.test.ts ./test/platforms/phase5-requirements.test.ts
+  ./test/document-cells.test.ts` (70 pass), `./test/platforms/default-platform.test.ts
+  ./test/platforms/test-platform.test.ts ./test/deferred-type-errors-defaults.test.ts
+  ./test/deferred-type-errors.test.ts` (341 pass), `./test/compiler.test.ts
+  ./test/hot-cli-runner.test.ts ./test/hot-cli.test.ts ./test/wasm/cli.test.ts
+  ./test/ts/phase8.test.ts ./test/ts/readability.test.ts` (56 pass),
+  `./test/optimized-ir/boundary.test.ts ./test/examples.test.ts ./test/item-store.test.ts`
+  (44 pass), `./test/modules.test.ts ./test/module-integration.test.ts` (34 pass; the one
+  `module-integration` failure -- `test --source-root --dependencies` prints nothing --
+  reproduces on the phase 4 HEAD and predates this phase), `bun run typecheck`,
+  `bun run format:check`.

@@ -174,12 +174,14 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   function types MUST state effects, e.g. `type Job := [Run(() ={![]}> ())]`.
 - `effect Name` declares an identity; explicit platforms declare hosted operations/contracts.
   Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow the contract.
-- On a platform that requires zero-argument `main`, omit `main` and write one or more top-level
-  expressions in the app root. They run in order as implicit `main`; only the last value is
-  returned, and it must match the contract's result type (often `()`). Definitions stay top-level;
-  the contract still checks dependencies, effects, and throws. No automatic printing of the result.
-  If `main` takes arguments, write it explicitly. On a platform that requires `main`, combining
-  explicit `main` with top-level expressions is an error even in defer mode.
+- On a platform whose `main` is `() -> ()`, omit `main` and write one or more top-level
+  expressions in the app root. They run in order as a synthesized entry: every value is dropped
+  and the entry returns `()`. The cell paths (playground, hot CLI, `run --target reference` on a
+  main-less document) show each value as a cell; compiled targets print nothing and a failing
+  expression aborts the run. Definitions stay top-level; the contract still checks dependencies,
+  effects, and throws. If `main` takes arguments or returns something other than `()`, write it
+  explicitly or the app reports `platform/entry-needs-main`. On a platform that requires `main`,
+  combining explicit `main` with top-level expressions is an error even in defer mode.
 - Effectful host services (console I/O, files, randomness, tasks, channels, network) come from
   the selected platform, not ambient globals: call `Console.getInput(...)`, never `getInput`.
   `print`, `getInput`, `waitKey`, `sleep`, `random`, file, channel and network names are
@@ -188,8 +190,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - A headerless CLI or playground application selects `laminar:default`. Its `main` returns
   `()` and the root gets `Console.print(String)` (newline) and `Console.write(String)` (no newline).
   Use explicit output; there is no automatic display. For stdin, files or randomness, select a
-  different platform, e.g. `demo-io`. To demonstrate a pure result on the CLI, pass
-  `--platform examples/platforms/test-platform --target reference` to `run`; only then is the last value displayed as JSON.
+  different platform, e.g. `demo-io`. To see a main-less document's values on the CLI, run it
+  with `--target reference` (or `--repl`); each top-level expression is shown as a cell value.
 
 ## Minimal pure-mode example
 

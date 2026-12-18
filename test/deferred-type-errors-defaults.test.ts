@@ -114,11 +114,17 @@ describe('the command', () => {
     const reached = write('reached.lm', `${bad}bad(1)`);
     const trap = `laminar trap [type-mismatch]: the result of \`bad\` must be \`Int\`, but it is \`String\`\n`;
 
-    for (const target of ['reference', 'js', 'ts'])
+    // The reference and js runs drop every expression value and print nothing; the TypeScript
+    // module's host still prints its result protocol.
+    for (const [target, printed] of [
+        ['reference', ''],
+        ['js', ''],
+        ['ts', '2\n'],
+    ] as const)
         it(`runs with --target ${target}, deferring by default`, () => {
             const ran = laminar('run', unused, '--target', target);
             expect(ran.stderr).toContain('type error [type-mismatch]');
-            expect(ran.stdout).toBe('2\n');
+            expect(ran.stdout).toBe(printed);
             expect(ran.status).toBe(0);
             const trapped = laminar('run', reached, '--target', target);
             expect(trapped.stderr).toContain(trap);

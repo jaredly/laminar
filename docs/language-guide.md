@@ -55,10 +55,12 @@ type, a unit result is not shown, and a failing cell is reported at its line whi
 cells still run. A file of cells need not end in `()`. Output comes from `Console.print` calls, in
 either form.
 
-The expressions fold into an implicit `main` instead in these cases: compiled targets and
-`laminar test`; `run --target reference` with `--type-errors strict`, `--source-root`, `--ints`, a
-lockfile, or an import that leaves the document's directory; and the playground's TypeScript
-backend, which has no cells yet. See the implicit `main` rule below. See
+Compiled targets run the same expressions as a synthesized entry instead: each expression runs
+in file order, every value is dropped, the entry returns `()`, and a failing expression is
+reported at its own location and aborts the run as an uncaught error. `run --target reference`
+also takes the synthesized route with `--type-errors strict`, `--source-root`, `--ints`, a
+lockfile, or an import that leaves the document's directory. `laminar test` ignores
+top-level expressions altogether. See
 [Platforms and host operations](#platforms-and-host-operations) for the entry rules.
 
 ```laminar
@@ -901,8 +903,7 @@ neither type-checked nor run, so a broken or slow one cannot fail or delay a tes
 
 The CLI and playground select the bundled `laminar:default` platform for a program with no
 header. You can also write `app { pf: platform "laminar:default" }`. A written `app` header
-always takes precedence, including when the CLI receives `--platform` or its deprecated alias
-`--no-default-platform`.
+always takes precedence, including when the CLI receives `--platform`.
 
 ```laminar
 Console.print("The answer is ${6 * 7}.")
@@ -937,35 +938,37 @@ hot-reload a running program and evaluate REPL cells against its live state; the
 in-process reference runs. See [hot reload and the live REPL](hot-reload.md) for what hot-swaps,
 the backend support matrix, and its limits.
 
-To run a pure compiler demonstration with the old last-value display, select the minimal test
-platform under `examples/platforms/test-platform` with `--platform` (or its deprecated alias
-`--no-default-platform`). For instance, `bun run laminar run examples/1-plain-fns.lm --target
-reference --platform examples/platforms/test-platform` displays `[25,15]`. The test platform
-package requires `main :: () => ()`, declares no throws row or effects, and provides a
-`Console.print(String)` hosted operation. In the standalone compiler lane a function named
-`main` is ordinary code: call it from a top-level expression to run it. `--platform` also
-supplies the compiler authority to `emit --concrete`, `emit --target ts --runtime <directory>`,
-`check --published`, and `emit --export … --header …`; the compiler APIs take the same platform
-parameter (`platform`), defaulting to `laminar:default` at the CLI and to the test platform in
-test helpers. `--default-platform` is an optional spelling of the normal application behavior.
+For compiler tests and pure compiler runs, select the minimal test platform under
+`examples/platforms/test-platform` with `--platform`. The test platform package requires
+`main :: () => ()`, declares no throws row or effects, and provides a `Console.print(String)`
+hosted operation. In a pure compiler run a function named `main` is ordinary code: call it from
+a top-level expression to run it. `--platform` also supplies the compiler authority to
+`emit --concrete`, `emit --target ts --runtime <directory>`, `check --published`, and
+`emit --export … --header …`; the compiler APIs take the same platform parameter (`platform`),
+defaulting to `laminar:default` at the CLI and to the test platform in test helpers. To see a
+main-less document's values, run it on the cell path instead: `bun run laminar run
+examples/1-plain-fns.lm --target reference` shows each top-level expression's value with its
+type.
 
-If the contract requires a zero-argument `main`, you can omit it and write one or more
-expressions at the top level of the application root. These run in file order as the body of
-an **implicit `main`**. Earlier values are discarded, and the last expression returns a value
-of the type required by the contract. A main-less file on the bundled platform runs its
-expressions as cells instead in the reference evaluator (see above); this implicit `main` is
-the rule for every other target and for explicit platforms. Definitions and tests stay at the top level. The
-application still uses the platform's driver; it does not automatically print the result.
-For example, [hello-cli](../examples/platforms/hello-cli/main.lm) ends with a `Console.line(...)`
-call, which prints a message and returns the required unit value `()`.
+If the contract requires a zero-argument `main` returning `()`, you can omit it and write one
+or more expressions at the top level of the application root. These run in file order as a
+**synthesized entry**: every expression runs, every value is discarded, and the entry returns
+`()`. The cell paths (the playground, the hot CLI, and `run --target reference` on a main-less
+document) show each value as a cell (see above); compiled targets print nothing for values, and
+a failing expression is reported at its own location and aborts the run as an uncaught error.
+Definitions and tests stay at the top level. The application still uses the platform's driver; it
+does not automatically print the result. For example,
+[hello-cli](../examples/platforms/hello-cli/main.lm) ends with a `Console.line(...)` call, which
+prints a message and returns the required unit value `()`.
 
-If the required `main` takes arguments, define it explicitly. If there are no top-level
-expressions or `main`, the bundled platform supplies an empty `main`, so files can contain only
-definitions or tests. Custom platforms still require their entry definitions. Do not mix an
-explicit `main` with top-level
-expressions when the contract requires `main`: those expressions never run, so the compiler
-rejects them even in defer mode. The implicit rule does not apply to imported modules or to
-platforms that require a different entry function instead of `main`.
+If the required `main` takes arguments or returns anything other than `()`, and the file has
+top-level expressions but no explicit `main`, the compiler reports
+`platform/entry-needs-main` at the first expression: define `main` explicitly. If there are no
+top-level expressions or `main`, the bundled platform supplies an empty `main`, so files can
+contain only definitions or tests. Custom platforms still require their entry definitions. Do not
+mix an explicit `main` with top-level expressions when the contract requires `main`: those
+expressions never run, so the compiler rejects them even in defer mode. This rule does not apply
+to imported modules or to platforms that require a different entry function instead of `main`.
 
 Platform modules declare `hosted name :: signature` operations; `type resource Name` declares
 a platform-owned linear opaque resource. These are platform authoring facilities, not a way

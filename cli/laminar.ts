@@ -30,10 +30,10 @@ import { typeIdentifier } from '../src/module-path.ts';
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
  * `--concrete` prints the verified concrete IR instead of target source.
- * By default a headerless application uses laminar:default. It prints only what it
- * writes to Console. Use --platform examples/platforms/test-platform (or its deprecated
- * --no-default-platform alias) to compile it as a pure standalone program, whose run
- * command displays the result as a JSON line.
+ * By default a headerless application uses laminar:default: its top-level expressions run
+ * as REPL cells, and it prints only what it writes to Console. Use --platform <directory>
+ * to check or compile a headerless file against another platform, such as the bundled
+ * examples/platforms/test-platform for compiler tests.
  * The value-passing backend has no target configuration: `emit --target linear`
  * prints its verified linear IR (and, if verification fails, prints the IR to
  * stderr), `emit --target js` its JavaScript, and `run --target js` runs that here.
@@ -134,13 +134,10 @@ const usage = `usage: laminar check <file> [--published]
            (default: laminar:default). Compiler commands (check --published, emit --export,
            emit --concrete, emit --target ts --runtime <directory>) use its compiler authority;
            an explicit \`app\` header selects a platform application as usual.
-       --no-default-platform: deprecated alias for --platform examples/platforms/test-platform.
-           Standalone run displays its result as JSON. Standalone compiler switches include
-           emit --concrete, emit --target ts --runtime <directory>, --specialize-lenses <names|*>,
-           --sanitize and run --time (on supported targets). Direct Wasm applications also support
-           emit --concrete and --specialize-lenses; bundled native/go tests support --optimize,
-           and native tests support --sanitize.
-       --default-platform: explicitly request the default fallback (already on for applications).
+           Compiler switches include emit --concrete, emit --target ts --runtime <directory>,
+           --specialize-lenses <names|*>, --sanitize and run --time (on supported targets).
+           Direct Wasm applications also support emit --concrete and --specialize-lenses;
+           bundled native/go tests support --optimize, and native tests support --sanitize.
        emit --export <name,...> --header <path>: emit a C library instead of an application.
        --target ts: [--ints default|exact]
        all: [--source-root <directory>] (default: entry directory)
@@ -178,7 +175,6 @@ function parseArgs(argv: string[]) {
         typeErrors: undefined as TypeErrorMode | undefined,
         adapter: undefined as string | undefined,
         platform: undefined as string | undefined,
-        defaultPlatform: undefined as boolean | undefined,
         hotReload: false,
         repl: false,
         programArgs: [] as string[],
@@ -198,11 +194,6 @@ function parseArgs(argv: string[]) {
             if (!path || path.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--platform needs a platform directory');
             flags.platform = path;
-        } else if (arg === '--default-platform' || arg === '--no-default-platform') {
-            const enabled = arg === '--default-platform';
-            if (flags.defaultPlatform !== undefined && flags.defaultPlatform !== enabled)
-                throw new CompileError('usage', 'usage', 'Conflicting default platform flags');
-            flags.defaultPlatform = enabled;
         } else if (arg === '--source-root') {
             const root = rest[++i];
             if (!root || root.startsWith('--'))
@@ -374,7 +365,7 @@ function parseArgs(argv: string[]) {
             `--target ${target} takes no --concrete, --export, --specialize-lenses, --optimize or --sanitize`,
         );
     // A platform application may optimize its TypeScript adapter like any other backend;
-    // the standalone TypeScript module path still rejects the flag below.
+    // the generic TypeScript module path still rejects the flag below.
     if (
         target === 'ts' &&
         (flags.concrete || flags.exports.length || flags.specializeLenses.length || flags.sanitize)
@@ -409,17 +400,6 @@ function itemCacheForCommand(): ItemCache {
             );
         });
     return cache;
-}
-
-/** A result as a JSON line. */
-function printResult(result: unknown): void {
-    // A large Int or U64 is a bigint, printed in full as compiled programs print it.
-    const printed = JSON.stringify(result, (_, v) =>
-        typeof v === 'bigint'
-            ? (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(String(v))
-            : v,
-    );
-    process.stdout.write(printed + '\n');
 }
 
 const tsRuntime = (host: string) => `
@@ -515,7 +495,6 @@ async function main(argv: string[]): Promise<number> {
                 file,
                 source,
                 repl: args.repl,
-                standalone: args.defaultPlatform === false,
                 mode: args.mode,
             });
         }
@@ -530,17 +509,8 @@ async function main(argv: string[]): Promise<number> {
                 ? args.platform === 'laminar:default'
                     ? defaultPlatformSelection(args.mode)
                     : localPlatformSelection(args.platform)
-                : args.defaultPlatform === false
-                  ? localPlatformSelection(
-                        fileURLToPath(
-                            new URL('../examples/platforms/test-platform', import.meta.url),
-                        ),
-                    )
-                  : defaultPlatformSelection(args.mode);
-        const bundled = usesDefaultPlatform(
-            source,
-            !standalone && args.platform === undefined && (args.defaultPlatform ?? true),
-        );
+                : defaultPlatformSelection(args.mode);
+        const bundled = usesDefaultPlatform(source, !standalone && args.platform === undefined);
         const platformApp = bundled || isPlatformApplication(source);
         if (args.adapter && !platformApp)
             throw new CompileError('usage', 'usage', '--adapter needs a platform application');
@@ -575,10 +545,7 @@ async function main(argv: string[]): Promise<number> {
                 throw new CompileError(
                     'usage',
                     'usage',
-                    `${unsupported.join(', ')} not supported for this platform command` +
-                        (isPlatformApplication(source)
-                            ? ''
-                            : '; use --no-default-platform (deprecated alias for --platform <directory>) for standalone compilation'),
+                    `${unsupported.join(', ')} not supported for this platform command`,
                 );
             if (args.adapter && inProcess)
                 throw new CompileError('usage', 'usage', '--adapter needs an assembled target');
@@ -613,8 +580,8 @@ async function main(argv: string[]): Promise<number> {
                 );
             // A main-less document's expressions run as REPL cells, in order, each showing its
             // result: the reference run and the playground behave the same way. (The compiled
-            // targets still fold the expressions into an implicit `main`.) Flags the hot runner
-            // does not honour keep the program on the checked path.
+            // targets run the same expressions as a synthesized entry, dropping every value.)
+            // Flags the hot runner does not honour keep the program on the checked path.
             if (
                 bundled &&
                 target === 'reference' &&
@@ -632,7 +599,6 @@ async function main(argv: string[]): Promise<number> {
                     source,
                     repl: false,
                     watch: false,
-                    standalone: false,
                     mode: args.mode,
                 });
             }
@@ -836,13 +802,12 @@ async function main(argv: string[]): Promise<number> {
         }
         if (args.command === 'run' && args.target === 'reference') {
             const program = checkSource(source, programOptions);
-            const result = executeTypedProgram(program, {
+            // Every expression of a headerless script runs as part of its synthesized entry,
+            // which drops each value: the run prints only what the program writes.
+            executeTypedProgram(program, {
                 ...nodeHost(),
                 stdin: readLine,
             });
-            // A platformless program is a script: its final expression is the result, printed
-            // by the reference host as a JSON line. A definition-only file prints nothing.
-            if (program.units.some((unit) => !unit.definition)) printResult(result);
             return 0;
         }
         if (args.target === 'wasm') {
@@ -942,14 +907,12 @@ async function main(argv: string[]): Promise<number> {
                 onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
             });
             if (args.command === 'run') {
-                printResult(
-                    runJs(program, {
-                        stdout: (text) => process.stdout.write(text),
-                        writeFile(fname, text) {
-                            writeFileSync(fname, text);
-                        },
-                    }),
-                );
+                runJs(program, {
+                    stdout: (text) => process.stdout.write(text),
+                    writeFile(fname, text) {
+                        writeFileSync(fname, text);
+                    },
+                });
                 return 0;
             }
             const text =

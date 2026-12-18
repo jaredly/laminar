@@ -1,4 +1,4 @@
-// End-to-end checker coverage for linking, probing, and rejecting conflicts with implicit main.
+// End-to-end checker coverage for linking, probing, and rejecting conflicts with a synthesized entry.
 import { afterAll, describe, expect, it } from 'bun:test';
 import {
     cpSync,
@@ -23,7 +23,7 @@ afterAll(() => {
 const examples = join(import.meta.dir, '../../examples/platforms');
 
 function workspace(app: string, files: Record<string, string> = {}) {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-implicit-main-')));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-entry-')));
     roots.push(root);
     cpSync(join(examples, 'demo-io'), join(root, 'pf'), { recursive: true });
     mkdirSync(join(root, 'app'), { recursive: true });
