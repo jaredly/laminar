@@ -17,6 +17,7 @@ export type {
 export { collectSchemaShapes, schemaEncodingVersion, schemaFingerprint } from './schema-shapes.ts';
 export type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
 export type { SourceOptions } from './frontend.ts';
+import { unknownIntsError } from './frontend/policy.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { SourceRegistry } from './sources.ts';
 import {
@@ -549,8 +550,7 @@ function checkedInput(source: string, options: SourceOptions) {
     if (checked.diagnostics.length)
         resolved.onTypeErrors?.(CompileError.inSources(sources, checked.diagnostics));
     const ints = declaredInts(source);
-    if (typeof ints === 'object')
-        throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
+    if (typeof ints === 'object') throw unknownIntsError(source, ints.invalid);
     try {
         const program = lowerTypedProgram(
             checked.executable,

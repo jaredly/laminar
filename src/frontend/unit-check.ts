@@ -516,8 +516,9 @@ export function analyze(
                     code: unauthorized.effectDeclaration
                         ? 'platform/unauthorized-effect'
                         : 'platform/unauthorized-hosted',
-                    message:
-                        'Effect and hosted declarations require selected platform package authority',
+                    message: unauthorized.effectDeclaration
+                        ? 'Associated effect declarations require selected platform type-module authority'
+                        : 'Hosted declarations require selected platform package authority',
                     primary: { span: { start: unauthorized.loc, end: unauthorized.loc + 1 } },
                     related: [],
                     help: [],

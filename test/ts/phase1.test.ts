@@ -320,7 +320,7 @@ test('verifier runs before lowering, and integer pragmas/options persist', () =>
     expect(p.ints).toBe('exact');
     expect(compileTs(p).code).toContain('9007199254740992n');
     expect(() => compileTs(p, { ints: 'default' })).toThrow('disagrees');
-    expect(() => checkSource('// laminar: ints bad\n1')).toThrow('Unknown integer mode');
+    expect(() => checkSource('// laminar: ints bad\n1')).toThrow('Unknown integer policy');
     const id = compileTs(checkSource('fn id(x) x\nid(true)'));
     expect(id.code).not.toContain('num_T');
     expect(id.castCount).toBeGreaterThanOrEqual(0);

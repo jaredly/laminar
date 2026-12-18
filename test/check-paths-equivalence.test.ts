@@ -1,11 +1,13 @@
-// Characterization of the two checking pipelines (graph-first-checking plan, phase 1).
+// Characterization of the two checking pipelines (graph-first-checking plan, phases 1 and 2).
 //
 // "single" is the current single-file path: `checkSourceWithItems` / `checkTests` in
 // `src/frontend.ts` with no host, which calls `analyze` directly. "graph" is a test-only entry
 // that routes the same source through `analyzeProgram` on a one-unit graph, and derives items
 // and provenance from the root unit the way `describeSourceItems` does. Each corpus program is
-// run through both; any facet that differs must be listed in `KNOWN_DIFFERENCES` with a reason,
-// and a listed difference that no longer occurs fails the test, so the list stays exact.
+// run through both and compared after the normalizations below, which stand for the phase 2
+// decisions (see "Phase 2 decisions" in docs/plans/graph-first-checking.md). A facet that still
+// differs must be listed in `KNOWN_DIFFERENCES` with a reason, and a listed difference that no
+// longer occurs fails the test, so the list stays exact.
 //
 // REPL latency baseline (phase 1, before any change): `checkSourceWithItems` over
 // examples/1-plain-fns.lm x50 takes 354 ms (median of three 50-call batches after one warm-up;
@@ -28,34 +30,16 @@ import { resolvePolicy } from '../src/frontend/policy.ts';
 import { CompileError } from '../src/core/errors.ts';
 import { testPlatformSelection } from './platforms/test-platform.ts';
 
-type Facet = 'outcome' | 'diagnostics' | 'items' | 'provenance' | 'program' | 'tests' | 'testKeys';
+type Facet = 'outcome' | 'diagnostics' | 'items' | 'provenance' | 'program' | 'tests';
 
 type Reasons = Partial<Record<Facet, string>>;
 
-const IDENTITY =
-    'definition identities: the single-file path names its unit `unit` (`unit/definition/<name>`); the graph path names it from the source (`module/<source>/definition/...`). Same names and types, different identity strings. Phase 2 chooses one.';
-const ENVELOPE =
-    'program envelope: the graph path lowers `units` with graph-form identities and a `sourceId` on each origin, adds `hostedDeclarations`, and always sets `ints` (`default` when undeclared). The single-file path sets `ints` only when the source declares it and has no `hostedDeclarations`.';
-const TEST_ENVELOPE =
-    'test results: a graph result carries its `source` and `sources` envelope, which the single-file result does not; its test programs get `ints` the same way ENVELOPE describes.';
-const ITEMS_HOST =
-    'host-backed checkSourceWithItems returns `items: []` and empty provenance (the `hasProgramHost` branch of src/frontend.ts). The graph probe describes the root unit, so only the host route omits them.';
 const HEADER =
-    'the `app { ... }` platform header: the single-file parse gate reports import-loader-required, and the graph loader reports platform/header-context (plus invalid-import-path for `pf.X` imports). Both reject; phase 6 deletes the single-file gate.';
-const SPAN_IMPORT =
-    'import-loader-required span: the single-file gate marks the 6-character `import` keyword; the graph loader marks one character at the item start.';
-const MODE_SPAN =
-    'mode-mismatch span: the graph loader attaches a primary span (offset 0) to a resolvePolicy error (`mark(rootSource, 0)` in src/module-graph.ts); the single-file path leaves it without a primary span.';
-const HOSTED_MESSAGE =
-    'wording: the single-file gate says "Effect and hosted declarations require ...", the graph loader says "Hosted declarations require ..."; both use platform/unauthorized-hosted.';
-const INTS_MESSAGE =
-    'wording: the single-file path says "Unknown integer mode bogus" (frontend declaredInts); the graph loader says "Unknown integer policy \"bogus\"" (module-graph). Both use unknown-ints.';
-const LOWERCASE_IMPORT =
-    'outcome and code: the graph loader validates the import path before the host check, so a lowercase import with no host is import-path there; the single-file gate reports import-loader-required.';
+    'the `app { ... }` platform header: the single-file parse gate reports import-loader-required for it, while the graph loader reports platform/header-context and then an invalid-import-path for each `pf.X` import it cannot resolve. Both reject. The loader result is the one that survives: phase 6 deletes the single-file gate, so there is nothing to unify.';
 
 /**
- * Each known difference, by corpus case and facet, with why it exists. Phase 2 triages these:
- * the list is expected to shrink to empty or to justified entries.
+ * Each known difference, by corpus case and facet, with why it exists. Phase 2 left only the
+ * single-file gate's own handling of a platform header, which phase 6 deletes.
  */
 const KNOWN_DIFFERENCES: Record<string, Reasons> = {};
 
@@ -81,67 +65,69 @@ for (const file of headerExamples)
         tests: HEADER,
     };
 
-// Checked identically on both paths except for the identity and envelope differences.
-for (const name of [
-    'examples/1-plain-fns.lm',
-    'examples/2-little-lens.lm',
-    'examples/bump.lm',
-    'examples/deep-update.lm',
-    'examples/dual-share.lm',
-    'examples/generic.lm',
-    'examples/records.lm',
-    'pure pragma',
-    'dual pragma',
-    'ints exact pragma',
-    'ints default pragma',
-    'entry expression',
-    'deferred errors',
-    'mut parameter, dual pragma',
-    'mut parameter, dual mode option',
-])
-    KNOWN_DIFFERENCES[name] = { items: IDENTITY, provenance: IDENTITY, program: ENVELOPE };
+/**
+ * Phase 2 decision: definition identity. The graph scheme wins (`module/<source>/definition/...`
+ * for definitions, `module/<source>/...` for the rest, `@<source>@Name` for declared types); the
+ * single-file path's `unit/...` and bare names are its own representation, which phase 4
+ * replaces. Until then the two are compared with the graph spelling mapped to the single-file
+ * one, in program text and in item and provenance ids. Printed item types are not mapped: a
+ * declared type must print as its authored name on both paths.
+ */
+function unifyIdentity<T>(value: T): T {
+    const mapped = (text: string) =>
+        text
+            .replaceAll(
+                'module/%3Csource%3E%2Elm/definition/%40%253Csource%253E%252Elm%40',
+                'unit/definition/',
+            )
+            .replaceAll('module/%3Csource%3E%2Elm/', 'unit/')
+            .replaceAll('@%3Csource%3E%2Elm@', '');
+    const walk = (v: unknown): unknown => {
+        if (typeof v === 'string') return mapped(v);
+        if (Array.isArray(v)) return v.map(walk);
+        if (v instanceof Map) return new Map([...v].map(([k, x]) => [walk(k), walk(x)]));
+        if (v && typeof v === 'object')
+            return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+        return v;
+    };
+    return walk(value) as T;
+}
 
-KNOWN_DIFFERENCES['examples/unions.lm'] = {
-    items: IDENTITY,
-    provenance: IDENTITY,
-    program: `${ENVELOPE} Nominal types are also named differently: the graph path qualifies \`Tree\` with its source (\`@<source>@Tree\`).`,
-};
-KNOWN_DIFFERENCES['tests'] = {
-    items: IDENTITY,
-    provenance: IDENTITY,
-    program: ENVELOPE,
-    tests: ENVELOPE,
-    testKeys: TEST_ENVELOPE,
-};
-KNOWN_DIFFERENCES['tests with a failing test body, deferred'] = {
-    items: IDENTITY,
-    provenance: IDENTITY,
-    program: ENVELOPE,
-    tests: ENVELOPE,
-    testKeys: TEST_ENVELOPE,
-};
-KNOWN_DIFFERENCES['rejects'] = {
-    items: IDENTITY,
-    provenance: IDENTITY,
-    program: ENVELOPE,
-    testKeys: TEST_ENVELOPE,
-};
-KNOWN_DIFFERENCES['rejects, deferred'] = {
-    program: ENVELOPE,
-    tests: ENVELOPE,
-    testKeys: TEST_ENVELOPE,
-};
-KNOWN_DIFFERENCES['ints unknown pragma'] = { diagnostics: INTS_MESSAGE };
-KNOWN_DIFFERENCES['ints option'] = { items: ITEMS_HOST, provenance: ITEMS_HOST };
-KNOWN_DIFFERENCES['hosted declaration without authority'] = { diagnostics: HOSTED_MESSAGE };
-KNOWN_DIFFERENCES['import without a host'] = { diagnostics: SPAN_IMPORT };
-KNOWN_DIFFERENCES['import with alias, without a host'] = { diagnostics: SPAN_IMPORT };
-KNOWN_DIFFERENCES['import of a lowercase path, without a host'] = {
-    outcome: LOWERCASE_IMPORT,
-    diagnostics: LOWERCASE_IMPORT,
-    tests: LOWERCASE_IMPORT,
-};
-KNOWN_DIFFERENCES['mode option against a pragma'] = { diagnostics: MODE_SPAN };
+/** Item ids and provenance are identities; the rest of an item is what a reader sees. */
+const unifyItems = (items: readonly any[] | undefined) =>
+    items?.map((item) => (item.id === undefined ? item : { ...item, id: unifyIdentity(item.id) }));
+
+/**
+ * Phase 2 decision: the graph path's program envelope is a superset of the single-file one, and
+ * the extra metadata is kept: `displayName` on bindings, `sourceId` on origins, an (empty)
+ * `hostedDeclarations`, and a test result's `source` and `sources`. The comparison drops those
+ * keys so that it still sees every other difference. `ints` is not among them: both paths set
+ * it only when the file or the caller declared it.
+ */
+function withoutGraphMetadata<T>(value: T): T {
+    const walk = (v: unknown): unknown => {
+        if (Array.isArray(v)) return v.map(walk);
+        if (v instanceof Map) return new Map([...v].map(([k, x]) => [k, walk(x)]));
+        if (v && typeof v === 'object')
+            return Object.fromEntries(
+                Object.entries(v)
+                    .filter(
+                        ([k, x]) =>
+                            k !== 'displayName' &&
+                            k !== 'sourceId' &&
+                            k !== 'source' &&
+                            k !== 'sources' &&
+                            !(k === 'hostedDeclarations' && Array.isArray(x) && x.length === 0),
+                    )
+                    .map(([k, x]) => [k, walk(x)]),
+            );
+        return v;
+    };
+    return walk(value) as T;
+}
+
+/** What is compared of a program: its text with the identity scheme and graph metadata unified. */
+const comparableProgram = (program: unknown) => withoutGraphMetadata(unifyIdentity(program));
 
 type Outcome = {
     outcome: string;
@@ -150,7 +136,6 @@ type Outcome = {
     provenance?: unknown;
     program?: unknown;
     tests?: unknown;
-    testKeys?: unknown;
 };
 
 type Case = {
@@ -236,15 +221,10 @@ function graphCheck(source: string, options: SourceOptions = {}): Outcome {
     });
 }
 
-/** The property names of each result: the only shape the two paths are compared by. */
-function keysOf(results: readonly object[]): unknown {
-    return results.map((r) => Object.keys(r).sort());
-}
-
 function singleTests(source: string, options: SourceOptions = {}): Outcome {
     return attempt(() => {
         const results = checkTests(source, { ...options, platform: testPlatformSelection() });
-        return { outcome: 'ok', tests: results, testKeys: keysOf(results) };
+        return { outcome: 'ok', tests: results };
     });
 }
 
@@ -255,7 +235,7 @@ function graphTests(source: string, options: SourceOptions = {}): Outcome {
             'test checking',
         );
         const results = checkProgramTests(programSource(source, resolved), resolved);
-        return { outcome: 'ok', tests: results, testKeys: keysOf(results) };
+        return { outcome: 'ok', tests: results };
     });
 }
 
@@ -325,6 +305,14 @@ const snippetCases: Case[] = [
     { name: 'import with alias, without a host', source: 'import ./Other as O\nfn g() { 2 }' },
     { name: 'import of a lowercase path, without a host', source: 'import other\nfn f() { 1 }' },
     { name: 'entry expression', source: 'fn main() { 1 }\nmain()' },
+    {
+        name: 'declared type in an item and the entry',
+        source: 'type Tree := [Leaf(Int), Node(Tree, Tree)]\nfn leaf(n) { Tree.Leaf(n) }\nleaf(1)',
+    },
+    {
+        name: 'import with a lowercase alias, without a host',
+        source: 'import Other as o\nfn f() { 1 }',
+    },
 ];
 
 const cases: Case[] = [...exampleCases, ...snippetCases];
@@ -336,28 +324,17 @@ function differences(single: Outcome, graph: Outcome): Facet[] {
         if (stable(a) !== stable(b)) facets.push(facet);
     };
     compare('diagnostics', single.diagnostics, graph.diagnostics);
-    compare('items', single.items, graph.items);
-    compare('provenance', single.provenance, graph.provenance);
-    compare('program', single.program, graph.program);
+    compare('items', unifyItems(single.items as any[]), unifyItems(graph.items as any[]));
+    compare('provenance', unifyIdentity(single.provenance), unifyIdentity(graph.provenance));
+    compare('program', comparableProgram(single.program), comparableProgram(graph.program));
     return facets;
-}
-
-/** Graph results carry their source envelope; the program itself is compared without it. */
-function withoutEnvelope(results: unknown): unknown {
-    return Array.isArray(results)
-        ? results.map((r) => {
-              const { source: _source, sources: _sources, ...rest } = r as Record<string, unknown>;
-              return rest;
-          })
-        : results;
 }
 
 function testDifferences(single: Outcome, graph: Outcome): Facet[] {
     const facets: Facet[] = [];
     if (single.outcome !== graph.outcome) facets.push('tests');
-    else if (stable(withoutEnvelope(single.tests)) !== stable(withoutEnvelope(graph.tests)))
+    else if (stable(comparableProgram(single.tests)) !== stable(comparableProgram(graph.tests)))
         facets.push('tests');
-    if (stable(single.testKeys) !== stable(graph.testKeys)) facets.push('testKeys');
     return facets;
 }
 

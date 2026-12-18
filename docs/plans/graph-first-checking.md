@@ -100,7 +100,7 @@ number in the PR.
 
 Run: `bun test ./test/check-paths-equivalence.test.ts`.
 
-### 2. Triage the differences — complex
+### 2. Triage the differences — complex — DONE
 For each allowlisted difference, decide: fix the graph path, change the single-file result
 (and its snapshot) deliberately, or accept and document. Identity differences get the most
 care: if identities change, check that no persisted cache or fingerprint is invalidated
@@ -157,3 +157,82 @@ run would select (do not run the full suite unless asked).
 - Single-file `checkSourceWithItems` and host-backed calls return the same shape.
 - REPL latency is within 10% of the phase 1 baseline.
 - This plan is moved to `docs/done/`.
+
+## Phase 2 decisions
+
+The phase 1 harness (`test/check-paths-equivalence.test.ts`) now compares the two paths after two
+named normalizations (`unifyIdentity`, `withoutGraphMetadata`) and has one allowlist entry left:
+the platform header. Each difference, and what phases 3 to 6 must know about it:
+
+1. **Definition identity: the graph scheme wins; the switch itself lands in phase 4.** The graph
+   spells a root definition `module/<enc source id>/definition/<enc @<enc source id>@name>`, other
+   root ids `module/<enc source id>/...`, and a declared type `@<enc source id>@Tree`. The
+   single-file `unit/definition/<name>`, `unit/test/...` and bare `Tree` are its own
+   representation. No persisted cache holds a single-file identity: the single-file path never
+   passes an `itemCache`, so every cached item was already keyed under graph identities, and
+   `ITEM_CODEC_VERSION` is unchanged (nothing it encodes changed). The browser cache and the
+   precompiled item cache are versioned by `compilerBuildVersion`, a digest of the compiler
+   sources, so any source change here already invalidates them; no manual bump. The harness maps the
+   graph spelling onto the single-file one (program text and item/provenance ids only, never the
+   printed `type`), so a real difference in either still fails it. Phase 4 must handle what
+   depends on the `unit/` spelling, found while triaging:
+   - `src/backends/ts/lower.ts:324` and `:502` look an export up as
+     `spec.definition ?? 'unit/definition/<name>'`; single-file callers that give only a name need
+     the root binding's identity instead.
+   - `src/compiler-core.ts` `checkedInput` is a third single-file branch (same `hasProgramHost`
+     test, `unitId: 'unit'`, "preserve legacy source identities and ABI names"). The plan lists two
+     (`checkSourceWithItems`, `checkTests`); this one needs the same treatment and a check of C, Go
+     and Wasm symbol names.
+   - About 400 snapshot lines mention `unit/definition` (`test/optimized-ir/*`, `print-typed`,
+     `print-concrete`, `hot-runtime`, `web-inspect`, `method-calls`, ...); `definitionDisplayName`
+     (`src/runtime/fingerprint.ts`) and `src/linear-ir/print-linear.ts` already shorten both forms.
+   - Source ids default to `<source>.lm` (`programSource`), which the graph encodes as
+     `%3Csource%3E%2Elm`; printed IR will show that unless phase 4 picks a friendlier default id.
+2. **Program envelope: the graph path's superset is kept, with one exception.** Kept (additive,
+   so the harness drops them from the comparison): `displayName` on bindings, `sourceId` on
+   origins, an empty `hostedDeclarations`, and `source`/`sources` on test results. Changed:
+   `ints`. The graph used to set `ints: 'default'` on every program; a single-file program carries
+   it only when the file or the caller said so, and a backend's own option decides otherwise
+   (`program.ints ?? options.ints` in `src/backends/ts/lower.ts`, and its `ints-mismatch` check).
+   Always setting it would make `compileTs(checkSource(src), { ints: 'exact' })` throw once phase 4
+   routes `checkSource` through the graph (`test/ts/phase1.test.ts` does exactly that) and would add
+   an `ints default` line to every printed typed IR. So `ModuleGraph` now carries `declaredInts`
+   (the root's pragma, else the `ints` option, else undefined) beside the always-concrete `ints`
+   the schema library and `optionsFingerprint` use, and `lowerCheckedProgram` and the test
+   lowering set `program.ints` from `declaredInts`. **Behavior change** for host-backed programs:
+   `ints` is now absent where it used to be `'default'`.
+3. **Host route returns items: fixed in the graph path.** `checkSourceWithItems` with a host,
+   `source`, `sourceRoot` or `ints` now returns `describeSourceItems(source, checked.root, ...)`
+   instead of `items: []` and empty provenance. **Behavior change** (more data). The same
+   describe step in the graph path printed declared types as `@<source>@Tree` in an item's `type`;
+   items now spell them as written (`spelledNominals`/`spelledText` in `src/frontend.ts`). This
+   also fixes the same raw identity in the playground's host-backed items.
+4. **Platform headers: the loader's result wins; the single-file gate is left alone.**
+   `platform/header-context` (then `import-path` for each unresolvable `pf.X` import) says why the
+   file cannot be checked on its own, where `import-loader-required` blamed a missing host. The
+   gate is deleted in phase 6, so the 12 header examples stay allowlisted, with that reason.
+5. **Wording and spans: unified on the graph form, by changing the single-file path.**
+   - `unknown-ints`: `Unknown integer policy "bogus"` with a primary span at offset 0 (shared
+     `unknownIntsError` in `src/frontend/policy.ts`, used by `frontend.ts` and `compiler-core.ts`;
+     `test/ts/phase1.test.ts` updated). The CLI's own `--ints` message is a different check and is
+     unchanged.
+   - `mode-mismatch` and `unknown-mode` from `resolvePolicy` now carry a primary span at offset 0
+     (new `pragmaError`), as the graph loader already added. This makes `error.location` set for
+     single-file callers.
+   - `platform/unauthorized-hosted`: the gate now says `Hosted declarations require selected
+     platform package authority`, and `Associated effect declarations require selected platform
+     type-module authority` for `platform/unauthorized-effect`, as the loader does.
+   - `import-loader-required`: the loader marks the 6-character `import` keyword (it marked one
+     character), which keeps `test/diagnostics/codes/import-loader-required.txt` unchanged when the
+     graph becomes the only path.
+6. **Lowercase import with no host: the loader now reports the missing host first.** It used to
+   validate the path (and alias) before checking for a host, so `import other` gave `import-path`
+   where the single-file gate gave `import-loader-required`. With nothing to load from, the host is
+   the actual problem, so `import-loader-required` is checked first and path validation only
+   happens when there is something to resolve against. **Behavior change** in the loader for
+   host-less checks of malformed imports.
+
+Pre-existing failures seen while running the targeted tests (also fail on the phase 1 commit):
+`test/diagnostics-coverage.test.ts` (`invalid-elaboration` has no program), and the tests that build
+TypeScript output with `tsc` in a temp directory (`test/ts/phase1.test.ts` batches, and the
+platform tests that build the ts adapters), which cannot resolve `../../runtime/errors.ts`.

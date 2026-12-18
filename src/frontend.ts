@@ -7,6 +7,7 @@ import {
 } from './modules.ts';
 import type { SourceUnit } from './sources.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import { reportingName } from './reporting.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
 export { parseSource } from './parse.ts';
 export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
@@ -20,7 +21,7 @@ import {
     type CheckedRejection,
     type CheckedTest,
 } from './frontend/unit-check.ts';
-import { resolvePolicy } from './frontend/policy.ts';
+import { resolvePolicy, unknownIntsError } from './frontend/policy.ts';
 import { descriptionAt, type DocIndex } from './frontend/doc-comments.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import { importScheme } from './core/ir-scheme.ts';
@@ -39,7 +40,7 @@ import {
     type ThrowProvenanceGraph,
 } from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
-import { printSchemeSpans, printType, type Scheme } from './frontend/types.ts';
+import { mapType, printSchemeSpans, printType, type Scheme, type Ty } from './frontend/types.ts';
 import { declaredInts } from './frontend/mode.ts';
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
@@ -144,7 +145,7 @@ export function checkSource(source: string, options: SourceOptions = {}): TypedP
 
 /**
  * As {@link checkSource}, with a summary of each top-level item's inferred type and position.
- * Items are absent when a module host checks a whole program, whose interfaces span files.
+ * The items are the root file's own; a module host's imports contribute none.
  */
 export function checkSourceWithItems(
     source: string,
@@ -160,15 +161,13 @@ export function checkSourceWithItems(
     effectProvenance: ThrowProvenanceGraph;
     diagnostics: readonly Diagnostic[];
 } {
-    const empty = { definitions: [] };
     const resolved = withPlatform(options, 'checking');
     if (hasProgramHost(resolved)) {
         const checked = analyzeProgram(programSource(source, resolved), resolved);
+        // Only the root file's authored items are described; imported names are not items.
         return {
             program: lowerCheckedProgram(checked),
-            items: [],
-            throwProvenance: empty,
-            effectProvenance: empty,
+            ...describeSourceItems(source, checked.root, checked.graph.policy.linearTypes),
             diagnostics: checked.diagnostics,
         };
     }
@@ -207,8 +206,7 @@ export function checkSourceWithItems(
             typeAliases: retainedTypeAliases(iface),
         };
         const ints = declaredInts(source);
-        if (typeof ints === 'object')
-            throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
+        if (typeof ints === 'object') throw unknownIntsError(source, ints.invalid);
         const marks = resolvePolicy(source, options.mode).linearTypes;
         return {
             program: ints ? { ...program, ints } : program,
@@ -244,6 +242,23 @@ export function describeSourceItems(
     };
 }
 
+/**
+ * A module graph names a declared type by its canonical identity, `@<source>@Tree`. An item shows
+ * the spelling a reader wrote, as a single file's checker does.
+ */
+const spelledNominals = (t: Ty): Ty =>
+    mapType(t, (v) =>
+        v.tag === 'con' && decodeDeclarationIdentity(v.name)
+            ? { ...v, name: reportingName(v.name), args: v.args.map(spelledNominals) }
+            : undefined,
+    );
+const spelledScheme = (scheme: Scheme): Scheme => ({
+    ...scheme,
+    body: spelledNominals(scheme.body),
+});
+const spelledText = (text: string) =>
+    text.replace(/@[^@\s,()[\]{}|]+@[\w.%]+/g, (identity) => reportingName(identity));
+
 /** The checker's own schemes print names, rows and bounds; the entry has only a semantic type. */
 function topLevelItems(
     definitions: readonly AnalysisDefinition[],
@@ -267,17 +282,18 @@ function topLevelItems(
             return {
                 name: 'entry',
                 kind: 'entry',
-                type: printSemanticType(inferred.type, inferred.quantified),
+                type: spelledText(printSemanticType(inferred.type, inferred.quantified)),
                 loc,
             };
         // Only named declarations are documentable, so an entry expression never has one.
         const description = docs ? descriptionAt(docs, loc) : undefined;
-        const scheme = iface.values.get(ast.name)?.scheme;
+        const written = iface.values.get(ast.name)?.scheme;
+        const scheme = written && spelledScheme(written);
         const constant = ast.constant === true;
         let shown: Abbreviated;
         if (!scheme)
             shown = {
-                type: printSemanticType(inferred.type, inferred.quantified),
+                type: spelledText(printSemanticType(inferred.type, inferred.quantified)),
                 throws: [],
             };
         else if (
@@ -378,8 +394,7 @@ export function checkTests(
     const { tests, diagnostics, runtimeAuthority } = analyze(source, resolved);
     if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
     const ints = declaredInts(source);
-    if (typeof ints === 'object')
-        throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
+    if (typeof ints === 'object') throw unknownIntsError(source, ints.invalid);
     return tests.map((test) => {
         if ('rejects' in test)
             return settleRejection(

@@ -1041,7 +1041,7 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
         return {
             ...program,
             hostedDeclarations: checked.hostedDeclarations,
-            ints: checked.graph.ints,
+            ...(checked.graph.declaredInts ? { ints: checked.graph.declaredInts } : {}),
             typeAliases: [...checked.analyses.values()].flatMap((a) =>
                 retainedTypeAliases(a.interface, aliasTypes),
             ),
@@ -1112,7 +1112,10 @@ export function checkProgramTests(
                     location: test.location,
                     source,
                     sources: checked.graph.sources,
-                    program: { ...program, ints: checked.graph.ints },
+                    program: {
+                        ...program,
+                        ...(checked.graph.declaredInts ? { ints: checked.graph.declaredInts } : {}),
+                    },
                 };
             } catch (e) {
                 throw backendError(e, checked.graph.sources);

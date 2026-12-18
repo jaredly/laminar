@@ -186,12 +186,13 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
         source: SourceUnit,
         loc: number,
         related: Diagnostic['related'] = [],
+        length = 1,
     ) => {
         diagnostics.push({
             stage: 'usage',
             code,
             message,
-            primary: mark(source, loc),
+            primary: { ...mark(source, loc), span: { start: loc, end: loc + length } },
             related,
             help: [],
         });
@@ -216,7 +217,10 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
             rootSource,
             0,
         );
-    const ints = typeof rootInts === 'string' ? rootInts : (options.ints ?? 'default');
+    // What the root declared or the caller requested. A program carries `ints` only when this is
+    // set, so a backend's own `ints` option still decides for a program that never said.
+    const declaredIntegers = typeof rootInts === 'string' ? rootInts : options.ints;
+    const ints = declaredIntegers ?? 'default';
     const sourceRoot = options.sourceRoot ?? moduleDirectory(rootSource.path);
     const units = new Map<string, ModuleUnit>();
     const states = new Map<string, 'visiting' | 'visited'>();
@@ -478,21 +482,24 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                     importer: source,
                     sourceRoot,
                 });
-                if (!packageSource) validateImportPath(item.path);
-                if (item.alias && !typeIdentifier.test(item.alias.text))
-                    throw new ModuleHostError(
-                        'import-path',
-                        'Import aliases must be capitalized type identifiers',
-                    );
+                // With nothing to load from, the missing host is the error; the path is not.
                 if (!options.host && !packageSource) {
                     fail(
                         'import-loader-required',
                         'Imports require an explicit module host',
                         source,
                         item.loc,
+                        [],
+                        'import'.length,
                     );
                     continue;
                 }
+                if (!packageSource) validateImportPath(item.path);
+                if (item.alias && !typeIdentifier.test(item.alias.text))
+                    throw new ModuleHostError(
+                        'import-path',
+                        'Import aliases must be capitalized type identifiers',
+                    );
                 const key = packageSource?.id ?? importFilename(item.path, source.path, sourceRoot);
                 let target = resolved.get(key);
                 if (!target) {
@@ -564,5 +571,14 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
             if (unit !== schemaUnit) unit.imports.push({ item, target: schemaUnit });
     }
     if (diagnostics.length) throw CompileError.inSources(sources, diagnostics);
-    return { root, order, units, sources, policy, ints, sourceRoot };
+    return {
+        root,
+        order,
+        units,
+        sources,
+        policy,
+        ints,
+        declaredInts: declaredIntegers,
+        sourceRoot,
+    };
 }
