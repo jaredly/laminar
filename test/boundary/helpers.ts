@@ -7,13 +7,15 @@ export const boundaryEffectAliases: ReadonlyMap<string, string> = new Map([
     ['Sleep', declarationIdentity('package/test-boundary/Clock.lm', ['Clock', 'Sleep'])],
 ]);
 import {
-    buildBoundaryFixture,
-    type BoundaryFixture,
-    type BuildBoundaryFixtureInput,
     type BindingFileInput,
     type Validation,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import {
+    buildBoundaryFixture,
+    type BoundaryFixture,
+    type BuildBoundaryFixtureInput,
+} from './fixture.ts';
 
 export const cNativeTarget: TargetConfig = targetConfig({
     schemaVersion: 1,

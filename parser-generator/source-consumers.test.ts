@@ -69,12 +69,7 @@ it('captures raw code, imports and annotations as source nodes, not grouped tree
 });
 
 it('generates the same grammar from source sequences as from the legacy grouped reader', () => {
-    for (const path of [
-        'parser-generator/self.cst',
-        'src/frontend/laminar.cst',
-        'src/ir.cst',
-        'src/value-passing/ir.cst',
-    ]) {
+    for (const path of ['parser-generator/self.cst', 'src/frontend/laminar.cst']) {
         const text = readFileSync(path, 'utf-8');
         const direct = parseGrammar(text);
         const legacy = self.parse<File>('File', readFile(text, grammarConfig).node);

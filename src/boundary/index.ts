@@ -100,13 +100,6 @@ export {
     symbolProblem,
     validateBindingFile,
 } from './bindings.ts';
-export { buildBoundaryFixture, FixtureError } from './fixture.ts';
-export type {
-    BoundaryFixture,
-    BuildBoundaryFixtureInput,
-    FixtureExport,
-    FixtureOperation,
-} from './fixture.ts';
 export { checkSignature, describe as describePath } from './transfer.ts';
 export type { SignatureCheck, SignatureRole, TransferPolicy } from './transfer.ts';
 

@@ -7,11 +7,11 @@ import {
     analyzeProgram,
     lowerCheckedProgram,
     type ModuleGraphOptions,
-} from '../modules.ts';
-import type { SourceRegistry, SourceUnit } from '../sources.ts';
-import { importScheme } from '../typed-ir/lower-typed.ts';
-import type { IRScheme } from '../typed-ir/typed-ir.ts';
-import { isElaboration, type Elaboration, type SemanticType } from '../frontend/elaborated.ts';
+} from '@/src/modules.ts';
+import type { SourceRegistry, SourceUnit } from '@/src/sources.ts';
+import { importScheme } from '@/src/typed-ir/lower-typed.ts';
+import type { IRScheme } from '@/src/typed-ir/typed-ir.ts';
+import { isElaboration, type Elaboration, type SemanticType } from '@/src/frontend/elaborated.ts';
 import type {
     AssemblyInput,
     BindingFileInput,
@@ -25,10 +25,10 @@ import type {
     ValidatedBoundary,
     Validation,
     WrapperExportInput,
-} from './types.ts';
-import { SUPPORTED_ABI_VERSION } from './types.ts';
-import { validateBoundary } from './validate.ts';
-import type { TargetConfig } from '../backend/target.ts';
+} from '@/src/boundary/types.ts';
+import { SUPPORTED_ABI_VERSION } from '@/src/boundary/types.ts';
+import { validateBoundary } from '@/src/boundary/validate.ts';
+import type { TargetConfig } from '@/src/backend/target.ts';
 
 export class FixtureError extends Error {
     constructor(

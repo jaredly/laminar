@@ -13,7 +13,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { buildBoundaryFixture, emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from './fixture.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
 

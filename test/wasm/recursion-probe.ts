@@ -202,7 +202,8 @@ export function expectProbeFits(report: ProbeReport): void {
 import { wasmTarget } from '@/src/backend/target.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
-import { buildBoundaryFixture, planWasmBoundary } from '@/src/boundary/index.ts';
+import { planWasmBoundary } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
 
 const PROBE_SOURCE = `type Lookup := {}

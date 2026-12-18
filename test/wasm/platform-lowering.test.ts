@@ -3,13 +3,8 @@
 // eventual generated loader (it is deliberately test-only); it instantiates the emitted bytes,
 // services `laminar_host.host_call` through the bridge codec, and drives one entry at a time.
 import { describe, expect, it } from 'bun:test';
-import {
-    buildBoundaryFixture,
-    planWasmBoundary,
-    type BuildBoundaryFixtureInput,
-    type Validation,
-    type ValidatedBoundary,
-} from '@/src/boundary/index.ts';
+import { planWasmBoundary, type Validation, type ValidatedBoundary } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import {

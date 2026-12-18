@@ -56,7 +56,6 @@ const shared = new Set([
     'src/build-cache.ts',
     'src/compiled-test-runner.ts',
     'src/test-runner.ts',
-    'src/value-passing/fixtures.ts',
 ]);
 
 export function selectChanges(root: string, base: string, changes: Change[]): Selection {

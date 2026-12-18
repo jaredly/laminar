@@ -18,13 +18,13 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
     assembleArtifact,
-    buildBoundaryFixture,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from './fixture.ts';
 import { LM_WASM_RECURSIVE_STACK_BYTES, LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { wasm32Emscripten } from '@/src/backend/target.ts';

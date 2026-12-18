@@ -33,13 +33,13 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
     assembleArtifact,
-    buildBoundaryFixture,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from './fixture.ts';
 import {
     detectTarget,
     detectTsBrowserTarget,

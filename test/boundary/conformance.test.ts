@@ -3,12 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import {
-    buildBoundaryFixture,
-    emitBoundary,
-    type BuildBoundaryFixtureInput,
-    type EmittedBoundary,
-} from '@/src/boundary/index.ts';
+import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from './fixture.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { boundaryEffectAliases, cNativeTarget, goNativeTarget } from './helpers.ts';

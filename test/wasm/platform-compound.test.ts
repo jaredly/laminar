@@ -17,12 +17,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
 import { runArtifact } from '@/src/boundary/index.ts';
-import {
-    buildBoundaryFixture,
-    planWasmBoundary,
-    type BuildBoundaryFixtureInput,
-    type ValidatedBoundary,
-} from '@/src/boundary/index.ts';
+import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
+import { planWasmBoundary, type ValidatedBoundary } from '@/src/boundary/index.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';

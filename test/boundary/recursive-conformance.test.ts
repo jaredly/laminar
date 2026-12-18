@@ -37,13 +37,13 @@ import { pathToFileURL } from 'node:url';
 import { wasmTarget } from '@/src/backend/target.ts';
 import {
     assembleArtifact,
-    buildBoundaryFixture,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from './fixture.ts';
 import {
     detectTarget,
     detectTsBrowserTarget,

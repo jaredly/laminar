@@ -4,7 +4,13 @@ import { describe, expect, it } from 'bun:test';
 import { analyzeUnit, parseSource, resolvePolicy } from '../src/frontend.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { indexDocComments } from '../src/frontend/doc-comments.ts';
-import { buildItemGraph, keyItemGraph, refId, type ItemGraph } from '../src/frontend/item-graph.ts';
+import {
+    buildItemGraph,
+    keyItemGraph,
+    refId,
+    type ItemGraph,
+    type Publish,
+} from '../src/frontend/item-graph.ts';
 import type { AnalysisDefinition } from '../src/frontend/elaborated.ts';
 import { definitionIdentity } from '../src/frontend/identity.ts';
 import {
@@ -12,10 +18,34 @@ import {
     interfaceFingerprint,
     type InterfaceShape,
 } from '../src/hot/fingerprint.ts';
-import { publishChecked } from '../src/item-interfaces.ts';
 import { SourceRegistry } from '../src/sources.ts';
 
 const UNIT = 'unit';
+
+// What checked items publish, in the form the item keys of `frontend/item-graph.ts` take
+// (docs/done/aggressive-caching.md, Phase 1). A function publishes its interface hash; a
+// type, which has no scheme, publishes its group's key, so a changed declaration changes
+// everything that names it.
+function publishChecked(
+    unitId: string,
+    definitions: ReadonlyMap<string, AnalysisDefinition>,
+): Publish {
+    return (group, _key, lookup) => {
+        if (group.kind !== 'functions') return undefined;
+        const published = new Map<string, string>();
+        for (const { defines, constant } of group.members) {
+            if (defines?.kind !== 'value' || constant) continue;
+            const definition = definitions.get(definitionIdentity(unitId, defines.name));
+            const hash =
+                definition &&
+                definitionInterfaceFingerprint(definition, (name) =>
+                    lookup({ kind: 'type', name }),
+                );
+            if (hash !== undefined) published.set(refId(defines), hash);
+        }
+        return published;
+    };
+}
 
 function graphOf(text: string): ItemGraph {
     const report = parseSource(text);

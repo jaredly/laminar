@@ -1,14 +1,10 @@
 import { expect, test } from 'bun:test';
-import { Grammar } from '../parser-generator/grammar-lexer.ts';
 import {
-    readLines,
     readSourceLayout,
     readSourceLayoutTolerant,
     readLinesTolerant,
 } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import { grammar as ir } from '../src/ir-parser.ts';
-import { grammar as valueIR } from '../src/value-passing/ir-parser.ts';
 import { parseSource } from '../src/parse.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { formatSource } from '../web/format-source.ts';
@@ -101,21 +97,4 @@ test('neutral tolerant reading shares strict contents and structural recovery ev
     const damaged = readSourceLayoutTolerant('('.repeat(300) + 'x');
     expect(damaged.complete).toBe(false);
     expect(damaged.recoveries.length).toBeLessThan(200);
-});
-
-test('IR source entry uses explicit layouts for both grammars', () => {
-    for (const parser of [ir, valueIR]) {
-        const ordinary = new Grammar();
-        for (const [name, options] of Object.entries(parser.rules)) ordinary.add(name, options);
-        for (const source of [
-            'f(1, g(2))',
-            '(x1)=>x1',
-            'match x1 {true -> 1; false -> 2}',
-            'block{}{42}{}',
-        ]) {
-            const expected = ordinary.parse('Expr', readLines(source).nodes[0]);
-            expect(expected.type).toBe('success');
-            expect(parser.parseSource('Expr', readSourceLayout(source).root)).toEqual(expected);
-        }
-    }
 });

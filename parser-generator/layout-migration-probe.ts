@@ -4,28 +4,12 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { extractBaseline } from './archived-baseline.ts';
-import {
-    readSourceLayout,
-    readSourceLayoutTolerant,
-    grammarConfig,
-    compact,
-    stringify,
-    scanSource,
-} from './lexer.ts';
+import { readSourceLayout, readSourceLayoutTolerant, grammarConfig, scanSource } from './lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { grammar as self } from './self-lexer.ts';
-import { grammar as ir } from '../src/ir-parser.ts';
-import { grammar as valueIR } from '../src/value-passing/ir-parser.ts';
 import { parseSource } from '../src/parse.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { formatSource } from '../web/format-source.ts';
-import { lexpr, linearToExpr } from '../src/decompose.ts';
-import {
-    lexpr as valueLexpr,
-    linearToExpr as valueLinearToExpr,
-} from '../src/value-passing/decompose.ts';
-import { LayoutSession } from './layout-cursor.ts';
-import { entriesFrom, entryOf, itemsOf, locOf, nodeOfInput, shapeOf } from './layout-shape.ts';
 
 const baseline = process.argv[2] ?? 'e414b2a';
 const archived = extractBaseline(baseline);
@@ -81,10 +65,6 @@ try {
     const oldReader = await load('parser-generator/lexer.ts');
     const oldGrammar = (await load('src/frontend/laminar-parser.ts')).grammar;
     const oldSelf = (await load('parser-generator/self-lexer.ts')).grammar;
-    const oldIR = [
-        (await load('src/ir-parser.ts')).grammar,
-        (await load('src/value-passing/ir-parser.ts')).grammar,
-    ];
     const oldParse = (await load('src/parse.ts')).parseSource;
     const oldHighlight = (await load('src/highlight.ts')).highlightSource;
     const oldFormat = (await load('web/format-source.ts')).formatSource;
@@ -235,74 +215,6 @@ try {
                 require(formatSource(formatted) === formatted, `Formatter idempotence: ${path}`);
                 count('lm:exact-formatting');
             }
-        }
-        if (!old) continue;
-        // Historical IR fixtures are embedded after ir-> markers in .lm files.
-        const entry = { layout: grammar.layoutForRule('File'), session: new LayoutSession() };
-        for (const item of itemsOf(entry, neutral.root)) {
-            const shape = shapeOf(entry, item);
-            const first =
-                shape.t === 'list' && shape.list.kind === ' '
-                    ? nodeOfInput(entry, entryOf(shape.list, 0))
-                    : undefined;
-            const loc = locOf(item);
-            if (!first || !equal(compact(first), ['seq', 'ir', '', '->'])) continue;
-            const legacyLine = oldReader
-                .readLines(source)
-                .nodes.find((line: any) => line.loc === loc);
-            require(legacyLine?.type === 'list', `IR marker ${path}:${loc}`);
-            const tail = {
-                ...legacyLine,
-                children: legacyLine.children.slice(1),
-                loc: legacyLine.children[1].loc,
-            };
-            for (const [index, parser] of [ir, valueIR].entries()) {
-                const a = oldIR[index].parse('Expr', tail);
-                const b = parser.parseInput('Expr', entriesFrom(entry, item, 1)!);
-                require(a.type === b.type &&
-                    (a.type !== 'success' ||
-                        equal(a, b)), `IR fixture AST: ${path}:${loc}:${index}`);
-                count(`ir:fixture-${index}-${a.type}`);
-            }
-        }
-    }
-    for (const text of [
-        '42',
-        'f(1, 2)',
-        '[1, 2]',
-        'block{}{42}{}',
-        '(x1)=>x1',
-        'match x1 {true -> 1; false -> 2}',
-    ]) {
-        for (const [index, parser] of [ir, valueIR].entries()) {
-            const a = oldIR[index].parse('Expr', oldReader.readLine(text));
-            const b = parser.parseSource('Expr', readSourceLayout(text).root);
-            require(a.type === 'success' && equal(a, b), `Representative IR: ${text}:${index}`);
-            count('ir:representative-ast');
-        }
-    }
-    for (const text of ['42', 'fn (x) {x}', 'fn (x) {x + 1}', '{ let x = 1\n x + 2 }']) {
-        const parsed = grammar.parseSource<any>('Linear', readSourceLayout(text).root);
-        require(parsed.type === 'success', `Emission input ${text}`);
-        if (parsed.type !== 'success') continue;
-        const emitted = stringify(
-            lexpr(
-                linearToExpr(
-                    { scope: { '+': { type: 'builtin', name: '+' } }, counter: { current: 0 } },
-                    parsed.value,
-                ),
-            ),
-        );
-        const emittedValue = stringify(
-            valueLexpr(
-                valueLinearToExpr({ scope: { '+': -1 }, counter: { current: 0 } }, parsed.value),
-            ),
-        );
-        for (const [index, output] of [emitted, emittedValue].entries()) {
-            const a = oldIR[index].parse('Expr', oldReader.readLine(output));
-            const b = [ir, valueIR][index].parseSource('Expr', readSourceLayout(output).root);
-            require(a.type === 'success' && equal(a, b), `Emitted IR: ${index}:${output}`);
-            count('ir:emitted-ast');
         }
     }
     console.log(

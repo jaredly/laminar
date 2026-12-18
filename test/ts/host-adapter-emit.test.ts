@@ -15,11 +15,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { tsTarget } from '@/src/backend/target.ts';
 import {
-    buildBoundaryFixture,
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 
 const roots: string[] = [];
 afterAll(() => {

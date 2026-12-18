@@ -16,7 +16,6 @@ import { preparePlatformProject, selectPlatformAdapter } from '@/src/platform.ts
 import type { LocalPlatform } from '@/src/platform.ts';
 import {
     abiFingerprint,
-    buildBoundaryFixture,
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
     emitBoundary,
@@ -26,10 +25,10 @@ import {
     REFERENCE_LAYOUT_VERSION,
     SUPPORTED_ABI_VERSIONS,
     validateBoundary,
-    type BoundaryFixture,
     type BoundaryProfile,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture, type BoundaryFixture } from './fixture.ts';
 import { planTsBoundary } from '@/src/boundary/emit/plan.ts';
 import type {
     ReferenceBoundaryPlan,

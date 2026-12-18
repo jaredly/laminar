@@ -11,7 +11,6 @@ import { parseSource } from '../src/parse.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { caughtEntry, checkedEntry } from '../src/entry-boundary.ts';
 import { formatSource } from '../web/format-source.ts';
-import { runSnapshot } from './fixtures.ts';
 
 const program = [
     'fn double(x) { x + 1 }',
@@ -107,10 +106,4 @@ it('colors, formats and adapts entries without a projected tree', () => {
     const checked = checkedEntry(source);
     expect(checked).toContain('try {CorpusReturned(double(2)');
     expect(caughtEntry('fn f() { 1 }\nthrow(1)', 'Boom')).toContain('catch {Boom -> true');
-});
-
-it('splits embedded IR fixtures from item ranges without a projected tree', () => {
-    const source = '{\n    let x = 2\n    x\n}\n\n2\n\nir-> block{let *x0 = 2}{*x0}{}\n';
-    const result = runSnapshot(source, 'in-memory');
-    expect(result.text).toContain('ir->');
 });

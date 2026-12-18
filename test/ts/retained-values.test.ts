@@ -20,12 +20,12 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
-    buildBoundaryFixture,
     emitBoundary,
     planReferenceBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { nominalBaseName, referenceNames } from '@/src/backend/boundary-reference.ts';
 import type { ReferenceDeclarationPlan } from '@/src/backend/boundary-plan.ts';
 import { tsTarget } from '@/src/backend/target.ts';

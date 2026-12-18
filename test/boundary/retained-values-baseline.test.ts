@@ -27,11 +27,11 @@ import { dirname, join } from 'node:path';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform.ts';
 import {
-    buildBoundaryFixture,
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from './fixture.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 
 const roots: string[] = [];

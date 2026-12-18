@@ -17,7 +17,7 @@ The main path through the compiler is:
 
 The shared lexer, grammar runtime, generator, and its tests live in `parser-generator/`. Laminar source uses the default lexer configuration, which recognizes character literals. The generator uses `grammarConfig` when reading grammar files so their embedded JavaScript can contain single-quoted strings.
 
-The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in parser with `bun run laminar-parser`. `bun run self` regenerates the generator's self parser, and `bun run irp` regenerates the legacy IR parser. Run all three after changes to generator behavior and commit any resulting parser changes.
+The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in parser with `bun run laminar-parser`. `bun run self` regenerates the generator's self parser. Run both after changes to generator behavior and commit any resulting parser changes.
 
 ## Tests
 

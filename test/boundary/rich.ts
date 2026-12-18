@@ -1,4 +1,4 @@
-import { buildBoundaryFixture } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from './fixture.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { boundaryEffectAliases, cNativeTarget } from './helpers.ts';
 

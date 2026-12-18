@@ -22,11 +22,11 @@ import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import {
-    buildBoundaryFixture,
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { planReferenceBoundary } from '@/src/boundary/index.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';

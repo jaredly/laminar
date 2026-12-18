@@ -1,5 +1,5 @@
-import { LayoutSession, itemsRange } from '../parser-generator/layout-cursor.ts';
-import { entriesFrom, itemsOf, nodeOfInput } from '../parser-generator/layout-shape.ts';
+import { LayoutSession } from '../parser-generator/layout-cursor.ts';
+import { itemsOf, nodeOfInput } from '../parser-generator/layout-shape.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { builtinMemberBindings } from '../src/frontend/builtin-modules.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
@@ -8,11 +8,9 @@ import { Solver, TypeDiagnostic } from '../src/frontend/types.ts';
 import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync } from 'fs';
 import { Decl, FlatItem, Linear } from '../src/frontend/ast.ts';
 import { findDeepest, showDeepest, showFailure } from '../parser-generator/debugFailures.ts';
-import { lexpr, linearToExpr, Scope } from '../src/decompose.ts';
+import { linearToExpr, Scope } from '../src/decompose.ts';
 import { Ctx, dupAt, evalExpr, Frame, LocError, Mem, Pointer } from '../src/eval.ts';
-import { Expr } from '../src/expr.ts';
 import * as g from '../parser-generator/grammar-lexer.ts';
-import { grammar as ir } from '../src/ir-parser.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { defaultConfig, locLines, readSourceLayout, stringify } from '../parser-generator/lexer.ts';
 
@@ -30,16 +28,13 @@ type Declaration = {
     name: string;
     decl: N<Decl> | null;
     impl: N<Linear & { type: 'fn' }>;
-    ir?: N<Expr>;
 };
 type TestCase = {
     type: 'test';
     body: N<Linear>;
     expected: N<Linear>;
-    ir?: N<Expr>;
 };
 
-const irNode = g.list(' ', g.list('', g.lit('ir'), g.lit('->')), g.rest('ir', 'any', false));
 type Comment = { type: 'comment'; text: string; multi: boolean; loc: number };
 
 export const runSnapshot = (
@@ -77,45 +72,6 @@ export const runSnapshot = (
         while (comments.length && comments[0].loc < lnode.loc) {
             items.push({ ...comments.shift()!, type: 'comment' });
         }
-        const results = g.parse<g.Node>('ir', lnode, {
-            rules: { ir: [{ pat: irNode, res: (v: { ir: g.Node }) => v.ir }] },
-            config: {},
-        });
-
-        if (results.type !== 'failure') {
-            let v = results.value;
-            if (v.type === 'list' && v.children.length === 1) {
-                v = v.children[0];
-            }
-            const rest = entriesFrom(entry, item, 1);
-            const expr = ir.parseInput<Expr>('Expr', rest ?? itemsRange(' ', [], 0, 0));
-            if (expr.type === 'failure') {
-                if (verbose) {
-                    console.log(pos(lnode.loc));
-                }
-                // throw new Error('failed to parse ir');
-                const locToPos = (loc: number) => {
-                    const { line, char } = pos(loc);
-                    return `${line + 1}:${char}`;
-                };
-                let text = `Failed to parse at ${showFailure(expr.failure, locToPos)}`;
-                const deepest = findDeepest(expr.failure);
-                if (deepest) {
-                    text += '\n' + showDeepest(deepest, ir, text, locToPos);
-                }
-
-                console.warn(text);
-            } else {
-                const last = items[items.length - 1];
-                if (last.type !== 'comment') {
-                    last.ir = { v: expr.value, node: lnode };
-                } else {
-                    throw new Error('Cant have comment there');
-                }
-            }
-            continue;
-        }
-
         const itemResult = grammar.parseInput<FlatItem>('FileItem', item);
         if (itemResult.type === 'failure') {
             const locToPos = (loc: number) => {
@@ -347,8 +303,6 @@ Ok we've got our items. Next step:
                     const impl = evalExpr(nctx(), ir);
                     globals[item.name] = impl;
                     if (checked) checker!.publish(checked);
-                    out.push('');
-                    out.push('ir-> ' + stringify(lexpr(ir)));
                     testResults.push({ title });
                 } catch (err) {
                     if (err instanceof LocError) {
@@ -399,8 +353,6 @@ Ok we've got our items. Next step:
                               { counter: { current: 0 }, scope: newScope(globals) },
                               item.body.v,
                           );
-                    out.push('');
-                    out.push('ir-> ' + stringify(lexpr(ir)));
                     const result = evalExpr(nctx(), ir);
                     const rir = checkedExpected
                         ? checker!.lower(checkedExpected)
