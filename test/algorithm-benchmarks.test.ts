@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSource } from '../src/frontend.ts';
+import { checkSource } from './backend/checked-source.ts';
 import { checkBenchmarkSource } from '../bench/algorithms/platform-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { fixtures, expected, input } from '../bench/algorithms/fixtures.ts';

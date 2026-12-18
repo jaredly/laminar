@@ -1,6 +1,7 @@
 // The on-disk item store (docs/done/aggressive-caching.md, Phase 6): round trips, corrupt and
 // stale entries as misses, eviction, concurrent writers, and a second check that hits the store.
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { createHash } from 'node:crypto';
 import {
     existsSync,
@@ -286,7 +287,7 @@ describe('laminar check with the item store', () => {
 
     it('stores on the first check, and a second check of the same file hits the store', () => {
         const root = freshRoot();
-        const first = laminar(root, ['check', standalone, '--no-default-platform']);
+        const first = laminar(root, ['check', standalone, '--platform', testPlatformDirectory]);
         expect(first.status).toBe(0);
         expect(first.stdout).toContain('ok');
         const cold = counters(first.stderr);
@@ -295,7 +296,7 @@ describe('laminar check with the item store', () => {
         expect(entries(root).length).toBeGreaterThan(0);
 
         // Every group the first run stored is found by the second, which checks nothing.
-        const second = laminar(root, ['check', standalone, '--no-default-platform']);
+        const second = laminar(root, ['check', standalone, '--platform', testPlatformDirectory]);
         expect(second.status).toBe(0);
         expect(counters(second.stderr)).toEqual({ hits: cold!.misses, misses: 0, stores: 0 });
     });
@@ -311,7 +312,13 @@ describe('laminar check with the item store', () => {
 
     it('bypasses the store with --no-cache', () => {
         const root = freshRoot();
-        const result = laminar(root, ['check', standalone, '--no-default-platform', '--no-cache']);
+        const result = laminar(root, [
+            'check',
+            standalone,
+            '--platform',
+            testPlatformDirectory,
+            '--no-cache',
+        ]);
         expect(result.status).toBe(0);
         expect(counters(result.stderr)).toBeUndefined();
         expect(existsSync(join(root, 'items'))).toBe(false);
@@ -319,7 +326,9 @@ describe('laminar check with the item store', () => {
 
     it('is emptied by cache clear items', () => {
         const root = freshRoot();
-        expect(laminar(root, ['check', standalone, '--no-default-platform']).status).toBe(0);
+        expect(
+            laminar(root, ['check', standalone, '--platform', testPlatformDirectory]).status,
+        ).toBe(0);
         expect(entries(root).length).toBeGreaterThan(0);
         const cleared = laminar(root, ['cache', 'clear', 'items']);
         expect(cleared.status).toBe(0);

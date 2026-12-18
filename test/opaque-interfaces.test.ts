@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
-import { CompileError } from '../src/frontend.ts';
+import { CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 

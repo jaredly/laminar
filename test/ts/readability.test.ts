@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,7 +46,8 @@ function emitGeneric() {
             join(root, 'cli/laminar.ts'),
             'emit',
             join(root, 'examples/generic.lm'),
-            '--no-default-platform',
+            '--platform',
+            testPlatformDirectory,
             '--target',
             'ts',
             '--runtime',

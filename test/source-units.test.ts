@@ -1,7 +1,8 @@
 import { expect, it } from 'bun:test';
 import { SourceRegistry } from '../src/sources.ts';
 import { declarationIdentity, definitionIdentity, unitIdentity } from '../src/frontend/identity.ts';
-import { analyzeUnit, backendError, checkSource, CompileError } from '../src/frontend.ts';
+import { checkSource, CompileError } from './backend/checked-source.ts';
+import { analyzeUnit, backendError } from '../src/frontend.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { pureMode } from '../src/frontend/mode.ts';

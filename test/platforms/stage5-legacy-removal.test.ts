@@ -23,6 +23,7 @@ import { checkSource, CompileError } from '@/src/frontend.ts';
 import { importScheme } from '@/src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import { legacySelection } from './legacy-host.ts';
+import { testPlatformSelection } from './test-platform.ts';
 
 const srcRoot = new URL('../../src/', import.meta.url).pathname;
 
@@ -122,11 +123,17 @@ const removedNames = [
 test('production source cannot resolve any removed ambient name', () => {
     for (const name of removedNames) {
         try {
-            checkSource(name);
+            checkSource(name, { platform: testPlatformSelection() });
             throw Error(`${name} was accepted`);
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);
-            expect([name, (error as CompileError).code]).toEqual([name, 'unbound-name']);
+            const task = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name);
+            const expected = Object.hasOwn(hostServiceEffectSlots, name)
+                ? task
+                    ? 'platform/unauthorized-task'
+                    : 'platform/unauthorized-operation'
+                : 'unbound-name';
+            expect([name, (error as CompileError).code]).toEqual([name, expected]);
         }
     }
 });
@@ -134,7 +141,9 @@ test('production source cannot resolve any removed ambient name', () => {
 test('production source cannot name any legacy effect spelling', () => {
     for (const name of ['Stdout', 'Stdin', 'Heap', 'Spawn', 'Sleep', 'Channel', 'Network']) {
         try {
-            checkSource(`f :: () ={!${name}}> ()\nfn f() ()`);
+            checkSource(`f :: () ={!${name}}> ()\nfn f() ()`, {
+                platform: testPlatformSelection(),
+            });
             throw Error(`${name} was accepted`);
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);

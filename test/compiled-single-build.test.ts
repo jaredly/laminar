@@ -1,3 +1,4 @@
+import { type CheckedTest } from '../src/frontend.ts';
 /**
  * Compiled tests share one build: the merged program, its dispatching `main`, and the fallback to
  * one build for each test. The builds themselves need `LAMINAR_EXEC=1`.
@@ -7,14 +8,17 @@ import { executionEnabled } from './backend/backends.ts';
 import { moduleOptions } from './backend/module-fixtures.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { runCompiledTests, type CompiledTestOptions } from '../src/compiled-test-runner.ts';
-import { checkTests, type CheckedTest } from '../src/frontend.ts';
-import { runTests, type TestReport } from '../src/test-runner.ts';
+import { checkTests, runTests } from './backend/checked-source.ts';
+
+import type { TestReport } from '../src/test-runner.ts';
 import { mergeTestPrograms } from '../src/typed-ir/merge-programs.ts';
 import { legacySelection } from './platforms/legacy-host.ts';
 import { legacyTaskSelection } from './platforms/test-host.ts';
+import { testPlatformSelection } from './platforms/test-platform.ts';
 
 const dependencies = () => ({
     ...moduleOptions(),
+    platform: testPlatformSelection(),
     dependencies: true,
 });
 const importing = `import Stack as S
@@ -69,6 +73,7 @@ for (const name of ['go', 'native'] as const) {
     const test = process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip;
     const options = (extra: Partial<CompiledTestOptions> = {}): CompiledTestOptions => ({
         target: detectTarget(name),
+        platform: testPlatformSelection(),
         ...extra,
     });
 
@@ -98,12 +103,10 @@ test "also quiet" { () }`;
             const selection = legacySelection();
             const { reports, builds } = counted(source, {
                 ...options(),
-                platformSelection: selection,
+                platform: selection,
             });
             expect(builds).toBe(1);
-            expect(summary(reports)).toEqual(
-                summary(runTests(source, { platformSelection: selection })),
-            );
+            expect(summary(reports)).toEqual(summary(runTests(source, { platform: selection })));
         }, 120_000);
 
         test('builds only the tests the filter selects, and reports them in file order', () => {

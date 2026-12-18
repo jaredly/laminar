@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -215,7 +216,8 @@ test('external-runtime CLI artifacts remain byte-identical for both baseline exa
                 'cli/laminar.ts',
                 'emit',
                 `examples/${name}.lm`,
-                '--no-default-platform',
+                '--platform',
+                testPlatformDirectory,
                 '--target',
                 'ts',
                 '--runtime',

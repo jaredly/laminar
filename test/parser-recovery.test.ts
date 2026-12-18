@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
-import { checkSource, checkTests, CompileError } from '../src/frontend.ts';
+import { checkSource, checkTests, CompileError } from './backend/checked-source.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { readLines, readLinesTolerant } from '../parser-generator/lexer.ts';
 import type { TopItem } from '../src/frontend/ast.ts';

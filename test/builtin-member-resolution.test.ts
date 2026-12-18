@@ -1,13 +1,15 @@
+import { parseSource } from '../src/frontend.ts';
+import { checkSource, CompileError, runTests } from './backend/checked-source.ts';
 import { isHostService } from '../src/host-services.ts';
 import { expect, it } from 'bun:test';
-import { checkSource, CompileError, parseSource } from '../src/frontend.ts';
+
 import { Checker, checkFile, checkTypedFile } from '../src/frontend/check.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import { builtinMemberBindings, builtinSourceBindings } from '../src/frontend/builtin-modules.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { runTests } from '../src/test-runner.ts';
+
 import type { File } from '../src/frontend/ast.ts';
 
 function file(source: string): File {

@@ -1,3 +1,4 @@
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 // Run from ts/: bun test/optimized-ir/capture-aggregate.ts
 // This baseline is separate from the historical shared-generic Stage 0/5/7 records.
 import { spawnSync } from 'node:child_process';
@@ -44,7 +45,8 @@ export function captureAggregate() {
                         'cli/laminar.ts',
                         'emit',
                         examplePath(name),
-                        '--no-default-platform',
+                        '--platform',
+                        testPlatformDirectory,
                         '--target',
                         target,
                         ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),

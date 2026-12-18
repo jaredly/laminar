@@ -1,9 +1,10 @@
 import { expect, it } from 'bun:test';
+import { testPlatformSelection } from './platforms/test-platform.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkedEntry } from '../src/entry-boundary.ts';
 import type { ForeignOperation } from '../src/eval-typed.ts';
-import { checkSourceWithItems } from '../src/frontend.ts';
+import { checkSourceWithItems } from './backend/checked-source.ts';
 import {
     renderDisagreements,
     runHotCli,
@@ -177,7 +178,7 @@ function textGameLoader(watched: Watched) {
 /** Load a source as plain single-file Laminar. */
 function standaloneLoader(source: string) {
     try {
-        const checked = checkSourceWithItems(source);
+        const checked = checkSourceWithItems(source, { platform: testPlatformSelection() });
         if (checked.diagnostics.length)
             return {
                 ok: false as const,

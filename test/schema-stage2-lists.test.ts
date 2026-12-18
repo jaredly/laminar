@@ -7,7 +7,7 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { CompileError } from '../src/frontend.ts';
+import { CompileError } from './backend/checked-source.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const program = (text: string, files: Record<string, string> = {}) =>

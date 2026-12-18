@@ -2,8 +2,10 @@
 
 Run commands from the repository root. Use `bun install` to install the TypeScript toolchain (see [CI](.github/workflows/backend.yml) for versions). `bun run web` starts the Vite playground; `bun run web:build` builds it. The compiler CLI runs directly with Bun: `bun run laminar check <file.lm>` or `bun run laminar run <file.lm> --target reference`. To build an example executable instead, use `bun run laminar build examples/method-calls.lm --target native -o /tmp/laminar-methods` (requires clang).
 The checked-in generated compiler examples are pure standalone fixtures. For example,
-`bun run laminar run examples/1-plain-fns.lm --target reference --no-default-platform`
-displays the returned value, and `bash examples.sh` regenerates their standalone artifacts.
+`bun run laminar run examples/1-plain-fns.lm --target reference --platform examples/platforms/test-platform`
+displays the returned value (`--no-default-platform` is its deprecated alias), and `bash examples.sh`
+regenerates their standalone artifacts. The minimal test platform lives at
+`examples/platforms/test-platform`.
 
 ## Pick a test slice
 

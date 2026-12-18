@@ -4,8 +4,8 @@ set -e
 for output in examples/*.lm.ts; do
     source=${output%.ts}
     printf '%s\n' "$source"
-    bun cli/laminar.ts emit "$source" --no-default-platform --target ts --runtime ../src/backends/ts/ -o "$output"
-    bun cli/laminar.ts emit "$source" --no-default-platform --target native -o "$source.c"
+    bun cli/laminar.ts emit "$source" --platform examples/platforms/test-platform --target ts --runtime ../src/backends/ts/ -o "$output"
+    bun cli/laminar.ts emit "$source" --platform examples/platforms/test-platform --target native -o "$source.c"
     mkdir -p "$source.go"
-    bun cli/laminar.ts emit "$source" --no-default-platform --target go -o "$source.go/main.go"
+    bun cli/laminar.ts emit "$source" --platform examples/platforms/test-platform --target go -o "$source.go/main.go"
 done

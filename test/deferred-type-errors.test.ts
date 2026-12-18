@@ -10,6 +10,7 @@ import { buildAndRun } from '../src/backends/c/build.ts';
 import { buildAndRunGo } from '../src/backends/go/build.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
+import { runTests, checkTests } from './backend/checked-source.ts';
 import {
     CompileError,
     analyzeProgram,
@@ -24,9 +25,8 @@ import {
 } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { checkTests } from '../src/frontend.ts';
+
 import { MemoryModuleHost } from '../src/modules.ts';
-import { runTests } from '../src/test-runner.ts';
 
 type Case = {
     source: string;

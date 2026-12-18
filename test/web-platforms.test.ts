@@ -30,7 +30,7 @@ import { generatedBrowserViews } from '../web/browser-platform-views.generated.t
 import { consolePlatformReducer } from '../src/browser-platform.ts';
 import { checkPlaygroundSource, clearPlaygroundItemCache } from '../web/platform.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
-import { CompileError } from '../src/frontend.ts';
+import { CompileError } from './backend/checked-source.ts';
 
 it('embeds the current platform compiler inputs without host assets', () => {
     // Run `bun run web:platforms` after editing a bundled input.

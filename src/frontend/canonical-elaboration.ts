@@ -70,8 +70,13 @@ export function canonicalElaboration(elaboration: Elaboration): Elaboration {
     };
     count({ ...elaboration, source: undefined, declaration: undefined });
     // A binding is counted once for its own `id`, and a global's place once for its own `place`.
+    // A definition's own global carries its source-shaped display name for target emitters even
+    // when its body never refers to itself; keep it as other emitters expect it.
     const dead = (b: Elaboration['bindings'][number]): boolean =>
-        b.kind === 'global' && uses.get(b.id) === 1 && uses.get(b.place) === 1;
+        b.kind === 'global' &&
+        b.definition !== elaboration.id &&
+        uses.get(b.id) === 1 &&
+        uses.get(b.place) === 1;
     const globals = elaboration.bindings
         .filter((b) => b.kind === 'global' && !dead(b))
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -54,7 +55,8 @@ test('aggregate capture is deterministic, exact CLI assembly and decomposed byte
                 'cli/laminar.ts',
                 'emit',
                 `examples/${item.name}.lm`,
-                '--no-default-platform',
+                '--platform',
+                testPlatformDirectory,
                 '--target',
                 target,
                 ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),

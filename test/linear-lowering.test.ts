@@ -5,6 +5,7 @@
  * src/value-passing/decompose.test.ts.
  */
 import { describe, expect, it } from 'bun:test';
+import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1187,7 +1188,8 @@ describe('a top-level expression that throws', () => {
                     join(import.meta.dir, '../cli/laminar.ts'),
                     'run',
                     file,
-                    '--no-default-platform',
+                    '--platform',
+                    testPlatformDirectory,
                     '--target',
                     'js',
                 ],

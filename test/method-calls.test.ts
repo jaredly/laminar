@@ -6,14 +6,14 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
-import { checkSource, CompileError } from '../src/frontend.ts';
+
 import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { runtimeImports } from '../src/runtime-imports.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
 import { resolveItem } from '../src/frontend/impls.ts';
-import { runTests } from '../src/test-runner.ts';
+import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { plain, con, type Scheme } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';

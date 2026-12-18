@@ -38,7 +38,7 @@ export type HotCommandRequest = {
     repl: boolean;
     /** Re-read the file at safe points and hot-swap changes; implied by `repl`. Default true. */
     watch?: boolean;
-    /** `--no-default-platform`: check headerless sources without the default platform. */
+    /** `--no-default-platform`: deprecated alias; check headerless sources on the test platform. */
     standalone: boolean;
     mode?: Mode | undefined;
 };
@@ -218,7 +218,9 @@ export function runHotCommand(request: HotCommandRequest): number {
         selectForeign(platform, checked);
 
         const entry =
-            checked.cells.length > 0 || checked.program.units.some((unit) => !unit.definition);
+            checked.cells.length > 0 ||
+            (checked.program.units.some((unit) => !unit.definition) &&
+                (checked.linkedEntry || checked.items.some((item) => item.name === 'main')));
         const info: HotProgramInfo = {
             program: checked.program,
             sources: checked.sources,

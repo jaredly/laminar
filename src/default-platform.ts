@@ -19,6 +19,7 @@ import {
 } from './platform.ts';
 import type { SourceUnit } from './sources.ts';
 import type { ItemCache } from './item-cache.ts';
+import type { ResolvedPlatformSelection } from './runtime-services.ts';
 
 /** Extra source a checker appends to an application: hoisted imports and prompt declarations. */
 export type PromptSource = { imports?: string; body?: string };
@@ -261,4 +262,21 @@ ${entry}()
         packageRoot: defaultPlatformRoot,
         packageContents: { contract, consoleModule, driverModule, platformConfig, link },
     };
+}
+
+const selections = new Map<Mode | undefined, ResolvedPlatformSelection>();
+
+/**
+ * The bundled platform's compiler authority, for compiler APIs that compile a source outside an
+ * application project (`check --published`, library exports, concrete IR, external-runtime TS).
+ */
+export function defaultPlatformSelection(mode?: Mode): ResolvedPlatformSelection {
+    const cached = selections.get(mode);
+    if (cached) return cached;
+    const prepared = prepareDefaultPlatform(
+        { id: '/default-selection/main.lm', path: '/default-selection/main.lm', text: '' },
+        { profile: 'ts-node', mode },
+    );
+    selections.set(mode, prepared.selection);
+    return prepared.selection;
 }

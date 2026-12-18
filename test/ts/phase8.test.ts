@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -150,7 +151,8 @@ describe('the command line routes the TypeScript backend', () => {
             const result = runCli(
                 'emit',
                 file,
-                '--no-default-platform',
+                '--platform',
+                testPlatformDirectory,
                 '--target',
                 'ts',
                 '--ints',
@@ -165,7 +167,14 @@ describe('the command line routes the TypeScript backend', () => {
         }));
     test('run executes the generated module', () =>
         withSource((file) => {
-            const result = runCli('run', file, '--no-default-platform', '--target', 'ts');
+            const result = runCli(
+                'run',
+                file,
+                '--platform',
+                testPlatformDirectory,
+                '--target',
+                'ts',
+            );
             expect(result.status).toBe(0);
             expect(result.stdout.trim()).toBe('42');
         }));
@@ -174,7 +183,8 @@ describe('the command line routes the TypeScript backend', () => {
             const result = runCli(
                 'run',
                 file,
-                '--no-default-platform',
+                '--platform',
+                testPlatformDirectory,
                 '--target',
                 'ts',
                 '--ints',

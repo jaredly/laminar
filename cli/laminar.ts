@@ -4,11 +4,12 @@ import {
     compileWasmProgram,
     compileWasmSource,
 } from '../src/compiler-core.ts';
-import { usesDefaultPlatform } from '../src/default-platform.ts';
+import { defaultPlatformSelection, usesDefaultPlatform } from '../src/default-platform.ts';
 import { splitDocumentCells } from '../src/document-cells.ts';
 import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { typeIdentifier } from '../src/module-path.ts';
 /**
@@ -30,8 +31,9 @@ import { typeIdentifier } from '../src/module-path.ts';
  * `--export`, it writes a C library exporting those definitions, and its header;
  * `--concrete` prints the verified concrete IR instead of target source.
  * By default a headerless application uses laminar:default. It prints only what it
- * writes to Console. Use --no-default-platform to compile it as a pure standalone
- * program, whose run command displays the result as a JSON line.
+ * writes to Console. Use --platform examples/platforms/test-platform (or its deprecated
+ * --no-default-platform alias) to compile it as a pure standalone program, whose run
+ * command displays the result as a JSON line.
  * The value-passing backend has no target configuration: `emit --target linear`
  * prints its verified linear IR (and, if verification fails, prints the IR to
  * stderr), `emit --target js` its JavaScript, and `run --target js` runs that here.
@@ -104,10 +106,12 @@ import {
     contractCheckTarget,
     emitArtifact,
     isPlatformApplication,
+    localPlatformSelection,
     prepareProject,
     runProject,
     type PlatformProjectRequest,
 } from '../src/platform-project.ts';
+import { compileBoundary } from '../src/boundary/index.ts';
 
 const usage = `usage: laminar check <file> [--published]
        laminar emit <file> [--target native|wasm32|wasm|go|linear|js|ts|ts-browser|wasm-browser|wasm-direct-browser] [-o <path>]
@@ -126,7 +130,11 @@ const usage = `usage: laminar check <file> [--published]
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
            Assembled run passes -- <args> through. Select an assembled adapter with --adapter <id>.
-       --no-default-platform: use pure standalone mode for a headerless file.
+       --platform <directory>: the platform compiler parameter for a headerless file
+           (default: laminar:default). Compiler commands (check --published, emit --export,
+           emit --concrete, emit --target ts --runtime <directory>) use its compiler authority;
+           an explicit \`app\` header selects a platform application as usual.
+       --no-default-platform: deprecated alias for --platform examples/platforms/test-platform.
            Standalone run displays its result as JSON. Standalone compiler switches include
            emit --concrete, emit --target ts --runtime <directory>, --specialize-lenses <names|*>,
            --sanitize and run --time (on supported targets). Direct Wasm applications also support
@@ -169,6 +177,7 @@ function parseArgs(argv: string[]) {
         noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         adapter: undefined as string | undefined,
+        platform: undefined as string | undefined,
         defaultPlatform: undefined as boolean | undefined,
         hotReload: false,
         repl: false,
@@ -184,6 +193,11 @@ function parseArgs(argv: string[]) {
             flags.adapter = rest[++i];
             if (!flags.adapter)
                 throw new CompileError('usage', 'usage', `--adapter needs an adapter id\n${usage}`);
+        } else if (arg === '--platform') {
+            const path = rest[++i];
+            if (!path || path.startsWith('--'))
+                throw new CompileError('usage', 'usage', '--platform needs a platform directory');
+            flags.platform = path;
         } else if (arg === '--default-platform' || arg === '--no-default-platform') {
             const enabled = arg === '--default-platform';
             if (flags.defaultPlatform !== undefined && flags.defaultPlatform !== enabled)
@@ -277,6 +291,7 @@ function parseArgs(argv: string[]) {
             flags.sanitize && '--sanitize',
             flags.time && '--time',
             flags.adapter !== undefined && '--adapter',
+            flags.platform !== undefined && '--platform',
             flags.output !== undefined && '-o',
             flags.programArgs.length > 0 && 'program arguments after --',
             flags.sourceRoot !== undefined && '--source-root',
@@ -510,7 +525,22 @@ async function main(argv: string[]): Promise<number> {
             args.published ||
             args.exports.length > 0 ||
             typeIdentifier.test(basename(canonical, '.lm'));
-        const bundled = usesDefaultPlatform(source, !standalone && (args.defaultPlatform ?? true));
+        const compilerPlatform =
+            args.platform !== undefined
+                ? args.platform === 'laminar:default'
+                    ? defaultPlatformSelection(args.mode)
+                    : localPlatformSelection(args.platform)
+                : args.defaultPlatform === false
+                  ? localPlatformSelection(
+                        fileURLToPath(
+                            new URL('../examples/platforms/test-platform', import.meta.url),
+                        ),
+                    )
+                  : defaultPlatformSelection(args.mode);
+        const bundled = usesDefaultPlatform(
+            source,
+            !standalone && args.platform === undefined && (args.defaultPlatform ?? true),
+        );
         const platformApp = bundled || isPlatformApplication(source);
         if (args.adapter && !platformApp)
             throw new CompileError('usage', 'usage', '--adapter needs a platform application');
@@ -526,6 +556,7 @@ async function main(argv: string[]): Promise<number> {
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
             itemCache: args.noCache ? undefined : itemCacheForCommand(),
+            platform: compilerPlatform,
         };
         async function runPlatformCommand(): Promise<number> {
             const target = args.command === 'test' && !bundled ? 'native' : args.target;
@@ -536,7 +567,6 @@ async function main(argv: string[]): Promise<number> {
                 args.published && '--published',
                 args.exports.length > 0 && '--export',
                 args.runtime !== undefined && '--runtime',
-                args.concrete && !directWasm && '--concrete',
                 args.specializeLenses.length > 0 && !directWasm && '--specialize-lenses',
                 args.sanitize && !compiledTest && '--sanitize',
                 args.time && '--time',
@@ -548,7 +578,7 @@ async function main(argv: string[]): Promise<number> {
                     `${unsupported.join(', ')} not supported for this platform command` +
                         (isPlatformApplication(source)
                             ? ''
-                            : '; use --no-default-platform for standalone compilation'),
+                            : '; use --no-default-platform (deprecated alias for --platform <directory>) for standalone compilation'),
                 );
             if (args.adapter && inProcess)
                 throw new CompileError('usage', 'usage', '--adapter needs an assembled target');
@@ -665,6 +695,22 @@ async function main(argv: string[]): Promise<number> {
             }
             if (args.command === 'check') {
                 console.log(`${file}: ok`);
+                return 0;
+            }
+            if (args.command === 'emit' && args.concrete && !directWasm) {
+                const validated = project.validate();
+                if (!validated.ok)
+                    throw new CompileError(
+                        'build',
+                        'boundary',
+                        validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
+                    );
+                const concrete = compileBoundary(validated.value, {
+                    optimization: { optimize: args.optimize },
+                }).concrete;
+                const text = printConcreteProgram(concrete) + '\n';
+                if (args.output) writeFileSync(args.output, text);
+                else process.stdout.write(text);
                 return 0;
             }
             if (bundled && target === 'reference')

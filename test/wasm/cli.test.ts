@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,8 @@ it('emits, builds and runs direct Wasm without a foreign compiler', async () => 
                     cli,
                     command,
                     input,
-                    '--no-default-platform',
+                    '--platform',
+                    testPlatformDirectory,
                     '--target',
                     'wasm',
                     '--type-errors',
@@ -56,7 +58,8 @@ it('exits nonzero when a Wasm program reaches an uncaught error', async () => {
                 join(import.meta.dir, '../../cli/laminar.ts'),
                 'run',
                 input,
-                '--no-default-platform',
+                '--platform',
+                testPlatformDirectory,
                 '--target',
                 'wasm',
             ],

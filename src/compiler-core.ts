@@ -26,6 +26,7 @@ import {
     resolvePolicy,
     programSource,
     analyzeUnit,
+    withPlatform,
     type SourceOptions,
 } from './frontend.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
@@ -516,8 +517,9 @@ export function compileLibrary(
 
 /** Preserve legacy source identities and ABI names unless an explicit program context is supplied. */
 function checkedInput(source: string, options: SourceOptions) {
-    if (options.source || options.host || options.sourceRoot || options.ints) {
-        const checked = analyzeProgram(programSource(source, options), options);
+    const resolved = withPlatform(options, 'compiling');
+    if (resolved.source || resolved.host || resolved.sourceRoot || resolved.ints) {
+        const checked = analyzeProgram(programSource(source, resolved), resolved);
         return {
             program: lowerCheckedProgram(checked),
             sources: checked.graph.sources,
@@ -525,19 +527,19 @@ function checkedInput(source: string, options: SourceOptions) {
             diagnostics: checked.diagnostics,
         };
     }
-    const root = programSource(source, options);
+    const root = programSource(source, resolved);
     const sources = new SourceRegistry([root]);
     let checked: ReturnType<typeof analyzeUnit>;
     try {
         checked = analyzeUnit(root, {
             sources,
-            policy: resolvePolicy(source, options.mode),
+            policy: resolvePolicy(source, resolved.mode),
             unitId: 'unit',
-            typeErrors: options.typeErrors,
-            serviceBindings: options.serviceBindings,
-            platformSelection: options.platformSelection,
-            effectAliases: options.effectAliases,
-            platformSelected: options.platformSelected,
+            typeErrors: resolved.typeErrors,
+            serviceBindings: resolved.serviceBindings,
+            platformSelection: resolved.platformSelection,
+            effectAliases: resolved.effectAliases,
+            platformSelected: resolved.platformSelected,
         });
     } catch (error) {
         if (error instanceof CompileError && error.sources)
@@ -545,7 +547,7 @@ function checkedInput(source: string, options: SourceOptions) {
         throw error;
     }
     if (checked.diagnostics.length)
-        options.onTypeErrors?.(CompileError.inSources(sources, checked.diagnostics));
+        resolved.onTypeErrors?.(CompileError.inSources(sources, checked.diagnostics));
     const ints = declaredInts(source);
     if (typeof ints === 'object')
         throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);

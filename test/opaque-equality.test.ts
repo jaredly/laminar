@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { checkSource, CompileError } from '../src/frontend.ts';
+import { checkSource, CompileError } from './backend/checked-source.ts';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';

@@ -53,6 +53,7 @@ import {
     selectPlatformAdapter,
     type LocalPlatform,
 } from './platform.ts';
+import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { stableHash } from './stable-hash.ts';
 import { schemaEncodingVersion, schemaTransportVersion } from './schema-shapes.ts';
@@ -69,6 +70,41 @@ export function isPlatformApplication(text: string): boolean {
 }
 
 export { contractCheckTarget, profileForTarget } from './platform-target.ts';
+
+/**
+ * The compiler platform parameter of a local platform package: its identity and empty compiler
+ * authority, for compiler-only commands (`check --published`, `--export`, `--concrete`,
+ * `--runtime`) on a source that is not an application. Applications select the package through
+ * an `app` header and get the package's full contract and adapters.
+ */
+export function localPlatformSelection(directory: string): ResolvedPlatformSelection {
+    const root = realpathSync(resolve(directory));
+    const contractPath = join(root, 'platform.lm');
+    const configPath = join(root, 'platform.json');
+    const contract = readText(contractPath, 'contract');
+    const config = readText(configPath, 'manifest');
+    const configured = loadPlatformConfig({ id: configPath, path: configPath, text: config });
+    const headers = headerItems({ id: contractPath, path: contractPath, text: contract });
+    const declaration = headers.find((header) => header.type === 'platform-header');
+    if (!declaration || declaration.name !== configured.id)
+        throw failure('contract-identity', 'Manifest identity must match the source contract', {
+            id: contractPath,
+            path: contractPath,
+            text: contract,
+        });
+    const ownerId = configured.id;
+    return freezePlatformSelection({
+        ownerId,
+        authority: {
+            schemaVersion: 1,
+            ownerId,
+            bindings: [],
+            operations: [],
+            slots: {},
+        },
+        bindings: new Map(),
+    });
+}
 
 function failure(code: string, message: string, source?: SourceUnit): CompileError {
     if (!source) return new CompileError('usage', `platform/${code}`, message);

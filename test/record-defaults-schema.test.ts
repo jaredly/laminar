@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'bun:test';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { CompileError } from '../src/frontend.ts';
+import { CompileError } from './backend/checked-source.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
 import { resolveApplicationSchema } from '../src/schema-js.ts';
 import { collectSchemaShapes, schemaFingerprint } from '../src/schema-shapes.ts';

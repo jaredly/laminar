@@ -10,7 +10,7 @@ bun cli/laminar.ts run examples/method-calls.lm --target wasm
 bun cli/laminar.ts emit examples/method-calls.lm --target wasm -o example.wasm
 bun cli/laminar.ts build examples/method-calls.lm --target wasm -o example.wasm
 bun cli/laminar.ts emit examples/method-calls.lm --target wasm --concrete
-bun cli/laminar.ts run examples/1-plain-fns.lm --target wasm --no-default-platform
+bun cli/laminar.ts run examples/1-plain-fns.lm --target wasm --platform examples/platforms/test-platform
 bun run test:wasm
 ```
 

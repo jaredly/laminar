@@ -3,12 +3,20 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkSource, checkTests, CompileError } from '../src/frontend.ts';
+
 import { MemoryModuleHost } from '../src/modules.ts';
-import { compileSource, compileLinear, compileLibrary } from './backend/checked-source.ts';
+import {
+    compileSource,
+    compileLinear,
+    compileLibrary,
+    checkSource,
+    checkTests,
+    CompileError,
+} from './backend/checked-source.ts';
 import { wasm32Emscripten, goTarget } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { runTests, formatReports } from '../src/test-runner.ts';
+import { formatReports } from '../src/test-runner.ts';
+import { runTests } from './backend/checked-source.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { highlightSource } from '../src/highlight.ts';
 import { stackModule as stack, moduleOptions } from './backend/module-fixtures.ts';

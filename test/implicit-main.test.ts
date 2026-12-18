@@ -1,5 +1,6 @@
 // Unit coverage for the implicit-main AST rewrite, plus executable parity for standalone scripts.
 import { describe, expect, it } from 'bun:test';
+import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -274,7 +275,8 @@ describe('platformless script entry on the reference host', () => {
                     join(import.meta.dir, '../cli/laminar.ts'),
                     'run',
                     file,
-                    '--no-default-platform',
+                    '--platform',
+                    testPlatformDirectory,
                     '--target',
                     'reference',
                     '--type-errors',

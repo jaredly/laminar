@@ -1,5 +1,6 @@
 import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
+import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -81,7 +82,8 @@ it('exposes targeted specialization through the command line', () => {
                     'cli/laminar.ts',
                     'emit',
                     input,
-                    '--no-default-platform',
+                    '--platform',
+                    testPlatformDirectory,
                     '--target',
                     'go',
                     ...flags,

@@ -189,7 +189,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   `()` and the root gets `Console.print(String)` (newline) and `Console.write(String)` (no newline).
   Use explicit output; there is no automatic display. For stdin, files or randomness, select a
   different platform, e.g. `demo-io`. To demonstrate a pure result on the CLI, pass
-  `--no-default-platform --target reference` to `run`; only then is the last value displayed as JSON.
+  `--platform examples/platforms/test-platform --target reference` to `run`; only then is the last value displayed as JSON.
 
 ## Minimal pure-mode example
 

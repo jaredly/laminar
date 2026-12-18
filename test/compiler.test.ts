@@ -1,5 +1,6 @@
 import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
+import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -98,7 +99,9 @@ it('checks, emits and runs from the command line', () => {
     expect(readFileSync(join(output, 'generated/bindings.h'), 'utf8')).toContain('app_run');
     expect(cli(['run', hello, '--target', 'reference']).stdout).toBe('hi bob\n');
     const pure = file('pure.lm', '42');
-    expect(cli(['emit', pure, '--no-default-platform', '--concrete']).stdout).toContain('code ');
+    expect(cli(['emit', pure, '--platform', testPlatformDirectory, '--concrete']).stdout).toContain(
+        'code ',
+    );
     const usage = cli(['frob', hello]);
     expect([usage.status, usage.stderr.startsWith('usage: laminar check')]).toEqual([1, true]);
     expect(cli(['run', hello, '--target', 'mips']).stderr).toBe(
@@ -117,7 +120,8 @@ for (const name of ['native', 'go'] as const)
                 const standalone = cli([
                     'run',
                     file('pure-sanitize.lm', '42'),
-                    '--no-default-platform',
+                    '--platform',
+                    testPlatformDirectory,
                     '--sanitize',
                 ]);
                 expect([standalone.status, standalone.stdout]).toEqual([0, '42\n']);

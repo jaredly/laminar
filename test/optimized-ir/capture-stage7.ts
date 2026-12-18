@@ -1,3 +1,4 @@
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 // Run from ts/: bun test/optimized-ir/capture-stage7.ts
 // Refresh review modules from the actual CLI; preserve historical stage metrics.
 import { spawnSync } from 'node:child_process';
@@ -22,7 +23,8 @@ export function captureReviewArtifacts() {
             'cli/laminar.ts',
             'emit',
             `examples/${name}.lm`,
-            '--no-default-platform',
+            '--platform',
+            testPlatformDirectory,
             '--target',
             'ts',
             '--runtime',

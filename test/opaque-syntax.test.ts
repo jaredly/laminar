@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { analyzeUnit, checkSource, CompileError } from '../src/frontend.ts';
+import { checkSource, CompileError } from './backend/checked-source.ts';
+import { analyzeUnit } from '../src/frontend.ts';
 import { parseSource } from '../src/parse.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { MemoryModuleHost } from '../src/modules.ts';

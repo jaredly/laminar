@@ -1,0 +1,7 @@
+app { pf: platform "../" }
+
+import pf.Console as C
+
+fn main() {
+    C.print("test-platform")
+}

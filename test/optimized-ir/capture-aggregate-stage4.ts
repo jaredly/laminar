@@ -1,3 +1,4 @@
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 // Run from ts/: bun test/optimized-ir/capture-aggregate-stage4.ts
 // Preserve historical captures and record checked-edge cleanup and routing independently.
 import { writeFileSync } from 'node:fs';
@@ -26,7 +27,8 @@ if (import.meta.main) {
                     'cli/laminar.ts',
                     'emit',
                     `examples/${name}.lm`,
-                    '--no-default-platform',
+                    '--platform',
+                    testPlatformDirectory,
                     '--target',
                     target,
                     ...(target === 'ts' ? ['--runtime', '../src/backends/ts/'] : []),

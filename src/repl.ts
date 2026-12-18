@@ -5,6 +5,7 @@
 import { locate, spanAt, type CompileStage, type Diagnostic, type Span } from './diagnostics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { CompileError, checkSourceWithItems } from './frontend.ts';
+import { defaultPlatformSelection } from './default-platform.ts';
 import type { ReferenceOptions } from './eval-typed.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { preludeConstructors, preludeTypes } from './frontend/builtins.ts';
@@ -901,7 +902,7 @@ function checkCell(
         if (options.check) {
             result = options.check(request);
         } else {
-            const checked = checkSourceWithItems(source);
+            const checked = checkSourceWithItems(source, { platform: defaultPlatformSelection() });
             result = {
                 program: checked.program,
                 items: checked.items,

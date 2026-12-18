@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -148,11 +149,9 @@ try { f(0) } catch { Bad -> f(1) }`)) {
 // top-level error and exit nonzero. The same `leave` path serves the inline `main` and the
 // dispatch-mode `test_N` wrapper, so both are exercised.
 describe('an uncaught top-level error in the compiled targets', () => {
-    const source = `fn say(s) {
-    try { print(s) } catch { _ -> () }
-}
-type E := [Failed(Int)]
+    const source = `type E := [Failed(Int)]
 fn f() { throw Failed(2) }
+fn say(s) { () }
 say("before")
 f()`;
     const promised = (stdout: string) => {
@@ -178,7 +177,8 @@ f()`;
                             join(import.meta.dir, '../cli/laminar.ts'),
                             'run',
                             file,
-                            '--no-default-platform',
+                            '--platform',
+                            testPlatformDirectory,
                             '--target',
                             backend,
                         ],

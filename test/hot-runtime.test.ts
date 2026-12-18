@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { checkSource } from '../src/frontend.ts';
+import { checkSource } from './backend/checked-source.ts';
 import {
     executeTypedProgram,
     startTypedProgram,

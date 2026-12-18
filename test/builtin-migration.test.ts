@@ -1,10 +1,15 @@
 import { expect, it } from 'bun:test';
-import { checkSource, CompileError } from '../src/frontend.ts';
+import { checkSource as rawCheckSource, CompileError } from '../src/frontend.ts';
+import { testPlatformSelection } from './platforms/test-platform.ts';
+import type { SourceOptions } from '../src/frontend.ts';
 import { builtinSourceBindings, movedBuiltinNames } from '../src/frontend/builtin-modules.ts';
 import { movedHostServiceNames } from '../src/frontend/infer.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
 import { executionEnabled } from './backend/backends.ts';
+
+const checkSource = (source: string, options: SourceOptions = {}) =>
+    rawCheckSource(source, { platform: testPlatformSelection(), ...options });
 
 it('keeps the display operations out of every source binding map', () => {
     for (const linearTypes of [false, true]) {
@@ -81,9 +86,9 @@ for (const [old, operation] of [
             } catch (error) {
                 expect(error).toBeInstanceOf(CompileError);
                 const found = error as CompileError;
-                expect(found.code).toBe('unbound-name');
-                expect(found.render()).toContain(operation);
-                expect(found.render()).toContain('demo-io');
+                expect(found.code).toBe('platform/unauthorized-operation');
+                expect(found.render()).toContain('Selected platform does not grant');
+                expect(found.render()).toContain(old);
                 expect(found.render()).not.toContain('native/');
             }
         }
@@ -117,9 +122,17 @@ for (const [old, { operation, platform }] of movedHostServiceNames) {
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);
             const found = error as CompileError;
-            expect(found.code).toBe('unbound-name');
-            expect(found.render()).toContain(operation);
-            expect(found.render()).toContain(platform);
+            if (
+                found.code === 'platform/unauthorized-operation' ||
+                found.code === 'platform/unauthorized-task'
+            ) {
+                expect(found.render()).toContain('Selected platform does not grant');
+                expect(found.render()).toContain(old);
+            } else {
+                expect(found.code).toBe('unbound-name');
+                expect(found.render()).toContain(operation);
+                expect(found.render()).toContain(platform);
+            }
             expect(found.render()).not.toContain('native/');
         }
         // A local definition of the same name still resolves normally.

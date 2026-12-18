@@ -1,0 +1,6 @@
+fn platformRun() {
+    main()
+    0
+}
+
+platformRun()

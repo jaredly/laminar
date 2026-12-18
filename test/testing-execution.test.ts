@@ -9,15 +9,21 @@ import { runCompiledTests as baseRunCompiledTests } from '../src/compiled-test-r
 import { runTests as baseRunTests, type TestReport } from '../src/test-runner.ts';
 import { needsInternalOutput } from './backend/internal-output.ts';
 import { legacySelection } from './platforms/legacy-host.ts';
+import { testPlatformSelection } from './platforms/test-platform.ts';
 
 /** Test fixtures still print; keep their output oracle through the test platform selection. */
-const withOutput = <T extends { platformSelection?: unknown }>(source: string, options: T): T =>
-    needsInternalOutput(source) && !options.platformSelection
+const withOutput = <T extends { platform?: unknown; platformSelection?: unknown }>(
+    source: string,
+    options: T,
+): T =>
+    needsInternalOutput(source) && !options.platform && !options.platformSelection
         ? {
               ...options,
               platformSelection: legacySelection(/^\s*\/\/\s*laminar: dual/m.test(source)),
           }
-        : options;
+        : options.platform || options.platformSelection
+          ? options
+          : { ...options, platform: testPlatformSelection() };
 const runTests: typeof baseRunTests = (source, options = {}) =>
     baseRunTests(source, withOutput(source, options));
 const runCompiledTests: typeof baseRunCompiledTests = (source, options) =>

@@ -1,6 +1,7 @@
 import { defaultPlatformId } from '../src/platform.ts';
 import {
     assemblePromptRoot,
+    defaultPlatformSelection,
     prepareDefaultPlatform,
     usesDefaultPlatform,
     type PromptLayout,
@@ -148,7 +149,10 @@ export function checkPlaygroundSource(
     }
     if (!usesDefaultPlatform(source, defaultPlatform))
         return {
-            ...checkSourceWithItems(source, options),
+            ...checkSourceWithItems(source, {
+                ...options,
+                platform: defaultPlatformSelection(),
+            }),
             platform: false,
             sources: source,
             linkedEntry: false,

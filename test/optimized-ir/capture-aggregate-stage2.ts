@@ -1,3 +1,4 @@
+import { testPlatformDirectory } from '../platforms/test-platform.ts';
 // Run from ts/: bun test/optimized-ir/capture-aggregate-stage2.ts
 // Preserve Stage 0; refresh current review modules and record the same decomposition.
 import { writeFileSync } from 'node:fs';
@@ -24,7 +25,8 @@ if (import.meta.main) {
                 'cli/laminar.ts',
                 'emit',
                 `examples/${name}.lm`,
-                '--no-default-platform',
+                '--platform',
+                testPlatformDirectory,
                 '--target',
                 'ts',
                 '--runtime',

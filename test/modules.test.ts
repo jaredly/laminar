@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { checkSource, CompileError, parseSource } from '../src/frontend.ts';
+import { checkSource, CompileError } from './backend/checked-source.ts';
+import { parseSource } from '../src/frontend.ts';
 import { loadModuleGraph, MemoryModuleHost, type ModuleGraphOptions } from '../src/modules.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';

@@ -7,12 +7,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compileLibrary } from './backend/checked-source.ts';
+import { compileLibrary, checkSource } from './backend/checked-source.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { isTypeDecl, type Decl, type FlatItem } from '../src/frontend/ast.ts';
-import { checkSource } from '../src/frontend.ts';
+
 import { Checker } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { dualMode } from '../src/frontend/mode.ts';

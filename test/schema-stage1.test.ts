@@ -6,7 +6,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { CompileError } from '../src/frontend.ts';
+import { CompileError } from './backend/checked-source.ts';
 
 const directory = new URL('./schema-stage1/', import.meta.url);
 const moduleNames = [

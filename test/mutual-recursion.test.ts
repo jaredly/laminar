@@ -21,7 +21,7 @@ import {
     type CheckedExpression,
 } from '../src/frontend/check.ts';
 import { dualMode, pureMode, type Mode, type Policy } from '../src/frontend/mode.ts';
-import { runTests } from '../src/test-runner.ts';
+import { runTests } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';

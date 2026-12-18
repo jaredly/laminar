@@ -2,7 +2,8 @@ import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { moduleSamples, moduleOptions, opaqueSentinel } from './backend/module-fixtures.ts';
-import { checkSource } from '../src/frontend.ts';
+
+import { runTests, runCompiledTests, checkSource } from './backend/checked-source.ts';
 import { compileSource, compileLinear } from './backend/checked-source.ts';
 import { buildCompiled } from '../src/build.ts';
 import { detectTarget } from '../src/backend/host.ts';
@@ -92,7 +93,6 @@ for (const sample of executionSamples) {
             );
     }
 }
-import { runCompiledTests } from '../src/compiled-test-runner.ts';
 for (const name of ['native', 'go'] as const)
     (process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip)(
         `compiled module tests and rejects: ${name}`,

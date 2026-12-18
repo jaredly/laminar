@@ -4,16 +4,19 @@ import { goTarget } from '../src/backend/target.ts';
 import { formatReports, runTests as baseRunTests } from '../src/test-runner.ts';
 import type { Mode } from '../src/frontend/mode.ts';
 import { legacySelection, needsLegacyBindings } from './platforms/legacy-host.ts';
+import { testPlatformSelection } from './platforms/test-platform.ts';
 
 /** Test fixtures still print and spawn; bind the removed globals from the test platform. */
 const runTests: typeof baseRunTests = (source, options = {}) =>
     baseRunTests(source, {
         ...options,
-        ...(needsLegacyBindings(source) && !options.platformSelection
-            ? {
-                  platformSelection: legacySelection(/^\s*\/\/\s*laminar: dual/m.test(source)),
-              }
-            : {}),
+        ...(options.platform || options.platformSelection
+            ? {}
+            : needsLegacyBindings(source)
+              ? {
+                    platformSelection: legacySelection(/^\s*\/\/\s*laminar: dual/m.test(source)),
+                }
+              : { platform: testPlatformSelection() }),
     });
 
 /** Each test's name, with the code and message of its failure if it failed. */

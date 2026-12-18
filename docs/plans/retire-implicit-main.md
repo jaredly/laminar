@@ -90,7 +90,7 @@ moves the rest onto the cell model and deletes the "implicit main" concept.
   `platform/entry-needs-main`) and decision 4 (a broken top-level expression does not fail
   `laminar test`).
 
-### Phase 1b: the test platform (complex)
+### Phase 1b: the test platform (complex) (complete, see Log)
 
 - Create the minimal test platform and a test helper that selects it.
 - Migrate every `--no-default-platform` user (about 20 test files, `Readme.md`, docs) to it,
@@ -271,3 +271,84 @@ Phase 2 must delete the `1 + 2` pin at line 79-92 at the same time it flips the 
 - Phase 5 line 328 ("`main :: Int` with a trailing `1`") is ambiguous under decision 2 (it is not a
   function, so `entry-needs-main` does not obviously apply).
 - The shell's `grep` is ugrep, which does not accept `--exclude-dir`; inventory used `rg`.
+
+
+### Phase 1b: the test platform
+
+- Added `examples/platforms/test-platform` as an ordinary local platform package: contract
+  `local:test-platform`, `requires { main :: () => () }`, no throws row or effects,
+  `exposes [Console]`, and one pure hosted operation `Console.print :: (String) => ()`.
+  A unit-returning `entry.lm` wrapper (`platformRun`) and adapters for `c-native`, `go-native`,
+  `ts-node`, and `wasm-direct-node` use the same package/config tooling as every other platform.
+  `apps/print.lm` exercises the operation end to end.
+- Added `test/platforms/test-platform.ts`: `testPlatformDirectory`, `TEST_PLATFORM_RELATIVE`,
+  `testPlatformHeader`, `testPlatformSelection()` (the compiler authority resolved through
+  `prepareProject`), and `testPlatformId()`. `test/platforms/test-platform.test.ts` pins the
+  contract, helper behavior, strict `check`, and `run --target ts` output of `Console.print`.
+- Migrated all `--no-default-platform` test/doc/script users to the test platform:
+  - CLI tests now pass `--platform <test-platform-dir>` (`examples.sh` uses the relative path);
+    direct frontend/compiler API test callers go through `test/backend/checked-source.ts` (which
+    supplies the test platform selection by default and still selects `test/platforms/legacy-host`
+    for fixtures that use the removed ambient globals). `test/testing*.ts`, `test/compiled-*`,
+    `test/hot-*`, and `test/platforms/stage5-legacy-removal.test.ts` use the same selection.
+  - `test/builtin-migration.test.ts` now checks against an explicit test-platform selection and
+    accepts `platform/unauthorized-operation`/`platform/unauthorized-task` for moved host services.
+  - Docs (`Readme.md`, `CLAUDE.md`, `CONTRIBUTING.md`, language guide/cheatsheet, `wasm-backend.md`,
+    `hot-reload.md`) show `--platform examples/platforms/test-platform` and describe
+    `--no-default-platform` as its deprecated alias. CLI/hot-runner help and comments updated.
+- Platform parameter and deleted platform-less paths:
+  - `SourceOptions.platform` plus `requirePlatform`/`withPlatform` in `src/frontend.ts`; source
+    checking/tests and `src/compiler-core.ts` resolve the platform before checking. Missing input
+    throws `CompileError('usage', 'missing-platform', ...)` rather than silently using an ambient
+    platform. `src/compiler-core.ts` keeps its explicit-inputs shape; `platform` is another input.
+  - Added `defaultPlatformSelection(mode?)` in `src/default-platform.ts` (cached per mode) and
+    `localPlatformSelection(directory)` in `src/platform-project.ts` (validates the local package
+    contract/config and returns its compiler selection). CLI defaults the compiler platform to
+    `laminar:default`, `--platform` selects any local package (or `laminar:default`), and the
+    deprecated `--no-default-platform` maps to the test platform. REPL/playground default checks
+    pass the bundled platform explicitly.
+  - `check --published`, `emit --export ... --header ...`, and standalone `--runtime` receive the
+    platform through the CLI's `programOptions`. Audit of `emit --concrete`: standalone already used
+    the source compiler path; platform applications now also support it (via `compileBoundary`,
+    re-exported from `src/boundary/index.ts`) and emit concrete IR. Audit of `--runtime`: the
+    standalone TS emit path is parameterized and tested; platform-application artifacts still reject
+    `--runtime` as before (`default-platform.test.ts` pins this), so supporting an external runtime
+    in the full platform-app lane remains open.
+  - `test/platforms/default-platform.test.ts` now checks `emit --concrete` success on the test
+    platform app instead of listing it as unsupported; alias/conflict pins remain. `examples.sh`
+    uses `--platform`.
+- Surprises / fixes:
+  - `canonicalElaboration` dropped a definition's own (unreferenced) global binding, so cached CI
+    item-cache runs lost source-shaped function display names in C/Go/TS output (`_kw_function`).
+    Retained the self global in canonical elaborations; cached and uncached goldens agree again.
+  - `examples/*.lm` were not rewritten into platform applications or given headers: tests read them
+    as pure compiler sources (including `checkSource` fixtures and IR goldens), and adding a platform
+    header would move them into the application artifact lane. They now select the test platform as
+    their compiler authority and their emitted output/IR goldens remain byte-identical, so no golden
+    files needed regeneration. The test platform's `apps/print.lm` covers the platform wrapper/print
+    path instead. (If phase 2/5 wants these examples as platform apps, that is still a follow-up.)
+  - `src/hot/cli-runner.ts` treats a default-platform definitions-only document as REPL input rather
+    than synthesizing an empty entry; hot CLI tests keep passing without the removed standalone flag.
+  - `test/module-backends.test.ts`, `test/builtin-member-resolution.test.ts`, and
+    `test/compiled-single-build.test.ts` had direct-import cleanup from the checked-source migration.
+  - `bun run web:platforms` regenerated `web/bundled-platform-files.ts` so the new test platform is
+    embedded just like other playground platforms.
+- Targeted tests run (all passing unless noted):
+  - `bun run typecheck`; `bun run format:check` (with `bun run format` applied first).
+  - `test/platforms/test-platform.test.ts`, `default-platform.test.ts`, `stage5-legacy-removal.test.ts`.
+  - `test/compiler.test.ts`, `host-exports.test.ts`, `wasm/cli.test.ts`, `ts/phase8.test.ts`,
+    `ts/readability.test.ts`, `examples.test.ts`, `item-store.test.ts`, `lens-specialization.test.ts`,
+    `implicit-main.test.ts`, `hot-cli-runner.test.ts`, `hot-cli.test.ts`, `hot-session.test.ts`,
+    `doc-comments.test.ts`, `throws-execution.test.ts`, `linear-lowering.test.ts`,
+    `deferred-type-errors-defaults.test.ts`, `deferred-type-errors.test.ts`, `testing.test.ts`,
+    `testing-execution.test.ts`, `compiled-single-build.test.ts`, `compiled-failure-outcomes.test.ts`,
+    `emit-cache.test.ts`, `item-cache.test.ts`, `unit-cache.test.ts`, `builtin-migration.test.ts`,
+    `builtin-member-resolution.test.ts`, `module-backends.test.ts`, `module-integration.test.ts`,
+    `module-interfaces.test.ts`, `module-scopes.test.ts`, `modules.test.ts`, `method-calls.test.ts`,
+    `impl.test.ts`, `mutual-recursion.test.ts`, `opaque-*.test.ts`, `nominal-union.test.ts`,
+    `parser-recovery.test.ts`, `source-units.test.ts`, `record-defaults-schema.test.ts`,
+    `schema-stage*.test.ts`, `web-platforms.test.ts`, plus `optimized-ir/boundary.test.ts`,
+    `copy-read.test.ts`, `focus.test.ts`, `target-structure.test.ts`, and `ts/views.test.ts`.
+  - `test/optimized-ir/aggregate-baseline.test.ts` emitted C differs only in function order from the
+    checked-in golden for this worktree's source path (path-dependent concrete ordering); not caused
+    by the platform migration.

@@ -900,7 +900,8 @@ reachable dependency tests.
 
 The CLI and playground select the bundled `laminar:default` platform for a program with no
 header. You can also write `app { pf: platform "laminar:default" }`. A written `app` header
-always takes precedence, including when the CLI receives `--no-default-platform`.
+always takes precedence, including when the CLI receives `--platform` or its deprecated alias
+`--no-default-platform`.
 
 ```laminar
 Console.print("The answer is ${6 * 7}.")
@@ -935,14 +936,17 @@ hot-reload a running program and evaluate REPL cells against its live state; the
 in-process reference runs. See [hot reload and the live REPL](hot-reload.md) for what hot-swaps,
 the backend support matrix, and its limits.
 
-To run a pure compiler demonstration with the old last-value display, use
-`--no-default-platform`. For instance, `bun run laminar run examples/1-plain-fns.lm --target
-reference --no-default-platform` displays `[25,15]`. In standalone mode a function named `main`
-is ordinary code: call it from a top-level expression to run it. The flag also exposes standalone
-code-generation options such as `emit --concrete` or `emit --target ts --runtime <directory>`.
-`--default-platform` is an optional spelling of the normal application behavior. Type modules,
-`check --published`, `emit --export … --header …`, and standalone compiler APIs do not select
-a default platform.
+To run a pure compiler demonstration with the old last-value display, select the minimal test
+platform under `examples/platforms/test-platform` with `--platform` (or its deprecated alias
+`--no-default-platform`). For instance, `bun run laminar run examples/1-plain-fns.lm --target
+reference --platform examples/platforms/test-platform` displays `[25,15]`. The test platform
+package requires `main :: () => ()`, declares no throws row or effects, and provides a
+`Console.print(String)` hosted operation. In the standalone compiler lane a function named
+`main` is ordinary code: call it from a top-level expression to run it. `--platform` also
+supplies the compiler authority to `emit --concrete`, `emit --target ts --runtime <directory>`,
+`check --published`, and `emit --export … --header …`; the compiler APIs take the same platform
+parameter (`platform`), defaulting to `laminar:default` at the CLI and to the test platform in
+test helpers. `--default-platform` is an optional spelling of the normal application behavior.
 
 If the contract requires a zero-argument `main`, you can omit it and write one or more
 expressions at the top level of the application root. These run in file order as the body of

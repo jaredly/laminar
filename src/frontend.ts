@@ -88,7 +88,38 @@ export type TypeErrorMode = 'strict' | 'defer';
 /** Explicit source identity and loading services; omitting them preserves single-source APIs. */
 export type SourceOptions = ModuleGraphOptions & {
     source?: Omit<SourceUnit, 'text'>;
+    /**
+     * The selected platform's compiler authority. Every source-compiling API takes one: the CLI
+     * defaults it to the bundled platform and test helpers default it to the test platform.
+     */
+    platform?: import('./runtime-services.ts').ResolvedPlatformSelection;
 };
+
+/** The platform parameter of a source-compiling API, or a clear error when it is missing. */
+export function requirePlatform(
+    options: SourceOptions,
+    what = 'checking',
+): import('./runtime-services.ts').ResolvedPlatformSelection {
+    const platform = options.platform ?? options.platformSelection;
+    if (!platform)
+        throw new CompileError(
+            'usage',
+            'missing-platform',
+            `${what} requires a selected platform; pass \`platform\``,
+        );
+    return platform;
+}
+
+/** The options every module-graph/checker path sees, with the platform parameter resolved. */
+export function withPlatform(
+    options: SourceOptions,
+    what?: string,
+): SourceOptions & {
+    platformSelection: import('./runtime-services.ts').ResolvedPlatformSelection;
+} {
+    const platform = requirePlatform(options, what);
+    return { ...options, platformSelection: platform };
+}
 export const programSource = (text: string, options: SourceOptions): SourceUnit => ({
     id: options.source?.id ?? '<source>.lm',
     path: options.source?.path ?? '<source>.lm',
@@ -365,8 +396,9 @@ export function checkSourceWithItems(
     diagnostics: readonly Diagnostic[];
 } {
     const empty = { definitions: [] };
-    if (hasProgramHost(options)) {
-        const checked = analyzeProgram(programSource(source, options), options);
+    const resolved = withPlatform(options, 'checking');
+    if (hasProgramHost(resolved)) {
+        const checked = analyzeProgram(programSource(source, resolved), resolved);
         return {
             program: lowerCheckedProgram(checked),
             items: [],
@@ -375,7 +407,7 @@ export function checkSourceWithItems(
             diagnostics: checked.diagnostics,
         };
     }
-    const checked = analyze(source, options);
+    const checked = analyze(source, resolved);
     const {
         executable,
         runtimeAuthority,
@@ -575,8 +607,10 @@ export function checkTests(
     source: string,
     options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
-    if (hasProgramHost(options)) return checkProgramTests(programSource(source, options), options);
-    const { tests, diagnostics, runtimeAuthority } = analyze(source, options);
+    const resolved = withPlatform(options, 'test checking');
+    if (hasProgramHost(resolved))
+        return checkProgramTests(programSource(source, resolved), resolved);
+    const { tests, diagnostics, runtimeAuthority } = analyze(source, resolved);
     if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
     const ints = declaredInts(source);
     if (typeof ints === 'object')

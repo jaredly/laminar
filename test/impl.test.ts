@@ -2,10 +2,11 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseSource } from '../src/parse.ts';
-import { checkSource, CompileError } from '../src/frontend.ts';
+
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { checkTypedFile } from '../src/frontend/check.ts';
-import { formatReports, runTests } from '../src/test-runner.ts';
+import { formatReports } from '../src/test-runner.ts';
+import { runTests, checkSource, CompileError } from './backend/checked-source.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { modes, type Mode } from '../src/frontend/mode.ts';

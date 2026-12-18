@@ -1,15 +1,20 @@
 // Stage 5 of docs/done/deferred-type-errors-plan.md: what the command, the test runners and
 // the playground do with a program that has type errors. The library APIs stay strict.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { testPlatformDirectory } from './platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { executionEnabled } from './backend/backends.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { runCompiledTests } from '../src/compiled-test-runner.ts';
-import { CompileError, checkSource, compileSource } from './backend/checked-source.ts';
-import { runTests } from '../src/test-runner.ts';
+import {
+    CompileError,
+    checkSource,
+    compileSource,
+    runCompiledTests,
+    runTests,
+} from './backend/checked-source.ts';
 import { inspectSource } from '../web/inspect.ts';
 import { runtimeError } from '../web/runtime-error.ts';
 
@@ -100,7 +105,7 @@ describe('the command', () => {
     const laminar = (...args: string[]) =>
         spawnSync(
             process.execPath,
-            [cli, ...args, '--no-default-platform', '--error-format', 'short'],
+            [cli, ...args, '--platform', testPlatformDirectory, '--error-format', 'short'],
             {
                 encoding: 'utf8',
             },

@@ -13,7 +13,7 @@ bun run format:check                        # CI formatting check; bun run forma
 bun run web:build                           # build the playground into dist/web
 bun run laminar check examples/method-calls.lm
 bun run laminar run examples/method-calls.lm --target reference
-bun run laminar run examples/1-plain-fns.lm --target reference --no-default-platform
+bun run laminar run examples/1-plain-fns.lm --target reference --platform examples/platforms/test-platform
 bun test ./test/changed.test.ts -t 'top-level contributor'  # one Bun test by name
 ```
 

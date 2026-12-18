@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { CompileError } from '../src/frontend.ts';
+import { CompileError } from './backend/checked-source.ts';
 import { BoundedCache, cachedChecker, type CachedCheckOptions } from '../web/checker-cache.ts';
 import { CheckerClient, type CheckerWorkerLike } from '../web/checker-client.ts';
 import { createChecker } from '../web/checker-core.ts';

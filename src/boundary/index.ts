@@ -70,7 +70,7 @@ export {
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
 export { emitBoundary } from './emit/index.ts';
-export { planReferenceBoundary, planWasmBoundary } from './emit/plan.ts';
+export { compileBoundary, planReferenceBoundary, planWasmBoundary } from './emit/plan.ts';
 export type {
     AssemblyRecipe,
     EmitOptions,

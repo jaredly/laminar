@@ -1,7 +1,8 @@
 import { expect, it } from 'bun:test';
+import { testPlatformSelection } from './platforms/test-platform.ts';
 import { checkedEntry } from '../src/entry-boundary.ts';
 import type { ForeignOperation } from '../src/eval-typed.ts';
-import { checkSourceWithItems } from '../src/frontend.ts';
+import { checkSourceWithItems } from './backend/checked-source.ts';
 import { createHotSession, type HotSession, type HotStep } from '../src/hot/session.ts';
 import type { ReplCheckedResult, ReplChecker, ReplFragment, ReplOutcome } from '../src/repl.ts';
 import type { SourceRegistry } from '../src/sources.ts';
@@ -96,7 +97,7 @@ function hostChecker(document: string): ReplChecker {
 /** Load a source as plain single-file Laminar. */
 function standaloneLoader(source: string) {
     try {
-        const checked = checkSourceWithItems(source);
+        const checked = checkSourceWithItems(source, { platform: testPlatformSelection() });
         if (checked.diagnostics.length)
             return {
                 ok: false as const,
@@ -114,7 +115,9 @@ function standaloneLoader(source: string) {
 /** Check the cell against the document, like a host prompt checker, using the standalone check. */
 function standaloneDocumentChecker(source: string): ReplChecker {
     return (request) => {
-        const checked = checkSourceWithItems(`${source}\n${request.source}`);
+        const checked = checkSourceWithItems(`${source}\n${request.source}`, {
+            platform: testPlatformSelection(),
+        });
         return {
             program: checked.program,
             items: [],

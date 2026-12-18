@@ -1,4 +1,5 @@
 import { afterAll, expect, it } from 'bun:test';
+import { testPlatformDirectory } from './test-platform.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -194,7 +195,8 @@ test "output before failure" {
 it('requires a unit result at the authored span and keeps standalone results with an explicit opt-out', () => {
     const file = app('unselected', plainFunctions);
     expect(
-        cli('run', file, '--no-default-platform', '--target', 'reference', ...strict).stdout,
+        cli('run', file, '--platform', testPlatformDirectory, '--target', 'reference', ...strict)
+            .stdout,
     ).toBe('[25,15]\n');
     const rejected = cli('check', file, '--target', 'ts');
     expect(rejected.status).toBe(1);
@@ -271,7 +273,6 @@ it('diagnoses standalone-only flags instead of changing the selected platform', 
     for (const args of [
         ['run', file, '--time'],
         ['run', file, '--sanitize'],
-        ['emit', file, '--concrete'],
         ['emit', file, '--specialize-lenses', '*'],
         ['emit', file, '--target', 'ts', '--runtime', './runtime'],
     ]) {
@@ -279,6 +280,7 @@ it('diagnoses standalone-only flags instead of changing the selected platform', 
         expect(result.status).toBe(1);
         expect(result.stderr).toContain('--no-default-platform');
     }
+    expect(cli('emit', file, '--concrete').stdout).toContain('concrete-ir');
     expect(
         cli('run', file, '--target', 'js', '--adapter', 'laminar:default/ts-node').stderr,
     ).toContain('--adapter needs an assembled target');

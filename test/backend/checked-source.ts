@@ -6,19 +6,36 @@
  * `platformSelection` are left alone.
  */
 import * as compiler from '@/src/compiler.ts';
+import { checkTests as baseCheckTests } from '@/src/frontend.ts';
+import { runTests as baseRunTests } from '@/src/test-runner.ts';
+import { runCompiledTests as baseRunCompiledTests } from '@/src/compiled-test-runner.ts';
 import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
+import { testPlatformSelection } from '../platforms/test-platform.ts';
 
 export * from '@/src/compiler.ts';
 
 const dual = (source: string) => /^\s*\/\/\s*laminar: dual/m.test(source);
 
 function optionsFor<
-    T extends { platformSelection?: unknown; serviceBindings?: unknown; mode?: unknown },
+    T extends {
+        platform?: unknown;
+        platformSelection?: unknown;
+        serviceBindings?: unknown;
+        mode?: unknown;
+    },
 >(source: string, options: T | undefined, linear = false): T {
-    if (options?.platformSelection) return options;
+    const given = options?.platform ?? options?.platformSelection;
     const linearTypes = !linear && (options?.mode === 'dual' || dual(source));
-    const merged = { ...(options ?? {}) } as T & { platformSelection?: unknown };
-    if (needsLegacyBindings(source)) merged.platformSelection = legacySelection(linearTypes);
+    const merged = { ...(options ?? {}) } as T & {
+        platform?: unknown;
+        platformSelection?: unknown;
+    };
+    merged.platform =
+        given ??
+        (needsLegacyBindings(source) || options?.serviceBindings
+            ? legacySelection(linearTypes)
+            : testPlatformSelection());
+    merged.platformSelection = merged.platform;
     return merged as T;
 }
 
@@ -47,3 +64,12 @@ export const compileWasmSource: typeof compiler.compileWasmSource = (source, opt
 
 export const analyzeProgram: typeof compiler.analyzeProgram = (entry, options) =>
     compiler.analyzeProgram(entry, optionsFor(entry.text, options));
+
+export const runTests: typeof baseRunTests = (source, options) =>
+    baseRunTests(source, optionsFor(source, options));
+
+export const runCompiledTests: typeof baseRunCompiledTests = (source, options) =>
+    baseRunCompiledTests(source, optionsFor(source, options));
+
+export const checkTests: typeof baseCheckTests = (source, options) =>
+    baseCheckTests(source, optionsFor(source, options));
