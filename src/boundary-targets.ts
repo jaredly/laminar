@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { cAssemblyDriver } from './backends/c/assembly.ts';
 import { cBoundaryTarget } from './backends/c/boundary.ts';
+import { goAssemblyDriver } from './backends/go/assembly.ts';
 import { goBoundaryTarget } from './backends/go/boundary.ts';
 import { createAssemblyDrivers, type AssemblyDrivers } from './backend/boundary-assemble.ts';
 import { createBoundaryTargets, type BoundaryTargets } from './boundary/target.ts';
@@ -37,6 +38,7 @@ export const defaultBoundaryTargets: BoundaryTargets = createBoundaryTargets([
  */
 export const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers([
     cAssemblyDriver,
+    goAssemblyDriver,
     ...temporaryAssemblyDrivers,
 ]);
 

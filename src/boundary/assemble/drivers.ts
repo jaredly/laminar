@@ -3,12 +3,12 @@
 // here verbatim from `assemble.ts`; the C driver has moved to `src/backends/c/assembly.ts`, and
 // phase 4 moves the remaining drivers next to their backend targets.
 import { createRequire } from 'node:module';
-import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { stableHash } from '@/src/stable-hash.ts';
 import type { EmittedBoundary } from '../emit/types.ts';
 import { canonicalJson } from '../fingerprint.ts';
-import { collectFile, collectTree, inspectGoModule, type InputProblem } from './inputs.ts';
+import { collectFile, collectTree, type InputProblem } from './inputs.ts';
 import { joinRelative, stageHostPath } from './path.ts';
 import { runTool, type ResolvedToolchain } from './toolchain.ts';
 import {
@@ -26,64 +26,6 @@ import {
 const require = createRequire(import.meta.url);
 const tscPath = (): string =>
     join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
-
-function invokeGo(
-    emitted: EmittedBoundary,
-    toolchain: ResolvedToolchain,
-    environment: NodeJS.ProcessEnv,
-    stage: string,
-    vendored: boolean,
-): AssemblyDiagnostic | undefined {
-    const recipe = emitted.recipe;
-    if (recipe.profile !== 'go-native') throw Error('invokeGo called for a non-Go recipe');
-    const moduleDir = join(stage, recipe.module);
-    const output = join(stage, recipe.executable);
-    mkdirSync(dirname(output), { recursive: true });
-    const modFlag = vendored ? '-mod=vendor' : '-mod=readonly';
-    if (vendored) {
-        const verify = runTool(toolchain.compiler, ['list', modFlag, './...'], {
-            cwd: moduleDir,
-            env: environment,
-        });
-        if (verify.status !== 0)
-            return invocationDiagnostic(
-                emitted.profile,
-                stage,
-                'Go vendor verification',
-                toolchain.compiler,
-                ['list', modFlag, './...'],
-                verify,
-            );
-    }
-    const args = ['build', '-trimpath', '-buildvcs=false', modFlag, '-o', output, '.'];
-    const result = runTool(toolchain.compiler, args, { cwd: moduleDir, env: environment });
-    if (result.status !== 0)
-        return invocationDiagnostic(
-            emitted.profile,
-            stage,
-            'Go build',
-            toolchain.compiler,
-            args,
-            result,
-        );
-    try {
-        const stat = lstatSync(output);
-        if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `Go build did not produce ${recipe.executable}`,
-                'tool',
-            );
-        if ((stat.mode & 0o111) === 0) chmodSync(output, 0o755);
-    } catch (error) {
-        return diag(
-            'assembly/tool-failure',
-            `Go build did not produce ${recipe.executable}: ${(error as Error).message}`,
-            'tool',
-        );
-    }
-    return undefined;
-}
 
 const TS_COMPILER_OPTIONS = {
     target: 'ES2022',
@@ -234,112 +176,6 @@ function wasmDirectToolchainIdentity(emitted: EmittedBoundary): {
 const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
     if (!ctx.toolchain) throw Error('A probed build requires a resolved toolchain');
     return ctx.toolchain;
-};
-
-export const goAssemblyDriver: AssemblyDriver = {
-    profiles: ['go-native'],
-    toolName: () => 'go',
-    stagedPath: (emitted, path) => {
-        if (path === 'build/recipe.json') return path;
-        const recipe = emitted.recipe;
-        if (recipe.profile === 'go-native' && recipe.module !== '.')
-            return joinRelative(recipe.module, path);
-        return path;
-    },
-    stage: (emitted, ctx) => {
-        const recipe = emitted.recipe;
-        if (recipe.profile !== 'go-native')
-            throw Error('Go assembly driver called for a non-Go recipe');
-        const entries: StagedEntry[] = [];
-        const problems: InputProblem[] = [];
-        let vendored = false;
-
-        const inputs = recipe.inputs;
-        const moduleRoot = inputs?.module;
-        const moduleStage = recipe.module;
-        if (moduleRoot !== undefined) {
-            const tree = collectTree(
-                ctx.materializer,
-                moduleRoot,
-                (inputPath) => {
-                    const relative = moduleRelative(inputPath, moduleRoot);
-                    return joinRelative(moduleStage, relative);
-                },
-                `Go module ${JSON.stringify(moduleRoot)}`,
-            );
-            problems.push(...tree.problems);
-            const moduleFiles = new Map<string, Uint8Array>();
-            for (const file of tree.files) {
-                const relative = moduleRelative(file.inputPath, moduleRoot);
-                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
-                    problems.push({
-                        code: 'assembly/go-reserved-input',
-                        message: `Host input ${JSON.stringify(
-                            file.inputPath,
-                        )} is under the reserved laminar_generated/ directory`,
-                    });
-                    continue;
-                }
-                moduleFiles.set(file.inputPath, file.bytes);
-                entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
-            }
-            const inspected = inspectGoModule(moduleRoot, moduleFiles);
-            if (!inspected.ok) problems.push(...inspected.problems);
-            else vendored = inspected.value.hasVendor;
-            if (inputs?.bindings) {
-                const relative =
-                    moduleRoot === '.' || inputs.bindings === moduleRoot
-                        ? inputs.bindings
-                        : inputs.bindings.startsWith(`${moduleRoot}/`)
-                          ? inputs.bindings.slice(moduleRoot.length + 1)
-                          : undefined;
-                const destination =
-                    relative !== undefined
-                        ? joinRelative(moduleStage, relative)
-                        : stageHostPath(inputs.bindings);
-                if (!entries.some((entry) => entry.stagedPath === destination)) {
-                    const file = collectFile(
-                        ctx.materializer,
-                        inputs.bindings,
-                        destination,
-                        `binding file ${JSON.stringify(inputs.bindings)}`,
-                    );
-                    problems.push(...file.problems);
-                    if (file.file)
-                        entries.push(
-                            staged(
-                                file.file.inputPath,
-                                file.file.stagedPath,
-                                'binding',
-                                file.file.bytes,
-                            ),
-                        );
-                }
-            }
-        }
-        return { entries, problems, state: { vendored } };
-    },
-    build: (emitted, ctx) =>
-        invokeGo(
-            emitted,
-            toolchainOf(ctx),
-            ctx.environment,
-            ctx.stage,
-            ctx.state.vendored === true,
-        ),
-    artifactKind: (_emitted, ctx) => (ctx.browserProduct ? 'browser-module' : 'native-executable'),
-    buildFlags: (_emitted, _options, state) => [
-        'build',
-        '-trimpath',
-        '-buildvcs=false',
-        state.vendored ? '-mod=vendor' : '-mod=readonly',
-    ],
-    untrackedInput: (_emitted, entry) => {
-        const text = new TextDecoder().decode(entry.bytes);
-        return (
-            /\.(?:s|S|syso|o|a)$/.test(entry.stagedPath) || /\/\/go:(?:linkname|cgo_)/.test(text)
-        );
-    },
 };
 
 export const wasmAssemblyDriver: AssemblyDriver = {
@@ -534,7 +370,6 @@ export const tsAssemblyDriver: AssemblyDriver = {
 
 /** Temporary driver list until phase 4 registers the remaining backend-owned drivers. */
 export const temporaryAssemblyDrivers: readonly AssemblyDriver[] = [
-    goAssemblyDriver,
     wasmAssemblyDriver,
     tsAssemblyDriver,
 ];
