@@ -7,8 +7,9 @@ import {
     type RepresentationAnalysis,
 } from '../src/representations/infer-representations.ts';
 import { verifyRepresentations } from '../src/representations/verify-representations.ts';
-import { wasm32Emscripten, BackendDiagnostic } from '../src/backend/target.ts';
-const target = wasm32Emscripten('test');
+import { BackendDiagnostic } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
+const target = cTestTarget('test');
 function fixture(text = 'fn id(x) x\n(id(1), id(true))') {
     const generic = typedProgram(text);
     const source = specializeProgram(generic, target, [

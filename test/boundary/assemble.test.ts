@@ -116,7 +116,7 @@ describe('assembly declaration validation', () => {
     it('validates the C declaration and defaults source roots', () => {
         const result = declaration({ sources: ['host/c/main.c'] });
         expect(result.ok).toBe(true);
-        if (result.ok && result.value.section.kind === 'c-native') {
+        if (result.ok && result.value.profile === 'c-native') {
             expect(result.value.section.sourceRoots).toEqual(['host/c']);
             expect(result.value.section.includeRoots).toEqual([]);
             expect(result.value.section.assets).toEqual([]);
@@ -142,7 +142,7 @@ describe('assembly declaration validation', () => {
     it('validates the Go declaration', () => {
         const result = declaration(GO_DECLARATION, 'go-native');
         expect(result.ok).toBe(true);
-        if (result.ok && result.value.section.kind === 'go-native')
+        if (result.ok && result.value.profile === 'go-native')
             expect(result.value.section.module).toBe('host/go');
     });
 

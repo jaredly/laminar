@@ -82,9 +82,6 @@ export const localToolchainResolver: ToolchainResolver = (request) => {
             );
         id = command;
         versionArgs = ['--version'];
-    } else if (profile === 'emscripten-node' || profile === 'wasm-browser') {
-        id = command = 'emcc';
-        versionArgs = ['--version'];
     } else if (profile === 'go-native') {
         id = command = 'go';
         versionArgs = ['version'];

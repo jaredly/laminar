@@ -25,7 +25,7 @@ export const goBoundaryTarget: BoundaryTarget = {
     profiles: ['go-native'],
     emit(boundary, ctx): TargetEmission {
         const { options, sharedRecipe: shared } = ctx;
-        const section = boundary.assemblySection?.section;
+        const assembly = boundary.assemblySection;
         const executable = executablePathForTriple(boundary.target.triple);
         const generated = emitGoBoundarySource(boundary, options);
         const files = [
@@ -33,7 +33,7 @@ export const goBoundaryTarget: BoundaryTarget = {
             textFile('laminar_generated/bindings/program.go', 'source', generated.program),
             textFile('laminar_generated/bindings/bindings.json', 'binding', ctx.bindingsJson),
         ];
-        const g = section?.kind === 'go-native' ? section : undefined;
+        const g = assembly?.profile === 'go-native' ? assembly.section : undefined;
         // With a caller manifest the whole module is staged under `host/<module>`, and the
         // generated package lives inside that module. Without one, stage-2 paths are unchanged.
         const moduleStage = g ? stageModulePath(g.module) : '.';
@@ -41,8 +41,7 @@ export const goBoundaryTarget: BoundaryTarget = {
             moduleStage === '.' ? path : joinRelative(moduleStage, path);
         const recipe: AssemblyRecipe = {
             schemaVersion: shared.schemaVersion,
-            kind: 'go-native',
-            profile: shared.profile,
+            profile: 'go-native',
             targetKey: shared.targetKey,
             abiVersion: shared.abiVersion,
             generatorVersion: shared.generatorVersion,

@@ -133,23 +133,9 @@ const wasmConsole = { 'Console.print': 'host_print', 'Console.write': 'host_writ
 
 const adapters = {
     'c-native': { symbol: 'app_run', assembly: { sources: ['host/c/main.c'] } },
-    'emscripten-node': {
-        symbol: 'app_run',
-        operations: wasmConsole,
-        assembly: { sources: ['host/c/wasm32.c'] },
-    },
     'go-native': { symbol: 'Run', assembly: { module: 'host/go' } },
     'ts-node': { symbol: 'run', assembly: { module: 'host/ts-node', entry: 'index.ts' } },
     'ts-browser': { symbol: 'run', assembly: { module: 'host/ts-browser', entry: 'index.ts' } },
-    'wasm-browser': {
-        symbol: 'app_run',
-        operations: wasmConsole,
-        assembly: {
-            sources: ['host/c/wasm-browser.c'],
-            module: 'host/wasm-browser',
-            entry: 'index.js',
-        },
-    },
     'wasm-direct-node': {
         symbol: 'run',
         operations: wasmConsole,

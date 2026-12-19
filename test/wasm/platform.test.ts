@@ -306,9 +306,8 @@ describe('wasm-direct-node: emitted inventory', () => {
         // The inventory hash is over the exact bytes, not their UTF-8 decoding.
         expect(wasm.sha256).toBe(createHash('sha256').update(wasm.bytes).digest('hex'));
 
-        expect(emitted.recipe.kind).toBe('wasm-direct-node');
-        if (emitted.recipe.kind !== 'wasm-direct-node') return;
         expect(emitted.recipe.profile).toBe('wasm-direct-node');
+        if (emitted.recipe.profile !== 'wasm-direct-node') return;
         expect(emitted.recipe.output).toBe('executable');
         expect(emitted.recipe.module).toBe('host/wasm');
         expect(emitted.recipe.entry).toBe('driver.mjs');

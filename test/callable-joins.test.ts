@@ -8,7 +8,7 @@ import { typedProgram } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import type {
     ConcreteBlock,
     ConcreteInstruction,
@@ -34,7 +34,7 @@ for (const sample of [
         expect<unknown>(executeTypedProgram(p)).toEqual(sample.expected);
         const c = JSON.parse(
             JSON.stringify(
-                compileConcreteProgram(p, wasm32Emscripten('test'), [
+                compileConcreteProgram(p, cTestTarget('test'), [
                     { unit: p.units.at(-1)!.id, arguments: [] },
                 ]),
             ),
@@ -47,7 +47,7 @@ function compile(source = callableJoinSamples[0]!.source): ConcreteProgram {
     const p = typedProgram(source);
     return JSON.parse(
         JSON.stringify(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         ),
@@ -70,7 +70,7 @@ it('counts every reachable alternative against the representation budget', () =>
     expect(() =>
         compileConcreteProgram(
             p,
-            wasm32Emscripten('test'),
+            cTestTarget('test'),
             [{ unit: p.units.at(-1)!.id, arguments: [] }],
             { maxVariants: 1 },
         ),
@@ -81,7 +81,7 @@ it('gives a callable type one entry per call ABI', () => {
     const p = typedProgram(callableJoinSamples.at(-1)!.source);
     const c = compileConcreteProgram(
         p,
-        wasm32Emscripten('test'),
+        cTestTarget('test'),
         [{ unit: p.units.at(-1)!.id, arguments: [] }],
         { specializeLenses: ['*'] },
     );
@@ -96,7 +96,7 @@ for (const mutation of ['target', 'import', 'ownership', 'abi'] as const)
     it(`rejects corrupt native join ${mutation}`, () => {
         const p = typedProgram(nativeJoinSamples[0]!.source);
         const c = structuredClone(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         );
@@ -128,7 +128,7 @@ it('reifies registered natives such as round through runtime joins', () => {
             ),
         ),
     );
-    const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
+    const c = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
     expect(emitC(c)).toMatch(/\.invoke0=native\d+[\s\S]*float_round\(arg0\)/);
@@ -139,7 +139,7 @@ it('normalizes differing dynamic lens result shapes', () => {
         '{let f = match true {true -> fn (~p) ~p; false -> fn (~(x, y)) ~(x, y)}\n let p = (1, 2)\n f(~p) := (true, 3)\n p}',
     );
     expect(() =>
-        compileConcreteProgram(p, wasm32Emscripten('test'), [
+        compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]),
     ).not.toThrow();
@@ -151,7 +151,7 @@ it('gives a dynamic lens-returning callable type both lens ABIs', () => {
     );
     const c = compileConcreteProgram(
         p,
-        wasm32Emscripten('test'),
+        cTestTarget('test'),
         [{ unit: p.units.at(-1)!.id, arguments: [] }],
         { specializeLenses: ['*'] },
     );
@@ -163,7 +163,7 @@ for (const mutation of ['source', 'from', 'to', 'ownership', 'order', 'abi'] as 
     it(`rejects corrupt lens result adapter ${mutation}`, () => {
         const p = typedProgram(dynamicCondition(lensResultSamples[0]!.source));
         const c = structuredClone(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         );
@@ -179,7 +179,7 @@ for (const mutation of ['source', 'from', 'to', 'ownership', 'order', 'abi'] as 
     });
 it('prints lens result restoration and release adapters', () => {
     const p = typedProgram(dynamicCondition(lensResultSamples[0]!.source));
-    const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
+    const c = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
     expect(printConcreteProgram(c)).toContain('adapt-lens-result');
@@ -188,7 +188,7 @@ it('prints lens result restoration and release adapters', () => {
 it('rejects an analysis which keeps one dynamic result topology', () => {
     const p = typedProgram(dynamicCondition(lensResultSamples[0]!.source));
     const c = structuredClone(
-        compileConcreteProgram(p, wasm32Emscripten('test'), [
+        compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]),
     );

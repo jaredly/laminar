@@ -5,7 +5,7 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { nestedBlocks, type IRBlock, type Instruction } from '../src/typed-ir/typed-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 // Step 4 of docs/done/scattered-constructor-lenses.md: constructor lenses lower to typed IR
 // (`lens-construct`), the reference evaluator runs them, and the independent verifier
@@ -193,7 +193,7 @@ describe('verifying constructor lenses independently', () => {
 describe('backends', () => {
     it('give a non-replaceable lens result a scattered shape', () => {
         const p = typedProgram(updateFirst('[1, 2, 3]', 2, 20));
-        const specialized = specializeProgram(p, wasm32Emscripten('test'), [
+        const specialized = specializeProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
         // Representation inference verifies its own output before returning it.

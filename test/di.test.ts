@@ -17,7 +17,7 @@ import {
     compileSource,
 } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { policyFor, type Mode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
@@ -260,7 +260,7 @@ describe('dependencies: execution', () => {
         );
         // Specialized, dependencies are ordinary parameters and records are tuples.
         if (source.includes('Job.Job(needy)')) return;
-        const { program } = specializeProgram(checked, wasm32Emscripten('test'), [
+        const { program } = specializeProgram(checked, cTestTarget('test'), [
             { unit: checked.units.at(-1)!.id, arguments: [] },
         ]);
         // A union constructor keeps its generic signature, row parameter and all.
@@ -273,16 +273,16 @@ describe('dependencies: execution', () => {
     });
     it('cannot yet compile a union holding a function with needs', () => {
         const source = programs.find(([, s]) => s.includes('Job.Job(needy)'))![1];
-        expect(() =>
-            compileSource(checkedEntry(source), { target: wasm32Emscripten('test') }),
-        ).toThrow('cannot be compiled yet');
+        expect(() => compileSource(checkedEntry(source), { target: cTestTarget('test') })).toThrow(
+            'cannot be compiled yet',
+        );
     });
 });
 
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 describe('dependencies: native execution', () => {
     const buildable = programs.filter(([, s]) => !s.includes('Job.Job(needy)'));
-    for (const target of ['native', 'wasm32', 'go'] as const)
+    for (const target of ['native', 'go'] as const)
         (executionEnabled(target) ? it : it.skip).each(
             buildable.filter(([, s]) => target === 'go' || !s.includes('chanNew')),
         )(

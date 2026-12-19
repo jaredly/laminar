@@ -924,11 +924,11 @@ bundled platform: for example, direct Wasm has no stdin or file imports, and the
 bundled host only receives a stdout callback.
 
 The bundled platform runs on `reference`, `js`, direct `wasm`, `native`, `go`, `ts`, and
-Emscripten `wasm32`. `emit --target linear` shows the IR used by `js`. `test` supports
-`reference`, `native`, and `go`. `build --target ts-browser` or `wasm-browser` produces a browser
+`ts-browser`. `emit --target linear` shows the IR used by `js`. `test` supports
+`reference`, `native`, and `go`. `build --target ts-browser` produces a browser
 module instead of a CLI executable. Import `run(stdout)` from `dist/host/ts-browser/index.js`
-(synchronous) or `dist/index.js` (asynchronous) in the respective artifact directory. The
-callback receives text, and `run` reports the application exit status. For assembled targets,
+in the artifact directory; the callback receives text, and `run` reports the application exit
+status. For assembled targets,
 CLI `emit` and `build` take `-o <artifact-directory>` rather than a filename; direct Wasm and
 JavaScript still write individual files.
 

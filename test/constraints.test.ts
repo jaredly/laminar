@@ -9,7 +9,7 @@ import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 const label = 'fn label(x) { "${x}" }\n';
 const nested = label + 'label((1, ("a\\n\\\"\\\\\\${", true), (), "é"))';
@@ -33,7 +33,7 @@ it('instantiates and forwards Display through local and higher-order calls', () 
     delete broken.units[2]!.signature.bounds;
     expect(() => verifyTypedProgram(broken)).toThrow('Display');
     expect(() =>
-        specializeProgram(program, wasm32Emscripten('test'), [
+        specializeProgram(program, cTestTarget('test'), [
             {
                 unit: program.units[0]!.id,
                 arguments: [{ tag: 'record', fields: [] }],
@@ -64,7 +64,7 @@ it('carries distinct copy and drop bounds across definitions in dual mode', () =
     expect(pass!.signature.bounds).toBeUndefined();
 });
 
-for (const target of ['native', 'go', 'wasm32'] as const)
+for (const target of ['native', 'go'] as const)
     (executionEnabled(target) ? it : it.skip)(
         `executes tuple Display on ${target}`,
         () => {

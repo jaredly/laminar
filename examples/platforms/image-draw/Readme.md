@@ -3,8 +3,8 @@
 One application-supplied `Config` drives command-line parsing, checked validation and
 deterministic drawing on C/native and Go/native. The platform's `Cli` and `Driver` walk the
 generated schema, so application source contains no parser, no validation and no host ABI
-knowledge. The browser adapters (`ts-browser`, `wasm-browser`) draw into a page canvas from the
-same application; see [Browser products](#browser-products).
+knowledge. The browser adapter (`ts-browser`) draws into a page canvas from the same
+application; see [Browser products](#browser-products).
 
 ## Contract
 
@@ -118,13 +118,13 @@ configuration allocates no canvas.
 | `local:image-draw/c-native` | `c-native` | executable | 2 |
 | `local:image-draw/go-native` | `go-native` | executable | 2 |
 | `local:image-draw/ts-browser` | `ts-browser` | embedded module | 3 |
-| `local:image-draw/wasm-browser` | `wasm-browser` | embedded bundle | 2 |
 
-The native and `wasm-browser` adapters use ABI 2, which carries the resource handles as wire values.
-`ts-browser` uses ABI 3: it declares no operations module, and its `host/ts-browser/host.ts` binds the
-shared `host/ts-browser/operations.ts` through the generated `createHostOperations`. `platform.json` declares the
-complete module inventory, the two entry wrappers, the linker imports/`entry.lm`, both adapters
-and their host sources. The linker-injected `Driver` import is package-private; only `Canvas` and
+The native adapters use ABI 2, which carries the resource handles as wire values.
+`ts-browser` uses ABI 3: it declares no operations module, and its `host/ts-browser/host.ts` binds
+the shared `host/ts-browser/operations.ts` through the generated `createHostOperations`.
+`platform.json` declares the complete module inventory, the two entry wrappers, the linker
+imports/`entry.lm`, all three adapters and their host sources. The linker-injected `Driver`
+import is package-private; only `Canvas` and
 `Rgb` are part of the documented application surface.
 
 A complete application fixture (transparent `Settings` with a record, enum, option, scalar/bool
@@ -136,16 +136,15 @@ against ordinary and optimized C and Go builds with identical pixel hashes.
 
 ## Browser products
 
-`laminar build app.lm --target ts-browser -o out/` and `--target wasm-browser` produce embedded
-modules a page imports. They are never run by `laminar run` (the platform product is `embedded`);
-tests import them headlessly and compare raw RGBA buffers against the native executables.
+`laminar build app.lm --target ts-browser -o out/` produces an embedded module a page imports.
+It is never run by `laminar run` (the platform product is `embedded`); tests import it headlessly
+and compare raw RGBA buffers against the native executables.
 
 | Product | Entry | Contents |
 | --- | --- | --- |
 | `ts-browser` | `dist/host/ts-browser/index.js` | the generated program, the host operations and the generated `ConfigInput` module |
-| `wasm-browser` | `dist/index.js` | `program.js` + `program.wasm` (Emscripten ES module), the host entry and `schema/config.js` |
 
-Both expose the same API:
+It exposes this API:
 
 ```ts
 formModel(): FormControl                    // controls from the schema descriptor + doc comments
@@ -154,8 +153,7 @@ draw(target: CanvasTarget, config: unknown) // DrawResult
 // CanvasTarget = { width, height, put(x, y, [r, g, b, a]) }
 ```
 
-`wasm-browser` instantiates first: `const { draw, formModel } = await createImageDraw()`. The
-`ts-browser` module also exports `canvasTargetFor(HTMLCanvasElement)`; DOM mounting is
+The module also exports `canvasTargetFor(HTMLCanvasElement)`; DOM mounting is
 type-checked but is not part of the test gate.
 
 `draw` validates the plain object with the generated runtime, encodes the canonical
@@ -168,15 +166,12 @@ the fixed 32 x 24 frame is a fatal result.
 
 Browser products declare `entryPolicy: 'repeatable'`: a completed entry returns the instance to
 `Ready` so the same module serves many draws; a declared error never poisons it, and a fatal outcome
-still does (the Wasm host discards the poisoned instance and creates a new one on the next call,
-the TypeScript host reclaims canvases). Native and Node products keep `single`.
+still does (the TypeScript host reclaims canvases). Native and Node products keep `single`.
 
 ### Toolchains
 
-`ts-browser` builds with the pinned TypeScript compiler (DOM lib, ES modules); `wasm-browser` needs
-`emcc` (`-sMODULARIZE -sEXPORT_ES6 -sEXIT_RUNTIME=0 -sENVIRONMENT=web,node`; the Node environment lets
-the same bundle run headlessly). The `ts-browser` form builder (`host/ts-browser/form.ts`, also used by the playground) and `form.js` in the
-Wasm host walk the same descriptor; `form.js` is a separate copy, kept in step by hand.
+`ts-browser` builds with the pinned TypeScript compiler (DOM lib, ES modules). The `ts-browser`
+form builder (`host/ts-browser/form.ts`, also used by the playground) walks the same descriptor.
 
 ## Conformance corpus
 
@@ -188,9 +183,8 @@ decoder, so the codes agree except where a front end owns the failure (`canonica
 `type` for JSON); the table records each side.
 
 - [`phase5-conformance.test.ts`](../../../test/platforms/phase5-conformance.test.ts) runs C and Go
-  (ordinary and optimized), `ts-browser` and `wasm-browser` (skipped without `emcc`) against it,
-  checks strict/deferred contract acceptance for every adapter, repeated draws with a failure and a
-  bounds error on one browser instance, and that browser pixels equal decoded native pixels.
+  (ordinary and optimized) and `ts-browser` against it, checks strict/deferred contract acceptance
+  for every adapter, repeated draws with a failure and a bounds error on one browser instance, and that browser pixels equal decoded native pixels.
 - [`phase5-cache.test.ts`](../../../test/platforms/phase5-cache.test.ts) checks, without a foreign
   toolchain, that a field addition, description change, default change and wire-conversion body
   change regenerate the schema artifact/program and change the build key, that a host source edit

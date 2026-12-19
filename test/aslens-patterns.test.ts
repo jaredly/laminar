@@ -4,7 +4,7 @@ import { typedProgram } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 import { aslensNominalSamples as samples, rowType } from './backend/nominal-pattern-samples.ts';
 for (const [name, source, expected] of samples)
@@ -12,7 +12,7 @@ for (const [name, source, expected] of samples)
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
         verifyTypedProgram(p);
         expect<unknown>(executeTypedProgram(p)).toEqual(expected);
-        const specialized = specializeProgram(p, wasm32Emscripten('test'), [
+        const specialized = specializeProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
         const detached = JSON.parse(JSON.stringify(specialized.program));
@@ -51,7 +51,7 @@ it('retains final constructor pattern elaboration without changing caller syntax
     const p = typedProgram(samples[0][1]);
     // Phase 7 derives list storage from the constructor imports; the reconstruction
     // still lowers through ordinary verified concrete IR.
-    const concrete = compileConcreteProgram(p, wasm32Emscripten('test'), [
+    const concrete = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
     expect(concrete.layouts.some((l) => l.kind === 'union')).toBe(true);

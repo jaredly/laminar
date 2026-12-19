@@ -11,10 +11,11 @@ import {
     checkSource,
     compileSource,
 } from './backend/checked-source.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { detectTarget, type TargetName } from '../src/backend/host.ts';
 
-const target = wasm32Emscripten('test');
+const target = cTestTarget('test');
 const failure = (work: () => unknown): CompileError => {
     try {
         work();
@@ -110,7 +111,7 @@ it('checks, emits and runs from the command line', () => {
     const usage = cli(['frob', hello]);
     expect([usage.status, usage.stderr.startsWith('usage: laminar check')]).toEqual([1, true]);
     expect(cli(['run', hello, '--target', 'mips']).stderr).toBe(
-        'Unknown target mips; expected native, wasm32, go, wasm, ts, reference, js\n',
+        'Unknown target mips; expected native, go, wasm, ts, reference, js\n',
     );
 });
 

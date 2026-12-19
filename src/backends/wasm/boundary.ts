@@ -461,7 +461,7 @@ export const wasmBoundaryTarget: BoundaryTarget = {
         // canonical binding map. No host source is compiled, so there is nothing for a toolchain
         // to do; assembly only stages the authored `.mjs` module and makes the entry runnable.
         const { options, sharedRecipe: shared } = ctx;
-        const section = boundary.assemblySection?.section;
+        const assembly = boundary.assemblySection;
         const planned = planWasmBoundary(boundary, {
             optimization: options.optimization,
             optimizationMemo: options.optimizationMemo,
@@ -489,8 +489,8 @@ export const wasmBoundaryTarget: BoundaryTarget = {
             textFile('laminar_generated/program-bindings.json', 'binding', loader.bindings),
         ];
         const w =
-            section?.kind === 'wasm-direct-node' || section?.kind === 'wasm-direct-browser'
-                ? section
+            assembly?.profile === 'wasm-direct-node' || assembly?.profile === 'wasm-direct-browser'
+                ? assembly.section
                 : undefined;
         const moduleStage = w ? w.module : 'host';
         const entry = w?.entry ?? 'main.mjs';
@@ -499,8 +499,7 @@ export const wasmBoundaryTarget: BoundaryTarget = {
         // recipe names the generated loader as its entry point.
         const recipe: AssemblyRecipe = {
             schemaVersion: shared.schemaVersion,
-            kind: browser ? 'wasm-direct-browser' : 'wasm-direct-node',
-            profile: shared.profile,
+            profile: browser ? 'wasm-direct-browser' : 'wasm-direct-node',
             targetKey: shared.targetKey,
             abiVersion: shared.abiVersion,
             generatorVersion: shared.generatorVersion,

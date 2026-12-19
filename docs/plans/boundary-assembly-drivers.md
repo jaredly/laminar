@@ -6,17 +6,17 @@ Status: proposed. Extracted from optional phase 7 of
 ## Problem
 
 Boundary emission is now target-neutral behind `BoundaryTarget`, but assembly still switches on
-the profile and recipe kind throughout `src/boundary/assemble/`:
+the profile throughout `src/boundary/assemble/`:
 
-- `assemble.ts` switches on `recipe.kind` / `emitted.profile` for staged host inputs (~170 lines),
-  build flags in the assembly fingerprint, untracked-input detection, tool invocation and output
+- `assemble.ts` switches on `emitted.recipe.profile` / `emitted.profile` for staged host inputs
+  (~170 lines), build flags in the assembly fingerprint, untracked-input detection, tool invocation and output
   recording, artifact kind and execution, default toolchain id (~line 1104), and the default
   wasm-direct toolchain identity.
 - `toolchain.ts` chooses the compiler command and probe args per profile in
   `localToolchainResolver`, and adds Go-only environment defaults in `sanitizeEnvironment`.
 - `manifest.ts` keeps the per-profile assembly declaration rules.
 
-There are about a hundred profile/kind references across those files. Splitting them needs more
+There are about a hundred profile references across those files. Splitting them needs more
 than a few shared helpers: staging, fingerprint inputs, toolchain probing, invocation, output
 recording and environment setup are interleaved with path safety and caching. That is why phase 7
 of the emission plan was deferred here instead of being forced into the `BoundaryTarget` slice.
@@ -26,11 +26,11 @@ of the emission plan was deferred here instead of being forced into the `Boundar
 ```ts
 // src/backend/boundary-assemble.ts — backend-neutral driver contract
 interface AssemblyDriver {
-    readonly kinds: readonly AssemblyRecipe['kind'][];
+    readonly profiles: readonly BoundaryProfile[];
     readonly toolFree?: boolean;
     /** Human/toolchain identity when no real probe runs (emission mode). */
     toolName(emitted: EmittedBoundary): string;
-    /** Stage declared host inputs and validate their kind-specific rules. */
+    /** Stage declared host inputs and validate their profile-specific rules. */
     stage(emitted: EmittedBoundary, ctx: AssemblyDriverContext): AssemblyStageContribution;
     /** Invoke the selected toolchain, or record why no tool runs. */
     build?(emitted: EmittedBoundary, ctx: AssemblyBuildContext): AssemblyDiagnostic | undefined;
@@ -46,20 +46,23 @@ interface AssemblyDriver {
 
 - The neutral assembler (`src/boundary/assemble/`) keeps path safety, input materialization
   orchestration, the manifest, cache hit/store, inventory verification, publishing and the
-  runner. It looks the driver up by `emitted.recipe.kind` and calls `stage`, `build`,
-  `recordOutputs` and the toolchain hooks. No `profile ===` or `recipe.kind ===` switch remains in
-  `assemble.ts` or `toolchain.ts` except generic registry lookup.
-- Each backend owns its driver next to its `BoundaryTarget`: `backends/c/assembly.ts` covers
-  `c-native` and `wasm-browser` (plus `emscripten-node`), `backends/go/assembly.ts`,
-  `backends/wasm/assembly.ts`, `backends/ts/assembly.ts`.
+  runner. It looks the driver up by `emitted.recipe.profile` and calls `stage`, `build`,
+  `recordOutputs` and the toolchain hooks. No profile switch remains in `assemble.ts` or
+  `toolchain.ts` except generic registry lookup.
+- Each backend owns its driver next to its `BoundaryTarget`, keyed by profile:
+  `backends/c/assembly.ts` covers `c-native`; `backends/go/assembly.ts` covers `go-native`;
+  `backends/wasm/assembly.ts` covers `wasm-direct-node` and `wasm-direct-browser`;
+  `backends/ts/assembly.ts` covers `ts-node` and `ts-browser`.
 - A registry is an explicit parameter, not a global, exactly like `defaultBoundaryTargets`:
   `assembleArtifact(emitted, options, drivers = ...)` stays callable; the composition root
   `src/boundary-targets.ts` builds `defaultAssemblyDrivers` and Node entry points pass it (or a
   default helper wraps the existing signatures). Avoid making the browser graph import Node
   tooling; the drivers only need Node modules at execution time, which the Node assembler already
   imports.
-- Recipe shape is unchanged. Assembly fingerprints, staging paths, inventory bytes and artifacts
-  must stay byte-identical; existing assembly and cache tests are the safety net.
+- The recipe is a per-profile union discriminated by `profile` (retire-emscripten-targets phase
+  4); drivers key on that profile. Assembly fingerprints, staging paths, inventory bytes and
+  artifacts must stay byte-identical through the move, against the phase 1 pins; existing
+  assembly and cache tests are the safety net.
 
 ## Design decisions
 
@@ -70,11 +73,11 @@ interface AssemblyDriver {
 - **Gather shared helpers only where they are truly neutral.** `diag`, `invocationDiagnostic`,
   `recordTree`, `recordCompiledTree`, `materialize` entry construction and `write` move to a
   small shared module (`src/backend/boundary-assemble.ts`) if more than one driver uses them.
-  Target-specific helpers (`copyBrowserHost`, `recordEmscriptenOutputs`, `invokeC`, `invokeGo`,
-  `invokeTs`, `invokeWasmDirect`) move with their driver.
+  Target-specific helpers (`invokeC`, `invokeGo`, `invokeTs`, `invokeWasmDirect`) move with
+  their driver.
 - **Keep the current function signatures at first.** Add the registry parameter as a trailing
   optional/defaulted argument so existing callers and tests do not churn, then remove any
-  temporary switch adapters once every kind is registered.
+  temporary switch adapters once every profile is registered.
 - **Shrink the dependency allowlist.** When this lands, `src/boundary/assemble/` imports no
   backend module; `test/boundary/no-backend-imports.test.ts` removes its `assemble/` allowlist.
 - **Readiness gate.** If staging a single driver needs more than the shared helpers above, stop
@@ -99,10 +102,8 @@ Run: `bun test ./test/boundary/assemble.test.ts ./test/boundary/cache.test.ts`,
 `bun run typecheck`.
 
 ### 3. Move the C driver — simple
-Move C/Emscripten staging, invocation, browser-host copying, output recording, flags, untracked
-input rules and toolchain probe into `src/backends/c/assembly.ts`; register it. Cover
-`c-native`, `emscripten-node` and `wasm-browser`. Skip Emscripten execution lanes the machine
-cannot run and say so.
+Move C staging, invocation, output recording, flags, untracked input rules and toolchain probe
+into `src/backends/c/assembly.ts`; register it for `c-native`.
 
 Run: `bun test ./test/boundary/assemble.test.ts ./test/boundary/native.test.ts`,
 `bun run typecheck`.
@@ -137,7 +138,7 @@ Run: `bun test ./test/boundary/no-backend-imports.test.ts ./test/boundary/assemb
 
 - `src/boundary/assemble/` imports nothing from `src/backends/`, `src/concrete-ir/`,
   `src/optimized-ir/` or `src/specialize/`, and the allowlist in the dependency test is gone.
-- Adding a recipe kind means implementing one `AssemblyDriver` and registering it, with no
-  profile or kind switches in `assemble.ts` or `toolchain.ts`.
+- Adding a profile means implementing one `AssemblyDriver` and registering it, with no
+  profile switches in `assemble.ts` or `toolchain.ts`.
 - Assembly output, fingerprints, cache keys and phase 1's pinned output are byte-identical.
 - This plan is moved to `docs/done/`.

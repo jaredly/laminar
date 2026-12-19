@@ -72,7 +72,7 @@ match "abc".charList() {
             expect(cli('run', file, '--target', target, '--type-errors', 'strict')).toBe(
                 '7\nabc\n',
             );
-        for (const target of ['native', 'go', 'wasm32', 'js', 'ts'] as const) {
+        for (const target of ['native', 'go', 'js', 'ts'] as const) {
             if (target !== 'js' && target !== 'ts' && !executionEnabled(target)) continue;
             const args = ['emit', file, '--target', target, '--type-errors', 'strict'];
             const destination = join(directory, `emit-${target}`);

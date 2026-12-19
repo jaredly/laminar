@@ -14,7 +14,17 @@ const load = (file: string) => import(pathToFileURL(join(root, file)).href);
 const { typedProgram } = await load('test/backend/typed-program.ts');
 const { compileConcreteProgram } = await load('src/concrete-ir/lower-concrete.ts');
 const { emitC } = await load('src/backends/c/emit.ts');
-const { wasm32Emscripten } = await load('src/backend/target.ts');
+const { targetConfig } = await load('src/backend/target.ts');
+const measurementTarget = targetConfig({
+    schemaVersion: 1,
+    triple: 'x86_64-unknown-linux-gnu',
+    pointerBits: 64,
+    byteOrder: 'little',
+    abi: 'c11',
+    toolchain: { compiler: 'clang', version: 'measurement' },
+    runtime: 'native',
+    features: [],
+});
 const corpusHash = createHash('sha256').update(JSON.stringify(samples)).digest('hex');
 const clangVersion = objects
     ? (await run('clang', ['--version'])).stdout.split('\n')[0]
@@ -31,7 +41,7 @@ try {
                     sample = samples[index]!;
                 try {
                     const p = typedProgram(sample.source);
-                    const c = compileConcreteProgram(p, wasm32Emscripten('measurement'), [
+                    const c = compileConcreteProgram(p, measurementTarget, [
                         { unit: p.units.at(-1)!.id, arguments: [] },
                     ]);
                     const source = emitC(c);
@@ -69,7 +79,7 @@ try {
                 corpusHash,
                 clangVersion,
                 objects,
-                target: 'wasm32 C; host clang -O2 objects',
+                target: 'x86_64 C; host clang -O2 objects',
                 samples: rows,
             },
             null,

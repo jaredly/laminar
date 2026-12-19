@@ -96,37 +96,6 @@ const checkTargetProfile = (
             );
         return;
     }
-    if (profile === 'emscripten-node') {
-        if (
-            target.abi !== 'c11' ||
-            target.runtime !== 'emscripten-node' ||
-            target.toolchain.compiler !== 'emscripten'
-        )
-            diagnostics.push(
-                diag(
-                    'boundary/profile-target',
-                    `Profile emscripten-node needs the C11 ABI, emscripten-node runtime and emscripten compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
-                ),
-            );
-        return;
-    }
-    if (profile === 'wasm-browser') {
-        if (
-            target.abi !== 'c11' ||
-            target.runtime !== 'emscripten-browser' ||
-            target.toolchain.compiler !== 'emscripten' ||
-            target.triple !== 'wasm32-unknown-emscripten' ||
-            target.pointerBits !== 32 ||
-            target.byteOrder !== 'little'
-        )
-            diagnostics.push(
-                diag(
-                    'boundary/profile-target',
-                    `Profile wasm-browser needs the 32-bit little-endian wasm32 C11 ABI, emscripten-browser runtime and emscripten compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
-                ),
-            );
-        return;
-    }
     if (profile === 'ts-browser') {
         if (
             target.abi !== 'esnext' ||

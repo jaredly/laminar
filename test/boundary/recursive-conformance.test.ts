@@ -1,11 +1,10 @@
-// Platform unions 04 stage 9: one small corpus, one transcript, seven profiles, for recursive types
+// Platform unions 04 stage 9: one small corpus, one transcript, five profiles, for recursive types
 // and nominal sums. `wasm-direct-node` joined in wasm platform stage 3 phase 6: its recursive
 // nominals are named wire definitions with a depth argument (see the engine measurements below).
 //
-// A real host for each profile (a C program, a Go program, a TypeScript driver, and the C and
-// JavaScript hosts of the two Emscripten profiles) builds the same Laminar module through the
-// artifact assembler and runs the same script, mirroring `union-conformance.test.ts` and
-// `list-conformance.test.ts`:
+// A real host for each profile (a C program, a Go program and a TypeScript driver) builds the
+// same Laminar module through the artifact assembler and runs the same script, mirroring
+// `union-conformance.test.ts` and `list-conformance.test.ts`:
 //
 //   - `Tree := [Leaf(Int), Branch(List(Tree))]` (a recursive union through a list, the task's
 //     done-when) through a hosted operation that rebuilds it, with the host's own storage freed and
@@ -19,16 +18,16 @@
 //     that grows a value past the cap), and a host-built cyclic value refused instead of looped on;
 //   - a recursive value in a checked-error payload next to a real error, valid, at the cap and over it.
 //
-// Each host prints the same transcript, which is compared against one expected text, so the seven
+// Each host prints the same transcript, which is compared against one expected text, so the five
 // profiles are compared with one another and not merely each with itself. Browser profiles have no
-// executable: `ts-browser` imports the built ES module and `wasm-browser` instantiates the
-// Emscripten module and asks it for the transcript (the repository's existing browser harness).
+// executable: `ts-browser` imports the built ES module and asks it for the transcript (the
+// repository's existing browser harness).
 //
 // A profile whose toolchain is missing is skipped with a visible warning and a test title that
 // says UNAVAILABLE; a skip never counts as parity. Set LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE=1
-// (the dedicated CI job) to turn a missing toolchain into a failure. The native profiles (C, Go and
-// the Emscripten pair) run with the Laminar optimizer off and on; C also runs under the address
-// and undefined-behavior sanitizers with the matching C optimization level.
+// (the dedicated CI job) to turn a missing toolchain into a failure. The native profiles (C and
+// Go) run with the Laminar optimizer off and on; C also runs under the address and
+// undefined-behavior sanitizers with the matching C optimization level.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,15 +44,10 @@ import {
 } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
-import {
-    detectTarget,
-    detectTsBrowserTarget,
-    detectTsTarget,
-    detectWasmBrowserTarget,
-} from '@/src/backend/host.ts';
+import { detectTarget, detectTsBrowserTarget, detectTsTarget } from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { spawnSync } from 'node:child_process';
-import { C_CORPUS, C_MAIN, C_WASM, WASM_JS, cTypes } from './recursive-conformance-c-host.ts';
+import { C_CORPUS, C_MAIN, cTypes } from './recursive-conformance-c-host.ts';
 import { GO_MAIN, goTypes } from './recursive-conformance-go-host.ts';
 import { TS_DRIVER, TS_HOST } from './recursive-conformance-ts-host.ts';
 import { DIRECT_DRIVER } from './recursive-conformance-direct-host.ts';
@@ -68,15 +62,7 @@ import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 setDefaultTimeout(600_000);
 
-const PROFILES = [
-    'c-native',
-    'go-native',
-    'ts-node',
-    'emscripten-node',
-    'ts-browser',
-    'wasm-browser',
-    'wasm-direct-node',
-] as const;
+const PROFILES = ['c-native', 'go-native', 'ts-node', 'ts-browser', 'wasm-direct-node'] as const;
 type Profile = (typeof PROFILES)[number];
 
 const roots: string[] = [];
@@ -92,15 +78,10 @@ const temp = (prefix: string): string => {
 // ---------------------------------------------------------------------------------------------
 // Toolchain availability: explicit, visible, and never counted as parity.
 
-const hasEmcc = spawnSync('emcc', ['--version']).status === 0;
 const unavailable: Partial<Record<Profile, string>> = {};
 if (!backendAvailable('native') || process.platform === 'win32')
     unavailable['c-native'] = 'no C compiler (clang) on PATH';
 if (!backendAvailable('go')) unavailable['go-native'] = 'no Go toolchain on PATH';
-if (!hasEmcc) {
-    unavailable['emscripten-node'] = 'no Emscripten (emcc) on PATH';
-    unavailable['wasm-browser'] = 'no Emscripten (emcc) on PATH';
-}
 const required = !!process.env.LAMINAR_REQUIRE_RECURSIVE_CONFORMANCE;
 for (const [profile, reason] of Object.entries(unavailable)) {
     if (required)
@@ -118,18 +99,14 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         'c-native': () => detectTarget('native'),
         'go-native': () => detectTarget('go'),
         'ts-node': () => detectTsTarget(),
-        'emscripten-node': () => detectTarget('wasm32'),
         'ts-browser': () => detectTsBrowserTarget(),
-        'wasm-browser': () => detectWasmBrowserTarget(),
         'wasm-direct-node': () => wasmTarget(),
     }[profile]();
     const assembly = {
         'c-native': { sources: ['host/c/main.c'] },
-        'emscripten-node': { sources: ['host/c/main.c'] },
         'go-native': { module: 'host/go' },
         'ts-node': { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
         'ts-browser': { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
-        'wasm-browser': { sources: ['host/c/wasm.c'], module: 'host/js', entry: 'index.js' },
         // The direct profile has no assembly in this in-process fixture: the loader is imported.
         'wasm-direct-node': undefined,
     }[profile];
@@ -146,8 +123,7 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         target,
         ...(assembly ? { assembly: { root: '/assembly', profile, declaration: assembly } } : {}),
     });
-    const isC =
-        profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
+    const isC = profile === 'c-native';
     const hosted = (name: string) =>
         isC
             ? `host_h_${name}`
@@ -190,18 +166,9 @@ const file = (path: string, text: string) => ({ path, bytes: encoder.encode(text
 
 function hostFiles(profile: Profile, emitted: EmittedBoundary) {
     switch (profile) {
-        case 'c-native':
-        case 'emscripten-node': {
+        case 'c-native': {
             const types = cTypes(fileText(emitted, 'generated/bindings.h'));
             return [file('host/c/corpus.h', C_CORPUS(types)), file('host/c/main.c', C_MAIN)];
-        }
-        case 'wasm-browser': {
-            const types = cTypes(fileText(emitted, 'generated/bindings.h'));
-            return [
-                file('host/c/corpus.h', C_CORPUS(types)),
-                file('host/c/wasm.c', C_WASM),
-                file('host/js/index.js', WASM_JS),
-            ];
         }
         case 'go-native': {
             const types = goTypes(fileText(emitted, 'laminar_generated/bindings/bindings.go'));
@@ -239,9 +206,7 @@ function build(profile: Profile, optimize: boolean) {
                   optimization: optimize ? (2 as const) : (0 as const),
                   sanitizers: ['address', 'undefined'] as const,
               }
-            : profile === 'emscripten-node' || profile === 'wasm-browser'
-              ? { optimization: optimize ? (2 as const) : (0 as const) }
-              : {}),
+            : {}),
     });
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     return { emitted, artifact: result.value, destination };
@@ -273,13 +238,6 @@ async function transcriptOf(profile: Profile, optimize: boolean): Promise<string
             pathToFileURL(join(destination, 'dist/host/ts/driver.js')).href
         );
         return (module as { transcript(): string }).transcript();
-    }
-    if (profile === 'wasm-browser') {
-        const module = await import(pathToFileURL(join(destination, 'dist/index.js')).href);
-        const corpus = await (
-            module as { createCorpus(): Promise<{ transcript(): string }> }
-        ).createCorpus();
-        return corpus.transcript();
     }
     const run = runArtifact(artifact, { environment: process.env });
     if (!run.ok) throw Error(JSON.stringify(run.diagnostics, null, 2));

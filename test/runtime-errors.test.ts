@@ -1,7 +1,8 @@
 import { expect, it } from 'bun:test';
 import { checkSource, compileSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 const cases = [
     ['DivisionByZero', 'DivisionByZero'],
@@ -35,7 +36,7 @@ for (const [type, value] of cases) {
     it(`represents and catches the runtime contract ${type}`, () => {
         expect(executeTypedProgram(checkSource(source))).toBe(42);
         // Exercise union erasure, representations, and both existing compiled error ABIs.
-        for (const target of [goTarget('test'), wasm32Emscripten('node')])
+        for (const target of [goTarget('test'), cTestTarget('node')])
             expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
     });
 }

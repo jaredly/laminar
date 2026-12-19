@@ -187,7 +187,7 @@ type Options = {
 };
 
 const targetFor = (profile: BoundaryProfile) =>
-    profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser'
+    profile === 'c-native'
         ? cNativeTarget
         : profile === 'go-native'
           ? goNativeTarget
@@ -663,7 +663,7 @@ fn g(x) { Probe.f(x) }
 // ---------------------------------------------------------------------------------------------
 
 describe('reference interface is unavailable where it cannot exist', () => {
-    for (const profile of ['c-native', 'go-native', 'emscripten-node', 'wasm-browser'] as const)
+    for (const profile of ['c-native', 'go-native'] as const)
         it(`refuses ABI 3 on ${profile}`, () => {
             const result = fixture({ ...SMALL, profile }).validate();
             expect(result.ok).toBe(false);

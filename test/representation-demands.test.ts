@@ -6,12 +6,12 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { emitC } from '../src/backends/c/emit.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 function concrete(source: string) {
     const p = typedProgram(source);
     return JSON.parse(
         JSON.stringify(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         ),

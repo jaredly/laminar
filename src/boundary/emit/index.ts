@@ -48,11 +48,11 @@ export function emitBoundary(
     targets: BoundaryTargets,
     options: EmitOptions = {},
 ): EmittedBoundary {
-    const section = boundary.assemblySection?.section;
+    const assembly = boundary.assemblySection;
     // Only the direct Wasm profile lowers with an arena bound; it changes the emitted module.
     const maxMemoryPages =
-        section?.kind === 'wasm-direct-node' || section?.kind === 'wasm-direct-browser'
-            ? section.maxMemoryPages
+        assembly?.profile === 'wasm-direct-node' || assembly?.profile === 'wasm-direct-browser'
+            ? assembly.section.maxMemoryPages
             : undefined;
     const loweringFingerprint = `sha256:${stableHash(
         canonicalJson({
@@ -82,7 +82,8 @@ export function emitBoundary(
         null,
         2,
     );
-    const assets: readonly AssemblyAsset[] = section?.assets ?? boundary.assembly?.assets ?? [];
+    const assets: readonly AssemblyAsset[] =
+        assembly?.section.assets ?? boundary.assembly?.assets ?? [];
     // Generated schema modules are staged for the profiles that consume them. They join the
     // recipe's generated inputs, so a schema change invalidates the build even when the Laminar
     // program is unchanged; native profiles stage none and are keyed by the fingerprint only.

@@ -11,7 +11,8 @@ import { graphNodes, walkProgram } from '@/src/optimized-ir/walk.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
-import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { expectRun, selectedBackends } from '../backend/backends.ts';
 import { differential } from './observations.ts';
 import { witnesses } from './fixtures.ts';
@@ -222,7 +223,7 @@ test('the verifier rejects illegal reads, moved slots and forged copy contracts'
 test('verified expansion feeds linear while canonical reads feed concrete and selected backends', async () => {
     const source = witnesses[0]!.source;
     expect(compileLinear(source)).toBeDefined();
-    for (const target of [goTarget('test'), wasm32Emscripten('test')]) {
+    for (const target of [goTarget('test'), cTestTarget('test')]) {
         const result = compileSource(source, { target });
         expect(reads(result.optimized.body)).toHaveLength(2);
         expect(result.code.length).toBeGreaterThan(0);

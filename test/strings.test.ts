@@ -1,7 +1,8 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { cBytes } from '../src/backends/c/strings.ts';
@@ -12,7 +13,7 @@ import { grammar } from '../src/frontend/laminar-parser.ts';
 import { syntax } from '../src/frontend/laminar-syntax.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
-const compile = (source: string, target = wasm32Emscripten('test')) => {
+const compile = (source: string, target = cTestTarget('test')) => {
     const p = typedProgram(source);
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);
 };

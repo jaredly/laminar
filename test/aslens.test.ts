@@ -2,7 +2,7 @@ import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { aslensSamples } from './backend/aslens-samples.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { verifyRepresentations } from '../src/representations/verify-representations.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
@@ -33,7 +33,7 @@ for (const sample of aslensSamples)
         const artifact = JSON.parse(JSON.stringify(typedProgram(sample.source)));
         verifyTypedProgram(artifact);
         expect(executeTypedProgram(artifact)).toEqual(sample.expected);
-        const specialized = specializeProgram(artifact, wasm32Emscripten('test'), [
+        const specialized = specializeProgram(artifact, cTestTarget('test'), [
             { unit: artifact.units.at(-1)!.id, arguments: [] },
         ]);
         const detached = JSON.parse(JSON.stringify(specialized.program));
@@ -41,7 +41,7 @@ for (const sample of aslensSamples)
         expect(executeTypedProgram(detached)).toEqual(sample.expected);
         const analysis = JSON.parse(JSON.stringify(inferRepresentations(specialized)));
         verifyRepresentations(JSON.parse(JSON.stringify(specialized)), analysis);
-        const concrete = compileConcreteProgram(artifact, wasm32Emscripten('test'), [
+        const concrete = compileConcreteProgram(artifact, cTestTarget('test'), [
             { unit: artifact.units.at(-1)!.id, arguments: [] },
         ]);
         verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
@@ -158,7 +158,7 @@ it('independently rejects redirecting the final backing transfer', () => {
 });
 
 it('independently rejects changed concrete backing', () => {
-    const target = wasm32Emscripten('test');
+    const target = cTestTarget('test');
     const program = typedProgram(aslensSamples[0].source);
     const concrete = structuredClone(
         compileConcreteProgram(program, target, [

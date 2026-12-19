@@ -5,7 +5,8 @@ import { vectorFailures } from './backend/vector-samples.ts';
 import { corpusBackends, expectRun } from './backend/backends.ts';
 import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 // The sharded corpus tests cover the other backends. The linear corpus and its
 // rejection ratchet live in linear-corpus.test.ts; retain its failure cases here.
@@ -68,6 +69,6 @@ describe('backend restrictions', () => {
                 }
                 return 'compiled';
             };
-            expect([code(wasm32Emscripten('test')), code(goTarget('test'))]).toEqual([r.c, r.go]);
+            expect([code(cTestTarget('test')), code(goTarget('test'))]).toEqual([r.c, r.go]);
         });
 });

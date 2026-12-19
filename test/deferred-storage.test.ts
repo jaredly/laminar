@@ -7,19 +7,19 @@ import { typedProgram } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 for (const sample of deferredStorageSamples)
     it(sample.name, () => {
         const p = typedProgram(sample.source);
         expect(executeTypedProgram(p)).toEqual(sample.expected);
-        const specialized = specializeProgram(p, wasm32Emscripten('test'), [
+        const specialized = specializeProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
         expect(executeTypedProgram(specialized.program)).toEqual(sample.expected);
         const c = JSON.parse(
             JSON.stringify(
-                compileConcreteProgram(p, wasm32Emscripten('test'), [
+                compileConcreteProgram(p, cTestTarget('test'), [
                     { unit: p.units.at(-1)!.id, arguments: [] },
                 ]),
             ),
@@ -33,7 +33,7 @@ function concrete(
     const p = typedProgram(source);
     return JSON.parse(
         JSON.stringify(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         ),
@@ -65,7 +65,7 @@ it('normalizes deferred replacement of divergent storage', () => {
     const p = typedProgram(source);
     expect(executeTypedProgram(p)).toEqual(2);
     expect(() =>
-        compileConcreteProgram(p, wasm32Emscripten('test'), [
+        compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]),
     ).not.toThrow();
@@ -90,7 +90,7 @@ for (const condition of ['true', 'false'])
         const p = typedProgram(source);
         expect(executeTypedProgram(p)).toEqual([condition === 'true' ? 9 : 3, true]);
         expect(() =>
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         ).not.toThrow();
@@ -111,7 +111,7 @@ it('normalizes distinct cleanup callable provenance with matching result types',
     const p = typedProgram(source);
     expect(executeTypedProgram(p)).toEqual([9, true]);
     expect(() =>
-        compileConcreteProgram(p, wasm32Emscripten('test'), [
+        compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]),
     ).not.toThrow();
@@ -152,7 +152,7 @@ it('completes callee-local replacement restoration before escape', () => {
     const p = typedProgram(source);
     expect(executeTypedProgram(p)).toEqual([1, true]);
     expect(() =>
-        compileConcreteProgram(p, wasm32Emscripten('test'), [
+        compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]),
     ).not.toThrow();

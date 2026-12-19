@@ -84,9 +84,6 @@ C/native, Go/native, TypeScript/Node (`ts-node`) and direct Wasm (`wasm-direct-n
 are available here. The TypeScript adapter imports hosted operations from its host module and
 compiles with the checkout's pinned TypeScript compiler. The direct Wasm adapter uses authored
 ESM in `host/wasm/`: no host compilation is involved, and only Node is needed to run the host.
-Emscripten Node has a separate profile and product path but is not advertised
-by this example until a usable local `emcc` can run the shared corpus; application-type derivation
-remains the next phase of the parent plan.
 
 ## Verification
 
@@ -128,7 +125,7 @@ application and checked-error behavior match the C and Go adapters.
 
 `--target wasm` selects the direct Wasm adapter. `emit` and `build` write
 `laminar_generated/program.wasm` plus the generated loader and stage the authored
-`host/wasm/*.mjs` files; neither compiles host code nor needs clang, Go, `tsc` or `emcc`. Only
+`host/wasm/*.mjs` files; neither compiles host code nor needs clang, Go or `tsc`. Only
 `run` needs Node, to execute the host. The driver maps a hosted `OutputFailed` to 74 and every
 unexpected loader failure to 70, matching the other adapters.
 

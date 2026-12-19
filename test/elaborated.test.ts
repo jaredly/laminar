@@ -6,12 +6,8 @@ import { Checker } from '../src/frontend/check.ts';
 import type { Elaboration, SemanticType } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { elaborateSource } from './backend/typed-program.ts';
-import {
-    BackendDiagnostic,
-    targetConfig,
-    targetKey,
-    wasm32Emscripten,
-} from '../src/backend/target.ts';
+import { BackendDiagnostic, targetConfig, targetKey } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
@@ -228,7 +224,7 @@ for (const sample of backendCorpus)
     });
 
 it('keys concrete caches by explicit target data rather than the build host', () => {
-    const wasm = wasm32Emscripten('test-version');
+    const wasm = cTestTarget('test-version');
     const native = targetConfig({
         ...wasm,
         triple: 'aarch64-apple-darwin',
@@ -240,7 +236,7 @@ it('keys concrete caches by explicit target data rather than the build host', ()
     expect(targetKey({ ...wasm, features: ['b', 'a', 'b'] })).toBe(
         targetKey({ ...wasm, features: ['a', 'b'] }),
     );
-    expect(() => targetConfig({ ...wasm, pointerBits: 64 })).toThrow(BackendDiagnostic);
+    expect(() => targetConfig({ ...wasm, pointerBits: 16 as 32 })).toThrow(BackendDiagnostic);
     expect(() =>
         targetConfig({ ...native, toolchain: { ...native.toolchain, version: '' } }),
     ).toThrow(BackendDiagnostic);

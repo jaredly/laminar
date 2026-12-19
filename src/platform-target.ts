@@ -3,7 +3,6 @@ import {
     goTarget,
     targetConfig,
     tsTarget,
-    wasm32Emscripten,
     wasmTarget,
     type TargetConfig,
 } from './backend/target.ts';
@@ -15,17 +14,15 @@ export function profileForTarget(target: string): BoundaryProfile {
     if (target === 'native') return 'c-native';
     if (target === 'go') return 'go-native';
     if (target === 'ts') return 'ts-node';
-    if (target === 'wasm32') return 'emscripten-node';
     if (target === 'ts-browser') return 'ts-browser';
-    if (target === 'wasm-browser') return 'wasm-browser';
-    // The direct (non-Emscripten) Wasm backend, with an authored Node host module.
+    // The direct Wasm backend, with an authored Node host module.
     if (target === 'wasm') return 'wasm-direct-node';
     // The same backend as an embedded browser product: a page imports it and passes the bytes.
     if (target === 'wasm-direct-browser') return 'wasm-direct-browser';
     throw new CompileError(
         'usage',
         'platform/unsupported-target',
-        `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser, wasm or wasm-direct-browser, not ${target}`,
+        `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${target}`,
     );
 }
 
@@ -37,10 +34,6 @@ export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
             return tsTarget(version);
         case 'ts-browser':
             return tsTarget(version, { features: ['browser'] });
-        case 'wasm-browser':
-            return wasm32Emscripten(version, 'emscripten-browser');
-        case 'emscripten-node':
-            return wasm32Emscripten(version);
         case 'go-native':
             return goTarget(version);
         case 'wasm-direct-node':

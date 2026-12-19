@@ -19,9 +19,11 @@ export const tsBoundaryTarget: BoundaryTarget = {
     profiles: ['ts-node', 'ts-browser'],
     emit(boundary, ctx): TargetEmission {
         const { options, sharedRecipe: shared } = ctx;
-        const section = boundary.assemblySection?.section;
+        const assembly = boundary.assemblySection;
         const ts =
-            section?.kind === 'ts-node' || section?.kind === 'ts-browser' ? section : undefined;
+            assembly?.profile === 'ts-node' || assembly?.profile === 'ts-browser'
+                ? assembly.section
+                : undefined;
         const browser = boundary.profile === 'ts-browser';
         // TypeScript host sources keep their declared layout: relative imports in authored
         // host modules are resolved from these exact paths after compilation.
@@ -48,8 +50,7 @@ export const tsBoundaryTarget: BoundaryTarget = {
         const stagedEntry = joinRelative(moduleStage, entry);
         const recipe: AssemblyRecipe = {
             schemaVersion: shared.schemaVersion,
-            kind: browser ? 'ts-browser' : 'ts-node',
-            profile: shared.profile,
+            profile: browser ? 'ts-browser' : 'ts-node',
             targetKey: shared.targetKey,
             abiVersion: shared.abiVersion,
             generatorVersion: shared.generatorVersion,
@@ -82,8 +83,11 @@ export function emitTsBoundarySource(
 ) {
     if (!isTsProfile(boundary.profile))
         throw Error(`Cannot emit TypeScript boundary source for profile ${boundary.profile}`);
-    const section = boundary.assemblySection?.section;
-    const ts = section?.kind === 'ts-node' || section?.kind === 'ts-browser' ? section : undefined;
+    const assembly = boundary.assemblySection;
+    const ts =
+        assembly?.profile === 'ts-node' || assembly?.profile === 'ts-browser'
+            ? assembly.section
+            : undefined;
     const operations = ts?.operations;
     const reference = isReferenceAbi(boundary.abiVersion)
         ? planReferenceBoundary(boundary)

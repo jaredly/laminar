@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { detectTarget } from '../src/backend/host.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import {
     buildCompiled,
@@ -51,11 +52,11 @@ for (const backend of selectedBackends().filter((b) => b !== 'reference'))
             },
         );
 
-// Wasm builds the same C through Emscripten.
+// The C target emits the same throws programs.
 for (const sample of throwsSamples)
-    it(`emits C for wasm: ${sample.name}`, () => {
+    it(`emits C: ${sample.name}`, () => {
         expect(() =>
-            compileSource(checkedEntry(sample.source), { target: wasm32Emscripten('test') }),
+            compileSource(checkedEntry(sample.source), { target: cTestTarget('test') }),
         ).not.toThrow();
     });
 
@@ -233,7 +234,7 @@ it('adds nothing to the instance of a function whose callback cannot throw', () 
         (s) => s.name === 'one higher-order function with a pure and a throwing callback',
     )!;
     const { code } = compileSource(checkedEntry(sample.source), {
-        target: wasm32Emscripten('test'),
+        target: cTestTarget('test'),
     });
     const instances = [...code.matchAll(/^(\w+) (twice\w*)\(.*\) \{\n([\s\S]*?)^\}/gm)].map(
         ([, result, , body]) => ({ result: result!, body: body! }),
@@ -259,7 +260,7 @@ describe('what cannot be compiled yet', () => {
     };
     const throwing = '// laminar: dual\nfn f(n) { if n > 5 then throw Big else n * 1 }';
     const library = (source: string) => () =>
-        compileLibrary(source, { target: wasm32Emscripten('test'), exports: [{ name: 'f' }] });
+        compileLibrary(source, { target: cTestTarget('test'), exports: [{ name: 'f' }] });
 
     it('a host export that can throw', () => {
         expect(rejection(library(throwing))).toBe('unsupported-export');

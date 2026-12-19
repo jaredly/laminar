@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CompileError, compileLibrary } from './backend/checked-source.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 const source = `fn inc(x) {x + 1}
 greet :: (String) => String
@@ -28,7 +29,7 @@ fn id(x) x`;
 const exports = ['inc', 'greet', 'range', 'sum', 'pick', 'count', 'twice', 'first', 'noop'].map(
     (name) => ({ name }),
 );
-const library = () => compileLibrary(source, { target: wasm32Emscripten('test'), exports });
+const library = () => compileLibrary(source, { target: cTestTarget('test'), exports });
 const failure = (work: () => unknown) => {
     try {
         work();
@@ -61,7 +62,7 @@ it('declares a host ABI for scalars, buffers and handles', () => {
 });
 
 it('diagnoses exports without a host contract', () => {
-    const target = wasm32Emscripten('test');
+    const target = cTestTarget('test');
     expect(
         failure(() => compileLibrary(source, { target, exports: [{ name: 'nope' }] })).code,
     ).toBe('unknown-export');
@@ -163,72 +164,6 @@ delete env.C_INCLUDE_PATH;
     60000,
 );
 
-const emcc = executionEnabled('wasm32');
-(emcc ? it : it.skip)(
-    'refreshes Wasm memory views after an export grows memory',
-    () => {
-        const directory = mkdtempSync(join(tmpdir(), 'laminar-wasm-host-'));
-        buildHost(directory);
-        const exported = [
-            '_laminar_greet',
-            '_laminar_string_data',
-            '_laminar_string_length',
-            '_laminar_string_free',
-            '_laminar_live_allocations',
-            '_malloc',
-            '_free',
-        ];
-        const build = spawnSync(
-            'emcc',
-            [
-                '-std=c11',
-                '-Wall',
-                '-Wextra',
-                '-Werror',
-                'laminar.c',
-                '-o',
-                'laminar.js',
-                '-sENVIRONMENT=node',
-                '-sMODULARIZE',
-                '-sALLOW_MEMORY_GROWTH=1',
-                `-sEXPORTED_FUNCTIONS=${exported.join(',')}`,
-                '-sEXPORTED_RUNTIME_METHODS=HEAPU8',
-            ],
-            { cwd: directory, encoding: 'utf8', env: { ...env, SDKROOT: undefined } },
-        );
-        expect(build.status).toBe(0);
-        writeFileSync(
-            join(directory, 'host.cjs'),
-            `const create = require('./laminar.js');
-create().then((m) => {
-    const size = 24 << 20;
-    const input = m._malloc(size);
-    m.HEAPU8.fill(120, input, input + size);
-    const before = m.HEAPU8;
-    // The export copies its input and builds a larger result, growing memory.
-    const result = m._laminar_greet(input, size);
-    m._free(input);
-    const grew = before.byteLength === 0 || before.buffer !== m.HEAPU8.buffer;
-    // Views taken before the call are stale; read through the current one.
-    const data = m._laminar_string_data(result), length = m._laminar_string_length(result);
-    const text = Buffer.from(m.HEAPU8.subarray(data, data + 8)).toString();
-    m._laminar_string_free(result);
-    console.log(JSON.stringify({ grew, length, text, live: m._laminar_live_allocations() }));
-});
-`,
-        );
-        const run = spawnSync('node', ['host.cjs'], { cwd: directory, encoding: 'utf8' });
-        expect(JSON.parse(run.stdout)).toEqual({
-            grew: true,
-            length: (24 << 20) + 3,
-            text: 'hi xxxxx',
-            live: 0,
-        });
-        rmSync(directory, { recursive: true });
-    },
-    120000,
-);
-
 it('emits a library and header from the command line', () => {
     const directory = mkdtempSync(join(tmpdir(), 'laminar-lib-cli-'));
     const file = join(directory, 'lib.lm');
@@ -290,7 +225,7 @@ const memberExports = [
     'Point.Names.count',
 ].map((name) => ({ name }));
 const memberLibrary = () =>
-    compileLibrary(members, { target: wasm32Emscripten('test'), exports: memberExports });
+    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports });
 
 it('exports members and constants under symbols without dots', () => {
     const { header, code } = memberLibrary();
@@ -316,7 +251,7 @@ it('refuses two exports that would take one default symbol', () => {
 type A_b := Int
 impl A { fn b_c() { 1 } }
 impl A_b { fn c() { 2 } }`;
-    const target = wasm32Emscripten('test');
+    const target = cTestTarget('test');
     expect(
         failure(() =>
             compileLibrary(source, { target, exports: [{ name: 'A.b_c' }, { name: 'A_b.c' }] }),
@@ -341,7 +276,7 @@ fn other() { G_R.{n: 2} }`;
     expect(
         failure(() =>
             compileLibrary(source, {
-                target: wasm32Emscripten('test'),
+                target: cTestTarget('test'),
                 exports: [{ name: 'G.make' }, { name: 'other' }],
             }),
         ).message,

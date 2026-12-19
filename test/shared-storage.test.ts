@@ -13,7 +13,7 @@ import {
 } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import type { ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
 
@@ -21,7 +21,7 @@ const compile = (source: string, optimize = false): ConcreteProgram => {
     const p = checkSource(checkedEntry(source), { mode: 'dual' });
     return compileConcreteProgram(
         p,
-        wasm32Emscripten('test'),
+        cTestTarget('test'),
         [{ unit: p.units.at(-1)!.id, arguments: [] }],
         { optimization: { optimize } },
     );

@@ -3,7 +3,8 @@ import { expect, it } from 'bun:test';
 import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 const failures: [string, string][] = [
     ['1 / 0', 'DivisionByZero'],
@@ -37,7 +38,7 @@ for (const [expression, pattern] of failures) {
     const text = source(expression, pattern);
     it(`checks and catches ${expression}`, () => {
         expect(executeTypedProgram(checkSource(text))).toBe(42);
-        for (const target of [goTarget('test'), wasm32Emscripten('test')])
+        for (const target of [goTarget('test'), cTestTarget('test')])
             expect(compileSource(text, { target }).code.length).toBeGreaterThan(0);
     });
     for (const backend of selectedBackends().filter((b) => b !== 'reference'))

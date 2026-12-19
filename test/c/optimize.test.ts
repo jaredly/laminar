@@ -1,7 +1,7 @@
 import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { wasm32Emscripten } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { emitC } from '@/src/backends/c/emit.ts';
 import { buildAndRun } from '@/src/backends/c/build.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
@@ -15,7 +15,7 @@ const samples = [
 
 for (const [name, source, expected] of samples) {
     it(`unit environment optimization: ${name}`, async () => {
-        const { concrete } = compileSource(source, { target: wasm32Emscripten('test') });
+        const { concrete } = compileSource(source, { target: cTestTarget('test') });
         const before = JSON.stringify(concrete);
         const baseline = emitC(concrete);
         const optimized = emitC(concrete, { optimize: true });
@@ -37,10 +37,6 @@ for (const [name, source, expected] of samples) {
                     expected,
                 ]);
             }
-            if (executionEnabled('wasm32'))
-                expect(
-                    await buildAndRun(code, { compiler: 'emcc', wasm: true, optimize: true }),
-                ).toEqual([expected]);
         }
     }, 60000);
 }

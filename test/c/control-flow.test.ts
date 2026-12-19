@@ -8,11 +8,10 @@ import { checkedEntry, successfulValue } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
-import { wasm32Emscripten } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 
-const compile = (source: string) =>
-    compileSource(source, { target: wasm32Emscripten('test') }).code;
+const compile = (source: string) => compileSource(source, { target: cTestTarget('test') }).code;
 const execute = executionEnabled('native') ? it : it.skip;
 const body = (code: string, name: string) => {
     const start = code.search(new RegExp(`^\\S+ ${name}\\(void \\*environment[^;]*\\{$`, 'm'));

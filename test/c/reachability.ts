@@ -1,5 +1,5 @@
 import { compileSource } from '../backend/checked-source.ts';
-import { wasm32Emscripten } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { samples } from '../backend/execution-samples.ts';
 import { batchOf } from '../backend/batches.ts';
 
@@ -24,7 +24,7 @@ export function checkReachability(batch: number) {
     for (const sample of batchOf(samples, batch)) {
         let code: string;
         try {
-            code = compileSource(sample.source, { target: wasm32Emscripten('test') }).code;
+            code = compileSource(sample.source, { target: cTestTarget('test') }).code;
         } catch {
             continue; // not every sample targets C
         }

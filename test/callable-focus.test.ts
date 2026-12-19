@@ -4,7 +4,7 @@ import { typedProgram } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 for (const sample of callableFocusSamples)
     it(sample.name, () => {
@@ -12,7 +12,7 @@ for (const sample of callableFocusSamples)
         expect(executeTypedProgram(p)).toEqual(sample.expected);
         const c = JSON.parse(
             JSON.stringify(
-                compileConcreteProgram(p, wasm32Emscripten('test'), [
+                compileConcreteProgram(p, cTestTarget('test'), [
                     { unit: p.units.at(-1)!.id, arguments: [] },
                 ]),
             ),
@@ -25,7 +25,7 @@ function concrete(source = callableFocusSamples[0]!.source) {
     const p = typedProgram(source);
     return JSON.parse(
         JSON.stringify(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         ),

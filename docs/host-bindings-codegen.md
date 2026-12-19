@@ -207,7 +207,7 @@ ordered payload types in the canonical wire fingerprint, so source order never c
 renamed case does. Wire unions are named `lm_u_<sha256>` (C), `LmU_<sha256>` (Go) and `LmU_<sha256>`
 (TypeScript); checked-error rows keep `lm_e_`/`LmE_` and their own, independent numbering.
 
-- **C** (`c-native`, `emscripten-node`, `wasm-browser`; the Emscripten profiles use the same header). A
+- **C** (`c-native`). A
   tagged struct, `uint32_t tag` plus `union { struct { ... } c<n>; ... } as` where `c<n>` is the case's
   number and fields are `v0`, `v1`, ... A nullary case is `struct { uint8_t reserved; }` (strict C11
   forbids an empty struct). `bindings.h` declares, per union: an enum of `LM_U_<FP>_TAG_<Case>` constants; per
@@ -284,8 +284,10 @@ Bool accepts only 0/1 in C.
   `files`. Stage 3 stages these relative paths verbatim, then stages host sources and assets
   derived from the validated assembly declaration.
 - The recipe carries `profile`, `targetKey`, ABI/generator versions and fingerprint, `output`,
-  `bindings`, `assets`, generated file hashes and `additionalFingerprints`. C adds `sources`,
-  `sourceRoots` and `includeRoots`; Go adds `module`.
+  `bindings`, `assets`, generated file hashes and `additionalFingerprints`. `profile` is the
+  discriminant of the recipe union (there is no separate `kind`): C adds `sources`, `sourceRoots`
+  and `includeRoots`; Go adds `module`; the TypeScript and direct Wasm profiles add `module`,
+  `entry` and optional `operations` (direct Wasm also records `bridgeVersion`).
 - Without an assembly declaration, C sources/roots contain generated inputs and the Go module is
   `"."`. With a declaration, emission includes the selected host source/module declarations.
 - Generated `.c`/`.go` files must be compiled together with their bindings; C needs the

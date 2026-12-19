@@ -3,7 +3,7 @@ import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { readFileSync, realpathSync } from 'node:fs';
 import { CompileError, checkSource, compileSource } from '../backend/checked-source.ts';
-import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { goTarget } from '@/src/backend/target.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { emitProject, prepareProject } from '@/src/platform-project.ts';
@@ -104,9 +104,6 @@ it('is only a Go feature for now', () => {
     expect(() => compileSource(source, { target: detectTarget('native') })).toThrow(
         'spawn has no C implementation',
     );
-    expect(() =>
-        compileSource(source, { target: wasm32Emscripten('test', 'emscripten-node') }),
-    ).toThrow('spawn has no C implementation');
 });
 
 it('keeps a server accept loop a loop', () => {

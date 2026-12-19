@@ -646,9 +646,6 @@ export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostC
     go: ['stdout', 'stdin', 'files', 'threads', 'network'],
     // The JS/TS runtime provides cooperative tasks and channels, not OS threads.
     js: ['stdout', 'stdin', 'files', 'network', 'threads'],
-    'emscripten-node': ['stdout', 'stdin', 'files'],
-    // Browser builds have console output but no synchronous line input.
-    'emscripten-browser': ['stdout'],
 };
 
 /** Strip the `native/` definition prefix used in typed IR. */

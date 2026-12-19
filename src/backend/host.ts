@@ -5,13 +5,12 @@ import {
     goTarget,
     targetConfig,
     tsTarget,
-    wasm32Emscripten,
     type TargetConfig,
 } from './target.ts';
 
 /** Target selections the compiler command understands. */
-export type TargetName = 'native' | 'wasm32' | 'go';
-export const targetNames: readonly TargetName[] = ['native', 'wasm32', 'go'];
+export type TargetName = 'native' | 'go';
+export const targetNames: readonly TargetName[] = ['native', 'go'];
 
 const tool = (command: string, args: string[]) => {
     const result = spawnSync(command, args, { encoding: 'utf8' });
@@ -47,8 +46,6 @@ export function detectTarget(name: TargetName): TargetConfig {
                 features: [],
             });
         }
-        case 'wasm32':
-            return wasm32Emscripten(tool('emcc', ['--version']));
         case 'go':
             return goTarget(tool('go', ['version']));
         default:
@@ -71,9 +68,4 @@ export function detectTsBrowserTarget(): TargetConfig {
     const require = createRequire(import.meta.url);
     const version = (require('typescript/package.json') as { version: string }).version;
     return tsTarget(version, { features: ['browser'] });
-}
-
-/** Emscripten targeting a browser page rather than Node. */
-export function detectWasmBrowserTarget(): TargetConfig {
-    return wasm32Emscripten(tool('emcc', ['--version']), 'emscripten-browser');
 }

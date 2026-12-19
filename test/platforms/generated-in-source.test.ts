@@ -143,7 +143,7 @@ describe('generated files in the platform source tree', () => {
         const project = prepareProject(w.request('go', { resolveTarget: () => goNativeTarget }));
         expect(project.profile).toBe('go-native');
         const emitted = emitProject(project);
-        expect(emitted.recipe.kind).toBe('go-native');
+        expect(emitted.recipe.profile).toBe('go-native');
         const artifact = emitArtifact(project, {
             destination: w.destination('out'),
             cache: noCache,
@@ -285,7 +285,7 @@ describe('writeGeneratedSources', () => {
         expect(existsSync(missing)).toBe(false);
         const empty = {
             files: [] as EmittedBoundary['files'],
-            recipe: { kind: 'ts-node' } as EmittedBoundary['recipe'],
+            recipe: { profile: 'ts-node' } as EmittedBoundary['recipe'],
         } as unknown as EmittedBoundary;
         expect(generatedSourceFiles(empty)).toEqual([]);
     });

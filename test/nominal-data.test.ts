@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
@@ -11,7 +11,7 @@ import {
 } from '../src/concrete-ir/layout-definitions.ts';
 import { irCon } from '../src/typed-ir/typed-ir.ts';
 
-const target = wasm32Emscripten('test');
+const target = cTestTarget('test');
 const tree = 'type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]\n';
 const compile = (source: string) => {
     const p = typedProgram(source);

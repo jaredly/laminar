@@ -4,7 +4,8 @@ import { backendCorpus } from './backend/corpus.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { lowerConcreteProgram, compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
-import { wasm32Emscripten, BackendDiagnostic } from '../src/backend/target.ts';
+import { BackendDiagnostic } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { ConcreteLayoutTable } from '../src/concrete-ir/concrete-layouts.ts';
 import type {
@@ -12,7 +13,7 @@ import type {
     ConcreteBlock,
     ConcreteInstruction,
 } from '../src/concrete-ir/concrete-ir.ts';
-const target = wasm32Emscripten('test');
+const target = cTestTarget('test');
 function compile(text: string, specializeLenses?: readonly string[]) {
     const p = typedProgram(text);
     const semantic = specializeProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);

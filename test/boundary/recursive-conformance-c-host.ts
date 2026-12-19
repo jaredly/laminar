@@ -1,4 +1,4 @@
-// The C host of recursive-conformance.test.ts, shared by c-native, emscripten-node and wasm-browser.
+// The C host of recursive-conformance.test.ts, for the c-native profile.
 // It prints the one transcript the other profiles print (see the test for the script).
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
@@ -593,25 +593,5 @@ int main(void) {
     int status = corpus();
     fputs(transcript, stdout);
     return status;
-}
-`;
-
-export const C_WASM = `#include "corpus.h"
-#include <emscripten.h>
-EMSCRIPTEN_KEEPALIVE const char *corpus_transcript(void) { return corpus() == 0 ? transcript : "FAILED"; }
-`;
-
-export const WASM_JS = `import createLaminarModule from './program.js';
-export async function createCorpus(options = {}) {
-    const module = await createLaminarModule(options);
-    return {
-        transcript: () => {
-            // The module's own bytes: the only exported runtime views are HEAPU8 and ccall.
-            const start = module._corpus_transcript();
-            let end = start;
-            while (module.HEAPU8[end] !== 0) end++;
-            return new TextDecoder().decode(module.HEAPU8.subarray(start, end));
-        },
-    };
 }
 `;

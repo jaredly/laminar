@@ -41,14 +41,12 @@ export const invalid = <T>(...diagnostics: BoundaryDiagnostic[]): Validation<T> 
 /** The compiler-defined profiles this project implements (stage 2 renders their bindings). */
 export type BoundaryProfile =
     | 'c-native'
-    | 'emscripten-node'
     | 'go-native'
     | 'ts-node'
     | 'ts-browser'
-    | 'wasm-browser'
     /**
-     * The direct (non-Emscripten) Wasm backend driven by an authored Node host module. Its host
-     * side is JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
+     * The direct Wasm backend driven by an authored Node host module. Its host side is
+     * JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
      * interface: it supports only boundary ABI 1.
      */
     | 'wasm-direct-node'
@@ -61,9 +59,9 @@ export type BoundaryProfile =
 
 /** Browser profiles produce embedded modules a page imports; they are never run directly. */
 export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'ts-browser' || profile === 'wasm-browser' || profile === 'wasm-direct-browser';
+    profile === 'ts-browser' || profile === 'wasm-direct-browser';
 
-/** The direct (non-Emscripten) Wasm profiles: one backend, one bridge, two host environments. */
+/** The direct Wasm profiles: one backend, one bridge, two host environments. */
 export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
     profile === 'wasm-direct-node' || profile === 'wasm-direct-browser';
 
@@ -71,9 +69,8 @@ export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
 export const isTsProfile = (profile: BoundaryProfile): boolean =>
     profile === 'ts-node' || profile === 'ts-browser';
 
-/** Profiles whose foreign side is C (native executables and both Emscripten flavors). */
-export const isCProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
+/** Profiles whose foreign side is C (native executables). */
+export const isCProfile = (profile: BoundaryProfile): boolean => profile === 'c-native';
 
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
@@ -112,7 +109,6 @@ export type AssemblyInput = {
 
 /** A validated c-native assembly declaration. Paths are relative to the assembly root. */
 export type AssemblyCNativeSection = {
-    readonly kind: 'c-native';
     readonly sources: readonly string[];
     readonly sourceRoots: readonly string[];
     readonly includeRoots: readonly string[];
@@ -123,7 +119,6 @@ export type AssemblyCNativeSection = {
 
 /** A validated go-native assembly declaration. Paths are relative to the assembly root. */
 export type AssemblyGoNativeSection = {
-    readonly kind: 'go-native';
     /** The module root (containing `go.mod`), relative to the assembly root. */
     readonly module: string;
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
@@ -132,13 +127,13 @@ export type AssemblyGoNativeSection = {
 };
 
 /**
- * A validated ts-node assembly declaration. The host module is a directory of TypeScript
- * sources; `entry` names the host-owned driver inside it, and `operations` names the module
- * exporting foreign hosted-operation implementations. `operations` is required whenever the
- * platform declares foreign hosted operations, so the driver is never imported as a library.
+ * A validated ts-node or ts-browser assembly declaration. The host module is a directory of
+ * TypeScript sources; `entry` names the host-owned driver inside it, and `operations` names the
+ * module exporting foreign hosted-operation implementations. `operations` is required whenever
+ * the platform declares foreign hosted operations, so the driver is never imported as a library.
+ * The profile is the discriminant: a ts-browser entry is imported by the page, not launched.
  */
-export type AssemblyTSNodeSection = {
-    readonly kind: 'ts-node';
+export type AssemblyTSSection = {
     readonly module: string;
     readonly entry: string;
     readonly operations?: string;
@@ -148,34 +143,13 @@ export type AssemblyTSNodeSection = {
 };
 
 /**
- * A validated ts-browser assembly declaration: the same fields as ts-node. `entry` names the
- * host-owned browser module (the page imports it), and `operations` the hosted-operation module.
- */
-export type AssemblyTSBrowserSection = Omit<AssemblyTSNodeSection, 'kind'> & {
-    readonly kind: 'ts-browser';
-};
-
-/**
- * A validated wasm-browser assembly declaration: C sources/roots like c-native plus the host
- * JavaScript `module` directory and its `entry` wrapper, which are copied beside the Wasm.
- */
-export type AssemblyWasmBrowserSection = Omit<AssemblyCNativeSection, 'kind'> & {
-    readonly kind: 'wasm-browser';
-    /** Host JavaScript directory staged into the artifact, relative to the assembly root. */
-    readonly module: string;
-    /** The JavaScript entry wrapper inside `module`. */
-    readonly entry: string;
-};
-
-/**
  * A validated wasm-direct-node or wasm-direct-browser assembly declaration. Like ts-node, the
  * host `module` is a directory of authored ESM sources staged into the artifact; `entry` names
  * the host-owned driver inside it and `operations` the module exporting foreign hosted-operation
- * implementations. No TypeScript compilation is involved: the files are authored `.mjs`. The
- * `kind` is the profile name; a browser section is never made runnable.
+ * implementations. No TypeScript compilation is involved: the files are authored `.mjs`. A
+ * browser section is never made runnable.
  */
-export type AssemblyWasmDirectNodeSection = {
-    readonly kind: 'wasm-direct-node' | 'wasm-direct-browser';
+export type AssemblyWasmDirectSection = {
     /** Host `.mjs` directory staged into the artifact, relative to the assembly root. */
     readonly module: string;
     /** The authored `.mjs` driver inside `module`. */
@@ -189,21 +163,27 @@ export type AssemblyWasmDirectNodeSection = {
     readonly assets: readonly AssemblyAsset[];
 };
 
+/** The validated section shape selected by each profile. */
+type AssemblySectionFor<P extends BoundaryProfile> = P extends 'c-native'
+    ? AssemblyCNativeSection
+    : P extends 'go-native'
+      ? AssemblyGoNativeSection
+      : P extends 'ts-node' | 'ts-browser'
+        ? AssemblyTSSection
+        : AssemblyWasmDirectSection;
+
 /**
  * The caller-selected profile's validated assembly section. Stage 1 never reads files: this is
- * structural/path validation only. Materialization and fingerprints belong to stage 3.
+ * structural/path validation only. Materialization and fingerprints belong to stage 3. `profile`
+ * is the discriminant; the section carries no duplicate kind.
  */
 export type ValidatedAssemblySection = {
-    readonly schemaVersion: 1;
-    readonly profile: BoundaryProfile;
-    readonly section:
-        | AssemblyCNativeSection
-        | AssemblyGoNativeSection
-        | AssemblyTSNodeSection
-        | AssemblyTSBrowserSection
-        | AssemblyWasmBrowserSection
-        | AssemblyWasmDirectNodeSection;
-};
+    [P in BoundaryProfile]: {
+        readonly schemaVersion: 1;
+        readonly profile: P;
+        readonly section: AssemblySectionFor<P>;
+    };
+}[BoundaryProfile];
 
 /** One authorized hosted operation: the declaration is the typing authority. */
 export type HostedOperationInput = {

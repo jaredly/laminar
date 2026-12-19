@@ -8,7 +8,8 @@ import { testHostForeign, testHostProject } from './platforms/test-host.ts';
 import { returned } from './backend/checked-entry.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
@@ -43,7 +44,7 @@ for (const [index, source] of sources.entries()) {
         let printed = '';
         expect(executeTypedProgram(p, { stdout: (text) => (printed += text) })).toBe(expected);
         expect(printed).toBe(output);
-        for (const target of [goTarget('test'), wasm32Emscripten('test')]) {
+        for (const target of [goTarget('test'), cTestTarget('test')]) {
             const concrete = compileConcreteProgram(p, target, [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]);

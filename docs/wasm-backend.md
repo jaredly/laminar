@@ -1,9 +1,8 @@
 # Direct WebAssembly backend
 
 The direct backend compiles concrete IR to a WebAssembly binary in TypeScript.
-It needs no C compiler, Emscripten, assembler, WASI, or reference evaluator. The compiler
-and in-process runner can be bundled for a browser. `wasm32` and `wasm-browser` remain the
-existing Emscripten targets; `wasm` selects this backend.
+It needs no C compiler, assembler, WASI, or reference evaluator. The compiler
+and in-process runner can be bundled for a browser. `wasm` selects this backend.
 
 ```sh
 bun cli/laminar.ts run examples/method-calls.lm --target wasm
@@ -45,7 +44,7 @@ still emits a raw module and prints the result protocol).
 **inside** that module. Both are authored ESM `.mjs` files: nothing compiles the host, so adding an
 operation is a declaration, a `platform.json` and a host edit. `emit` stages the complete
 inventory without running the host; `build` adds only an executable bit and shebang; neither
-needs C, Go, `tsc` or `emcc`. `run` needs Node, but only to execute the authored host.
+needs C, Go or `tsc`. `run` needs Node, but only to execute the authored host.
 
 The operations module exports one function per declared operation symbol. The entry reads the
 generated loader and `program.wasm` from `laminar_generated/` and owns startup and the exit
@@ -226,10 +225,9 @@ profile (`module`, `entry`, optional `operations` and `maxMemoryPages`); the sta
 importable result. The default platform has no browser host, so an explicit platform is required.
 
 It has its own target runtime, `wasm-direct-browser`, which keys the build cache apart from
-`wasm-node`, the standalone `--target wasm` and the Emscripten `wasm-browser` profile. That runtime
-provides no `stdin`, `stdout` or file capability: a program that reaches the native console is
-refused at compile time instead of being silently discarded, and the loader's `read_line` yields
-an empty line.
+`wasm-node` and the standalone `--target wasm`. That runtime provides no `stdin`, `stdout` or
+file capability: a program that reaches the native console is refused at compile time instead of
+being silently discarded, and the loader's `read_line` yields an empty line.
 
 The generated `loader.mjs` imports nothing and touches no Node feature. Besides
 `createProgram(source, operations)` it exports `instantiate(source, operations?)` (also the default
@@ -322,7 +320,7 @@ The header identifies union payload projections and the current value's logical 
 so a type-changing write also changes later projections and cleanup. Address zero is reserved. `layout.ts` defines
 record sizes and offsets; those fields are references, so recursive types need no inline
 layout recursion and the model does not depend on the build host. This is an internal ABI,
-not the clang wasm32 C ABI; an Emscripten `sizeof` oracle would measure a different
+not the clang wasm32 C ABI; a C `sizeof` oracle would measure a different
 representation.
 
 Every concrete function takes an environment reference followed by boxed arguments and
@@ -405,7 +403,7 @@ fixtures check rejection rather than execution.
 - **The ABI is internal.** `wasm-direct-node` exposes parameterized platform entries through
   the generated loader, but there are no library exports, foreign callbacks, retained handles
   yet. The `wasm-direct-browser` product exposes the same entries to a page. A function-valued result is printed as `"<function>"`, not
-  returned as a callable host handle. The boxed layout is not compatible with C/Emscripten
+  returned as a callable host handle. The boxed layout is not compatible with C
   layouts, and `call_indirect` checks core signatures by arity rather than distinguishing every
   Laminar layout. Layout compatibility relies on concrete-IR verification. The encoder caps
   signatures at 1,000 parameters/results; the hidden environment consumes one parameter,
@@ -414,8 +412,7 @@ fixtures check rejection rather than execution.
   Formatting, UTF-8 output, string equality, and Float remainder use `laminar` imports.
   Parsed JSON results can lose precision for large integers, although the protocol text
   retains their digits.
-- **Browser support.** The Emscripten `wasm-browser` target is a compilation API; it does not create
-  a browser application or platform adapter. The direct browser product (`wasm-direct-browser`) is
+- **Browser support.** The direct browser product (`wasm-direct-browser`) is
   gated in headless Chromium, but there is no playground UI, and no Wasm GC profile.
 
 ### Future work
@@ -466,5 +463,4 @@ interpreter and directly generated modules on Bun, then runs the same binaries u
 24. It includes dedicated encoder/table fixtures, integer boundaries, checked-error
 payloads, manual restoration and escaping lenses, memory growth/exhaustion, repeated
 instance calls, failure artifacts, record defaults, and CLI binary emission. Unsupported
-stdin/file fixtures assert diagnostics rather than skipping. The CI job installs only Bun
-and Node, independently of Emscripten.
+stdin/file fixtures assert diagnostics rather than skipping. The CI job installs only Bun and Node.

@@ -4,7 +4,7 @@ import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { irCon } from '../src/typed-ir/typed-ir.ts';
 import { reportingName } from '../src/reporting.ts';
 import { rootType } from './root-identity.ts';
@@ -55,7 +55,7 @@ describe('opaque equality contracts', () => {
             expect(codes(() => imported(body))).toContain('not-comparable');
             const p = imported(body, true);
             verifyTypedProgram(JSON.parse(JSON.stringify(p)));
-            const specialized = specializeProgram(p, wasm32Emscripten('test'), [
+            const specialized = specializeProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]);
             expect(executeTypedProgram(specialized.program)).toEqual(executeTypedProgram(p));
@@ -196,7 +196,7 @@ fn make(x) { Token.(x) }
             const p = checkSource(`${module(derive)}\nfn same(a, b) { a == b }`);
             const same = p.units.find((u) => u.definition?.endsWith('%40same'))!;
             const specialize = () =>
-                specializeProgram(p, wasm32Emscripten('test'), [
+                specializeProgram(p, cTestTarget('test'), [
                     { unit: same.id, arguments: [irCon(rootType('Token'))] },
                 ]);
             if (derive) expect(specialize).not.toThrow();
@@ -213,7 +213,7 @@ fn make(x) { Token.(x) }
                 .deriveEq;
             expect(() => verifyTypedProgram(p)).toThrow();
             expect(() =>
-                specializeProgram(p, wasm32Emscripten('test'), [
+                specializeProgram(p, cTestTarget('test'), [
                     { unit: p.units.at(-1)!.id, arguments: [] },
                 ]),
             ).toThrow();

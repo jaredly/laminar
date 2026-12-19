@@ -8,12 +8,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import {
-    detectTarget,
-    detectTsBrowserTarget,
-    detectTsTarget,
-    detectWasmBrowserTarget,
-} from './backend/host.ts';
+import { detectTarget, detectTsBrowserTarget, detectTsTarget } from './backend/host.ts';
 import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
     assembleArtifact,
@@ -173,13 +168,12 @@ export const GENERATED_BINDINGS_PATH = 'laminar_generated/bindings.json';
 export const GENERATED_SCHEMA_DIRECTORY = 'laminar_generated/schema';
 
 /**
- * The module flavor a profile's host consumes. Native and emscripten-node inventories carry no
- * JavaScript artifact; TypeScript hosts consume the `.ts` module. Browser profiles added in
- * stage 5 extend this with `ts-browser` (`.ts`) and `wasm-browser` (`.js`).
+ * The module flavor a profile's host consumes. Native inventories carry no JavaScript artifact;
+ * TypeScript hosts consume the `.ts` module, while the direct Wasm profiles consume `.js`.
  */
 function schemaModuleExtension(profile: BoundaryProfile): 'ts' | 'js' | undefined {
     if (profile === 'ts-node' || profile === 'ts-browser') return 'ts';
-    if (profile === 'wasm-browser' || isDirectWasmProfile(profile)) return 'js';
+    if (isDirectWasmProfile(profile)) return 'js';
     return undefined;
 }
 
@@ -284,18 +278,12 @@ export function deriveAssemblyFiles(
             files.push({ path, bytes: file.file.bytes });
         }
     };
-    if (section.section.kind === 'wasm-browser') {
+    if (section.profile === 'c-native') {
         const c = section.section;
         for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
         for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
         for (const source of c.sources) addFile(source, `source ${JSON.stringify(source)}`);
-        addTree(c.module, `JavaScript host module ${JSON.stringify(c.module)}`);
-    } else if (section.section.kind === 'c-native') {
-        const c = section.section;
-        for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
-        for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
-        for (const source of c.sources) addFile(source, `source ${JSON.stringify(source)}`);
-    } else if (section.section.kind === 'go-native') {
+    } else if (section.profile === 'go-native') {
         addTree(section.section.module, `Go module ${JSON.stringify(section.section.module)}`);
     } else {
         addTree(
@@ -466,21 +454,16 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
             return detectTsTarget();
         case 'ts-browser':
             return detectTsBrowserTarget();
-        case 'wasm-browser':
-            return detectWasmBrowserTarget();
         case 'c-native':
             return detectTarget('native');
-        case 'emscripten-node':
-            return detectTarget('wasm32');
         case 'go-native':
             return detectTarget('go');
         case 'wasm-direct-node':
             // The direct Wasm profile resolves to the fixed Wasm target; it never probes a host
-            // toolchain and never falls back to Emscripten.
+            // toolchain.
             return wasmTarget();
         case 'wasm-direct-browser':
-            // Its own runtime identity: it keys the cache apart from wasm-node and from the
-            // Emscripten wasm-browser profile.
+            // Its own runtime identity: it keys the cache apart from wasm-node.
             return wasmTarget({ runtime: 'wasm-direct-browser' });
         default:
             throw Error(`Profile ${profile} has no tool-probing target`);

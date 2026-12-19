@@ -773,7 +773,7 @@ describe('ts-node unions: generated public API and staging', () => {
     it('emits identical public bindings for the Node and browser profiles', () => {
         const browser = emitCorpus('ts-browser');
         expect(fileText(browser, 'laminar_generated/bindings.ts')).toBe(bindings);
-        expect(browser.recipe.kind).toBe('ts-browser');
+        expect(browser.recipe.profile).toBe('ts-browser');
         expect(browser.recipe.generated.map((entry) => entry.path)).toContain(
             'laminar_generated/bindings.ts',
         );

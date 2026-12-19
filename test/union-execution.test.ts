@@ -16,14 +16,14 @@ import {
 import { unionSamples } from './backend/union-samples.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 
 describe('structural unions: layouts', () => {
     const compile = (source: string) => {
         const p = typedProgram(source);
-        return compileConcreteProgram(p, wasm32Emscripten('test'), [
+        return compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
     };
@@ -103,7 +103,7 @@ fn b() {
     const number = { tag: 'con' as const, name: 'Int', args: [] };
     const library = () =>
         compileLibrary(source, {
-            target: wasm32Emscripten('test'),
+            target: cTestTarget('test'),
             exports: [
                 // A row nothing constrains is empty: `make` builds just its own two cases.
                 { name: 'make', typeArguments: [{ tag: 'record', fields: [] }] },

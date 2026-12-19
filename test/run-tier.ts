@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backendAvailable, type BackendName } from './backend/backends.ts';
@@ -25,9 +25,6 @@ async function tests(backends: BackendName[], selection: string[] = []) {
     for (const backend of backends)
         if (!backendAvailable(backend))
             throw Error(`Required backend toolchain missing for ${backend}`);
-    // Emscripten resolves relative system-library paths from the build directory.
-    if (process.platform === 'darwin' && backends.includes('native'))
-        env.TMPDIR = realpathSync(tmpdir());
     if (go) {
         if (!Bun.which('gofmt')) throw Error('Required Go toolchain command missing: gofmt');
         // Two file workers, each running one top-level build at a time.

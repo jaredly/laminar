@@ -7,14 +7,14 @@ import { specializeProgram } from '../src/specialize/specialize.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { verifyRepresentations } from '../src/representations/verify-representations.ts';
 import { lowerConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 import { callableStorageSamples } from './backend/callable-storage-samples.ts';
 for (const sample of callableStorageSamples) {
     it(`retains callable aggregate provenance: ${sample.name}`, () => {
         const p = typedProgram(sample.source);
         expect(executeTypedProgram(p)).toEqual(sample.expected);
-        const source = specializeProgram(p, wasm32Emscripten('test'), [
+        const source = specializeProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
         expect(executeTypedProgram(source.program)).toEqual(sample.expected);
@@ -29,7 +29,7 @@ for (const sample of callableStorageSamples) {
 for (const mutation of ['field-layout', 'field-kind', 'field-order'] as const)
     it(`rejects corrupted physical callable aggregate ${mutation}`, () => {
         const p = typedProgram(callableStorageSamples[0]!.source);
-        const source = specializeProgram(p, wasm32Emscripten('test'), [
+        const source = specializeProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
         const concrete = JSON.parse(JSON.stringify(lowerConcreteProgram(source)));

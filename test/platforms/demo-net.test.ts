@@ -144,7 +144,6 @@ describe('the demo-net platform: layout and contract', () => {
 
     for (const [target, profile] of [
         ['native', 'c-native'],
-        ['wasm32', 'emscripten-node'],
         ['ts', 'ts-node'],
     ] as const) {
         it(`rejects --target ${target} before any toolchain probe, naming the Go-only support list`, () => {

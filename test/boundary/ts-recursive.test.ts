@@ -990,7 +990,7 @@ impl Lookup {
     it('emission accepts a recursive boundary on the C and Go profiles', () => {
         const accepted = validateFixture(fixture());
         if (!accepted.ok) throw Error(JSON.stringify(accepted.diagnostics));
-        for (const profile of ['c-native', 'emscripten-node', 'wasm-browser', 'go-native'] as const)
+        for (const profile of ['c-native', 'go-native'] as const)
             expect(() =>
                 emitBoundary({ ...accepted.value, profile }, defaultBoundaryTargets),
             ).not.toThrow();

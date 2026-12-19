@@ -18,7 +18,8 @@ import {
     compileConcreteProgram,
     compileOptimizedConcreteProgram,
 } from '@/src/concrete-ir/lower-concrete.ts';
-import { wasm32Emscripten, goTarget } from '@/src/backend/target.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { prepareProgram, optimizeTypedProgram } from '@/src/optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
 import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
@@ -158,7 +159,7 @@ test('native/concrete/library paths and root metadata survive the same boundary'
     const source = 'fn identity(x) x\nidentity(42)';
     const body = checkSource(source);
     const original = structuredClone(body);
-    for (const target of [wasm32Emscripten('test'), goTarget('test')]) {
+    for (const target of [cTestTarget('test'), goTarget('test')]) {
         let seen: OptimizedProgram | undefined;
         const compiled = compileProgram(body, source, {
             target,
@@ -182,7 +183,7 @@ test('native/concrete/library paths and root metadata survive the same boundary'
     }
     const librarySource = 'fn id(x) x';
     const libraryOptions = {
-        target: wasm32Emscripten('test'),
+        target: cTestTarget('test'),
         exports: [{ name: 'id', typeArguments: [{ tag: 'con' as const, name: 'Int', args: [] }] }],
     };
     const library = compileLibrary(librarySource, libraryOptions);

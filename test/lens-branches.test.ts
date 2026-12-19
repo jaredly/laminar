@@ -8,7 +8,8 @@ import { typedProgram } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
-import { BackendDiagnostic, wasm32Emscripten } from '../src/backend/target.ts';
+import { BackendDiagnostic } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { compileLinear } from './backend/checked-source.ts';
 import { runJs } from '../src/backends/js/emit.ts';
@@ -112,7 +113,7 @@ it('lets the cleanup of one arm refill what another arm consumes', () => {
 
 it('retains a verified selected-branch adapter through concrete serialization', () => {
     const p = typedProgram(samples[0].source);
-    const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
+    const c = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
     verifyConcreteProgram(JSON.parse(JSON.stringify(c)));
@@ -220,7 +221,7 @@ it('retains and independently validates branch restoration states', () => {
 it('independently rejects missing or corrupted selected-branch adapters', () => {
     const source = samples.find((s) => s.name === 'mixed topology false')!.source;
     const p = typedProgram(source);
-    const original = compileConcreteProgram(p, wasm32Emscripten('test'), [
+    const original = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
     const find = (c: typeof original) => {
@@ -275,7 +276,7 @@ it('rejects lost normalization at the concrete boundary', () => {
     const p = typedProgram(samples[5].source);
     const c = JSON.parse(
         JSON.stringify(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
+            compileConcreteProgram(p, cTestTarget('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
             ]),
         ),

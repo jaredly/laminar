@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { checkSource, compileSource } from './checked-source.ts';
-import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { checkedEntry, caughtEntry } from './checked-entry.ts';
 import { batchOf } from './batches.ts';
 import { samples, type ExecutionSample } from './execution-samples.ts';
@@ -75,7 +76,7 @@ export function executionCases(backend: BackendName, batch: number) {
 }
 
 export function emissionCases(backend: 'native' | 'go', batch: number) {
-    const target = backend === 'native' ? wasm32Emscripten('test') : goTarget('test');
+    const target = backend === 'native' ? cTestTarget('test') : goTarget('test');
     return corpusBatch(batch).map((c) => ({
         name: `emits ${backend === 'native' ? 'C' : 'Go'}: ${c.name}`,
         run: () => {

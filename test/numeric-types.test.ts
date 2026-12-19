@@ -2,7 +2,8 @@ import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-en
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 
 const run = (source: string) =>
@@ -93,7 +94,7 @@ describe('numeric types', () => {
             '// laminar: dual\nfn f() {\n let unused = fn (a) { a + a }\n 1\n }\n{f()}',
         ];
         for (const source of sources)
-            for (const target of [wasm32Emscripten('test'), goTarget('test')]) {
+            for (const target of [cTestTarget('test'), goTarget('test')]) {
                 const program = checkSource(source);
                 expect(() =>
                     specializeProgram(program, target, [
