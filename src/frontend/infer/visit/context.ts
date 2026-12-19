@@ -5,7 +5,9 @@ import type { Reason, Spot } from '../../mismatch.ts';
 import type { FlowTy, Mismatch, Ty } from '../../types.ts';
 import type { Hint } from '../../hints.ts';
 import type { BranchArm, Binding, Env, InferContext, Root, View } from '../context.ts';
+import type { AnnotationResolver } from '../annotations.ts';
 import type { DiagnosticExplainer } from '../explain.ts';
+import type { IntegerLiterals } from '../literals.ts';
 import type { EffectAndThrowChecker } from '../effects.ts';
 import type { NominalResolver } from '../nominal.ts';
 import type { PlaceEnvironment } from '../places.ts';
@@ -22,6 +24,12 @@ export interface InferVisitContext extends InferContext {
     readonly nominal: NominalResolver;
     readonly effects: EffectAndThrowChecker;
     readonly ownership: PlaceEnvironment;
+    readonly annotations: AnnotationResolver;
+    readonly literals: IntegerLiterals;
+    /** The type and mode recorded so far for each node. */
+    readonly types: ReadonlyMap<object, FlowTy>;
+    /** Set while matching the pattern of a focus arm, whose names are bound to its view. */
+    matchingFocus: boolean;
     /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
     readonly trapped: boolean;
     /** The path being checked has thrown, so what follows on it never runs. */
