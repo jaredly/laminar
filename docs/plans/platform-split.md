@@ -128,7 +128,7 @@ Pure moves into `src/platform/manifest.ts` (`loadPlatformConfig`, `selectPlatfor
 re-exporting everything. No behavior change. Run the phase 1 tests plus `default-platform`,
 `web-platforms`, and `platform-project` callers.
 
-### 3. Checker compatibility query: complex
+### 3. Checker compatibility query: complex (complete)
 
 Add the frontend function described under Design decisions, with unit tests directly against
 `checkSource` fixtures (matching, narrower/wider effects and throws, arity, polymorphism, ownership
@@ -136,6 +136,39 @@ modes, resource types). Do not touch platform code yet. Reuse the existing misma
 (`src/frontend/mismatch.ts`) for the reported reason so messages stay consistent with ordinary
 call-argument errors. The signature text must be elaborated through the same annotation path as a
 declaration signature, in a scope that sees contract aliases.
+
+**API added (for phase 4).**
+
+- `isCompatible(actual: Scheme, required: Scheme, options?: CompatibilityOptions): Compatibility`
+  in `src/frontend/compatibility.ts`. `Compatibility` is `{ compatible: true }` or
+  `{ compatible: false; error: TypeDiagnostic; mismatch?: Mismatch }`; `error.code` is the code
+  an ordinary bad call argument would have (`type-mismatch`, `arity-mismatch`, `mode-mismatch`,
+  `throws-mismatch`, `undeclared-effect`, ...) and `error.message` is built with
+  `explainMismatch` ("the definition must be `X`, but it is `Y`. They differ in ..."). Phase 4
+  maps it to a `Diagnostic` with `typeDiagnostic(source, error)` and replaces the primary mark
+  with the `required <name> interface` label; the `loc` in `error` is meaningless. Options:
+  `linearTypes` (dual mode), `allowEntryThrows` (defer mode, enables the `coercedThrows`
+  widening), `types` (`checked.root.interface.types`). It runs `Inferencer.acceptsAsArgument`
+  (`infer.ts`), which replays what the probe's call `f(main)` did: read the name as a value
+  (`widen`, `convert`, `relaxEffects`), fit it to the parameter (`argumentType`, `coercedThrows`),
+  unify, and settle effects, conversions and bounds. The required type is instantiated as the
+  parameter of a callee, not as a top-level function, so effect limits stay the callee's.
+- `UnitAnalysis.elaborateSignature(signature: string): Scheme`, i.e. `checked.root.elaborateSignature(text)`
+  (`src/frontend/unit-check.ts`, backed by `Checker.signatureScheme` in `check.ts`). It elaborates
+  `signatureOf :: (<text>) => ()` appended to the unit's items through the same
+  `prepareFile`/`transform`/scope as the unit itself, then `recoverySignature`, and returns the
+  scheme of the parameter. It therefore sees the root's own types and the injected
+  `PlatformContractN` aliases, which removes the `Module.` regex rewrite. It defines nothing; a
+  bad signature throws a `TypeDiagnostic` whose `loc` counts from the start of `text`.
+- The actual scheme is `checked.root.interface.values` entry whose `definition` equals
+  `checked.rootScope.values.get(name)`. Phase 4 must skip the comparison when the root has
+  deferred errors (see Risks): a signature naming a type that failed to define reports
+  `unknown-type` where the probe was silent.
+- Known semantic carry-overs (kept to match the probe, pinned in
+  `test/frontend-compatibility.test.ts`): variables of `required` are flexible (`(a) => a` accepts
+  `(x: Int) => Int`), extra effects or thrown errors on the actual are accepted when the
+  requirement lists none, and `(~Token) => ()` against an owned linear parameter is a
+  `mode-mismatch`.
 
 ### 4. Replace probe requirement checking: complex
 

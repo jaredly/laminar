@@ -40,7 +40,8 @@ import {
 } from './elaborated.ts';
 import { decodeDeclarationIdentity, unitIdentity } from './identity.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
-import { TypeDiagnostic } from './types.ts';
+import { TypeDiagnostic, type Scheme } from './types.ts';
+import { parseSource } from '../parse.ts';
 import type { Policy } from './mode.ts';
 import { resolvePolicy } from './policy.ts';
 
@@ -1097,8 +1098,59 @@ export function analyze(source: string, options: UnitCheckOptions) {
     if (cached)
         for (const test of tests)
             if (!('rejects' in test)) test.elaborations = test.elaborations.map(settle);
+    /**
+     * The scheme of a parameter that is declared to be of the function type `signature`, as a
+     * definition's own signature would write it: `fn f(value) { () }` with `f :: (signature) => ()`.
+     * The signature is read in this unit's scope, so its types, effects and imports (including
+     * those a coordinator injects) mean what they would in a declaration here, and nothing is
+     * defined. Its variables are the scheme's, and what it does not say, such as the errors an
+     * arrow throws, stays open as in any parameter. Fails as a bad declaration would, with a
+     * diagnostic whose `loc` counts from the start of `signature`.
+     */
+    const elaborateSignature = (signature: string): Scheme => {
+        let name = 'signatureOf';
+        while (source.includes(name)) name += 'Internal';
+        const prefix = `${name} :: (`;
+        const parsed = parseSource(`${prefix}${signature}) => ()\nfn ${name}(value) { () }\n`);
+        const written = parsed.items.flatMap((i) => (i.kind === 'valid' ? [i.value] : []));
+        const [decl, definition] = written;
+        if (parsed.diagnostics.length || written.length !== 2 || decl?.type !== 'decl') {
+            const diagnostic = parsed.diagnostics[0];
+            throw new TypeDiagnostic(
+                'invalid-signature',
+                Math.max((diagnostic?.primary?.span.start ?? prefix.length) - prefix.length, 0),
+                diagnostic?.message ?? 'Expected a signature',
+            );
+        }
+        const appended = prepareFile(
+            [...items, decl, definition!] as typeof items,
+            options.outer,
+            options.scope,
+            options.transform,
+            options.schemaImports,
+            options.schemaImports !== undefined,
+            docs,
+        );
+        const signed = appended.items.at(-1)?.pending;
+        if (!signed) throw new TypeDiagnostic('invalid-signature', 0, 'Expected a signature');
+        try {
+            const scheme = checker.signatureScheme(signed);
+            const parameter = scheme.body.tag === 'fn' ? scheme.body.args[0] : undefined;
+            if (parameter?.tag !== 'plain')
+                throw new TypeDiagnostic('invalid-signature', 0, 'Expected a function type');
+            return { ...scheme, body: parameter.value };
+        } catch (error) {
+            if (error instanceof TypeDiagnostic) {
+                // Count from the signature itself, not from what was written around it.
+                error.loc = Math.max(error.loc - prefix.length, 0);
+                if (error.end !== undefined) error.end = Math.max(error.end - prefix.length, 0);
+            }
+            throw error;
+        }
+    };
     return {
         executable,
+        elaborateSignature,
         runtimeAuthority: checker.platformSelection?.authority,
         elaborations: executable.filter(isElaboration),
         recoveries: executable.filter(

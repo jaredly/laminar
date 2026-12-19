@@ -7974,6 +7974,55 @@ export class Inferencer {
         });
         return wanted;
     }
+    /**
+     * Check that a value of the global `actual` may be passed as a parameter whose type is the
+     * function type of the global `requiredName`: the call `f(actual)` where `f :: (required) => ()`.
+     * That is the one question a platform's requirement asks of an application's definition.
+     * It is answered as the checker answers that call: the name is read as a value (see the
+     * `id` case of `linearInner` and `linear`), the closure is fitted to its parameter (see
+     * `argumentType`), the two function types are unified, and what the item leaves open is
+     * settled as `finishGroup` does. Throws the `TypeDiagnostic` that call would have.
+     */
+    acceptsAsArgument(actual: string, requiredName: string): void {
+        const node = { type: 'tuple', items: [], loc: 0 } as Linear;
+        const value = this.solver.relaxEffects(
+            this.convert(this.widen(this.solver.instantiate(this.globals.get(actual)!)), 0),
+            0,
+        );
+        // The parameter of a callee that takes it, so that the effects it limits are the
+        // callee's to limit: a type that is only handed out leaves them to the use.
+        const required = this.globals.get(requiredName)!;
+        const callee = this.solver.instantiate({
+            ...required,
+            body: fn([plain(required.body, this.solver.freshMode())], plain(tuple(), SHARED)),
+        }) as Ty & { tag: 'fn' };
+        const parameter = (callee.args[0] as FlowTy & { tag: 'plain' }).value;
+        this.recheckArgument(callee, 0, value, undefined, node);
+        const passed = this.argumentType(callee, 0, value, undefined, node);
+        const used = fn(
+            [plain(passed, this.solver.freshMode())],
+            plain(this.solver.fresh(), this.solver.freshMode()),
+        );
+        this.matching(
+            () => ({
+                subject: 'the definition',
+                expected: 0,
+                within: { whole: [parameter, passed], steps: 1 },
+            }),
+            () => this.solver.unify(callee, used, 0),
+        );
+        this.deferred.forEach((check) => check());
+        this.solver.checkEffects();
+        this.settleConversions();
+        this.solver.settleOpenKinds();
+        this.solver.finishBounds(
+            { quantified: [], body: tuple() },
+            new Map(),
+            comparableUnions([], this.abstractCapabilities, this.nominalIdentities),
+            this.declaredLinear,
+        );
+        this.solver.clearBounds();
+    }
     /** Whether `row` is a remainder that `widen` opened, which nothing else can fill. */
     private openedByWiden(row: Variable): boolean {
         return this.widenedThrows.some((opened) => {

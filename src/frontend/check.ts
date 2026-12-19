@@ -1176,9 +1176,26 @@ export class Checker {
         return recovered;
     }
 
+    /**
+     * The type a signature declares, as the scheme a definition with that signature publishes,
+     * in what this checker has defined so far. Nothing is defined: this is a question only.
+     */
+    signatureScheme(declaration: Decl): Scheme {
+        const item: Linear & { type: 'fn' } = {
+            type: 'fn',
+            name: declaration.name.text,
+            args: [],
+            body: { type: 'tuple', items: [], loc: declaration.loc },
+            loc: declaration.loc,
+        };
+        return this.signatureForRecovery(item, declaration, false).scheme;
+    }
+
     private signatureForRecovery(
         item: Linear & { type: 'fn' },
         declaration: Decl,
+        /** Whether the signature must take as many arguments as `item` does. */
+        matchArity = true,
     ): RecoveredSignature {
         if (!item.name || item.name !== declaration.name.text)
             throw new TypeDiagnostic(
@@ -1201,7 +1218,10 @@ export class Checker {
             },
         );
         const scheme = inferencer.recoverySignature(item, this.statedFor(item, declaration));
-        if (scheme.body.tag !== 'fn' || scheme.body.args.length !== item.args.length)
+        if (
+            scheme.body.tag !== 'fn' ||
+            (matchArity && scheme.body.args.length !== item.args.length)
+        )
             throw new TypeDiagnostic(
                 'annotation-mismatch',
                 declaration.loc,
