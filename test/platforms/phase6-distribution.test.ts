@@ -1222,7 +1222,7 @@ describe('compiler core stays free of filesystem and network access', () => {
         'compiler-core.ts',
         'frontend.ts',
         'modules.ts',
-        'platform.ts',
+        'platform/prepare.ts',
         'sources.ts',
         'module-path.ts',
         'stable-hash.ts',
