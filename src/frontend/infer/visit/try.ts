@@ -1,0 +1,189 @@
+import type { Linear } from '../../ast.ts';
+import { overlapping, type Handler } from '../../../unwind.ts';
+import type { Sink } from '../../../throws.ts';
+import { either, type Hint } from '../../hints.ts';
+import { printType, union, type Ty } from '../../types.ts';
+import type { Env, PathState, Root } from '../context.ts';
+import type { InferVisitContext } from './context.ts';
+
+export function throwValue(ctx: InferVisitContext, n: Linear & { type: 'throw' }, env: Env): Ty {
+    // What is thrown is structural, so a bare tag here is too.
+    const value = ctx.linear(n.value, env, union(ctx.solver.fresh()));
+    let t = ctx.solver.shape(value);
+    if (t.tag === 'meta') {
+        ctx.expect(t, union(ctx.effects.throws.freshRow(n.loc)), n.loc, () => ({
+            subject: 'what `throw` throws',
+            expected: 1,
+        }));
+        t = ctx.solver.prune(value);
+    }
+    if (t.tag !== 'union') {
+        const shown = printType(ctx.solver.resolve(t), undefined, ctx.options.linearTypes);
+        return ctx.error(
+            'throw-not-union',
+            n.loc,
+            t.tag === 'con' && ctx.nominal.typeDefinitions.get(t.name)?.kind === 'nominal'
+                ? `${shown} is a type of its own, so it cannot be thrown; wrap it in a case of its own, as in \`throw Failed(e)\``
+                : `Only a structural union can be thrown, and this is ${shown}`,
+        );
+    }
+    ctx.effects.throws.include(ctx.sink, t.row, n.loc, { kind: 'throw' });
+    ctx.effects.throwPoint(t.row, n.loc, '`throw`');
+    ctx.diverged = true;
+    // Nothing comes back, so this stands for any type.
+    return ctx.solver.fresh();
+}
+/** `try body catch {...}`: the arms match a union of everything the body can throw. */
+export function tryBody(
+    ctx: InferVisitContext,
+    n: Linear & { type: 'try' },
+    env: Env,
+    expected?: Hint,
+): Ty {
+    const surrounding = ctx.sink,
+        thrown: Sink = { ...ctx.effects.throws.sink(), caught: true },
+        result = ctx.solver.fresh(),
+        caught = union(thrown.row);
+    if (!n.cases.length) ctx.error('empty-case', n.loc, '`catch` requires at least one arm');
+    const roots = [...new Set([...env.values()].map((b) => b.root))];
+    /** The state each arm starts in: what the throws in the body leave. */
+    let found = roots.map((r) => ctx.ownership.pathState(r));
+    /** A body that traps may have lost the throws the arms are for. */
+    let unfinished = false;
+    ctx.joinArms(n, env, roots, [
+        {
+            node: n.body,
+            run: () => {
+                ctx.sink = thrown;
+                const handler = ctx.effects.newHandler(ctx.ownership.inScope());
+                const uses = ctx.recursiveUses.length;
+                try {
+                    const found = ctx.linear(n.body, env, expected);
+                    if (!ctx.trapped) ctx.solver.unify(result, found, n.body.loc);
+                    const callee = ctx.recursiveUses[uses];
+                    if (callee)
+                        for (const { pat } of n.cases)
+                            if (pat.type === 'constructor' && !ctx.group.caught.has(pat.name))
+                                ctx.group.caught.set(pat.name, {
+                                    caller: ctx.selfName!,
+                                    callee: callee.selfName!,
+                                });
+                } finally {
+                    ctx.sink = surrounding;
+                    ctx.effects.handlers.pop();
+                }
+                // Arms may then name cases that nothing left in the body throws.
+                if (ctx.trapped) ctx.effects.includeNamed(thrown, n.cases);
+                unfinished = ctx.trapped;
+                ctx.effects.settleTry(thrown);
+                found = caughtState(ctx, handler, roots, found, n.loc);
+            },
+        },
+        ...n.cases.map((arm, at) => ({
+            node: arm.body,
+            start: () => found,
+            run: () => {
+                if (!unfinished) ctx.effects.requireCatchable(arm.pat, thrown);
+                const sub = new Map(env);
+                ctx.armPattern(n.cases, at, caught, sub);
+                const wanted = either(ctx.solver, expected, result);
+                const value = ctx.linear(arm.body, sub, wanted);
+                if (!ctx.trapped)
+                    ctx.within(arm.body, () =>
+                        ctx.expect(result, value, arm.body.loc, () => ({
+                            subject: 'this arm of the `catch`',
+                            expected: 0,
+                            related: ctx.explain.typedBy(
+                                n.body,
+                                (type) => `the \`try\` gives \`${type}\``,
+                            ),
+                        })),
+                    );
+                ctx.bindingScope(arm, sub);
+            },
+        })),
+    ]);
+    // A catch is never closed: what its arms do not match is thrown on.
+    ctx.nominal.closeMatch(
+        n.cases.map((arm) => arm.pat),
+        n.loc,
+        true,
+    );
+    // What is thrown on leaves from the state the arms start in.
+    const after = roots.map((r) => ctx.ownership.pathState(r));
+    const joined = ctx.builder.branches.at(-1)!;
+    ctx.ownership.restorePaths(roots, found);
+    joined.caught = ctx.ownership.states(env);
+    ctx.effects.rethrow(n, thrown, surrounding);
+    ctx.ownership.restorePaths(roots, after);
+    return result;
+}
+/**
+ * What a `catch` finds: the places that outlive its `try`, as the throws that reach it
+ * leave them. A place one throw emptied is empty, so what another left there is lost.
+ */
+function caughtState(
+    ctx: InferVisitContext,
+    handler: Handler<Root>,
+    roots: Root[],
+    entry: PathState[],
+    loc: number,
+): PathState[] {
+    const reaching = handler.points
+        .filter((point) => !ctx.effects.neverThrows(point.row))
+        .map((point) => {
+            const { states } = ctx.effects.unwound(point, handler);
+            return {
+                point,
+                states: roots.map((root, i): PathState => {
+                    const state = states.get(root);
+                    if (!state) return entry[i]!;
+                    return {
+                        type: state.type,
+                        empty: state.empty,
+                        moved: state.moved,
+                        revisions: new Map(root.revisions),
+                    };
+                }),
+            };
+        });
+    if (!reaching.length) return entry;
+    const joined = ctx.ownership.joinStates(
+        reaching.map((r) => r.states),
+        loc,
+    );
+    // An owned lens that one throw leaves behind and another has moved ends on the way.
+    for (const { point, states } of reaching)
+        joined.forEach((after, i) => {
+            const lens = roots[i]!.ownedLens;
+            if (lens && after.moved && !states[i]!.moved)
+                ctx.effects.performsEnd(lens.effects, loc);
+            if (after.moved && !states[i]!.moved && states[i]!.empty.length)
+                ctx.effects.hazards.push({
+                    kind: 'hole',
+                    row: point.row,
+                    loc: point.loc,
+                    what: point.what,
+                    name: ctx.ownership.places.get(roots[i]!)?.name ?? 'an owned lens',
+                });
+        });
+    for (const { point, states } of reaching)
+        joined.forEach((after, i) => {
+            const place = ctx.ownership.places.get(roots[i]!);
+            if (!place || place.kept) return;
+            for (const path of after.empty) {
+                if (states[i]!.empty.some((p) => overlapping(p, path))) continue;
+                const part = ctx.ownership.partAt(states[i]!.type, path);
+                if (part)
+                    ctx.effects.hazards.push({
+                        kind: 'lost',
+                        row: point.row,
+                        loc: point.loc,
+                        what: point.what,
+                        name: place.name,
+                        type: part,
+                    });
+            }
+        });
+    return joined;
+}

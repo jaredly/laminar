@@ -73,6 +73,7 @@ const allowedImports: Record<string, readonly string[]> = {
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
     // Visitors may use the concerns, but never `Inferencer`; `visit/context` is what they are given.
     'visit/context': [
+        '../../throws',
         '../ast',
         '../elaborated',
         '../hints',
@@ -80,11 +81,21 @@ const allowedImports: Record<string, readonly string[]> = {
         '../types',
         'context',
         'effects',
+        'explain',
         'nominal',
         'places',
     ],
     'visit/let': [
         '../../effects',
+        '../../unwind',
+        '../ast',
+        '../hints',
+        '../types',
+        'context',
+        'visit/context',
+    ],
+    'visit/try': [
+        '../../throws',
         '../../unwind',
         '../ast',
         '../hints',

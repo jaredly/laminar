@@ -28,6 +28,7 @@ import { PlaceEnvironment, commonOnceParameters } from './infer/places.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
 import { alias, letBody } from './infer/visit/let.ts';
+import { throwValue, tryBody } from './infer/visit/try.ts';
 export type {
     DeclaredNames,
     ExpressionRecovery,
@@ -156,7 +157,7 @@ import {
     valueOf,
     type Hint,
 } from './hints.ts';
-import { overlapping, type Handler, type Pending } from '../unwind.ts';
+import type { Handler, Pending } from '../unwind.ts';
 
 /** Whether a pattern takes every value of its type. */
 const irrefutable = (p: Pat): boolean =>
@@ -544,7 +545,7 @@ export class Inferencer implements InferVisitContext {
         }
     }
     /** Make two types the same, for the reason `why` gives if they cannot be. */
-    private expect(a: Ty, b: Ty, loc: number, why: (mismatch: Mismatch) => Reason): void {
+    expect(a: Ty, b: Ty, loc: number, why: (mismatch: Mismatch) => Reason): void {
         this.matching(why, () => this.solver.unify(a, b, loc));
     }
     /**
@@ -600,7 +601,7 @@ export class Inferencer implements InferVisitContext {
         });
         return result.type;
     }
-    private selfName?: string;
+    selfName?: string;
     /** How many uses of the definition itself have been checked. */
     /** The type the signature of the definition being checked states, if it has one. */
     private signature?: Ty & { tag: 'fn' };
@@ -631,7 +632,7 @@ export class Inferencer implements InferVisitContext {
         return data;
     }
     /** The uses of members of the group that have been checked, in order. */
-    private recursiveUses: Inferencer[] = [];
+    recursiveUses: Inferencer[] = [];
     /** The member of the group that `node`, a name already looked up, refers to. */
     private memberAt(node: object): Inferencer | undefined {
         const name = (node as { text?: string }).text;
@@ -659,7 +660,7 @@ export class Inferencer implements InferVisitContext {
     /** The `loopedErrors` of what the item uses. */
     private loopedErrors = new Map<string, string>();
     /** Where what is thrown by the code being checked goes. */
-    private sink!: Sink;
+    sink!: Sink;
     /** What the item itself throws: what a call of itself does. */
     private selfThrows!: Ty;
     /**
@@ -668,7 +669,7 @@ export class Inferencer implements InferVisitContext {
      */
     private external: Ty[] = [];
     /** The path being checked has thrown, so what follows on it never runs. */
-    private diverged = false;
+    diverged = false;
     /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
     trapped = false;
     private visited = new Set<object>();
@@ -1870,7 +1871,7 @@ export class Inferencer implements InferVisitContext {
             this.solver.require('Droppable', type, loc, ['linear-unconsumed', message]);
     }
     /** The pattern of arm `at` of a match on a value of type `scrutinee`. */
-    private armPattern(arms: { pat: Pat }[], at: number, scrutinee: Ty, env: Env): void {
+    armPattern(arms: { pat: Pat }[], at: number, scrutinee: Ty, env: Env): void {
         const pat = arms[at]!.pat;
         if (pat.type !== 'others') return this.pattern(pat, scrutinee, env);
         if (at !== arms.length - 1)
@@ -2042,7 +2043,7 @@ export class Inferencer implements InferVisitContext {
         if (this.trapped) error.dead = true;
     }
     /** Do `work`, whose mistakes are in `node` rather than in what is around it. */
-    private within<T>(node: object, work: () => T): T {
+    within<T>(node: object, work: () => T): T {
         try {
             return work();
         } catch (e) {
@@ -2384,185 +2385,10 @@ export class Inferencer implements InferVisitContext {
             case 'case':
                 return this.caseBody(n, env, expected);
             case 'throw':
-                return this.throwValue(n, env);
+                return throwValue(this, n, env);
             case 'try':
-                return this.tryBody(n, env, expected);
+                return tryBody(this, n, env, expected);
         }
-    }
-    private throwValue(n: Linear & { type: 'throw' }, env: Env): Ty {
-        // What is thrown is structural, so a bare tag here is too.
-        const value = this.linear(n.value, env, union(this.solver.fresh()));
-        let t = this.solver.shape(value);
-        if (t.tag === 'meta') {
-            this.expect(t, union(this.effects.throws.freshRow(n.loc)), n.loc, () => ({
-                subject: 'what `throw` throws',
-                expected: 1,
-            }));
-            t = this.solver.prune(value);
-        }
-        if (t.tag !== 'union') {
-            const shown = printType(this.solver.resolve(t), undefined, this.options.linearTypes);
-            return this.error(
-                'throw-not-union',
-                n.loc,
-                t.tag === 'con' && this.nominal.typeDefinitions.get(t.name)?.kind === 'nominal'
-                    ? `${shown} is a type of its own, so it cannot be thrown; wrap it in a case of its own, as in \`throw Failed(e)\``
-                    : `Only a structural union can be thrown, and this is ${shown}`,
-            );
-        }
-        this.effects.throws.include(this.sink, t.row, n.loc, { kind: 'throw' });
-        this.effects.throwPoint(t.row, n.loc, '`throw`');
-        this.diverged = true;
-        // Nothing comes back, so this stands for any type.
-        return this.solver.fresh();
-    }
-    /** `try body catch {...}`: the arms match a union of everything the body can throw. */
-    private tryBody(n: Linear & { type: 'try' }, env: Env, expected?: Hint): Ty {
-        const surrounding = this.sink,
-            thrown: Sink = { ...this.effects.throws.sink(), caught: true },
-            result = this.solver.fresh(),
-            caught = union(thrown.row);
-        if (!n.cases.length) this.error('empty-case', n.loc, '`catch` requires at least one arm');
-        const roots = [...new Set([...env.values()].map((b) => b.root))];
-        /** The state each arm starts in: what the throws in the body leave. */
-        let found = roots.map((r) => this.ownership.pathState(r));
-        /** A body that traps may have lost the throws the arms are for. */
-        let unfinished = false;
-        this.joinArms(n, env, roots, [
-            {
-                node: n.body,
-                run: () => {
-                    this.sink = thrown;
-                    const handler = this.effects.newHandler(this.ownership.inScope());
-                    const uses = this.recursiveUses.length;
-                    try {
-                        const found = this.linear(n.body, env, expected);
-                        if (!this.trapped) this.solver.unify(result, found, n.body.loc);
-                        const callee = this.recursiveUses[uses];
-                        if (callee)
-                            for (const { pat } of n.cases)
-                                if (pat.type === 'constructor' && !this.group.caught.has(pat.name))
-                                    this.group.caught.set(pat.name, {
-                                        caller: this.selfName!,
-                                        callee: callee.selfName!,
-                                    });
-                    } finally {
-                        this.sink = surrounding;
-                        this.effects.handlers.pop();
-                    }
-                    // Arms may then name cases that nothing left in the body throws.
-                    if (this.trapped) this.effects.includeNamed(thrown, n.cases);
-                    unfinished = this.trapped;
-                    this.effects.settleTry(thrown);
-                    found = this.caughtState(handler, roots, found, n.loc);
-                },
-            },
-            ...n.cases.map((arm, at) => ({
-                node: arm.body,
-                start: () => found,
-                run: () => {
-                    if (!unfinished) this.effects.requireCatchable(arm.pat, thrown);
-                    const sub = new Map(env);
-                    this.armPattern(n.cases, at, caught, sub);
-                    const wanted = either(this.solver, expected, result);
-                    const value = this.linear(arm.body, sub, wanted);
-                    if (!this.trapped)
-                        this.within(arm.body, () =>
-                            this.expect(result, value, arm.body.loc, () => ({
-                                subject: 'this arm of the `catch`',
-                                expected: 0,
-                                related: this.explain.typedBy(
-                                    n.body,
-                                    (type) => `the \`try\` gives \`${type}\``,
-                                ),
-                            })),
-                        );
-                    this.bindingScope(arm, sub);
-                },
-            })),
-        ]);
-        // A catch is never closed: what its arms do not match is thrown on.
-        this.nominal.closeMatch(
-            n.cases.map((arm) => arm.pat),
-            n.loc,
-            true,
-        );
-        // What is thrown on leaves from the state the arms start in.
-        const after = roots.map((r) => this.ownership.pathState(r));
-        const joined = this.builder.branches.at(-1)!;
-        this.ownership.restorePaths(roots, found);
-        joined.caught = this.ownership.states(env);
-        this.effects.rethrow(n, thrown, surrounding);
-        this.ownership.restorePaths(roots, after);
-        return result;
-    }
-    /**
-     * What a `catch` finds: the places that outlive its `try`, as the throws that reach it
-     * leave them. A place one throw emptied is empty, so what another left there is lost.
-     */
-    private caughtState(
-        handler: Handler<Root>,
-        roots: Root[],
-        entry: PathState[],
-        loc: number,
-    ): PathState[] {
-        const reaching = handler.points
-            .filter((point) => !this.effects.neverThrows(point.row))
-            .map((point) => {
-                const { states } = this.effects.unwound(point, handler);
-                return {
-                    point,
-                    states: roots.map((root, i): PathState => {
-                        const state = states.get(root);
-                        if (!state) return entry[i]!;
-                        return {
-                            type: state.type,
-                            empty: state.empty,
-                            moved: state.moved,
-                            revisions: new Map(root.revisions),
-                        };
-                    }),
-                };
-            });
-        if (!reaching.length) return entry;
-        const joined = this.ownership.joinStates(
-            reaching.map((r) => r.states),
-            loc,
-        );
-        // An owned lens that one throw leaves behind and another has moved ends on the way.
-        for (const { point, states } of reaching)
-            joined.forEach((after, i) => {
-                const lens = roots[i]!.ownedLens;
-                if (lens && after.moved && !states[i]!.moved)
-                    this.effects.performsEnd(lens.effects, loc);
-                if (after.moved && !states[i]!.moved && states[i]!.empty.length)
-                    this.effects.hazards.push({
-                        kind: 'hole',
-                        row: point.row,
-                        loc: point.loc,
-                        what: point.what,
-                        name: this.ownership.places.get(roots[i]!)?.name ?? 'an owned lens',
-                    });
-            });
-        for (const { point, states } of reaching)
-            joined.forEach((after, i) => {
-                const place = this.ownership.places.get(roots[i]!);
-                if (!place || place.kept) return;
-                for (const path of after.empty) {
-                    if (states[i]!.empty.some((p) => overlapping(p, path))) continue;
-                    const part = this.ownership.partAt(states[i]!.type, path);
-                    if (part)
-                        this.effects.hazards.push({
-                            kind: 'lost',
-                            row: point.row,
-                            loc: point.loc,
-                            what: point.what,
-                            name: place.name,
-                            type: part,
-                        });
-                }
-            });
-        return joined;
     }
     /**
      * In a group of several, the way to leave a row to be included once every body is
@@ -5361,7 +5187,7 @@ export class Inferencer implements InferVisitContext {
         };
     }
     /** An arm is the scope of what its pattern binds. */
-    private bindingScope(arm: { pat: Pat; body: Linear }, sub: Env): void {
+    bindingScope(arm: { pat: Pat; body: Linear }, sub: Env): void {
         const bound = names(arm.pat).map((name) => sub.get(name)!);
         if (bound.length)
             this.builder.scopes.push({
@@ -5374,7 +5200,7 @@ export class Inferencer implements InferVisitContext {
      * Check the paths of a branch one after another, each from the state it starts in, and
      * join what they leave. A path that throws leaves nothing behind.
      */
-    private joinArms(n: Linear, env: Env, roots: Root[], arms: BranchArm[]): void {
+    joinArms(n: Linear, env: Env, roots: Root[], arms: BranchArm[]): void {
         const branchRecord: (typeof this.builder.branches)[number] = {
             node: this.builder.node(n),
             input: this.ownership.states(env),
