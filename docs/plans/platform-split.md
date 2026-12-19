@@ -109,7 +109,7 @@ not re-run.
 Run targeted tests only (`bun test ./test/<file>.test.ts`); never the full suite. Each phase is one
 commit and leaves `bun run typecheck` and `bun run format:check` clean.
 
-### 1. Pin current behavior: simple
+### 1. Pin current behavior: simple (complete)
 
 Characterization tests, no source changes. Add to `test/platforms/phase5-requirements.test.ts`
 (or a new `platform-requirements-matrix.test.ts`): per requirement shape (value with matching
