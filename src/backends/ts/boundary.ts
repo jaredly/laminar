@@ -1,0 +1,160 @@
+// The TypeScript boundary target: the files and recipe for the `ts-node` and `ts-browser`
+// profiles, plus the program/bindings source emitter. Phase 5 of
+// docs/plans/boundary-target-registry.md moves `planTsBoundary`/`planReferenceBoundary` here
+// from `src/boundary/emit/plan.ts`; for now this target still imports them. Browser-safe: the
+// functions only emit compiler-owned text and IR; they do not read or stage authored host files
+// or run toolchains.
+import { joinRelative } from '@/src/boundary/assemble/path.ts';
+import { textFile } from '@/src/boundary/emit/files.ts';
+import { planReferenceBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
+import type { AssemblyRecipe, EmitOptions, EmittedFile } from '@/src/boundary/emit/types.ts';
+import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
+import { isReferenceAbi, isTsProfile, type ValidatedBoundary } from '@/src/boundary/types.ts';
+import { generateTsBindings, generateTsReferenceBindings } from './boundary-bindings.ts';
+import { generateHostAdapter, needsHostAdapter } from './boundary-host-adapter.ts';
+import { runtimeSource } from './build.ts';
+import { lowerTs } from './lower.ts';
+import { referenceExportTypes, referenceValuesSource } from './reference.ts';
+
+type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
+
+export const tsBoundaryTarget: BoundaryTarget = {
+    profiles: ['ts-node', 'ts-browser'],
+    emit(boundary, ctx): TargetEmission {
+        const { options, sharedRecipe: shared } = ctx;
+        const section = boundary.assemblySection?.section;
+        const ts =
+            section?.kind === 'ts-node' || section?.kind === 'ts-browser' ? section : undefined;
+        const browser = boundary.profile === 'ts-browser';
+        // TypeScript host sources keep their declared layout: relative imports in authored
+        // host modules are resolved from these exact paths after compilation.
+        const moduleStage = ts ? ts.module : 'host';
+        const entry = ts?.entry ?? 'main.ts';
+        const operations = ts?.operations;
+        const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource(), options);
+        const files: EmittedFile[] = [
+            textFile('laminar_generated/program.ts', 'source', program),
+            ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
+            textFile('laminar_generated/program-bindings.json', 'binding', ctx.bindingsJson),
+            // ABI 3 hands operations to `createProgram`; the plain-value adapter spares a host
+            // from writing engine values (docs/plans/ts-browser-shared-host-ops.md).
+            ...(isReferenceAbi(boundary.abiVersion) && needsHostAdapter(boundary)
+                ? [
+                      textFile(
+                          'laminar_generated/host-adapter.ts',
+                          'source',
+                          generateHostAdapter(boundary, ctx.hostInterpreterSource()),
+                      ),
+                  ]
+                : []),
+        ];
+        const stagedEntry = joinRelative(moduleStage, entry);
+        const recipe: AssemblyRecipe = {
+            schemaVersion: shared.schemaVersion,
+            kind: browser ? 'ts-browser' : 'ts-node',
+            profile: shared.profile,
+            targetKey: shared.targetKey,
+            abiVersion: shared.abiVersion,
+            generatorVersion: shared.generatorVersion,
+            abiFingerprint: shared.abiFingerprint,
+            loweringFingerprint: shared.loweringFingerprint,
+            output: browser ? 'module' : 'executable',
+            module: moduleStage,
+            entry: stagedEntry,
+            ...(operations ? { operations: joinRelative(moduleStage, operations) } : {}),
+            bindings: 'laminar_generated/program-bindings.json',
+            executable: `dist/${stagedEntry.replace(/\.tsx?$/, '.js')}`,
+            assets: shared.assets,
+            ...(ts ? { inputs: { module: ts.module, bindings: ts.bindings } } : {}),
+            generated: ctx.generatedInputs(files),
+            additionalFingerprints: shared.additionalFingerprints,
+        };
+        return { files, recipe };
+    },
+};
+
+/**
+ * Emit TypeScript using caller-supplied runtime source. For a copy ABI with hosted operations,
+ * validate the boundary with the adapter's assembly declaration (host file bytes are not needed)
+ * so the generated program imports the declared operations module.
+ */
+export function emitTsBoundarySource(
+    boundary: ValidatedBoundary,
+    runtime: string,
+    options: SourceOptions = {},
+) {
+    if (!isTsProfile(boundary.profile))
+        throw Error(`Cannot emit TypeScript boundary source for profile ${boundary.profile}`);
+    const section = boundary.assemblySection?.section;
+    const ts = section?.kind === 'ts-node' || section?.kind === 'ts-browser' ? section : undefined;
+    const operations = ts?.operations;
+    const reference = isReferenceAbi(boundary.abiVersion)
+        ? planReferenceBoundary(boundary)
+        : undefined;
+    // ABI 3 never imports an operations module: the authored host supplies createProgram(operations).
+    if (boundary.operations.length && !operations && !reference)
+        throw Error('A ts-node assembly with hosted operations must declare an operations module');
+    const hostModule =
+        operations && boundary.operations.length && !reference
+            ? `../${joinRelative(ts.module, operations.replace(/\.tsx?$/, '.js'))}`
+            : undefined;
+    const exact = boundary.program.ints === 'exact';
+    // A copy boundary needs public bindings for unions/lists; ABI 3 always emits declarations.
+    const wireTags = reference
+        ? new Set<string>()
+        : new Set([...boundary.wireTypes.nodes.values()].map((node) => node.shape.tag));
+    const tsPlan =
+        wireTags.has('union') || wireTags.has('list') ? planTsBoundary(boundary) : undefined;
+    const bindings = reference
+        ? generateTsReferenceBindings(reference, exact)
+        : tsPlan
+          ? generateTsBindings(tsPlan)
+          : undefined;
+    const qualifier = 'LmPublic';
+    const referenceSource = reference ? referenceValuesSource(reference, exact) : undefined;
+    const lowered = lowerTs(boundary.program, {
+        ...(tsPlan
+            ? { boundary: tsPlan, ...(bindings ? { bindingsModule: './bindings.js' } : {}) }
+            : {}),
+        ...(reference
+            ? {
+                  bindingsModule: './bindings.js',
+                  reference: {
+                      qualifier,
+                      exports: referenceExportTypes(reference, exact, qualifier),
+                      hostErrors: new Map(
+                          reference.hosts.map((host) => [
+                              host.definition,
+                              host.signature.errors.cases.map((entry) => entry.name),
+                          ]),
+                      ),
+                      values: referenceSource!.values,
+                  },
+              }
+            : {}),
+        ...(options.optimization !== undefined ? { optimization: options.optimization } : {}),
+        ...(options.optimizationMemo !== undefined
+            ? { optimizationMemo: options.optimizationMemo }
+            : {}),
+        entryGuard: true,
+        exports: boundary.roots.map((root) => ({
+            name: root.binding.symbol,
+            definition: root.definition,
+        })),
+        ...(hostModule || (reference && boundary.operations.length)
+            ? {
+                  ...(hostModule ? { hostModule } : {}),
+                  hostOperations: new Map(
+                      boundary.operations.map((operation) => [
+                          operation.id,
+                          operation.binding.symbol,
+                      ]),
+                  ),
+              }
+            : {}),
+    });
+    const program = `// Generated by Laminar's TypeScript platform backend.\n${runtime}\n${lowered.code}${
+        referenceSource ? referenceSource.module : ''
+    }`;
+    return { program, bindings, optimized: lowered.optimized };
+}

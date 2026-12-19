@@ -11,7 +11,7 @@
 // Browser-safe: the interpreter source is supplied by the caller, which reads it from disk.
 import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
 import { HostAdapterError, planOperation } from '@/src/browser-host-plan.ts';
-import type { ValidatedBoundary } from '../types.ts';
+import type { ValidatedBoundary } from '@/src/boundary/types.ts';
 
 /** Whether the boundary needs a generated plain-value adapter. */
 export const needsHostAdapter = (boundary: ValidatedBoundary): boolean =>

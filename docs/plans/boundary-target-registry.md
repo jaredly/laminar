@@ -162,7 +162,7 @@ callers to pass a registry. Phase 1's snapshots must not change.
 Run: `bun test ./test/boundary/emit-golden.test.ts ./test/boundary/native.test.ts
 ./test/boundary/ts-recursive.test.ts`, `bun run typecheck`.
 
-### 4. Move target code into the backends — simple (per target; do them one at a time)
+### 4. Move target code into the backends — simple (per target; do them one at a time) — complete
 In four separate commits, in this order, because each is independent of the next:
 1. **Go:** `emit/go.ts` → `backends/go/boundary-bindings.ts`, plus the Go branch and
    `emitGoBoundarySource` → `backends/go/boundary.ts`.

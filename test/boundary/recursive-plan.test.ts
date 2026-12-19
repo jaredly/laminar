@@ -22,7 +22,7 @@ import {
 import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
 import { cAggregateDeclarations, generateC } from '@/src/backends/c/boundary-bindings.ts';
 import { generateGo, goAggregateDeclarations } from '@/src/backends/go/boundary-bindings.ts';
-import { generateTsBindings } from '@/src/boundary/emit/ts.ts';
+import { generateTsBindings } from '@/src/backends/ts/boundary-bindings.ts';
 import type {
     BoundarySignaturePlan,
     WireAggregatePlan,

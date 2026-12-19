@@ -1,8 +1,9 @@
 // Shared spelling of the TypeScript reference interface (ABI 3): how a `ReferenceBoundaryPlan` is
 // named and printed as TypeScript types, and the layout descriptors the explicit materializers
-// walk. The generated bindings module (`src/boundary/emit/ts.ts`), the program module's exported
-// wrappers and its runtime helpers (`src/backends/ts/reference.ts`) all take their spellings from
-// here, so a public declaration cannot drift from the layout the helpers and wrappers assume.
+// walk. The generated bindings module (`src/backends/ts/boundary-bindings.ts`), the program
+// module's exported wrappers and its runtime helpers (`src/backends/ts/reference.ts`) all take
+// their spellings from here, so a public declaration cannot drift from the layout the helpers
+// and wrappers assume.
 //
 // Everything is pure and deterministic: names depend only on the set of declarations, never on the
 // order signatures were validated in.

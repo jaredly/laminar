@@ -102,7 +102,7 @@ describe('no strong retention registry exists', () => {
         for (const file of [
             'src/backend/boundary-reference.ts',
             'src/backends/ts/reference.ts',
-            'src/boundary/emit/ts.ts',
+            'src/backends/ts/boundary-bindings.ts',
         ])
             expect(readFileSync(join(repoRoot, file), 'utf8')).not.toMatch(
                 /FinalizationRegistry|WeakRef|handleTable|HandleTable/,
