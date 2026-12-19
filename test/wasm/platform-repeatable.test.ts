@@ -26,11 +26,8 @@ import { pathToFileURL } from 'node:url';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
-import {
-    planWasmBoundary,
-    type EntryPolicy,
-    type ValidatedBoundary,
-} from '@/src/boundary/index.ts';
+import { type EntryPolicy, type ValidatedBoundary } from '@/src/boundary/index.ts';
+import { planWasmBoundary } from '@/src/backends/wasm/boundary.ts';
 import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
 import { prepareProject, runProject } from '@/src/platform-project.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';

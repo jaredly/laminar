@@ -11,10 +11,7 @@ import { canonicalCheckedProgram, canonicalJson } from '../fingerprint.ts';
 import { compareCodePoints } from '../../core/text.ts';
 import type { AssemblyAsset, ValidatedBoundary } from '../types.ts';
 import { joinRelative, stageHostPath } from '../assemble/path.ts';
-import { planWasmBoundary } from './plan.ts';
-import { generateWasmLoader } from '@/src/backends/wasm/loader.ts';
-import { BRIDGE_VERSION } from '@/src/backends/wasm/bridge.ts';
-import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { wasmBoundaryTarget } from '@/src/backends/wasm/boundary.ts';
 import { isReferenceAbi } from '../types.ts';
 import { generateHostAdapter, needsHostAdapter } from './host-adapter.ts';
 import { emitTsBoundarySource } from './source.ts';
@@ -60,83 +57,6 @@ const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] 
     files
         .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
         .map((file) => ({ path: file.path, role: file.role, sha256: file.sha256 }));
-
-const wasmBoundaryTarget: BoundaryTarget = {
-    profiles: ['wasm-direct-node', 'wasm-direct-browser'],
-    emit(boundary, ctx): TargetEmission {
-        // Direct Wasm: emit the binary, the self-contained loader, its declarations and the
-        // canonical binding map. No host source is compiled, so there is nothing for a toolchain
-        // to do; assembly only stages the authored `.mjs` module and makes the entry runnable.
-        const { options, sharedRecipe: shared } = ctx;
-        const section = boundary.assemblySection?.section;
-        const planned = planWasmBoundary(boundary, {
-            optimization: options.optimization,
-            optimizationMemo: options.optimizationMemo,
-        });
-        const wasm = emitWasm(planned.concrete, {
-            boundary: planned.boundary,
-            maxMemoryPages: ctx.maxMemoryPages,
-        });
-        // A browser profile is always an embedded module a page imports; a Node product is
-        // embedded only when the adapter says so.
-        const browser = boundary.profile === 'wasm-direct-browser';
-        const embedded = browser || options.product === 'embedded';
-        const loader = generateWasmLoader(planned.boundary, {
-            abiVersion: shared.abiVersion,
-            targetKey: shared.targetKey,
-            generatorVersion: shared.generatorVersion,
-            loweringFingerprint: shared.loweringFingerprint,
-            host: browser ? 'browser' : 'node',
-            embedded,
-        });
-        const files: EmittedFile[] = [
-            binaryFile('laminar_generated/program.wasm', 'source', wasm),
-            textFile('laminar_generated/loader.mjs', 'source', loader.loader),
-            textFile('laminar_generated/loader.d.ts', 'binding', loader.declarations),
-            textFile('laminar_generated/program-bindings.json', 'binding', loader.bindings),
-        ];
-        const w =
-            section?.kind === 'wasm-direct-node' || section?.kind === 'wasm-direct-browser'
-                ? section
-                : undefined;
-        const moduleStage = w ? w.module : 'host';
-        const entry = w?.entry ?? 'main.mjs';
-        const operations = w?.operations;
-        // An embedded product is imported, never launched: no driver is made runnable, and the
-        // recipe names the generated loader as its entry point.
-        const recipe: AssemblyRecipe = {
-            schemaVersion: shared.schemaVersion,
-            kind: browser ? 'wasm-direct-browser' : 'wasm-direct-node',
-            profile: shared.profile,
-            targetKey: shared.targetKey,
-            abiVersion: shared.abiVersion,
-            generatorVersion: shared.generatorVersion,
-            abiFingerprint: shared.abiFingerprint,
-            loweringFingerprint: shared.loweringFingerprint,
-            output: embedded ? 'module' : 'executable',
-            module: moduleStage,
-            entry,
-            ...(operations ? { operations } : {}),
-            bindings: 'laminar_generated/program-bindings.json',
-            executable: embedded
-                ? 'laminar_generated/loader.mjs'
-                : joinRelative(moduleStage, entry),
-            bridgeVersion: BRIDGE_VERSION,
-            assets: shared.assets,
-            ...(w
-                ? {
-                      inputs: {
-                          module: w.module,
-                          ...(w.bindings ? { bindings: w.bindings } : {}),
-                      },
-                  }
-                : {}),
-            generated: ctx.generatedInputs(files),
-            additionalFingerprints: shared.additionalFingerprints,
-        };
-        return { files, recipe };
-    },
-};
 
 const tsBoundaryTarget: BoundaryTarget = {
     profiles: ['ts-node', 'ts-browser'],

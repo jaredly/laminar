@@ -80,7 +80,7 @@ export type {
     TargetRecipe,
 } from './target.ts';
 export { createBoundaryTargets } from './target.ts';
-export { compileBoundary, planReferenceBoundary, planWasmBoundary } from './emit/plan.ts';
+export { compileBoundary, planReferenceBoundary } from './emit/plan.ts';
 export type {
     AssemblyRecipe,
     EmitOptions,

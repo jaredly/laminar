@@ -29,12 +29,12 @@ import {
     defaultBoundaryTargets,
     emitBoundary,
     memoryInputMaterializer,
-    planWasmBoundary,
     runArtifact,
     type CachePolicy,
     type ValidatedBoundary,
     type Validation,
 } from '@/src/boundary/index.ts';
+import { planWasmBoundary } from '@/src/backends/wasm/boundary.ts';
 import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
 import { buildArtifact, emitArtifact, prepareProject, runProject } from '@/src/platform-project.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
