@@ -47,5 +47,6 @@ How to implement a plan:
 - use a new worktree based off of local main unless otherwise specified
 - use a clean, no-context subagent to implement and commit each phase in sequence. Never implement multiple phases at the same time.
 - for phases marked 'simple', use the `haiku` model. for unmarked phases, and phases marked 'complex', use the default subagent model.
+  - sometimes a simple model gets stuck. If a simple model takes more than 2 hours to complete a stage, abort that agent, and start a new agent with the default model to complete the stage.
 - when a phase is complete, mark it complete in the plan document.
 - once complete, move the plan to docs/done/

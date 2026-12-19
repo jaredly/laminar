@@ -1,4 +1,8 @@
 
+- retire c emscripten backend
+- docs/plans/boundary-assembly-drivers.md
+- tech-dept step 9 (needs a plan)
+
 - aggressive caching?
 - docs/plans/repl-feedback.md
 
