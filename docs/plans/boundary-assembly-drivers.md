@@ -82,6 +82,25 @@ interface AssemblyDriver {
   backend module; `test/boundary/no-backend-imports.test.ts` removes its `assemble/` allowlist.
 - **Readiness gate.** If staging a single driver needs more than the shared helpers above, stop
   and revise this plan rather than threading assembler internals into backends.
+- **Phase 2 contract additions.** Preserving current behavior exactly needed a few hooks beyond
+  the sketch above, all still neutral descriptions:
+  - `stagedPath(emitted, path)` maps emitted paths to staged paths (the Go module nests
+    generated files inside its module directory). The assembler still verifies the resulting
+    paths and hashes; without this hook the mapping would have to be duplicated assembler-side.
+  - `buildFlags` takes a third `state: AssemblyStageState` argument; staging returns `state`
+    (currently `{ vendored?: boolean }`, set by the Go module check) so `-mod=vendor` stays a
+    driver fact rather than a profile switch in the assembler.
+  - `bridgeVersion(emitted)` supplies the profile-specific fingerprint field (the direct Wasm
+    private bridge version), leaving no profile switch in `assemble.ts`.
+  - `artifactKind(emitted, { browserProduct })` keeps the profile-dependent kind table with the
+    driver. The execution descriptor remains assembler-neutral because its current rule depends
+    only on mode and recipe output.
+  - `toolchainIdentity(emitted)` supplies the deterministic tool-free identity (`laminar-wasm`)
+    for built direct-Wasm artifacts; `toolName(emitted)` covers emission mode.
+  - `toolchain?(ctx)` is declared for phase 5 (environment defaults and special probing) but not
+    yet called by the assembler.
+  - The Go `.go`/object-file and C preprocessor untracked-input regexes stay driver hooks; the
+    assembler still excludes asset, recipe and binding roles before asking.
 
 ## Phases
 
@@ -92,7 +111,7 @@ cache fingerprints. Keep them byte-identical through the move.
 
 Run: `bun test ./test/boundary/assemble.test.ts ./test/boundary/cache.test.ts`.
 
-### 2. Introduce the driver contract and registry — complex
+### 2. Introduce the driver contract and registry — complex — complete
 Add `src/backend/boundary-assemble.ts` with the neutral types and shared helpers. Convert the
 existing in-assembly branches into temporary in-module drivers with bodies moved verbatim (as
 phase 3 of the emission plan did). Pass a registry through `assembleInternal`; update

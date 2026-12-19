@@ -3,10 +3,10 @@
 // artifact atomically into an absent/empty destination.
 //
 // Generation (`emitBoundary`) remains pure. `writeEmittedArtifact` stages an emitted inventory
-// without invoking a foreign compiler; `assembleArtifact` builds a native executable.
-import { createHash } from 'node:crypto';
+// without invoking a foreign compiler; `assembleArtifact` builds a native executable. Profile-
+// specific staging, tool invocation, flags and identity live behind `AssemblyDriver`; this file
+// enforces path safety, collisions, inventory verification, caching and publishing.
 import {
-    chmodSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
@@ -14,15 +14,29 @@ import {
     readFileSync,
     renameSync,
     rmdirSync,
-    rmSync,
     writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { stableHash } from '@/src/stable-hash.ts';
-import type { BoundaryDiagnostic } from '../types.ts';
-import { isDirectWasmProfile } from '../types.ts';
-import { canonicalJson } from '../fingerprint.ts';
+import {
+    createAssemblyDrivers,
+    diag,
+    digestBytes,
+    staged,
+    write,
+    type AssemblyDiagnostic,
+    type AssemblyDiagnosticCategory,
+    type AssemblyDriver,
+    type AssemblyDrivers,
+    type AssemblyMode,
+    type AssemblyOptimization,
+    type AssemblySanitizer,
+    type AssemblyStageState,
+    type BuildOptions,
+    type CachePolicy,
+    type KnownToolchain,
+    type StagedEntry,
+} from '@/src/backend/boundary-assemble.ts';
 import { compareCodePoints } from '../../core/text.ts';
 import type { EmittedBoundary } from '../emit/types.ts';
 import {
@@ -33,20 +47,15 @@ import {
     type ArtifactExecution,
     type ArtifactFileEntry,
     type ArtifactFileRole,
-    type ArtifactKind,
     type ArtifactRequirements,
     type ArtifactState,
 } from './artifact.ts';
 import {
     collectFile,
-    collectTree,
     diskInputMaterializer,
-    inspectGoModule,
     memoryInputMaterializer,
-    scanCIncludes,
     type InputMaterializer,
     type InputProblem,
-    type MaterializedTree,
 } from './inputs.ts';
 import { computeAssemblyFingerprint } from './fingerprint.ts';
 import { restoreAssemblyCache, storeAssemblyCache } from './cache.ts';
@@ -54,65 +63,29 @@ import {
     collidesWithReserved,
     findPathCollisions,
     isPathProblem,
-    joinRelative,
     normalizeRelativePath,
-    stageHostPath,
 } from './path.ts';
 import {
-    describeToolFailure,
     localToolchainResolver,
-    runTool,
     sanitizeEnvironment,
     ToolchainError,
     type ResolvedToolchain,
-    type ToolchainResolver,
 } from './toolchain.ts';
+import { temporaryAssemblyDrivers } from './drivers.ts';
 
-const require = createRequire(import.meta.url);
-const tscPath = (): string =>
-    join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
+export type {
+    AssemblyDiagnostic,
+    AssemblyDiagnosticCategory,
+    AssemblyMode,
+    AssemblyOptimization,
+    AssemblySanitizer,
+    BuildOptions,
+    CachePolicy,
+    KnownToolchain,
+} from '@/src/backend/boundary-assemble.ts';
 
-export type AssemblyMode = 'emit' | 'build';
-export type AssemblyOptimization = 0 | 1 | 2 | 3 | 's';
-export type AssemblySanitizer = 'address' | 'undefined' | 'thread' | 'memory';
-
-/** Assembly cache is opt-in and requires an explicit storage directory. */
-export type CachePolicy = {
-    readonly mode?: 'disabled' | 'enabled';
-    readonly directory?: string;
-    readonly salt?: string;
-};
-
-export type KnownToolchain = {
-    readonly id: string;
-    readonly fingerprint: string | null;
-    readonly runtime?: readonly string[];
-};
-
-export type BuildOptions = {
-    /** Artifact destination. Must be absent or an empty directory. */
-    readonly destination: string;
-    /** Caller-supplied input materializer, rooted at the assembly root. */
-    readonly inputs: InputMaterializer;
-    /** Toolchain resolver. Required for `build`; never called by `emit`. */
-    readonly resolver?: ToolchainResolver;
-    /** Already-resolved toolchain identity for emitted artifacts (no probing). */
-    readonly knownToolchain?: KnownToolchain;
-    /** Caller-provided (ideally already sanitized) build environment. */
-    readonly environment?: NodeJS.ProcessEnv;
-    readonly optimization?: AssemblyOptimization;
-    readonly sanitizers?: readonly AssemblySanitizer[];
-    readonly cache?: CachePolicy;
-    readonly mode?: AssemblyMode;
-};
-
-export type AssemblyDiagnosticCategory = 'validation' | 'input' | 'tool' | 'publish';
-
-export type AssemblyDiagnostic = BoundaryDiagnostic & {
-    readonly category: AssemblyDiagnosticCategory;
-    /** Failed staging directory retained for inspection, when one was created. */
-    readonly stagingPath?: string;
-};
+/** Temporary default registry backed by the in-assembly drivers until callers pass one. */
+const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers(temporaryAssemblyDrivers);
 
 export type CompletedArtifact = {
     /** Absolute artifact root (the destination). */
@@ -134,55 +107,12 @@ export type AssemblyResult =
     | { readonly ok: true; readonly value: CompletedArtifact }
     | AssemblyFailure;
 
-const diag = (
-    code: string,
-    message: string,
-    category: AssemblyDiagnosticCategory,
-    options: {
-        stage?: BoundaryDiagnostic['stage'];
-        path?: readonly string[];
-        help?: readonly string[];
-    } = {},
-): AssemblyDiagnostic => ({
-    stage: options.stage ?? (category === 'tool' ? 'build' : 'backend'),
-    code,
-    message,
-    related: [],
-    help: [...(options.help ?? [])],
-    category,
-    ...(options.path ? { path: [...options.path] } : {}),
-});
-
 const inputDiagnostics = (
     problems: readonly InputProblem[],
     category: AssemblyDiagnosticCategory,
 ): AssemblyDiagnostic[] => problems.map((problem) => diag(problem.code, problem.message, category));
 
-const digestBytes = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
-
 const fileSha = (path: string): string => digestBytes(readFileSync(path));
-
-const write = (root: string, path: string, bytes: Uint8Array): void => {
-    const target = join(root, path);
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, bytes);
-};
-
-type StagedEntry = {
-    /** Assembly-root-relative input path; empty for generated content. */
-    readonly inputPath: string;
-    readonly stagedPath: string;
-    readonly role: ArtifactFileRole;
-    readonly bytes: Uint8Array;
-    readonly sha256: string;
-};
-
-const staged = (
-    inputPath: string,
-    stagedPath: string,
-    role: ArtifactFileRole,
-    bytes: Uint8Array,
-): StagedEntry => ({ inputPath, stagedPath, role, bytes, sha256: digestBytes(bytes) });
 
 const withStage = (
     diagnostics: readonly AssemblyDiagnostic[],
@@ -201,275 +131,27 @@ const failure = (
     ...(stagingPath ? { stagingPath } : {}),
 });
 
-const moduleRelative = (inputPath: string, moduleRoot: string): string =>
-    moduleRoot === '.' ? inputPath : inputPath.slice(moduleRoot.length + 1);
-
-const stagedGeneratedPath = (emitted: EmittedBoundary, path: string): string => {
-    if (path === 'build/recipe.json') return path;
-    const recipe = emitted.recipe;
-    if (recipe.profile === 'go-native' && recipe.module !== '.')
-        return joinRelative(recipe.module, path);
-    return path;
-};
+const stagedPath = (driver: AssemblyDriver, emitted: EmittedBoundary, path: string): string =>
+    driver.stagedPath ? driver.stagedPath(emitted, path) : path;
 
 /** Materialize every declared host input, asset and generated file for one artifact. */
 function materialize(
     emitted: EmittedBoundary,
+    driver: AssemblyDriver,
     materializer: InputMaterializer,
-): { entries: StagedEntry[]; problems: readonly InputProblem[]; vendored: boolean } {
+): { entries: StagedEntry[]; problems: readonly InputProblem[]; state: AssemblyStageState } {
     const entries: StagedEntry[] = [];
     const problems: InputProblem[] = [];
-    const generatedPaths = new Set<string>();
-    let vendored = false;
 
     for (const file of emitted.files) {
-        const path = stagedGeneratedPath(emitted, file.path);
-        entries.push(staged('', path, file.role, file.bytes));
-        if (file.path.startsWith('generated/')) generatedPaths.add(file.path);
+        entries.push(staged('', stagedPath(driver, emitted, file.path), file.role, file.bytes));
     }
 
-    const recipe = emitted.recipe;
-    if (recipe.profile === 'c-native') {
-        const inputs = recipe.inputs;
-        const collected = new Map<string, MaterializedTree>();
-        for (const root of [...(inputs?.sourceRoots ?? []), ...(inputs?.includeRoots ?? [])]) {
-            const tree = collectTree(
-                materializer,
-                root,
-                stageHostPath,
-                `source/include root ${JSON.stringify(root)}`,
-            );
-            problems.push(...tree.problems);
-            for (const file of tree.files) {
-                if (!collected.has(file.inputPath)) {
-                    collected.set(file.inputPath, file);
-                    entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
-                }
-            }
-        }
-        for (const source of inputs?.sources ?? []) {
-            if (collected.has(source)) continue;
-            const file = collectFile(
-                materializer,
-                source,
-                stageHostPath(source),
-                `source ${JSON.stringify(source)}`,
-            );
-            problems.push(...file.problems);
-            if (file.file) {
-                collected.set(file.file.inputPath, file.file);
-                entries.push(
-                    staged(file.file.inputPath, file.file.stagedPath, 'source', file.file.bytes),
-                );
-            }
-        }
-        if (inputs?.bindings && !collected.has(inputs.bindings)) {
-            const file = collectFile(
-                materializer,
-                inputs.bindings,
-                stageHostPath(inputs.bindings),
-                `binding file ${JSON.stringify(inputs.bindings)}`,
-            );
-            problems.push(...file.problems);
-            if (file.file) {
-                collected.set(file.file.inputPath, file.file);
-                entries.push(
-                    staged(file.file.inputPath, file.file.stagedPath, 'binding', file.file.bytes),
-                );
-            }
-        }
-        problems.push(
-            ...scanCIncludes({
-                files: new Map([...collected].map(([path, file]) => [path, file.bytes])),
-                sourceRoots: inputs?.sourceRoots ?? [],
-                includeRoots: inputs?.includeRoots ?? [],
-                generatedPaths,
-            }),
-        );
-    } else if (recipe.profile === 'go-native') {
-        const inputs = recipe.inputs;
-        const moduleRoot = inputs?.module;
-        const moduleStage = recipe.module;
-        if (moduleRoot !== undefined) {
-            const tree = collectTree(
-                materializer,
-                moduleRoot,
-                (inputPath) => {
-                    const relative = moduleRelative(inputPath, moduleRoot);
-                    return joinRelative(moduleStage, relative);
-                },
-                `Go module ${JSON.stringify(moduleRoot)}`,
-            );
-            problems.push(...tree.problems);
-            const moduleFiles = new Map<string, Uint8Array>();
-            for (const file of tree.files) {
-                const relative = moduleRelative(file.inputPath, moduleRoot);
-                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
-                    problems.push({
-                        code: 'assembly/go-reserved-input',
-                        message: `Host input ${JSON.stringify(
-                            file.inputPath,
-                        )} is under the reserved laminar_generated/ directory`,
-                    });
-                    continue;
-                }
-                moduleFiles.set(file.inputPath, file.bytes);
-                entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
-            }
-            const inspected = inspectGoModule(moduleRoot, moduleFiles);
-            if (!inspected.ok) problems.push(...inspected.problems);
-            else vendored = inspected.value.hasVendor;
-            if (inputs?.bindings) {
-                const relative =
-                    moduleRoot === '.' || inputs.bindings === moduleRoot
-                        ? inputs.bindings
-                        : inputs.bindings.startsWith(`${moduleRoot}/`)
-                          ? inputs.bindings.slice(moduleRoot.length + 1)
-                          : undefined;
-                const destination =
-                    relative !== undefined
-                        ? joinRelative(moduleStage, relative)
-                        : stageHostPath(inputs.bindings);
-                if (!entries.some((entry) => entry.stagedPath === destination)) {
-                    const file = collectFile(
-                        materializer,
-                        inputs.bindings,
-                        destination,
-                        `binding file ${JSON.stringify(inputs.bindings)}`,
-                    );
-                    problems.push(...file.problems);
-                    if (file.file)
-                        entries.push(
-                            staged(
-                                file.file.inputPath,
-                                file.file.stagedPath,
-                                'binding',
-                                file.file.bytes,
-                            ),
-                        );
-                }
-            }
-        }
-    } else if (recipe.profile === 'wasm-direct-node' || recipe.profile === 'wasm-direct-browser') {
-        const inputs = recipe.inputs;
-        const moduleRoot = inputs?.module;
-        const moduleStage = recipe.module;
-        if (moduleRoot !== undefined) {
-            const tree = collectTree(
-                materializer,
-                moduleRoot,
-                (inputPath) => joinRelative(moduleStage, moduleRelative(inputPath, moduleRoot)),
-                `Wasm host module ${JSON.stringify(moduleRoot)}`,
-            );
-            problems.push(...tree.problems);
-            for (const file of tree.files) {
-                const relative = moduleRelative(file.inputPath, moduleRoot);
-                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
-                    problems.push({
-                        code: 'assembly/wasm-direct-reserved-input',
-                        message: `Host input ${JSON.stringify(
-                            file.inputPath,
-                        )} is under the reserved laminar_generated/ directory`,
-                    });
-                    continue;
-                }
-                entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
-            }
-            // The entry and (when declared) the operations module are paths inside the staged
-            // host module, not artifact-root paths.
-            for (const [label, relative] of [
-                ['entry', recipe.entry],
-                ['operation module', recipe.operations],
-            ] as const) {
-                const destination = relative ? joinRelative(moduleStage, relative) : undefined;
-                if (destination && !entries.some((entry) => entry.stagedPath === destination))
-                    problems.push({
-                        code: 'assembly/wasm-direct-missing-module',
-                        message: `Wasm ${label} ${JSON.stringify(destination)} is not in the declared host module`,
-                    });
-            }
-            if (inputs?.bindings) {
-                const destination = stageHostPath(inputs.bindings);
-                if (!entries.some((entry) => entry.stagedPath === destination)) {
-                    const file = collectFile(
-                        materializer,
-                        inputs.bindings,
-                        destination,
-                        `binding file ${JSON.stringify(inputs.bindings)}`,
-                    );
-                    problems.push(...file.problems);
-                    if (file.file)
-                        entries.push(
-                            staged(
-                                file.file.inputPath,
-                                file.file.stagedPath,
-                                'binding',
-                                file.file.bytes,
-                            ),
-                        );
-                }
-            }
-        }
-    } else {
-        const inputs = recipe.inputs;
-        const moduleRoot = inputs?.module;
-        const moduleStage = recipe.module;
-        if (moduleRoot !== undefined) {
-            const tree = collectTree(
-                materializer,
-                moduleRoot,
-                (inputPath) => joinRelative(moduleStage, moduleRelative(inputPath, moduleRoot)),
-                `TypeScript host module ${JSON.stringify(moduleRoot)}`,
-            );
-            problems.push(...tree.problems);
-            for (const file of tree.files) {
-                const relative = moduleRelative(file.inputPath, moduleRoot);
-                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
-                    problems.push({
-                        code: 'assembly/ts-reserved-input',
-                        message: `Host input ${JSON.stringify(
-                            file.inputPath,
-                        )} is under the reserved laminar_generated/ directory`,
-                    });
-                    continue;
-                }
-                entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
-            }
-            for (const [label, path] of [
-                ['entry', recipe.entry],
-                ['operation module', recipe.operations],
-            ] as const) {
-                if (path && !entries.some((entry) => entry.stagedPath === path))
-                    problems.push({
-                        code: 'assembly/ts-missing-module',
-                        message: `TypeScript ${label} ${JSON.stringify(path)} is not in the declared host module`,
-                    });
-            }
-            if (inputs?.bindings) {
-                const destination = stageHostPath(inputs.bindings);
-                if (!entries.some((entry) => entry.stagedPath === destination)) {
-                    const file = collectFile(
-                        materializer,
-                        inputs.bindings,
-                        destination,
-                        `binding file ${JSON.stringify(inputs.bindings)}`,
-                    );
-                    problems.push(...file.problems);
-                    if (file.file)
-                        entries.push(
-                            staged(
-                                file.file.inputPath,
-                                file.file.stagedPath,
-                                'binding',
-                                file.file.bytes,
-                            ),
-                        );
-                }
-            }
-        }
-    }
+    const contribution = driver.stage(emitted, { materializer });
+    entries.push(...contribution.entries);
+    problems.push(...contribution.problems);
 
-    for (const asset of recipe.assets) {
+    for (const asset of emitted.recipe.assets) {
         const destination = normalizeRelativePath(asset.destination);
         if (isPathProblem(destination)) {
             problems.push({ code: destination.code, message: destination.message });
@@ -514,7 +196,7 @@ function materialize(
             });
         }
     }
-    return { entries, problems, vendored };
+    return { entries, problems, state: contribution.state ?? {} };
 }
 
 function destinationProblem(destination: string): string | undefined {
@@ -544,319 +226,6 @@ function publish(stage: string, destination: string): string | undefined {
     } catch (error) {
         return `cannot publish artifact: ${(error as Error).message}`;
     }
-}
-
-function invocationDiagnostic(
-    profile: string,
-    stagingPath: string,
-    stageName: string,
-    command: string,
-    args: readonly string[],
-    result: {
-        status: number | null;
-        stderr: string;
-        stdout: string;
-        error?: Error;
-        signal?: NodeJS.Signals | null;
-    },
-): AssemblyDiagnostic {
-    const detail = describeToolFailure({
-        status: result.status,
-        signal: result.signal ?? null,
-        stdout: result.stdout,
-        stderr: result.stderr,
-        ...(result.error ? { error: result.error } : {}),
-    });
-    return diag(
-        'assembly/tool-failure',
-        `${profile} ${stageName} failed: ${command} ${args.join(
-            ' ',
-        )}\n${detail}\nStaging: ${stagingPath}`,
-        'tool',
-        { stage: 'build' },
-    );
-}
-
-function cCompilerFlags(options: BuildOptions): string[] {
-    const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
-    // Apple SDK headers use Clang nullability extensions under strict C11.
-    if (process.platform === 'darwin')
-        args.push(
-            '-Wno-nullability-extension',
-            '-Wno-nullability-completeness',
-            '-Wno-expansion-to-defined',
-        );
-    args.push(`-O${options.optimization ?? 0}`);
-    const sanitizers = [...(options.sanitizers ?? [])];
-    if (sanitizers.length)
-        args.push(
-            `-fsanitize=${[...new Set(sanitizers)].join(',')}`,
-            '-fno-omit-frame-pointer',
-            '-fno-sanitize-recover=all',
-        );
-    return args;
-}
-
-function invokeC(
-    emitted: EmittedBoundary,
-    toolchain: ResolvedToolchain,
-    environment: NodeJS.ProcessEnv,
-    stage: string,
-    options: BuildOptions,
-): AssemblyDiagnostic | undefined {
-    const recipe = emitted.recipe;
-    if (recipe.profile !== 'c-native') throw Error('invokeC called for a non-C recipe');
-    const output = join(stage, recipe.executable);
-    mkdirSync(dirname(output), { recursive: true });
-    const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
-    const args = cCompilerFlags(options);
-    for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
-    for (const source of recipe.sources) args.push(join(stage, source));
-    args.push('-o', output, '-lm');
-    const result = runTool(toolchain.compiler, args, { cwd: stage, env: environment });
-    if (result.status !== 0)
-        return invocationDiagnostic(
-            emitted.profile,
-            stage,
-            'C build',
-            toolchain.compiler,
-            args,
-            result,
-        );
-    try {
-        const stat = lstatSync(output);
-        if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `C build did not produce ${recipe.executable}`,
-                'tool',
-            );
-        if ((stat.mode & 0o111) === 0) chmodSync(output, 0o755);
-    } catch (error) {
-        return diag(
-            'assembly/tool-failure',
-            `C build did not produce ${recipe.executable}: ${(error as Error).message}`,
-            'tool',
-        );
-    }
-    return undefined;
-}
-
-function invokeGo(
-    emitted: EmittedBoundary,
-    toolchain: ResolvedToolchain,
-    environment: NodeJS.ProcessEnv,
-    stage: string,
-    vendored: boolean,
-): AssemblyDiagnostic | undefined {
-    const recipe = emitted.recipe;
-    if (recipe.profile !== 'go-native') throw Error('invokeGo called for a non-Go recipe');
-    const moduleDir = join(stage, recipe.module);
-    const output = join(stage, recipe.executable);
-    mkdirSync(dirname(output), { recursive: true });
-    const modFlag = vendored ? '-mod=vendor' : '-mod=readonly';
-    if (vendored) {
-        const verify = runTool(toolchain.compiler, ['list', modFlag, './...'], {
-            cwd: moduleDir,
-            env: environment,
-        });
-        if (verify.status !== 0)
-            return invocationDiagnostic(
-                emitted.profile,
-                stage,
-                'Go vendor verification',
-                toolchain.compiler,
-                ['list', modFlag, './...'],
-                verify,
-            );
-    }
-    const args = ['build', '-trimpath', '-buildvcs=false', modFlag, '-o', output, '.'];
-    const result = runTool(toolchain.compiler, args, { cwd: moduleDir, env: environment });
-    if (result.status !== 0)
-        return invocationDiagnostic(
-            emitted.profile,
-            stage,
-            'Go build',
-            toolchain.compiler,
-            args,
-            result,
-        );
-    try {
-        const stat = lstatSync(output);
-        if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `Go build did not produce ${recipe.executable}`,
-                'tool',
-            );
-        if ((stat.mode & 0o111) === 0) chmodSync(output, 0o755);
-    } catch (error) {
-        return diag(
-            'assembly/tool-failure',
-            `Go build did not produce ${recipe.executable}: ${(error as Error).message}`,
-            'tool',
-        );
-    }
-    return undefined;
-}
-
-const TS_COMPILER_OPTIONS = {
-    target: 'ES2022',
-    module: 'NodeNext',
-    moduleResolution: 'NodeNext',
-    strict: true,
-    noImplicitReturns: true,
-    skipLibCheck: true,
-    noEmitOnError: true,
-    outDir: 'dist',
-    rootDir: '.',
-    types: [],
-} as const;
-
-/** The browser build: ES modules a page imports directly, with DOM types for the host. */
-const TS_BROWSER_COMPILER_OPTIONS = {
-    ...TS_COMPILER_OPTIONS,
-    module: 'ES2022',
-    moduleResolution: 'Bundler',
-    lib: ['ES2022', 'DOM'],
-} as const;
-
-/**
- * Compile the staged TypeScript host and generated program with the pinned compiler, then make
- * the driver directly runnable. The compiled tree is recorded by `recordCompiledTree`.
- */
-function invokeTs(
-    emitted: EmittedBoundary,
-    toolchain: ResolvedToolchain,
-    environment: NodeJS.ProcessEnv,
-    stage: string,
-): AssemblyDiagnostic | undefined {
-    const recipe = emitted.recipe;
-    if (recipe.profile !== 'ts-node' && recipe.profile !== 'ts-browser')
-        throw Error('invokeTs called for a non-TypeScript recipe');
-    const browser = recipe.profile === 'ts-browser';
-    // Node's module resolution reads the nearest package.json. Keep this file in the artifact
-    // so `dist/` remains ESM after the build directory is published.
-    writeFileSync(join(stage, 'package.json'), JSON.stringify({ type: 'module' }, null, 2));
-    writeFileSync(
-        join(stage, 'tsconfig.json'),
-        JSON.stringify(
-            {
-                compilerOptions: browser ? TS_BROWSER_COMPILER_OPTIONS : TS_COMPILER_OPTIONS,
-                include: [recipe.module, 'laminar_generated'],
-            },
-            null,
-            2,
-        ),
-    );
-    const args = [tscPath(), '--project', join(stage, 'tsconfig.json')];
-    const result = runTool(toolchain.compiler, args, { cwd: stage, env: environment });
-    if (result.status !== 0)
-        return invocationDiagnostic(
-            emitted.profile,
-            stage,
-            'TypeScript build',
-            toolchain.compiler,
-            args,
-            result,
-        );
-    rmSync(join(stage, 'tsconfig.json'), { force: true });
-    const output = join(stage, recipe.executable);
-    try {
-        const stat = lstatSync(output);
-        if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `TypeScript build did not produce ${recipe.executable}`,
-                'tool',
-            );
-        if (!browser) {
-            const source = readFileSync(output, 'utf8');
-            if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
-            chmodSync(output, 0o755);
-        }
-    } catch (error) {
-        return diag(
-            'assembly/tool-failure',
-            `TypeScript build did not produce ${recipe.executable}: ${(error as Error).message}`,
-            'tool',
-        );
-    }
-    return undefined;
-}
-
-/**
- * Make the authored direct Wasm driver runnable. There is nothing to compile: the generated
- * loader and `.wasm` module are already staged, so only a shebang and the executable bit are
- * added. Node is needed to execute the host, never to build the artifact.
- */
-function invokeWasmDirect(emitted: EmittedBoundary, stage: string): AssemblyDiagnostic | undefined {
-    const recipe = emitted.recipe;
-    if (recipe.profile !== 'wasm-direct-node')
-        throw Error('invokeWasmDirect called for a non-direct-Wasm recipe');
-    const output = join(stage, recipe.executable);
-    try {
-        const stat = lstatSync(output);
-        if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `Direct Wasm build did not produce ${recipe.executable}`,
-                'tool',
-            );
-        const source = readFileSync(output, 'utf8');
-        if (!source.startsWith('#!')) writeFileSync(output, `#!/usr/bin/env node\n${source}`);
-        chmodSync(output, 0o755);
-    } catch (error) {
-        return diag(
-            'assembly/tool-failure',
-            `Direct Wasm build did not produce ${recipe.executable}: ${(error as Error).message}`,
-            'tool',
-        );
-    }
-    return undefined;
-}
-
-/** Record every file under `root`, assigning each file a role. */
-function recordTree(
-    stage: string,
-    expected: Map<string, ArtifactFileRole>,
-    root: string,
-    role: (path: string) => ArtifactFileRole,
-): void {
-    const visit = (relative: string): void => {
-        for (const name of readdirSync(join(stage, relative)).sort()) {
-            const child = `${relative}/${name}`;
-            const stat = lstatSync(join(stage, child));
-            if (stat.isDirectory()) visit(child);
-            else if (stat.isFile()) expected.set(child, role(child));
-        }
-    };
-    if (lstatSync(join(stage, root), { throwIfNoEntry: false })?.isDirectory()) visit(root);
-}
-
-/** Record every compiled output, marking the recipe's entry as the executable. */
-function recordCompiledTree(
-    stage: string,
-    expected: Map<string, ArtifactFileRole>,
-    executable: string,
-    browser = false,
-): void {
-    const visit = (relative: string): void => {
-        const absolute = relative === '.' ? stage : join(stage, relative);
-        for (const name of readdirSync(absolute).sort()) {
-            const child = relative === '.' ? name : `${relative}/${name}`;
-            const stat = lstatSync(join(stage, child));
-            if (stat.isDirectory()) {
-                visit(child);
-                continue;
-            }
-            if (stat.isFile())
-                expected.set(child, !browser && child === executable ? 'executable' : 'source');
-        }
-    };
-    if (lstatSync(join(stage, 'dist'), { throwIfNoEntry: false })?.isDirectory()) visit('dist');
-    if (lstatSync(join(stage, 'package.json'), { throwIfNoEntry: false })?.isFile())
-        expected.set('package.json', 'source');
 }
 
 function inventoryStage(
@@ -933,46 +302,11 @@ function runtimeRequirement(emitted: EmittedBoundary): readonly string[] {
     return [emitted.target.runtime];
 }
 
-function defaultToolchainId(emitted: EmittedBoundary): string {
-    if (emitted.profile === 'c-native') return emitted.target.toolchain.compiler;
-    if (isDirectWasmProfile(emitted.profile)) return 'laminar-wasm';
-    return emitted.profile === 'go-native' ? 'go' : 'tsc';
-}
-
-/**
- * A deterministic toolchain identity for the direct Wasm profile. No tool is probed or invoked:
- * the identity is derived from what the compiler emitted, so a built artifact still satisfies the
- * non-null-fingerprint requirement without claiming an external tool.
- */
-function wasmDirectToolchainIdentity(emitted: EmittedBoundary): {
-    id: string;
-    fingerprint: string;
-} {
-    return {
-        id: 'laminar-wasm',
-        fingerprint: `sha256:${stableHash(
-            canonicalJson({
-                loweringFingerprint: emitted.loweringFingerprint,
-                generatorVersion: emitted.generatorVersion,
-                bridgeVersion:
-                    emitted.recipe.profile === 'wasm-direct-node' ||
-                    emitted.recipe.profile === 'wasm-direct-browser'
-                        ? emitted.recipe.bridgeVersion
-                        : undefined,
-                files: emitted.inventory.map((entry) => ({
-                    path: entry.path,
-                    role: entry.role,
-                    sha256: entry.sha256,
-                })),
-            }),
-        )}`,
-    };
-}
-
 function assembleInternal(
     emitted: EmittedBoundary,
     options: BuildOptions,
     mode: AssemblyMode,
+    drivers: AssemblyDrivers,
 ): AssemblyResult {
     const diagnostics: AssemblyDiagnostic[] = [];
     if (!options.inputs)
@@ -1007,19 +341,27 @@ function assembleInternal(
     if (problem)
         return failure([diag('assembly/destination', `${destination}: ${problem}`, 'publish')]);
 
+    const driver = drivers.get(emitted.recipe.profile);
+    if (!driver)
+        throw new Error(`No boundary assembly driver registered for profile ${emitted.profile}`);
+
     // 1. Materialize and validate all declared inputs without touching the destination.
-    const materialized = materialize(emitted, options.inputs);
+    const materialized = materialize(emitted, driver, options.inputs);
     if (materialized.problems.length)
         return failure(inputDiagnostics(materialized.problems, 'input'));
 
     // 2. Resolve the toolchain. Emission never probes; build requires a real fingerprint. The
     // direct Wasm profile compiles nothing, so it neither resolves nor probes a toolchain.
-    const toolFree = isDirectWasmProfile(emitted.profile);
+    const toolFree = driver.toolFree === true;
     let toolchain: ResolvedToolchain | undefined;
     let toolchainIdentity: { id: string; fingerprint: string | null };
     let sdk: { id: string; fingerprint: string | null } | null = null;
     if (mode === 'build' && toolFree) {
-        toolchainIdentity = wasmDirectToolchainIdentity(emitted);
+        if (!driver.toolchainIdentity)
+            throw new Error(
+                `Assembly driver for profile ${emitted.recipe.profile} is tool-free but has no toolchain identity`,
+            );
+        toolchainIdentity = driver.toolchainIdentity(emitted);
     } else if (mode === 'build') {
         try {
             const resolved = (options.resolver ?? localToolchainResolver)({
@@ -1047,7 +389,7 @@ function assembleInternal(
         }
     } else {
         toolchainIdentity = {
-            id: options.knownToolchain?.id ?? defaultToolchainId(emitted),
+            id: options.knownToolchain?.id ?? driver.toolName(emitted),
             fingerprint: options.knownToolchain?.fingerprint ?? null,
         };
     }
@@ -1060,6 +402,7 @@ function assembleInternal(
     const assetShas = new Map<string, string>();
     for (const entry of materialized.entries)
         if (entry.role === 'asset') assetShas.set(entry.inputPath, entry.sha256);
+    const bridgeVersion = driver.bridgeVersion?.(emitted);
     const assemblyFingerprint = computeAssemblyFingerprint({
         profile: emitted.profile,
         targetKey: emitted.targetKey,
@@ -1086,26 +429,13 @@ function assembleInternal(
         optimization: options.optimization ?? 0,
         sanitizers: options.sanitizers ?? [],
         environmentFingerprint: environment.fingerprint,
-        buildFlags:
-            emitted.profile === 'c-native'
-                ? [...cCompilerFlags(options), '-lm']
-                : emitted.profile === 'go-native'
-                  ? [
-                        'build',
-                        '-trimpath',
-                        '-buildvcs=false',
-                        materialized.vendored ? '-mod=vendor' : '-mod=readonly',
-                    ]
-                  : ['tsc', '--project', 'tsconfig.json'],
+        buildFlags: driver.buildFlags(emitted, options, materialized.state),
         cacheSalt: options.cache?.salt ?? '',
         runtime: [...runtime],
         ownerId: emitted.ownerId,
         adapterId: emitted.adapterId,
         exports: emitted.exports,
-        ...(emitted.recipe.profile === 'wasm-direct-node' ||
-        emitted.recipe.profile === 'wasm-direct-browser'
-            ? { bridgeVersion: emitted.recipe.bridgeVersion }
-            : {}),
+        ...(bridgeVersion !== undefined ? { bridgeVersion } : {}),
     });
 
     const cacheEnabled = options.cache?.mode === 'enabled' && !!options.cache.directory;
@@ -1114,14 +444,7 @@ function assembleInternal(
     const untrackedInputs = materialized.entries.some((entry) => {
         if (entry.role === 'asset' || entry.role === 'recipe' || entry.role === 'binding')
             return false;
-        const text = new TextDecoder().decode(entry.bytes);
-        if (emitted.profile === 'c-native')
-            return /\b__(?:FILE|BASE_FILE|DATE|TIME|TIMESTAMP)__\b|\\\r?\n|%:|\?\?=|#\s*(?:include_next|import)|\.incbin/.test(
-                text,
-            );
-        return (
-            /\.(?:s|S|syso|o|a)$/.test(entry.stagedPath) || /\/\/go:(?:linkname|cgo_)/.test(text)
-        );
+        return driver.untrackedInput?.(emitted, entry) ?? false;
     });
     // The direct Wasm profile has no untracked foreign compiler inputs, so a built artifact is
     // reproducible from its inventory and host sources alone.
@@ -1177,7 +500,7 @@ function assembleInternal(
 
         // Verify that generated content reached staging unchanged.
         for (const entry of emitted.inventory) {
-            const path = stagedGeneratedPath(emitted, entry.path);
+            const path = stagedPath(driver, emitted, entry.path);
             if (!expected.has(path))
                 return failure(
                     [
@@ -1198,26 +521,17 @@ function assembleInternal(
                     [diag('assembly/toolchain-unavailable', 'No toolchain was resolved', 'tool')],
                     stage,
                 );
-            const failureDiagnostic =
-                emitted.profile === 'c-native'
-                    ? invokeC(emitted, toolchain!, environment.env, stage, options)
-                    : emitted.profile === 'go-native'
-                      ? invokeGo(emitted, toolchain!, environment.env, stage, materialized.vendored)
-                      : isDirectWasmProfile(emitted.profile)
-                        ? browserProduct
-                            ? undefined
-                            : invokeWasmDirect(emitted, stage)
-                        : invokeTs(emitted, toolchain!, environment.env, stage);
+            const failureDiagnostic = driver.build?.(emitted, {
+                stage,
+                options,
+                environment: environment.env,
+                ...(toolchain ? { toolchain } : {}),
+                state: materialized.state,
+            });
             if (failureDiagnostic) return failure([failureDiagnostic], stage);
-            // A TypeScript build produces a compiled tree the recipe cannot enumerate ahead of
-            // time. Every output under dist/ becomes part of the artifact inventory.
-            if (emitted.profile === 'ts-node' || emitted.profile === 'ts-browser')
-                recordCompiledTree(
-                    stage,
-                    expected,
-                    emitted.recipe.executable,
-                    emitted.profile === 'ts-browser',
-                );
+            // A build may produce files the recipe cannot enumerate ahead of time. The driver
+            // records them before inventory verification.
+            driver.recordOutputs?.(emitted, { stage, expected });
         }
 
         // 5. Verify the complete inventory.
@@ -1225,7 +539,7 @@ function assembleInternal(
         if (inventory.diagnostics.length) return failure(inventory.diagnostics, stage);
         const files = inventory.files!;
         for (const entry of emitted.inventory) {
-            const path = stagedGeneratedPath(emitted, entry.path);
+            const path = stagedPath(driver, emitted, entry.path);
             const found = files.find((file) => file.path === path);
             if (!found || found.sha256 !== entry.sha256)
                 return failure(
@@ -1255,13 +569,7 @@ function assembleInternal(
                 stage,
             );
 
-        const kind: ArtifactKind = browserProduct
-            ? emitted.profile === 'wasm-direct-node'
-                ? 'library-source'
-                : 'browser-module'
-            : emitted.profile === 'ts-node' || emitted.profile === 'wasm-direct-node'
-              ? 'node-script'
-              : 'native-executable';
+        const kind = driver.artifactKind(emitted, { browserProduct });
         const state: ArtifactState = mode === 'build' ? 'built' : 'emitted';
         const execution: ArtifactExecution | undefined =
             mode === 'build' && !browserProduct
@@ -1334,13 +642,18 @@ function assembleInternal(
 export function writeEmittedArtifact(
     emitted: EmittedBoundary,
     options: BuildOptions,
+    drivers: AssemblyDrivers = defaultAssemblyDrivers,
 ): AssemblyResult {
-    return assembleInternal(emitted, options, 'emit');
+    return assembleInternal(emitted, options, 'emit', drivers);
 }
 
 /** Build the selected native executable and publish a complete artifact. */
-export function assembleArtifact(emitted: EmittedBoundary, options: BuildOptions): AssemblyResult {
-    return assembleInternal(emitted, options, 'build');
+export function assembleArtifact(
+    emitted: EmittedBoundary,
+    options: BuildOptions,
+    drivers: AssemblyDrivers = defaultAssemblyDrivers,
+): AssemblyResult {
+    return assembleInternal(emitted, options, 'build', drivers);
 }
 
 /** Convenience re-exports for callers constructing materializers directly. */

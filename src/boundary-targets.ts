@@ -6,7 +6,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { cBoundaryTarget } from './backends/c/boundary.ts';
 import { goBoundaryTarget } from './backends/go/boundary.ts';
+import { createAssemblyDrivers, type AssemblyDrivers } from './backend/boundary-assemble.ts';
 import { createBoundaryTargets, type BoundaryTargets } from './boundary/target.ts';
+import { temporaryAssemblyDrivers } from './boundary/assemble/drivers.ts';
 import { tsBoundaryTarget } from './backends/ts/boundary.ts';
 import { wasmBoundaryTarget } from './backends/wasm/boundary.ts';
 
@@ -26,5 +28,12 @@ export const defaultBoundaryTargets: BoundaryTargets = createBoundaryTargets([
     wasmBoundaryTarget,
     tsBoundaryTarget,
 ]);
+
+/**
+ * The default assembly driver registry. Phases 3 and 4 of docs/plans/boundary-assembly-drivers.md
+ * replace the temporary in-assembly drivers with backend-owned drivers imported here.
+ */
+export const defaultAssemblyDrivers: AssemblyDrivers =
+    createAssemblyDrivers(temporaryAssemblyDrivers);
 
 export { compileBoundary, type CompiledBoundary } from './backend/boundary-compile.ts';

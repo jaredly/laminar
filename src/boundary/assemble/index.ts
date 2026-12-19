@@ -64,6 +64,21 @@ export type {
     LibrarySourceFile,
     LibrarySourceOptions,
 } from './assemble.ts';
+export { createAssemblyDrivers } from '@/src/backend/boundary-assemble.ts';
+export type {
+    AssemblyBuildContext,
+    AssemblyDriver,
+    AssemblyDriverContext,
+    AssemblyDrivers,
+    AssemblyKindContext,
+    AssemblyOutputContext,
+    AssemblyStageContribution,
+    AssemblyStageState,
+    StagedEntry,
+    ToolchainContribution,
+    ToolchainDriverContext,
+    ToolchainIdentity,
+} from '@/src/backend/boundary-assemble.ts';
 export { computeAssemblyFingerprint } from './fingerprint.ts';
 export type { AssemblyFingerprintFile, AssemblyFingerprintInput } from './fingerprint.ts';
 export {

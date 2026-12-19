@@ -31,7 +31,11 @@ import {
     type ValidatedAssemblySection,
 } from './boundary/index.ts';
 import { collectFile, collectTree } from './boundary/assemble/index.ts';
-import { defaultBoundaryTargets, hostInterpreterSource } from './boundary-targets.ts';
+import {
+    defaultAssemblyDrivers,
+    defaultBoundaryTargets,
+    hostInterpreterSource,
+} from './boundary-targets.ts';
 import { defaultPlatformHostFiles } from './default-platform-hosts.ts';
 import { prepareDefaultPlatform, usesDefaultPlatform } from './default-platform.ts';
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
@@ -609,12 +613,16 @@ export function emitArtifact(project: PreparedPlatformProject, options: Platform
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
     const target = project.spec.target;
-    const result = writeEmittedArtifact(emitted, {
-        destination: resolve(options.destination),
-        inputs: memoryInputMaterializer({ files: project.files }),
-        knownToolchain: { id: target.toolchain.compiler, fingerprint: null },
-        cache: options.cache,
-    });
+    const result = writeEmittedArtifact(
+        emitted,
+        {
+            destination: resolve(options.destination),
+            inputs: memoryInputMaterializer({ files: project.files }),
+            knownToolchain: { id: target.toolchain.compiler, fingerprint: null },
+            cache: options.cache,
+        },
+        defaultAssemblyDrivers,
+    );
     if (!result.ok) throw new CompileError('build', 'assembly', describe(result));
     return result.value;
 }
@@ -623,13 +631,17 @@ export function emitArtifact(project: PreparedPlatformProject, options: Platform
 export function buildArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
-    const result = assembleArtifact(emitted, {
-        destination: resolve(options.destination),
-        inputs: memoryInputMaterializer({ files: project.files }),
-        resolver: options.resolver ?? cachingToolchainResolver,
-        optimization: options.optimize ? 2 : 0,
-        cache: options.cache ?? assemblyCachePolicy(),
-    });
+    const result = assembleArtifact(
+        emitted,
+        {
+            destination: resolve(options.destination),
+            inputs: memoryInputMaterializer({ files: project.files }),
+            resolver: options.resolver ?? cachingToolchainResolver,
+            optimization: options.optimize ? 2 : 0,
+            cache: options.cache ?? assemblyCachePolicy(),
+        },
+        defaultAssemblyDrivers,
+    );
     if (!result.ok) throw new CompileError('build', 'assembly', describe(result));
     return result.value;
 }
