@@ -18,20 +18,24 @@ import { hostServiceEffectSlots, isHostService } from './host-services.ts';
 import type { Scheme } from './frontend/types.ts';
 import { decodeDeclarationIdentity } from './frontend/identity.ts';
 import { freezeTree } from './frontend/elaborated.ts';
+import {
+    taskServiceSlots,
+    type RuntimeServiceTable,
+    type ServiceBindingInput,
+    type TaskServiceSlot,
+} from './runtime-service-table.ts';
 
 export const RUNTIME_SERVICE_VERSION = 1;
-export const taskServiceSlots = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'] as const;
-export type TaskServiceSlot = (typeof taskServiceSlots)[number];
-export type ServiceBindingInput = { service: string; version: number; effects: readonly string[] };
+export {
+    taskServiceSlots,
+    type RuntimeServiceTable,
+    type ServiceBindingInput,
+    type TaskServiceSlot,
+} from './runtime-service-table.ts';
 export type CompilerServiceBindings = ReadonlyMap<
     string,
     { scheme: Scheme; definition: string; validated?: true; service?: string }
 >;
-export type RuntimeServiceTable = {
-    schemaVersion: 1;
-    operations: Readonly<Record<string, ServiceBindingInput>>;
-    slots?: Partial<Record<TaskServiceSlot, string>>;
-};
 export type RuntimeServiceBinding = {
     operation: string;
     ownerId: string;

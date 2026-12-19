@@ -120,7 +120,7 @@ Also count `analyzeProgram` invocations for a 3-requirement platform (spy via th
 `sessionMemos`/cache test hooks) so phase 4 can assert the drop. Run:
 `phase5-requirements`, `phase2`, `effect-identities`, `option-split`.
 
-### 2. Split manifest, link and helpers out of `platform.ts`: simple
+### 2. Split manifest, link and helpers out of `platform.ts`: simple (complete)
 
 Pure moves into `src/platform/manifest.ts` (`loadPlatformConfig`, `selectPlatformAdapter`, types,
 `fail`, `failRequirement`, `duplicateJsonKey`) and `src/platform/link.ts` (`importInsertionPoint`,

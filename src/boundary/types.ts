@@ -9,6 +9,18 @@ import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticEffects, SemanticType } from '../frontend/elaborated.ts';
 import type { IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 
+import {
+    isBrowserProfile,
+    isDirectWasmProfile,
+    isTsProfile,
+    isCProfile,
+    SUPPORTED_ABI_VERSIONS,
+    REFERENCE_ABI_VERSION,
+    isReferenceAbi,
+    abiAvailableOnProfile,
+    type BoundaryProfile,
+} from '../abi-profiles.ts';
+
 /**
  * A checked and lowered program plus its complete hosted declaration table. `TypedProgram`
  * already carries the optional `ints` and `typeAliases` fields that lowering adds; aliasing it
@@ -38,39 +50,17 @@ export const invalid = <T>(...diagnostics: BoundaryDiagnostic[]): Validation<T> 
     diagnostics,
 });
 
-/** The compiler-defined profiles this project implements (stage 2 renders their bindings). */
-export type BoundaryProfile =
-    | 'c-native'
-    | 'go-native'
-    | 'ts-node'
-    | 'ts-browser'
-    /**
-     * The direct Wasm backend driven by an authored Node host module. Its host side is
-     * JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
-     * interface: it supports only boundary ABI 1.
-     */
-    | 'wasm-direct-node'
-    /**
-     * The direct Wasm backend as an embedded product a page imports: the same ABI-1 bridge and
-     * generated loader as `wasm-direct-node`, with a browser-safe loader (no stdin, no Node
-     * features) and no launcher. The page passes the `.wasm` bytes or a compiled module.
-     */
-    | 'wasm-direct-browser';
-
-/** Browser profiles produce embedded modules a page imports; they are never run directly. */
-export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'ts-browser' || profile === 'wasm-direct-browser';
-
-/** The direct Wasm profiles: one backend, one bridge, two host environments. */
-export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'wasm-direct-node' || profile === 'wasm-direct-browser';
-
-/** The TypeScript profiles; the only ones that can pass runtime values by reference (ABI 3). */
-export const isTsProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'ts-node' || profile === 'ts-browser';
-
-/** Profiles whose foreign side is C (native executables). */
-export const isCProfile = (profile: BoundaryProfile): boolean => profile === 'c-native';
+export {
+    isBrowserProfile,
+    isDirectWasmProfile,
+    isTsProfile,
+    isCProfile,
+    SUPPORTED_ABI_VERSIONS,
+    REFERENCE_ABI_VERSION,
+    isReferenceAbi,
+    abiAvailableOnProfile,
+} from '../abi-profiles.ts';
+export type { BoundaryProfile } from '../abi-profiles.ts';
 
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
@@ -335,14 +325,7 @@ export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
  * ownership modes become part of the convention). It is part of every ABI fingerprint and cache key.
  */
 export const DEFAULT_GENERATOR_VERSION = 5;
-/**
- * ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows; ABI 3
- * (TypeScript profiles only) passes the program's runtime values by reference instead of
- * converting them to and from a structural public form.
- */
-export const SUPPORTED_ABI_VERSIONS = [1, 2, 3] as const;
 export const RESOURCE_ABI_VERSION = 2;
-export const REFERENCE_ABI_VERSION = 3;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
 /**
@@ -357,13 +340,6 @@ export const REFERENCE_LAYOUT_VERSION = 1;
  * `values` into the `createProgram(hostOperations)` factory, one runtime per instance).
  */
 export const REFERENCE_HELPER_API_VERSION = 3;
-
-/** True for the ABI that passes runtime values by reference. */
-export const isReferenceAbi = (abiVersion: number): boolean => abiVersion >= REFERENCE_ABI_VERSION;
-
-/** Which profiles an ABI version exists on. ABI 1 and 2 serve every profile; ABI 3 only TypeScript. */
-export const abiAvailableOnProfile = (abiVersion: number, profile: BoundaryProfile): boolean =>
-    !isReferenceAbi(abiVersion) || isTsProfile(profile);
 
 /** The conventions every validated boundary encodes, independent of profile. */
 export type BoundaryConventions = {

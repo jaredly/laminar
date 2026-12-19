@@ -54,6 +54,7 @@ import {
     selectPlatformAdapter,
     type LocalPlatform,
 } from './platform.ts';
+import { linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { stableHash } from './stable-hash.ts';
@@ -304,21 +305,6 @@ export function deriveAssemblyFiles(
             problems.map((problem) => `${problem.code}: ${problem.message}`).join('\n'),
         );
     return files;
-}
-
-/** Insert the link imports after the application header and append the wrapper source. */
-function linkApplication(root: SourceUnit, platform: LocalPlatform, alias: string, link: string) {
-    const header = headerItems(root).find((h) => h.type === 'app-header')!;
-    const rest = root.text.slice(header.loc);
-    const line = /^[^\n]*\n?/.exec(rest)![0];
-    const at = header.loc + line.length;
-    const imports = (platform.link?.imports ?? []).map((name) => `import ${alias}.${name}\n`);
-    const needsNewline = line.endsWith('\n') ? '' : '\n';
-    const text = root.text.slice(0, at) + needsNewline + imports.join('') + root.text.slice(at);
-    return {
-        root: { ...root, text: text + (link ? `\n${link}\n` : '') },
-        linkStart: text.length,
-    };
 }
 
 export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> & {
