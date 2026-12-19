@@ -101,6 +101,14 @@ interface AssemblyDriver {
     yet called by the assembler.
   - The Go `.go`/object-file and C preprocessor untracked-input regexes stay driver hooks; the
     assembler still excludes asset, recipe and binding roles before asking.
+- **Phase 4: the registry is a required parameter.** Once every profile had a backend-owned
+  driver, the temporary `src/boundary/assemble/drivers.ts` and the assembler's default registry
+  were deleted. `assembleArtifact(emitted, options, drivers)` and
+  `writeEmittedArtifact(emitted, options, drivers)` now require the registry, like
+  `emitBoundary` requires its targets (the clean design wins over keeping the trailing-optional
+  signature). Node entry points pass `defaultAssemblyDrivers` from `src/boundary-targets.ts`.
+  `assemble/` still imports no backend module and has no profile switch except the
+  `localToolchainResolver` / `sanitizeEnvironment` cases that phase 5 moves.
 
 ## Phases
 
@@ -127,7 +135,7 @@ into `src/backends/c/assembly.ts`; register it for `c-native`.
 Run: `bun test ./test/boundary/assemble.test.ts ./test/boundary/native.test.ts`,
 `bun run typecheck`.
 
-### 4. Move the Go, direct Wasm and TypeScript drivers — simple (one commit each)
+### 4. Move the Go, direct Wasm and TypeScript drivers — simple (one commit each) — complete
 In order: Go (`src/backends/go/assembly.ts`, including Go environment defaults, module staging
 and vendor probe), direct Wasm (`src/backends/wasm/assembly.ts`, tool-free identity and launcher
 shebang), TypeScript (`src/backends/ts/assembly.ts`, `tsc` invocation and compiled-tree

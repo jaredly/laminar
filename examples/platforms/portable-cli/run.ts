@@ -6,6 +6,7 @@ import {
     runArtifact,
     writeEmittedArtifact,
 } from '@/src/boundary/index.ts';
+import { defaultAssemblyDrivers } from '@/src/boundary-targets.ts';
 import { emitLocalCli } from './prototype.ts';
 
 const { positionals, values } = parseArgs({
@@ -48,8 +49,8 @@ try {
         resolver: localToolchainResolver,
     };
     const artifact = values['emit-only']
-        ? writeEmittedArtifact(prepared.value.emitted, options)
-        : assembleArtifact(prepared.value.emitted, options);
+        ? writeEmittedArtifact(prepared.value.emitted, options, defaultAssemblyDrivers)
+        : assembleArtifact(prepared.value.emitted, options, defaultAssemblyDrivers);
     if (!artifact.ok) {
         console.error(JSON.stringify(artifact, null, 2));
         process.exit(2);

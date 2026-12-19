@@ -1,14 +1,9 @@
-// Temporary in-assembly drivers for phases 2–4 of docs/plans/boundary-assembly-drivers.md. Each
-// profile family's staging, invocation, flags, untracked-input rules and toolchain identity moved
-// here verbatim from `assemble.ts`; the C driver has moved to `src/backends/c/assembly.ts`, and
-// phase 4 moves the remaining drivers next to their backend targets.
+// The TypeScript assembly drivers for `ts-node` and `ts-browser`: stage the declared host
+// module, compile it with the pinned `tsc` and record the compiled tree
+// (docs/plans/boundary-assembly-drivers.md).
 import { createRequire } from 'node:module';
 import { chmodSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { EmittedBoundary } from '../emit/types.ts';
-import { collectFile, collectTree, type InputProblem } from './inputs.ts';
-import { joinRelative, stageHostPath } from './path.ts';
-import { runTool, type ResolvedToolchain } from './toolchain.ts';
 import {
     diag,
     invocationDiagnostic,
@@ -20,6 +15,10 @@ import {
     type AssemblyDriver,
     type StagedEntry,
 } from '@/src/backend/boundary-assemble.ts';
+import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
+import { collectFile, collectTree, type InputProblem } from '@/src/boundary/assemble/inputs.ts';
+import { joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
+import { runTool, type ResolvedToolchain } from '@/src/boundary/assemble/toolchain.ts';
 
 const require = createRequire(import.meta.url);
 const tscPath = (): string =>
@@ -205,6 +204,3 @@ export const tsAssemblyDriver: AssemblyDriver = {
         );
     },
 };
-
-/** Temporary driver list until phase 4 registers the remaining backend-owned drivers. */
-export const temporaryAssemblyDrivers: readonly AssemblyDriver[] = [tsAssemblyDriver];

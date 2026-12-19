@@ -19,7 +19,6 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { stableHash } from '@/src/stable-hash.ts';
 import {
-    createAssemblyDrivers,
     diag,
     digestBytes,
     staged,
@@ -71,7 +70,6 @@ import {
     ToolchainError,
     type ResolvedToolchain,
 } from './toolchain.ts';
-import { temporaryAssemblyDrivers } from './drivers.ts';
 
 export type {
     AssemblyDiagnostic,
@@ -83,12 +81,6 @@ export type {
     CachePolicy,
     KnownToolchain,
 } from '@/src/backend/boundary-assemble.ts';
-
-/**
- * Temporary default registry backed by the in-assembly drivers for profiles not yet moved to a
- * backend. `c-native` has no fallback and must be supplied by the caller's registry.
- */
-const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers(temporaryAssemblyDrivers);
 
 export type CompletedArtifact = {
     /** Absolute artifact root (the destination). */
@@ -645,7 +637,7 @@ function assembleInternal(
 export function writeEmittedArtifact(
     emitted: EmittedBoundary,
     options: BuildOptions,
-    drivers: AssemblyDrivers = defaultAssemblyDrivers,
+    drivers: AssemblyDrivers,
 ): AssemblyResult {
     return assembleInternal(emitted, options, 'emit', drivers);
 }
@@ -654,7 +646,7 @@ export function writeEmittedArtifact(
 export function assembleArtifact(
     emitted: EmittedBoundary,
     options: BuildOptions,
-    drivers: AssemblyDrivers = defaultAssemblyDrivers,
+    drivers: AssemblyDrivers,
 ): AssemblyResult {
     return assembleInternal(emitted, options, 'build', drivers);
 }

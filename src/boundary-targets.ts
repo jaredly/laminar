@@ -10,7 +10,7 @@ import { goAssemblyDriver } from './backends/go/assembly.ts';
 import { goBoundaryTarget } from './backends/go/boundary.ts';
 import { createAssemblyDrivers, type AssemblyDrivers } from './backend/boundary-assemble.ts';
 import { createBoundaryTargets, type BoundaryTargets } from './boundary/target.ts';
-import { temporaryAssemblyDrivers } from './boundary/assemble/drivers.ts';
+import { tsAssemblyDriver } from './backends/ts/assembly.ts';
 import { tsBoundaryTarget } from './backends/ts/boundary.ts';
 import { wasmAssemblyDriver } from './backends/wasm/assembly.ts';
 import { wasmBoundaryTarget } from './backends/wasm/boundary.ts';
@@ -32,16 +32,12 @@ export const defaultBoundaryTargets: BoundaryTargets = createBoundaryTargets([
     tsBoundaryTarget,
 ]);
 
-/**
- * The default assembly driver registry. The C driver is backend-owned; phases 4 of
- * docs/plans/boundary-assembly-drivers.md replaces the remaining temporary in-assembly drivers
- * with backend-owned drivers imported here.
- */
+/** The default assembly driver registry covering every shipped backend target. */
 export const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers([
     cAssemblyDriver,
     goAssemblyDriver,
     wasmAssemblyDriver,
-    ...temporaryAssemblyDrivers,
+    tsAssemblyDriver,
 ]);
 
 export { compileBoundary, type CompiledBoundary } from './backend/boundary-compile.ts';
