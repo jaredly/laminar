@@ -10,32 +10,20 @@ import {
     type LocalPlatform,
 } from './platform/manifest.ts';
 import { headerItems, importInsertionPoint } from './platform/link.ts';
-import { platformRequirementChecker } from './platform/requirements.ts';
-import { requireImport } from './runtime-imports.ts';
 import {
-    declarationIdentity,
-    decodeDeclarationIdentity,
-    definitionIdentity,
-    unitIdentity,
-} from './frontend/identity.ts';
+    applicationTypeLocation,
+    checkWithSlots,
+    resolveRuntimeServices,
+} from './platform/check.ts';
+import { requireImport } from './runtime-imports.ts';
 import {
     createServiceBinding,
     installRuntimeWrappers,
-    serviceForSlot,
-    serviceScheme,
-    taskServiceSlots,
-    type RuntimeServiceTable,
     type RuntimeAuthority,
-    type TaskServiceSlot,
 } from './runtime-services.ts';
 import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 /** Toolchain-free local package checking and adapter selection. */
-import {
-    analyzeProgram,
-    type CheckedProgram,
-    type ModuleHost,
-    ModuleHostError,
-} from './modules.ts';
+import { type ModuleHost, ModuleHostError, lowerCheckedProgram } from './modules.ts';
 import type {
     CheckOptions,
     GraphOptions,
@@ -49,7 +37,6 @@ import {
     typeIdentifier,
 } from './module-path.ts';
 import type { SourceUnit } from './sources.ts';
-import type { Diagnostic } from './diagnostics.ts';
 import {
     SUPPORTED_ABI_VERSIONS,
     abiAvailableOnProfile,
@@ -59,14 +46,10 @@ import {
     isDirectWasmProfile,
     type BoundaryProfile,
 } from './boundary/types.ts';
-import { CompileError } from './frontend.ts';
 import { parseSource } from './parse.ts';
-import { helpFor } from './frontend/help.ts';
-import { isElaboration } from './frontend/elaborated.ts';
 import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
 import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js.ts';
 import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
-import { lowerCheckedProgram } from './modules.ts';
 import { sessionMemos, type ItemCache } from './item-cache.ts';
 import type { CompileSession } from './cache-types.ts';
 import type { TargetConfig } from './backend/target.ts';
@@ -85,6 +68,7 @@ export {
     type LocalPlatform,
 } from './platform/manifest.ts';
 export { importInsertionPoint, headerItems } from './platform/link.ts';
+export { checkPlatformApplication } from './platform/check.ts';
 
 export const defaultPlatformId = 'laminar:default';
 export const defaultPlatformRoot = '/@laminar/default';
@@ -182,153 +166,6 @@ export function platformModuleOptions(
         },
         authority: { selected: true },
     };
-}
-
-/** Where an application type is declared, for a related diagnostic location. */
-function applicationTypeLocation(
-    checked: CheckedProgram,
-    written: string,
-): { sourceId: string; span: { start: number; end: number } } | undefined {
-    let identity = checked.rootScope.types.get(written);
-    if (identity === undefined)
-        for (const edge of checked.graph.root.imports) {
-            const name = edge.item.alias?.text ?? edge.target.typeName;
-            if (name === written && edge.target.typeName !== undefined) {
-                identity = declarationIdentity(edge.target.source.id, [edge.target.typeName]);
-                break;
-            }
-        }
-    if (identity === undefined) return undefined;
-    const decoded = decodeDeclarationIdentity(identity);
-    if (!decoded) return undefined;
-    const name = decoded.path[decoded.path.length - 1]!;
-    const unit = checked.graph.units.get(decoded.sourceId);
-    const items = (unit?.items ?? []) as readonly {
-        type: string;
-        name?: { text: string; loc: number };
-    }[];
-    const declaration = items.find(
-        (item) =>
-            (item.type === 'type-alias' || item.type === 'nominal') && item.name?.text === name,
-    );
-    const loc = declaration?.name?.loc;
-    return {
-        sourceId: decoded.sourceId,
-        span: loc === undefined ? { start: 0, end: 1 } : { start: loc, end: loc + name.length },
-    };
-}
-
-/**
- * Strict mode: the generated `Driver.run(main)` call rejects a `main` that throws more than the
- * platform's contract allows, and the diagnostic lands on code the user never wrote. When every
- * diagnostic is in that generated call, re-check permissively to learn which errors escape and
- * report `uncaught-error` at the user's `main` (or the first top-level expression of a synthesized
- * entry) instead. Returns undefined if this is not that case.
- */
-function uncaughtMain(
-    root: SourceUnit,
-    split: SplitOptions,
-    error: unknown,
-    generatedStart: number | undefined,
-): CompileError | undefined {
-    if (generatedStart === undefined || !(error instanceof CompileError)) return undefined;
-    const generated = (d: Diagnostic) =>
-        d.stage === 'type' &&
-        d.code === 'throws-mismatch' &&
-        d.primary?.sourceId === root.id &&
-        d.primary.span.start >= generatedStart;
-    if (!error.diagnostics.length || !error.diagnostics.every(generated)) return undefined;
-    let lenient: CheckedProgram;
-    try {
-        lenient = analyzeProgram(root, {
-            ...split,
-            check: { ...split.check, typeErrors: 'defer', onTypeErrors: undefined },
-        });
-    } catch {
-        return undefined;
-    }
-    // The permissive check records, at each generated call, the cases the callee cannot catch.
-    const escaping = new Set<string>();
-    for (const definition of lenient.elaborations)
-        if (isElaboration(definition))
-            for (const { expected, actual } of definition.throwsCoercions ?? []) {
-                if (expected.tag !== 'fn' || actual.tag !== 'fn') continue;
-                const allowed = new Set(
-                    expected.throws?.tag === 'record'
-                        ? expected.throws.fields.map((f) => f.name)
-                        : [],
-                );
-                if (actual.throws?.tag === 'record')
-                    for (const { name } of actual.throws.fields)
-                        if (!allowed.has(name)) escaping.add(name);
-            }
-    if (!escaping.size) return undefined;
-    const main = lenient.rootScope.values.get('main');
-    const loc = lenient.elaborations.find((e) => e.id === main)?.source.loc;
-    if (loc === undefined) return undefined;
-    // An explicit `main` is marked by its name; a synthesized entry marks its first expression
-    // (which is never a `fn` definition).
-    const explicit = root.text.startsWith('fn', loc);
-    const name = explicit ? root.text.indexOf('main', loc) : -1;
-    const mark = {
-        sourceId: root.id,
-        span:
-            name >= loc && name - loc < 16
-                ? { start: name, end: name + 4 }
-                : { start: loc, end: loc + 1 },
-    };
-    return CompileError.inSources(lenient.graph.sources, [
-        {
-            stage: 'type',
-            code: 'uncaught-error',
-            message: `Nothing catches ${[...escaping].join(', ')}, thrown from \`main\``,
-            primary: {
-                ...mark,
-                label: explicit ? '`main` may throw this' : 'this expression may throw',
-            },
-            related: [],
-            help: helpFor('uncaught-error'),
-        },
-    ]);
-}
-
-export function checkPlatformApplication(
-    root: SourceUnit,
-    platform: LocalPlatform,
-    split: SplitOptions,
-    /** Where the compiler-appended driver call starts; text from here on is not the user's. */
-    generatedStart: number | undefined = split.graph.entry?.linkStart,
-    /** What the root's scope calls each contract module, as the signatures write it. */
-    contractAliases?: ReadonlyMap<string, string>,
-) {
-    let checked: CheckedProgram;
-    try {
-        checked = analyzeProgram(root, split);
-    } catch (error) {
-        const uncaught = uncaughtMain(root, split, error, generatedStart);
-        if (uncaught) throw uncaught;
-        throw error;
-    }
-    for (const requirement of platform.requirements) {
-        // A type requirement that asks for a derivation is resolved after the program is
-        // checked, so the resolver reports the more precise `platform/missing-type`.
-        if (requirement.kind === 'type' && requirement.derives?.length) continue;
-        const bindings =
-            requirement.kind === 'value' ? checked.rootScope.values : checked.rootScope.types;
-        if (!bindings.has(requirement.name))
-            fail(
-                root,
-                'missing-requirement',
-                `Application must supply ${requirement.kind} ${requirement.name}`,
-            );
-    }
-    const diagnostics = platformRequirementChecker({
-        root,
-        allowEntryThrows: split.check.typeErrors === 'defer',
-        contractAliases,
-    }).check(checked, platform);
-    if (diagnostics.length) throw CompileError.inSources(checked.graph.sources, diagnostics);
-    return checked;
 }
 
 // Source-level package coordinator. Contract semantics live in platform.lm; JSON only selects
@@ -548,79 +385,14 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     });
     const contractAliases = new Map(modules.map((name, i) => [name, `${contractPrefix}${i}`]));
     const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
-    const runtimeTable = adapter.runtimeServices;
-    // Resolve compiler inputs from the complete canonical inventory before inference. These
-    // names never pass through application scope or foreign symbol maps.
-    const declaredEffects = new Map<string, string>();
-    const declaredOperations = new Map<string, string>();
-    for (const source of extras) {
-        const module = modules[extras.indexOf(source)]!;
-        const walk = (
-            items: readonly import('./frontend/ast.ts').TopItem[],
-            prefix: string[] = [],
-        ) => {
-            for (const item of items) {
-                if (item.type === 'impl') walk(item.items, [...prefix, item.name.text]);
-                if (
-                    (item.type === 'type-alias' && item.effectDeclaration) ||
-                    (item.type === 'decl' && item.hosted)
-                ) {
-                    const path = [...prefix, item.name.text];
-                    const name = path[0] === module ? path.join('.') : [module, ...path].join('.');
-                    const identity = declarationIdentity(source.id, path);
-                    (item.type === 'type-alias' ? declaredEffects : declaredOperations).set(
-                        name,
-                        item.type === 'type-alias'
-                            ? identity
-                            : definitionIdentity(unitIdentity(source.id), identity),
-                    );
-                }
-            }
-        };
-        walk(parseSource(source.text).items.flatMap((i) => (i.kind === 'valid' ? [i.value] : [])));
-    }
-    const resolvedServices = new Map<string, import('./runtime-services.ts').ServiceBindingInput>();
-    for (const [name, binding] of Object.entries(runtimeTable?.operations ?? {})) {
-        const operation = declaredOperations.get(name);
-        if (!operation)
-            fail(input.config, 'runtime-services', `Unknown platform runtime operation ${name}`);
-        const effects = binding.effects.map((name) => {
-            const id = declaredEffects.get(name);
-            if (!id)
-                fail(input.config, 'runtime-services', `Unknown platform runtime effect ${name}`);
-            return id;
-        });
-        try {
-            serviceScheme(binding.service, effects, input.mode === 'dual');
-        } catch (error) {
-            fail(input.config, 'runtime-services', String(error));
-        }
-        resolvedServices.set(operation, { ...binding, effects });
-    }
-    const slots: RuntimeAuthority['slots'] = {};
-    const compilerBindings = new Map<
-        string,
-        { scheme: import('./frontend/types.ts').Scheme; definition: string; service?: string }
-    >();
-    for (const [slot, name] of Object.entries(runtimeTable?.slots ?? {})) {
-        const operation = declaredOperations.get(name)!;
-        const binding = resolvedServices.get(operation);
-        if (!binding || binding.service !== serviceForSlot(slot as TaskServiceSlot))
-            fail(input.config, 'runtime-services', `Invalid runtime service slot ${slot}`);
-        slots[slot as TaskServiceSlot] = operation;
-        compilerBindings.set(slot, {
-            definition: operation,
-            scheme: serviceScheme(binding.service, binding.effects, input.mode === 'dual'),
-            service: binding.service,
-        });
-    }
-    for (const [operation, binding] of resolvedServices)
-        compilerBindings.set(`#runtime/${operation}`, {
-            definition: operation,
-            scheme: serviceScheme(binding.service, binding.effects, input.mode === 'dual'),
-            service: binding.service,
-        });
-    let split: SplitOptions = {
+    const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
+        input.config,
+        adapter.runtimeServices,
+        input.mode === 'dual',
+        modules,
+        extras,
+    );
+    const initial: SplitOptions = {
         graph,
         check: {
             mode: input.mode,
@@ -631,15 +403,16 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         authority: { ...parts.authority, serviceBindings: compilerBindings },
         ...sessionMemos(input.session),
     };
-    let checked = checkPlatformApplication(
-        input.root,
+    const { checked, split } = checkWithSlots({
+        root: input.root,
+        contract: input.contract,
+        config: input.config,
         platform,
-        split,
-        input.generatedStart ?? input.linkStart,
+        split: initial,
+        generatedStart: input.generatedStart ?? input.linkStart,
         contractAliases,
-    );
-    checked.graph.sources.add(input.contract);
-    checked.graph.sources.add(input.config);
+        compilerBindings,
+    });
     const hostedNames = new Map<string, string>();
     const hostedMarks = new Map<
         string,
@@ -712,46 +485,6 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             }
         }),
     };
-    // Resolve slot aliases from the checked declarations themselves. The initial templates
-    // are only for the declaration cycle; no provisional scheme survives into executable IR.
-    if (compilerBindings.size) {
-        const values = [...checked.analyses.values()].flatMap((a) =>
-            [...a.interface.values]
-                .filter(([name]) => name.startsWith('@'))
-                .map(([, value]) => value),
-        );
-        split = {
-            ...split,
-            authority: {
-                ...split.authority,
-                serviceBindings: new Map(
-                    [...compilerBindings].map(([name, binding]) => {
-                        const value = values.find((v) => v.definition === binding.definition);
-                        if (!value)
-                            fail(input.config, 'runtime-services', `No checked task slot ${name}`);
-                        return [
-                            name,
-                            {
-                                definition: binding.definition,
-                                scheme: value.scheme,
-                                service: (binding as { service?: string }).service,
-                                validated: true as const,
-                            },
-                        ];
-                    }),
-                ),
-            },
-        };
-        checked = checkPlatformApplication(
-            input.root,
-            platform,
-            split,
-            input.generatedStart ?? input.linkStart,
-            contractAliases,
-        );
-        checked.graph.sources.add(input.contract);
-        checked.graph.sources.add(input.config);
-    }
     // Resolve `derives schema` requirements after the checked program settles and before any
     // schema-derived artifact exists. Eligibility is independent of the selected adapter.
     const schemaRequirements = requirements.items.flatMap((item, index) => {

@@ -1,0 +1,326 @@
+// Checking a platform application: the root must bind every requirement the platform declares,
+// and every value requirement must be compatible with the root's published binding. Runtime
+// service slots take their schemes from the first pass, so they are checked in a second pass.
+import { analyzeProgram, type CheckedProgram } from '../modules.ts';
+import type { SplitOptions } from '../check-options.ts';
+import type { SourceUnit } from '../sources.ts';
+import type { Diagnostic } from '../diagnostics.ts';
+import { CompileError } from '../frontend.ts';
+import { parseSource } from '../parse.ts';
+import { helpFor } from '../frontend/help.ts';
+import { isElaboration } from '../frontend/elaborated.ts';
+import type { FileItem, TopItem } from '../frontend/ast.ts';
+import type { Scheme } from '../frontend/types.ts';
+import {
+    declarationIdentity,
+    decodeDeclarationIdentity,
+    definitionIdentity,
+    unitIdentity,
+} from '../frontend/identity.ts';
+import {
+    serviceForSlot,
+    serviceScheme,
+    type RuntimeAuthority,
+    type ServiceBindingInput,
+    type TaskServiceSlot,
+} from '../runtime-services.ts';
+import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
+import { platformRequirementChecker } from './requirements.ts';
+
+/** Compiler-resolved bindings a checked program's runtime service slots name. */
+export type CompilerServiceBindings = Map<
+    string,
+    { scheme: Scheme; definition: string; service?: string }
+>;
+
+/** Where an application type is declared, for a related diagnostic location. */
+export function applicationTypeLocation(
+    checked: CheckedProgram,
+    written: string,
+): { sourceId: string; span: { start: number; end: number } } | undefined {
+    let identity = checked.rootScope.types.get(written);
+    if (identity === undefined)
+        for (const edge of checked.graph.root.imports) {
+            const name = edge.item.alias?.text ?? edge.target.typeName;
+            if (name === written && edge.target.typeName !== undefined) {
+                identity = declarationIdentity(edge.target.source.id, [edge.target.typeName]);
+                break;
+            }
+        }
+    if (identity === undefined) return undefined;
+    const decoded = decodeDeclarationIdentity(identity);
+    if (!decoded) return undefined;
+    const name = decoded.path[decoded.path.length - 1]!;
+    const unit = checked.graph.units.get(decoded.sourceId);
+    const items = (unit?.items ?? []) as readonly {
+        type: string;
+        name?: { text: string; loc: number };
+    }[];
+    const declaration = items.find(
+        (item) =>
+            (item.type === 'type-alias' || item.type === 'nominal') && item.name?.text === name,
+    );
+    const loc = declaration?.name?.loc;
+    return {
+        sourceId: decoded.sourceId,
+        span: loc === undefined ? { start: 0, end: 1 } : { start: loc, end: loc + name.length },
+    };
+}
+
+/**
+ * Strict mode: the generated `Driver.run(main)` call rejects a `main` that throws more than the
+ * platform's contract allows, and the diagnostic lands on code the user never wrote. When every
+ * diagnostic is in that generated call, re-check permissively to learn which errors escape and
+ * report `uncaught-error` at the user's `main` (or the first top-level expression of a synthesized
+ * entry) instead. Returns undefined if this is not that case.
+ */
+function uncaughtMain(
+    root: SourceUnit,
+    split: SplitOptions,
+    error: unknown,
+    generatedStart: number | undefined,
+): CompileError | undefined {
+    if (generatedStart === undefined || !(error instanceof CompileError)) return undefined;
+    const generated = (d: Diagnostic) =>
+        d.stage === 'type' &&
+        d.code === 'throws-mismatch' &&
+        d.primary?.sourceId === root.id &&
+        d.primary.span.start >= generatedStart;
+    if (!error.diagnostics.length || !error.diagnostics.every(generated)) return undefined;
+    let lenient: CheckedProgram;
+    try {
+        lenient = analyzeProgram(root, {
+            ...split,
+            check: { ...split.check, typeErrors: 'defer', onTypeErrors: undefined },
+        });
+    } catch {
+        return undefined;
+    }
+    // The permissive check records, at each generated call, the cases the callee cannot catch.
+    const escaping = new Set<string>();
+    for (const definition of lenient.elaborations)
+        if (isElaboration(definition))
+            for (const { expected, actual } of definition.throwsCoercions ?? []) {
+                if (expected.tag !== 'fn' || actual.tag !== 'fn') continue;
+                const allowed = new Set(
+                    expected.throws?.tag === 'record'
+                        ? expected.throws.fields.map((f) => f.name)
+                        : [],
+                );
+                if (actual.throws?.tag === 'record')
+                    for (const { name } of actual.throws.fields)
+                        if (!allowed.has(name)) escaping.add(name);
+            }
+    if (!escaping.size) return undefined;
+    const main = lenient.rootScope.values.get('main');
+    const loc = lenient.elaborations.find((e) => e.id === main)?.source.loc;
+    if (loc === undefined) return undefined;
+    // An explicit `main` is marked by its name; a synthesized entry marks its first expression
+    // (which is never a `fn` definition).
+    const explicit = root.text.startsWith('fn', loc);
+    const name = explicit ? root.text.indexOf('main', loc) : -1;
+    const mark = {
+        sourceId: root.id,
+        span:
+            name >= loc && name - loc < 16
+                ? { start: name, end: name + 4 }
+                : { start: loc, end: loc + 1 },
+    };
+    return CompileError.inSources(lenient.graph.sources, [
+        {
+            stage: 'type',
+            code: 'uncaught-error',
+            message: `Nothing catches ${[...escaping].join(', ')}, thrown from \`main\``,
+            primary: {
+                ...mark,
+                label: explicit ? '`main` may throw this' : 'this expression may throw',
+            },
+            related: [],
+            help: helpFor('uncaught-error'),
+        },
+    ]);
+}
+
+export function checkPlatformApplication(
+    root: SourceUnit,
+    platform: LocalPlatform,
+    split: SplitOptions,
+    /** Where the compiler-appended driver call starts; text from here on is not the user's. */
+    generatedStart: number | undefined = split.graph.entry?.linkStart,
+    /** What the root's scope calls each contract module, as the signatures write it. */
+    contractAliases?: ReadonlyMap<string, string>,
+) {
+    let checked: CheckedProgram;
+    try {
+        checked = analyzeProgram(root, split);
+    } catch (error) {
+        const uncaught = uncaughtMain(root, split, error, generatedStart);
+        if (uncaught) throw uncaught;
+        throw error;
+    }
+    for (const requirement of platform.requirements) {
+        // A type requirement that asks for a derivation is resolved after the program is
+        // checked, so the resolver reports the more precise `platform/missing-type`.
+        if (requirement.kind === 'type' && requirement.derives?.length) continue;
+        const bindings =
+            requirement.kind === 'value' ? checked.rootScope.values : checked.rootScope.types;
+        if (!bindings.has(requirement.name))
+            fail(
+                root,
+                'missing-requirement',
+                `Application must supply ${requirement.kind} ${requirement.name}`,
+            );
+    }
+    const diagnostics = platformRequirementChecker({
+        root,
+        allowEntryThrows: split.check.typeErrors === 'defer',
+        contractAliases,
+    }).check(checked, platform);
+    if (diagnostics.length) throw CompileError.inSources(checked.graph.sources, diagnostics);
+    return checked;
+}
+
+/**
+ * Resolve the platform's runtime service table against the complete canonical module inventory,
+ * before any inference: operation and effect names are looked up in the contract's own modules,
+ * never through application scope. Returns the service bindings, the task slots, and the
+ * compiler bindings the first check is given (scheme-less until `checkWithSlots`).
+ */
+export function resolveRuntimeServices(
+    config: SourceUnit,
+    runtimeTable: PlatformAdapter['runtimeServices'],
+    dual: boolean,
+    modules: readonly string[],
+    extras: readonly SourceUnit[],
+): {
+    resolvedServices: Map<string, ServiceBindingInput>;
+    slots: RuntimeAuthority['slots'];
+    compilerBindings: CompilerServiceBindings;
+} {
+    const declaredEffects = new Map<string, string>();
+    const declaredOperations = new Map<string, string>();
+    for (const source of extras) {
+        const module = modules[extras.indexOf(source)]!;
+        const walk = (items: readonly TopItem[], prefix: string[] = []) => {
+            for (const item of items) {
+                if (item.type === 'impl') walk(item.items, [...prefix, item.name.text]);
+                if (
+                    (item.type === 'type-alias' && item.effectDeclaration) ||
+                    (item.type === 'decl' && item.hosted)
+                ) {
+                    const path = [...prefix, item.name.text];
+                    const name = path[0] === module ? path.join('.') : [module, ...path].join('.');
+                    const identity = declarationIdentity(source.id, path);
+                    (item.type === 'type-alias' ? declaredEffects : declaredOperations).set(
+                        name,
+                        item.type === 'type-alias'
+                            ? identity
+                            : definitionIdentity(unitIdentity(source.id), identity),
+                    );
+                }
+            }
+        };
+        walk(parseSource(source.text).items.flatMap((i) => (i.kind === 'valid' ? [i.value] : [])));
+    }
+    const resolvedServices = new Map<string, ServiceBindingInput>();
+    for (const [name, binding] of Object.entries(runtimeTable?.operations ?? {})) {
+        const operation = declaredOperations.get(name);
+        if (!operation)
+            fail(config, 'runtime-services', `Unknown platform runtime operation ${name}`);
+        const effects = binding.effects.map((name) => {
+            const id = declaredEffects.get(name);
+            if (!id) fail(config, 'runtime-services', `Unknown platform runtime effect ${name}`);
+            return id;
+        });
+        try {
+            serviceScheme(binding.service, effects, dual);
+        } catch (error) {
+            fail(config, 'runtime-services', String(error));
+        }
+        resolvedServices.set(operation, { ...binding, effects });
+    }
+    const slots: RuntimeAuthority['slots'] = {};
+    const compilerBindings: CompilerServiceBindings = new Map();
+    for (const [slot, name] of Object.entries(runtimeTable?.slots ?? {})) {
+        const operation = declaredOperations.get(name)!;
+        const binding = resolvedServices.get(operation);
+        if (!binding || binding.service !== serviceForSlot(slot as TaskServiceSlot))
+            fail(config, 'runtime-services', `Invalid runtime service slot ${slot}`);
+        slots[slot as TaskServiceSlot] = operation;
+        compilerBindings.set(slot, {
+            definition: operation,
+            scheme: serviceScheme(binding.service, binding.effects, dual),
+            service: binding.service,
+        });
+    }
+    for (const [operation, binding] of resolvedServices)
+        compilerBindings.set(`#runtime/${operation}`, {
+            definition: operation,
+            scheme: serviceScheme(binding.service, binding.effects, dual),
+            service: binding.service,
+        });
+    return { resolvedServices, slots, compilerBindings };
+}
+
+/**
+ * Check the application with its runtime service slots. The first pass checks the program with
+ * scheme-less slot bindings; when there are slots, their schemes are read from the checked
+ * declarations and the program is checked again with those schemes, so no provisional scheme
+ * survives into executable IR. Both passes run the same checks and share the same sources.
+ */
+export function checkWithSlots(input: {
+    root: SourceUnit;
+    contract: SourceUnit;
+    config: SourceUnit;
+    platform: LocalPlatform;
+    split: SplitOptions;
+    /** `generatedStart` as `checkPlatformApplication` takes it. */
+    generatedStart: number | undefined;
+    contractAliases: ReadonlyMap<string, string>;
+    compilerBindings: CompilerServiceBindings;
+}): { checked: CheckedProgram; split: SplitOptions } {
+    const { root, contract, config, platform, generatedStart, contractAliases } = input;
+    const check = (split: SplitOptions) => {
+        const checked = checkPlatformApplication(
+            root,
+            platform,
+            split,
+            generatedStart,
+            contractAliases,
+        );
+        checked.graph.sources.add(contract);
+        checked.graph.sources.add(config);
+        return checked;
+    };
+    let split = input.split;
+    let checked = check(split);
+    if (!input.compilerBindings.size) return { checked, split };
+    // Resolve slot aliases from the checked declarations themselves. The initial templates
+    // are only for the declaration cycle; no provisional scheme survives into executable IR.
+    const values = [...checked.analyses.values()].flatMap((a) =>
+        [...a.interface.values].filter(([name]) => name.startsWith('@')).map(([, value]) => value),
+    );
+    split = {
+        ...split,
+        authority: {
+            ...split.authority,
+            serviceBindings: new Map(
+                [...input.compilerBindings].map(([name, binding]) => {
+                    const value = values.find((v) => v.definition === binding.definition);
+                    if (!value) fail(config, 'runtime-services', `No checked task slot ${name}`);
+                    return [
+                        name,
+                        {
+                            definition: binding.definition,
+                            scheme: value.scheme,
+                            service: (binding as { service?: string }).service,
+                            validated: true as const,
+                        },
+                    ];
+                }),
+            ),
+        },
+    };
+    checked = check(split);
+    return { checked, split };
+}

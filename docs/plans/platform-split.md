@@ -189,12 +189,21 @@ platform)` returns diagnostics (no `SourceLocator`: the mark is the definition's
 touching text. It also finds its own declaration by name, since `derive schema` expansion appends
 items after it. A root with deferred errors skips every comparison.
 
-### 5. Extract check orchestration: simple
+### 5. Extract check orchestration: simple (complete)
 
 Move `checkPlatformApplication`, `uncaughtMain`, `applicationTypeLocation`, and the runtime-service
 resolution + two-pass block of `preparePlatformProject` into `src/platform/check.ts` with named
 functions (`resolveRuntimeServices`, `checkWithSlots`). Pure restructure; `preparePlatformProject`
 calls them. Run the phase 1 tests plus `runtime-services`, `allow-toplevel-errors`.
+
+**As built.** `src/platform/check.ts` holds `checkPlatformApplication` (re-exported from
+`src/platform.ts`), `applicationTypeLocation`, `uncaughtMain`, `resolveRuntimeServices(config,
+runtimeTable, dual, modules, extras)` (operation/effect lookup and compiler slot bindings), and
+`checkWithSlots` (the first check, then the scheme-resolved second check when there are slots).
+One ordering change: `runtimeAuthority` construction now runs after both passes rather than between
+them, so its `hostedDeclarations` come from the final check. The two passes yield the same
+declarations; only a program that fails both the runtime-authority and the second pass reports
+a different one first.
 
 ### 6. Extract prepare orchestration: complex
 
