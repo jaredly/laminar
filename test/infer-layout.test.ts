@@ -94,6 +94,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'visit/context',
     ],
+    'visit/update': ['../ast', '../elaborated', '../types', 'context', 'visit/context'],
     'visit/try': [
         '../../throws',
         '../../unwind',

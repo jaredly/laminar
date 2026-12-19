@@ -14,7 +14,6 @@ import type {
     OnceParameters,
     PathState,
     Root,
-    SpreadValue,
     TypeDefinition,
     TypeDefinitions,
     View,
@@ -29,6 +28,7 @@ import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
 import { alias, letBody } from './infer/visit/let.ts';
 import { throwValue, tryBody } from './infer/visit/try.ts';
+import { update } from './infer/visit/update.ts';
 export type {
     DeclaredNames,
     ExpressionRecovery,
@@ -90,7 +90,6 @@ import {
     type Decl,
     type Id,
     type Focus,
-    type RecordItem,
 } from './ast.ts';
 import {
     Solver,
@@ -126,7 +125,6 @@ import {
     type Ty,
     type FlowTy,
     type Scheme,
-    type RecordTy,
     NO_THROWS,
 } from './types.ts';
 import {
@@ -1866,7 +1864,7 @@ export class Inferencer implements InferVisitContext {
         }
     }
     /** A value of this type is discarded here. */
-    private dropped(type: Ty, loc: number, message: string): void {
+    dropped(type: Ty, loc: number, message: string): void {
         if (this.options.linearTypes)
             this.solver.require('Droppable', type, loc, ['linear-unconsumed', message]);
     }
@@ -2220,7 +2218,7 @@ export class Inferencer implements InferVisitContext {
                 return result;
             }
             case 'update':
-                return this.update(n, env);
+                return update(this, n, env);
             case 'need': {
                 const type = this.solver.requireEntry(this.ambient, n.name, n.loc);
                 this.copyableDependency(type, n.loc);
@@ -2746,208 +2744,6 @@ export class Inferencer implements InferVisitContext {
         }
         if (row.tag === 'needs' && row.rest) row = this.solver.prune(row.rest);
         if (row.tag === 'meta') this.solver.unify(row, NO_NEEDS, loc);
-    }
-    /** `r` or `r.a.b` naming storage, as opposed to an expression that makes a new value. */
-    private isPlace(n: Linear, env: Env): boolean {
-        if (n.type === 'field') return this.isPlace(n.target, env);
-        if (n.type !== 'id') return false;
-        const b = env.get(n.text);
-        return !!b && !b.scheme;
-    }
-    /**
-     * Move a record out of a spread place. Fields may already be empty; the caller requires an
-     * operation to remove or replace each of those.
-     */
-    private takeSpread(n: Linear, env: Env): SpreadValue {
-        let b =
-            n.type === 'field' ? this.fieldPlace(n, env) : this.lookup(env, (n as Id).text, n.loc);
-        this.ownership.accessible(b, n.loc);
-        this.nominal.requireRepresentation(this.ownership.get(b, n.loc), n.loc);
-        // A \`:=\` type spreads the record it wraps, which is all that moves: the place keeps the
-        // wrapper, with nothing in it.
-        if (this.ownership.isWrappedRecord(this.solver.shape(this.ownership.get(b, n.loc)))) {
-            if (!b.path.length && b.replaceable)
-                this.requireFlag(b.replaceable, n.loc, 'move it out');
-            b = { ...b, id: undefined, path: [...b.path, UNWRAP] };
-            this.ownership.declare(b, '$spread', n, 'projection');
-        }
-        const within = (path: Step[]) =>
-            path.length > b.path.length && b.path.every((step, i) => path[i] === step);
-        if (b.root.empty.some((path) => !within(path) && this.ownership.overlaps(path, b.path)))
-            this.error('use-after-move', n.loc, 'Value has already been consumed');
-        if (!b.path.length && b.replaceable) this.requireFlag(b.replaceable, n.loc, 'move it out');
-        const current = this.ownership.get(b, n.loc);
-        const holes = b.root.empty.filter(within);
-        // Restore the moved parts' types, outermost first, to see what the record held.
-        let original = current;
-        for (const path of [...holes].sort((x, y) => x.length - y.length))
-            original = this.ownership.replaceAt(
-                original,
-                path.slice(b.path.length),
-                b.root.vacated?.get(JSON.stringify(path)) ?? tuple(),
-                n.loc,
-            );
-        this.use(n, b, 'value');
-        this.record(n, plain(current, OWNED));
-        this.ownership.modes.set(n, OWNED);
-        this.ownership.vacate(b, current, n.loc);
-        return {
-            current,
-            // Nothing is missing from it, so no wrapper in it is open.
-            original: this.ownership.closeWrappers(original, [], n.loc),
-            holes: new Set(holes.map((path) => path[b.path.length] as string)),
-        };
-    }
-    /**
-     * `{...a, x: e, y = e, -z, -w = e}`: the items apply left to right to an empty record.
-     * Operands run first, then the spreads that are places are taken, so an operand can move
-     * a field out of a record that is about to be spread, if an operation replaces it.
-     */
-    private update(n: Linear & { type: 'update' }, env: Env): Ty {
-        if (!n.items.some((i) => i.kind === 'spread'))
-            this.error(
-                'record-literal-op',
-                n.loc,
-                'A record without a spread can only add fields, written `name: value`',
-            );
-        const values = new Map<RecordItem, SpreadValue>(),
-            operands = new Map<RecordItem, Ty>();
-        const held = this.ownership.temporaries.length;
-        for (const item of n.items) {
-            if (item.kind === 'field') {
-                if (item.value)
-                    operands.set(
-                        item,
-                        this.ownership.hold(item.value, this.linear(item.value, env)),
-                    );
-            } else if (!this.isPlace(item.value, env)) {
-                let type = this.ownership.hold(item.value, this.linear(item.value, env));
-                const made = this.solver.shape(type);
-                this.nominal.requireRepresentation(made, item.loc);
-                if (this.ownership.isWrappedRecord(made))
-                    type = this.ownership.unwrap(made, item.loc).held;
-                values.set(item, { current: type, original: type, holes: new Set() });
-            }
-        }
-        this.ownership.temporaries.length = held;
-        for (const item of n.items)
-            if (item.kind === 'spread' && !values.has(item))
-                values.set(item, this.takeSpread(item.value, env));
-        const spreads = [...values.keys()];
-        const unknown = spreads.filter((item) => {
-            const t = this.solver.prune(values.get(item)!.original);
-            return t.tag === 'meta' || t.tag === 'rigid' || (t.tag === 'record' && !!t.rest);
-        });
-        if (spreads.length > 1 && unknown.length > 1)
-            this.error(
-                'unknown-spread',
-                unknown[1]!.loc,
-                'Records can be merged only when at most one of them has unknown fields at this point',
-            );
-        type Field = { type: Ty; current: Ty; hole: boolean };
-        const fields = new Map<string, Field>();
-        let rest: Ty | undefined;
-        const add = (name: string, field: Field, loc: number) => {
-            if (fields.has(name))
-                this.error('duplicate-field', loc, `Duplicate record field ${name}`);
-            if (rest) this.solver.requireLacks(rest, name, loc);
-            fields.set(name, field);
-        };
-        /** Move fields that unification has revealed out of the remainder. */
-        const settle = () => {
-            const t = rest && this.solver.prune(rest);
-            if (t?.tag !== 'record') return;
-            for (const f of t.fields)
-                fields.set(f.name, { type: f.type, current: f.type, hole: false });
-            rest = t.rest;
-        };
-        const require = (name: string, loc: number): Field => {
-            settle();
-            if (!fields.has(name)) {
-                const tail = rest && this.solver.prune(rest);
-                if (tail?.tag !== 'meta')
-                    this.error(
-                        'unknown-field',
-                        loc,
-                        `Record has no field ${name}${this.meant(name, fields.keys())}`,
-                    );
-                this.requireField(tail!, name, loc);
-                settle();
-            }
-            return fields.get(name)!;
-        };
-        const drop = (field: Field, loc: number) =>
-            this.dropped(
-                field.current,
-                loc,
-                'This operation drops the old field value, so it cannot be linear',
-            );
-        for (const item of n.items) {
-            settle();
-            if (item.kind === 'spread') {
-                const value = values.get(item)!;
-                const t = this.solver.prune(value.original);
-                if (t.tag === 'record') {
-                    const current = this.solver.prune(value.current) as RecordTy;
-                    for (const f of t.fields)
-                        add(
-                            f.name,
-                            {
-                                type: f.type,
-                                current: current.fields.find((g) => g.name === f.name)!.type,
-                                hole: value.holes.has(f.name),
-                            },
-                            item.loc,
-                        );
-                }
-                const tail = t.tag === 'record' ? t.rest : t;
-                if (tail) {
-                    // Only one spread has unknown fields, so there is no remainder yet.
-                    const row = this.solver.prune(tail);
-                    if (row.tag !== 'meta' && row.tag !== 'rigid')
-                        this.error(
-                            'type-mismatch',
-                            item.loc,
-                            `Only a record can be spread, found ${printType(
-                                this.solver.resolve(row),
-                                undefined,
-                                this.options.linearTypes,
-                            )}`,
-                        );
-                    this.solver.markRow(row as Ty & { tag: 'meta' | 'rigid' });
-                    for (const name of fields.keys()) this.solver.requireLacks(row, name, item.loc);
-                    rest = row;
-                }
-                continue;
-            }
-            const type = operands.get(item)!;
-            if (item.op === 'extend') {
-                add(item.name, { type, current: type, hole: false }, item.loc);
-                continue;
-            }
-            const old = require(item.name, item.loc);
-            if (item.op === 'update')
-                this.expect(old.type, type, item.loc, () => ({
-                    subject: `the new value of field \`${item.name}\``,
-                    expected: 0,
-                }));
-            drop(old, item.loc);
-            if (item.op === 'remove') fields.delete(item.name);
-            else fields.set(item.name, { type, current: type, hole: false });
-        }
-        settle();
-        for (const [name, field] of fields)
-            if (field.hole)
-                this.error(
-                    'use-after-move',
-                    n.loc,
-                    `Field ${name} was moved out, so the spread must remove or replace it`,
-                );
-        return this.solver.row(
-            [...fields].map(([name, f]) => ({ name, type: f.type })),
-            rest,
-            n.loc,
-        );
     }
     /**
      * A function that throws leaves the lenses it borrowed as if it had returned: full, and
@@ -3612,7 +3408,7 @@ export class Inferencer implements InferVisitContext {
         throw error;
     }
     /** Refine `type`, a record or an unknown, until it shows a field `name`. */
-    private requireField(type: Ty, name: string, loc: number): void {
+    requireField(type: Ty, name: string, loc: number): void {
         const t = this.solver.shape(type);
         const add = (row: Ty) =>
             this.solver.unify(
@@ -4018,7 +3814,7 @@ export class Inferencer implements InferVisitContext {
     private requireReplaceable(view: View, loc: number, what: string): void {
         this.requireFlag(view.replaceable, loc, what);
     }
-    private requireFlag(flag: Ty | undefined, loc: number, what: string): void {
+    requireFlag(flag: Ty | undefined, loc: number, what: string): void {
         try {
             this.solver.unify(flag ?? REPLACEABLE, REPLACEABLE, loc);
         } catch (e) {

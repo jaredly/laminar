@@ -60,6 +60,12 @@ export interface InferVisitContext extends InferContext {
     use(node: object, b: Binding, mode: 'value' | 'lens'): void;
     /** Require that `value` is owned, saying `message` if it is a plain (shared) one. */
     requireOwned(value: object, loc: number, message: string): void;
+    /** A value of this type is discarded here. */
+    dropped(type: Ty, loc: number, message: string): void;
+    /** Refine `type`, a record or an unknown, until it shows a field `name`. */
+    requireField(type: Ty, name: string, loc: number): void;
+    /** Require that the whole value be replaceable, to do `what` with it. */
+    requireFlag(flag: Ty | undefined, loc: number, what: string): void;
     /** Record the type and mode of `node` in the elaboration. */
     record(node: object, t: FlowTy): void;
 }

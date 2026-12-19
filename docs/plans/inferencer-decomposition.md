@@ -418,3 +418,28 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   through computed lenses" takes about 70 s alone and times out when batched with many files;
   it passes on its own. `laminar check` output on `basic.errors.fl` and `flow.errors.fl`
   matches the pre-change tree.
+
+### Phase 7a (let, try, update)
+
+- Three commits. `infer/visit/context.ts` holds `InferVisitContext extends InferContext`, which
+  `Inferencer` implements directly: the collaborators it has (`builder`, `explain`, `nominal`,
+  `effects`, `ownership`), the recursion entry points (`linear`, `lens`, `pattern`), `within`,
+  `expect`, and the few members of the body a visitor reads or sets (`trapped`, `diverged`,
+  `sink`, `selfName`, `recursiveUses`, `group.caught`, plus `lookup`, `fieldPlace`, `use`,
+  `record`, `requireOwned`, `requireFlag`, `requireField`, `dropped`, `armPattern`,
+  `bindingScope`, `joinArms`). Those members lost `private` rather than being re-wrapped in an
+  object; the interface names exactly what visitors may touch. `locate` is not in it yet
+  (nothing moved needs it). Later groups extend it.
+- `visit/let.ts`: `letBody`, `computedAlias`, `alias` (exported; the lens visitor still calls
+  it). `visit/try.ts`: `tryBody`, `throwValue`, `caughtState` (only `tryBody` used it).
+  `visit/update.ts`: `update`, `takeSpread`, and `isPlace` (only `update` used it). Each is a
+  function of `(ctx, node, env, ...)`; `linearInner` and `lensInner` call them, and the old
+  methods are gone. Bodies moved verbatim apart from `this` -> `ctx`; one local `alias` in
+  `letBody` became `aliased`, since it shadowed the function.
+- `leaveByThrowing` stays in `Inferencer`: only `lambda` calls it, so it moves with `visit/lambda.ts`.
+- `test/infer-layout.test.ts` now also scans `infer/visit/`, with an allow-list per visitor
+  module; none may import `../infer`.
+- `infer.ts` is now 5,166 lines. Verification: `typecheck`, `format:check`, the Phase 6 targeted
+  set plus records/row-records/record-defaults/throws*/typed-ir-throws/lens-*/aslens*/
+  linear-try/spread-using suites (1,219 + 829 tests): all pass. `linear-throws` alone: 62 pass.
+  `laminar check` output on `basic.errors.fl` and `flow.errors.fl` matches the pre-change tree.
