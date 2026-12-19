@@ -27,8 +27,9 @@ import {
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { planReferenceBoundary } from '@/src/backends/ts/boundary-plan.ts';
+import { hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
-import { planReferenceBoundary } from '@/src/boundary/index.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { checkSource } from '../backend/checked-source.ts';
@@ -244,6 +245,7 @@ function diagnosticsOf(options: Fixture): string[] {
 const emit = (options: Fixture = {}): EmittedBoundary =>
     emitBoundary(validated(options), defaultBoundaryTargets, {
         optimization: { optimize: options.optimize !== false },
+        hostInterpreterSource,
     });
 
 const fileText = (emitted: EmittedBoundary, path: string): string =>

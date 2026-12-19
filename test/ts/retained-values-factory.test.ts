@@ -19,6 +19,7 @@ import {
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
+import { hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 
 const roots: string[] = [];
@@ -113,7 +114,10 @@ function validated(options: { abi?: number; operations?: string | undefined } = 
 }
 
 const emit = (options: Parameters<typeof validated>[0] = {}): EmittedBoundary =>
-    emitBoundary(validated(options), defaultBoundaryTargets, { optimization: { optimize: true } });
+    emitBoundary(validated(options), defaultBoundaryTargets, {
+        optimization: { optimize: true },
+        hostInterpreterSource,
+    });
 
 type Ops = {
     hostPing(p: unknown): unknown;

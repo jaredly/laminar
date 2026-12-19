@@ -19,7 +19,8 @@ import {
     emitBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
-import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
+import { compileBoundary } from '@/src/boundary-targets.ts';
+import { planTsBoundary } from '@/src/backends/ts/boundary-plan.ts';
 import { cAggregateDeclarations, generateC } from '@/src/backends/c/boundary-bindings.ts';
 import { generateGo, goAggregateDeclarations } from '@/src/backends/go/boundary-bindings.ts';
 import { generateTsBindings } from '@/src/backends/ts/boundary-bindings.ts';

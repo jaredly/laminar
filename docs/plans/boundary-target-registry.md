@@ -179,7 +179,7 @@ Run, per commit: `bun test ./test/boundary/emit-golden.test.ts` plus the target'
 (`./test/boundary/c-unions.test.ts`, `go-unions.test.ts`, `./test/platforms/wasm-direct-browser.test.ts`,
 `./test/boundary/ts-recursive.test.ts`).
 
-### 5. Move the compile step out of `boundary/` — complex
+### 5. Move the compile step out of `boundary/` — complex — complete
 Create `src/backend/boundary-compile.ts` with `compileBoundary` and the pieces of `plan.ts` that
 phase 2 marked as needing a lowered program. Neutral wire-graph planning stays in `boundary/` or
 moves to `src/backend/boundary-plan.ts`. Targets call the helper. Export `compileBoundary` from

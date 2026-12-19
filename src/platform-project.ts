@@ -37,6 +37,7 @@ import {
     type ValidatedAssemblySection,
 } from './boundary/index.ts';
 import { collectFile, collectTree } from './boundary/assemble/index.ts';
+import { hostInterpreterSource } from './boundary-targets.ts';
 import { defaultPlatformHostFiles } from './default-platform-hosts.ts';
 import { prepareDefaultPlatform, usesDefaultPlatform } from './default-platform.ts';
 import { EFFECT_INTERFACE_VERSION } from './effects.ts';
@@ -576,6 +577,7 @@ export function emitProject(
         additionalFingerprints: project.fingerprints,
         product: project.product,
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
+        hostInterpreterSource,
     });
 }
 

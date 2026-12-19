@@ -1,6 +1,5 @@
 // Public surface of the boundary layer: the internal boundary input API and its validator,
-// plus emission (`emitBoundary`, `compileBoundary`), planning, and artifact assembly
-// (`assembleArtifact`, `runArtifact`).
+// plus emission (`emitBoundary`) and artifact assembly (`assembleArtifact`, `runArtifact`).
 //
 // `sealValidatedBoundary` is deliberately not exported: the branded `ValidatedBoundary` type is
 // constructible only by `validateBoundary`.
@@ -80,7 +79,6 @@ export type {
     TargetRecipe,
 } from './target.ts';
 export { createBoundaryTargets } from './target.ts';
-export { compileBoundary, planReferenceBoundary } from './emit/plan.ts';
 export type {
     AssemblyRecipe,
     EmitOptions,

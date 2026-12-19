@@ -111,7 +111,7 @@ import {
     runProject,
     type PlatformProjectRequest,
 } from '../src/platform-project.ts';
-import { compileBoundary } from '../src/boundary/index.ts';
+import { compileBoundary } from '../src/boundary-targets.ts';
 
 const usage = `usage: laminar check <file> [--published]
        laminar emit <file> [--target native|wasm32|wasm|go|linear|js|ts|ts-browser|wasm-browser|wasm-direct-browser] [-o <path>]

@@ -22,10 +22,11 @@ import { createRequire } from 'node:module';
 import {
     defaultBoundaryTargets,
     emitBoundary,
-    planReferenceBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { planReferenceBoundary } from '@/src/backends/ts/boundary-plan.ts';
+import { hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { nominalBaseName, referenceNames } from '@/src/backend/boundary-reference.ts';
 import type { ReferenceDeclarationPlan } from '@/src/backend/boundary-plan.ts';
@@ -198,6 +199,7 @@ function validated(options: Emit = {}): ValidatedBoundary {
 const emit = (options: Emit = {}): EmittedBoundary =>
     emitBoundary(validated(options), defaultBoundaryTargets, {
         optimization: { optimize: options.optimize !== false },
+        hostInterpreterSource,
     });
 
 const fileText = (emitted: EmittedBoundary, path: string): string =>

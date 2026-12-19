@@ -20,6 +20,7 @@ import {
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 
 const roots: string[] = [];
@@ -91,7 +92,7 @@ function validated(abi: number, profile: 'ts-node' | 'ts-browser'): ValidatedBou
 }
 
 const emit = (abi = 3, profile: 'ts-node' | 'ts-browser' = 'ts-browser'): EmittedBoundary =>
-    emitBoundary(validated(abi, profile), defaultBoundaryTargets);
+    emitBoundary(validated(abi, profile), defaultBoundaryTargets, { hostInterpreterSource });
 
 const fileText = (emitted: EmittedBoundary, path: string): string | undefined =>
     emitted.files.find((file) => file.path === path)?.text;

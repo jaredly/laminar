@@ -1,8 +1,6 @@
-// `emitBoundary`: inventory generated code and a declarative assembly recipe. This adapter
-// supplies the host interpreter text from disk; browser callers use the boundary targets in
+// `emitBoundary`: inventory generated code and a declarative assembly recipe. Node-side callers
+// supply `hostInterpreterSource`; browser callers use the boundary targets in
 // `src/backends/*/boundary.ts` directly.
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { textFile } from './files.ts';
 import { cBoundaryTarget } from '@/src/backends/c/boundary.ts';
 import { goBoundaryTarget } from '@/src/backends/go/boundary.ts';
@@ -36,13 +34,11 @@ export type {
     SchemaArtifactFile,
 } from './types.ts';
 
-let cachedInterpreterSource: string | undefined;
-/** The dependency-free host adapter interpreter, embedded verbatim in a generated product. */
-const hostInterpreterSource = (): string =>
-    (cachedInterpreterSource ??= readFileSync(
-        fileURLToPath(new URL('../../browser-host-interpreter.ts', import.meta.url)),
-        'utf8',
-    ));
+const missingHostInterpreterSource = (): string => {
+    throw new Error(
+        'Boundary emission needs the host interpreter source; pass hostInterpreterSource in EmitOptions',
+    );
+};
 
 const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] =>
     files
@@ -123,7 +119,7 @@ export function emitBoundary(
         maxMemoryPages,
         prefixFiles,
         generatedInputs: (files) => generatedInputs([...prefixFiles, ...files]),
-        hostInterpreterSource,
+        hostInterpreterSource: options.hostInterpreterSource ?? missingHostInterpreterSource,
     };
     const emission = target.emit(boundary, ctx);
     const files: EmittedFile[] = [

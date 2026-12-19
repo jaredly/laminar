@@ -16,6 +16,7 @@ import {
 } from '@/src/boundary/index.ts';
 import type { BindingFileInput, BoundaryProfile, ValidatedBoundary } from '@/src/boundary/types.ts';
 import { isDirectWasmProfile } from '@/src/boundary/types.ts';
+import { hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases } from './helpers.ts';
@@ -297,6 +298,7 @@ describe('emitBoundary golden output', () => {
                 const boundary = buildCase(name, profile);
                 const emitted = emitBoundary(boundary, defaultBoundaryTargets, {
                     optimization: { optimize: false },
+                    hostInterpreterSource,
                 });
                 expect(summary(name, emitted)).toMatchSnapshot();
             });

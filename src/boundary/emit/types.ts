@@ -1,9 +1,13 @@
 // Stage 2 types: the pure, deterministic result of `emitBoundary`. Nothing here performs I/O;
 // stage 3 consumes the files and the declarative recipe and does the assembling.
 import type { TargetConfig } from '@/src/backend/target.ts';
-import type { OptimizationOptions } from '@/src/optimized-ir/optimized-ir.ts';
 import type { OptimizationMemo } from '@/src/cache-types.ts';
 import type { AssemblyAsset, BoundaryProfile } from '../types.ts';
+
+/** The optimization switch shared by every backend; structurally the IR's `OptimizationOptions`. */
+export type BoundaryOptimizationOptions = {
+    readonly optimize?: boolean;
+};
 
 /** An explicit additional generated-input fingerprint supplied by the caller. */
 export type GeneratedInputFingerprint = {
@@ -21,10 +25,15 @@ export type SchemaArtifactFile = {
 export type EmitOptions = {
     /** Stable compiler build identity supplied by production integration. */
     readonly compilerFingerprint?: string;
-    readonly optimization?: OptimizationOptions;
+    readonly optimization?: BoundaryOptimizationOptions;
     /** The host's optimizer memo; absent when the program is not lowered against a cache. */
     readonly optimizationMemo?: OptimizationMemo;
     readonly additionalFingerprints?: readonly GeneratedInputFingerprint[];
+    /**
+     * The dependency-free host adapter interpreter, read by the composition root. Required only
+     * when a target embeds it (the ABI 3 TypeScript host adapter).
+     */
+    readonly hostInterpreterSource?: () => string;
     /**
      * Generated configuration modules the selected profile consumes. Native profiles stage
      * none, but still key their build by the schema fingerprint.

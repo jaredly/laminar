@@ -1,13 +1,12 @@
 // The Go boundary target: the files and recipe for a validated `go-native` boundary, plus the
-// program/bindings source emitter. Phase 5 of docs/plans/boundary-target-registry.md moves
-// `compileBoundary` out of `src/boundary/emit/plan.ts`; for now this target still imports it.
+// program/bindings source emitter.
 import {
     executablePathForTriple,
     joinRelative,
     stageModulePath,
 } from '@/src/boundary/assemble/path.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
-import { compileBoundary } from '@/src/boundary/emit/plan.ts';
+import { compileBoundary } from '@/src/backend/boundary-compile.ts';
 import type { AssemblyRecipe, EmitOptions, RecipeInputs } from '@/src/boundary/emit/types.ts';
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import type { AssemblyGoNativeSection, ValidatedBoundary } from '@/src/boundary/types.ts';

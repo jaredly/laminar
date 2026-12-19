@@ -1,11 +1,9 @@
 // The direct Wasm boundary target: the files and recipe for the `wasm-direct-node` and
-// `wasm-direct-browser` profiles, plus the direct Wasm boundary plan. Phase 5 of
-// docs/plans/boundary-target-registry.md moves `WirePlans`, `signaturePlan` and
-// `lowerConcreteBoundary` out of `src/boundary/emit/plan.ts` into `src/backend`; for now this
-// module imports them.
+// `wasm-direct-browser` profiles, plus the direct Wasm boundary plan.
 import { joinRelative } from '@/src/boundary/assemble/path.ts';
 import { binaryFile, textFile } from '@/src/boundary/emit/files.ts';
-import { WirePlans, lowerConcreteBoundary, signaturePlan } from '@/src/boundary/emit/plan.ts';
+import { WirePlans, signaturePlan } from '@/src/boundary/emit/wire-plan.ts';
+import { lowerConcreteBoundary } from '@/src/backend/boundary-compile.ts';
 import type { AssemblyRecipe, EmitOptions, EmittedFile } from '@/src/boundary/emit/types.ts';
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import { isReferenceAbi, type ValidatedBoundary } from '@/src/boundary/types.ts';

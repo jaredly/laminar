@@ -1,12 +1,9 @@
 // The TypeScript boundary target: the files and recipe for the `ts-node` and `ts-browser`
-// profiles, plus the program/bindings source emitter. Phase 5 of
-// docs/plans/boundary-target-registry.md moves `planTsBoundary`/`planReferenceBoundary` here
-// from `src/boundary/emit/plan.ts`; for now this target still imports them. Browser-safe: the
-// functions only emit compiler-owned text and IR; they do not read or stage authored host files
-// or run toolchains.
+// profiles, plus the program/bindings source emitter. Browser-safe: the functions only emit
+// compiler-owned text and IR; they do not read or stage authored host files or run toolchains.
 import { joinRelative } from '@/src/boundary/assemble/path.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
-import { planReferenceBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
+import { planReferenceBoundary, planTsBoundary } from './boundary-plan.ts';
 import type { AssemblyRecipe, EmitOptions, EmittedFile } from '@/src/boundary/emit/types.ts';
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import { isReferenceAbi, isTsProfile, type ValidatedBoundary } from '@/src/boundary/types.ts';
