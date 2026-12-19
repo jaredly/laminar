@@ -207,7 +207,7 @@ the explainer phase.
 - Run the full ownership/lens set: `function-ownership`, `lens-*`, `linear-owned-lens`,
   `aslens*`, `borrowed-patterns`, `legacy-lens-cleanup`.
 
-### Phase 7: split the expression visitor (complex, then simple tail)
+### Phase 7: split the expression visitor (complex, then simple tail) (done)
 
 - Introduce `InferVisitContext` (concern collaborators + `linear`/`lens`/`pattern` recursion
   entry points + `within`/`locate`). Move, one commit per group in this order: `letBody`/
@@ -470,3 +470,33 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   (2,084 + 372 tests): all pass except the five known `throws-execution` failures.
   `linear-throws` alone: 62 pass. `laminar check` output on `basic.errors.fl` and
   `flow.errors.fl` matches the pre-change tree.
+
+### Phase 7c (call)
+
+- Two commits. `visit/call.ts` holds `call` (exported), `forwardTo`, `moveLens`, `sent`,
+  `withParts`, `miscounted`, and `fitKind`, `recheckArgument`, `argumentType`, `unaccepted`
+  (exported: the nominal resolver's callback, `acceptsAsArgument`, and the end-of-group
+  check use them). It also took what only `call` used: `placeReceiverType`, `nominalOwner`,
+  `methodCallee`, `methodReceiver`, `parametersThatThrow`, `parametersThatPerform`.
+  `dependencyRoot` moved to `infer/context.ts`, since `passedValues`/`effectValues` use it too.
+- `InferVisitContext` gained `ast`, `deferred`, `callee`, `calleeDefinitions`, `group.byName`/
+  `silentTasks`/`restricted`, the `GroupMember` type (a context with `proven`), and the methods
+  `fieldSteps`, `disjoint`, `fitting`, `bindNeeds`, `calleeNeeds`, `listedCases`,
+  `thrownWithin`, `neededNames`, `passedValues`, `effectsWithin`, `effectValues`. They lost
+  `private` rather than being wrapped. `Group` and its `memberAt`/`forwards`/`proven`/
+  `restricted` stay in `infer.ts`; `call` reaches other members only through `GroupMember`.
+  `passedValues`, `effectValues`, `calleeNeeds` and `bindNeeds` stay too: `inject` and the
+  end of a group also use them.
+- The verbatim move was checked against the targeted set before `call` was split. The ~420-line
+  body is now a short driver over named steps in the original order of operations on the
+  solver: `selectMethod`, `setUpLenses`, `chooseCallee`, `readCallee`, `markMovableLenses`,
+  `resolveTarget`, `checkArguments` (`fitArgument`, `deferNeeds`), `checkLensConflicts`,
+  `callType`, `unifyCallee`, `recordEffects`, `recordThrows`, `settleLenses`,
+  `constrainModes`, `lensView`. What the steps share is carried in `Site`, `Callee`,
+  `Resolved` and `Outcome` records.
+- Phase 7 is complete. `infer.ts` is now 3,266 lines. Verification: `typecheck`,
+  `format:check`, the Phase 7 set plus callable-*/di/tasks/tail-calls/throw-provenance/
+  linear*/union*/modules/compiler/function-conversion suites (2,664 + 1,629 tests): all pass
+  except the known failures (`method-calls-integration` imported opaque receivers, five
+  `throws-execution`). `linear-throws` alone: 62 pass. `laminar check` output on
+  `basic.errors.fl` and `flow.errors.fl` matches the pre-change tree.

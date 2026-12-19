@@ -22,10 +22,13 @@ import {
     record,
     tuple,
     union,
+    type FlowTy,
+    type Scheme,
     type Ty,
 } from '../../types.ts';
 import {
     dependencyRoot,
+    type Binding,
     type Env,
     type LensArgument,
     type OnceParameters,
@@ -58,21 +61,123 @@ const miscounted = (
     error.reasoned = true;
     return error;
 };
-export function call(
+type Application = (Linear | Lens) & { type: 'apply' };
+
+/** The call as it is written, once a dot call has said what it calls and what it is given. */
+type Site = {
+    n: Application;
+    env: Env;
+    lensResult: boolean;
+    /** The expression called. */
+    node: Linear;
+    /** What the callee is given, receiver first for a method. */
+    args: readonly Term[];
+    /** A receiver that was inferred once already, where a first argument goes. */
+    receiver?: Ty;
+    /** The lens arguments, by position, set up before anything else is checked. */
+    lenses: Map<number, LensArgument>;
+};
+
+/** What the type of the callee says, read before the arguments are unified with it. */
+type Callee = {
+    type: Ty;
+    /** How many temporaries there were before the callee was checked. */
+    held: number;
+    signature: Ty;
+    own: string[];
+    carries: boolean[];
+    needNames: Set<string>;
+    performsOwn: ReturnType<InferVisitContext['effects']['trace']['names']>;
+    performsThrough: boolean[];
+};
+
+/** Which definition is called, and what is known of it. */
+type Resolved = {
+    /** The global named, if the callee names one. */
+    global?: string;
+    scheme?: Scheme;
+    /** The member of this group that is called, if it is one. */
+    target?: GroupMember;
+    recursive: boolean;
+    /** Another member, whose own metadata is not finished. */
+    other?: GroupMember;
+    accepts: OnceParameters;
+    spawning: boolean;
+    /** For `dup`: the callable copied, and what it was known to call once. */
+    copy?: Binding;
+    copiedOnce: OnceParameters;
+    /** The function type the arguments are matched with. */
+    parameters?: Ty;
+};
+
+/** What the call turns out to be: its result, and what that result says about the call. */
+type Outcome = {
+    read: Ty;
+    write: Ty;
+    replaceable: Ty;
+    resultMode: Ty;
+    resultOwned: Ty;
+    thrown: Ty;
+    performed: number;
+    resultEffects: number;
+    /** Filled as lens arguments turn out to move. */
+    moved: number[];
+};
+
+export function call(ctx: InferVisitContext, n: Application, env: Env, lensResult: boolean): View {
+    const selected = selectMethod(ctx, n, env);
+    const lenses = setUpLenses(ctx, n, selected.args, env);
+    const { node, receiver } = chooseCallee(ctx, n, env, selected);
+    const site: Site = { n, env, lensResult, node, args: selected.args, receiver, lenses };
+    const callee = readCallee(ctx, site);
+    markMovableLenses(ctx, site, callee.signature);
+    if (node.type === 'id') ctx.ownership.consumingUses.add(ctx.builder.node(node));
+    const resolved = resolveTarget(ctx, site, callee.signature);
+    const { args, passedTypes } = checkArguments(ctx, site, callee, resolved);
+    // The callee has them all now.
+    ctx.ownership.temporaries.length = callee.held;
+    checkLensConflicts(ctx, site);
+    const outcome = callType(ctx, site, callee, resolved, args);
+    unifyCallee(ctx, site, callee, resolved, outcome);
+    recordEffects(ctx, site, callee, resolved, outcome, passedTypes);
+    recordThrows(ctx, site, callee, resolved, outcome, passedTypes);
+    const { what, borrowed, restore } = settleLenses(ctx, site, outcome);
+    constrainModes(ctx, site, resolved, outcome, args);
+    if (!lensResult) {
+        restore();
+        // A callee that throws leaves its lenses as one that returns does.
+        ctx.effects.throwPoint(outcome.thrown, n.loc, what);
+        const { copy, copiedOnce } = resolved;
+        if (copy && !copy.path.length) {
+            copy.root.callsOnce = copiedOnce;
+            ctx.ownership.callsOnce.set(n, copiedOnce);
+        }
+        return { read: outcome.read, put: () => {}, targets: [] };
+    }
+    // A callee that throws gives no lens, so what it borrows is still to be put back.
+    ctx.effects.throwPoint(outcome.thrown, n.loc, what);
+    return lensView(ctx, n, outcome, borrowed, restore);
+}
+
+/**
+ * A direct dot call may select a visible member of a known nominal receiver. The receiver
+ * then goes first, as it does in the qualified call, and everything else is the ordinary
+ * call path.
+ */
+function selectMethod(
     ctx: InferVisitContext,
-    n: (Linear | Lens) & { type: 'apply' },
+    n: Application,
     env: Env,
-    lensResult: boolean,
-): View {
-    // A direct dot call may select a visible member of a known nominal receiver. The
-    // receiver then goes first, as it does in the qualified call, and everything else is
-    // the ordinary call path.
-    let calleeNode = n.fn;
-    let argsNodes: readonly Term[] = n.args;
-    let receiverValue: Ty | undefined;
-    const candidate = n.method && n.fn.type === 'field' ? n.fn : undefined;
+): {
+    node: Linear;
+    args: readonly Term[];
     /** A receiver whose type is known only once it is inferred, so after lens setup. */
-    let pendingReceiver: Linear | undefined;
+    pending?: Linear;
+} {
+    let node = n.fn;
+    let args: readonly Term[] = n.args;
+    let pending: Linear | undefined;
+    const candidate = n.method && n.fn.type === 'field' ? n.fn : undefined;
     if (candidate) {
         const placeType = placeReceiverType(ctx, candidate.target, env);
         if (placeType !== undefined) {
@@ -80,22 +185,33 @@ export function call(
             if (owner !== undefined) {
                 const qualified = `${owner}.${n.method!.name}`;
                 if (env.get(qualified)?.scheme !== undefined) {
-                    calleeNode = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
-                    argsNodes = [candidate.target, ...n.args];
+                    node = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
+                    args = [candidate.target, ...n.args];
                 } else if (!ctx.ownership.isWrappedRecord(ctx.solver.shape(placeType)))
                     // A nominal type that is not a record has no field to fall back to.
                     methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
             }
         } else {
             // A temporary or chained receiver is evaluated once, in first-argument place.
-            pendingReceiver = candidate.target;
-            argsNodes = [candidate.target, ...n.args];
+            pending = candidate.target;
+            args = [candidate.target, ...n.args];
         }
     }
-    // Match decomposition: lenses are set up before the callee and the ordinary
-    // arguments, wherever they are written, in the order they are written.
+    return { node, args, pending };
+}
+
+/**
+ * Match decomposition: lenses are set up before the callee and the ordinary arguments,
+ * wherever they are written, in the order they are written.
+ */
+function setUpLenses(
+    ctx: InferVisitContext,
+    n: Application,
+    args: readonly Term[],
+    env: Env,
+): Map<number, LensArgument> {
     const lenses = new Map<number, LensArgument>();
-    argsNodes.forEach((a, i) => {
+    args.forEach((a, i) => {
         if (a.type !== 'lens') return;
         const view = ctx.lens(a.lens, env);
         for (const earlier of lenses.values())
@@ -113,78 +229,119 @@ export function call(
             end,
         });
     });
-    if (pendingReceiver) {
-        receiverValue = ctx.linear(pendingReceiver, env);
-        const owner = nominalOwner(ctx, receiverValue);
-        if (owner === undefined) methodReceiver(ctx, receiverValue, n.method!.name, n.method!.loc);
-        calleeNode = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
+    return lenses;
+}
+
+/** A temporary receiver is inferred now, and says which member is called. */
+function chooseCallee(
+    ctx: InferVisitContext,
+    n: Application,
+    env: Env,
+    selected: { node: Linear; pending?: Linear },
+): { node: Linear; receiver?: Ty } {
+    let node = selected.node;
+    let receiver: Ty | undefined;
+    if (selected.pending) {
+        receiver = ctx.linear(selected.pending, env);
+        const owner = nominalOwner(ctx, receiver);
+        if (owner === undefined) methodReceiver(ctx, receiver, n.method!.name, n.method!.loc);
+        node = methodCallee(ctx, owner, n.method!.name, n.method!.loc, env);
     }
-    if (calleeNode !== n.fn)
+    if (node !== n.fn)
         ctx.builder.methodCalls.push({
             node: ctx.builder.node(n),
-            callee: ctx.builder.node(calleeNode),
+            callee: ctx.builder.node(node),
         });
-    ctx.callee = calleeNode;
+    ctx.callee = node;
+    return { node, receiver };
+}
+
+/** Check the callee, and read what its type says before the arguments are unified with it. */
+function readCallee(ctx: InferVisitContext, site: Site): Callee {
+    const { node, args } = site;
     const held = ctx.ownership.temporaries.length;
-    const callee = ctx.linear(calleeNode, env);
-    if (!(calleeNode.type === 'id' && ctx.ownership.bindings.get(calleeNode)?.scheme))
-        ctx.ownership.hold(calleeNode, callee);
-    const signature = ctx.solver.prune(callee);
+    const type = ctx.linear(node, site.env);
+    if (!(node.type === 'id' && ctx.ownership.bindings.get(node)?.scheme))
+        ctx.ownership.hold(node, type);
+    const signature = ctx.solver.prune(type);
     // Read before the arguments are unified with the parameters.
     const own = ctx.listedCases(signature.tag === 'fn' ? signature.throws : undefined);
-    const carries = parametersThatThrow(
-        ctx,
-        ctx.group.byName.has((calleeNode as { text?: string }).text ?? '') ? undefined : signature,
-        argsNodes.length,
-    );
+    const known = ctx.group.byName.has((node as { text?: string }).text ?? '')
+        ? undefined
+        : signature;
+    const carries = parametersThatThrow(ctx, known, args.length);
     const needNames = ctx.neededNames(signature);
     const performsOwn =
         signature.tag === 'fn'
             ? ctx.effects.trace.names(ctx.solver.effects, [signature.effects])
             : [];
-    const performsThrough = parametersThatPerform(
-        ctx,
-        ctx.group.byName.has((calleeNode as { text?: string }).text ?? '') ? undefined : signature,
-        argsNodes.length,
-    );
-    for (const [i, { view }] of lenses) {
+    const performsThrough = parametersThatPerform(ctx, known, args.length);
+    return { type, held, signature, own, carries, needNames, performsOwn, performsThrough };
+}
+
+/** A lens that the callee takes by `mut ~` leaves its holder. */
+function markMovableLenses(ctx: InferVisitContext, site: Site, signature: Ty): void {
+    for (const [i, { view }] of site.lenses) {
         const parameter = signature.tag === 'fn' ? signature.args[i] : undefined;
         if (
             view.holder &&
             parameter?.tag === 'flow' &&
             ctx.solver.lensOwnership(parameter.owned) === 'owned'
         )
-            ctx.ownership.movable(view.holder, n.loc);
+            ctx.ownership.movable(view.holder, site.n.loc);
     }
-    if (calleeNode.type === 'id') ctx.ownership.consumingUses.add(ctx.builder.node(calleeNode));
+}
+
+/** Which definition the callee names, and what is known of what it takes. */
+function resolveTarget(ctx: InferVisitContext, site: Site, signature: Ty): Resolved {
+    const { n, env, node, lenses } = site;
     const global =
-        calleeNode.type === 'id' && ctx.ownership.bindings.get(calleeNode)?.scheme
-            ? calleeNode.text
-            : undefined;
+        node.type === 'id' && ctx.ownership.bindings.get(node)?.scheme ? node.text : undefined;
     const target = global === undefined ? undefined : ctx.group.byName.get(global);
     const recursive = !!target;
     /** Another member, whose own metadata is not finished. */
     const other = target && target !== ctx ? target : undefined;
-    const scheme =
-        global === undefined ? undefined : ctx.ownership.bindings.get(calleeNode)?.scheme;
-    const accepts = ctx.ownership.callsOnce.get(calleeNode);
+    const scheme = global === undefined ? undefined : ctx.ownership.bindings.get(node)?.scheme;
+    const accepts = ctx.ownership.callsOnce.get(node);
     const operation =
-        ctx.calleeDefinitions.get(calleeNode) ??
-        (calleeNode.type === 'id' ? ctx.options.definitions?.get(calleeNode.text) : undefined);
+        ctx.calleeDefinitions.get(node) ??
+        (node.type === 'id' ? ctx.options.definitions?.get(node.text) : undefined);
     const spawning = operation !== undefined && ctx.options.spawnOperations?.has(operation);
     // A copy of a callable has the same callback contract as its source.
     const copied = global === 'dup' ? lenses.get(0)?.source : undefined;
     const copy = copied?.type === 'id' ? ctx.lookup(env, copied.text, n.loc) : undefined;
     const copiedOnce = copy && !copy.path.length ? copy.root.callsOnce : undefined;
-    /** What the channel being sent on carries, as far as it is known. */
-    let carriedBy: Ty | undefined;
     // A call of the definition itself sees only a variable, but its signature says more.
     // An unsigned member of a larger group still has its shape.
     const parameters = target
         ? (target.signature ?? (ctx.group.mutual ? signature : undefined))
         : signature;
+    return {
+        global,
+        scheme,
+        target,
+        recursive,
+        other,
+        accepts,
+        spawning: !!spawning,
+        copy,
+        copiedOnce,
+        parameters,
+    };
+}
+
+/** Check each argument against what the callee takes, and say what each is passed as. */
+function checkArguments(
+    ctx: InferVisitContext,
+    site: Site,
+    callee: Callee,
+    resolved: Resolved,
+): { args: FlowTy[]; passedTypes: Ty[] } {
+    const { parameters } = resolved;
     const matcher = new Matcher(ctx.solver, () => true),
         passedTypes: Ty[] = [];
+    /** What the channel being sent on carries, as far as it is known. */
+    const channel: { carriedBy?: Ty } = {};
     const wanted = (i: number): Hint => {
         if (parameters?.tag !== 'fn') return undefined;
         passedTypes.forEach((t, j) => {
@@ -194,9 +351,9 @@ export function call(
         const parameter = valueOf(parameters.args[i]);
         return parameter && matcher.fill(parameter);
     };
-    const args = argsNodes.map((a, i) => {
+    const args = site.args.map((a, i) => {
         if (a.type === 'lens') {
-            const { view, replacement, owned, effects } = lenses.get(i)!;
+            const { view, replacement, owned, effects } = site.lenses.get(i)!;
             passedTypes[i] = view.read;
             // A lens that does less fits where one that may do more is expected.
             const passed = freshEffect();
@@ -204,65 +361,99 @@ export function call(
             return flow(view.read, replacement, view.replaceable, owned, passed);
         }
         // A temporary receiver was inferred once already, where a first argument goes.
-        const value = i === 0 && receiverValue ? receiverValue : ctx.linear(a, env, wanted(i));
-        const expected = parameters?.tag === 'fn' ? parameters.args[i] : undefined;
-        const callback = expected?.tag === 'plain' ? ctx.solver.prune(expected.value) : undefined;
-        const actual = ctx.solver.prune(value);
-        if (spawning && i === 0 && actual.tag === 'fn')
-            ctx.effects.requireSilentTask(actual.throws ?? NO_THROWS, n.loc);
-        let supplied = value;
-        if (
-            accepts?.includes(i) &&
-            callback?.tag === 'fn' &&
-            !callback.needs &&
-            actual.tag === 'fn' &&
-            actual.needs
-        ) {
-            // Resolve the callback's row after its recursion group is known, while
-            // retaining the dependency environment at this particular call site.
-            const ambient = ctx.ambient;
-            ctx.deferred.push(() => {
-                const surrounding = ctx.ambient;
-                ctx.ambient = ambient;
-                try {
-                    ctx.bindNeeds(value, n.loc);
-                } finally {
-                    ctx.ambient = surrounding;
-                }
-            });
-            supplied = fn(
-                actual.args,
-                actual.result,
-                actual.capture,
-                undefined,
-                actual.throws,
-                actual.effects,
-            );
-            ctx.builder.supplies.add(ctx.builder.node(a));
-        }
-        passedTypes[i] = supplied;
-        if (global === 'chanSend' && i === 0) {
-            const channel = ctx.solver.prune(value);
-            if (channel.tag === 'con' && channel.name === CHANNEL) carriedBy = channel.args[0];
-        }
-        if (accepts?.includes(i) && a.type === 'id')
-            ctx.ownership.consumingUses.add(ctx.builder.node(a));
-        const forwarded =
-            target && ctx.group.mutual ? forwardTo(ctx, target, i, callee, value, a) : undefined;
-        const passed =
-            forwarded ??
-            ctx.fitting(global, scheme, () => {
-                recheckArgument(ctx, callee, i, supplied, accepts, a);
-                return global === 'chanSend' && i === 1
-                    ? sent(ctx, value, carriedBy)
-                    : argumentType(ctx, callee, i, supplied, accepts, a);
-            });
-        ctx.ownership.hold(a, value);
+        const value = i === 0 && site.receiver ? site.receiver : ctx.linear(a, site.env, wanted(i));
+        const passed = fitArgument(ctx, site, callee, resolved, a, i, value, passedTypes, channel);
         return plain(passed, ctx.solver.freshMode());
     });
-    // The callee has them all now.
-    ctx.ownership.temporaries.length = held;
-    for (const { source, view, revisions } of lenses.values())
+    return { args, passedTypes };
+}
+
+/** What the plain argument `a`, at `i` and of type `value`, is passed as. */
+function fitArgument(
+    ctx: InferVisitContext,
+    site: Site,
+    callee: Callee,
+    resolved: Resolved,
+    a: Linear,
+    i: number,
+    value: Ty,
+    passedTypes: Ty[],
+    channel: { carriedBy?: Ty },
+): Ty {
+    const { global, scheme, target, accepts, spawning, parameters } = resolved;
+    const expected = parameters?.tag === 'fn' ? parameters.args[i] : undefined;
+    const callback = expected?.tag === 'plain' ? ctx.solver.prune(expected.value) : undefined;
+    const actual = ctx.solver.prune(value);
+    if (spawning && i === 0 && actual.tag === 'fn')
+        ctx.effects.requireSilentTask(actual.throws ?? NO_THROWS, site.n.loc);
+    let supplied = value;
+    if (
+        accepts?.includes(i) &&
+        callback?.tag === 'fn' &&
+        !callback.needs &&
+        actual.tag === 'fn' &&
+        actual.needs
+    ) {
+        supplied = deferNeeds(ctx, site.n, a, value, actual);
+    }
+    passedTypes[i] = supplied;
+    if (global === 'chanSend' && i === 0) {
+        const sending = ctx.solver.prune(value);
+        if (sending.tag === 'con' && sending.name === CHANNEL) channel.carriedBy = sending.args[0];
+    }
+    if (accepts?.includes(i) && a.type === 'id')
+        ctx.ownership.consumingUses.add(ctx.builder.node(a));
+    const forwarded =
+        target && ctx.group.mutual ? forwardTo(ctx, target, i, callee.type, value, a) : undefined;
+    const passed =
+        forwarded ??
+        ctx.fitting(global, scheme, () => {
+            recheckArgument(ctx, callee.type, i, supplied, accepts, a);
+            return global === 'chanSend' && i === 1
+                ? sent(ctx, value, channel.carriedBy)
+                : argumentType(ctx, callee.type, i, supplied, accepts, a);
+        });
+    ctx.ownership.hold(a, value);
+    return passed;
+}
+
+/**
+ * Resolve the row of a callback that the callee calls once after its recursion group is
+ * known, while retaining the dependency environment at this particular call site. The
+ * callback is passed on without it.
+ */
+function deferNeeds(
+    ctx: InferVisitContext,
+    n: Application,
+    a: Linear,
+    value: Ty,
+    actual: Ty & { tag: 'fn' },
+): Ty {
+    const ambient = ctx.ambient;
+    ctx.deferred.push(() => {
+        const surrounding = ctx.ambient;
+        ctx.ambient = ambient;
+        try {
+            ctx.bindNeeds(value, n.loc);
+        } finally {
+            ctx.ambient = surrounding;
+        }
+    });
+    const supplied = fn(
+        actual.args,
+        actual.result,
+        actual.capture,
+        undefined,
+        actual.throws,
+        actual.effects,
+    );
+    ctx.builder.supplies.add(ctx.builder.node(a));
+    return supplied;
+}
+
+/** Lens arguments may not change the owner of an active computed lens. */
+function checkLensConflicts(ctx: InferVisitContext, site: Site): void {
+    for (const { source, view, revisions } of site.lenses.values())
         if (
             source.type !== 'id' &&
             source.type !== 'field' &&
@@ -271,9 +462,21 @@ export function call(
         )
             ctx.error(
                 'alias-conflict',
-                n.loc,
+                site.n.loc,
                 'Arguments change the owner of an active computed lens',
             );
+}
+
+/** The function type the call is, with a result not yet known, and what it throws. */
+function callType(
+    ctx: InferVisitContext,
+    site: Site,
+    callee: Callee,
+    resolved: Resolved,
+    args: FlowTy[],
+): Outcome & { used: Ty & { tag: 'fn' } } {
+    const { n, lensResult } = site;
+    const { target, recursive } = resolved;
     const read = ctx.solver.fresh(),
         write = ctx.solver.fresh(),
         // Unknown until the callee's result is known (a self-call resolves it from the body).
@@ -282,8 +485,8 @@ export function call(
         resultOwned = ctx.solver.fresh();
     if (!lensResult && target?.signature?.result.tag === 'plain')
         ctx.seed(read, target.signature.result.value);
-    const needed = ctx.calleeNeeds(callee, target, n.loc);
-    const known = ctx.solver.prune(callee);
+    const needed = ctx.calleeNeeds(callee.type, target, n.loc);
+    const known = ctx.solver.prune(callee.type);
     // A call of a member throws what that member does.
     const thrown = target
         ? target.selfThrows
@@ -307,110 +510,172 @@ export function call(
     // A call says nothing about the kind of what it calls.
     if (known.tag === 'fn') ctx.solver.alike(used, known);
     else used.unstated = true;
-    const given = ctx.solver.prune(callee);
-    ctx.fitting(global, scheme, () => {
+    return {
+        read,
+        write,
+        replaceable,
+        resultMode,
+        resultOwned,
+        thrown,
+        performed,
+        resultEffects,
+        moved,
+        used,
+    };
+}
+
+/** The callee is the function that the call is. */
+function unifyCallee(
+    ctx: InferVisitContext,
+    site: Site,
+    callee: Callee,
+    resolved: Resolved,
+    outcome: Outcome & { used: Ty & { tag: 'fn' } },
+): void {
+    const { n, node } = site;
+    const given = ctx.solver.prune(callee.type);
+    ctx.fitting(resolved.global, resolved.scheme, () => {
         try {
             ctx.matching(
                 (mismatch) =>
-                    ctx.explain.callReason(n, callee, used, mismatch, argsNodes, calleeNode),
-                () => ctx.solver.unify(callee, used, n.loc),
+                    ctx.explain.callReason(n, callee.type, outcome.used, mismatch, site.args, node),
+                () => ctx.solver.unify(callee.type, outcome.used, n.loc),
             );
         } catch (e) {
-            throw miscounted(e, n, given, argsNodes, calleeNode);
+            throw miscounted(e, n, given, site.args, node);
         }
     });
-    ctx.solver.effects.include(performed, ctx.effects.performs, n.loc, 'call');
-    {
-        const dependency = dependencyRoot(calleeNode);
-        const name =
-            global ??
-            (calleeNode.type === 'id' || calleeNode.type === 'op' ? calleeNode.text : undefined);
-        const definition =
-            target?.builder.context.id ??
-            ctx.calleeDefinitions.get(calleeNode) ??
-            (name ? ctx.options.definitions?.get(name) : undefined);
-        // A value of this body, such as a closure written here.
-        const local = !dependency && !global && !target && calleeNode.type !== 'op';
-        const passed: { value: FunctionValue; dependency?: string }[] = [];
-        const needed = new Set(ctx.neededNames(signature));
-        argsNodes.forEach((a, i) => {
-            if (a.type === 'lens' || !performsThrough[i]) return;
-            for (const value of ctx.effectValues(a, passedTypes[i])) passed.push({ value });
-            for (const need of ctx.neededNames(passedTypes[i]!)) needed.add(need);
+    ctx.solver.effects.include(outcome.performed, ctx.effects.performs, n.loc, 'call');
+}
+
+/** The name the callee is known by, and the definition it comes from. */
+function calleeIdentity(
+    ctx: InferVisitContext,
+    site: Site,
+    resolved: Resolved,
+): { name?: string; definition?: string } {
+    const { node } = site;
+    // An operator is spelled by its `op` node, which names a builtin intrinsic
+    // (`/` is `native//`), so it resolves the same way a named callee does.
+    const name =
+        resolved.global ?? (node.type === 'id' || node.type === 'op' ? node.text : undefined);
+    const definition =
+        resolved.target?.builder.context.id ??
+        ctx.calleeDefinitions.get(node) ??
+        (name ? ctx.options.definitions?.get(name) : undefined);
+    return { name, definition };
+}
+
+/** What the call performs, and which functions it hands the callee that may perform it. */
+function recordEffects(
+    ctx: InferVisitContext,
+    site: Site,
+    callee: Callee,
+    resolved: Resolved,
+    outcome: Outcome,
+    passedTypes: Ty[],
+): void {
+    const { n, node, args, lensResult } = site;
+    const { global, target } = resolved;
+    const dependency = dependencyRoot(node);
+    const { name, definition } = calleeIdentity(ctx, site, resolved);
+    // A value of this body, such as a closure written here.
+    const local = !dependency && !global && !target && node.type !== 'op';
+    const passed: { value: FunctionValue; dependency?: string }[] = [];
+    const needed = new Set(ctx.neededNames(callee.signature));
+    args.forEach((a, i) => {
+        if (a.type === 'lens' || !callee.performsThrough[i]) return;
+        for (const value of ctx.effectValues(a, passedTypes[i])) passed.push({ value });
+        for (const need of ctx.neededNames(passedTypes[i]!)) needed.add(need);
+    });
+    for (const need of dependency ? [dependency.name] : needed)
+        for (const value of ctx.effects.injectedEffects.get(need) ?? [])
+            passed.push({ value, dependency: need });
+    const written = name ?? dependency?.written;
+    ctx.effects.trace.record(ctx.effects.performs, {
+        kind: 'call',
+        moved: outcome.moved,
+        loc: n.loc,
+        performs: outcome.performed,
+        ...(written ? { callee: { name: written, ...(local ? {} : { definition }) } } : {}),
+        own: callee.performsOwn,
+        passed,
+        ...(dependency ? { direct: true as const } : {}),
+        ...(local ? { local: true as const } : {}),
+    });
+    if (lensResult)
+        ctx.effects.trace.lens(outcome.resultEffects, {
+            kind: 'producer',
+            name: written ?? 'a function',
+            ...(local || !definition ? {} : { definition }),
         });
-        for (const need of dependency ? [dependency.name] : needed)
-            for (const value of ctx.effects.injectedEffects.get(need) ?? [])
-                passed.push({ value, dependency: need });
-        const written = name ?? dependency?.written;
-        ctx.effects.trace.record(ctx.effects.performs, {
-            kind: 'call',
-            moved,
-            loc: n.loc,
-            performs: performed,
-            ...(written ? { callee: { name: written, ...(local ? {} : { definition }) } } : {}),
-            own: performsOwn,
-            passed,
-            ...(dependency ? { direct: true as const } : {}),
-            ...(local ? { local: true as const } : {}),
-        });
-        if (lensResult)
-            ctx.effects.trace.lens(resultEffects, {
-                kind: 'producer',
-                name: written ?? 'a function',
-                ...(local || !definition ? {} : { definition }),
-            });
-    }
+}
+
+/** What the call throws, and which functions it hands the callee that may throw it. */
+function recordThrows(
+    ctx: InferVisitContext,
+    site: Site,
+    callee: Callee,
+    resolved: Resolved,
+    outcome: Outcome,
+    passedTypes: Ty[],
+): void {
+    const { n, node, args } = site;
+    const { thrown } = outcome;
     // A detached call's spawn effect comes only from the selected platform's checked
     // operation (its generated wrapper); inference never introduces one by name.
     if ((n as { detached?: boolean }).detached) {
-        if (other) ctx.group.silentTasks.push(() => ctx.effects.requireSilentTask(thrown, n.loc));
+        if (resolved.other)
+            ctx.group.silentTasks.push(() => ctx.effects.requireSilentTask(thrown, n.loc));
         else ctx.effects.requireSilentTask(thrown, n.loc);
-    } else {
-        // An operator is spelled by its `op` node, which names a builtin intrinsic
-        // (`/` is `native//`), so it resolves the same way a named callee does.
-        const name =
-            global ??
-            (calleeNode.type === 'id' || calleeNode.type === 'op' ? calleeNode.text : undefined);
-        const definition =
-            target?.builder.context.id ??
-            ctx.calleeDefinitions.get(calleeNode) ??
-            (name ? ctx.options.definitions?.get(name) : undefined);
-        const dependency = dependencyRoot(calleeNode);
-        const passed: Passed[] = [];
-        if (!ctx.effects.neverThrows(thrown)) {
-            argsNodes.forEach((a, i) => {
-                if (a.type === 'lens' || !carries[i]) return;
-                for (const value of ctx.passedValues(a, passedTypes[i])) passed.push({ value });
-                for (const need of ctx.neededNames(passedTypes[i]!)) needNames.add(need);
-            });
-            for (const need of dependency ? [dependency.name] : needNames)
-                for (const value of ctx.injected.get(need) ?? [])
-                    passed.push({ value, dependency: need });
-        }
-        const written = name ?? dependency?.written;
-        ctx.effects.throws.include(ctx.sink, thrown, n.loc, {
-            kind: 'call',
-            ...(written ? { callee: { name: written, definition } } : {}),
-            own,
-            ...(passed.length ? { passed } : {}),
-            ...(dependency ? { direct: true as const } : {}),
-        });
+        return;
     }
-    const what =
-        calleeNode.type === 'id' || calleeNode.type === 'op'
-            ? `\`${calleeNode.text}\``
-            : 'this call';
+    const { name, definition } = calleeIdentity(ctx, site, resolved);
+    const dependency = dependencyRoot(node);
+    const passed: Passed[] = [];
+    const { needNames } = callee;
+    if (!ctx.effects.neverThrows(thrown)) {
+        args.forEach((a, i) => {
+            if (a.type === 'lens' || !callee.carries[i]) return;
+            for (const value of ctx.passedValues(a, passedTypes[i])) passed.push({ value });
+            for (const need of ctx.neededNames(passedTypes[i]!)) needNames.add(need);
+        });
+        for (const need of dependency ? [dependency.name] : needNames)
+            for (const value of ctx.injected.get(need) ?? [])
+                passed.push({ value, dependency: need });
+    }
+    const written = name ?? dependency?.written;
+    ctx.effects.throws.include(ctx.sink, thrown, n.loc, {
+        kind: 'call',
+        ...(written ? { callee: { name: written, definition } } : {}),
+        own: callee.own,
+        ...(passed.length ? { passed } : {}),
+        ...(dependency ? { direct: true as const } : {}),
+    });
+}
+
+/**
+ * Lenses the callee says nothing of are borrowed. A moved lens is the callee's now; the others
+ * end like nested scopes, the last one set up restored first.
+ */
+function settleLenses(
+    ctx: InferVisitContext,
+    site: Site,
+    outcome: Outcome,
+): { what: string; borrowed: LensArgument[]; restore: () => void } {
+    const { n, node, lenses, lensResult } = site;
+    const what = node.type === 'id' || node.type === 'op' ? `\`${node.text}\`` : 'this call';
     // A callee that says nothing borrows.
     for (const flag of [
         ...[...lenses.values()].map((l) => l.owned),
-        ...(lensResult ? [resultOwned] : []),
+        ...(lensResult ? [outcome.resultOwned] : []),
     ])
         if (ctx.solver.lensOwnership(flag) === 'unknown')
             ctx.solver.unify(flag, BORROWED_LENS, n.loc);
     const borrowed: LensArgument[] = [];
     for (const argument of lenses.values())
         if (ctx.solver.lensOwnership(argument.owned) === 'owned') {
-            moved.push(argument.effects);
+            outcome.moved.push(argument.effects);
             ctx.effects.watch(argument.end, () => moveLens(ctx, n, argument));
         } else borrowed.push(argument);
     // Lenses end like nested scopes: the last one set up is restored first.
@@ -422,6 +687,19 @@ export function call(
                     ctx.effects.endLens(l.effects, () => l.view.put(l.replacement), n.loc),
                 ),
             );
+    return { what, borrowed, restore };
+}
+
+/** The mode of the result, and what the modes of the arguments say of what they go to. */
+function constrainModes(
+    ctx: InferVisitContext,
+    site: Site,
+    resolved: Resolved,
+    outcome: Outcome,
+    args: FlowTy[],
+): void {
+    const { n } = site;
+    const { other } = resolved;
     // What a member's signature publishes as shared, its callers in the group get so too.
     const published =
         other?.signature?.result.tag === 'plain' &&
@@ -429,10 +707,10 @@ export function call(
         ctx.solver.modeOf(other.signature.result.mode) === 'shared';
     ctx.ownership.resultModes.set(
         n,
-        (n as { share?: boolean }).share || published ? SHARED : resultMode,
+        (n as { share?: boolean }).share || published ? SHARED : outcome.resultMode,
     );
-    argsNodes.forEach((a, i) => {
-        const param = args[i];
+    site.args.forEach((a, i) => {
+        const param = args[i]!;
         if (a.type === 'lens' || param.tag !== 'plain') return;
         const argument = ctx.solver.modeOf(ctx.ownership.modeOf(a));
         if (argument === 'shared' && ctx.solver.ownership(param) === 'unknown')
@@ -445,29 +723,27 @@ export function call(
                 'A plain (shared) value cannot go where a `mut` one is expected; `dup(x)` it first',
             );
     });
-    if (!lensResult) {
-        restore();
-        // A callee that throws leaves its lenses as one that returns does.
-        ctx.effects.throwPoint(thrown, n.loc, what);
-        if (copy && !copy.path.length) {
-            copy.root.callsOnce = copiedOnce;
-            ctx.ownership.callsOnce.set(n, copiedOnce);
-        }
-        return { read, put: () => {}, targets: [] };
-    }
-    // A callee that throws gives no lens, so what it borrows is still to be put back.
-    ctx.effects.throwPoint(thrown, n.loc, what);
+}
+
+/** The lens a call that returns one gives: what it borrowed is put back when it is. */
+function lensView(
+    ctx: InferVisitContext,
+    n: Application,
+    outcome: Outcome,
+    borrowed: LensArgument[],
+    restore: () => void,
+): View {
     // A moved lens is the callee's now, so the result does not hang off the caller's storage.
     return {
-        read,
+        read: outcome.read,
         targets: borrowed.flatMap((l) => l.view.targets),
         provenance: borrowed.flatMap((l) => l.view.provenance ?? l.view.targets),
-        replaceable,
-        owned: resultOwned,
+        replaceable: outcome.replaceable,
+        owned: outcome.resultOwned,
         put: (t) => {
-            ctx.solver.unify(write, t, n.loc);
+            ctx.solver.unify(outcome.write, t, n.loc);
             // The callee's cleanup runs here.
-            ctx.effects.performsEnd(resultEffects, n.loc);
+            ctx.effects.performsEnd(outcome.resultEffects, n.loc);
             restore();
         },
     };
