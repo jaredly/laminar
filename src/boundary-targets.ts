@@ -12,6 +12,7 @@ import { createAssemblyDrivers, type AssemblyDrivers } from './backend/boundary-
 import { createBoundaryTargets, type BoundaryTargets } from './boundary/target.ts';
 import { temporaryAssemblyDrivers } from './boundary/assemble/drivers.ts';
 import { tsBoundaryTarget } from './backends/ts/boundary.ts';
+import { wasmAssemblyDriver } from './backends/wasm/assembly.ts';
 import { wasmBoundaryTarget } from './backends/wasm/boundary.ts';
 
 let cachedInterpreterSource: string | undefined;
@@ -39,6 +40,7 @@ export const defaultBoundaryTargets: BoundaryTargets = createBoundaryTargets([
 export const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers([
     cAssemblyDriver,
     goAssemblyDriver,
+    wasmAssemblyDriver,
     ...temporaryAssemblyDrivers,
 ]);
 
