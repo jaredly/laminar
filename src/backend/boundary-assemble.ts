@@ -240,7 +240,7 @@ export type ToolchainContribution = {
     /** Environment defaults this target's tools need, applied before fingerprinting. */
     readonly environmentDefaults?: Readonly<Record<string, string>>;
     /** Special probing/resolution for this target's tools. */
-    readonly resolve?: ToolchainResolver;
+    readonly resolve?: (ctx: ToolchainDriverContext) => ResolvedToolchain;
 };
 
 export interface AssemblyDriver {

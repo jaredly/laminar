@@ -4,11 +4,9 @@
 // environment that cannot inject extra include roots, module flags or compiler flags; the
 // fingerprint records a hash of the effective build environment without storing raw values.
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { platform } from 'node:os';
-import { dirname, join } from 'node:path';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import { targetKey } from '@/src/backend/target.ts';
+import type { AssemblyDriver, ToolchainDriverContext } from '@/src/backend/boundary-assemble.ts';
 import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
 import type { BoundaryProfile } from '../types.ts';
@@ -30,6 +28,8 @@ export type ToolchainRequest = {
     readonly profile: BoundaryProfile;
     readonly target: TargetConfig;
     readonly environment: NodeJS.ProcessEnv;
+    /** Driver whose `toolchain` hook supplies the local probe. */
+    readonly driver: AssemblyDriver;
 };
 
 export type ToolchainResolver = (request: ToolchainRequest) => ResolvedToolchain;
@@ -41,9 +41,12 @@ export class ToolchainError extends Error {
     }
 }
 
-const fingerprintParts = (parts: unknown): string => `sha256:${stableHash(canonicalJson(parts))}`;
+/** Stable fingerprint of arbitrary toolchain metadata. */
+export const fingerprintParts = (parts: unknown): string =>
+    `sha256:${stableHash(canonicalJson(parts))}`;
 
-const probe = (
+/** Run a short toolchain probe and capture its trimmed combined output. */
+export const probe = (
     command: string,
     args: readonly string[],
     environment: NodeJS.ProcessEnv,
@@ -60,69 +63,55 @@ const probe = (
 };
 
 /**
- * Resolve the local toolchain selected by the profile/target. This is the default resolver; the
- * caller may supply another through `BuildOptions`. Emission never calls a resolver.
+ * Probe a tool's version and build a resolved toolchain with the standard fingerprint shape.
+ * Neutral: drivers decide the command, version arguments and optional SDK probe.
  */
-const tscPath = (): string => {
-    const require = createRequire(import.meta.url);
-    return join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
-};
-
-export const localToolchainResolver: ToolchainResolver = (request) => {
-    const { profile, target, environment } = request;
-    let command: string;
-    let versionArgs: string[];
-    let id: string;
-    if (profile === 'c-native') {
-        if (target.toolchain.compiler === 'clang') command = 'clang';
-        else if (target.toolchain.compiler === 'gcc') command = 'gcc';
-        else
-            throw new ToolchainError(
-                `c-native assembly needs clang or gcc, not ${target.toolchain.compiler}`,
-            );
-        id = command;
-        versionArgs = ['--version'];
-    } else if (profile === 'go-native') {
-        id = command = 'go';
-        versionArgs = ['version'];
-    } else {
-        // The pinned compiler is invoked through the current Node executable, so resolution
-        // never depends on a global `tsc` on PATH.
-        id = 'tsc';
-        command = process.execPath;
-        versionArgs = [tscPath(), '--version'];
-    }
-    const version = probe(command, versionArgs, environment);
+export function probeToolchain(options: {
+    readonly id: string;
+    readonly command: string;
+    readonly versionArgs: readonly string[];
+    readonly target: TargetConfig;
+    readonly environment: NodeJS.ProcessEnv;
+    readonly probeSdk?: () => ResolvedToolchain['sdk'];
+}): ResolvedToolchain {
+    const version = probe(options.command, options.versionArgs, options.environment);
     if (version.status !== 0)
         throw new ToolchainError(
-            `${id} is unavailable or failed to report its version: ${version.text || 'no output'}`,
+            `${options.id} is unavailable or failed to report its version: ${version.text || 'no output'}`,
         );
-
-    let sdk: ResolvedToolchain['sdk'] = null;
-    if (profile === 'c-native' && platform() === 'darwin') {
-        const show = probe(
-            '/usr/bin/xcrun',
-            ['--show-sdk-path', '--show-sdk-version'],
-            environment,
-        );
-        if (show.status === 0 && show.text)
-            sdk = { id: 'apple-sdk', fingerprint: fingerprintParts({ sdk: show.text }) };
-    }
+    const sdk = options.probeSdk?.() ?? null;
     const fingerprint = fingerprintParts({
         schemaVersion: 1,
-        id,
+        id: options.id,
         version: version.text,
-        targetKey: targetKey(target),
+        targetKey: targetKey(options.target),
         sdk,
     });
     return {
-        id,
-        compiler: command,
+        id: options.id,
+        compiler: options.command,
         version: version.text,
         fingerprint,
-        runtime: [target.runtime],
+        runtime: [options.target.runtime],
         sdk,
     };
+}
+
+/**
+ * Resolve the local toolchain selected by the profile/target. This is the default resolver; the
+ * caller may supply another through `BuildOptions`. Emission never calls a resolver. The probe
+ * itself lives in the selected driver's `toolchain` hook.
+ */
+export const localToolchainResolver: ToolchainResolver = (request) => {
+    const ctx: ToolchainDriverContext = {
+        profile: request.profile,
+        target: request.target,
+        environment: request.environment,
+    };
+    const resolve = request.driver.toolchain?.(ctx).resolve;
+    if (!resolve)
+        throw new ToolchainError(`No local toolchain resolver for profile ${request.profile}`);
+    return resolve(ctx);
 };
 
 export type EnvironmentProblem = { readonly code: string; readonly message: string };
@@ -191,10 +180,12 @@ const ENVIRONMENT_KEYS =
  * Sanitize the environment and hash the build-affecting subset. When the caller explicitly
  * supplies an environment, unsafe injection variables are reported instead of silently used;
  * `process.env` defaults are silently scrubbed so ordinary developer shells still work.
+ * Target-specific defaults come from the selected driver's `toolchain` hook and are applied
+ * after scrubbing, before fingerprinting.
  */
 export function sanitizeEnvironment(
-    profile: BoundaryProfile,
     supplied: NodeJS.ProcessEnv | undefined,
+    defaults: Readonly<Record<string, string>> = {},
 ): SanitizedEnvironment {
     // Only this allowlist reaches foreign tools. Unknown shell/runtime variables cannot
     // secretly influence a build while remaining absent from its environment fingerprint.
@@ -221,16 +212,7 @@ export function sanitizeEnvironment(
     delete env.CPATH;
     delete env.C_INCLUDE_PATH;
     delete env.CPLUS_INCLUDE_PATH;
-    if (profile === 'go-native') {
-        env.GOWORK = 'off';
-        env.GOTOOLCHAIN = 'local';
-        env.GOPROXY = 'off';
-        env.GOSUMDB = 'off';
-        env.CGO_ENABLED = '0';
-        env.GOFLAGS = '';
-        env.GOENV = 'off';
-        env.GO111MODULE = 'on';
-    }
+    for (const [name, value] of Object.entries(defaults)) env[name] = value;
     const relevant = Object.fromEntries(
         Object.entries(env)
             .filter(([key, value]) => value !== undefined && ENVIRONMENT_KEYS.test(key))

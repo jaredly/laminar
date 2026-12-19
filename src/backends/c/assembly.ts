@@ -2,6 +2,7 @@
 // compiler and describe its flags and untracked-input rules
 // (docs/plans/boundary-assembly-drivers.md).
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs';
+import { platform } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
     diag,
@@ -12,6 +13,7 @@ import {
     type AssemblyDriver,
     type BuildOptions,
     type StagedEntry,
+    type ToolchainDriverContext,
 } from '@/src/backend/boundary-assemble.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import {
@@ -22,7 +24,14 @@ import {
     type MaterializedTree,
 } from '@/src/boundary/assemble/inputs.ts';
 import { stageHostPath } from '@/src/boundary/assemble/path.ts';
-import { runTool, type ResolvedToolchain } from '@/src/boundary/assemble/toolchain.ts';
+import {
+    fingerprintParts,
+    probe,
+    probeToolchain,
+    runTool,
+    ToolchainError,
+    type ResolvedToolchain,
+} from '@/src/boundary/assemble/toolchain.ts';
 
 const cCompilerFlags = (options: BuildOptions): string[] => {
     const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
@@ -93,6 +102,35 @@ const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
     if (!ctx.toolchain) throw Error('A probed build requires a resolved toolchain');
     return ctx.toolchain;
 };
+
+function resolveCToolchain(ctx: ToolchainDriverContext): ResolvedToolchain {
+    const { target, environment } = ctx;
+    let command: string;
+    if (target.toolchain.compiler === 'clang') command = 'clang';
+    else if (target.toolchain.compiler === 'gcc') command = 'gcc';
+    else
+        throw new ToolchainError(
+            `c-native assembly needs clang or gcc, not ${target.toolchain.compiler}`,
+        );
+    return probeToolchain({
+        id: command,
+        command,
+        versionArgs: ['--version'],
+        target,
+        environment,
+        probeSdk: () => {
+            if (platform() !== 'darwin') return null;
+            const show = probe(
+                '/usr/bin/xcrun',
+                ['--show-sdk-path', '--show-sdk-version'],
+                environment,
+            );
+            return show.status === 0 && show.text
+                ? { id: 'apple-sdk', fingerprint: fingerprintParts({ sdk: show.text }) }
+                : null;
+        },
+    });
+}
 
 export const cAssemblyDriver: AssemblyDriver = {
     profiles: ['c-native'],
@@ -175,4 +213,5 @@ export const cAssemblyDriver: AssemblyDriver = {
             text,
         );
     },
+    toolchain: () => ({ resolve: resolveCToolchain }),
 };

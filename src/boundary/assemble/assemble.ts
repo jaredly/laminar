@@ -327,7 +327,21 @@ function assembleInternal(
             );
     if (diagnostics.length) return failure(diagnostics);
 
-    const environment = sanitizeEnvironment(emitted.profile, options.environment);
+    const driver = drivers.get(emitted.recipe.profile);
+    if (!driver)
+        throw new Error(`No boundary assembly driver registered for profile ${emitted.profile}`);
+
+    // The driver hook may supply target-specific environment defaults; obtain them before
+    // sanitizing and fingerprinting the build environment.
+    const toolchainContribution = driver.toolchain?.({
+        profile: emitted.profile,
+        target: emitted.target,
+        environment: options.environment ?? process.env,
+    });
+    const environment = sanitizeEnvironment(
+        options.environment,
+        toolchainContribution?.environmentDefaults,
+    );
     if (environment.problems.length)
         return failure(inputDiagnostics(environment.problems, 'validation'));
 
@@ -335,10 +349,6 @@ function assembleInternal(
     const problem = destinationProblem(destination);
     if (problem)
         return failure([diag('assembly/destination', `${destination}: ${problem}`, 'publish')]);
-
-    const driver = drivers.get(emitted.recipe.profile);
-    if (!driver)
-        throw new Error(`No boundary assembly driver registered for profile ${emitted.profile}`);
 
     // 1. Materialize and validate all declared inputs without touching the destination.
     const materialized = materialize(emitted, driver, options.inputs);
@@ -363,6 +373,7 @@ function assembleInternal(
                 profile: emitted.profile,
                 target: emitted.target,
                 environment: environment.env,
+                driver,
             });
             if (!resolved.fingerprint)
                 return failure([

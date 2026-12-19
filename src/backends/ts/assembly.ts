@@ -14,11 +14,16 @@ import {
     type AssemblyDiagnostic,
     type AssemblyDriver,
     type StagedEntry,
+    type ToolchainDriverContext,
 } from '@/src/backend/boundary-assemble.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import { collectFile, collectTree, type InputProblem } from '@/src/boundary/assemble/inputs.ts';
 import { joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
-import { runTool, type ResolvedToolchain } from '@/src/boundary/assemble/toolchain.ts';
+import {
+    probeToolchain,
+    runTool,
+    type ResolvedToolchain,
+} from '@/src/boundary/assemble/toolchain.ts';
 
 const require = createRequire(import.meta.url);
 const tscPath = (): string =>
@@ -114,6 +119,17 @@ const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
     return ctx.toolchain;
 };
 
+// The pinned compiler is invoked through the current Node executable, so resolution never
+// depends on a global `tsc` on PATH.
+const resolveTsToolchain = (ctx: ToolchainDriverContext): ResolvedToolchain =>
+    probeToolchain({
+        id: 'tsc',
+        command: process.execPath,
+        versionArgs: [tscPath(), '--version'],
+        target: ctx.target,
+        environment: ctx.environment,
+    });
+
 export const tsAssemblyDriver: AssemblyDriver = {
     profiles: ['ts-node', 'ts-browser'],
     toolName: () => 'tsc',
@@ -203,4 +219,5 @@ export const tsAssemblyDriver: AssemblyDriver = {
             /\.(?:s|S|syso|o|a)$/.test(entry.stagedPath) || /\/\/go:(?:linkname|cgo_)/.test(text)
         );
     },
+    toolchain: () => ({ resolve: resolveTsToolchain }),
 };

@@ -109,6 +109,18 @@ interface AssemblyDriver {
   signature). Node entry points pass `defaultAssemblyDrivers` from `src/boundary-targets.ts`.
   `assemble/` still imports no backend module and has no profile switch except the
   `localToolchainResolver` / `sanitizeEnvironment` cases that phase 5 moves.
+- **Phase 5: toolchain hooks own probes and environment defaults.** `ToolchainRequest` carries
+  the selected `driver`, and the neutral `localToolchainResolver` delegates to
+  `driver.toolchain?.(ctx).resolve`. `ToolchainContribution.resolve` takes a
+  `ToolchainDriverContext` rather than a `ToolchainResolver`, which would recursively contain the
+  driver. Drivers build their toolchain with neutral `probeToolchain`, `probe` and
+  `fingerprintParts` helpers exported from `toolchain.ts`; C owns compiler selection and the
+  darwin SDK probe, Go owns its environment defaults, and TypeScript owns the pinned `tsc`
+  invocation through `process.execPath`. The assembler resolves the driver before sanitizing,
+  reads `environmentDefaults` from the `toolchain` hook, and passes them to
+  `sanitizeEnvironment(supplied, defaults)`, which keeps the neutral allowlist, injection checks,
+  scrubbing and fingerprinting but no longer takes a profile. Defaults are applied after
+  scrubbing and before fingerprinting, preserving the existing Go environment fingerprint.
 
 ## Phases
 
@@ -143,7 +155,7 @@ recording). Each commit registers its driver and removes its old branch; update 
 moved helpers and re-run assembly/cache tests. Go/TS lanes require their toolchains; report
 skipped lanes.
 
-### 5. Toolchain and environment cleanup — complex
+### 5. Toolchain and environment cleanup — complex — complete
 Move per-profile probe logic out of `localToolchainResolver`, and profile-specific environment
 defaults out of `sanitizeEnvironment`, into driver hooks. `toolchain.ts` keeps probing primitives,
 `runTool`, `sanitizeEnvironment`'s neutral allowlist and `ToolchainError`. Verify sanitizer and

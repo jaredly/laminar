@@ -12,6 +12,7 @@ import {
     type AssemblyDiagnostic,
     type AssemblyDriver,
     type StagedEntry,
+    type ToolchainDriverContext,
 } from '@/src/backend/boundary-assemble.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import {
@@ -21,7 +22,11 @@ import {
     type InputProblem,
 } from '@/src/boundary/assemble/inputs.ts';
 import { joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
-import { runTool, type ResolvedToolchain } from '@/src/boundary/assemble/toolchain.ts';
+import {
+    probeToolchain,
+    runTool,
+    type ResolvedToolchain,
+} from '@/src/boundary/assemble/toolchain.ts';
 
 function invokeGo(
     emitted: EmittedBoundary,
@@ -85,6 +90,30 @@ const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
     if (!ctx.toolchain) throw Error('A probed build requires a resolved toolchain');
     return ctx.toolchain;
 };
+
+/**
+ * Go tools must not read user workspace, module, proxy, toolchain or cgo configuration, and must
+ * stay offline and reproducible.
+ */
+const GO_ENVIRONMENT_DEFAULTS = {
+    GOWORK: 'off',
+    GOTOOLCHAIN: 'local',
+    GOPROXY: 'off',
+    GOSUMDB: 'off',
+    CGO_ENABLED: '0',
+    GOFLAGS: '',
+    GOENV: 'off',
+    GO111MODULE: 'on',
+} as const;
+
+const resolveGoToolchain = (ctx: ToolchainDriverContext): ResolvedToolchain =>
+    probeToolchain({
+        id: 'go',
+        command: 'go',
+        versionArgs: ['version'],
+        target: ctx.target,
+        environment: ctx.environment,
+    });
 
 export const goAssemblyDriver: AssemblyDriver = {
     profiles: ['go-native'],
@@ -190,4 +219,8 @@ export const goAssemblyDriver: AssemblyDriver = {
             /\.(?:s|S|syso|o|a)$/.test(entry.stagedPath) || /\/\/go:(?:linkname|cgo_)/.test(text)
         );
     },
+    toolchain: () => ({
+        environmentDefaults: GO_ENVIRONMENT_DEFAULTS,
+        resolve: resolveGoToolchain,
+    }),
 };
