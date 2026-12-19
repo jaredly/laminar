@@ -21,6 +21,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../nominal',
         '../types',
     ],
+    explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
 };
 
 function sourceFiles(directory: string): string[] {

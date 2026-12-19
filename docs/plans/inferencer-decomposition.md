@@ -138,7 +138,7 @@ the explainer phase.
   that concern in later phases; here move only the ones several concerns need.
 - No behavior change; compile-only. Single commit.
 
-### Phase 2: `DiagnosticExplainer` (simple)
+### Phase 2: `DiagnosticExplainer` (simple) (done)
 
 - Move `callReason`, `armReason`, `branchKind`, `patternReason`, `explainBranchStates`,
   `typedBy`, `shownType`, `describe(hazard)` and the helpers they use into `explain.ts`,
@@ -303,3 +303,15 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   empty allow-list map (`allowedImports`), plus a check that every allow-list key names an
   existing module. Passes with the directory absent. Sanity-checked by a temporary probe file
   importing `../infer.ts`, which the test rejects; probe removed.
+
+### Phase 2 verification
+
+- `explain.ts` holds `DiagnosticExplainer` (`shownType`, `typedBy`, `callReason`, `branchKind`,
+  `armReason`, `explainBranchStates`, `patternReason`, `describe`) and the free function
+  `constantUnder`, which `infer.ts` still uses for two call sites. Lookups go through `NodeTypes`.
+- `bun run typecheck` and `bun run format:check`: pass.
+- `test/infer-layout.test.ts`, `infer.test.ts`, `infer-representations.test.ts`,
+  `diagnostics.test.ts`, `diagnostics-mutations.test.ts`: 301 pass, 0 fail.
+- `test/basic.errors.fl.test.ts` (the only test that names a `.errors.fl` fixture): 6 pass.
+  `flow.errors.fl` is named by no test; its CLI `check` output was diffed against the
+  pre-change tree and matches, as does `basic.errors.fl`.
