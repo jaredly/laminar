@@ -96,7 +96,7 @@ emitBoundary(boundary, targets: BoundaryTargets, options): EmittedBoundary
 
 ## Phases
 
-### 1. Pin the current output — simple
+### 1. Pin the current output — simple — complete
 Add `test/boundary/emit-golden.test.ts`. For every profile, using fixtures from
 `test/boundary/fixture.ts`, record the `EmittedBoundary` summary: inventory (path, role, sha256,
 bytes), `loweringFingerprint`, `abiFingerprint` and the full recipe JSON. Cover at least: scalar,
