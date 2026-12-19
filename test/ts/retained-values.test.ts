@@ -20,11 +20,11 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
-    defaultBoundaryTargets,
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { planReferenceBoundary } from '@/src/backends/ts/boundary-plan.ts';
 import { hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';

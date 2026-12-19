@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     assembleArtifact,
-    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';

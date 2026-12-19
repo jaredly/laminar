@@ -18,7 +18,6 @@ import { dirname, join } from 'node:path';
 import {
     assembleArtifact,
     diskInputMaterializer,
-    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -30,6 +29,7 @@ import {
     type AssemblyInput,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';

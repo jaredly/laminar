@@ -2,11 +2,8 @@
 // recursive-conformance.test.ts (every profile) and the Chromium page test of the direct Wasm
 // browser profile, so both prove the same program and the same text.
 import { wasmTarget } from '@/src/backend/target.ts';
-import {
-    defaultBoundaryTargets,
-    emitBoundary,
-    type EmittedBoundary,
-} from '@/src/boundary/index.ts';
+import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 
 // ---------------------------------------------------------------------------------------------

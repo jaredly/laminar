@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     assembleArtifact,
-    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -17,6 +16,7 @@ import {
     type BuildOptions,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { computeAssemblyFingerprint } from '@/src/boundary/assemble/fingerprint.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { buildRich } from './rich.ts';

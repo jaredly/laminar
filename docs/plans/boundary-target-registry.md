@@ -189,7 +189,7 @@ the composition root for `cli/laminar.ts:677` and the plan tests. Inject
 Run: `bun test ./test/boundary/list-plan.test.ts ./test/boundary/recursive-plan.test.ts
 ./test/boundary/emit-golden.test.ts`, then `bun run web:build`.
 
-### 6. Composition root and dependency test — simple
+### 6. Composition root and dependency test — simple — complete
 Add `src/boundary-targets.ts` with `defaultBoundaryTargets`; delete the temporary registry in
 `emit/index.ts`. Add `test/boundary/no-backend-imports.test.ts` enforcing the import rule from the
 design decisions. Update `docs/architecture.md` and `docs/platform-author-guide.md` where they
@@ -209,6 +209,15 @@ helpers, stop and write a separate plan.
 Run: `bun test ./test/boundary/assemble.test.ts ./test/boundary/cache.test.ts
 ./test/boundary/native.test.ts` (the native tests need a C compiler and Go; skip lanes the
 machine lacks and say so).
+
+## Follow-up
+
+Phase 6 leaves the profile rules in `src/boundary/validate.ts` (and the profile lookup in
+`src/boundary/bindings.ts:28`) in place, per the design decisions above: they decide what the
+*platform contract* allows per profile, not how code is generated, and moving them would need a
+larger interface than this plan carries. `src/boundary/assemble/` keeps its per-recipe switches
+until an optional phase 7 gives each target an `AssemblyDriver`; the `assemble/` allowlist in
+`test/boundary/no-backend-imports.test.ts` is the marker for that remaining work.
 
 ## Done when
 

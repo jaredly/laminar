@@ -1,17 +1,14 @@
-// `emitBoundary`: inventory generated code and a declarative assembly recipe. Node-side callers
-// supply `hostInterpreterSource`; browser callers use the boundary targets in
-// `src/backends/*/boundary.ts` directly.
+// The target-neutral `emitBoundary` driver: it computes the fingerprints, `bindings.json`, the
+// inventory and `build/recipe.json` shared by every profile, and delegates the target's source
+// files and recipe to the registered `BoundaryTarget`. It imports nothing from a backend; the
+// default registry lives in the composition root `src/boundary-targets.ts`, and browser callers
+// pass the targets they need from `src/backends/*/boundary.ts` directly.
 import { textFile } from './files.ts';
-import { cBoundaryTarget } from '@/src/backends/c/boundary.ts';
-import { goBoundaryTarget } from '@/src/backends/go/boundary.ts';
 import { stableHash } from '@/src/stable-hash.ts';
-import { tsBoundaryTarget } from '@/src/backends/ts/boundary.ts';
 import { canonicalCheckedProgram, canonicalJson } from '../fingerprint.ts';
 import { compareCodePoints } from '../../core/text.ts';
 import type { AssemblyAsset, ValidatedBoundary } from '../types.ts';
-import { stageHostPath } from '../assemble/path.ts';
-import { wasmBoundaryTarget } from '@/src/backends/wasm/boundary.ts';
-import { createBoundaryTargets, type BoundaryTargets, type TargetEmitContext } from '../target.ts';
+import { type BoundaryTargets, type TargetEmitContext } from '../target.ts';
 import type {
     EmitOptions,
     EmittedBoundary,
@@ -44,14 +41,6 @@ const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] 
     files
         .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
         .map((file) => ({ path: file.path, role: file.role, sha256: file.sha256 }));
-
-/** The default profile registry. For now it wraps the backend targets until phase 6. */
-export const defaultBoundaryTargets: BoundaryTargets = createBoundaryTargets([
-    cBoundaryTarget,
-    goBoundaryTarget,
-    wasmBoundaryTarget,
-    tsBoundaryTarget,
-]);
 
 /** Emit the bindings, program source and assembly recipe for a validated boundary. */
 export function emitBoundary(

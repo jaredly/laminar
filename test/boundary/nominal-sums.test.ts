@@ -6,7 +6,6 @@
 // old rejection.
 import { describe, expect, it } from 'bun:test';
 import {
-    defaultBoundaryTargets,
     emitBoundary,
     validateBoundary,
     type BoundarySpec,
@@ -14,6 +13,7 @@ import {
     type ValidatedBoundary,
     type WireShape,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 

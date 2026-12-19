@@ -69,7 +69,7 @@ export {
     isTsProfile,
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
-export { defaultBoundaryTargets, emitBoundary } from './emit/index.ts';
+export { emitBoundary } from './emit/index.ts';
 export type {
     BoundaryTarget,
     BoundaryTargets,

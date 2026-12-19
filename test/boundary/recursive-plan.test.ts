@@ -14,11 +14,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import {
-    defaultBoundaryTargets,
-    emitBoundary,
-    type ValidatedBoundary,
-} from '@/src/boundary/index.ts';
+import { emitBoundary, type ValidatedBoundary } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { compileBoundary } from '@/src/boundary-targets.ts';
 import { planTsBoundary } from '@/src/backends/ts/boundary-plan.ts';
 import { cAggregateDeclarations, generateC } from '@/src/backends/c/boundary-bindings.ts';

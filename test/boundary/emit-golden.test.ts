@@ -9,14 +9,10 @@
 // `contractCheckTarget`, so nothing host-dependent (toolchain versions, output directories)
 // reaches the snapshot.
 import { describe, expect, it } from 'bun:test';
-import {
-    defaultBoundaryTargets,
-    emitBoundary,
-    type EmittedBoundary,
-} from '@/src/boundary/index.ts';
+import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
 import type { BindingFileInput, BoundaryProfile, ValidatedBoundary } from '@/src/boundary/types.ts';
 import { isDirectWasmProfile } from '@/src/boundary/types.ts';
-import { hostInterpreterSource } from '@/src/boundary-targets.ts';
+import { defaultBoundaryTargets, hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases } from './helpers.ts';

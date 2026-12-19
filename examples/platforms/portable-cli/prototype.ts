@@ -6,7 +6,6 @@ import { MemoryModuleHost } from '@/src/modules.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import {
-    defaultBoundaryTargets,
     emitBoundary,
     memoryInputMaterializer,
     validateAssemblyDeclaration,
@@ -15,6 +14,7 @@ import {
     type ValidatedBoundary,
     type Validation,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { GENERATED_BINDINGS_PATH, deriveAssemblyFiles } from '@/src/platform-project.ts';
 
 export const CLI_CONTRACT = {

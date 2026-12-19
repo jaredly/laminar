@@ -4,12 +4,8 @@
 // internal `BoundarySpec.allowNominalSums` flag, which defaults on for every profile (TypeScript
 // since stage 4, C since stage 7, Go since stage 8). Fixtures never alias `List(...)`.
 import { describe, expect, it } from 'bun:test';
-import {
-    defaultBoundaryTargets,
-    emitBoundary,
-    type ValidatedBoundary,
-    type WireShape,
-} from '@/src/boundary/index.ts';
+import { emitBoundary, type ValidatedBoundary, type WireShape } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { compareCodePoints, wireLabeler } from '@/src/boundary/fingerprint.ts';
 import { stronglyConnected, uninhabitedNodes, wireChildren } from '@/src/boundary/wire-graph.ts';
 import { buildFixture, validateFixture } from './helpers.ts';

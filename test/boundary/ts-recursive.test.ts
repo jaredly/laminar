@@ -16,13 +16,13 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
     assembleArtifact,
-    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { buildFixture, validateFixture } from './helpers.ts';

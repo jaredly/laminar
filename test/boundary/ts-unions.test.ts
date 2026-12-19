@@ -12,13 +12,13 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
     assembleArtifact,
-    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
     runArtifact,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 

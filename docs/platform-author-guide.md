@@ -296,8 +296,9 @@ boundary rejected it on every adapter with
 `boundary/unsupported-type: result: structural unions are not transferable; use a closed record`,
 because a union with data had no wire layout, and nothing an adapter author wrote could implement it.
 The fix was compiler work: a wire layout, validation and ABI fingerprints in `src/boundary/`
-(`transfer.ts`, `fingerprint.ts`), generated C and Go declarations and converters (`src/boundary/emit/`
-and `src/backends/{c,go}/lower.ts`), and TypeScript glue (`src/backends/ts/lower.ts`), with conformance
+(`transfer.ts`, `fingerprint.ts`), generated C and Go declarations and converters
+(`src/backends/{c,go}/boundary*.ts` and `src/backends/{c,go}/lower.ts`), and TypeScript glue
+(`src/backends/ts/boundary*.ts` and `src/backends/ts/lower.ts`), with conformance
 tests on every profile. The walkthrough now builds step 3 on all three adapters, and the test keeps
 the old rejection as a historical assertion about the opening compiler.
 
@@ -536,7 +537,10 @@ Two kinds of change always sit on the compiler side:
 - **New instruction semantics.** New completion conventions (suspending operations), new entry
   policies (stage 4 added `repeatable` for embedded products and borrowed handles on wrappers; see
   below), host re-entry, new allocator or scheduler behavior, and new profiles. A platform
-  declaration cannot change what a call means, only which calls exist.
+  declaration cannot change what a call means, only which calls exist. A new profile or backend means
+  implementing a `BoundaryTarget` in `src/backends/<target>/boundary.ts` and registering it in
+  `src/boundary-targets.ts`; the neutral `emitBoundary` driver and the boundary emitters hold no
+  per-profile switches. (The profile rules in `src/boundary/validate.ts` still live in `src/boundary/`.)
 
 ### Staying inside the subset
 

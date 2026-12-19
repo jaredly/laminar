@@ -26,7 +26,6 @@ import {
 } from '@/src/backends/wasm/bridge.ts';
 import {
     assembleArtifact,
-    defaultBoundaryTargets,
     emitBoundary,
     memoryInputMaterializer,
     runArtifact,
@@ -34,6 +33,7 @@ import {
     type ValidatedBoundary,
     type Validation,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { planWasmBoundary } from '@/src/backends/wasm/boundary.ts';
 import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
 import { buildArtifact, emitArtifact, prepareProject, runProject } from '@/src/platform-project.ts';

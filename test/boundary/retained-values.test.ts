@@ -18,7 +18,6 @@ import {
     abiFingerprint,
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
-    defaultBoundaryTargets,
     emitBoundary,
     REFERENCE_CONVENTIONS,
     REFERENCE_HELPER_API_VERSION,
@@ -28,6 +27,7 @@ import {
     type BoundaryProfile,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture, type BoundaryFixture } from './fixture.ts';
 import { planReferenceBoundary, planTsBoundary } from '@/src/backends/ts/boundary-plan.ts';
 import { hostInterpreterSource } from '@/src/boundary-targets.ts';

@@ -4,12 +4,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    defaultBoundaryTargets,
     emitBoundary,
     memoryInputMaterializer,
     parseArtifactDescription,
     writeEmittedArtifact,
 } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildRich } from './rich.ts';
 import { goNativeTarget } from './helpers.ts';
 const roots: string[] = [];

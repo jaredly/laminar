@@ -13,11 +13,8 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import {
-    defaultBoundaryTargets,
-    emitBoundary,
-    type EmittedBoundary,
-} from '@/src/boundary/index.ts';
+import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { hostInterpreterSource } from '@/src/boundary-targets.ts';
 import { tsTarget } from '@/src/backend/target.ts';
