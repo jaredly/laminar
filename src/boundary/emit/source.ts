@@ -2,14 +2,11 @@
 // compiler-owned text and IR; they do not read or stage authored host files or run toolchains.
 import { lowerC } from '@/src/backends/c/lower.ts';
 import { printC } from '@/src/backends/c/syntax.ts';
-import { lowerGo } from '@/src/backends/go/lower.ts';
-import { printGo } from '@/src/backends/go/syntax.ts';
 import { lowerTs } from '@/src/backends/ts/lower.ts';
 import { referenceExportTypes, referenceValuesSource } from '@/src/backends/ts/reference.ts';
 import { joinRelative } from '../assemble/path.ts';
 import { isCProfile, isReferenceAbi, isTsProfile, type ValidatedBoundary } from '../types.ts';
 import { generateC } from './c.ts';
-import { generateGo } from './go.ts';
 import { compileBoundary, planReferenceBoundary, planTsBoundary } from './plan.ts';
 import { generateTsBindings, generateTsReferenceBindings } from './ts.ts';
 import type { EmitOptions } from './types.ts';
@@ -23,15 +20,6 @@ export function emitCBoundarySource(boundary: ValidatedBoundary, options: Source
     const { optimized, concrete, c } = compileBoundary(boundary, options);
     const unit = lowerC(concrete, { boundary: c });
     return { ...generateC(boundary, c), program: printC(unit), optimized, concrete };
-}
-
-/** Emit a Go program and its generated bindings package. */
-export function emitGoBoundarySource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
-    if (boundary.profile !== 'go-native')
-        throw Error(`Cannot emit Go boundary source for profile ${boundary.profile}`);
-    const { optimized, concrete, go } = compileBoundary(boundary, options);
-    const file = lowerGo(concrete, { boundary: go });
-    return { program: printGo(file), bindings: generateGo(go), optimized, concrete };
 }
 
 /**

@@ -11,7 +11,7 @@ import {
 } from '@/src/boundary/index.ts';
 import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
 import { generateC } from '@/src/boundary/emit/c.ts';
-import { generateGo } from '@/src/boundary/emit/go.ts';
+import { generateGo } from '@/src/backends/go/boundary-bindings.ts';
 import type {
     WireAggregatePlan,
     WireListPlan,

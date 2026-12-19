@@ -1,0 +1,76 @@
+// The Go boundary target: the files and recipe for a validated `go-native` boundary, plus the
+// program/bindings source emitter. Phase 5 of docs/plans/boundary-target-registry.md moves
+// `compileBoundary` out of `src/boundary/emit/plan.ts`; for now this target still imports it.
+import {
+    executablePathForTriple,
+    joinRelative,
+    stageModulePath,
+} from '@/src/boundary/assemble/path.ts';
+import { textFile } from '@/src/boundary/emit/files.ts';
+import { compileBoundary } from '@/src/boundary/emit/plan.ts';
+import type { AssemblyRecipe, EmitOptions, RecipeInputs } from '@/src/boundary/emit/types.ts';
+import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
+import type { AssemblyGoNativeSection, ValidatedBoundary } from '@/src/boundary/types.ts';
+import { generateGo } from './boundary-bindings.ts';
+import { lowerGo } from './lower.ts';
+import { printGo } from './syntax.ts';
+
+type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
+
+const goInputs = (section: AssemblyGoNativeSection): RecipeInputs => ({
+    bindings: section.bindings,
+    module: section.module,
+});
+
+export const goBoundaryTarget: BoundaryTarget = {
+    profiles: ['go-native'],
+    emit(boundary, ctx): TargetEmission {
+        const { options, sharedRecipe: shared } = ctx;
+        const section = boundary.assemblySection?.section;
+        const executable = executablePathForTriple(boundary.target.triple);
+        const generated = emitGoBoundarySource(boundary, options);
+        const files = [
+            textFile('laminar_generated/bindings/bindings.go', 'binding', generated.bindings),
+            textFile('laminar_generated/bindings/program.go', 'source', generated.program),
+            textFile('laminar_generated/bindings/bindings.json', 'binding', ctx.bindingsJson),
+        ];
+        const g = section?.kind === 'go-native' ? section : undefined;
+        // With a caller manifest the whole module is staged under `host/<module>`, and the
+        // generated package lives inside that module. Without one, stage-2 paths are unchanged.
+        const moduleStage = g ? stageModulePath(g.module) : '.';
+        const remap = (path: string): string =>
+            moduleStage === '.' ? path : joinRelative(moduleStage, path);
+        const recipe: AssemblyRecipe = {
+            schemaVersion: shared.schemaVersion,
+            kind: 'go-native',
+            profile: shared.profile,
+            targetKey: shared.targetKey,
+            abiVersion: shared.abiVersion,
+            generatorVersion: shared.generatorVersion,
+            abiFingerprint: shared.abiFingerprint,
+            loweringFingerprint: shared.loweringFingerprint,
+            output: 'executable',
+            module: moduleStage,
+            bindings: remap('laminar_generated/bindings/bindings.json'),
+            executable,
+            assets: shared.assets,
+            ...(g ? { inputs: goInputs(g) } : {}),
+            generated: ctx
+                .generatedInputs(files)
+                .map((entry) =>
+                    moduleStage === '.' ? entry : { ...entry, path: remap(entry.path) },
+                ),
+            additionalFingerprints: shared.additionalFingerprints,
+        };
+        return { files, recipe };
+    },
+};
+
+/** Emit a Go program and its generated bindings package. */
+export function emitGoBoundarySource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
+    if (boundary.profile !== 'go-native')
+        throw Error(`Cannot emit Go boundary source for profile ${boundary.profile}`);
+    const { optimized, concrete, go } = compileBoundary(boundary, options);
+    const file = lowerGo(concrete, { boundary: go });
+    return { program: printGo(file), bindings: generateGo(go), optimized, concrete };
+}

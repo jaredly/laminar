@@ -21,7 +21,7 @@ import {
 } from '@/src/boundary/index.ts';
 import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
 import { cAggregateDeclarations, generateC } from '@/src/boundary/emit/c.ts';
-import { generateGo, goAggregateDeclarations } from '@/src/boundary/emit/go.ts';
+import { generateGo, goAggregateDeclarations } from '@/src/backends/go/boundary-bindings.ts';
 import { generateTsBindings } from '@/src/boundary/emit/ts.ts';
 import type {
     BoundarySignaturePlan,

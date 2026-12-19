@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { defaultBoundaryTargets, emitBoundary } from '@/src/boundary/index.ts';
 import { compileBoundary } from '@/src/boundary/emit/plan.ts';
-import {
-    emitCBoundarySource,
-    emitGoBoundarySource,
-    emitTsBoundarySource,
-} from '@/src/boundary/emit/source.ts';
+import { emitCBoundarySource, emitTsBoundarySource } from '@/src/boundary/emit/source.ts';
+import { emitGoBoundarySource } from '@/src/backends/go/boundary.ts';
 import { runtimeSource } from '@/src/backends/ts/build.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform.ts';

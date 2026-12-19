@@ -2,14 +2,15 @@
 // supplies the TypeScript runtime text from disk; browser callers can use `source.ts` directly.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { stableHash, stableHashBytes } from '@/src/stable-hash.ts';
+import { binaryFile, textFile } from './files.ts';
+import { goBoundaryTarget } from '@/src/backends/go/boundary.ts';
+import { stableHash } from '@/src/stable-hash.ts';
 import { runtimeSource } from '@/src/backends/ts/build.ts';
 import { LM_WASM_RECURSIVE_STACK_BYTES } from '@/src/backend/boundary-wire.ts';
 import { canonicalCheckedProgram, canonicalJson } from '../fingerprint.ts';
 import { compareCodePoints } from '../../core/text.ts';
 import type {
     AssemblyCNativeSection,
-    AssemblyGoNativeSection,
     AssemblyWasmBrowserSection,
     AssemblyAsset,
     ValidatedBoundary,
@@ -26,7 +27,7 @@ import { BRIDGE_VERSION } from '@/src/backends/wasm/bridge.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { isReferenceAbi } from '../types.ts';
 import { generateHostAdapter, needsHostAdapter } from './host-adapter.ts';
-import { emitCBoundarySource, emitGoBoundarySource, emitTsBoundarySource } from './source.ts';
+import { emitCBoundarySource, emitTsBoundarySource } from './source.ts';
 import {
     createBoundaryTargets,
     type BoundaryTarget,
@@ -67,20 +68,6 @@ const hostInterpreterSource = (): string =>
         'utf8',
     ));
 
-const textFile = (path: string, role: EmittedFileRole, text: string): EmittedFile => {
-    const bytes = new TextEncoder().encode(text);
-    return { path, role, text, bytes, sha256: stableHash(text) };
-};
-
-/** An emitted file whose identity is its exact bytes, not a UTF-8 re-encoding (e.g. `.wasm`). */
-const binaryFile = (path: string, role: EmittedFileRole, bytes: Uint8Array): EmittedFile => ({
-    path,
-    role,
-    bytes,
-    text: new TextDecoder().decode(bytes),
-    sha256: stableHashBytes(bytes),
-});
-
 const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] =>
     files
         .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
@@ -91,11 +78,6 @@ const cInputs = (section: AssemblyCNativeSection | AssemblyWasmBrowserSection): 
     sources: section.sources,
     sourceRoots: section.sourceRoots,
     includeRoots: section.includeRoots,
-});
-
-const goInputs = (section: AssemblyGoNativeSection): RecipeInputs => ({
-    bindings: section.bindings,
-    module: section.module,
 });
 
 const stagedHostRoot = (root: string): string => (root === '.' ? 'host' : stageHostPath(root));
@@ -163,50 +145,6 @@ const cBoundaryTarget: BoundaryTarget = {
                   entry: stageHostPath(joinRelative(wasm.module, wasm.entry)),
               }
             : { ...common, kind: 'c-native' };
-        return { files, recipe };
-    },
-};
-
-const goBoundaryTarget: BoundaryTarget = {
-    profiles: ['go-native'],
-    emit(boundary, ctx): TargetEmission {
-        const { options, sharedRecipe: shared } = ctx;
-        const section = boundary.assemblySection?.section;
-        const executable = executablePathForTriple(boundary.target.triple);
-        const generated = emitGoBoundarySource(boundary, options);
-        const files: EmittedFile[] = [
-            textFile('laminar_generated/bindings/bindings.go', 'binding', generated.bindings),
-            textFile('laminar_generated/bindings/program.go', 'source', generated.program),
-            textFile('laminar_generated/bindings/bindings.json', 'binding', ctx.bindingsJson),
-        ];
-        const g = section?.kind === 'go-native' ? section : undefined;
-        // With a caller manifest the whole module is staged under `host/<module>`, and the
-        // generated package lives inside that module. Without one, stage-2 paths are unchanged.
-        const moduleStage = g ? stageModulePath(g.module) : '.';
-        const remap = (path: string): string =>
-            moduleStage === '.' ? path : joinRelative(moduleStage, path);
-        const recipe: AssemblyRecipe = {
-            schemaVersion: shared.schemaVersion,
-            kind: 'go-native',
-            profile: shared.profile,
-            targetKey: shared.targetKey,
-            abiVersion: shared.abiVersion,
-            generatorVersion: shared.generatorVersion,
-            abiFingerprint: shared.abiFingerprint,
-            loweringFingerprint: shared.loweringFingerprint,
-            output: 'executable',
-            module: moduleStage,
-            bindings: remap('laminar_generated/bindings/bindings.json'),
-            executable,
-            assets: shared.assets,
-            ...(g ? { inputs: goInputs(g) } : {}),
-            generated: ctx
-                .generatedInputs(files)
-                .map((entry) =>
-                    moduleStage === '.' ? entry : { ...entry, path: remap(entry.path) },
-                ),
-            additionalFingerprints: shared.additionalFingerprints,
-        };
         return { files, recipe };
     },
 };

@@ -2,7 +2,8 @@
 // authored host code, so this is the boundary emitter's text only: the generated program and its
 // bindings, as `laminar emit` would stage them, without the adapter's host sources.
 import type { BoundaryProfile } from '../src/boundary/types.ts';
-import { emitCBoundarySource, emitGoBoundarySource } from '../src/boundary/emit/source.ts';
+import { emitCBoundarySource } from '../src/boundary/emit/source.ts';
+import { emitGoBoundarySource } from '../src/backends/go/boundary.ts';
 import { CompileError } from '../src/frontend.ts';
 import type { CheckOptions } from '../src/check-options.ts';
 import type { OptimizedProgram } from '../src/optimized-ir/optimized-ir.ts';
