@@ -32,7 +32,7 @@ profiles, `validate.ts`/`bindings.ts` rules, `AssemblyWasmBrowserSection` and ma
 parsing, `stackBytes`, and the `wasm-browser` recipe variant. Keep `c-native` C
 emission intact.
 
-### 2. Remove Emscripten assembly and build paths — simple
+### 2. Remove Emscripten assembly and build paths — simple (complete)
 Delete `invokeEmscripten`, `WASM_BROWSER_FLAGS`, `copyBrowserHost`,
 `recordEmscriptenOutputs`, Emscripten fingerprint flags/env, the `emcc` toolchain
 probe, `build.ts`'s `wasm` branch, and wasm-browser staging/recording branches in
