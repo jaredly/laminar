@@ -18,7 +18,7 @@ export function retainedTypeAliases(
     const infer = new Inferencer(undefined, undefined, undefined, definitions);
     return [...iface.types].flatMap(([identity, definition]) => {
         if (definition.kind !== 'alias') return [];
-        const body = infer.aliasBody(identity);
+        const body = infer.nominal.aliasBody(identity);
         if (body.tag !== 'plain' || body.value.tag !== 'union') return [];
         const quantified: number[] = [];
         mapType(body.value, (t) => {

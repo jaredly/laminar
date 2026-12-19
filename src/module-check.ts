@@ -582,7 +582,7 @@ export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedPr
                     if (definition.kind === 'nominal') {
                         if (!definition.opaque) inspect(definition.backing);
                     } else if (definition.kind === 'alias')
-                        mapFlow(aliases.aliasBody(exp.identity), inspect);
+                        mapFlow(aliases.nominal.aliasBody(exp.identity), inspect);
                 }
                 return hidden;
             };

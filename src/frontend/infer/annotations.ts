@@ -32,17 +32,19 @@ import type { InferContext, InferOptions, TypeDefinition, TypeHeader } from './c
 export const isKinded = (t: Ty): boolean => t.tag === 'fn' && !!t.capture;
 
 /**
- * Expands an alias, which is the nominal resolver's to know: the definition, and what its
- * parameters stand for. The expansion reads the alias body back through the resolver.
+ * The declared types, which are the nominal resolver's to know: what each name stands for,
+ * and how an alias expands. The table is read live, since a group's own declarations extend it
+ * while they resolve.
  */
-export type AliasLookup = (
-    definition: TypeDefinition & { kind: 'alias' },
-    params: Map<string, Ty>,
-) => FlowTy;
+export interface TypeScope {
+    readonly typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
+    /** Expand an alias, reading its body back through the annotation resolver. */
+    expandAlias(definition: TypeDefinition & { kind: 'alias' }, params: Map<string, Ty>): FlowTy;
+}
 
 /**
  * Written types, read as solver types and effect sets. It sees the inferencer only through its
- * context, the declared types and the alias expander it is given.
+ * context and the declared types it is given.
  */
 export class AnnotationResolver {
     private readonly solver: Solver;
@@ -68,15 +70,13 @@ export class AnnotationResolver {
     resolvingAlias = false;
     constructor(
         private readonly context: InferContext,
-        /** The types declared so far, which a group's own declarations extend while it resolves. */
-        private readonly definitions: () => ReadonlyMap<string, TypeDefinition | TypeHeader>,
-        private readonly expandAlias: AliasLookup,
+        private readonly scope: TypeScope,
     ) {
         this.solver = context.solver;
         this.options = context.options;
     }
     private get typeDefinitions() {
-        return this.definitions();
+        return this.scope.typeDefinitions;
     }
     /**
      * Resolve a named type. Builtins and declared types win over type variables; in a
@@ -107,7 +107,7 @@ export class AnnotationResolver {
             const values = args.map((t) => this.valueAnnotation(t, vars, closed));
             if (definition.kind !== 'alias') return plain(con(id.text, ...values));
             // Alias bodies were validated as closed over their parameters at declaration.
-            return this.expandAlias(
+            return this.scope.expandAlias(
                 definition,
                 new Map(definition.params.map((name, i) => [name, values[i]])),
             );

@@ -615,7 +615,7 @@ export class Checker {
                 allowEntryThrows: this.allowEntryThrows,
             },
         );
-        const { definitions, constructors } = inferencer.typeDeclarations(nodes);
+        const { definitions, constructors } = inferencer.nominal.typeDeclarations(nodes);
         this.refuseCaseNamedTypes(nodes, definitions, constructors, inferencer.declarations);
         if (this.policy.linearTypes) {
             // A member of the group may hold one declared after it, so all flags count.
