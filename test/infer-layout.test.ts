@@ -30,6 +30,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../nominal',
         '../types',
     ],
+    literals: ['../../scalars', '../types', 'context'],
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
 };
 

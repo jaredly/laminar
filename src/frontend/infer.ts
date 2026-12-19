@@ -22,6 +22,7 @@ import type {
     View,
 } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
+import { IntegerLiterals } from './infer/literals.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 export type {
     DeclaredNames,
@@ -60,7 +61,7 @@ import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './iden
 export { constructorKey, tagOf, typeOf } from './identity.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { sourceDomain, sourcePattern } from '../lowering/pattern-coverage.ts';
-import { isScalarType, isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
+import { isScalarType } from '../scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {
     ElaborationBuilder,
@@ -375,6 +376,7 @@ export class Inferencer implements InferContext {
     /** Words for why a check failed; reads the node types below through `NodeTypes`. */
     readonly explain: DiagnosticExplainer;
     readonly annotations: AnnotationResolver;
+    readonly literals: IntegerLiterals;
     private types = new Map<object, FlowTy>();
     /** The ownership of each expression: shared if it is a plain read or holds one. */
     private modes = new Map<object, Ty>();
@@ -393,8 +395,6 @@ export class Inferencer implements InferContext {
      * that passed it has been checked, when a channel carries it further on.
      */
     private deferred: (() => void)[] = [];
-    /** The literals written without a point, whose types are checked once they are settled. */
-    private integerLiterals: { digits: string; type: Ty; loc: number }[] = [];
     private globalParameters = new Map<string, { local: number; parameter: string }[]>();
     private typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
     /** The finished definitions, for what reads whole types. */
@@ -434,6 +434,7 @@ export class Inferencer implements InferContext {
             () => this.typeDefinitions,
             (definition, params) => this.expandAlias(definition, params),
         );
+        this.literals = new IntegerLiterals(this);
         this.throws = new Throws(this.solver);
         this.silenced = group.silenced;
         this.typeDefinitions = typeDefinitions;
@@ -2468,8 +2469,8 @@ export class Inferencer implements InferContext {
         const signed = members.filter((_, i) => stated[i]!.declared);
         /** What a signature may yet decide a literal's type to be. */
         const waiting = new Set(signed.flatMap((m) => [...solver.free(m.type!)]));
-        for (const m of members) m.defaultLiterals(signed.length ? waiting : undefined);
-        if (!signed.length) for (const m of members) m.checkLiterals();
+        for (const m of members) m.literals.defaultLiterals(signed.length ? waiting : undefined);
+        if (!signed.length) for (const m of members) m.literals.checkLiterals();
         for (const m of members) m.scheme = solver.generalize(m.type!, [...m.globals.values()]);
         const contracts = members.map((m, i) => {
             const { declared, omitted } = stated[i]!;
@@ -2480,7 +2481,7 @@ export class Inferencer implements InferContext {
         if (signed.length) {
             const instance = (id: number) =>
                 contracts.find((c) => c?.instance.has(id))?.instance.get(id);
-            for (const m of members) m.checkLiterals(instance);
+            for (const m of members) m.literals.checkLiterals(instance);
         }
         members.forEach((m, i) => {
             if (contracts[i]) m.scheme = contracts[i]!.finish();
@@ -3010,82 +3011,6 @@ export class Inferencer implements InferContext {
         if (name === 'try' || name === 'catch' || name === 'throw')
             this.error('reserved-word', loc, `\`${name}\` is a keyword, so it cannot be a name`);
     }
-    /** `1.0` is a `Float`; `1` is whichever number its surroundings make it. */
-    private numberLiteral(n: { int?: string; loc: number }): Ty {
-        if (n.int === undefined) return con('Float');
-        const type = this.solver.fresh();
-        this.solver.markLiteral(type, n);
-        this.solver.require('Numeric', type, n.loc, [
-            'type-mismatch',
-            'A number literal must be a number type',
-        ]);
-        this.integerLiterals.push({ digits: n.int, type, loc: n.loc });
-        return type;
-    }
-    /**
-     * Make each literal that nothing has decided an `Int`, apart from those whose type is in
-     * `waiting`, which a signature may yet decide. A literal never makes a definition generic.
-     */
-    private defaultLiterals(waiting: ReadonlySet<number> = new Set()): void {
-        for (const { type, loc } of this.integerLiterals) {
-            const found = this.solver.prune(type);
-            if (found.tag === 'meta' && !waiting.has(found.id))
-                this.solver.unify(found, con('Int'), loc);
-        }
-    }
-    /**
-     * Check each literal against the type it has ended up with. `instance` says what a
-     * signature made of a variable of the inferred type.
-     */
-    private checkLiterals(instance: (id: number) => Ty | undefined = () => undefined): void {
-        for (const { digits, type, loc } of this.integerLiterals) {
-            let found = this.solver.prune(type);
-            const stated = found.tag === 'meta' ? instance(found.id) : undefined;
-            if (stated) {
-                found = this.solver.prune(stated);
-                if (found.tag === 'meta') {
-                    this.solver.unify(found, con('Int'), loc);
-                    found = con('Int');
-                }
-            }
-            const name = found.tag === 'con' ? found.name : undefined;
-            if (name === 'Int') {
-                const value = BigInt(digits);
-                if (value < minInt || value > maxInt)
-                    this.error('literal-range', loc, `${digits} does not fit in an Int`);
-            } else if (name && isWordType(name)) {
-                const value = BigInt(digits);
-                if (value < 0n || value > maxWord(name))
-                    this.error(
-                        'literal-range',
-                        loc,
-                        `${digits} does not fit in a ${name}, which holds 0 to ${maxWord(name)}`,
-                    );
-            } else if (name === 'Float') {
-                if (BigInt(Number(digits)) !== BigInt(digits))
-                    this.error(
-                        'literal-range',
-                        loc,
-                        `A Float cannot hold ${digits} exactly; write it with a point to accept the nearest Float`,
-                    );
-            } else if (found.tag === 'rigid')
-                this.error(
-                    'type-mismatch',
-                    loc,
-                    `The literal ${digits} is one particular number type, so its type cannot be a type parameter`,
-                );
-            else
-                this.error(
-                    'type-mismatch',
-                    loc,
-                    `Cannot use the number ${digits} as ${printType(
-                        this.solver.resolve(found),
-                        undefined,
-                        this.options.linearTypes,
-                    )}`,
-                );
-        }
-    }
     private pattern(
         p: Pat,
         type: Ty,
@@ -3137,7 +3062,9 @@ export class Inferencer implements InferContext {
                 this.expect(type, con('Char'), p.loc, () => this.explain.patternReason());
                 return;
             case 'number':
-                this.expect(type, this.numberLiteral(p), p.loc, () => this.explain.patternReason());
+                this.expect(type, this.literals.numberLiteral(p), p.loc, () =>
+                    this.explain.patternReason(),
+                );
                 return;
             case 'string':
                 this.expect(type, con('String'), p.loc, () => this.explain.patternReason());
@@ -4012,7 +3939,7 @@ export class Inferencer implements InferContext {
                 return n === this.callee || this.memberAt(n) ? instance : this.widen(instance);
             }
             case 'number':
-                return this.numberLiteral(n);
+                return this.literals.numberLiteral(n);
             case 'bool':
                 return con('Bool');
             case 'char':
@@ -6040,7 +5967,7 @@ export class Inferencer implements InferContext {
             case 'string':
                 return con('String');
             case 'number':
-                return this.numberLiteral(matched);
+                return this.literals.numberLiteral(matched);
             case 'tuple':
                 return tuple(...each(matched.items, (written as typeof matched).items));
             case 'record': {
