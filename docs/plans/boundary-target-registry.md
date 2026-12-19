@@ -152,7 +152,7 @@ are the common core. `WirePlans`/`signaturePlan`/`wireFingerprint`/`concreteOrde
 `wrapperParameters`, `findBytesLayout` and the `optimized-ir`/`concrete-ir`/`backends/wasm/bridge`
 imports are what phase 5 moves into `src/backend/boundary-compile.ts`.
 
-### 3. Introduce the interface and the neutral driver — complex
+### 3. Introduce the interface and the neutral driver — complex — complete
 Add `src/boundary/target.ts` with the types above. Rewrite `emitBoundary` as the neutral
 driver that takes a registry. For now build the registry in `emit/index.ts` itself from small
 adapters wrapping the existing four if-branches (each branch body moves verbatim into a function

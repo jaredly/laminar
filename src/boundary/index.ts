@@ -70,7 +70,16 @@ export {
     isTsProfile,
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
-export { emitBoundary } from './emit/index.ts';
+export { defaultBoundaryTargets, emitBoundary } from './emit/index.ts';
+export type {
+    BoundaryTarget,
+    BoundaryTargets,
+    SharedRecipeFields,
+    TargetEmitContext,
+    TargetEmission,
+    TargetRecipe,
+} from './target.ts';
+export { createBoundaryTargets } from './target.ts';
 export { compileBoundary, planReferenceBoundary, planWasmBoundary } from './emit/plan.ts';
 export type {
     AssemblyRecipe,

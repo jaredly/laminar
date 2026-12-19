@@ -6,6 +6,7 @@ import { MemoryModuleHost } from '@/src/modules.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     memoryInputMaterializer,
     validateAssemblyDeclaration,
@@ -170,7 +171,7 @@ export function emitLocalCli(options: LocalCliOptions & { optimize?: boolean }) 
         ok: true as const,
         value: {
             boundary: prepared.value.boundary,
-            emitted: emitBoundary(prepared.value.boundary, {
+            emitted: emitBoundary(prepared.value.boundary, defaultBoundaryTargets, {
                 optimization: { optimize: options.optimize ?? false },
             }),
             inputs: memoryInputMaterializer({ files: prepared.value.files }),

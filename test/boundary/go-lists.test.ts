@@ -13,7 +13,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
@@ -122,7 +126,7 @@ function emitCorpus(optimize: boolean): EmittedBoundary {
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 
 const bindingsSource = (emitted: EmittedBoundary): string =>

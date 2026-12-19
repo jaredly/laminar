@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     assembleArtifact,
+    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -47,7 +48,7 @@ impl Console {
         };
         const boundary = fixture.validate();
         if (!boundary.ok) throw Error(JSON.stringify(boundary.diagnostics));
-        const emitted = emitBoundary(boundary.value);
+        const emitted = emitBoundary(boundary.value, defaultBoundaryTargets);
         const bytes = (text: string) => new TextEncoder().encode(text);
         const root = mkdtempSync(join(tmpdir(), 'laminar-payloadless-'));
         try {

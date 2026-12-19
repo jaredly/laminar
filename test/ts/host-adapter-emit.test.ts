@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { tsTarget } from '@/src/backend/target.ts';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
@@ -90,7 +91,7 @@ function validated(abi: number, profile: 'ts-node' | 'ts-browser'): ValidatedBou
 }
 
 const emit = (abi = 3, profile: 'ts-node' | 'ts-browser' = 'ts-browser'): EmittedBoundary =>
-    emitBoundary(validated(abi, profile));
+    emitBoundary(validated(abi, profile), defaultBoundaryTargets);
 
 const fileText = (emitted: EmittedBoundary, path: string): string | undefined =>
     emitted.files.find((file) => file.path === path)?.text;

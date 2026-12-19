@@ -26,6 +26,7 @@ import {
 } from '@/src/backends/wasm/bridge.ts';
 import {
     assembleArtifact,
+    defaultBoundaryTargets,
     emitBoundary,
     memoryInputMaterializer,
     planWasmBoundary,
@@ -284,7 +285,9 @@ describe('wasm-direct-node: emitted inventory', () => {
             },
             { exports: ['answer'] },
         );
-        const emitted = emitBoundary(boundary, { optimization: { optimize: false } });
+        const emitted = emitBoundary(boundary, defaultBoundaryTargets, {
+            optimization: { optimize: false },
+        });
         const paths = emitted.files.map((file) => file.path);
         expect(paths).toEqual(
             expect.arrayContaining([
@@ -349,7 +352,7 @@ describe('wasm-direct-node: emitted inventory', () => {
             },
             { exports: ['answer'] },
         );
-        const emitted = emitBoundary(boundary);
+        const emitted = emitBoundary(boundary, defaultBoundaryTargets);
         const destination = join(tempRoot('wasm-assemble'), 'artifact');
         const result = assembleArtifact(emitted, {
             destination,
@@ -378,8 +381,12 @@ describe('wasm-direct-node: emitted inventory', () => {
     });
 
     it('optimizes on and off with the same artifact shape', () => {
-        const off = emitBoundary(echoBoundary(), { optimization: { optimize: false } });
-        const on = emitBoundary(echoBoundary(), { optimization: { optimize: true } });
+        const off = emitBoundary(echoBoundary(), defaultBoundaryTargets, {
+            optimization: { optimize: false },
+        });
+        const on = emitBoundary(echoBoundary(), defaultBoundaryTargets, {
+            optimization: { optimize: true },
+        });
         for (const emitted of [off, on]) {
             expect(emitted.inventory.map((entry) => entry.path)).toContain(
                 'laminar_generated/program.wasm',

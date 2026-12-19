@@ -2,6 +2,7 @@
 // fingerprints. Structural unions are always accepted; every profile's emitter supports them.
 import { describe, expect, it } from 'bun:test';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     validateBoundary,
     type BoundarySpec,
@@ -102,9 +103,13 @@ describe('structural unions: gate', () => {
         const boundary = accepted({ a: fnType([], plain(found())) });
         expect(boundary.profile).toBe('c-native');
         // (This spec has no exported wrapper, so emission may fail later for an unrelated reason.)
-        expect(() => emitBoundary(boundary)).not.toThrow(/not yet implemented/);
+        expect(() => emitBoundary(boundary, defaultBoundaryTargets)).not.toThrow(
+            /not yet implemented/,
+        );
         for (const profile of ['emscripten-node', 'wasm-browser', 'go-native'] as const)
-            expect(() => emitBoundary({ ...boundary, profile })).not.toThrow(/not yet implemented/);
+            expect(() =>
+                emitBoundary({ ...boundary, profile }, defaultBoundaryTargets),
+            ).not.toThrow(/not yet implemented/);
     });
 });
 

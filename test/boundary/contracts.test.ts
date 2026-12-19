@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     memoryInputMaterializer,
     parseArtifactDescription,
@@ -42,7 +43,7 @@ describe('version-1 host binding and artifact contract snapshots', () => {
             };
             const checked = fixture.validate();
             if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-            const emitted = emitBoundary(checked.value);
+            const emitted = emitBoundary(checked.value, defaultBoundaryTargets);
             const root = mkdtempSync(join(tmpdir(), 'boundary-contracts-'));
             roots.push(root);
             const bindings = emitted.files.find((f) => f.path.endsWith('bindings.json'))!.text;
@@ -112,7 +113,10 @@ describe('nominal sum gate', () => {
                 fixture.spec.allowNominalSums = allow;
                 const checked = fixture.validate();
                 if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-                return emitBoundary(checked.value).files.map((file) => [file.path, file.text]);
+                return emitBoundary(checked.value, defaultBoundaryTargets).files.map((file) => [
+                    file.path,
+                    file.text,
+                ]);
             };
             expect(emit(true)).toEqual(emit(false));
         });

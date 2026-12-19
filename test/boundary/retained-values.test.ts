@@ -18,6 +18,7 @@ import {
     abiFingerprint,
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
+    defaultBoundaryTargets,
     emitBoundary,
     planReferenceBoundary,
     REFERENCE_CONVENTIONS,
@@ -718,7 +719,7 @@ describe('reference interface is unavailable where it cannot exist', () => {
     it('does not plan the reference interface through the copying paths, and emits it separately', () => {
         const boundary = validated(SMALL);
         // Stage 2: emission exists and has its own generator (test/ts/retained-values.test.ts).
-        const emitted = emitBoundary(boundary);
+        const emitted = emitBoundary(boundary, defaultBoundaryTargets);
         expect(emitted.files.map((file) => file.path)).toContain('laminar_generated/bindings.ts');
         expect(() => planTsBoundary(boundary)).toThrow('planReferenceBoundary');
         const legacy = validated({ ...SMALL, abi: 1 });
@@ -865,7 +866,7 @@ describe('ABI 1 and 2 keep their structural wire boundary', () => {
             expect(ts.exports[0]!.signature.parameters[0]!.kind).toBe('list');
             expect(ts.exports[0]!.signature.result.kind).toBe('list');
             // The copying emitter still produces code under the (now bumped) generator version.
-            const emitted = emitBoundary(boundary);
+            const emitted = emitBoundary(boundary, defaultBoundaryTargets);
             expect(emitted.abiVersion).toBe(abi);
             expect(emitted.generatorVersion).toBe(5);
         }
@@ -886,7 +887,9 @@ describe('ABI 1 and 2 keep their structural wire boundary', () => {
         expect(one!.conventions).toEqual(two!.conventions);
         expect(one!.roots[0]!.ownership).toEqual(two!.roots[0]!.ownership);
         expect(planTsBoundary(one!)).toEqual(planTsBoundary(two!));
-        const [first, second] = [one!, two!].map((boundary) => emitBoundary(boundary));
+        const [first, second] = [one!, two!].map((boundary) =>
+            emitBoundary(boundary, defaultBoundaryTargets),
+        );
         expect(first!.files.find((f) => f.path.endsWith('program.ts'))!.text).toBe(
             second!.files.find((f) => f.path.endsWith('program.ts'))!.text,
         );

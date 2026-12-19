@@ -13,7 +13,11 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 
@@ -109,7 +113,7 @@ function validated(options: { abi?: number; operations?: string | undefined } = 
 }
 
 const emit = (options: Parameters<typeof validated>[0] = {}): EmittedBoundary =>
-    emitBoundary(validated(options), { optimization: { optimize: true } });
+    emitBoundary(validated(options), defaultBoundaryTargets, { optimization: { optimize: true } });
 
 type Ops = {
     hostPing(p: unknown): unknown;

@@ -14,7 +14,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { backendAvailable } from '../backend/backends.ts';
@@ -147,7 +151,7 @@ function emitCorpus(optimize: boolean): EmittedBoundary {
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 
 const file = (emitted: EmittedBoundary, name: 'bindings' | 'program'): string =>
@@ -1143,7 +1147,7 @@ fn run(n) { Lookup.step(n) }
         };
         const checked = fixture.validate();
         if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-        const program = file(emitBoundary(checked.value), 'program');
+        const program = file(emitBoundary(checked.value, defaultBoundaryTargets), 'program');
         expect(program).not.toContain('lmWireMaxDepth');
         expect(program).not.toContain('depth int');
     });

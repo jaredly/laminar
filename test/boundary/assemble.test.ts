@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import {
     assembleArtifact,
     diskInputMaterializer,
+    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -104,7 +105,7 @@ function validateRich(profile: 'c-native' | 'go-native', assembly: AssemblyInput
     fixture.spec.assembly = assembly;
     const result = fixture.validate();
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
-    return emitBoundary(result.value);
+    return emitBoundary(result.value, defaultBoundaryTargets);
 }
 
 function declaration(value: unknown, profile: 'c-native' | 'go-native' = 'c-native') {

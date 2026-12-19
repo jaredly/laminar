@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from './fixture.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
@@ -55,7 +59,7 @@ function emit(input: BuildBoundaryFixtureInput, optimize: boolean) {
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 let goCache: string | undefined;
 const goEnv = () => ({

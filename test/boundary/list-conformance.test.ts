@@ -33,6 +33,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
     assembleArtifact,
+    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -221,7 +222,7 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 
 const fileText = (emitted: EmittedBoundary, path: string): string =>

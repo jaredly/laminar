@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform.ts';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
@@ -146,7 +147,7 @@ function emitData(optimize: boolean): EmittedBoundary {
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
     ownership = checked.value;
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 let ownership!: ValidatedBoundary;
 
@@ -447,7 +448,7 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
     const boundary = prepared.validate();
     if (!boundary.ok) throw Error(JSON.stringify(boundary.diagnostics));
     resourceBoundary = boundary.value;
-    return emitBoundary(boundary.value);
+    return emitBoundary(boundary.value, defaultBoundaryTargets);
 }
 let resourceBoundary!: ValidatedBoundary;
 
@@ -543,7 +544,7 @@ function wrapperOutcome(source: string, hosted = false): string[] {
     const checked = fixture.validate();
     if (!checked.ok) return [...new Set(checked.diagnostics.map((entry) => entry.code))];
     try {
-        emitBoundary(checked.value);
+        emitBoundary(checked.value, defaultBoundaryTargets);
     } catch (error) {
         return [(error as { code?: string }).code ?? 'throw'];
     }

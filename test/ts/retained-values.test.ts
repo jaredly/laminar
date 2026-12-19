@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     planReferenceBoundary,
     type EmittedBoundary,
@@ -195,7 +196,9 @@ function validated(options: Emit = {}): ValidatedBoundary {
 }
 
 const emit = (options: Emit = {}): EmittedBoundary =>
-    emitBoundary(validated(options), { optimization: { optimize: options.optimize !== false } });
+    emitBoundary(validated(options), defaultBoundaryTargets, {
+        optimization: { optimize: options.optimize !== false },
+    });
 
 const fileText = (emitted: EmittedBoundary, path: string): string =>
     emitted.files.find((file) => file.path === path)?.text ??

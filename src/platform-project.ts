@@ -18,6 +18,7 @@ import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
     assembleArtifact,
     canonicalJson,
+    defaultBoundaryTargets,
     diskInputMaterializer,
     emitBoundary,
     localToolchainResolver,
@@ -569,7 +570,7 @@ export function emitProject(
             'boundary',
             validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
-    return emitBoundary(validated.value, {
+    return emitBoundary(validated.value, defaultBoundaryTargets, {
         optimization: { optimize: options.optimize ?? false },
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,

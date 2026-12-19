@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
     assembleArtifact,
+    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -172,7 +173,7 @@ function emitCorpus(
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 
 const fileText = (emitted: EmittedBoundary, path: string): string =>
@@ -990,7 +991,9 @@ impl Lookup {
         const accepted = validateFixture(fixture());
         if (!accepted.ok) throw Error(JSON.stringify(accepted.diagnostics));
         for (const profile of ['c-native', 'emscripten-node', 'wasm-browser', 'go-native'] as const)
-            expect(() => emitBoundary({ ...accepted.value, profile })).not.toThrow();
+            expect(() =>
+                emitBoundary({ ...accepted.value, profile }, defaultBoundaryTargets),
+            ).not.toThrow();
     });
 });
 

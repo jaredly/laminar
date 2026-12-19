@@ -9,7 +9,11 @@
 // `contractCheckTarget`, so nothing host-dependent (toolchain versions, output directories)
 // reaches the snapshot.
 import { describe, expect, it } from 'bun:test';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import type { BindingFileInput, BoundaryProfile, ValidatedBoundary } from '@/src/boundary/types.ts';
 import { isDirectWasmProfile } from '@/src/boundary/types.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
@@ -291,7 +295,7 @@ describe('emitBoundary golden output', () => {
         for (const profile of profiles) {
             it(`${name} on ${profile}`, () => {
                 const boundary = buildCase(name, profile);
-                const emitted = emitBoundary(boundary, {
+                const emitted = emitBoundary(boundary, defaultBoundaryTargets, {
                     optimization: { optimize: false },
                 });
                 expect(summary(name, emitted)).toMatchSnapshot();

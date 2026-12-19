@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { emitBoundary } from '@/src/boundary/index.ts';
+import { defaultBoundaryTargets, emitBoundary } from '@/src/boundary/index.ts';
 import { compileBoundary } from '@/src/boundary/emit/plan.ts';
 import {
     emitCBoundarySource,
@@ -99,7 +99,9 @@ describe('boundary source preview with only virtual compiler inputs', () => {
                       : emitCBoundarySource(boundary, options);
             const generated =
                 concreteSource ?? emitTsBoundarySource(boundary, runtimeSource(), options);
-            expect(generated.program).toBe(file(emitBoundary(boundary, options).files, path)!);
+            expect(generated.program).toBe(
+                file(emitBoundary(boundary, defaultBoundaryTargets, options).files, path)!,
+            );
             expect(generated.program).toContain(operation);
             expect(generated.program).toContain(entry);
             expect(generated.optimized.passesEnabled).toBe(false);
@@ -119,7 +121,7 @@ describe('boundary source preview with only virtual compiler inputs', () => {
 describe('emitBoundary: generated file inventory and recipe', () => {
     it('emits C sources, bindings and a declarative recipe under generated/', () => {
         const { boundary } = validate('c-native');
-        const emitted = emitBoundary(boundary, {
+        const emitted = emitBoundary(boundary, defaultBoundaryTargets, {
             additionalFingerprints: [{ id: 'fixture-input', fingerprint: 'sha256:abc' }],
         });
         const paths = emitted.files.map((entry) => entry.path);
@@ -163,7 +165,7 @@ describe('emitBoundary: generated file inventory and recipe', () => {
 
     it('emits the Go package under laminar_generated/bindings without cgo', () => {
         const { boundary } = validate('go-native');
-        const emitted = emitBoundary(boundary);
+        const emitted = emitBoundary(boundary, defaultBoundaryTargets);
         const paths = emitted.files.map((entry) => entry.path);
         expect(paths).toContain('laminar_generated/bindings/bindings.go');
         expect(paths).toContain('laminar_generated/bindings/program.go');
@@ -193,8 +195,8 @@ describe('emitBoundary: generated file inventory and recipe', () => {
 
     it('is deterministic and refuses to emit a different boundary for the same input', () => {
         const { boundary } = validate('c-native');
-        const first = emitBoundary(boundary);
-        const second = emitBoundary(boundary);
+        const first = emitBoundary(boundary, defaultBoundaryTargets);
+        const second = emitBoundary(boundary, defaultBoundaryTargets);
         expect(second.inventory).toEqual(first.inventory);
         expect(second.recipe).toEqual(first.recipe);
         expect(first.files.map((entry) => entry.text)).toEqual(

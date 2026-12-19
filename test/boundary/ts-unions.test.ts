@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
     assembleArtifact,
+    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -140,7 +141,7 @@ function emitCorpus(
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 
 const fileText = (emitted: EmittedBoundary, path: string): string =>
@@ -816,7 +817,7 @@ fn appPlain(n) { Lookup.plain(n) }
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value);
+    return emitBoundary(checked.value, defaultBoundaryTargets);
 }
 
 const encoder = new TextEncoder();

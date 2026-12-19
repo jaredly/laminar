@@ -14,7 +14,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { emitBoundary, type ValidatedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type ValidatedBoundary,
+} from '@/src/boundary/index.ts';
 import { compileBoundary, planTsBoundary } from '@/src/boundary/emit/plan.ts';
 import { cAggregateDeclarations, generateC } from '@/src/boundary/emit/c.ts';
 import { generateGo, goAggregateDeclarations } from '@/src/boundary/emit/go.ts';
@@ -404,7 +408,9 @@ describe('recursive marshalling plan', () => {
 
     it('emits a recursive boundary on the Go profile', () => {
         const boundary = boundaryOf(TREE);
-        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).not.toThrow();
+        expect(() =>
+            emitBoundary({ ...boundary, profile: 'go-native' }, defaultBoundaryTargets),
+        ).not.toThrow();
     });
 });
 

@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
     assembleArtifact,
+    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -171,7 +172,7 @@ function emitCorpus(
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 
 function stage(emitted: EmittedBoundary): string {
@@ -1203,7 +1204,7 @@ fn run(n) { Lookup.step(n) }
         };
         const checked = fixture.validate();
         if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-        const program = emitBoundary(checked.value).files.find(
+        const program = emitBoundary(checked.value, defaultBoundaryTargets).files.find(
             (f) => f.path === 'generated/program.c',
         )!.text;
         expect(program).not.toContain('LM_WIRE_MAX_DEPTH');

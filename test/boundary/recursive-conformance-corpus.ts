@@ -2,7 +2,11 @@
 // recursive-conformance.test.ts (every profile) and the Chromium page test of the direct Wasm
 // browser profile, so both prove the same program and the same text.
 import { wasmTarget } from '@/src/backend/target.ts';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -129,5 +133,5 @@ export function emitDirect(
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    return emitBoundary(checked.value, { optimization: { optimize } });
+    return emitBoundary(checked.value, defaultBoundaryTargets, { optimization: { optimize } });
 }

@@ -6,6 +6,7 @@
 // old rejection.
 import { describe, expect, it } from 'bun:test';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     validateBoundary,
     type BoundarySpec,
@@ -84,8 +85,10 @@ describe('nominal sums: gate', () => {
         expect(nominalSums(boundary)).toHaveLength(1);
         // The C profile (stage 7, c-recursive.test.ts) and the Go profile (stage 8,
         // go-recursive.test.ts) convert nominal sums and execute them.
-        expect(() => emitBoundary(boundary)).not.toThrow();
-        expect(() => emitBoundary({ ...boundary, profile: 'go-native' })).not.toThrow();
+        expect(() => emitBoundary(boundary, defaultBoundaryTargets)).not.toThrow();
+        expect(() =>
+            emitBoundary({ ...boundary, profile: 'go-native' }, defaultBoundaryTargets),
+        ).not.toThrow();
     });
 
     it('defaults the flag on for every profile', () => {
@@ -112,7 +115,7 @@ describe('nominal sums: gate', () => {
         );
         expect(unionNodes(boundary)).toHaveLength(1);
         expect(nominalSums(boundary)).toHaveLength(0);
-        expect(() => emitBoundary(boundary)).not.toThrow(/Nominal sum/);
+        expect(() => emitBoundary(boundary, defaultBoundaryTargets)).not.toThrow(/Nominal sum/);
     });
 });
 

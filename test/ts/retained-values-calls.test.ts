@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import {
+    defaultBoundaryTargets,
     emitBoundary,
     type EmittedBoundary,
     type ValidatedBoundary,
@@ -241,7 +242,9 @@ function diagnosticsOf(options: Fixture): string[] {
 }
 
 const emit = (options: Fixture = {}): EmittedBoundary =>
-    emitBoundary(validated(options), { optimization: { optimize: options.optimize !== false } });
+    emitBoundary(validated(options), defaultBoundaryTargets, {
+        optimization: { optimize: options.optimize !== false },
+    });
 
 const fileText = (emitted: EmittedBoundary, path: string): string =>
     emitted.files.find((file) => file.path === path)?.text ??

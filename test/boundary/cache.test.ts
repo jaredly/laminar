@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     assembleArtifact,
+    defaultBoundaryTargets,
     emitBoundary,
     localToolchainResolver,
     memoryInputMaterializer,
@@ -59,7 +60,7 @@ function fixture(profile: 'c-native' | 'go-native', extra = 'one') {
     };
     const checked = fixture.validate();
     if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
-    const emitted = emitBoundary(checked.value, {
+    const emitted = emitBoundary(checked.value, defaultBoundaryTargets, {
         additionalFingerprints: [{ id: 'extra', fingerprint: extra }],
     });
     const map: Record<string, string> = {
@@ -191,12 +192,17 @@ describe('stage 4 complete assembly cache', () => {
             );
             const checked = checkedFixture.validate();
             if (!checked.ok) throw Error('fixture failed');
-            const ordinary = emitBoundary(checked.value, { optimization: { optimize: false } });
-            const optimized = emitBoundary(checked.value, { optimization: { optimize: true } });
+            const ordinary = emitBoundary(checked.value, defaultBoundaryTargets, {
+                optimization: { optimize: false },
+            });
+            const optimized = emitBoundary(checked.value, defaultBoundaryTargets, {
+                optimization: { optimize: true },
+            });
             expect(ordinary.loweringFingerprint).not.toBe(optimized.loweringFingerprint);
             expect(
-                emitBoundary(checked.value, { compilerFingerprint: 'other-compiler' })
-                    .loweringFingerprint,
+                emitBoundary(checked.value, defaultBoundaryTargets, {
+                    compilerFingerprint: 'other-compiler',
+                }).loweringFingerprint,
             ).not.toBe(optimized.loweringFingerprint);
             expect(emit(map, emitted, { optimization: 3 }).assemblyFingerprint).not.toBe(
                 first.assemblyFingerprint,

@@ -8,7 +8,11 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform.ts';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
@@ -131,7 +135,7 @@ function emit(profile: 'c-native' | 'go-native' | 'ts-node', target: TargetConfi
     });
     const boundary = prepared.validate();
     if (!boundary.ok) throw Error(JSON.stringify(boundary.diagnostics));
-    return emitBoundary(boundary.value);
+    return emitBoundary(boundary.value, defaultBoundaryTargets);
 }
 
 function stage(emitted: EmittedBoundary): string {

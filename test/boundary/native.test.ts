@@ -7,7 +7,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
+import {
+    defaultBoundaryTargets,
+    emitBoundary,
+    type EmittedBoundary,
+} from '@/src/boundary/index.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';
@@ -43,7 +47,7 @@ function emit(
     );
     const result = fixture.validate();
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
-    return emitBoundary(result.value, { optimization: { optimize } });
+    return emitBoundary(result.value, defaultBoundaryTargets, { optimization: { optimize } });
 }
 
 function run(command: string, args: string[], options: Parameters<typeof spawnSync>[2] = {}) {
