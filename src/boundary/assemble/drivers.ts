@@ -1,21 +1,14 @@
-// Temporary in-assembly drivers for phase 2 of docs/plans/boundary-assembly-drivers.md. Each
+// Temporary in-assembly drivers for phases 2–4 of docs/plans/boundary-assembly-drivers.md. Each
 // profile family's staging, invocation, flags, untracked-input rules and toolchain identity moved
-// here verbatim from `assemble.ts`; phases 3 and 4 move each driver next to its backend target
-// (`src/backends/<target>/assembly.ts`) and register it in `src/boundary-targets.ts`.
+// here verbatim from `assemble.ts`; the C driver has moved to `src/backends/c/assembly.ts`, and
+// phase 4 moves the remaining drivers next to their backend targets.
 import { createRequire } from 'node:module';
 import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { stableHash } from '@/src/stable-hash.ts';
 import type { EmittedBoundary } from '../emit/types.ts';
 import { canonicalJson } from '../fingerprint.ts';
-import {
-    collectFile,
-    collectTree,
-    inspectGoModule,
-    scanCIncludes,
-    type InputProblem,
-    type MaterializedTree,
-} from './inputs.ts';
+import { collectFile, collectTree, inspectGoModule, type InputProblem } from './inputs.ts';
 import { joinRelative, stageHostPath } from './path.ts';
 import { runTool, type ResolvedToolchain } from './toolchain.ts';
 import {
@@ -27,78 +20,12 @@ import {
     type AssemblyBuildContext,
     type AssemblyDiagnostic,
     type AssemblyDriver,
-    type BuildOptions,
     type StagedEntry,
 } from '@/src/backend/boundary-assemble.ts';
 
 const require = createRequire(import.meta.url);
 const tscPath = (): string =>
     join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
-
-const cCompilerFlags = (options: BuildOptions): string[] => {
-    const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
-    // Apple SDK headers use Clang nullability extensions under strict C11.
-    if (process.platform === 'darwin')
-        args.push(
-            '-Wno-nullability-extension',
-            '-Wno-nullability-completeness',
-            '-Wno-expansion-to-defined',
-        );
-    args.push(`-O${options.optimization ?? 0}`);
-    const sanitizers = [...(options.sanitizers ?? [])];
-    if (sanitizers.length)
-        args.push(
-            `-fsanitize=${[...new Set(sanitizers)].join(',')}`,
-            '-fno-omit-frame-pointer',
-            '-fno-sanitize-recover=all',
-        );
-    return args;
-};
-
-function invokeC(
-    emitted: EmittedBoundary,
-    toolchain: ResolvedToolchain,
-    environment: NodeJS.ProcessEnv,
-    stage: string,
-    options: BuildOptions,
-): AssemblyDiagnostic | undefined {
-    const recipe = emitted.recipe;
-    if (recipe.profile !== 'c-native') throw Error('invokeC called for a non-C recipe');
-    const output = join(stage, recipe.executable);
-    mkdirSync(dirname(output), { recursive: true });
-    const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
-    const args = cCompilerFlags(options);
-    for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
-    for (const source of recipe.sources) args.push(join(stage, source));
-    args.push('-o', output, '-lm');
-    const result = runTool(toolchain.compiler, args, { cwd: stage, env: environment });
-    if (result.status !== 0)
-        return invocationDiagnostic(
-            emitted.profile,
-            stage,
-            'C build',
-            toolchain.compiler,
-            args,
-            result,
-        );
-    try {
-        const stat = lstatSync(output);
-        if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `C build did not produce ${recipe.executable}`,
-                'tool',
-            );
-        if ((stat.mode & 0o111) === 0) chmodSync(output, 0o755);
-    } catch (error) {
-        return diag(
-            'assembly/tool-failure',
-            `C build did not produce ${recipe.executable}: ${(error as Error).message}`,
-            'tool',
-        );
-    }
-    return undefined;
-}
 
 function invokeGo(
     emitted: EmittedBoundary,
@@ -307,89 +234,6 @@ function wasmDirectToolchainIdentity(emitted: EmittedBoundary): {
 const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
     if (!ctx.toolchain) throw Error('A probed build requires a resolved toolchain');
     return ctx.toolchain;
-};
-
-export const cAssemblyDriver: AssemblyDriver = {
-    profiles: ['c-native'],
-    toolName: (emitted) => emitted.target.toolchain.compiler,
-    stage: (emitted, ctx) => {
-        const recipe = emitted.recipe;
-        if (recipe.profile !== 'c-native')
-            throw Error('C assembly driver called for a non-C recipe');
-        const entries: StagedEntry[] = [];
-        const problems: InputProblem[] = [];
-        const generatedPaths = new Set<string>();
-        for (const file of emitted.files)
-            if (file.path.startsWith('generated/')) generatedPaths.add(file.path);
-
-        const inputs = recipe.inputs;
-        const collected = new Map<string, MaterializedTree>();
-        for (const root of [...(inputs?.sourceRoots ?? []), ...(inputs?.includeRoots ?? [])]) {
-            const tree = collectTree(
-                ctx.materializer,
-                root,
-                stageHostPath,
-                `source/include root ${JSON.stringify(root)}`,
-            );
-            problems.push(...tree.problems);
-            for (const file of tree.files) {
-                if (!collected.has(file.inputPath)) {
-                    collected.set(file.inputPath, file);
-                    entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
-                }
-            }
-        }
-        for (const source of inputs?.sources ?? []) {
-            if (collected.has(source)) continue;
-            const file = collectFile(
-                ctx.materializer,
-                source,
-                stageHostPath(source),
-                `source ${JSON.stringify(source)}`,
-            );
-            problems.push(...file.problems);
-            if (file.file) {
-                collected.set(file.file.inputPath, file.file);
-                entries.push(
-                    staged(file.file.inputPath, file.file.stagedPath, 'source', file.file.bytes),
-                );
-            }
-        }
-        if (inputs?.bindings && !collected.has(inputs.bindings)) {
-            const file = collectFile(
-                ctx.materializer,
-                inputs.bindings,
-                stageHostPath(inputs.bindings),
-                `binding file ${JSON.stringify(inputs.bindings)}`,
-            );
-            problems.push(...file.problems);
-            if (file.file) {
-                collected.set(file.file.inputPath, file.file);
-                entries.push(
-                    staged(file.file.inputPath, file.file.stagedPath, 'binding', file.file.bytes),
-                );
-            }
-        }
-        problems.push(
-            ...scanCIncludes({
-                files: new Map([...collected].map(([path, file]) => [path, file.bytes])),
-                sourceRoots: inputs?.sourceRoots ?? [],
-                includeRoots: inputs?.includeRoots ?? [],
-                generatedPaths,
-            }),
-        );
-        return { entries, problems };
-    },
-    build: (emitted, ctx) =>
-        invokeC(emitted, toolchainOf(ctx), ctx.environment, ctx.stage, ctx.options),
-    artifactKind: (_emitted, ctx) => (ctx.browserProduct ? 'browser-module' : 'native-executable'),
-    buildFlags: (_emitted, options) => [...cCompilerFlags(options), '-lm'],
-    untrackedInput: (_emitted, entry) => {
-        const text = new TextDecoder().decode(entry.bytes);
-        return /\b__(?:FILE|BASE_FILE|DATE|TIME|TIMESTAMP)__\b|\\\r?\n|%:|\?\?=|#\s*(?:include_next|import)|\.incbin/.test(
-            text,
-        );
-    },
 };
 
 export const goAssemblyDriver: AssemblyDriver = {
@@ -688,9 +532,8 @@ export const tsAssemblyDriver: AssemblyDriver = {
     },
 };
 
-/** Temporary driver list until phases 3 and 4 register backend-owned drivers. */
+/** Temporary driver list until phase 4 registers the remaining backend-owned drivers. */
 export const temporaryAssemblyDrivers: readonly AssemblyDriver[] = [
-    cAssemblyDriver,
     goAssemblyDriver,
     wasmAssemblyDriver,
     tsAssemblyDriver,

@@ -33,7 +33,7 @@ import {
     type ValidatedBoundary,
     type Validation,
 } from '@/src/boundary/index.ts';
-import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
+import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { planWasmBoundary } from '@/src/backends/wasm/boundary.ts';
 import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
 import { buildArtifact, emitArtifact, prepareProject, runProject } from '@/src/platform-project.ts';
@@ -353,17 +353,21 @@ describe('wasm-direct-node: emitted inventory', () => {
         );
         const emitted = emitBoundary(boundary, defaultBoundaryTargets);
         const destination = join(tempRoot('wasm-assemble'), 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs: memoryInputMaterializer({
-                files: [{ path: 'host/wasm/driver.mjs', bytes: encode('export {};\n') }],
-            }),
-            resolver: () => {
-                throw Error('the direct Wasm profile must not probe a toolchain');
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs: memoryInputMaterializer({
+                    files: [{ path: 'host/wasm/driver.mjs', bytes: encode('export {};\n') }],
+                }),
+                resolver: () => {
+                    throw Error('the direct Wasm profile must not probe a toolchain');
+                },
+                optimization: 0,
+                cache: { mode: 'disabled' },
             },
-            optimization: 0,
-            cache: { mode: 'disabled' },
-        });
+            defaultAssemblyDrivers,
+        );
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         expect(result.value.description.kind).toBe('node-script');

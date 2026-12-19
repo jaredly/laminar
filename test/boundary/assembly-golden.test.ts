@@ -23,7 +23,7 @@ import {
     type EmittedBoundary,
     type InputMaterializer,
 } from '@/src/boundary/index.ts';
-import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
+import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases } from './helpers.ts';
@@ -224,11 +224,15 @@ describe('boundary assembly golden output', () => {
         it(`${profile}: writeEmittedArtifact`, () => {
             const { emitted, inputs } = buildCase(profile);
             const destination = join(temp('assembly-golden-'), 'artifact');
-            const result = writeEmittedArtifact(emitted, {
-                destination,
-                inputs,
-                environment: {},
-            });
+            const result = writeEmittedArtifact(
+                emitted,
+                {
+                    destination,
+                    inputs,
+                    environment: {},
+                },
+                defaultAssemblyDrivers,
+            );
             expect(summary(profile, 'emit', completed(result))).toMatchSnapshot();
         });
     }
@@ -239,14 +243,18 @@ describe('boundary assembly golden output', () => {
         it(`${profile}: assembleArtifact`, () => {
             const { emitted, inputs } = buildCase(profile);
             const destination = join(temp('assembly-golden-'), 'artifact');
-            const result = assembleArtifact(emitted, {
-                destination,
-                inputs,
-                environment: {},
-                resolver: () => {
-                    throw Error('direct Wasm builds must not probe a toolchain');
+            const result = assembleArtifact(
+                emitted,
+                {
+                    destination,
+                    inputs,
+                    environment: {},
+                    resolver: () => {
+                        throw Error('direct Wasm builds must not probe a toolchain');
+                    },
                 },
-            });
+                defaultAssemblyDrivers,
+            );
             expect(summary(profile, 'build', completed(result))).toMatchSnapshot();
         });
     }

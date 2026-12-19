@@ -4,6 +4,7 @@
 // Node-side module that knows every backend; `src/boundary/` itself imports none of them.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { cAssemblyDriver } from './backends/c/assembly.ts';
 import { cBoundaryTarget } from './backends/c/boundary.ts';
 import { goBoundaryTarget } from './backends/go/boundary.ts';
 import { createAssemblyDrivers, type AssemblyDrivers } from './backend/boundary-assemble.ts';
@@ -30,10 +31,13 @@ export const defaultBoundaryTargets: BoundaryTargets = createBoundaryTargets([
 ]);
 
 /**
- * The default assembly driver registry. Phases 3 and 4 of docs/plans/boundary-assembly-drivers.md
- * replace the temporary in-assembly drivers with backend-owned drivers imported here.
+ * The default assembly driver registry. The C driver is backend-owned; phases 4 of
+ * docs/plans/boundary-assembly-drivers.md replaces the remaining temporary in-assembly drivers
+ * with backend-owned drivers imported here.
  */
-export const defaultAssemblyDrivers: AssemblyDrivers =
-    createAssemblyDrivers(temporaryAssemblyDrivers);
+export const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers([
+    cAssemblyDriver,
+    ...temporaryAssemblyDrivers,
+]);
 
 export { compileBoundary, type CompiledBoundary } from './backend/boundary-compile.ts';

@@ -9,7 +9,7 @@ import {
     parseArtifactDescription,
     writeEmittedArtifact,
 } from '@/src/boundary/index.ts';
-import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
+import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildRich } from './rich.ts';
 import { goNativeTarget } from './helpers.ts';
 const roots: string[] = [];
@@ -56,16 +56,20 @@ describe('version-1 host binding and artifact contract snapshots', () => {
                           'host/go.sum': '',
                       };
             const files = { ...host, 'bindings.json': bindings, 'help.txt': 'help' };
-            const result = writeEmittedArtifact(emitted, {
-                destination: join(root, 'artifact'),
-                inputs: memoryInputMaterializer({
-                    files: Object.entries(files).map(([path, text]) => ({
-                        path,
-                        bytes: new TextEncoder().encode(text!),
-                    })),
-                }),
-                environment: {},
-            });
+            const result = writeEmittedArtifact(
+                emitted,
+                {
+                    destination: join(root, 'artifact'),
+                    inputs: memoryInputMaterializer({
+                        files: Object.entries(files).map(([path, text]) => ({
+                            path,
+                            bytes: new TextEncoder().encode(text!),
+                        })),
+                    }),
+                    environment: {},
+                },
+                defaultAssemblyDrivers,
+            );
             if (!result.ok) throw Error(JSON.stringify(result.diagnostics));
             const executable = {
                 path: 'bin/program',

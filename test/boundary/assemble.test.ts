@@ -29,7 +29,7 @@ import {
     type AssemblyInput,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
-import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
+import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
 import { buildRich } from './rich.ts';
@@ -215,14 +215,18 @@ describe('stage 3 native assembly gate', () => {
             ],
         });
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs,
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-            optimization: 1,
-            sanitizers: ['address', 'undefined'],
-        });
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+                optimization: 1,
+                sanitizers: ['address', 'undefined'],
+            },
+            defaultAssemblyDrivers,
+        );
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
         expect(result.value.description.state).toBe('built');
         expect(result.value.description.kind).toBe('native-executable');
@@ -267,12 +271,16 @@ describe('stage 3 native assembly gate', () => {
             ],
         });
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs,
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-        });
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+            },
+            defaultAssemblyDrivers,
+        );
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
         expect(result.value.description.state).toBe('built');
         expect(result.value.description.execution?.command).toBe('bin/program');
@@ -301,15 +309,19 @@ describe('stage 3 native assembly gate', () => {
             ],
         });
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = writeEmittedArtifact(emitted, {
-            destination,
-            inputs,
-            // Emission must never probe or invoke tools.
-            resolver: () => {
-                throw Error('emission must not invoke a toolchain');
+        const result = writeEmittedArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                // Emission must never probe or invoke tools.
+                resolver: () => {
+                    throw Error('emission must not invoke a toolchain');
+                },
+                environment: buildEnvironment(),
             },
-            environment: buildEnvironment(),
-        });
+            defaultAssemblyDrivers,
+        );
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
         expect(result.value.description.state).toBe('emitted');
         expect(result.value.description.execution).toBeUndefined();
@@ -335,12 +347,16 @@ describe('stage 3 native assembly gate', () => {
         });
         const parent = temp('laminar-artifact-');
         const destination = join(parent, 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs,
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-        });
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+            },
+            defaultAssemblyDrivers,
+        );
         if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
 
         const relocated = join(temp('laminar-relocated-'), 'moved');
@@ -371,18 +387,26 @@ describe('stage 3 native assembly gate', () => {
                     { path: 'data/help.txt', bytes: bytes('help from artifact') },
                 ],
             });
-        const first = assembleArtifact(emitted, {
-            destination: join(temp('laminar-artifact-'), 'a'),
-            inputs: makeInputs(),
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-        });
-        const second = assembleArtifact(emitted, {
-            destination: join(temp('laminar-artifact-'), 'b'),
-            inputs: makeInputs(),
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-        });
+        const first = assembleArtifact(
+            emitted,
+            {
+                destination: join(temp('laminar-artifact-'), 'a'),
+                inputs: makeInputs(),
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+            },
+            defaultAssemblyDrivers,
+        );
+        const second = assembleArtifact(
+            emitted,
+            {
+                destination: join(temp('laminar-artifact-'), 'b'),
+                inputs: makeInputs(),
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+            },
+            defaultAssemblyDrivers,
+        );
         if (!first.ok || !second.ok) throw Error('assembly failed');
         expect(second.value.assemblyFingerprint).toBe(first.value.assemblyFingerprint);
         // The toolchain may embed host-specific metadata in the executable bytes; the assembly
@@ -412,12 +436,16 @@ describe('stage 3 failure paths', () => {
             ],
         });
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs,
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-        });
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+            },
+            defaultAssemblyDrivers,
+        );
         expect(result.ok).toBe(false);
         if (!result.ok)
             expect(
@@ -441,12 +469,16 @@ describe('stage 3 failure paths', () => {
         symlinkSync(join(root, 'outside.c'), join(root, 'host/c/main.c'));
 
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs: diskInputMaterializer(root),
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-        });
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs: diskInputMaterializer(root),
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+            },
+            defaultAssemblyDrivers,
+        );
         expect(result.ok).toBe(false);
         if (!result.ok)
             expect(result.diagnostics.some((entry) => /symlink/i.test(entry.message))).toBe(true);
@@ -470,14 +502,18 @@ describe('stage 3 failure paths', () => {
             ],
         });
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs,
-            resolver: () => {
-                throw Error('the Go toolchain must not run when dependencies are missing');
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                resolver: () => {
+                    throw Error('the Go toolchain must not run when dependencies are missing');
+                },
+                environment: buildEnvironment(),
             },
-            environment: buildEnvironment(),
-        });
+            defaultAssemblyDrivers,
+        );
         expect(result.ok).toBe(false);
         if (!result.ok)
             expect(
@@ -500,11 +536,15 @@ describe('stage 3 failure paths', () => {
             ],
         });
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = writeEmittedArtifact(emitted, {
-            destination,
-            inputs,
-            environment: { ...buildEnvironment(), CFLAGS: '-include /tmp/evil.h' },
-        });
+        const result = writeEmittedArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                environment: { ...buildEnvironment(), CFLAGS: '-include /tmp/evil.h' },
+            },
+            defaultAssemblyDrivers,
+        );
         expect(result.ok).toBe(false);
         if (!result.ok)
             expect(
@@ -530,12 +570,16 @@ describe('stage 3 failure paths', () => {
             ],
         });
         const destination = join(temp('laminar-artifact-'), 'artifact');
-        const result = assembleArtifact(emitted, {
-            destination,
-            inputs,
-            resolver: localToolchainResolver,
-            environment: buildEnvironment(),
-        });
+        const result = assembleArtifact(
+            emitted,
+            {
+                destination,
+                inputs,
+                resolver: localToolchainResolver,
+                environment: buildEnvironment(),
+            },
+            defaultAssemblyDrivers,
+        );
         expect(result.ok).toBe(false);
         if (!result.ok) {
             expect(result.stagingPath).toBeTruthy();

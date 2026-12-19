@@ -120,7 +120,7 @@ phase 3 of the emission plan did). Pass a registry through `assembleInternal`; u
 Run: `bun test ./test/boundary/assemble.test.ts ./test/boundary/cache.test.ts`,
 `bun run typecheck`.
 
-### 3. Move the C driver — simple
+### 3. Move the C driver — simple — complete
 Move C staging, invocation, output recording, flags, untracked input rules and toolchain probe
 into `src/backends/c/assembly.ts`; register it for `c-native`.
 

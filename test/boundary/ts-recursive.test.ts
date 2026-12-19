@@ -22,7 +22,7 @@ import {
     runArtifact,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
-import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
+import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
@@ -1008,16 +1008,20 @@ function assemble(profile: Profile) {
         ],
     });
     const destination = join(temp('boundary-ts-recursive-artifact-'), 'artifact');
-    const result = assembleArtifact(emitted, {
-        destination,
-        inputs,
-        resolver: localToolchainResolver,
-        environment: {
-            PATH: process.env.PATH ?? '',
-            HOME: process.env.HOME ?? '',
-            TMPDIR: process.env.TMPDIR ?? tmpdir(),
-        } as NodeJS.ProcessEnv,
-    });
+    const result = assembleArtifact(
+        emitted,
+        {
+            destination,
+            inputs,
+            resolver: localToolchainResolver,
+            environment: {
+                PATH: process.env.PATH ?? '',
+                HOME: process.env.HOME ?? '',
+                TMPDIR: process.env.TMPDIR ?? tmpdir(),
+            } as NodeJS.ProcessEnv,
+        },
+        defaultAssemblyDrivers,
+    );
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     return { emitted, result: result.value, destination };
 }

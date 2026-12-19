@@ -84,7 +84,10 @@ export type {
     KnownToolchain,
 } from '@/src/backend/boundary-assemble.ts';
 
-/** Temporary default registry backed by the in-assembly drivers until callers pass one. */
+/**
+ * Temporary default registry backed by the in-assembly drivers for profiles not yet moved to a
+ * backend. `c-native` has no fallback and must be supplied by the caller's registry.
+ */
 const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers(temporaryAssemblyDrivers);
 
 export type CompletedArtifact = {

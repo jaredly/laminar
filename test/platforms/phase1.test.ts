@@ -16,6 +16,7 @@ import {
     exampleApplication,
     prepareLocalCli,
 } from '@/examples/platforms/portable-cli/prototype.ts';
+import { defaultAssemblyDrivers } from '@/src/boundary-targets.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 
@@ -89,13 +90,17 @@ describe('platform phase 1 local contract', () => {
             resolveTarget: () => goNativeTarget,
         });
         if (!prepared.ok) throw Error(JSON.stringify(prepared.diagnostics));
-        const artifact = writeEmittedArtifact(prepared.value.emitted, {
-            destination: destination(),
-            inputs: prepared.value.inputs,
-            resolver: () => {
-                throw Error('must not invoke a tool');
+        const artifact = writeEmittedArtifact(
+            prepared.value.emitted,
+            {
+                destination: destination(),
+                inputs: prepared.value.inputs,
+                resolver: () => {
+                    throw Error('must not invoke a tool');
+                },
             },
-        });
+            defaultAssemblyDrivers,
+        );
         if (!artifact.ok) throw Error(JSON.stringify(artifact));
         expect(artifact.value.description.state).toBe('emitted');
         expect(artifact.value.description.adapterId).toBe('local:go-only-cli/go-native');
@@ -126,11 +131,15 @@ for (const profile of ['c-native', 'go-native'] as const) {
                     typeErrors: 'strict',
                 });
                 if (!prepared.ok) throw Error(JSON.stringify(prepared.diagnostics));
-                const artifact = assembleArtifact(prepared.value.emitted, {
-                    destination: destination(),
-                    inputs: prepared.value.inputs,
-                    resolver: localToolchainResolver,
-                });
+                const artifact = assembleArtifact(
+                    prepared.value.emitted,
+                    {
+                        destination: destination(),
+                        inputs: prepared.value.inputs,
+                        resolver: localToolchainResolver,
+                    },
+                    defaultAssemblyDrivers,
+                );
                 if (!artifact.ok) throw Error(JSON.stringify(artifact));
                 const success = runArtifact(artifact.value);
                 if (!success.ok) throw Error(JSON.stringify(success.diagnostics));

@@ -32,7 +32,7 @@ import {
     runArtifact,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
-import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
+import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { detectTarget, detectTsBrowserTarget, detectTsTarget } from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
@@ -931,22 +931,26 @@ function hostFiles(profile: Profile, emitted: EmittedBoundary) {
 function build(profile: Profile, optimize: boolean) {
     const emitted = emit(profile, optimize);
     const destination = join(temp(`union-conformance-${profile}-`), 'artifact');
-    const result = assembleArtifact(emitted, {
-        destination,
-        inputs: memoryInputMaterializer({ files: hostFiles(profile, emitted) }),
-        resolver: localToolchainResolver,
-        environment: {
-            PATH: process.env.PATH ?? '',
-            HOME: process.env.HOME ?? '',
-            TMPDIR: process.env.TMPDIR ?? tmpdir(),
-        } as NodeJS.ProcessEnv,
-        ...(profile === 'c-native'
-            ? {
-                  optimization: optimize ? (2 as const) : (0 as const),
-                  sanitizers: ['address', 'undefined'] as const,
-              }
-            : {}),
-    });
+    const result = assembleArtifact(
+        emitted,
+        {
+            destination,
+            inputs: memoryInputMaterializer({ files: hostFiles(profile, emitted) }),
+            resolver: localToolchainResolver,
+            environment: {
+                PATH: process.env.PATH ?? '',
+                HOME: process.env.HOME ?? '',
+                TMPDIR: process.env.TMPDIR ?? tmpdir(),
+            } as NodeJS.ProcessEnv,
+            ...(profile === 'c-native'
+                ? {
+                      optimization: optimize ? (2 as const) : (0 as const),
+                      sanitizers: ['address', 'undefined'] as const,
+                  }
+                : {}),
+        },
+        defaultAssemblyDrivers,
+    );
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     return { emitted, artifact: result.value, destination };
 }

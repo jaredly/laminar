@@ -16,7 +16,7 @@ import {
     type BuildOptions,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
-import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
+import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { computeAssemblyFingerprint } from '@/src/boundary/assemble/fingerprint.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { buildRich } from './rich.ts';
@@ -111,7 +111,14 @@ describe('stage 4 complete assembly cache', () => {
                 ...localToolchainResolver(request),
                 cacheable: true,
             });
-            const build = () => good(assembleArtifact(emitted, options(root, map, { resolver })));
+            const build = () =>
+                good(
+                    assembleArtifact(
+                        emitted,
+                        options(root, map, { resolver }),
+                        defaultAssemblyDrivers,
+                    ),
+                );
             const first = build();
             expect(first.cacheStatus).toBe('miss');
             const restored = build();
@@ -144,7 +151,7 @@ describe('stage 4 complete assembly cache', () => {
         if (!backendAvailable('native')) return;
         const root = temp(),
             { emitted, map } = fixture('c-native');
-        const result = good(assembleArtifact(emitted, options(root, map)));
+        const result = good(assembleArtifact(emitted, options(root, map), defaultAssemblyDrivers));
         expect(result.cacheStatus).toBe('bypassed');
         expect(existsSync(join(root, 'cache'))).toBe(false);
     });
@@ -163,6 +170,7 @@ describe('stage 4 complete assembly cache', () => {
                             },
                             ...overrides,
                         }),
+                        defaultAssemblyDrivers,
                     ),
                 );
             const first = emit();
