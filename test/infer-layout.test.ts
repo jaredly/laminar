@@ -71,6 +71,27 @@ const allowedImports: Record<string, readonly string[]> = {
     ],
     literals: ['../../scalars', '../types', 'context'],
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
+    // Visitors may use the concerns, but never `Inferencer`; `visit/context` is what they are given.
+    'visit/context': [
+        '../ast',
+        '../elaborated',
+        '../hints',
+        '../mismatch',
+        '../types',
+        'context',
+        'effects',
+        'nominal',
+        'places',
+    ],
+    'visit/let': [
+        '../../effects',
+        '../../unwind',
+        '../ast',
+        '../hints',
+        '../types',
+        'context',
+        'visit/context',
+    ],
 };
 
 function sourceFiles(directory: string): string[] {

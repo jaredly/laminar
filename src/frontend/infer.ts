@@ -7,7 +7,6 @@ import type {
     BranchArm,
     Borrow,
     DeclaredNames,
-    InferContext,
     Env,
     ExpressionRecovery,
     InferOptions,
@@ -27,6 +26,8 @@ import { EffectAndThrowChecker } from './infer/effects.ts';
 import { NominalResolver } from './infer/nominal.ts';
 import { PlaceEnvironment, commonOnceParameters } from './infer/places.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
+import type { InferVisitContext } from './infer/visit/context.ts';
+import { alias, letBody } from './infer/visit/let.ts';
 export type {
     DeclaredNames,
     ExpressionRecovery,
@@ -316,7 +317,7 @@ export type GroupInference = {
 };
 
 /** One body's checker. The bodies of a group share a solver; environments hold finished schemes. */
-export class Inferencer implements InferContext {
+export class Inferencer implements InferVisitContext {
     readonly solver: Solver;
     /** Words for why a check failed; reads the node types below through `NodeTypes`. */
     readonly explain: DiagnosticExplainer;
@@ -328,7 +329,7 @@ export class Inferencer implements InferContext {
     /** The places in scope, how each is held, and the paths through them. */
     readonly ownership: PlaceEnvironment;
     private types = new Map<object, FlowTy>();
-    private builder: ElaborationBuilder;
+    readonly builder: ElaborationBuilder;
     private current?: object;
     private rootFunction?: object;
     private rootDeclaration?: Decl;
@@ -560,7 +561,7 @@ export class Inferencer implements InferContext {
         const whole = this.ownership.unwrap(found, NOWHERE).whole as Ty & { tag: 'con' };
         return this.ownership.partAt(this.ownership.backingOf(whole), target.path.slice(from + 1));
     }
-    private use(node: object, b: Binding, mode: 'value' | 'lens'): void {
+    use(node: object, b: Binding, mode: 'value' | 'lens'): void {
         this.ownership.bindings.set(node, b);
         this.builder.uses.push({
             node: this.builder.node(node),
@@ -669,7 +670,7 @@ export class Inferencer implements InferContext {
     /** The path being checked has thrown, so what follows on it never runs. */
     private diverged = false;
     /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
-    private trapped = false;
+    trapped = false;
     private visited = new Set<object>();
     private tails = new Map<object, Ty>();
     /** The branches that always throw, which say nothing about what follows. */
@@ -758,7 +759,7 @@ export class Inferencer implements InferContext {
             return { subject: name, expected: 1, related };
         });
     }
-    private lookup(env: Env, name: string, loc: number, near: readonly string[] = []): Binding {
+    lookup(env: Env, name: string, loc: number, near: readonly string[] = []): Binding {
         return env.get(name) ?? this.unbound(env, name, loc, near);
     }
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
@@ -875,7 +876,7 @@ export class Inferencer implements InferContext {
         pending.forEach((end) => this.effects.endPending(end));
         return views;
     }
-    private record(node: object, t: FlowTy): void {
+    record(node: object, t: FlowTy): void {
         this.types.set(node, t);
         this.builder.record(node, t);
     }
@@ -1702,13 +1703,7 @@ export class Inferencer implements InferContext {
         if (name === 'try' || name === 'catch' || name === 'throw')
             this.error('reserved-word', loc, `\`${name}\` is a keyword, so it cannot be a name`);
     }
-    private pattern(
-        p: Pat,
-        type: Ty,
-        env: Env,
-        source?: Binding,
-        seen = new Map<string, Spot>(),
-    ): void {
+    pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Map<string, Spot>()): void {
         try {
             this.patternInner(p, type, env, source, seen);
         } catch (e) {
@@ -1950,7 +1945,7 @@ export class Inferencer implements InferContext {
      * `value` goes into owned storage: an undecided mode (a call whose callee is not known yet)
      * must turn out owned, and a shared one is an error.
      */
-    private requireOwned(value: object, loc: number, message: string): void {
+    requireOwned(value: object, loc: number, message: string): void {
         const mode = this.ownership.modeOf(value);
         if (this.solver.modeOf(mode) === 'unknown') this.solver.unifyMode(mode, OWNED, loc);
         if (this.solver.modeOf(mode) === 'shared') this.error('shared-into-mut', loc, message);
@@ -1995,7 +1990,7 @@ export class Inferencer implements InferContext {
         }
     }
     /** `expected` is what is already known of the type wanted here, if anything is. */
-    private linear(n: Linear, env: Env, expected?: Hint): Ty {
+    linear(n: Linear, env: Env, expected?: Hint): Ty {
         const previous = this.current,
             around = this.solver.at;
         this.solver.at = n;
@@ -2383,7 +2378,7 @@ export class Inferencer implements InferContext {
                 return previous;
             }
             case 'let':
-                return this.letBody(n, env, false, expected) as Ty;
+                return letBody(this, n, env, false, expected) as Ty;
             case 'fn':
                 return this.lambda(n, env, expected);
             case 'case':
@@ -3661,7 +3656,7 @@ export class Inferencer implements InferContext {
      * This only names the place. A borrow of one field leaves the others free, so the caller
      * checks access to the path it gets back, not to the variable the path starts from.
      */
-    private fieldPlace(n: (Linear | Lens) & { type: 'field' }, env: Env): Binding {
+    fieldPlace(n: (Linear | Lens) & { type: 'field' }, env: Env): Binding {
         const target = n.target;
         const base =
             target.type === 'field'
@@ -3823,242 +3818,6 @@ export class Inferencer implements InferContext {
                 t.fields.map((f) => f.name),
             )}`,
         );
-    }
-    private alias(n: Lens, env: Env): Binding {
-        if (n.type === 'field') return this.fieldPlace(n, env);
-        if (n.type !== 'id')
-            return this.error(
-                'unsupported-alias',
-                n.loc,
-                'Persistent aliases currently require a variable lens',
-            );
-        const b = this.lookup(env, n.text, n.loc);
-        if (b.scheme)
-            this.error(
-                'immutable-definition',
-                n.loc,
-                'Reusable definitions cannot be lens targets',
-            );
-        return b;
-    }
-    private letBody(
-        n: (Linear | Lens) & { type: 'let' },
-        env: Env,
-        isLens: boolean,
-        expected?: Hint,
-    ): Ty | View {
-        const sub = new Map(env);
-        const p: Pat =
-            n.pat.type === 'drop' && n.value.type === 'fn' && n.value.name
-                ? { type: 'id', text: n.value.name, loc: n.value.loc }
-                : n.pat;
-        if (n.value.type === 'lens' && n.value.lens.type !== 'id' && n.value.lens.type !== 'field')
-            return this.computedAlias(n, env, sub, p, isLens, expected);
-        if (n.value.type === 'lens') {
-            const b = this.alias(n.value.lens, env);
-            const type = this.ownership.get(b, n.loc);
-            this.use(n.value.lens, b, 'lens');
-            const before = this.ownership.state(b.root);
-            const borrow: Borrow = {
-                path: b.path,
-                parent: b.permit,
-                id: this.builder.borrow(),
-                at: n,
-                focus: n.borrowedOwner,
-            };
-            this.builder.borrows.push({
-                id: borrow.id,
-                node: this.builder.node(n),
-                place: b.root.place!,
-                path: [...b.path],
-                parent: b.permit?.id,
-            });
-            b.root.borrows.add(borrow);
-            this.ownership.transition('borrow-open', b, before);
-            const alias = {
-                ...b,
-                permit: borrow,
-                replaceable: n.borrowedOwner ? undefined : b.replaceable,
-            };
-            const scope = this.ownership.inScope();
-            this.pattern(p, type, sub, alias);
-            this.nominal.closeMatch([p], n.loc);
-            const end: Pending<Root> = {
-                what: 'a borrow',
-                holds: {
-                    root: b.root,
-                    path: b.path,
-                    name: this.ownership.places.get(b.root)?.name ?? 'a lens',
-                },
-            };
-            this.effects.pending.push(end);
-            const close = () => {
-                this.effects.endPending(end);
-                this.ownership.forget(scope);
-                // End the borrow before checking the owner's restored state.
-                const before = this.ownership.state(b.root);
-                b.root.borrows.delete(borrow);
-                if (!this.trapped) this.ownership.restored(b, n.loc);
-                if (n.value.type === 'lens')
-                    this.record(n.value.lens, flow(type, this.ownership.get(b, n.loc)));
-                this.ownership.transition('borrow-close', b, before);
-                this.builder.scopes.push({
-                    node: this.builder.node(n),
-                    bindings: names(p).map((name) => sub.get(name)!.id!),
-                    exit: this.trapped ? [] : [this.ownership.state(b.root)],
-                });
-            };
-            if (isLens) {
-                const view = this.lens(n.body as Lens, sub);
-                return {
-                    ...view,
-                    owned: undefined,
-                    holder: undefined,
-                    put: (t) => {
-                        view.put(t);
-                        close();
-                    },
-                };
-            }
-            const result = this.linear(n.body as Linear, sub, expected);
-            close();
-            return result;
-        }
-        const type = this.linear(n.value, env);
-        if (n.mut)
-            this.requireOwned(
-                n.value,
-                n.value.loc,
-                // `normalizeAssignments` binds an assigned value ahead of its assignment.
-                p.type === 'id' && p.text.startsWith('%')
-                    ? 'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first'
-                    : 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
-            );
-        const scope = this.ownership.inScope();
-        this.pattern(p, type, sub);
-        this.nominal.closeMatch([p], n.loc);
-        if (p.type === 'id')
-            sub.get(p.text)!.root.callsOnce = this.ownership.callsOnce.get(n.value);
-        // First-class functions are affine monotypes; only top-level definitions are reusable schemes.
-        const close = () => {
-            this.ownership.forget(scope);
-            this.builder.scopes.push({
-                node: this.builder.node(n),
-                bindings: names(p).map((name) => sub.get(name)!.id!),
-                exit: this.trapped
-                    ? []
-                    : names(p).map((name) => this.ownership.state(sub.get(name)!.root)),
-            });
-        };
-        if (isLens) {
-            const view = this.lens(n.body as Lens, sub);
-            return {
-                ...view,
-                owned: undefined,
-                holder: undefined,
-                put: (t) => {
-                    view.put(t);
-                    close();
-                },
-            };
-        }
-        const result = this.linear(n.body as Linear, sub, expected);
-        close();
-        return result;
-    }
-    private computedAlias(
-        n: (Linear | Lens) & { type: 'let' },
-        env: Env,
-        sub: Env,
-        p: Pat,
-        isLens: boolean,
-        expected?: Hint,
-    ): Ty | View {
-        if (n.value.type !== 'lens') throw new Error('Expected lens');
-        const view = this.lens(n.value.lens, env);
-        const read = view.read;
-        const focus = this.ownership.freshBinding(read);
-        // A match over a constructor lens names its scrutinee through a generated alias,
-        // which is only matched and restored with the same constructor. A user-written
-        // alias keeps the flag, so every whole-value use of it is checked.
-        if (!n.borrowedOwner && view.replaceable) focus.replaceable = view.replaceable;
-        focus.root.owners = view.provenance ?? view.targets;
-        focus.root.protectedOwners = view.targets;
-        focus.root.empty = view.empty?.map((p) => [...p]) ?? [];
-        const loan: Borrow = { path: [], id: this.builder.borrow() };
-        /** What ending this lens performs, whoever ends it. */
-        const effects = freshEffect();
-        if (view.owned && this.solver.lensOwnership(view.owned) === 'owned' && !n.borrowedOwner)
-            focus.root.ownedLens = { permit: loan, effects };
-        const protections = view.targets.map((target) => {
-            this.ownership.accessible(target, n.loc);
-            const borrow: Borrow = {
-                path: target.path,
-                parent: target.permit,
-                id: loan.id,
-                at: n,
-            };
-            target.root.borrows.add(borrow);
-            return { target, borrow };
-        });
-        this.builder.borrows.push({
-            id: loan.id,
-            node: this.builder.node(n),
-            place: focus.root.place!,
-            path: [],
-            owners: view.targets.map((b) => ({
-                place: b.root.place!,
-                path: [...b.path],
-                permit: b.permit?.id,
-            })),
-        });
-        focus.root.borrows.add(loan);
-        const scope = this.ownership.inScope();
-        // The focus is the lens's, which its end deals with.
-        const name = names(p)[0] ? `\`${names(p)[0]}\`` : 'a lens';
-        this.ownership.places.set(focus.root, { name, kept: true });
-        this.pattern(p, read, sub, { ...focus, permit: loan });
-        this.nominal.closeMatch([p], n.loc);
-        const end: Pending<Root> = {
-            what: 'a lens',
-            holds: { root: focus.root, path: [], name },
-            effects,
-        };
-        this.effects.pending.push(end);
-        const close = () => {
-            focus.root.borrows.delete(loan);
-            const final = this.ownership.ending(focus, n.loc);
-            if (!focus.root.moved) end.final = final;
-            protections.forEach(({ target, borrow }) => target.root.borrows.delete(borrow));
-            // The producer's cleanup is checked here wherever the lens ends.
-            this.effects.watch(end, () => this.effects.under(effects, () => view.put(final)));
-            // One that moved is its new holder's to end.
-            if (!focus.root.moved) this.effects.performsEnd(effects, n.loc);
-            this.ownership.forget(scope);
-            this.builder.scopes.push({
-                node: this.builder.node(n),
-                bindings: names(p).map((name) => sub.get(name)!.id!),
-                exit: [
-                    this.ownership.state(focus.root),
-                    ...view.targets.map((b) => this.ownership.state(b.root)),
-                ],
-            });
-        };
-        if (isLens) {
-            const result = this.lens(n.body as Lens, sub);
-            return {
-                ...result,
-                owned: undefined,
-                holder: undefined,
-                put: (type) => {
-                    result.put(type);
-                    close();
-                },
-            };
-        }
-        const result = this.linear(n.body as Linear, sub, expected);
-        close();
-        return result;
     }
     /** The name of the lens that a case with focus arms borrows. */
     private focusOwner(n: (Linear | Lens) & { type: 'case' }, env: Env): Binding {
@@ -4271,7 +4030,7 @@ export class Inferencer implements InferContext {
             },
         };
     }
-    private lens(n: Lens, env: Env): View {
+    lens(n: Lens, env: Env): View {
         let v: View;
         try {
             v = this.lensInner(n, env);
@@ -4304,7 +4063,7 @@ export class Inferencer implements InferContext {
         switch (n.type) {
             case 'field':
             case 'id': {
-                const b = this.alias(n, env);
+                const b = alias(this, n, env);
                 this.ownership.accessible(b, n.loc);
                 this.use(n, b, 'lens');
                 const self = this;
@@ -4350,7 +4109,7 @@ export class Inferencer implements InferContext {
             case 'index':
                 throw new Error('Vector index lenses are expanded before inference');
             case 'let':
-                return this.letBody(n, env, true) as View;
+                return letBody(this, n, env, true) as View;
             case 'case':
                 return this.lensCase(n, env);
             case 'constructor': {

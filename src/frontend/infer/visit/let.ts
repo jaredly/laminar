@@ -1,0 +1,241 @@
+import { names, type Lens, type Linear, type Pat } from '../../ast.ts';
+import { freshEffect } from '../../../effects.ts';
+import type { Pending } from '../../../unwind.ts';
+import type { Hint } from '../../hints.ts';
+import { flow, type Ty } from '../../types.ts';
+import type { Binding, Borrow, Env, Root, View } from '../context.ts';
+import type { InferVisitContext } from './context.ts';
+
+export function alias(ctx: InferVisitContext, n: Lens, env: Env): Binding {
+    if (n.type === 'field') return ctx.fieldPlace(n, env);
+    if (n.type !== 'id')
+        return ctx.error(
+            'unsupported-alias',
+            n.loc,
+            'Persistent aliases currently require a variable lens',
+        );
+    const b = ctx.lookup(env, n.text, n.loc);
+    if (b.scheme)
+        ctx.error('immutable-definition', n.loc, 'Reusable definitions cannot be lens targets');
+    return b;
+}
+export function letBody(
+    ctx: InferVisitContext,
+    n: (Linear | Lens) & { type: 'let' },
+    env: Env,
+    isLens: boolean,
+    expected?: Hint,
+): Ty | View {
+    const sub = new Map(env);
+    const p: Pat =
+        n.pat.type === 'drop' && n.value.type === 'fn' && n.value.name
+            ? { type: 'id', text: n.value.name, loc: n.value.loc }
+            : n.pat;
+    if (n.value.type === 'lens' && n.value.lens.type !== 'id' && n.value.lens.type !== 'field')
+        return computedAlias(ctx, n, env, sub, p, isLens, expected);
+    if (n.value.type === 'lens') {
+        const b = alias(ctx, n.value.lens, env);
+        const type = ctx.ownership.get(b, n.loc);
+        ctx.use(n.value.lens, b, 'lens');
+        const before = ctx.ownership.state(b.root);
+        const borrow: Borrow = {
+            path: b.path,
+            parent: b.permit,
+            id: ctx.builder.borrow(),
+            at: n,
+            focus: n.borrowedOwner,
+        };
+        ctx.builder.borrows.push({
+            id: borrow.id,
+            node: ctx.builder.node(n),
+            place: b.root.place!,
+            path: [...b.path],
+            parent: b.permit?.id,
+        });
+        b.root.borrows.add(borrow);
+        ctx.ownership.transition('borrow-open', b, before);
+        const aliased = {
+            ...b,
+            permit: borrow,
+            replaceable: n.borrowedOwner ? undefined : b.replaceable,
+        };
+        const scope = ctx.ownership.inScope();
+        ctx.pattern(p, type, sub, aliased);
+        ctx.nominal.closeMatch([p], n.loc);
+        const end: Pending<Root> = {
+            what: 'a borrow',
+            holds: {
+                root: b.root,
+                path: b.path,
+                name: ctx.ownership.places.get(b.root)?.name ?? 'a lens',
+            },
+        };
+        ctx.effects.pending.push(end);
+        const close = () => {
+            ctx.effects.endPending(end);
+            ctx.ownership.forget(scope);
+            // End the borrow before checking the owner's restored state.
+            const before = ctx.ownership.state(b.root);
+            b.root.borrows.delete(borrow);
+            if (!ctx.trapped) ctx.ownership.restored(b, n.loc);
+            if (n.value.type === 'lens')
+                ctx.record(n.value.lens, flow(type, ctx.ownership.get(b, n.loc)));
+            ctx.ownership.transition('borrow-close', b, before);
+            ctx.builder.scopes.push({
+                node: ctx.builder.node(n),
+                bindings: names(p).map((name) => sub.get(name)!.id!),
+                exit: ctx.trapped ? [] : [ctx.ownership.state(b.root)],
+            });
+        };
+        if (isLens) {
+            const view = ctx.lens(n.body as Lens, sub);
+            return {
+                ...view,
+                owned: undefined,
+                holder: undefined,
+                put: (t) => {
+                    view.put(t);
+                    close();
+                },
+            };
+        }
+        const result = ctx.linear(n.body as Linear, sub, expected);
+        close();
+        return result;
+    }
+    const type = ctx.linear(n.value, env);
+    if (n.mut)
+        ctx.requireOwned(
+            n.value,
+            n.value.loc,
+            // `normalizeAssignments` binds an assigned value ahead of its assignment.
+            p.type === 'id' && p.text.startsWith('%')
+                ? 'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first'
+                : 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
+        );
+    const scope = ctx.ownership.inScope();
+    ctx.pattern(p, type, sub);
+    ctx.nominal.closeMatch([p], n.loc);
+    if (p.type === 'id') sub.get(p.text)!.root.callsOnce = ctx.ownership.callsOnce.get(n.value);
+    // First-class functions are affine monotypes; only top-level definitions are reusable schemes.
+    const close = () => {
+        ctx.ownership.forget(scope);
+        ctx.builder.scopes.push({
+            node: ctx.builder.node(n),
+            bindings: names(p).map((name) => sub.get(name)!.id!),
+            exit: ctx.trapped
+                ? []
+                : names(p).map((name) => ctx.ownership.state(sub.get(name)!.root)),
+        });
+    };
+    if (isLens) {
+        const view = ctx.lens(n.body as Lens, sub);
+        return {
+            ...view,
+            owned: undefined,
+            holder: undefined,
+            put: (t) => {
+                view.put(t);
+                close();
+            },
+        };
+    }
+    const result = ctx.linear(n.body as Linear, sub, expected);
+    close();
+    return result;
+}
+function computedAlias(
+    ctx: InferVisitContext,
+    n: (Linear | Lens) & { type: 'let' },
+    env: Env,
+    sub: Env,
+    p: Pat,
+    isLens: boolean,
+    expected?: Hint,
+): Ty | View {
+    if (n.value.type !== 'lens') throw new Error('Expected lens');
+    const view = ctx.lens(n.value.lens, env);
+    const read = view.read;
+    const focus = ctx.ownership.freshBinding(read);
+    // A match over a constructor lens names its scrutinee through a generated alias,
+    // which is only matched and restored with the same constructor. A user-written
+    // alias keeps the flag, so every whole-value use of it is checked.
+    if (!n.borrowedOwner && view.replaceable) focus.replaceable = view.replaceable;
+    focus.root.owners = view.provenance ?? view.targets;
+    focus.root.protectedOwners = view.targets;
+    focus.root.empty = view.empty?.map((p) => [...p]) ?? [];
+    const loan: Borrow = { path: [], id: ctx.builder.borrow() };
+    /** What ending this lens performs, whoever ends it. */
+    const effects = freshEffect();
+    if (view.owned && ctx.solver.lensOwnership(view.owned) === 'owned' && !n.borrowedOwner)
+        focus.root.ownedLens = { permit: loan, effects };
+    const protections = view.targets.map((target) => {
+        ctx.ownership.accessible(target, n.loc);
+        const borrow: Borrow = {
+            path: target.path,
+            parent: target.permit,
+            id: loan.id,
+            at: n,
+        };
+        target.root.borrows.add(borrow);
+        return { target, borrow };
+    });
+    ctx.builder.borrows.push({
+        id: loan.id,
+        node: ctx.builder.node(n),
+        place: focus.root.place!,
+        path: [],
+        owners: view.targets.map((b) => ({
+            place: b.root.place!,
+            path: [...b.path],
+            permit: b.permit?.id,
+        })),
+    });
+    focus.root.borrows.add(loan);
+    const scope = ctx.ownership.inScope();
+    // The focus is the lens's, which its end deals with.
+    const name = names(p)[0] ? `\`${names(p)[0]}\`` : 'a lens';
+    ctx.ownership.places.set(focus.root, { name, kept: true });
+    ctx.pattern(p, read, sub, { ...focus, permit: loan });
+    ctx.nominal.closeMatch([p], n.loc);
+    const end: Pending<Root> = {
+        what: 'a lens',
+        holds: { root: focus.root, path: [], name },
+        effects,
+    };
+    ctx.effects.pending.push(end);
+    const close = () => {
+        focus.root.borrows.delete(loan);
+        const final = ctx.ownership.ending(focus, n.loc);
+        if (!focus.root.moved) end.final = final;
+        protections.forEach(({ target, borrow }) => target.root.borrows.delete(borrow));
+        // The producer's cleanup is checked here wherever the lens ends.
+        ctx.effects.watch(end, () => ctx.effects.under(effects, () => view.put(final)));
+        // One that moved is its new holder's to end.
+        if (!focus.root.moved) ctx.effects.performsEnd(effects, n.loc);
+        ctx.ownership.forget(scope);
+        ctx.builder.scopes.push({
+            node: ctx.builder.node(n),
+            bindings: names(p).map((name) => sub.get(name)!.id!),
+            exit: [
+                ctx.ownership.state(focus.root),
+                ...view.targets.map((b) => ctx.ownership.state(b.root)),
+            ],
+        });
+    };
+    if (isLens) {
+        const result = ctx.lens(n.body as Lens, sub);
+        return {
+            ...result,
+            owned: undefined,
+            holder: undefined,
+            put: (type) => {
+                result.put(type);
+                close();
+            },
+        };
+    }
+    const result = ctx.linear(n.body as Linear, sub, expected);
+    close();
+    return result;
+}
