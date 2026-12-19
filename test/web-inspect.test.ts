@@ -18,15 +18,14 @@ const inspectSource = (source: string, backend: Parameters<typeof inspectApplica
 
 it('selects TypeScript by default and runs only the REPL-capable backends', () => {
     expect(defaultBackend).toBe('ts');
-    expect(Object.keys(backends)).toEqual(['reference', 'c', 'ts', 'go', 'wasm', 'c-wasm32']);
+    expect(Object.keys(backends)).toEqual(['reference', 'c', 'ts', 'go', 'wasm']);
     const capable = (Object.keys(backends) as (keyof typeof backends)[]).filter(
         (backend): backend is ReplCellEngine => backends[backend].replCapable,
     );
     expect(capable).toEqual(['reference', 'ts', 'wasm']);
     expect(backends.reference).toMatchObject({ label: 'Reference interpreter' });
     for (const backend of capable) expect(replEngine(backend)).toBe(backend);
-    for (const backend of ['c', 'go', 'c-wasm32'] as const)
-        expect(replEngine(backend)).toBeUndefined();
+    for (const backend of ['c', 'go'] as const) expect(replEngine(backend)).toBeUndefined();
 });
 
 it('inspects on the reference backend without lowering or generated code', () => {
@@ -43,12 +42,11 @@ it('inspects on the reference backend without lowering or generated code', () =>
     expect(result.code).toBe('');
 });
 
-it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
+it('inspects the same source across C and Go emission profiles', () => {
     const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
     const c = inspectSource(source, 'c');
     const go = inspectSource(source, 'go');
-    const wasm = inspectSource(source, 'c-wasm32');
-    for (const result of [c, go, wasm]) {
+    for (const result of [c, go]) {
         expect(result.error).toBeUndefined();
         expect(result.typed).toStartWith('typed-ir 1');
         expect(result.typed).toContain(`unit ${rootDefinition('identity')}`);
@@ -58,7 +56,6 @@ it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
     }
     expect(c.code).toContain('#include');
     expect(go.code).toStartWith('package main');
-    expect(wasm.concrete).toContain('32bit little c11 emscripten-browser');
     expect(c.concrete).toContain('64bit little c11 native');
     expect(c.typed).toBe(go.typed);
 });
@@ -83,7 +80,7 @@ import { starterExamples as playgroundExamples } from '../web/starter-examples.t
 import { rootDefinition } from './root-identity.ts';
 for (const [name, sample] of Object.entries(playgroundExamples)) {
     it(`checks the ${name} playground example under every backend`, () => {
-        for (const backend of ['reference', 'c', 'go', 'c-wasm32', 'wasm', 'ts'] as const) {
+        for (const backend of ['reference', 'c', 'go', 'wasm', 'ts'] as const) {
             const result = inspectApplication(sample.source, backend);
             expect(result.error).toBeUndefined();
             expect(result.items.map((item) => item.name)).toEqual(
@@ -337,30 +334,21 @@ describe('thrown errors that arrive through a function a call is given', () => {
 describe('Direct Wasm inspection', () => {
     const hello = starterExamples.hello.source;
 
-    it('keeps the two Wasm selectors apart', () => {
+    it('keeps the Direct Wasm selector identity', () => {
         expect(backends.wasm).toMatchObject({ label: 'Direct Wasm', extension: 'wat' });
-        expect(backends['c-wasm32']).toMatchObject({ label: 'C · Wasm32', extension: 'c' });
         expect(backends.wasm.target.abi).toBe('wasm');
         expect(backends.wasm.target.runtime).toBe('wasm-browser');
-        expect(backends['c-wasm32'].target.abi).toBe('c11');
-        expect(backends['c-wasm32'].target.runtime).toBe('emscripten-browser');
     });
 
-    it('shows C for one selector and WAT for the other, over the same checked IR', () => {
+    it('shows WAT over the checked IR', () => {
         const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
-        const c = inspectSource(source, 'c-wasm32');
         const wat = inspectSource(source, 'wasm');
-        expect(c.error).toBeUndefined();
         expect(wat.error).toBeUndefined();
-        expect(c.code).toContain('#include');
-        expect(c.concrete).toContain('c11 emscripten-browser');
         expect(wat.code).toStartWith('(module');
         expect(wat.code).toContain('(export "main"');
         expect(wat.code).not.toContain('#include');
         expect(wat.concrete).toContain('concrete-ir 1');
         expect(wat.concrete).toContain('32bit little wasm wasm-browser');
-        expect(wat.typed).toBe(c.typed);
-        expect(wat.optimized).toBe(c.optimized);
     });
 
     it('inspects the Hello starter as a status entry and emits valid bytes', () => {
@@ -460,14 +448,6 @@ describe('platform applications emit native source', () => {
         expect(result.code).toContain('laminar_generated/bindings/bindings.go');
         expect(result.code).toContain('package ');
         expect(result.code).not.toContain('playground assembles none');
-    });
-
-    it('names the profiles a platform supports when it has no adapter for the backend', () => {
-        // demo-io has no Emscripten browser adapter, as on the CLI.
-        const result = inspectApplication(source, 'c-wasm32');
-        expect(result.error).toContain('unsupported-adapter');
-        expect(result.error).toContain('wasm-browser');
-        expect(result.typed).toContain('typed-ir 1');
     });
 
     it('still checks and emits TypeScript for the same program', () => {

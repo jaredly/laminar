@@ -4,7 +4,6 @@
 // buffers are compared; no browser is involved. Each product is built once and then driven
 // through the whole corpus, including repeated draws on one module instance.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
     cpSync,
@@ -29,12 +28,8 @@ import {
     type PlatformProjectRequest,
 } from '@/src/platform-project.ts';
 import { runArtifact } from '@/src/boundary/index.ts';
-import {
-    detectTarget,
-    detectTsBrowserTarget,
-    detectWasmBrowserTarget,
-} from '@/src/backend/host.ts';
-import { tsTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { detectTarget, detectTsBrowserTarget } from '@/src/backend/host.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import {
     baseConfig as base,
@@ -52,7 +47,6 @@ setDefaultTimeout(600_000);
 
 const examples = join(import.meta.dir, '../../examples/platforms');
 const hasC = backendAvailable('native');
-const hasWasm = spawnSync('emcc', ['--version']).status === 0;
 
 const roots: string[] = [];
 afterAll(() => {
@@ -113,21 +107,6 @@ const typescriptDriver = () =>
         )) as Driver;
     })());
 
-let wasmDriver: Promise<Driver> | undefined;
-let wasmDestination = '';
-const webAssemblyDriver = () =>
-    (wasmDriver ??= (async () => {
-        wasmDestination = join(root, 'build-wasm-browser');
-        const project = prepareProject(request('wasm-browser'));
-        const artifact = buildArtifact(project, {
-            destination: wasmDestination,
-            cache: { mode: 'disabled' },
-        });
-        expect(artifact.description.kind).toBe('browser-module');
-        const module = await import(pathToFileURL(join(wasmDestination, 'dist/index.js')).href);
-        return (await module.createImageDraw()) as Driver;
-    })());
-
 // ---------------------------------------------------------------------------------------------
 // Native reference pixels: decode the deterministic PNG the native host writes.
 
@@ -154,26 +133,20 @@ function nativePixels(args: string[], label: string): Uint8Array {
 // ---------------------------------------------------------------------------------------------
 
 describe('browser profiles without a toolchain', () => {
-    it('emits both browser products as modules, never as runnable executables', () => {
-        for (const [target, resolve] of [
-            ['ts-browser', () => tsTarget('phase5-stage5', { features: ['browser'] })],
-            ['wasm-browser', () => wasm32Emscripten('phase5-stage5', 'emscripten-browser')],
-        ] as const) {
-            const project = prepareProject(request(target, { resolveTarget: resolve }));
-            expect(project.product).toBe('embedded');
-            const emitted = emitProject(project);
-            expect(emitted.recipe.output).toBe('module');
-            expect(emitted.recipe.kind).toBe(target);
-            const paths = emitted.files.map((f) => f.path);
-            if (target === 'ts-browser') {
-                expect(paths).toContain('laminar_generated/program.ts');
-                expect(paths).toContain('laminar_generated/schema/config.ts');
-            } else {
-                expect(paths).toContain('generated/bindings.h');
-                expect(paths).toContain('laminar_generated/schema/config.js');
-            }
-            expect(() => runProject(project)).toThrow(/embedding host/);
-        }
+    it('emits the browser product as a module, never as a runnable executable', () => {
+        const project = prepareProject(
+            request('ts-browser', {
+                resolveTarget: () => tsTarget('phase5-stage5', { features: ['browser'] }),
+            }),
+        );
+        expect(project.product).toBe('embedded');
+        const emitted = emitProject(project);
+        expect(emitted.recipe.output).toBe('module');
+        expect(emitted.recipe.kind).toBe('ts-browser');
+        const paths = emitted.files.map((f) => f.path);
+        expect(paths).toContain('laminar_generated/program.ts');
+        expect(paths).toContain('laminar_generated/schema/config.ts');
+        expect(() => runProject(project)).toThrow(/embedding host/);
     });
 
     it('distinguishes the browser TypeScript target from ts-node by its feature', () => {
@@ -193,46 +166,11 @@ describe('browser profiles without a toolchain', () => {
                 ),
             ),
         ).toThrow(/ts-browser needs/);
-        expect(() =>
-            emitProject(
-                prepareProject(
-                    request('wasm-browser', {
-                        resolveTarget: () => wasm32Emscripten('phase5-stage5'),
-                    }),
-                ),
-            ),
-        ).toThrow(/wasm-browser needs/);
-    });
-
-    it('declares the repeatable entry policy only for browser products', () => {
-        const generate = (target: string, resolve: () => any) => {
-            const emitted = emitProject(
-                prepareProject(request(target, { resolveTarget: resolve })),
-            );
-            return emitted.files.find((f) => f.path === 'generated/bindings.c')?.text ?? '';
-        };
-        const wasm = generate('wasm-browser', () => wasm32Emscripten('x', 'emscripten-browser'));
-        const native = generate('native', () => detectTarget('native'));
-        expect(wasm).toContain('failed ? LM_STATE_FAILED : LM_STATE_READY');
-        expect(native).toContain('failed ? LM_STATE_FAILED : LM_STATE_FINISHED');
-    });
-
-    it('stages the same schema artifact fingerprint for every adapter', () => {
-        const fingerprints = [
-            ['ts-browser', () => tsTarget('x', { features: ['browser'] })],
-            ['wasm-browser', () => wasm32Emscripten('x', 'emscripten-browser')],
-        ].map(([target, resolve]) =>
-            prepareProject(
-                request(target as string, { resolveTarget: resolve as () => any }),
-            ).resolvedSchemas.map((s) => s.fingerprint),
-        );
-        expect(fingerprints[0]).toEqual(fingerprints[1]);
     });
 });
 
 const products: [string, () => Promise<Driver>, boolean][] = [
     ['ts-browser', typescriptDriver, true],
-    ['wasm-browser', webAssemblyDriver, hasWasm],
 ];
 
 for (const [label, load, available] of products) {
@@ -356,28 +294,6 @@ for (const [label, load, available] of products) {
     });
 }
 
-describe.skipIf(!hasWasm)('wasm-browser bundle', () => {
-    it('is a self-contained ES module tree with no executable', async () => {
-        await webAssemblyDriver();
-        const description = JSON.parse(
-            readFileSync(join(wasmDestination, 'artifact.json'), 'utf8'),
-        );
-        const paths: string[] = description.files.map((f: { path: string }) => f.path);
-        for (const wanted of [
-            'dist/index.js',
-            'dist/program.js',
-            'dist/program.wasm',
-            'dist/schema/config.js',
-        ])
-            expect(paths).toContain(wanted);
-        expect(description.files.some((f: { role: string }) => f.role === 'executable')).toBe(
-            false,
-        );
-        expect(description.execution).toBeUndefined();
-        expect(runArtifact(wasmDestination as never, {}).ok).toBe(false);
-    });
-});
-
 describe('ts-browser bundle', () => {
     it('is an ES module tree with no executable and DOM-typed form adapter', async () => {
         await typescriptDriver();
@@ -402,5 +318,3 @@ describe('ts-browser bundle', () => {
         expect(artifact.description.kind).toBe('browser-module');
     });
 });
-
-void detectWasmBrowserTarget;

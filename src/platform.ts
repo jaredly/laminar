@@ -326,11 +326,9 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
                 typeof x.id === 'string' &&
                 [
                     'c-native',
-                    'emscripten-node',
                     'go-native',
                     'ts-node',
                     'ts-browser',
-                    'wasm-browser',
                     'wasm-direct-node',
                     'wasm-direct-browser',
                 ].includes(x.profile) &&

@@ -123,7 +123,7 @@ describe('recursive types: gate', () => {
         expect(boundary.wireTypes.cyclic.size).toBeGreaterThan(0);
         // The TypeScript profiles (stage 4), the C profiles (stage 7) and the Go profile (stage 8)
         // convert it; see ts-recursive, c-recursive and go-recursive.test.ts for the emitted code.
-        for (const profile of ['c-native', 'emscripten-node', 'wasm-browser', 'go-native'] as const)
+        for (const profile of ['c-native', 'go-native'] as const)
             expect(() =>
                 emitBoundary({ ...boundary, profile }, defaultBoundaryTargets),
             ).not.toThrow();

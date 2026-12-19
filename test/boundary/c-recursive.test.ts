@@ -16,19 +16,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import {
-    assembleArtifact,
-    emitBoundary,
-    localToolchainResolver,
-    memoryInputMaterializer,
-    runArtifact,
-    type EmittedBoundary,
-} from '@/src/boundary/index.ts';
+import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
-import { LM_WASM_RECURSIVE_STACK_BYTES, LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
-import { detectTarget } from '@/src/backend/host.ts';
-import { wasm32Emscripten } from '@/src/backend/target.ts';
+import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from './helpers.ts';
 
@@ -122,11 +113,7 @@ const EXPORTS = [
     'grow',
 ];
 
-function emitCorpus(
-    optimize: boolean,
-    profile: 'c-native' | 'emscripten-node' | 'wasm-browser' = 'c-native',
-    assemble = false,
-): EmittedBoundary {
+function emitCorpus(optimize: boolean): EmittedBoundary {
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Lookup\n()', '/Lookup.lm': HOST_MODULE },
@@ -136,24 +123,8 @@ function emitCorpus(
             ownerId: 'fixture',
         })),
         exports: EXPORTS.map((name) => ({ name })),
-        profile,
-        target: assemble
-            ? detectTarget('wasm32')
-            : profile === 'c-native'
-              ? cNativeTarget
-              : wasm32Emscripten(
-                    'test',
-                    profile === 'wasm-browser' ? 'emscripten-browser' : 'emscripten-node',
-                ),
-        ...(assemble
-            ? {
-                  assembly: {
-                      root: '/assembly',
-                      profile,
-                      declaration: { sources: ['host/c/main.c'] },
-                  },
-              }
-            : {}),
+        profile: 'c-native',
+        target: cNativeTarget,
     });
     fixture.spec.bindings = {
         kind: 'parsed',
@@ -1212,23 +1183,6 @@ fn run(n) { Lookup.step(n) }
     });
 });
 
-describe('C recursive types: profiles generated from C', () => {
-    it('emscripten-node and wasm-browser publish the same API as c-native', () => {
-        const native = emitCorpus(true);
-        const text = (e: EmittedBoundary, path: string) =>
-            e.files.find((f) => f.path === path)!.text;
-        for (const profile of ['emscripten-node', 'wasm-browser'] as const) {
-            const emitted = emitCorpus(true, profile);
-            expect(text(emitted, 'generated/bindings.h')).toBe(
-                text(native, 'generated/bindings.h'),
-            );
-            expect(text(emitted, 'generated/program.c')).toContain(
-                'if (depth >= LM_WIRE_MAX_DEPTH)',
-            );
-        }
-    });
-});
-
 describe('C recursive types: conformance under sanitizers', () => {
     for (const optimize of [false, true])
         it(`converts recursive values in both directions (optimized=${optimize})`, () => {
@@ -1263,59 +1217,5 @@ describe('C recursive types: conformance under sanitizers', () => {
                     UBSAN_OPTIONS: 'print_stacktrace=1',
                 }),
             ).toBe('OK counted\n');
-        });
-});
-
-const hasEmcc = spawnSync('emcc', ['--version']).status === 0;
-if (!hasEmcc) {
-    if (process.env.LAMINAR_REQUIRE_C_RECURSIVE)
-        throw Error(
-            'LAMINAR_REQUIRE_C_RECURSIVE: emscripten-node is unavailable (no emcc on PATH)',
-        );
-    console.warn('[c-recursive] UNAVAILABLE emscripten-node: no emcc on PATH. Not run.');
-}
-
-describe('C recursive types: Emscripten (the same converters, 32-bit, an assembled artifact)', () => {
-    it('links with a stack that holds the depth cap, only for a recursive boundary', () => {
-        for (const profile of ['emscripten-node', 'wasm-browser'] as const) {
-            const recipe = emitCorpus(true, profile).recipe;
-            expect(recipe.stackBytes).toBe(LM_WASM_RECURSIVE_STACK_BYTES);
-        }
-        expect(emitCorpus(true, 'c-native').recipe.stackBytes).toBeUndefined();
-    });
-
-    for (const optimize of [false, true])
-        it(`runs the corpus under Node (optimized=${optimize})`, () => {
-            if (!hasEmcc) return;
-            const emitted = emitCorpus(optimize, 'emscripten-node', true);
-            const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
-            const destination = join(
-                mkdtempSync(join(tmpdir(), 'boundary-c-recursive-em-')),
-                'artifact',
-            );
-            roots.push(dirname(destination));
-            const result = assembleArtifact(emitted, {
-                destination,
-                inputs: memoryInputMaterializer({
-                    files: [
-                        {
-                            path: 'host/c/main.c',
-                            bytes: new TextEncoder().encode(HOST(declaredTypes(header))),
-                        },
-                    ],
-                }),
-                resolver: localToolchainResolver,
-                environment: {
-                    PATH: process.env.PATH ?? '',
-                    HOME: process.env.HOME ?? '',
-                    TMPDIR: process.env.TMPDIR ?? tmpdir(),
-                } as NodeJS.ProcessEnv,
-                optimization: optimize ? 2 : 0,
-            });
-            if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
-            const ran = runArtifact(result.value, { environment: process.env });
-            if (!ran.ok) throw Error(JSON.stringify(ran.diagnostics, null, 2));
-            if (ran.status !== 0) throw Error(`exit ${ran.status}\n${ran.stdout}\n${ran.stderr}`);
-            expect(ran.stdout).toBe('OK\n');
         });
 });

@@ -9,7 +9,7 @@ import { canonicalJson } from '@/src/boundary/index.ts';
 import { stableHash } from '@/src/stable-hash.ts';
 import { emitArtifact, prepareProject, schemaFingerprints } from '@/src/platform-project.ts';
 import { schemaEncodingVersion, schemaTransportVersion } from '@/src/schema-shapes.ts';
-import { tsTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 import {
     MAIN,
@@ -30,7 +30,6 @@ afterAll(() => {
 const resolvers = {
     native: () => cNativeTarget,
     'ts-browser': () => tsTarget('phase5-cache', { features: ['browser'] }),
-    'wasm-browser': () => wasm32Emscripten('phase5-cache', 'emscripten-browser'),
 } as const;
 type Adapter = keyof typeof resolvers;
 const adapters = Object.keys(resolvers) as Adapter[];
@@ -86,12 +85,10 @@ function emitWith(adapter: Adapter, options: Parameters<typeof rewriteWorkspace>
 const SCHEMA_FILE: Record<Adapter, string | undefined> = {
     native: undefined, // native inventories stage no JavaScript artifact but are keyed by the fingerprint
     'ts-browser': 'laminar_generated/schema/config.ts',
-    'wasm-browser': 'laminar_generated/schema/config.js',
 };
 const PROGRAM_FILE: Record<Adapter, string> = {
     native: 'generated/program.c',
     'ts-browser': 'laminar_generated/program.ts',
-    'wasm-browser': 'generated/program.c',
 };
 
 const changed = (before: Emitted, after: Emitted, path: string) =>

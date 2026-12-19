@@ -10,7 +10,7 @@ import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { buildCompiled, checkSource, compileSource } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { policyFor, type Mode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
@@ -320,7 +320,7 @@ const programs: [name: string, source: string, result: unknown][] = [
 
 const specialized = (source: string) => {
     const program = checkSource(source);
-    return specializeProgram(program, wasm32Emscripten('test'), [
+    return specializeProgram(program, cTestTarget('test'), [
         { unit: program.units.at(-1)!.id, arguments: [] },
     ]).program;
 };
@@ -364,7 +364,7 @@ describe('row records: native execution', () => {
     /** Natively an empty record is the unit tuple, and prints as one. */
     const printed = (v: unknown): unknown =>
         Array.isArray(v) ? (v.length ? v.map(printed) : null) : v;
-    for (const target of ['native', 'wasm32', 'go'] as const)
+    for (const target of ['native', 'go'] as const)
         (executionEnabled(target) ? it : it.skip).each(programs)(
             `${target}: %s`,
             (_, source, result) => {

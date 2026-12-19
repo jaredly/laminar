@@ -18,7 +18,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BackendDiagnostic, targetKey, wasmTarget } from '@/src/backend/target.ts';
-import { wasm32Emscripten } from '@/src/backend/target.ts';
 import {
     conventionsFor,
     isBrowserProfile,
@@ -94,11 +93,9 @@ const cli = (args: string[]) =>
     });
 
 describe('wasm-direct-browser: profile and target identity', () => {
-    test('routing pins all four wasm spellings apart', () => {
+    test('routing pins both direct wasm spellings apart', () => {
         expect(profileForTarget('wasm')).toBe('wasm-direct-node');
         expect(profileForTarget('wasm-direct-browser')).toBe('wasm-direct-browser');
-        expect(profileForTarget('wasm-browser')).toBe('wasm-browser');
-        expect(profileForTarget('wasm32')).toBe('emscripten-node');
         expect(() => profileForTarget('wasm-direct')).toThrow(/wasm-direct-browser/);
     });
 
@@ -110,7 +107,7 @@ describe('wasm-direct-browser: profile and target identity', () => {
         expect(isTsProfile(browser)).toBe(false);
         expect(isDirectWasmProfile('wasm-direct-node')).toBe(true);
         expect(isBrowserProfile('wasm-direct-node')).toBe(false);
-        for (const other of ['wasm-browser', 'ts-browser', 'ts-node', 'c-native'] as const)
+        for (const other of ['ts-browser', 'ts-node', 'c-native'] as const)
             expect(isDirectWasmProfile(other)).toBe(false);
         // Browser products are embedded and repeatable by default.
         expect(conventionsFor(browser).entryPolicy).toBe('repeatable');
@@ -124,9 +121,8 @@ describe('wasm-direct-browser: profile and target identity', () => {
             targetKey(direct),
             targetKey(wasmTarget()),
             targetKey(wasmTarget({ runtime: 'wasm-browser' })),
-            targetKey(wasm32Emscripten('check-only', 'emscripten-browser')),
         ]);
-        expect(keys.size).toBe(4);
+        expect(keys.size).toBe(3);
         expect(contractCheckTarget('wasm-direct-browser')).toEqual(direct);
         // A browser page has no stdin: the feature is refused rather than ignored.
         expect(() => wasmTarget({ runtime: 'wasm-direct-browser', stdin: true })).toThrow(

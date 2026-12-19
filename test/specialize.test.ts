@@ -2,11 +2,11 @@ import { expect, it } from 'bun:test';
 import { typedProgram as parse } from './backend/typed-program.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { irCon } from '../src/typed-ir/typed-ir.ts';
 
-const target = wasm32Emscripten('test');
+const target = cTestTarget('test');
 const run = (source: string) => {
     const p = parse(source);
     return specializeProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);

@@ -3,7 +3,6 @@
 // configuration validation, pixels and bounds behavior, ordinary and optimized, with strict and
 // deferred type errors, and with repeated draws where the product is repeatable.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +14,7 @@ import {
 } from '@/src/platform-project.ts';
 import { runArtifact } from '@/src/boundary/index.ts';
 import { detectTarget } from '@/src/backend/host.ts';
-import { tsTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import {
@@ -34,7 +33,6 @@ setDefaultTimeout(600_000);
 
 const hasC = backendAvailable('native');
 const hasGo = backendAvailable('go');
-const hasWasm = spawnSync('emcc', ['--version']).status === 0;
 
 const sha = (bytes: Uint8Array | Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -50,7 +48,6 @@ const resolvers = {
     native: () => detectTarget('native'),
     go: () => detectTarget('go'),
     'ts-browser': () => tsTarget('phase5-conformance', { features: ['browser'] }),
-    'wasm-browser': () => wasm32Emscripten('phase5-conformance', 'emscripten-browser'),
 } as const;
 type Adapter = keyof typeof resolvers;
 
@@ -258,7 +255,7 @@ type Driver = { draw(target: ReturnType<typeof surface>['target'], config: unkno
 const summary = (result: DrawResult) =>
     result.ok ? 'ok' : (result.errors ?? []).map((e) => `${e.code}:${e.path.join('.')}`).join(',');
 
-const loaders: Record<'ts-browser' | 'wasm-browser', () => Promise<Driver>> = {
+const loaders: Record<'ts-browser', () => Promise<Driver>> = {
     'ts-browser': async () => {
         const destination = join(main.root, 'build-ts-browser');
         buildArtifact(prepareProject(request('ts-browser')), {
@@ -267,25 +264,16 @@ const loaders: Record<'ts-browser' | 'wasm-browser', () => Promise<Driver>> = {
         });
         return await import(pathToFileURL(join(destination, 'dist/host/ts-browser/index.js')).href);
     },
-    'wasm-browser': async () => {
-        const destination = join(main.root, 'build-wasm-browser');
-        buildArtifact(prepareProject(request('wasm-browser')), {
-            destination,
-            cache: { mode: 'disabled' },
-        });
-        const module = await import(pathToFileURL(join(destination, 'dist/index.js')).href);
-        return await module.createImageDraw();
-    },
 };
 const drivers = new Map<string, Promise<Driver>>();
-const driverFor = (label: 'ts-browser' | 'wasm-browser') => {
+const driverFor = (label: 'ts-browser') => {
     let driver = drivers.get(label);
     if (!driver) drivers.set(label, (driver = loaders[label]()));
     return driver;
 };
 
-for (const label of ['ts-browser', 'wasm-browser'] as const) {
-    describe.skipIf(label === 'wasm-browser' && !hasWasm)(`${label} conformance`, () => {
+for (const label of ['ts-browser'] as const) {
+    describe(`${label} conformance`, () => {
         it('draws the corpus to the agreed pixel hashes', async () => {
             const driver = await driverFor(label);
             for (const entry of validCases) {

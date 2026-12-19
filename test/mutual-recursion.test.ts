@@ -21,7 +21,7 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import {
     irCon,
     type Instruction,
@@ -947,7 +947,7 @@ const lowered = (source: string, policy: Policy = pureMode): TypedProgram => {
         checker.platformSelection?.authority,
     );
 };
-const target = wasm32Emscripten('test');
+const target = cTestTarget('test');
 const specialize = (program: TypedProgram) =>
     specializeProgram(program, target, [
         { unit: program.units.findLast((u) => !u.definition)!.id, arguments: [] },
@@ -1399,21 +1399,6 @@ describe('mutual recursion on the backends', () => {
                 () => expectRun(backend, sample.source, { expected: sample.expected }),
                 120_000,
             );
-        (executionEnabled('wasm32') ? it : it.skip)(
-            `wasm: ${sample.name}`,
-            async () => {
-                const { code } = compileSource(sample.source, {
-                    target: detectTarget('wasm32'),
-                });
-                await buildAndRun(code, {
-                    compiler: 'emcc',
-                    wasm: true,
-                    expected: [sample.expected],
-                    output: '',
-                });
-            },
-            120_000,
-        );
     }
 });
 

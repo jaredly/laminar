@@ -1,6 +1,6 @@
 import { legacyEffectAliases as compatibilityEffectAliases } from './platforms/test-host.ts';
 import { describe, expect, it } from 'bun:test';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { checkProgram, MemoryModuleHost } from './module-check.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
@@ -150,7 +150,7 @@ impl Lib {
 describe('specialization', () => {
     const specialize = (source: string) => {
         const program = check(source);
-        return specializeProgram(program, wasm32Emscripten('test'), [
+        return specializeProgram(program, cTestTarget('test'), [
             { unit: program.units.at(-1)!.id, arguments: [] },
         ]);
     };

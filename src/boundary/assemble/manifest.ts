@@ -10,7 +10,6 @@ import type {
     AssemblyInput,
     AssemblyTSBrowserSection,
     AssemblyTSNodeSection,
-    AssemblyWasmBrowserSection,
     AssemblyWasmDirectNodeSection,
     BoundaryDiagnostic,
     BoundaryProfile,
@@ -422,47 +421,6 @@ const tsSection = (
 };
 
 /**
- * A wasm-browser assembly is a c-native assembly (sources, roots, assets) plus the host
- * JavaScript `module` directory and its `entry` wrapper.
- */
-const wasmBrowserSection = (
-    table: { readonly [k: string]: JsonValue },
-    diagnostics: BoundaryDiagnostic[],
-): AssemblyWasmBrowserSection => {
-    const { module: rawModule, entry: rawEntry, ...cTable } = table;
-    const where = 'the wasm-browser assembly';
-    const c = cSection(cTable, diagnostics);
-    const moduleText = asString(
-        requireField(table, 'module', where, diagnostics),
-        'module',
-        where,
-        diagnostics,
-    );
-    const module = moduleText
-        ? (() => {
-              const normalized = normalizeRootPath(moduleText);
-              if (isPathProblem(normalized)) {
-                  diagnostics.push(pathProblemDiagnostic(normalized, `${where}.module`));
-                  return undefined;
-              }
-              return normalized;
-          })()
-        : undefined;
-    const entryText = asString(
-        requireField(table, 'entry', where, diagnostics),
-        'entry',
-        where,
-        diagnostics,
-    );
-    const entry = entryText
-        ? normalizePathField(entryText, `${where}.entry`, diagnostics)
-        : undefined;
-    void rawModule;
-    void rawEntry;
-    return { ...c, kind: 'wasm-browser', module: module ?? '', entry: entry ?? '' };
-};
-
-/**
  * Validate the selected adapter's assembly declaration for the selected profile. The declaration
  * is unvalidated JSON data; `bindings` is coordinator-assigned and never read from it.
  */
@@ -484,21 +442,19 @@ export function validateAssemblyDeclaration(
         );
     const diagnostics: BoundaryDiagnostic[] = [];
     const section =
-        profile === 'c-native' || profile === 'emscripten-node'
+        profile === 'c-native'
             ? cSection(declaration, diagnostics)
-            : profile === 'wasm-browser'
-              ? wasmBrowserSection(declaration, diagnostics)
-              : profile === 'go-native'
-                ? goSection(declaration, diagnostics)
-                : tsSection(
-                      declaration,
-                      diagnostics,
-                      profile === 'ts-browser'
-                          ? 'ts-browser'
-                          : isDirectWasmProfile(profile)
-                            ? (profile as 'wasm-direct-node' | 'wasm-direct-browser')
-                            : 'ts-node',
-                  );
+            : profile === 'go-native'
+              ? goSection(declaration, diagnostics)
+              : tsSection(
+                    declaration,
+                    diagnostics,
+                    profile === 'ts-browser'
+                        ? 'ts-browser'
+                        : isDirectWasmProfile(profile)
+                          ? (profile as 'wasm-direct-node' | 'wasm-direct-browser')
+                          : 'ts-node',
+                );
     if (diagnostics.length) return invalid(...diagnostics);
     let bindings: string | undefined;
     if (assembly.bindings !== undefined) {
@@ -520,7 +476,7 @@ export function defaultAssemblySection(
     profile: BoundaryProfile,
     assets: readonly AssemblyAsset[],
 ): ValidatedAssemblySection {
-    if (profile === 'c-native' || profile === 'emscripten-node')
+    if (profile === 'c-native')
         return {
             schemaVersion: 1,
             profile,
@@ -529,20 +485,6 @@ export function defaultAssemblySection(
                 sources: [],
                 sourceRoots: [],
                 includeRoots: [],
-                assets: [...assets],
-            },
-        };
-    if (profile === 'wasm-browser')
-        return {
-            schemaVersion: 1,
-            profile,
-            section: {
-                kind: 'wasm-browser',
-                sources: [],
-                sourceRoots: [],
-                includeRoots: [],
-                module: '.',
-                entry: 'index.js',
                 assets: [...assets],
             },
         };

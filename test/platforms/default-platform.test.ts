@@ -40,7 +40,6 @@ Console.print("\${add5(width())}, \${fib(5)}")
 Console.write("終")
 `;
 const expected = 'résultat: 25, 15\n終';
-const hasEmscripten = !!Bun.which('emcc') && !!Bun.which('node');
 
 for (const [target, available] of [
     ['reference', true],
@@ -49,7 +48,6 @@ for (const [target, available] of [
     ['native', backendAvailable('native')],
     ['go', backendAvailable('go')],
     ['ts', true],
-    ['wasm32', hasEmscripten],
 ] as const) {
     it.skipIf(!available)(
         `runs the implicit default platform on ${target}`,
@@ -66,7 +64,6 @@ for (const [target, available] of [
 
 for (const [target, entry, available] of [
     ['ts-browser', 'dist/host/ts-browser/index.js', !!Bun.which('node')],
-    ['wasm-browser', 'dist/index.js', hasEmscripten],
 ] as const) {
     it.skipIf(!available)(
         `builds and executes the ${target} browser product`,
@@ -219,7 +216,7 @@ it('allows an explicit import without colliding with the auto-import', () => {
 
 it('checks a default-platform application without a target toolchain', () => {
     const file = app('tool-free', 'Console.print("checked")');
-    for (const target of ['native', 'go', 'wasm32']) {
+    for (const target of ['native', 'go']) {
         const result = spawnSync(process.execPath, [command, 'check', file, '--target', target], {
             encoding: 'utf8',
             cwd: root,

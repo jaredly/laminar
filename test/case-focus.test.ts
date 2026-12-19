@@ -10,7 +10,7 @@ import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { concreteBlocks } from '../src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 
@@ -151,7 +151,7 @@ describe('verification', () => {
 describe('concrete form', () => {
     const concrete = (source: string) => {
         const p = focused(source);
-        return compileConcreteProgram(p, wasm32Emscripten('test'), [
+        return compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
     };
@@ -190,7 +190,7 @@ describe('concrete form', () => {
 describe('generated code', () => {
     const compile = (source: string) => {
         const p = focused(source);
-        return compileConcreteProgram(p, wasm32Emscripten('test'), [
+        return compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
     };

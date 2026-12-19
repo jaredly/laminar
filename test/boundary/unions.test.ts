@@ -106,7 +106,7 @@ describe('structural unions: gate', () => {
         expect(() => emitBoundary(boundary, defaultBoundaryTargets)).not.toThrow(
             /not yet implemented/,
         );
-        for (const profile of ['emscripten-node', 'wasm-browser', 'go-native'] as const)
+        for (const profile of ['go-native'] as const)
             expect(() =>
                 emitBoundary({ ...boundary, profile }, defaultBoundaryTargets),
             ).not.toThrow(/not yet implemented/);

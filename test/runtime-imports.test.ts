@@ -6,7 +6,8 @@ import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { linearNatives } from '../src/linear-ir/lower-linear.ts';
 import { compileLinear, compileTs } from './backend/checked-source.ts';
@@ -24,7 +25,7 @@ import { referenceRun } from './backend/reference-run.ts';
 import { runTestHost } from './platforms/test-host.ts';
 import { Solver, fn, plain, reads, con } from '../src/frontend/types.ts';
 
-const compile = (source: string, target = wasm32Emscripten('test')) => {
+const compile = (source: string, target = cTestTarget('test')) => {
     const p = typedProgram(checkedEntry(source));
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);
 };
@@ -169,7 +170,7 @@ it('diagnoses unknown imports and missing capabilities', () => {
     expect(() => requireImport('native/launch', 'c')).toThrow(
         'No runtime import registered for launch',
     );
-    const browser = wasm32Emscripten('test', 'emscripten-browser');
+    const browser = cTestTarget('test');
     expect(() => emitC(compile('heapsize()', browser))).not.toThrow();
 });
 

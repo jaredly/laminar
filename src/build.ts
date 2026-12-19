@@ -52,26 +52,22 @@ export function buildCompiled(
         );
         return { command: output, args: [], directory };
     }
-    const wasm = target.toolchain.compiler === 'emscripten';
     const input = join(directory, 'program.c'),
-        output = join(directory, wasm ? 'program.js' : 'program');
+        output = join(directory, 'program');
     writeFileSync(input, compiled.code);
-    const compiler = wasm ? 'emcc' : target.toolchain.compiler;
+    const compiler = target.toolchain.compiler;
     const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
     args.push(options.optimize ? '-O2' : '-O0', input, '-o', output, '-lm');
-    if (options.sanitize && !wasm)
+    if (options.sanitize)
         args.push(
             '-fsanitize=address,undefined',
             '-fno-omit-frame-pointer',
             '-fno-sanitize-recover=all',
         );
-    if (wasm) args.push('-sENVIRONMENT=node', '-sEXIT_RUNTIME=1');
-    // Host SDK include injection breaks Emscripten and bypasses system-header treatment.
     const env = { ...process.env };
     delete env.CPATH;
     delete env.C_INCLUDE_PATH;
     delete env.CPLUS_INCLUDE_PATH;
-    if (wasm) delete env.SDKROOT;
     writeFileSync(join(directory, 'build.json'), JSON.stringify({ compiler, args, target }));
     cachedBuildSync(
         {
@@ -82,14 +78,11 @@ export function buildCompiled(
             flags: args.map((a) => (a === input ? '<input>' : a === output ? '<output>' : a)),
             env,
             output,
-            bypass: wasm,
         },
         () => {
             const result = spawnSync(compiler, args, { encoding: 'utf8', env });
             if (result.status !== 0) fail(compiler, result.error?.message ?? result.stderr);
         },
     );
-    return wasm
-        ? { command: 'node', args: [output], directory }
-        : { command: output, args: [], directory };
+    return { command: output, args: [], directory };
 }

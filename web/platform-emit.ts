@@ -19,7 +19,6 @@ import type { Backend } from './backends.ts';
 const profiles: Partial<Record<Backend, BoundaryProfile>> = {
     c: 'c-native',
     go: 'go-native',
-    'c-wasm32': 'wasm-browser',
 };
 
 export type PlatformEmission = {

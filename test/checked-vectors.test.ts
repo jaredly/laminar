@@ -2,7 +2,8 @@ import { expect, it } from 'bun:test';
 import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 const samples = [
     [
@@ -49,7 +50,7 @@ for (const [name, body, expected] of samples) {
     const result = { kind: 'variant', name: 'Some', items: [expected] };
     it(`checks and executes vector ${name}`, () => {
         expect<unknown>(executeTypedProgram(checkSource(total))).toEqual(result);
-        for (const target of [goTarget('test'), wasm32Emscripten('test')])
+        for (const target of [goTarget('test'), cTestTarget('test')])
             expect(compileSource(total, { target }).code.length).toBeGreaterThan(0);
     });
     for (const backend of selectedBackends().filter((b) => b !== 'reference'))
@@ -81,6 +82,6 @@ fn apply(f, ~s) { f(~s) }
  try { let s = ~Vector.slice(0, 2, ~v)
  apply(Vector.size, ~s) } catch { InvalidSlice(_) -> -1 } }`;
     expect(executeTypedProgram(checkSource(source))).toBe(2);
-    for (const target of [goTarget('test'), wasm32Emscripten('test')])
+    for (const target of [goTarget('test'), cTestTarget('test')])
         expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
 });

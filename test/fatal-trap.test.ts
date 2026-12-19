@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BackendDiagnostic, goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { BackendDiagnostic, goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
@@ -287,7 +288,7 @@ const trappingFunction = (): TypedProgram => {
     });
     return program;
 };
-const concrete = (program: TypedProgram, target = wasm32Emscripten('test'), optimize = true) =>
+const concrete = (program: TypedProgram, target = cTestTarget('test'), optimize = true) =>
     compileConcreteProgram(program, target, [{ unit: 'entry', arguments: [] }], {
         optimization: { optimize },
     });
@@ -327,7 +328,7 @@ describe('fatal typed IR traps', () => {
         const program = joined();
         verifyTypedProgram(program);
         for (const optimize of [false, true]) {
-            const lowered = concrete(program, wasm32Emscripten('test'), optimize);
+            const lowered = concrete(program, cTestTarget('test'), optimize);
             expect(lowered.analysis.entries[0]!.values.some((v) => v.value === 'fatal')).toBe(
                 false,
             );

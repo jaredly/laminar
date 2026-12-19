@@ -35,25 +35,13 @@ import {
 } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
-import {
-    detectTarget,
-    detectTsBrowserTarget,
-    detectTsTarget,
-    detectWasmBrowserTarget,
-} from '@/src/backend/host.ts';
+import { detectTarget, detectTsBrowserTarget, detectTsTarget } from '@/src/backend/host.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { spawnSync } from 'node:child_process';
 
 setDefaultTimeout(600_000);
 
-const PROFILES = [
-    'c-native',
-    'go-native',
-    'ts-node',
-    'emscripten-node',
-    'ts-browser',
-    'wasm-browser',
-] as const;
+const PROFILES = ['c-native', 'go-native', 'ts-node', 'ts-browser'] as const;
 type Profile = (typeof PROFILES)[number];
 
 const roots: string[] = [];
@@ -69,15 +57,10 @@ const temp = (prefix: string): string => {
 // ---------------------------------------------------------------------------------------------
 // Toolchain availability: explicit, visible, and never counted as parity.
 
-const hasEmcc = spawnSync('emcc', ['--version']).status === 0;
 const unavailable: Partial<Record<Profile, string>> = {};
 if (!backendAvailable('native') || process.platform === 'win32')
     unavailable['c-native'] = 'no C compiler (clang) on PATH';
 if (!backendAvailable('go')) unavailable['go-native'] = 'no Go toolchain on PATH';
-if (!hasEmcc) {
-    unavailable['emscripten-node'] = 'no Emscripten (emcc) on PATH';
-    unavailable['wasm-browser'] = 'no Emscripten (emcc) on PATH';
-}
 const required = !!process.env.LAMINAR_REQUIRE_UNION_CONFORMANCE;
 for (const [profile, reason] of Object.entries(unavailable)) {
     if (required)
@@ -154,17 +137,13 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         'c-native': () => detectTarget('native'),
         'go-native': () => detectTarget('go'),
         'ts-node': () => detectTsTarget(),
-        'emscripten-node': () => detectTarget('wasm32'),
         'ts-browser': () => detectTsBrowserTarget(),
-        'wasm-browser': () => detectWasmBrowserTarget(),
     }[profile]();
     const assembly = {
         'c-native': { sources: ['host/c/main.c'] },
-        'emscripten-node': { sources: ['host/c/main.c'] },
         'go-native': { module: 'host/go' },
         'ts-node': { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
         'ts-browser': { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
-        'wasm-browser': { sources: ['host/c/wasm.c'], module: 'host/js', entry: 'index.js' },
     }[profile];
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
@@ -180,13 +159,13 @@ function emit(profile: Profile, optimize: boolean): EmittedBoundary {
         assembly: { root: '/assembly', profile, declaration: assembly },
     });
     const hosted = (name: string) =>
-        profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser'
+        profile === 'c-native'
             ? `host_h_${name}`
             : profile === 'go-native'
               ? `Op${pascal(name)}`
               : `host${pascal(name)}`;
     const exported = (name: string) =>
-        profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser'
+        profile === 'c-native'
             ? `app_${name}`
             : profile === 'go-native'
               ? `Run${pascal(name)}`
@@ -947,18 +926,9 @@ const file = (path: string, text: string) => ({ path, bytes: encoder.encode(text
 
 function hostFiles(profile: Profile, emitted: EmittedBoundary) {
     switch (profile) {
-        case 'c-native':
-        case 'emscripten-node': {
+        case 'c-native': {
             const inner = cInner(fileText(emitted, 'generated/bindings.h'));
             return [file('host/c/corpus.h', C_CORPUS(inner)), file('host/c/main.c', C_MAIN)];
-        }
-        case 'wasm-browser': {
-            const inner = cInner(fileText(emitted, 'generated/bindings.h'));
-            return [
-                file('host/c/corpus.h', C_CORPUS(inner)),
-                file('host/c/wasm.c', C_WASM),
-                file('host/js/index.js', WASM_JS),
-            ];
         }
         case 'go-native': {
             const source = fileText(emitted, 'laminar_generated/bindings/bindings.go');
@@ -996,9 +966,7 @@ function build(profile: Profile, optimize: boolean) {
                   optimization: optimize ? (2 as const) : (0 as const),
                   sanitizers: ['address', 'undefined'] as const,
               }
-            : profile === 'emscripten-node' || profile === 'wasm-browser'
-              ? { optimization: optimize ? (2 as const) : (0 as const) }
-              : {}),
+            : {}),
     });
     if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
     return { emitted, artifact: result.value, destination };
@@ -1012,13 +980,6 @@ async function transcriptOf(profile: Profile, optimize: boolean): Promise<string
             pathToFileURL(join(destination, 'dist/host/ts/driver.js')).href
         );
         return (module as { transcript(): string }).transcript();
-    }
-    if (profile === 'wasm-browser') {
-        const module = await import(pathToFileURL(join(destination, 'dist/index.js')).href);
-        const corpus = await (
-            module as { createCorpus(): Promise<{ transcript(): string }> }
-        ).createCorpus();
-        return corpus.transcript();
     }
     const run = runArtifact(artifact, { environment: process.env });
     if (!run.ok) throw Error(JSON.stringify(run.diagnostics, null, 2));

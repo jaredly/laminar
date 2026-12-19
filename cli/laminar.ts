@@ -16,18 +16,18 @@ import { typeIdentifier } from '../src/module-path.ts';
  * Laminar compiler command.
  *
  *   laminar check <file> [--published]
- *   laminar emit  <file> [--target native|wasm32|wasm|go|ts|ts-browser|wasm-browser|wasm-direct-browser] [-o <path>]
+ *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
- *   laminar run   <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize] [--sanitize]
+ *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
  *   laminar run   <file> --hot-reload | --repl [--target reference]
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
- * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
+ * `emit` writes C (native) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
  * `--concrete` prints the verified concrete IR instead of target source.
  * By default a headerless application uses laminar:default: its top-level expressions run
@@ -76,7 +76,6 @@ import {
     detectTarget,
     detectTsBrowserTarget,
     detectTsTarget,
-    detectWasmBrowserTarget,
     targetNames,
     type TargetName,
 } from '../src/backend/host.ts';
@@ -114,9 +113,9 @@ import {
 import { compileBoundary } from '../src/boundary-targets.ts';
 
 const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm32|wasm|go|linear|js|ts|ts-browser|wasm-browser|wasm-direct-browser] [-o <path>]
-       laminar run <file> [--target native|wasm32|wasm|go|reference|js|ts] [--optimize]
-       laminar build <file> [--target native|wasm32|wasm|go|js|ts|ts-browser|wasm-browser|wasm-direct-browser] -o <path> [--optimize]
+       laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
+       laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
+       laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload | --repl [--target reference]
        laminar cache stats [--json]   what the on-disk stores hold
@@ -321,7 +320,7 @@ function parseArgs(argv: string[]) {
                   ...(command === 'check' ? ['ts'] : []),
                   // Browser products exist only for platform applications.
                   ...(command === 'emit' || command === 'build'
-                      ? ['ts-browser', 'wasm-browser', 'wasm-direct-browser']
+                      ? ['ts-browser', 'wasm-direct-browser']
                       : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
@@ -562,11 +561,9 @@ async function main(argv: string[]): Promise<number> {
                 throw new CompileError('usage', 'usage', '--optimize needs a compiled target');
             const supported = [
                 'native',
-                'wasm32',
                 'go',
                 'ts',
                 'ts-browser',
-                'wasm-browser',
                 // Direct Wasm with an authored Node host (the wasm-direct-node profile).
                 'wasm',
                 // Direct Wasm as an embedded browser product (the wasm-direct-browser profile).
@@ -576,7 +573,7 @@ async function main(argv: string[]): Promise<number> {
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native, wasm32, go, ts, ts-browser, wasm-browser, wasm or wasm-direct-browser, not ${target}`,
+                    `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${target}`,
                 );
             // A main-less document's expressions run as REPL cells, in order, each showing its
             // result: the reference run and the playground behave the same way. (The compiled
@@ -777,11 +774,7 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (platformApp) return await runPlatformCommand();
-        if (
-            args.target === 'ts-browser' ||
-            args.target === 'wasm-browser' ||
-            args.target === 'wasm-direct-browser'
-        )
+        if (args.target === 'ts-browser' || args.target === 'wasm-direct-browser')
             throw new CompileError(
                 'usage',
                 'usage',

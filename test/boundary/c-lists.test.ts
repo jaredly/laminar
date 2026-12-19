@@ -13,7 +13,6 @@ import { spawnSync } from 'node:child_process';
 import { emitBoundary, type EmittedBoundary } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildBoundaryFixture } from './fixture.ts';
-import { wasm32Emscripten } from '@/src/backend/target.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from './helpers.ts';
 
@@ -87,10 +86,7 @@ const HOSTED = [
 const EXPORTS = [...HOSTED.map((name) => `run_${name}`), 'echo_rows', 'echo_scores', 'echo_grid'];
 
 /** Emit the corpus for the C profile. */
-function emitCorpus(
-    optimize: boolean,
-    profile: 'c-native' | 'emscripten-node' | 'wasm-browser' = 'c-native',
-): EmittedBoundary {
+function emitCorpus(optimize: boolean): EmittedBoundary {
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Lookup\n()', '/Lookup.lm': HOST_MODULE },
@@ -100,14 +96,8 @@ function emitCorpus(
             ownerId: 'fixture',
         })),
         exports: EXPORTS.map((name) => ({ name })),
-        profile,
-        target:
-            profile === 'c-native'
-                ? cNativeTarget
-                : wasm32Emscripten(
-                      'test',
-                      profile === 'wasm-browser' ? 'emscripten-browser' : 'emscripten-node',
-                  ),
+        profile: 'c-native',
+        target: cNativeTarget,
     });
     fixture.spec.bindings = {
         kind: 'parsed',
@@ -927,26 +917,6 @@ describe('C lists: generated declarations', () => {
         expect(header.match(/\{ const int64_t \*data; uint64_t length; \}/g)).toHaveLength(1);
         const program = emitted.files.find((f) => f.path === 'generated/program.c')!.text;
         expect(program).toContain('_Alignas(max_align_t) unsigned char bytes[]');
-    });
-});
-
-describe('C lists: other profiles generated from C', () => {
-    it('emscripten-node and wasm-browser publish the same list API as c-native', () => {
-        const native = emitCorpus(true);
-        for (const profile of ['emscripten-node', 'wasm-browser'] as const) {
-            const emitted = emitCorpus(true, profile);
-            const text = (e: EmittedBoundary, path: string) =>
-                e.files.find((f) => f.path === path)!.text;
-            expect(text(emitted, 'generated/bindings.h')).toBe(
-                text(native, 'generated/bindings.h'),
-            );
-            expect(text(emitted, 'generated/program.c')).toMatch(
-                /int lm_from_wire_[0-9a-f]+\(lm_l_/,
-            );
-            expect(text(emitted, 'generated/program.c')).toMatch(
-                /int lm_to_wire_[0-9a-f]+\(.*lm_l_/,
-            );
-        }
     });
 });
 

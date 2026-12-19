@@ -114,12 +114,6 @@ export type AssemblyRecipe = {
     readonly assets: readonly AssemblyAsset[];
     /** Declared host inputs; absent when no assembly declaration was supplied. */
     readonly inputs?: RecipeInputs;
-    /**
-     * The linear-memory stack an Emscripten build needs (`-sSTACK_SIZE`), present only when the
-     * boundary has recursive types: the converters recurse to `LM_WIRE_MAX_DEPTH` levels, more
-     * than Emscripten's 64 KiB default stack holds (an overflow is silent memory corruption).
-     */
-    readonly stackBytes?: number;
     readonly generated: readonly RecipeGeneratedInput[];
     readonly additionalFingerprints: readonly GeneratedInputFingerprint[];
 } & (
@@ -132,16 +126,6 @@ export type AssemblyRecipe = {
     | {
           readonly kind: 'go-native';
           readonly module: string;
-      }
-    | {
-          readonly kind: 'wasm-browser';
-          readonly sources: readonly string[];
-          readonly sourceRoots: readonly RecipeSourceRoot[];
-          readonly includeRoots: readonly string[];
-          /** Staged host JavaScript directory copied beside the Wasm module. */
-          readonly module: string;
-          /** Staged host JavaScript entry. */
-          readonly entry: string;
       }
     | {
           readonly kind: 'ts-browser';

@@ -13,7 +13,8 @@ import {
     checkTests,
     CompileError,
 } from './backend/checked-source.ts';
-import { wasm32Emscripten, goTarget } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { formatReports } from '../src/test-runner.ts';
 import { runTests } from './backend/checked-source.ts';
@@ -25,7 +26,7 @@ const options = moduleOptions();
 const source = 'import Stack as S\n{ let S.(xs) = S.push(S.of([1, 2]), 3)\n xs }';
 it('routes source checking and both emitters through the same explicit host', () => {
     expect(executeTypedProgram(checkSource(source, options))).toEqual([3, 2, 1]);
-    for (const target of [wasm32Emscripten('test'), goTarget('test')])
+    for (const target of [cTestTarget('test'), goTarget('test')])
         expect(compileSource(source, { ...options, target }).code.length).toBeGreaterThan(50);
     expect(runJs(compileLinear(source, options))).toEqual([3, 2, 1]);
 });
@@ -86,7 +87,7 @@ it('attributes failures raised in dependency helpers to their own file and sourc
 it('host exports select root private functions and members using root bindings', () => {
     const text =
         'import Stack as S\nfn privateHelper(x) { S.push(S.empty, x) }\nfn take(x) { let S.(xs) = x\n xs }';
-    const target = wasm32Emscripten('test');
+    const target = cTestTarget('test');
     const lib = compileLibrary(text, {
         ...options,
         target,
@@ -157,7 +158,7 @@ fn second() { B.(2) }`,
         {
             ...options,
             host,
-            target: wasm32Emscripten('test'),
+            target: cTestTarget('test'),
             exports: [{ name: "first'" }, { name: 'second' }],
         },
     );
@@ -178,7 +179,7 @@ it('maps backend failures in imported implementations to dependency origins', ()
         compileSource('import Reader\ntry { Reader.read() } catch { _ -> () }', {
             ...options,
             host,
-            target: wasm32Emscripten('test', 'emscripten-browser'),
+            target: cTestTarget('test'),
             // The imported module uses the task/channel runtime service.
             platformSelection: legacyTaskSelection(),
         });
@@ -246,7 +247,7 @@ it('preserves legacy compiler diagnostic file formatting', () => {
     for (const text of ['1 + true', 'try { 1 + true } catch { _ -> () }']) {
         try {
             compileSource(text, {
-                target: wasm32Emscripten('test', 'emscripten-browser'),
+                target: cTestTarget('test'),
                 source: { id: 'legacy.lm', path: 'legacy.lm' },
             });
             throw Error('accepted invalid compilation');

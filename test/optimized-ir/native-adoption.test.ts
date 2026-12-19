@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
-import { goTarget, wasm32Emscripten } from '@/src/backend/target.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { walkProgram } from '@/src/optimized-ir/walk.ts';
@@ -30,7 +31,7 @@ const concreteInstructions = (p: ConcreteProgram) => {
     return p.code.flatMap((c) => walk(c.body));
 };
 
-for (const target of [goTarget('test'), wasm32Emscripten('test')]) {
+for (const target of [goTarget('test'), cTestTarget('test')]) {
     test(`${target.abi}: canonical native identity and reads survive every native boundary`, () => {
         const original = checkSource(witnesses[0]!.source);
         const before = JSON.stringify(original);

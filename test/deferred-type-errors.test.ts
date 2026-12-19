@@ -5,7 +5,8 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 import { executionEnabled, selectedBackends } from './backend/backends.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { buildAndRunGo } from '../src/backends/go/build.ts';
 import { runJs } from '../src/backends/js/emit.ts';
@@ -959,7 +960,7 @@ go()`;
 
     it('exports a trapping host function for a valid signature', () => {
         const library = compileLibrary(`${bad}1`, {
-            target: wasm32Emscripten('test'),
+            target: cTestTarget('test'),
             exports: [{ name: 'bad' }],
             typeErrors: 'defer',
         });
@@ -1268,7 +1269,7 @@ other()`;
         expect(() =>
             compileLibrary(`type main := Int\n1`, {
                 ...options(),
-                target: wasm32Emscripten('test'),
+                target: cTestTarget('test'),
                 exports: [{ name: 'nothing' }],
             }),
         ).toThrow(CompileError);
@@ -1441,7 +1442,7 @@ describe('what still blocks emission', () => {
             expect(
                 code(() =>
                     compileLibrary(source, {
-                        target: wasm32Emscripten('test'),
+                        target: cTestTarget('test'),
                         exports: [{ name: 'bad' }],
                         typeErrors: 'defer',
                     }),

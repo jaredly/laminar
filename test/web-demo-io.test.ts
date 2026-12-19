@@ -271,10 +271,6 @@ it(
             expect(inspected.error).toBeUndefined();
             expect(inspected.code).not.toBe('');
         }
-        // There is no Emscripten adapter, as on the CLI; the checked views still show.
-        const wasm32 = inspectSource(source, 'c-wasm32');
-        expect(wasm32.error).toContain('unsupported-adapter');
-        expect(wasm32.typed).toContain('typed-ir 1');
         // Direct Wasm has no demo I/O adapter; it says so and keeps the checked views.
         const direct = inspectSource(source, 'wasm');
         expect(direct.error).toContain('demo-io');

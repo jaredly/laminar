@@ -1,15 +1,9 @@
-import {
-    goTarget,
-    targetConfig,
-    tsTarget,
-    wasm32Emscripten,
-    wasmTarget,
-} from '../src/backend/target.ts';
+import { goTarget, targetConfig, tsTarget, wasmTarget } from '../src/backend/target.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
 
 /**
  * Laminar's own binary emitter, run by the browser's WebAssembly engine. `wasm-browser` is the
- * emitter's runtime name; it is unrelated to the Emscripten profile below.
+ * emitter's runtime name.
  */
 export const directWasmTarget = wasmTarget({ runtime: 'wasm-browser' });
 /** The playground's bound on a Direct Wasm execution arena, in 64KiB pages (64MiB). */
@@ -52,13 +46,6 @@ export const backends = {
         extension: 'wat',
         replCapable: true,
         target: directWasmTarget,
-    },
-    // Still C: the Emscripten profile changes layout and runtime, not the emitter.
-    'c-wasm32': {
-        label: 'C · Wasm32',
-        extension: 'c',
-        replCapable: false,
-        target: wasm32Emscripten('preview', 'emscripten-browser'),
     },
 } as const;
 export type Backend = keyof typeof backends;

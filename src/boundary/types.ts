@@ -41,14 +41,12 @@ export const invalid = <T>(...diagnostics: BoundaryDiagnostic[]): Validation<T> 
 /** The compiler-defined profiles this project implements (stage 2 renders their bindings). */
 export type BoundaryProfile =
     | 'c-native'
-    | 'emscripten-node'
     | 'go-native'
     | 'ts-node'
     | 'ts-browser'
-    | 'wasm-browser'
     /**
-     * The direct (non-Emscripten) Wasm backend driven by an authored Node host module. Its host
-     * side is JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
+     * The direct Wasm backend driven by an authored Node host module. Its host side is
+     * JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
      * interface: it supports only boundary ABI 1.
      */
     | 'wasm-direct-node'
@@ -61,9 +59,9 @@ export type BoundaryProfile =
 
 /** Browser profiles produce embedded modules a page imports; they are never run directly. */
 export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'ts-browser' || profile === 'wasm-browser' || profile === 'wasm-direct-browser';
+    profile === 'ts-browser' || profile === 'wasm-direct-browser';
 
-/** The direct (non-Emscripten) Wasm profiles: one backend, one bridge, two host environments. */
+/** The direct Wasm profiles: one backend, one bridge, two host environments. */
 export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
     profile === 'wasm-direct-node' || profile === 'wasm-direct-browser';
 
@@ -71,9 +69,8 @@ export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
 export const isTsProfile = (profile: BoundaryProfile): boolean =>
     profile === 'ts-node' || profile === 'ts-browser';
 
-/** Profiles whose foreign side is C (native executables and both Emscripten flavors). */
-export const isCProfile = (profile: BoundaryProfile): boolean =>
-    profile === 'c-native' || profile === 'emscripten-node' || profile === 'wasm-browser';
+/** Profiles whose foreign side is C (native executables). */
+export const isCProfile = (profile: BoundaryProfile): boolean => profile === 'c-native';
 
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
@@ -156,18 +153,6 @@ export type AssemblyTSBrowserSection = Omit<AssemblyTSNodeSection, 'kind'> & {
 };
 
 /**
- * A validated wasm-browser assembly declaration: C sources/roots like c-native plus the host
- * JavaScript `module` directory and its `entry` wrapper, which are copied beside the Wasm.
- */
-export type AssemblyWasmBrowserSection = Omit<AssemblyCNativeSection, 'kind'> & {
-    readonly kind: 'wasm-browser';
-    /** Host JavaScript directory staged into the artifact, relative to the assembly root. */
-    readonly module: string;
-    /** The JavaScript entry wrapper inside `module`. */
-    readonly entry: string;
-};
-
-/**
  * A validated wasm-direct-node or wasm-direct-browser assembly declaration. Like ts-node, the
  * host `module` is a directory of authored ESM sources staged into the artifact; `entry` names
  * the host-owned driver inside it and `operations` the module exporting foreign hosted-operation
@@ -201,7 +186,6 @@ export type ValidatedAssemblySection = {
         | AssemblyGoNativeSection
         | AssemblyTSNodeSection
         | AssemblyTSBrowserSection
-        | AssemblyWasmBrowserSection
         | AssemblyWasmDirectNodeSection;
 };
 

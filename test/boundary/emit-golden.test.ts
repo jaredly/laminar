@@ -252,11 +252,9 @@ function buildCase(name: CaseName, profile: BoundaryProfile): ValidatedBoundary 
 
 const ALL_PROFILES: readonly BoundaryProfile[] = [
     'c-native',
-    'emscripten-node',
     'go-native',
     'ts-node',
     'ts-browser',
-    'wasm-browser',
     'wasm-direct-node',
     'wasm-direct-browser',
 ];

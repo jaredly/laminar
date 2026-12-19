@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compileLibrary, checkSource } from './backend/checked-source.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { isTypeDecl, type Decl, type FlatItem } from '../src/frontend/ast.ts';
@@ -789,7 +789,7 @@ fn named(n) { {name: "named \${n}", tree: build(n + 0)} }`;
         'leave no live allocations',
         () => {
             const { code, header } = compileLibrary(source, {
-                target: wasm32Emscripten('test'),
+                target: cTestTarget('test'),
                 exports: [{ name: 'total' }, { name: 'named' }],
             });
             const directory = mkdtempSync(join(tmpdir(), 'laminar-nominal-host-'));
@@ -920,7 +920,7 @@ fn lent(i) {
         'leave no live allocations',
         () => {
             const { code, header } = compileLibrary(source, {
-                target: wasm32Emscripten('test'),
+                target: cTestTarget('test'),
                 exports: names.map((name) => ({ name })),
             });
             const directory = mkdtempSync(join(tmpdir(), 'laminar-field-host-'));

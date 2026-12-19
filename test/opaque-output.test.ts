@@ -6,7 +6,7 @@ import { formatReports } from '../src/test-runner.ts';
 import { runTests } from './backend/checked-source.ts';
 import { compileLinear, compileSource } from './backend/checked-source.ts';
 import { runJs } from '../src/backends/js/emit.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import {
     moduleOptions,
     tokenModule,
@@ -122,8 +122,7 @@ it('consumes a captured resource by invoking the closure and closes before throw
         verifyTypedProgram(program);
         expect(executeTypedProgram(program)).toBe(5);
         expect(
-            compileSource(text, { ...resourceOptions, target: wasm32Emscripten('test') }).code
-                .length,
+            compileSource(text, { ...resourceOptions, target: cTestTarget('test') }).code.length,
         ).toBeGreaterThan(0);
     }
 });

@@ -1,7 +1,8 @@
 import { expect, it } from 'bun:test';
 import { LayoutTable } from '../src/concrete-ir/layouts.ts';
 import { RepresentationTable } from '../src/representations/representations.ts';
-import { targetConfig, wasm32Emscripten } from '../src/backend/target.ts';
+import { targetConfig } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { irCon, irUnit, irPlain } from '../src/typed-ir/typed-ir.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
 const native = targetConfig({
@@ -47,7 +48,7 @@ it('orders dependencies deterministically', () => {
 });
 it('separates targets', () => {
     const a = table(),
-        b = new RepresentationTable(new LayoutTable(wasm32Emscripten('test')));
+        b = new RepresentationTable(new LayoutTable(cTestTarget('test')));
     expect(a.thin(num, bool)).not.toBe(b.thin(num, bool));
 });
 it('distinguishes thin and scattered shapes and diagnoses joins', () => {

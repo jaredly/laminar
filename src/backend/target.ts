@@ -11,13 +11,11 @@ export type TargetConfig = {
     byteOrder: 'little' | 'big';
     abi: 'c11' | 'go' | 'esnext' | 'wasm';
     toolchain: {
-        compiler: 'clang' | 'gcc' | 'emscripten' | 'go' | 'tsc' | 'laminar-wasm';
+        compiler: 'clang' | 'gcc' | 'go' | 'tsc' | 'laminar-wasm';
         version: string;
     };
     runtime:
         | 'native'
-        | 'emscripten-node'
-        | 'emscripten-browser'
         | 'go'
         | 'js'
         | 'wasm-node'
@@ -70,17 +68,6 @@ export function targetConfig(config: TargetConfig): TargetConfig {
     }
     if (config.abi === 'go' && config.toolchain.compiler !== 'go')
         throw new BackendDiagnostic('invalid-target', 'Go ABI requires the Go compiler toolchain');
-    if (
-        config.runtime.startsWith('emscripten') &&
-        (config.toolchain.compiler !== 'emscripten' ||
-            config.pointerBits !== 32 ||
-            config.byteOrder !== 'little' ||
-            config.triple !== 'wasm32-unknown-emscripten')
-    )
-        throw new BackendDiagnostic(
-            'invalid-target',
-            'The initial Emscripten profiles require wasm32 little-endian Emscripten',
-        );
     if (config.runtime === 'native' && config.triple.startsWith('wasm'))
         throw new BackendDiagnostic(
             'invalid-target',
@@ -107,22 +94,6 @@ export function targetKey(config: TargetConfig): string {
         c.runtime,
         c.features,
     ]);
-}
-
-export function wasm32Emscripten(
-    compilerVersion: string,
-    runtime: 'emscripten-node' | 'emscripten-browser' = 'emscripten-node',
-): TargetConfig {
-    return targetConfig({
-        schemaVersion: 1,
-        triple: 'wasm32-unknown-emscripten',
-        pointerBits: 32,
-        byteOrder: 'little',
-        abi: 'c11',
-        toolchain: { compiler: 'emscripten', version: compilerVersion },
-        runtime,
-        features: [],
-    });
 }
 
 export function tsTarget(

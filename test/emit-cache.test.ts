@@ -4,7 +4,8 @@
 // LAMINAR_VERIFY_IR, so every program here is verified as well.
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { checkedExamples } from '../scripts/checked-examples.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { lowerOptimizedTs, type TsOptions } from '../src/backends/ts/lower.ts';
 import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
 import { emitOptimizedWasm } from '../src/compiler-core.ts';
@@ -310,7 +311,7 @@ describe('over every example', () => {
 
     it('keeps C and Go source, and gives the same concrete program', () => {
         const source = largeFile();
-        for (const target of [wasm32Emscripten('test'), goTarget('test')]) {
+        for (const target of [cTestTarget('test'), goTarget('test')]) {
             const wanted = compileSource(source, { target });
             const options = { target, emitCache: cache.emitted };
             const misses = cache.emitted.stats.misses;

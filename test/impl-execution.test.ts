@@ -15,7 +15,8 @@ import {
 import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { compileSource } from './backend/checked-source.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 const emcc = spawnSync('emcc', ['--version'], { encoding: 'utf8' });
 
@@ -23,7 +24,7 @@ describe('impl on the backends', () => {
     for (const sample of implSamples) {
         it(`emits C and Go: ${sample.name}`, () => {
             const source = checkedEntry(sample.source);
-            expect(() => compileSource(source, { target: wasm32Emscripten('test') })).not.toThrow();
+            expect(() => compileSource(source, { target: cTestTarget('test') })).not.toThrow();
             expect(() => compileSource(source, { target: goTarget('test') })).not.toThrow();
         });
         for (const backend of corpusBackends()) {
@@ -40,7 +41,7 @@ describe('impl on the backends', () => {
             `wasm: ${sample.name}`,
             async () => {
                 const { code } = compileSource(checkedEntry(sample.source), {
-                    target: wasm32Emscripten(emcc.stdout.split('\n')[0]!),
+                    target: cTestTarget(emcc.stdout.split('\n')[0]!),
                 });
                 await buildAndRun(code, {
                     compiler: 'emcc',

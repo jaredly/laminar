@@ -13,7 +13,7 @@ for (const [name, source, expected] of samples)
 
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 for (const [source, code] of [
     [
@@ -69,7 +69,7 @@ for (const [source, code] of [
 for (const [name, source, expected] of samples)
     it(`specialized borrowed patterns: ${name}`, () => {
         const p = typedProgram(source);
-        const result = specializeProgram(p, wasm32Emscripten('test'), [
+        const result = specializeProgram(p, cTestTarget('test'), [
             {
                 unit: p.units.at(-1)!.id,
                 arguments: p.units.at(-1)!.signature.quantified.map(() => ({
@@ -103,14 +103,14 @@ for (const sample of borrowedPatternSamples)
         expect<unknown>(executeTypedProgram(JSON.parse(JSON.stringify(p)))).toEqual(
             sample.expected,
         );
-        const concrete = compileConcreteProgram(p, wasm32Emscripten('test'), [
+        const concrete = compileConcreteProgram(p, cTestTarget('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },
         ]);
         verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     });
 it('lowers a borrowed match over derived nominal storage', () => {
     const p = typedProgram(samples[0][1]);
-    const concrete = compileConcreteProgram(p, wasm32Emscripten('test'), [
+    const concrete = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
     const list = concrete.layouts.find((l) => l.kind === 'union')!;
@@ -122,7 +122,7 @@ it('lowers a borrowed match over derived nominal storage', () => {
 });
 it('lowers borrowed string literal patterns', () => {
     const p = typedProgram('{let s = "a"\n match ~s {"a" -> (); _ -> ()}\n s}');
-    const concrete = compileConcreteProgram(p, wasm32Emscripten('test'), [
+    const concrete = compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));

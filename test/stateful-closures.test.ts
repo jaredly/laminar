@@ -280,7 +280,7 @@ describe('stateful closures: allowed uses', () => {
 
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 describe('stateful closures: native execution', () => {
-    for (const target of ['native', 'wasm32', 'go'] as const)
+    for (const target of ['native', 'go'] as const)
         (executionEnabled(target) ? it : it.skip).each(
             programs.filter(([, s]) => target === 'go' || !s.includes('chanNew')),
         )(

@@ -26,13 +26,6 @@ describe('boundary source preview with only virtual compiler inputs', () => {
         ['native', 'host_read', 'app_run', { sources: ['host/main.c'] }, 'generated/program.c'],
         ['go', 'Read', 'Run', { module: 'host/go' }, 'laminar_generated/bindings/program.go'],
         [
-            'wasm-browser',
-            'host_read',
-            'app_run',
-            { sources: ['host/main.c'], module: 'host/web', entry: 'index.js' },
-            'generated/program.c',
-        ],
-        [
             'ts',
             'read',
             'run',
@@ -109,8 +102,6 @@ describe('boundary source preview with only virtual compiler inputs', () => {
                     concreteSource.concrete.wrappers.some((wrapper) => wrapper.kind === 'host'),
                 ).toBe(true);
             }
-            if (command === 'wasm-browser')
-                expect(target).toMatchObject({ runtime: 'emscripten-browser', pointerBits: 32 });
             if (command === 'ts') expect(generated.program).toContain('../host/ts/operations.js');
         },
     );

@@ -2,7 +2,8 @@ import { expect, it } from 'bun:test';
 import { checkSource, compileSource, CompileError } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { arrayResourceMessage, isHostOutOfMemory } from '../src/resource-limits.ts';
 
 const failures = [
@@ -15,7 +16,7 @@ for (const expression of failures) {
     const source = `fn allocate(n, x) {Vector.array(n, x)}\ntry {let _ = ${expression}\n false} catch {ResourceLimit(message) -> message == "${arrayResourceMessage}"\n InvalidArrayLength(_) -> false}`;
     it(`checks representational resource failure: ${expression}`, () => {
         expect(executeTypedProgram(checkSource(source))).toBe(true);
-        for (const target of [goTarget('test'), wasm32Emscripten('test')])
+        for (const target of [goTarget('test'), cTestTarget('test')])
             expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
     });
     for (const backend of selectedBackends().filter((b) => b !== 'reference'))

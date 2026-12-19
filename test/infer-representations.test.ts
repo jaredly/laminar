@@ -2,9 +2,9 @@ import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
-import { wasm32Emscripten } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { backendCorpus } from './backend/corpus.ts';
-const target = wasm32Emscripten('test');
+const target = cTestTarget('test');
 const semantic = (text: string) => {
     const p = typedProgram(text);
     return specializeProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);

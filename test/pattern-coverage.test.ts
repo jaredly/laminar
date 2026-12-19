@@ -3,7 +3,8 @@ import { checkSource, CompileError, compileSource } from './backend/checked-sour
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { nestedBlocks, type IRBlock } from '../src/typed-ir/typed-ir.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
 import { coversPatterns, type CoverageDomain } from '../src/pattern-coverage.ts';
@@ -70,7 +71,7 @@ const accepted: [string, number][] = [
 for (const [source, result] of accepted)
     it(`accepts complete coverage: ${source}`, () => {
         expect(executeTypedProgram(checkSource(source))).toBe(result);
-        for (const target of [goTarget('test'), wasm32Emscripten('test')])
+        for (const target of [goTarget('test'), cTestTarget('test')])
             expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
     });
 
@@ -125,7 +126,7 @@ for (const backend of selectedBackends().filter((b) => b !== 'reference'))
 
 it('requires independent exclusion evidence after union erasure and serialization', () => {
     const p = checkSource(accepted.at(-1)![0]);
-    const erased = specializeProgram(p, wasm32Emscripten('test'), [
+    const erased = specializeProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]).program;
     const detached = JSON.parse(JSON.stringify(erased));
@@ -152,9 +153,8 @@ it('requires independent exclusion evidence after union erasure and serializatio
 it('invalidates constructor exclusions after a mutable whole-value write', () => {
     const p = checkSource(accepted.at(-1)![0]);
     const erased = structuredClone(
-        specializeProgram(p, wasm32Emscripten('test'), [
-            { unit: p.units.at(-1)!.id, arguments: [] },
-        ]).program,
+        specializeProgram(p, cTestTarget('test'), [{ unit: p.units.at(-1)!.id, arguments: [] }])
+            .program,
     );
     const change = (b: IRBlock): boolean => {
         for (const i of b.instructions) {

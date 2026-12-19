@@ -6,11 +6,11 @@
  */
 import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
-import { wasm32Emscripten } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string, specializeLenses?: readonly string[]) =>
-    compileSource(source, { target: wasm32Emscripten('test'), specializeLenses }).code;
+    compileSource(source, { target: cTestTarget('test'), specializeLenses }).code;
 const execute = executionEnabled('native') ? it : it.skip;
 const body = (code: string, name: string) => {
     const start = code.search(new RegExp(`^\\S+ ${name}\\(void \\*environment[^;]*\\{$`, 'm'));

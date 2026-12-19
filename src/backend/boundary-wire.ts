@@ -170,14 +170,6 @@ export const tsRecordTypeName = (fingerprint: string): string => `LmT_${fingerpr
  */
 export const LM_WIRE_MAX_DEPTH = 1000;
 
-/**
- * The stack an Emscripten program is linked with when its boundary has recursive types. The C
- * converters recurse one to four frames per level up to `LM_WIRE_MAX_DEPTH` levels and the program
- * releases a value of that depth recursively too; 1000 levels fit in well under 400 KiB at `-O0`
- * (measured), and a wasm stack overflow corrupts memory silently instead of trapping.
- */
-export const LM_WASM_RECURSIVE_STACK_BYTES = 1 << 20;
-
 const deepCache = new WeakMap<object, boolean>();
 /**
  * Does converting this plan involve recursion, so the depth must be threaded through its

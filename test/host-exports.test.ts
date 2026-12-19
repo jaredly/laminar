@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CompileError, compileLibrary } from './backend/checked-source.ts';
-import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { cTestTarget } from './backend/test-target.ts';
 
 const source = `fn inc(x) {x + 1}
 greet :: (String) => String
@@ -28,7 +29,7 @@ fn id(x) x`;
 const exports = ['inc', 'greet', 'range', 'sum', 'pick', 'count', 'twice', 'first', 'noop'].map(
     (name) => ({ name }),
 );
-const library = () => compileLibrary(source, { target: wasm32Emscripten('test'), exports });
+const library = () => compileLibrary(source, { target: cTestTarget('test'), exports });
 const failure = (work: () => unknown) => {
     try {
         work();
@@ -61,7 +62,7 @@ it('declares a host ABI for scalars, buffers and handles', () => {
 });
 
 it('diagnoses exports without a host contract', () => {
-    const target = wasm32Emscripten('test');
+    const target = cTestTarget('test');
     expect(
         failure(() => compileLibrary(source, { target, exports: [{ name: 'nope' }] })).code,
     ).toBe('unknown-export');
@@ -290,7 +291,7 @@ const memberExports = [
     'Point.Names.count',
 ].map((name) => ({ name }));
 const memberLibrary = () =>
-    compileLibrary(members, { target: wasm32Emscripten('test'), exports: memberExports });
+    compileLibrary(members, { target: cTestTarget('test'), exports: memberExports });
 
 it('exports members and constants under symbols without dots', () => {
     const { header, code } = memberLibrary();
@@ -316,7 +317,7 @@ it('refuses two exports that would take one default symbol', () => {
 type A_b := Int
 impl A { fn b_c() { 1 } }
 impl A_b { fn c() { 2 } }`;
-    const target = wasm32Emscripten('test');
+    const target = cTestTarget('test');
     expect(
         failure(() =>
             compileLibrary(source, { target, exports: [{ name: 'A.b_c' }, { name: 'A_b.c' }] }),
@@ -341,7 +342,7 @@ fn other() { G_R.{n: 2} }`;
     expect(
         failure(() =>
             compileLibrary(source, {
-                target: wasm32Emscripten('test'),
+                target: cTestTarget('test'),
                 exports: [{ name: 'G.make' }, { name: 'other' }],
             }),
         ).message,

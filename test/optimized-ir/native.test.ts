@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { checkSource, compileSource } from '../backend/checked-source.ts';
 import { lowerTs } from '@/src/backends/ts/lower.ts';
 import { compileTsJavaScript } from '@/src/backends/ts/javascript.ts';
-import { wasm32Emscripten, goTarget } from '@/src/backend/target.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { cTestTarget } from '@/test/backend/test-target.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { printOptimizedProgram } from '@/src/optimized-ir/print.ts';
 import { expandNativeProgram } from '@/src/optimized-ir/expand.ts';
@@ -148,7 +149,7 @@ test('effectful operands are evaluated once and in source order', () => {
 
 test('the same generic rewrite feeds specialization and every selected backend', async () => {
     const source = witnesses[0]!.source;
-    for (const target of [goTarget('test'), wasm32Emscripten('test')]) {
+    for (const target of [goTarget('test'), cTestTarget('test')]) {
         const compiled = compileSource(source, { target });
         expect(nativeDefinitions(compiled.optimized.body)).toContain('native/+');
         expect(compiled.code.length).toBeGreaterThan(0);

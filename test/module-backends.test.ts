@@ -65,7 +65,6 @@ for (const sample of executionSamples) {
             ['native', { sanitize: true }],
             ['native', { optimize: true }],
             ['go', {}],
-            ['wasm32', {}],
         ] as const)
             (process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip)(
                 `${name} ${JSON.stringify(flags)}: ${label}`,
