@@ -1,0 +1,255 @@
+# Inferencer decomposition: concern modules behind narrow contexts
+
+Status: planned. Implements step 10 of [tech-debt spike §10.4](../spikes/tech-debt.md)
+(findings in §3.1). Builds on [graph-first-checking.md](../done/graph-first-checking.md),
+[option-bag-consolidation.md](../done/option-bag-consolidation.md) and
+[phase-owned-caches.md](../done/phase-owned-caches.md) (all done), which already removed the
+option/cache/lowering entanglement from `check.ts`. What remains is `infer.ts` itself.
+
+## Problem
+
+`src/frontend/infer.ts` is 8,628 lines. `Inferencer` (`:525` to `:8602`) has roughly 450
+methods and ~60 instance fields. The spike's concerns are all interleaved in it:
+
+- ownership/borrow state: `Root`, `Borrow`, `Binding`, `PathState` (`:200`–`:270`) and
+  `accessible`/`get`/`put`/`consume`/`vacate`/`movable`/`forget`/`inScope`/`hold`
+  (`:1374`–`:1525`), `pathState`/`restorePaths`/`joinStates`/`joinArms` (`:8392`–`:8536`);
+- effects and throws: `under`/`performsEnd`/`includeEnd`/`endLens`/`watch`/`throwPoint`/
+  `newHandler`/`resolveHazards`/`forbidThrow`/`describe` (`:1526`–`:1745`), `requireNoThrows`,
+  `closeOwnThrows`, `settleGroupThrows`, `coercedThrows`, `tryBody` and friends;
+- annotation conversion: `annotation`, `annotationInner`, `constr`, `unionAnnotation`,
+  `parameterAnnotation`, `arrowEffects`, `effectSet`, `effectsAnnotation`, `valueAnnotation`,
+  `resultType` (`:3319`–`:3830`, ~500 lines, mostly `this.solver`/`this.error`/`this.options`);
+- nominal/record/union resolution: `typeDeclarations`, `nominalDefinition`, `constructorFor`,
+  `constructorType`, `closeShape`/`closeNominal`/`closeUnion`, `hintPatterns`, `patternHints`
+  (`:1767`–`:2392`, `:4079`–`:4616`);
+- diagnostic wording: `meant`, `callReason`, `armReason`, `explainBranchStates`, `describe`,
+  `typedBy`, `shownType` (`:690`–`:865`, plus scattered `this.error(...)` message building);
+- the expression visitor: `linearInner` (`:4816`, ~240 lines), `call` (`:7287`, ~420 lines),
+  `lambda` (`:5916`, ~360 lines), `lensCase` (`:8118`, ~260 lines), `update`, `letBody`.
+
+Group-level logic (`Group`, `inferGroup`, `finishGroup`, `settleGroup*`, `retainArguments`,
+`publish`) is already static or member-addressed and stays where it is, in the coordinator.
+
+Most "concerns" share only a few members: `solver`, `error`, `labelled`, and one or two tables.
+Counting `this.` uses per region shows annotation code touches mainly `solver`, `error`,
+`options`, `typeDefinitions`; ownership code touches `solver`, `error`, `places`, `temporaries`,
+`state`. That is why a context-interface split is feasible without a rewrite.
+
+## Target
+
+```
+src/frontend/infer/
+  context.ts        InferContext: the narrow base every concern receives (solver, error,
+                    labelled, options). Plus shared state types moved out of infer.ts
+                    (Root, Borrow, Binding, Env, PathState, View, ...).
+  explain.ts        DiagnosticExplainer: plain failure object -> message/related spots
+  annotations.ts    AnnotationResolver: Type/Decl syntax -> solver types, effect sets
+  nominal.ts        NominalResolver: type declarations, aliases, constructors, defaults,
+                    case closure and pattern hints
+  effects.ts        EffectAndThrowChecker: performs, hazards, handlers, throw points
+  places.ts         PlaceEnvironment / OwnershipState: bindings, read/put/consume/vacate,
+                    branch joins, borrow restoration
+  visit/            expression visitors grouped by AST kind (call, lambda, lens, case,
+                    try, update, let), each a function over an `InferVisitContext`
+src/frontend/infer.ts   Inferencer: coordinator + Group + public API (unchanged exports)
+```
+
+Dependency direction: `context` <- `explain` <- everything; `annotations` and `nominal` depend
+on `context` only; `effects` and `places` depend on `context` (and `explain`); `visit/*` depend
+on all of them; `Inferencer` composes them. No concern imports `Inferencer`. The existing
+public surface (`Inferencer`, `Group`, `InferOptions`, `TypeDefinition`, `constructorKey`,
+`tagOf`, `typeOf`, ...) keeps its names and signatures, re-exported from `infer.ts`; callers in
+`check.ts`, `module-check.ts`, `compatibility.ts`, `lowering/type-aliases.ts` and tests do not
+change.
+
+## Design decisions
+
+- **Composition over inheritance or mixins.** Each concern is a class (or function set) that
+  receives an `InferContext` and exposes public methods. `Inferencer` holds instances and the
+  old private methods become thin delegations only while a phase is in flight; the final state
+  of each phase deletes the delegation and rewrites call sites to `this.places.consume(...)`
+  etc. No `Object.assign`/mixin tricks: they hide the dependency edges this work is meant to
+  make explicit.
+- **Contexts, not back-pointers.** A concern never holds the `Inferencer`. It gets an
+  `InferContext` (solver, `error`, `labelled`, `options`, the type-definition tables it reads)
+  and, when it needs another concern, that concern's interface in its constructor. Cycles
+  between concerns (effects needs places to end a lens; places need effects to record an end)
+  are broken with a small callback in the context, not by importing each other.
+- **State moves with its concern.** Fields like `places`, `temporaries`, `handlers`,
+  `hazards`, `pending`, `typeDefinitions`, `constructors`, `resolved`, `patternHints` move into
+  the owning concern; `Inferencer` no longer reads them directly. A field two concerns
+  genuinely share is a sign of a missing interface: name it in `context.ts`.
+- **Diagnostics take plain data.** `DiagnosticExplainer` consumes `Mismatch`-like failure
+  objects plus a `Spot` lookup; it does not read `this.types`/`this.valueTypes`. The lookups it
+  needs (`shownType`, `typedBy`) are passed as a small `NodeTypes` interface.
+- **Clean design over compatibility.** Private helpers that were only reachable through
+  `Inferencer` may change signature freely. Exported names and error codes/messages do not
+  change: this is a behavior-preserving refactor, verified by the diagnostics suites.
+- **Visitor split is by file, not by new abstraction.** `linearInner`'s `switch` stays the
+  dispatch; each large arm moves to a function in `visit/` taking `(ctx, node, env, expected)`.
+  We do not introduce a visitor class hierarchy.
+- **Order: lowest coupling first.** Explainer, annotations and nominal touch the least shared
+  state; ownership and effects are the most entangled with the visitor and go last, once the
+  context shape has been proven on easier concerns.
+- **Performance.** Method calls through a held collaborator cost nothing measurable; verify
+  with `scripts/bench-playground-check.ts` and `scripts/count-elaborations.ts` before and
+  after (phase 0 records the baseline). No caching or key changes.
+
+## Verification (every phase)
+
+Run targeted tests only, never the full suite. Per phase:
+
+```sh
+bun run typecheck
+bun run format:check
+bun test ./test/infer.test.ts ./test/infer-representations.test.ts
+bun test ./test/diagnostics.test.ts ./test/diagnostics-coverage.test.ts ./test/diagnostics-mutations.test.ts
+bun test ./test/effects.test.ts ./test/linear-throws.test.ts ./test/function-ownership.test.ts
+bun test ./test/nominal-data.test.ts ./test/borrowed-patterns.test.ts ./test/lens-branches.test.ts
+```
+
+Add the files for the touched concern (for example `aslens.test.ts` for lens work,
+`effect-provenance.test.ts` for effects). Preview `bun run test:changed --dry-run` before
+anything broader and pick named tests if it selects `test:full`. The `.errors.fl` fixtures
+(`test/basic.errors.fl`, `test/flow.errors.fl`) pin diagnostic text and are the main guard for
+the explainer phase.
+
+## Phases
+
+### Phase 0: baseline and guards (simple)
+
+- Record in the plan's log: line count of `infer.ts`, `scripts/bench-playground-check.ts` and
+  `scripts/count-elaborations.ts` output on `examples/` for later comparison.
+- Run the verification set above on a clean tree and note any pre-existing failures so later
+  phases are not blamed for them.
+- Add a lightweight size/shape test (`test/infer-layout.test.ts`) that asserts the
+  `src/frontend/infer/` modules import only what the Target dependency direction allows
+  (initially empty allow-lists; each phase adds its module). Keep it a plain import scan.
+
+### Phase 1: `InferContext` and shared state types (simple)
+
+- Create `infer/context.ts`. Move the pure type declarations (`Borrow`, `OnceParameters`,
+  `Root`, `PathState`, `BranchArm`, `Binding`, `Env`, `SpreadValue`, `View`, `LensArgument`,
+  `TypeHeader`) out of `infer.ts` unchanged, and export them.
+- Define `InferContext` with `solver`, `options`, `error`, `labelled`, `meant`; `Inferencer`
+  implements it by passing itself or a small object. Move the pure free functions that no one
+  but a single concern uses (`tyKey`, `flowTyKey`, `effectTerms`, `statesNeeds`, ...) next to
+  that concern in later phases; here move only the ones several concerns need.
+- No behavior change; compile-only. Single commit.
+
+### Phase 2: `DiagnosticExplainer` (simple)
+
+- Move `callReason`, `armReason`, `branchKind`, `patternReason`, `explainBranchStates`,
+  `typedBy`, `shownType`, `describe(hazard)` and the helpers they use into `explain.ts`,
+  alongside the existing `mismatch.ts`/`hints.ts`/`similar-name.ts` (consider co-locating
+  those under `infer/` only if import churn is small; otherwise leave them).
+- The explainer takes a `NodeTypes` lookup, not the inferencer. Call sites become
+  `this.explain.callReason(...)`.
+- Verify with the diagnostics suites and both `.errors.fl` fixtures; message text must be
+  byte-identical.
+
+### Phase 3: `AnnotationResolver` (complex)
+
+- Move `annotation`, `annotationInner`, `constr`, `unionAnnotation`, `unionRow`,
+  `parameterAnnotation`, `parameterType`, `resultType`, `valueAnnotation`, `arrowEffects`,
+  `effectSet`, `namedEffects`, `effectsAnnotation`, `freshThrows`, `mergedThrows`,
+  `requireLensEffects`, `uniqueFields`, `components` into `annotations.ts`.
+- Its dependencies are `solver`, `error`, `options`, `typeDefinitions`/`declared`, and the
+  `effectVariables`/`parameterEffects`/`statedLensEffects` tables, which move with it.
+  `expandAlias`/`aliasBody` stay for phase 4 (nominal), so the resolver takes an
+  `AliasLookup` callback. Call sites in `lambda`, `checkContract`, `publish` change to the
+  collaborator.
+- Complex because the effect tables are also read when ending lenses (phase 5); expose them
+  through a read-only interface rather than moving them twice.
+
+### Phase 4: `NominalResolver` (complex)
+
+- Move `typeDeclarations`, `aliasBody`, `expandAlias`, `reserveType`,
+  `refuseRecursiveAliases`, `requireClosed`, `checkedDefault`, `canonicalLiteral`,
+  `nominalDefinition`, `requireUniform`, `declaredOrder`, `nominalRecord`, `nominalUnion`,
+  `casesOf`, `constructorFor`, `constructorType`, `fitPayload`, `payloadHints`, `qualified`,
+  `writtenAs`, `recordType`, `refuseSpreadDefaults`, `closeMatch`/`closeShape`/`closeNominal`/
+  `closeUnion`, `hintPatterns`, `restoreCase` into `nominal.ts`. It owns `typeDefinitions`,
+  `declared`, `constructors`, `resolved`, `recordNominal`, `patternHints`. `frontend/nominal.ts`
+  (56 lines, the definition types) stays as the data module it is.
+- Split in two commits if `closeShape` and the pattern hints drag `Pat` handling in: first the
+  declaration/alias half, then the constructor/case-closure half.
+- `numberLiteral`/`checkLiterals` (numeric literal typing) go with this phase into a small
+  `literals.ts`; they only need `solver`, `integerLiterals`, and scalar tables.
+
+### Phase 5: `EffectAndThrowChecker` (complex)
+
+- Move `performs`, `under`, `performsEnd`, `includeEnd`, `endLens`, `endPending`, `watch`,
+  `neverThrows`, `throwPoint`, `newHandler`, `unwound`, `resolveHazards`, `forbidThrow`,
+  `requireNoThrows`, `requireNoConstantEffects`, `closeOwnThrows`, `requireSilentTask`,
+  `requireNoCleanupThrows`, `coercedThrows`, `includeNamed`, `settleTry`, `requireCatchable`,
+  `rethrow` into `effects.ts`, together with `throws: Throws`, `handlers`, `hazards`,
+  `pending`, `trace`, `ownPerforms`, `closurePerforms`, `injectedEffects`, sightings tables.
+- It needs `places` (a lens end names roots). Define a `RootEnds` interface in `context.ts`
+  so this phase does not import phase 6; phase 6 then implements it.
+- The group-static functions (`settleGroupThrows`, `settleGroupCallbacks`) stay static on
+  `Inferencer` but call the checker through member instances.
+- Verify with `effects.test.ts`, `effect-provenance.test.ts`, `linear-throws.test.ts`,
+  `exception-provenance` and `checked-*` suites.
+
+### Phase 6: `PlaceEnvironment` / ownership (complex)
+
+- Move `env`, `declare`, `lookup`, `unbound`, `state`, `states`, `transition`, `accessible`,
+  `available`, `get`, `at`, `put`, `consume`, `vacate`, `restored`, `movable`, `forget`,
+  `inScope`, `hold`, `overlaps`, `revision`, `joinRevisions`, `movedAt`, `pathState`,
+  `restorePaths`, `joinStates`, `joinArms`, `seedOwnership`, `resultOwnership`, `freshBinding`
+  into `places.ts`, with `places`, `temporaries`, `bindings`, `modes`, `resultModes`,
+  `consumingUses`, `callsOnce`. This is the hardest phase: nearly every visitor arm reads
+  these. Mitigate by landing it as two commits: (a) state and the pure path algebra
+  (`overlaps`, `revision`, `joinRevisions`, `Root`/`Binding` helpers) with delegations,
+  (b) the consuming methods and call-site rewrite.
+- Run the full ownership/lens set: `function-ownership`, `lens-*`, `linear-owned-lens`,
+  `aslens*`, `borrowed-patterns`, `legacy-lens-cleanup`.
+
+### Phase 7: split the expression visitor (complex, then simple tail)
+
+- Introduce `InferVisitContext` (concern collaborators + `linear`/`lens`/`pattern` recursion
+  entry points + `within`/`locate`). Move, one commit per group in this order: `letBody`/
+  `computedAlias`/`alias` -> `visit/let.ts`; `tryBody`/`throwValue` -> `visit/try.ts`;
+  `update`/`takeSpread` -> `visit/update.ts`; `lensCase`/`caseBody`/`focus*`/`rebuilt*` ->
+  `visit/case.ts`; `lambda`/`acceptingParameters` -> `visit/lambda.ts`; `call` and its
+  argument helpers (`argumentType`, `withParts`, `recheckArgument`, `forwardTo`, `sent`) ->
+  `visit/call.ts`. `call` and `lambda` are the complex ones; the others are mechanical.
+- Break `call` (~420 lines) and `lambda` (~360 lines) into named sub-steps while moving
+  (callee resolution, lens arguments, result handling), without changing order of effects on
+  the solver; ordering changes can alter inference results.
+- `Inferencer` keeps `linear`, `linearInner` dispatch, `lens` dispatch and `pattern`.
+
+### Phase 8: close out (simple)
+
+- Delete leftover delegations and dead helpers; confirm `infer.ts` is the coordinator plus
+  `Group` and public API only (target: under ~2,500 lines).
+- Turn the phase 0 layout test into the enforced dependency rules for `infer/` (and, if
+  cheap, the §10.2 rule 2 check that `check/` does not import IR or backends).
+- Update [tech-debt.md](../spikes/tech-debt.md): mark step 10 done with a link, and refresh
+  the §3.1 line counts. Update `docs/architecture.md` if it names `infer.ts` internals.
+- Re-run the phase 0 benchmarks; record the comparison in this plan.
+- Mark this plan complete and move it to `docs/done/`.
+
+## Risks
+
+- **Solver-order sensitivity.** Moving code that creates fresh type variables or unifies in a
+  particular order can change inferred types and diagnostic spans. Move code verbatim first;
+  do not "tidy" in the same commit.
+- **Hidden shared state.** `WeakMap`s keyed by node (`valueTypes`, `callsOnce`, `resolved`) are
+  read from several regions. Grep every use before moving a field; if two concerns read it,
+  put it behind a context interface.
+- **Group members.** `memberAt`, `forwards`, `proven`, and `Group.restricted` reach into other
+  `Inferencer` instances. Those stay on the coordinator until phase 7; do not try to push
+  them into a concern.
+- **Merge conflicts.** `infer.ts` is a hot file. Land each phase quickly on main and rebase
+  before starting the next; avoid parallel feature work in the moved regions.
+
+## Out of scope
+
+- Rewriting the solver (`types.ts`) or changing inference rules.
+- The language-server tolerant-analysis API (see
+  [language-server-plan.md](language-server-plan.md)); this plan only makes the checker easier
+  to extend for it.
+- `check.ts`/`unit-check.ts` structure (already handled by steps 5–7).
