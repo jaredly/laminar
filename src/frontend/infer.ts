@@ -1,17 +1,13 @@
 import { isHostService } from '../host-services.ts';
-import type { PlatformAuthority } from '../check-options.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-table.ts';
 import type {
     Binding,
     BranchArm,
-    DeclaredNames,
     Env,
-    ExpressionRecovery,
     InferOptions,
     PathState,
     Root,
-    TypeDefinition,
     TypeDefinitions,
     View,
 } from './infer/context.ts';
@@ -88,7 +84,6 @@ import {
     union,
     record,
     fn,
-    fn as fnType,
     plain,
     flow,
     mono,
@@ -101,7 +96,6 @@ import {
     OWNED_LENS,
     REPLACEABLE,
     SHARED,
-    reads,
     mapType,
     needs,
     NO_NEEDS,
@@ -120,9 +114,8 @@ import {
     type Variable,
 } from '../throws.ts';
 import { type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
-import { freshEffect, type EffectEntry } from '../effects.ts';
+import { freshEffect } from '../effects.ts';
 import { similarName } from './similar-name.ts';
-import type { MethodTarget } from './methods.ts';
 import { isBuiltinTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
@@ -172,7 +165,7 @@ const memberName = (name: string) => {
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 // `NominalDefinition` and `AbstractNominalDefinition` live in `nominal.ts`; re-exported here
 // so existing import sites keep working.
-import type { AbstractNominalDefinition, NominalDefinition } from './nominal.ts';
+import type { NominalDefinition } from './nominal.ts';
 export type { AbstractNominalDefinition, NominalDefinition } from './nominal.ts';
 
 /** A constructor is identified by its type and its tag: `Color/Red`. */
@@ -804,19 +797,17 @@ export class Inferencer implements InferVisitContext {
             if (inferencer.group !== group) throw new Error('A body of another group');
             group.members.push(inferencer);
         }
-        let current: Inferencer | undefined;
         try {
             // Every member has its type, and its declared contract, before any body is read.
             for (const { inferencer, ast, declaration } of bodies)
-                (current = inferencer).prepare(ast, declaration);
-            for (const m of group.members) (current = m).bindMembers();
-            if (group.mutual) for (const m of group.members) (current = m).seedShape();
-            for (const m of group.members) (current = m).checkBody();
-            current = undefined;
+                inferencer.prepare(ast, declaration);
+            for (const m of group.members) m.bindMembers();
+            if (group.mutual) for (const m of group.members) m.seedShape();
+            for (const m of group.members) m.checkBody();
             return Inferencer.finishGroup(group);
         } catch (e) {
             if (e instanceof TypeDiagnostic) {
-                Inferencer.hintRecursion(group, e, current?.declaration);
+                Inferencer.hintRecursion(group, e);
                 e.regions = Inferencer.regionsFor(group, e);
             }
             throw e;
@@ -826,7 +817,7 @@ export class Inferencer implements InferVisitContext {
      * A use of a member has the one type the member does, so a `catch` around it can leave
      * what it names among the errors the group throws.
      */
-    private static hintRecursion(group: Group, e: TypeDiagnostic, declaration?: Decl): void {
+    private static hintRecursion(group: Group, e: TypeDiagnostic): void {
         const fix = (name: string) =>
             `a signature that lists what \`${name}\` throws fixes that (\`={[]}>\` for nothing)`;
         const [around] = group.caught.values();

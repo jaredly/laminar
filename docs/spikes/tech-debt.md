@@ -26,7 +26,7 @@ internals of another phase.
 | --- | --- | --- | --- |
 | 1 | The phase dependency graph is not a DAG | A 21-module static cycle spans frontend, typed IR, boundary, specialization and caching; a 10-module value-import cycle spans erasure, typed IR, runtime services and the cache layer | Any phase change can fan out into unrelated phases; initialization order and tests become accidental |
 | 2 | Two checker pipelines are maintained side by side | `frontend.ts` (`analyze`, `analyzeUnit`) and `module-check.ts` (`analyzeProgram`, `checkProgramTests`) duplicate orchestration, options forwarding and test handling | Fixes land in one path and not the other; single-file behavior drifts from module behavior |
-| 3 | `infer.ts` is an 8,600-line god class | `Inferencer` alone spans roughly lines 575–8588 and mixes inference, ownership, ideas of effects/throws, annotations, nominal resolution and diagnostic explanation | High merge/change cost; impossible to test or reason about pieces independently |
+| 3 | `infer.ts` is an 8,600-line god class (now 3,257 lines; see §3.1) | `Inferencer` alone spans roughly lines 575–8588 and mixes inference, ownership, ideas of effects/throws, annotations, nominal resolution and diagnostic explanation | High merge/change cost; impossible to test or reason about pieces independently |
 | 4 | Caching is woven into checking and lowering rather than wrapping them | `ModuleGraphOptions.itemCache`, `UnitItems` in `frontend.ts`, cache keys/codecs in `module-check.ts`, `lowerTypedProgram(..., cache)` | Cache bugs can corrupt semantics; non-caching callers carry cache-shaped options through every layer |
 | 5 | The boundary subsystem knows every backend | `boundary/emit/source.ts` imports C, Go and TS lowerers; `boundary/emit/index.ts` imports TS build and Wasm loader/bridge/emit | Adding or changing a target requires editing a supposedly target-neutral layer |
 | 6 | C and Go lowering are still largely parallel implementations | 6,139- and 5,742-line lowerers; 62 shared nested helper names; `go/strings.ts` imports `utf8` from `c/strings.ts` | Duplicated fixes and behavior drift; already tracked by the shared-backend-core plan, but not finished |
@@ -243,8 +243,28 @@ forbid core/runtime → UI/hosts, and forbid production → test.
 
 ### 3.1 `infer.ts` is a god class
 
-`src/frontend/infer.ts` is 8,614 lines. `Inferencer` starts at line 575 and ends
-around line 8588. Its methods cover at least:
+`src/frontend/infer.ts` was 8,614 lines at the audit. After step 10
+([inferencer-decomposition.md](../done/inferencer-decomposition.md), done) it is 3,257 lines:
+the `Inferencer` coordinator, `Group`, the public API, and the expression visitor core
+(`linearInner`, `lensInner`, `patternInner`, ~500 lines). The concerns moved to `src/frontend/infer/`:
+
+| module | lines |
+| --- | ---: |
+| `context.ts` (`InferContext`, shared state types) | 267 |
+| `explain.ts` (`DiagnosticExplainer`) | 202 |
+| `annotations.ts` (`AnnotationResolver`) | 589 |
+| `nominal.ts` (`NominalResolver`) | 1,217 |
+| `effects.ts` (`EffectAndThrowChecker`) | 534 |
+| `places.ts` (`PlaceEnvironment`) | 571 |
+| `literals.ts` (`IntegerLiterals`) | 94 |
+| `visit/context.ts`, `visit/let.ts`, `visit/try.ts`, `visit/update.ts`, `visit/case.ts`, `visit/lambda.ts`, `visit/call.ts` | 173, 241, 189, 202, 560, 842, 1,072 |
+
+The dependency rules these modules follow are enforced by `test/infer-layout.test.ts`.
+
+The method list below is the audit-time picture of the class; most of these now live in
+the modules above:
+
+- type inference, scheme instantiation, row/union/record solving;
 
 - type inference, scheme instantiation, row/union/record solving;
 - ownership and borrow state (`get`, `put`, `consume`, `vacate`, `vacated`,
@@ -1132,7 +1152,7 @@ or localized; "complex" phases change contracts and need characterization tests.
 | 7 | Extract cache decorators/memos and phase-owned codecs from `GraphOptions`/`check`/`lower`. **Done**: [`phase-owned-caches.md`](../done/phase-owned-caches.md) | complex |
 | 8 | Introduce `BackendEmitter`/`BoundaryTarget` registry; move target boundary source generation into backends | complex |
 | 9 | Split platform config/link/check/project; replace probe-based requirement checking with compatibility checks. **Done**: [`platform-split.md`](../done/platform-split.md) | complex |
-| 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics) | complex |
+| 10 | Decompose `Inferencer` behind concern interfaces (ownership, effects/throws, annotations, nominal resolution, diagnostics). **Done**: [`inferencer-decomposition.md`](../done/inferencer-decomposition.md) | complex |
 | 11 | Complete shared-backend-core remaining slices; add runtime-semantics conformance tables | complex, planned |
 | 12 | Unify schema shape/codec specification; add a shared conformance set | complex |
 | 13 | Consolidate web/CLI worker sessions and drivers; enforce dependency boundaries with a test | complex |

@@ -2,10 +2,17 @@ import { expect, it } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, posix, relative } from 'node:path';
 
-// Import-scan guard for src/frontend/infer/ (docs/plans/inferencer-decomposition.md, Target).
+// Dependency rules for src/frontend/infer/ (docs/done/inferencer-decomposition.md, Target):
+//   context              <- explain <- everything else
+//   annotations, nominal depend on context only, plus the outside modules they already use.
+//                        nominal also takes the `AnnotationResolver` and `TypeScope` types from
+//                        annotations (type-only; it has no runtime edge).
+//   effects, places      depend on context and explain.
+//   visit/*              may depend on any concern and on visit/context.
+//   nothing in infer/ imports the coordinator (`../infer`, `Inferencer`).
 // Keys are module paths relative to that directory without `.ts`; values are the sibling modules
 // (same form) each one may import through a relative specifier. Non-relative imports are not
-// checked. Phases add entries as modules land; `Inferencer` (`../infer`) is never allowed.
+// checked. The entries are the allowed set, so a new edge is a deliberate change here.
 const inferDirectory = join(import.meta.dir, '../src/frontend/infer');
 
 const allowedImports: Record<string, readonly string[]> = {
@@ -189,4 +196,19 @@ it('every allow-list entry names a module that exists', () => {
     );
     const stale = Object.keys(allowedImports).filter((module) => !modules.has(module));
     expect(stale).toEqual([]);
+});
+
+it('no infer/ module imports the coordinator (src/frontend/infer.ts)', () => {
+    const coordinator = join(inferDirectory, '../infer.ts');
+    const importers: string[] = [];
+    for (const file of sourceFiles(inferDirectory)) {
+        for (const specifier of relativeImports(readFileSync(file, 'utf8'))) {
+            if (
+                join(dirname(file), specifier).replace(/\.ts$/, '') ===
+                coordinator.replace(/\.ts$/, '')
+            )
+                importers.push(relative(inferDirectory, file));
+        }
+    }
+    expect(importers).toEqual([]);
 });

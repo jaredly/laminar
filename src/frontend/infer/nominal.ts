@@ -16,7 +16,6 @@ import {
     NOWHERE,
     con,
     printType,
-    union,
     fn,
     plain,
     reads,
@@ -256,12 +255,9 @@ export class NominalResolver implements TypeScope {
             }
             this.requireUniform(nominals);
             const constructors = new Map<string, Scheme>();
-            for (const { node, params, backing, loc } of nominals) {
+            for (const { node, params, backing } of nominals) {
                 const name = node.name.text;
-                definitions.set(
-                    name,
-                    this.nominalDefinition(node, params, backing, loc, constructors),
-                );
+                definitions.set(name, this.nominalDefinition(node, params, backing, constructors));
             }
             // Defaults are checked once, with every type and constructor of the group known.
             const checkedTypes = new Map<string, TypeDefinition | TypeHeader>([
@@ -624,7 +620,6 @@ export class NominalResolver implements TypeScope {
         node: TypeDecl & { type: 'nominal' },
         params: Map<string, Ty>,
         backing: Ty,
-        loc: number,
         constructors: Map<string, Scheme>,
     ): NominalDefinition {
         const name = node.name.text;

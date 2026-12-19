@@ -1,6 +1,6 @@
 # Inferencer decomposition: concern modules behind narrow contexts
 
-Status: planned. Implements step 10 of [tech-debt spike §10.4](../spikes/tech-debt.md)
+Status: complete. Implements step 10 of [tech-debt spike §10.4](../spikes/tech-debt.md)
 (findings in §3.1). Builds on [graph-first-checking.md](../done/graph-first-checking.md),
 [option-bag-consolidation.md](../done/option-bag-consolidation.md) and
 [phase-owned-caches.md](../done/phase-owned-caches.md) (all done), which already removed the
@@ -221,7 +221,7 @@ the explainer phase.
   the solver; ordering changes can alter inference results.
 - `Inferencer` keeps `linear`, `linearInner` dispatch, `lens` dispatch and `pattern`.
 
-### Phase 8: close out (simple)
+### Phase 8: close out (simple) (done)
 
 - Delete leftover delegations and dead helpers; confirm `infer.ts` is the coordinator plus
   `Group` and public API only (target: under ~2,500 lines).
@@ -500,3 +500,56 @@ Recorded on the clean tree at HEAD `e1cde3c1` (worktree
   except the known failures (`method-calls-integration` imported opaque receivers, five
   `throws-execution`). `linear-throws` alone: 62 pass. `laminar check` output on
   `basic.errors.fl` and `flow.errors.fl` matches the pre-change tree.
+
+### Phase 8 close out
+
+- Dead code: `tsc --noUnusedLocals --noUnusedParameters` reported 13 items in the concern
+  files. Removed the unused imports (`PlatformAuthority`, `DeclaredNames`, `ExpressionRecovery`,
+  `TypeDefinition`, `fn as fnType`, `reads`, `EffectEntry`, `MethodTarget`,
+  `AbstractNominalDefinition`, `mapType` in `annotations.ts`, `union` in `nominal.ts`). Removed
+  the unused `loc` parameter of `NominalResolver.nominalDefinition` and the `declaration`
+  parameter of `hintRecursion`; `inferGroup` no longer tracks which member is current (only the
+  hint used it). `isKinded` is no longer exported. The re-exports of `DeclaredNames`,
+  `ExpressionRecovery` and `TypeDefinition` from `infer.ts` are kept: `check.ts` imports them
+  from there. No private method is unused, and no one-line delegation is left without a
+  caller; the single-call delegations that remain (`expect`, `requireReplaceable`) are used.
+- `infer.ts` is now 3,257 lines (8,628 at baseline; 3,266 after phase 7c). Not under the ~2,500
+  target. What is left, by approximate size: `linearInner` (~250 lines), `patternInner`
+  (~155), `lensInner` (~90), `checkContract` (~85), `unbound` (~80), `aslens` (~75),
+  `publish` (~55), `prepare` (~55), the `constructor` and `Group` (~130 and ~40), and the
+  `Inferencer` helpers that visitors call through `InferVisitContext`. Moving `linearInner` and
+  `patternInner` into `visit/` is the next candidate; it was left out because it is a verbatim
+  move of the whole expression dispatch, which the plan rules out of a close-out phase.
+- Layout test (`test/infer-layout.test.ts`) documents the rules in its header and asserts them:
+  the import allow-list per module (now with the rule summary and the reason `nominal` may
+  import the `AnnotationResolver` and `TypeScope` types from `annotations.ts`: type-only, so no
+  runtime edge), plus an explicit check that no module under `infer/` imports the coordinator
+  `src/frontend/infer.ts` (including `visit/*` through `../../infer.ts`). A probe importing it
+  from `visit/` fails both checks; probe removed. The §10.2 check that `check/` does not import
+  IR or backends was skipped: `check/` is not a directory in this tree.
+- Docs: `docs/spikes/tech-debt.md` marks step 10 done with a link to
+  `../done/inferencer-decomposition.md`, §3.1 gives the new line counts and the `infer/` module
+  table, and the executive-summary row 3 points at §3.1. `docs/architecture.md` does not name
+  `infer.ts` or its internals (it only says "checking, inference and elaboration" under
+  `src/frontend/`), so it was not changed. The only relative link in this plan
+  (`../spikes/tech-debt.md`) resolves the same from `docs/done/`. Nothing else links to the old
+  path.
+- Benchmarks, `bun scripts/bench-playground-check.ts` (exit 0, about 19 s wall; the baseline run
+  took about 50 s, so the machine was in a different state). Playground draw.lm check, median:
+  188 ms at baseline (samples 189, 188, 197, 170, 164) and 122 ms now (133, 122, 128, 120,
+  110). Per-stage cold / warm totals, baseline to now: flow.lm ts 416 / 386 to 271 / 245;
+  flow.lm wasm 545 / 487 to 366 / 314; tic-tac-toe.lm ts 212 / 181 to 141 / 118; unions.lm
+  reference 61 / 28 to 40 / 18. These are lower across the board, including stages this work
+  does not touch (parse, graph, emit), so most of the difference is the machine, not the
+  decomposition. Baseline was not re-measured on this machine (it would need a second
+  checkout), so treat the timings as no regression, not as a speedup.
+- Elaboration count (`countElaborations` over `examples/*.lm` with `checkSource` and
+  `defaultPlatformSelection()`, the Phase 0 method): 33 total, with the same per-file counts as
+  the baseline (1-plain-fns 12, unions 7, deep-update 3, dual-share 3, bump 2, 2-little-lens 2,
+  generic 2, records 2) and the same eleven platform-dependent files failing. The elaboration
+  count is unchanged, which is the stronger signal that the moves did not change the work done.
+- Verification: `bun run typecheck` (exit 0); `bun run format` then `bun run format:check`
+  (pass); targeted set `infer-layout`, `infer`, `infer-representations`, `diagnostics`,
+  `diagnostics-mutations`, `effects`, `function-ownership`, `nominal-data`,
+  `borrowed-patterns`, `lens-branches`, `basic.errors.fl`: 611 pass, 0 fail.
+- Plan complete; moved to `docs/done/inferencer-decomposition.md`.

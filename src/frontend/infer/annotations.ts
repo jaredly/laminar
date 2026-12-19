@@ -17,7 +17,6 @@ import {
     OWNED_LENS,
     REPLACEABLE,
     SHARED,
-    mapType,
     needs,
     type Need,
     type Ty,
@@ -29,7 +28,7 @@ import { freshEffect } from '../../effects.ts';
 import type { InferContext, InferOptions, TypeDefinition, TypeHeader } from './context.ts';
 
 /** A function whose kind cannot be shared or copied, so every position of it is owned. */
-export const isKinded = (t: Ty): boolean => t.tag === 'fn' && !!t.capture;
+const isKinded = (t: Ty): boolean => t.tag === 'fn' && !!t.capture;
 
 /**
  * The declared types, which are the nominal resolver's to know: what each name stands for,
