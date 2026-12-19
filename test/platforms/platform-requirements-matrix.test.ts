@@ -12,6 +12,7 @@ import {
     preparePlatformProject,
     type LocalPlatform,
 } from '@/src/platform.ts';
+import { ItemCache, sessionMemos, sessionOf } from '@/src/item-cache.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 
 const APP = '/app/main.lm';
@@ -211,7 +212,7 @@ describe('requirement shapes: type requirements with derivations', () => {
 });
 
 describe('analyzeProgram invocations per platform check', () => {
-    it('runs the graph once for the real pass plus once per value requirement', () => {
+    it('runs the graph once, however many value requirements there are', () => {
         const spy = spyOn(modules, 'analyzeProgram');
         try {
             const result = outcome(
@@ -223,10 +224,45 @@ describe('analyzeProgram invocations per platform check', () => {
                 'fn main() { 42 }\nfn helper() { () }\nfn extra() { () }',
             );
             expect(result).toBe('OK');
-            // Current behavior: 1 real pass + 3 probes (one per value requirement). Phase 4 asserts 1.
-            expect(spy.mock.calls.length).toBe(4);
+            // Requirements are a query on the checked program, not a probe per requirement.
+            expect(spy.mock.calls.length).toBe(1);
         } finally {
             spy.mockRestore();
         }
+    });
+});
+
+describe('requirement checking on a unit restored from the group cache', () => {
+    // The second check restores every group of the root from the cache, so nothing of the root
+    // is checked again; its requirements must still be elaborated and compared.
+    const checkWith = (cache: ItemCache, requirements: readonly Requirement[], text: string) => {
+        const platform = platformOf(requirements);
+        const parts = platformModuleOptions(
+            platform,
+            'pf',
+            '/app',
+            new MemoryModuleHost({ '/pf/Clock.lm': CLOCK, '/pf/Boom.lm': BOOM }),
+        );
+        return checkPlatformApplication({ id: APP, path: APP, text }, platform, {
+            graph: parts.graph,
+            check: {},
+            authority: parts.authority,
+            ...sessionMemos(sessionOf(cache)),
+        });
+    };
+    const text = 'import pf.Clock\ntype Box := {n: Int}\nfn main(b: Box) { Clock.pause(b.n) }';
+
+    it('compares a restored root against signatures that name its own types and effects', () => {
+        const cache = new ItemCache();
+        const requirement = value('(Box) ={!Clock.Sleep}> ()');
+        checkWith(cache, [requirement], text);
+        const stores = cache.stats.stores;
+        expect(stores).toBeGreaterThan(0);
+        checkWith(cache, [requirement], text);
+        expect(cache.stats.hits).toBeGreaterThan(0);
+        expect(cache.stats.stores).toBe(stores);
+        expect(() => checkWith(cache, [value('(Box) => String')], text)).toThrow(
+            /required main interface|differ|must be/,
+        );
     });
 });

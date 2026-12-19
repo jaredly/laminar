@@ -5,12 +5,12 @@ import {
     loadPlatformConfig,
     selectPlatformAdapter,
     duplicateJsonKey,
-    type PlatformRequirement,
     type PlatformAdapter,
     type PlatformLink,
     type LocalPlatform,
 } from './platform/manifest.ts';
 import { headerItems, importInsertionPoint } from './platform/link.ts';
+import { platformRequirementChecker } from './platform/requirements.ts';
 import { requireImport } from './runtime-imports.ts';
 import {
     declarationIdentity,
@@ -48,7 +48,7 @@ import {
     moduleDirectory,
     typeIdentifier,
 } from './module-path.ts';
-import { SourceRegistry, type SourceUnit } from './sources.ts';
+import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import {
     SUPPORTED_ABI_VERSIONS,
@@ -67,7 +67,6 @@ import { isHeader, type HeaderItem, type Requirement } from './frontend/ast.ts';
 import { resolveRequiredSchemas, type SchemaRequirementInput } from './schema-js.ts';
 import { collectSchemaShapes, schemaFingerprint } from './schema-shapes.ts';
 import { lowerCheckedProgram } from './modules.ts';
-import type { ModuleInterface } from './module-check.ts';
 import { sessionMemos, type ItemCache } from './item-cache.ts';
 import type { CompileSession } from './cache-types.ts';
 import type { TargetConfig } from './backend/target.ts';
@@ -299,49 +298,9 @@ export function checkPlatformApplication(
     split: SplitOptions,
     /** Where the compiler-appended driver call starts; text from here on is not the user's. */
     generatedStart: number | undefined = split.graph.entry?.linkStart,
+    /** What the root's scope calls each contract module, as the signatures write it. */
+    contractAliases?: ReadonlyMap<string, string>,
 ) {
-    let prefix = 'platformCheck';
-    while (root.text.includes(prefix)) prefix += 'Internal';
-    const inProbe = (d: Diagnostic) =>
-        d.primary?.sourceId === root.id && d.primary.span.start >= root.text.length;
-    const compare = (
-        requirement: Extract<PlatformRequirement, { kind: 'value' }>,
-        i: number,
-        // Interfaces the real pass already checked, so the probe re-checks only the root.
-        moduleInterfaces?: ReadonlyMap<string, ModuleInterface>,
-    ) => {
-        const declarations = `${prefix}${i} :: (${requirement.signature}) => ()\nfn ${prefix}${i}(value) { () }\nfn ${prefix}Require${i}() { ${prefix}${i}(${requirement.name}) }`;
-        try {
-            const compared = analyzeProgram(
-                { ...root, text: `${root.text}\n${declarations}\n` },
-                moduleInterfaces
-                    ? { ...split, graph: { ...split.graph, moduleInterfaces } }
-                    : split,
-            );
-            return compared.diagnostics.filter(inProbe);
-        } catch (error) {
-            if (!(error instanceof CompileError)) throw error;
-            return error.diagnostics;
-        }
-    };
-    const reportMismatch = (
-        sources: SourceRegistry,
-        diagnostics: readonly Diagnostic[],
-        name: string,
-        loc: number,
-    ): never => {
-        const mark = { sourceId: root.id, span: { start: loc, end: loc + 1 } };
-        throw CompileError.inSources(
-            sources,
-            diagnostics.map((d) => {
-                if (!inProbe(d)) return d;
-                return {
-                    ...d,
-                    primary: { ...mark, label: `required ${name} interface` },
-                };
-            }),
-        );
-    };
     let checked: CheckedProgram;
     try {
         checked = analyzeProgram(root, split);
@@ -363,26 +322,12 @@ export function checkPlatformApplication(
                 `Application must supply ${requirement.kind} ${requirement.name}`,
             );
     }
-    // Only the root text differs in the probe, and dependency interfaces do not depend on it.
-    const dependencyInterfaces = new Map(
-        [...checked.interfaces]
-            .filter(([unit]) => unit !== checked.graph.root)
-            .map(([unit, iface]) => [unit.source.id, iface] as const),
-    );
-    for (const [i, requirement] of platform.requirements.entries()) {
-        if (requirement.kind !== 'value') continue;
-        const mismatch = compare(requirement, i, dependencyInterfaces);
-        if (mismatch.length) {
-            const definition = checked.rootScope.values.get(requirement.name);
-            const entry = checked.elaborations.find((e) => e.id === definition);
-            reportMismatch(
-                checked.graph.sources,
-                mismatch,
-                requirement.name,
-                entry?.source.loc ?? 0,
-            );
-        }
-    }
+    const diagnostics = platformRequirementChecker({
+        root,
+        allowEntryThrows: split.check.typeErrors === 'defer',
+        contractAliases,
+    }).check(checked, platform);
+    if (diagnostics.length) throw CompileError.inSources(checked.graph.sources, diagnostics);
     return checked;
 }
 
@@ -601,22 +546,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         if (linkedAlias) imports.push({ source, alias: linkedAlias });
         return imports;
     });
-    const contractPlatform = {
-        ...platform,
-        requirements: platform.requirements.map((requirement) => {
-            if (requirement.kind === 'type') return requirement;
-            let signature = requirement.signature;
-            // Only rewrite module qualifiers (`Console.print`, `!Network.Network`). A bare
-            // word match would also rewrite the effect name when a module's effect has the
-            // module's name, turning `!Network.Network` into two copies of the alias.
-            for (const [i, name] of modules.entries())
-                signature = signature.replace(
-                    new RegExp(`\\b${name}\\.`, 'g'),
-                    `${contractPrefix}${i}.`,
-                );
-            return { ...requirement, signature };
-        }),
-    };
+    const contractAliases = new Map(modules.map((name, i) => [name, `${contractPrefix}${i}`]));
     const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
     const runtimeTable = adapter.runtimeServices;
     // Resolve compiler inputs from the complete canonical inventory before inference. These
@@ -703,9 +633,10 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     };
     let checked = checkPlatformApplication(
         input.root,
-        contractPlatform,
+        platform,
         split,
         input.generatedStart ?? input.linkStart,
+        contractAliases,
     );
     checked.graph.sources.add(input.contract);
     checked.graph.sources.add(input.config);
@@ -813,9 +744,10 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         };
         checked = checkPlatformApplication(
             input.root,
-            contractPlatform,
+            platform,
             split,
             input.generatedStart ?? input.linkStart,
+            contractAliases,
         );
         checked.graph.sources.add(input.contract);
         checked.graph.sources.add(input.config);

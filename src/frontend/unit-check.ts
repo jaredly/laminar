@@ -29,7 +29,7 @@ import { UnitItems } from '../item-cache.ts';
 import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
 import { PoisonedUse } from './infer.ts';
 import { checkingOrder, hiddenFrom, outerScope, prepareFile, type Unit } from './dependencies.ts';
-import type { Names, Scope, Expansion } from './impls.ts';
+import { resolveType, type Names, type Scope, type Expansion } from './impls.ts';
 import { canonicalElaboration } from './canonical-elaboration.ts';
 import {
     isElaboration,
@@ -1106,8 +1106,15 @@ export function analyze(source: string, options: UnitCheckOptions) {
      * defined. Its variables are the scheme's, and what it does not say, such as the errors an
      * arrow throws, stays open as in any parameter. Fails as a bad declaration would, with a
      * diagnostic whose `loc` counts from the start of `signature`.
+     *
+     * A signature written in another scope, such as a platform contract's, may qualify names with
+     * a module's own name. `qualifiers` says what each such name is called here (`Clock` is
+     * `PlatformContract0`), and only the first segment of a qualified name is taken for one.
      */
-    const elaborateSignature = (signature: string): Scheme => {
+    const elaborateSignature = (
+        signature: string,
+        qualifiers: ReadonlyMap<string, string> = new Map(),
+    ): Scheme => {
         let name = 'signatureOf';
         while (source.includes(name)) name += 'Internal';
         const prefix = `${name} :: (`;
@@ -1123,7 +1130,11 @@ export function analyze(source: string, options: UnitCheckOptions) {
             );
         }
         const appended = prepareFile(
-            [...items, decl, definition!] as typeof items,
+            [
+                ...items,
+                qualifiers.size ? { ...decl, ann: resolveType(decl.ann, qualifiers) } : decl,
+                definition!,
+            ] as typeof items,
             options.outer,
             options.scope,
             options.transform,
@@ -1131,7 +1142,13 @@ export function analyze(source: string, options: UnitCheckOptions) {
             options.schemaImports !== undefined,
             docs,
         );
-        const signed = appended.items.at(-1)?.pending;
+        // Items a derivation adds follow ours, so ours is found by name, as the unit spells it.
+        const signed = appended.items.find(
+            ({ item }) =>
+                item.type === 'fn' &&
+                !!item.name &&
+                (decodeDeclarationIdentity(item.name)?.path.join('.') ?? item.name) === name,
+        )?.pending;
         if (!signed) throw new TypeDiagnostic('invalid-signature', 0, 'Expected a signature');
         try {
             const scheme = checker.signatureScheme(signed);

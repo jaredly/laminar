@@ -170,7 +170,7 @@ declaration signature, in a scope that sees contract aliases.
   requirement lists none, and `(~Token) => ()` against an owned linear parameter is a
   `mode-mismatch`.
 
-### 4. Replace probe requirement checking: complex
+### 4. Replace probe requirement checking: complex (complete)
 
 Create `src/platform/requirements.ts` implementing `PlatformRequirementChecker` on top of phase 3.
 In `checkPlatformApplication`: delete `compare`, `inProbe`, `reportMismatch`, the dependency
@@ -180,6 +180,14 @@ once signatures resolve in contract scope. Phase 1 matrix must pass unchanged ex
 wording; assert the new analyze count is 1 (2 with runtime-service slots) instead of `1 + n`.
 Run: `phase5-requirements`, `phase2`, `effect-identities`, `phase5-cache`, `option-split`,
 `phase6-extensibility`.
+
+**As built.** `platformRequirementChecker({ root, allowEntryThrows, contractAliases }).check(checked,
+platform)` returns diagnostics (no `SourceLocator`: the mark is the definition's `loc`).
+`elaborateSignature(signature, qualifiers?)` gained `qualifiers`, a module-name -> scope-alias map
+(`Clock` -> `PlatformContract0`) applied to the parsed signature with the checker's own
+`resolveType`, so a contract's `Module.Name` spellings resolve to the injected aliases without
+touching text. It also finds its own declaration by name, since `derive schema` expansion appends
+items after it. A root with deferred errors skips every comparison.
 
 ### 5. Extract check orchestration: simple
 
