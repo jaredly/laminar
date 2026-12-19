@@ -243,3 +243,25 @@ export const resultOf = (body: Term): Spot => {
     while (result.type === 'let' || result.type === 'inject') result = result.body;
     return result;
 };
+
+/** `#log` or `#r.log`: what a dependency is, or holds. */
+export function dependencyRoot(n: Linear): { name: string; written: string } | undefined {
+    if (n.type === 'need') return { name: n.name, written: `#${n.name}` };
+    // Pure mode reads a field of a dependency out of a temporary copy of it.
+    if (n.type === 'let' && n.value.type === 'need' && n.pat.type === 'id') {
+        let at = n.body;
+        const path: string[] = [];
+        while (at.type === 'field') {
+            path.unshift(at.name);
+            at = at.target;
+        }
+        if (at.type === 'id' && at.text === n.pat.text)
+            return {
+                name: n.value.name,
+                written: [`#${n.value.name}`, ...path].join('.'),
+            };
+    }
+    if (n.type !== 'field') return undefined;
+    const root = dependencyRoot(n.target);
+    return root && { name: root.name, written: `${root.written}.${n.name}` };
+}

@@ -1,8 +1,10 @@
 import type { Decl, Lens, Linear, Pat, Type } from '../../ast.ts';
 import type { Later, PassedValue, Sink } from '../../../throws.ts';
-import type { ElaborationBuilder } from '../../elaborated.ts';
+import type { Capture } from '../../constraints.ts';
+import type { ElaborationBuilder, Step } from '../../elaborated.ts';
 import type { Reason, Spot } from '../../mismatch.ts';
-import type { FlowTy, Mismatch, Ty } from '../../types.ts';
+import type { FlowTy, Mismatch, Scheme, Ty } from '../../types.ts';
+import type { FunctionValue } from '../../../effect-sightings.ts';
 import type { Hint } from '../../hints.ts';
 import type { BranchArm, Binding, Env, InferContext, Root, View } from '../context.ts';
 import type { AnnotationResolver } from '../annotations.ts';
@@ -42,6 +44,17 @@ export interface InferVisitContext extends InferContext {
     readonly recursiveUses: readonly { readonly selfName?: string }[];
     readonly group: {
         readonly caught: Map<string, { caller: string; callee: string }>;
+        /** The named members of the group, which are checked together. */
+        readonly byName: ReadonlyMap<string, GroupMember>;
+        /** Spawned calls of members, judged once every member's errors are known. */
+        readonly silentTasks: (() => void)[];
+        /** Restricted closures given to a member, which has to be shown to call them once. */
+        readonly restricted: {
+            target: GroupMember;
+            index: number;
+            node: Linear;
+            capture: Capture;
+        }[];
         /** Whether the definition is checked together with others that use each other. */
         readonly mutual: boolean;
     };
@@ -68,10 +81,15 @@ export interface InferVisitContext extends InferContext {
     /** What the definition's parameters are shown to accept, once the rest of its group agrees. */
     rootAccepting?: () => number[];
     /** For each use of a name passed to a parameter of a member, which one it is. */
-    readonly forwards: ReadonlyMap<
-        string,
-        { readonly target: { readonly proven: ReadonlySet<number> }; readonly index: number }
-    >;
+    readonly forwards: Map<string, { target: GroupMember; index: number }>;
+    /** The body being checked, once it is prepared. */
+    readonly ast: Linear;
+    /** Checks that need every type known, which run once the group is. */
+    readonly deferred: (() => void)[];
+    /** The expression being called, which is not used as a value of its own. */
+    callee?: object;
+    /** The stable identity of a member a dot call selected, keyed by the node it built. */
+    readonly calleeDefinitions: WeakMap<object, string>;
     /** Set while a plain parameter's pattern is checked, whose value is not the function's to drop. */
     sharedPattern: boolean;
 
@@ -123,4 +141,33 @@ export interface InferVisitContext extends InferContext {
     requireFlag(flag: Ty | undefined, loc: number, what: string): void;
     /** Record the type and mode of `node` in the elaboration. */
     record(node: object, t: FlowTy): void;
+
+    /** The part of the type at `path` that a field `name` of `type` names. */
+    fieldSteps(type: Ty, name: string, loc: number): Step[];
+    /** No two targets may overlap; with `others`, no target may overlap one of those. */
+    disjoint(targets: Binding[], loc: number, others?: Binding[]): void;
+    /** Fit an argument or a call to the callee named `name`, saying why if errors differ. */
+    fitting<T>(name: string | undefined, scheme: Scheme | undefined, fit: () => T): T;
+    /** Give the dependencies `value` needs a place in the row of the code being checked. */
+    bindNeeds(value: Ty, loc: number): Ty;
+    /** What the call of `callee` needs, given the member it names, if it names one. */
+    calleeNeeds(callee: Ty, member: GroupMember | undefined, loc: number): Ty | undefined;
+    /** The cases named by the function types anywhere in `type`, or by the row `type`. */
+    listedCases(type: Ty | undefined): string[];
+    /** The cases named by the function types anywhere in `type`. */
+    thrownWithin(type: Ty): string[];
+    /** The names of the dependencies a function of `type` needs. */
+    neededNames(type: Ty): Set<string>;
+    /** The functions that the expression `n`, of type `type`, hands over. */
+    passedValues(n: Linear, type: Ty | undefined): readonly PassedValue[];
+    /** The effect variables of every arrow and lens within `type`. */
+    effectsWithin(type: Ty): number[];
+    /** As `passedValues`, for effects, which are not known until everything is solved. */
+    effectValues(n: Linear, type: Ty | undefined): readonly FunctionValue[];
+}
+
+/** A body of the group of the one being checked: what a call of it, or a use of it, reads. */
+export interface GroupMember extends InferVisitContext {
+    /** For each parameter, whether the body is shown to call it exactly once. */
+    readonly proven: ReadonlySet<number>;
 }
