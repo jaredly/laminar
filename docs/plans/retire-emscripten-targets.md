@@ -38,7 +38,7 @@ Delete `invokeEmscripten`, `WASM_BROWSER_FLAGS`, `copyBrowserHost`,
 probe, `build.ts`'s `wasm` branch, and wasm-browser staging/recording branches in
 `assemble.ts`/`toolchain.ts`/`manifest.ts`.
 
-### 3. Remove web, platform, example and CI surface — simple
+### 3. Remove web, platform, example and CI surface — simple (complete)
 Remove `emscripten-node`/`wasm-browser` adapters from `default-platform*.ts` and
 `platform-target.ts`; remove `c-wasm32` from `web/backends.ts` and `web/platform-emit.ts`;
 drop `image-draw`'s `wasm-browser` adapter, host dir and bundled manifest entry; remove
