@@ -1,0 +1,183 @@
+# Platform split: manifest, link, check, project; compatibility-based requirements
+
+Status: proposed. Implements step 9 of [tech-debt spike §10.4](../spikes/tech-debt.md)
+(findings in §6.1–§6.3). Builds on [graph-first-checking.md](../done/graph-first-checking.md) (the
+`SplitOptions` = graph/check/authority split), [phase-owned-caches.md](../done/phase-owned-caches.md),
+[boundary-target-registry.md](../done/boundary-target-registry.md) and
+[retire-implicit-main.md](../done/retire-implicit-main.md) (all done). The implicit-main prerequisite
+named in §6.4 is therefore already met: `src/implicit-main.ts` is gone.
+
+## Problem
+
+`src/platform.ts` (1,419 lines) is the coordinator for turning source + platform package + config
+into a checked, lowered application. It mixes:
+
+- manifest parsing and adapter selection: `loadPlatformConfig` (:253), `selectPlatformAdapter` (:407);
+- module/authority option construction: `platformModuleOptions` (:453);
+- requirement checking and uncaught-`main` analysis: `checkPlatformApplication` (:648), `uncaughtMain` (:581);
+- link text helpers: `importInsertionPoint`, `headerItems` (:749, :771), duplicated in part by
+  `linkApplication` in `platform-project.ts:310`;
+- `preparePlatformProject` (:823–:1419, ~600 lines): contract/config identity checks, module
+  inventory, contract-name rewriting, runtime-service resolution, the two-pass check, schema
+  derivation, lowering, hosted-operation/entry binding derivation, resource authorization, and
+  `BoundarySpec` construction.
+
+Requirement checking is the worst part. For each `value` requirement, `checkPlatformApplication`
+appends synthetic declarations to the root text and re-runs `analyzeProgram`, then filters
+diagnostics by source offset (`inProbe`). A platform with `n` value requirements runs the graph
+`n + 1` times, and twice that when runtime-service slots exist (the whole check repeats at :218).
+`uncaughtMain` adds another permissive pass. The result couples platform checking to
+`linkStart`/`generatedStart` text offsets and to rewriting `Module.` qualifiers in signature text
+with regexes (:1010).
+
+## Target
+
+```
+platform/manifest.ts   load + validate contract & config -> LocalPlatform; select adapter
+platform/link.ts       link application root: injected imports + wrapper source -> LinkedSource
+platform/requirements  compare checked root scope against requirements (no re-check)
+platform/check.ts      options assembly, two-pass check, uncaught-main, schema resolution
+platform/prepare.ts    thin orchestration of the above + lowering + BoundarySpec
+platform-project.ts    stays: Node filesystem, assembly, build, run (already split by §5)
+```
+
+`src/platform.ts` becomes a re-export barrel for one phase, then is deleted with callers updated.
+Import direction: `manifest` and `link` are pure (no checker, no `boundary/`); `requirements` and
+`check` depend on the checker; `prepare` is the only module that also imports `boundary/` and
+`typed-ir/`. Existing public names (`preparePlatformProject`, `loadPlatformConfig`,
+`selectPlatformAdapter`, `PlatformAdapter`, `LocalPlatform`, `platformModuleOptions`) keep their
+signatures through the split, so the 8 test files and `web/bundled-platforms.ts` change only imports.
+
+Requirement checking becomes a query on the checked program:
+
+```ts
+interface PlatformRequirementChecker {
+    check(checked: CheckedProgram, platform: LocalPlatform, locator: SourceLocator): readonly Diagnostic[];
+}
+```
+
+For each value requirement the signature is elaborated once into a `Scheme` in the platform
+contract's scope, then compared to the root's published scheme using the checker's own
+coercion/compatibility code (the same `throws`/effect/ownership coercion the probe exercised by
+passing the value to a `(signature) => ()` parameter). No source is synthesized and the graph is
+not re-run.
+
+## Design decisions
+
+- **Clean design over compatibility.** Probe text, `inProbe`, and the `generatedStart` filter for
+  requirements are deleted, not kept behind a flag. Diagnostic wording may change where the
+  new path gives a better location; tests pin the codes (`type-mismatch`, label
+  `required <name> interface`), which stay.
+- **Compatibility lives in the checker, not in platform code.** Platform code must not re-implement
+  unification. Phase 3 adds one exported function on the frontend (`isCompatible(actual, required)`
+  returning a structured `Mismatch`) built from the existing `expect`/coercion path in `infer.ts`
+  (:712, `coercedThrows` :7933). If the existing path cannot run without an enclosing inference
+  session, the minimum viable session is created inside that function, not in platform code.
+- **Contract names resolve by scope, not by regex.** The `${Module}\.` -> `PlatformContractN.`
+  rewrite goes away: the signature is resolved in the contract's own import scope (the same
+  `rootImports` aliases `contractPrefix` creates today), so effect names equal to module names no
+  longer need the special-case comment at :1013.
+- **`uncaughtMain` keeps its permissive re-check** (it must observe throw coercions at the generated
+  driver call) but runs only on the failure path and only when the strict error is entirely in the
+  generated call; it is unchanged in this plan except for moving. Replacing it with a direct
+  `throws` query on `main`'s scheme is noted as follow-up, not scope.
+- **Second-pass check for runtime-service slots stays** (it resolves slot schemes from the first
+  pass) but is isolated in `check.ts` as one named step with its own test, instead of a copy of
+  the call. Removing the second pass is out of scope.
+- **`platform-project.ts` is not restructured here.** It is already the Node/toolchain driver;
+  only its `linkApplication` is replaced by `platform/link.ts` so the browser path can share it.
+- No new global registries; options are passed explicitly, as in the boundary plans.
+
+## Risks
+
+- Error-quality regressions: requirement mismatches are user-visible. `phase5-requirements.test.ts`
+  pins labels; add snapshot-style tests for effect-mismatch, throws-mismatch, arity, polymorphic
+  and ownership-mode requirements before changing the mechanism (phase 1).
+- Polymorphic requirements: the probe accepted anything the checker would let you pass as that
+  parameter type, including instantiation and effect/throws widening. The compatibility function
+  must match that direction exactly (actual is a subtype/instance of required), not mere equality.
+- The `checked.rootScope.values` entry may be a recovery signature when the root had deferred type
+  errors (`typeErrors: 'defer'`); compare only when the definition checked cleanly, else skip.
+- Cache keys: `analyzeProgram` is keyed on options; the probe path never populated caches with
+  probe text because roots differed. Verify no cache fingerprint changes (`item-cache.ts` consumes
+  `preparePlatformProject`'s options) with `test/option-split.test.ts` and `phase5-cache.test.ts`.
+- The default platform builds its package in memory (`default-platform.ts`) and sets
+  `generatedStart`; it must keep working through `link.ts` and `prepare.ts`.
+
+## Phases
+
+Run targeted tests only (`bun test ./test/<file>.test.ts`); never the full suite. Each phase is one
+commit and leaves `bun run typecheck` and `bun run format:check` clean.
+
+### 1. Pin current behavior: simple
+
+Characterization tests, no source changes. Add to `test/platforms/phase5-requirements.test.ts`
+(or a new `platform-requirements-matrix.test.ts`): per requirement shape (value with matching
+signature, wrong result type, wrong arity, extra effect, extra throw, narrower effect, polymorphic
+signature, module-qualified effect names including a module whose effect shares its name, missing
+value, missing type, `derives schema` type). Record code, label and primary source id for each.
+Also count `analyzeProgram` invocations for a 3-requirement platform (spy via the
+`sessionMemos`/cache test hooks) so phase 4 can assert the drop. Run:
+`phase5-requirements`, `phase2`, `effect-identities`, `option-split`.
+
+### 2. Split manifest, link and helpers out of `platform.ts`: simple
+
+Pure moves into `src/platform/manifest.ts` (`loadPlatformConfig`, `selectPlatformAdapter`, types,
+`fail`, `failRequirement`, `duplicateJsonKey`) and `src/platform/link.ts` (`importInsertionPoint`,
+`headerItems`, and `linkApplication` from `platform-project.ts`). Keep `src/platform.ts`
+re-exporting everything. No behavior change. Run the phase 1 tests plus `default-platform`,
+`web-platforms`, and `platform-project` callers.
+
+### 3. Checker compatibility query: complex
+
+Add the frontend function described under Design decisions, with unit tests directly against
+`checkSource` fixtures (matching, narrower/wider effects and throws, arity, polymorphism, ownership
+modes, resource types). Do not touch platform code yet. Reuse the existing mismatch machinery
+(`src/frontend/mismatch.ts`) for the reported reason so messages stay consistent with ordinary
+call-argument errors. The signature text must be elaborated through the same annotation path as a
+declaration signature, in a scope that sees contract aliases.
+
+### 4. Replace probe requirement checking: complex
+
+Create `src/platform/requirements.ts` implementing `PlatformRequirementChecker` on top of phase 3.
+In `checkPlatformApplication`: delete `compare`, `inProbe`, `reportMismatch`, the dependency
+interface map and the per-requirement `analyzeProgram`. Keep the missing-requirement loop (it is
+already a scope lookup). Remove the signature `Module.` regex rewrite in `preparePlatformProject`
+once signatures resolve in contract scope. Phase 1 matrix must pass unchanged except for noted
+wording; assert the new analyze count is 1 (2 with runtime-service slots) instead of `1 + n`.
+Run: `phase5-requirements`, `phase2`, `effect-identities`, `phase5-cache`, `option-split`,
+`phase6-extensibility`.
+
+### 5. Extract check orchestration: simple
+
+Move `checkPlatformApplication`, `uncaughtMain`, `applicationTypeLocation`, and the runtime-service
+resolution + two-pass block of `preparePlatformProject` into `src/platform/check.ts` with named
+functions (`resolveRuntimeServices`, `checkWithSlots`). Pure restructure; `preparePlatformProject`
+calls them. Run the phase 1 tests plus `runtime-services`, `allow-toplevel-errors`.
+
+### 6. Extract prepare orchestration: complex
+
+Split the remainder of `preparePlatformProject` into `src/platform/prepare.ts` plus helpers:
+contract/config identity validation (to `manifest.ts`), module inventory and rootImports
+construction, schema requirement resolution, hosted operation/entry binding derivation
+(`deriveBindings`), resource authorization (`authorizedResources`), and `BoundarySpec`
+construction. The result type keeps its fields. Delete `src/platform.ts`, update imports in
+`src/platform-project.ts`, `src/default-platform.ts`, `src/item-cache.ts`, `web/bundled-platforms.ts`
+and the 8 test files. Run: `phase2`, `phase5-resources`, `retained-values`, `emit`, `resources`,
+`hosted-signatures`, `default-platform`, `web-platforms`; preview `bun run test:changed --dry-run`
+and pick a filtered backend tier if it selects the full suite.
+
+### 7. Close out: simple
+
+Remove stale comments naming the probe, update `docs/architecture.md` and
+`docs/platform-author-guide.md` references to `platform.ts`, mark this plan complete, update the
+spike's step 9 row (done + link), and move this plan to `docs/done/`. Add a `dependency-cruiser`
+style assertion only if a dependency-boundary test already exists; otherwise defer to step 13.
+
+## Done when
+
+- `src/platform.ts` is gone; no file in `src/platform/` exceeds ~500 lines.
+- Value requirements are checked without synthesizing source or re-running `analyzeProgram`.
+- No `inProbe`, probe prefix, or module-qualifier regex remains.
+- The phase 1 matrix passes; analyze count per platform check is 1 (2 with runtime slots).
+- `bun run typecheck`, `bun run format:check`, and the targeted tests above pass.

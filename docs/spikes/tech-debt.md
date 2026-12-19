@@ -1141,6 +1141,7 @@ Implementation plans: step 6 [`graph-first-checking.md`](../done/graph-first-che
 step 7 [`phase-owned-caches.md`](../done/phase-owned-caches.md) (done), step 8
 [`boundary-target-registry.md`](../done/boundary-target-registry.md) (done) with assembly
 drivers [`boundary-assembly-drivers.md`](../done/boundary-assembly-drivers.md) (done).
+Step 9 [`platform-split.md`](../plans/platform-split.md) (proposed).
 
 Steps 3–5 are intentionally small and unblock the larger refactors. Step 6 should
 happen before step 7 so cache decorators wrap a single pipeline instead of two.
