@@ -47,7 +47,7 @@ Emscripten jobs/lanes from `.github/workflows/backend.yml` and the wasm-browser 
 `print-concrete` tests. Update docs (`wasm-backend.md`, `platform-author-guide.md`,
 `architecture.md`) and `examples/platforms/image-draw/Readme.md`.
 
-### 4. Make `profile` the only recipe discriminator — complex
+### 4. Make `profile` the only recipe discriminator — complex (complete)
 Rewrite `AssemblyRecipe` as a per-profile union with no `kind`; update C/Go/Wasm/TS
 boundary targets, `platform-generated.ts`, assembly switches, `recipe.kind` assertions
 and golden snapshots. Remove duplicate section/kind spellings where the profile already
