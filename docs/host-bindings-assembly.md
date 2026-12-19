@@ -24,15 +24,19 @@ import {
     localToolchainResolver,
     runArtifact,
 } from '../src/boundary/index.ts';
+import { defaultAssemblyDrivers } from '../src/boundary-targets.ts';
 
 validateBoundary(program, spec); // validates spec.assembly.declaration when present
 emitBoundary(boundary); // folds the validated section into recipe
-assembleArtifact(emitted, options); // build + publish
-writeEmittedArtifact(emitted, options); // stage an emitted inventory, no tools
+assembleArtifact(emitted, options, defaultAssemblyDrivers); // build + publish
+writeEmittedArtifact(emitted, options, defaultAssemblyDrivers); // stage an emitted inventory, no tools
 ```
 
 All entry points are synchronous. Assembly performs filesystem and subprocess I/O; validation and
-emission remain pure.
+emission remain pure. `assembleArtifact` and `writeEmittedArtifact` require an explicit
+`AssemblyDrivers` registry (`ReadonlyMap<BoundaryProfile, AssemblyDriver>`), just as `emitBoundary`
+requires its `BoundaryTargets`: pass `defaultAssemblyDrivers` from `src/boundary-targets.ts` or a
+caller-supplied registry built with `createAssemblyDrivers([...])`.
 
 ### Declaration validation during validation
 
@@ -62,7 +66,7 @@ when no declaration is present.
 | `cache`          | Opt-in `{ mode: 'enabled', directory, salt? }`; defaults disabled.                                                   |
 | `mode`           | `emit` or `build`; the two exported entrypoints force this.                                     |
 
-`assembleArtifact` and `writeEmittedArtifact` return:
+`assembleArtifact(emitted, options, drivers)` and `writeEmittedArtifact(emitted, options, drivers)` return:
 
 ```typescript
 type AssemblyResult =
@@ -176,8 +180,12 @@ the build. Builds force `GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUM
 `CGO_ENABLED=0` and an empty `GOFLAGS`, using `-mod=vendor` when vendored and `-mod=readonly`
 otherwise. Assembly never fetches modules or toolchains.
 
-The default `localToolchainResolver` probes `clang`/`gcc --version` or `go version` (and the Apple
-SDK on macOS) and records a `sha256:` fingerprint. Emission never calls it.
+The default `localToolchainResolver` delegates to the selected driver's `toolchain` hook: C probes
+`clang`/`gcc --version` (and the Apple SDK on macOS), Go probes `go version` and supplies its
+environment defaults, TypeScript probes the pinned `tsc` through `process.execPath`, and direct
+Wasm is tool-free. Each records a `sha256:` fingerprint. Emission never calls it. The neutral
+`sanitizeEnvironment(supplied, defaults)` keeps the allowlist and injection checks; defaults from
+the driver's `toolchain` hook are applied after scrubbing and before fingerprinting.
 
 ## Artifact layout and `artifact.json`
 

@@ -20,7 +20,7 @@ kinds into `BoundaryProfile`. After the deletion the two lists are 1:1, so a sec
   same cleanup only if it does not sprawl.
 - `AssemblyRecipe` becomes a union discriminated by `profile`; delete `kind` from
   emitted recipes and switch assembly/recipe consumers to `profile`. Update the
-  follow-up [boundary-assembly-drivers.md](../plans/boundary-assembly-drivers.md) to key
+  follow-up [boundary-assembly-drivers.md](boundary-assembly-drivers.md) to key
   drivers by profile.
 
 ## Phases

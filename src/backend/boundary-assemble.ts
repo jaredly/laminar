@@ -1,5 +1,5 @@
 // Backend-neutral assembly driver contract and shared helpers
-// (docs/plans/boundary-assembly-drivers.md). A driver describes one profile family's staging,
+// (docs/done/boundary-assembly-drivers.md). A driver describes one profile family's staging,
 // tool invocation, build flags, output recording and toolchain identity; the neutral assembler
 // (`src/boundary/assemble/`) enforces path safety, collisions, inventory verification, caching
 // and publishing. This module imports no `src/backends/`, `concrete-ir`, `optimized-ir` or

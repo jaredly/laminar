@@ -1,6 +1,6 @@
 // The direct Wasm assembly drivers for `wasm-direct-node` and `wasm-direct-browser`: stage the
 // declared host module, make the Node launcher runnable and derive a deterministic tool-free
-// toolchain identity (docs/plans/boundary-assembly-drivers.md). Nothing is compiled or probed.
+// toolchain identity (docs/done/boundary-assembly-drivers.md). Nothing is compiled or probed.
 import { chmodSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stableHash } from '@/src/stable-hash.ts';

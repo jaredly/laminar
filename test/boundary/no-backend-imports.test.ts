@@ -1,22 +1,15 @@
-// Dependency rule from docs/done/boundary-target-registry.md: `src/boundary/` is target-neutral.
-// No file under it may import or export from `src/backends/`, `src/concrete-ir/`,
-// `src/optimized-ir/` or `src/specialize/`; target code reaches those layers through a
-// `BoundaryTarget` passed to `emitBoundary`, and the shared lowered-program compile lives in
-// `src/backend/boundary-compile.ts`.
+// Dependency rule from docs/done/boundary-target-registry.md and
+// docs/done/boundary-assembly-drivers.md: `src/boundary/` is target-neutral. No file under it
+// may import or export from `src/backends/`, `src/concrete-ir/`, `src/optimized-ir/` or
+// `src/specialize/`; target code reaches those layers through a `BoundaryTarget` passed to
+// `emitBoundary` and an `AssemblyDriver` passed to assembly, and the shared lowered-program
+// compile lives in `src/backend/boundary-compile.ts`.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 
 const repoRoot = resolve(import.meta.dir, '../..');
 const boundaryRoot = join(repoRoot, 'src/boundary');
-
-/**
- * The explicit allowlist: `assemble/` still switches on the profile and resolves toolchains.
- * docs/plans/boundary-assembly-drivers.md gives each backend an `AssemblyDriver`; this allowlist
- * shrinks to empty when that lands.
- */
-const ALLOWED_DIRECTORY = join(boundaryRoot, 'assemble');
-const isAllowed = (file: string): boolean => file.startsWith(ALLOWED_DIRECTORY + sep);
 
 const srcRoot = join(repoRoot, 'src');
 
@@ -77,9 +70,9 @@ describe('src/boundary imports no backend layer', () => {
     });
 
     it('has no import from backends, concrete-ir, optimized-ir or specialize', () => {
-        const violations = files
-            .filter((file) => !isAllowed(file))
-            .flatMap((file) => forbiddenImports(readFileSync(file, 'utf8'), file));
+        const violations = files.flatMap((file) =>
+            forbiddenImports(readFileSync(file, 'utf8'), file),
+        );
         expect(violations).toEqual([]);
     });
 

@@ -1,6 +1,6 @@
 // The `go-native` assembly driver: stage declared Go host inputs, inspect the module for
 // required files and vendoring, invoke the Go toolchain and describe its flags and
-// untracked-input rules (docs/plans/boundary-assembly-drivers.md).
+// untracked-input rules (docs/done/boundary-assembly-drivers.md).
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {

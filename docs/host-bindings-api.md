@@ -353,6 +353,8 @@ The Go fixture validates without `go` installed; `emitBoundary` emits the `bindi
 ## Production integration handoff
 
 ```typescript
+import { defaultAssemblyDrivers } from '../src/boundary-targets.ts';
+
 const checked = validateBoundary(program, spec);
 if (!checked.ok) return checked; // render source-linked diagnostics
 const emitted = emitBoundary(checked.value, {
@@ -360,19 +362,26 @@ const emitted = emitBoundary(checked.value, {
     compilerFingerprint: compilerBuildIdentity,
     additionalFingerprints: generatedInputFingerprints,
 });
-const built = assembleArtifact(emitted, {
-    destination,
-    inputs: memoryInputMaterializer({ files: hostFiles }),
-    resolver: selectedToolchainResolver,
-    cache: { mode: 'enabled', directory: assemblyCacheDirectory },
-});
+const built = assembleArtifact(
+    emitted,
+    {
+        destination,
+        inputs: memoryInputMaterializer({ files: hostFiles }),
+        resolver: selectedToolchainResolver,
+        cache: { mode: 'enabled', directory: assemblyCacheDirectory },
+    },
+    defaultAssemblyDrivers,
+);
 if (!built.ok) return built; // report retained stagingPath for failed tools
 return runArtifact(built.value, { args: runtimeArgs, environment: runtimeEnvironment });
 ```
 
-Use the same pipeline for either profile; profile selection is explicit in `spec`, and the
-resolver receives the already validated `TargetConfig`. For emit-only commands call
-`writeEmittedArtifact(emitted, options)` instead of assembly. Runtime args/environment are never
+Use the same pipeline for either profile; profile selection is explicit in `spec`, the
+resolver receives the already validated `TargetConfig`, and the selected `AssemblyDriver`'s
+`toolchain` hook supplies the default `localToolchainResolver`'s probe. Assembly requires an explicit
+`AssemblyDrivers` registry: pass `defaultAssemblyDrivers` from `src/boundary-targets.ts` or a
+caller-supplied registry built with `createAssemblyDrivers`. For emit-only commands call
+`writeEmittedArtifact(emitted, options, drivers)` instead of assembly. Runtime args/environment are never
 assembly inputs. A production compiler build identity belongs in `compilerFingerprint`; the
 internal default is the versioned boundary compiler identity used by local fixtures.
 

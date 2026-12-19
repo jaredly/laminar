@@ -1,6 +1,6 @@
 // The `c-native` assembly driver: stage declared C host inputs, validate includes, invoke the C
 // compiler and describe its flags and untracked-input rules
-// (docs/plans/boundary-assembly-drivers.md).
+// (docs/done/boundary-assembly-drivers.md).
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs';
 import { platform } from 'node:os';
 import { dirname, join } from 'node:path';

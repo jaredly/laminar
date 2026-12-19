@@ -1,6 +1,6 @@
 // Golden snapshots of assembly output in emission mode, one case per profile family, plus the
 // tool-free direct Wasm builds. These pin the staged paths, artifact description JSON and assembly
-// fingerprint that the boundary assembly driver refactor (docs/plans/boundary-assembly-drivers.md)
+// fingerprint that the boundary assembly driver refactor (docs/done/boundary-assembly-drivers.md)
 // must keep byte-identical through the move. If a snapshot changes, a staged path, inventory entry
 // or cache key changed; that is a deliberate-output change and must be reviewed, never blindly
 // updated.

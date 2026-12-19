@@ -1,7 +1,7 @@
 # Boundary assembly drivers: backends own staging and tools
 
-Status: proposed. Extracted from optional phase 7 of
-[boundary-target-registry.md](../done/boundary-target-registry.md) (tech-debt step 8, §5.2).
+Status: implemented (2026-12-19). Extracted from optional phase 7 of
+[boundary-target-registry.md](boundary-target-registry.md) (tech-debt step 8, §5.2).
 
 ## Problem
 
@@ -164,7 +164,7 @@ environment diagnostics are unchanged.
 Run: `bun test ./test/boundary/assemble.test.ts ./test/boundary/cache.test.ts
 ./test/boundary/native.test.ts`, `bun run typecheck`.
 
-### 6. Close-out — simple
+### 6. Close-out — simple — complete
 Remove the `assemble/` allowlist from `test/boundary/no-backend-imports.test.ts`, update
 `docs/architecture.md` and `docs/platform-author-guide.md`, mark this plan complete and move it
 to `docs/done/`.

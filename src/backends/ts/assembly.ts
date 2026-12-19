@@ -1,6 +1,6 @@
 // The TypeScript assembly drivers for `ts-node` and `ts-browser`: stage the declared host
 // module, compile it with the pinned `tsc` and record the compiled tree
-// (docs/plans/boundary-assembly-drivers.md).
+// (docs/done/boundary-assembly-drivers.md).
 import { createRequire } from 'node:module';
 import { chmodSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

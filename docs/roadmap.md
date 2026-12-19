@@ -44,8 +44,6 @@ plans, research notes, and duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
 
-- [ ] [Boundary assembly drivers](plans/boundary-assembly-drivers.md) — Proposed follow-up to [boundary target registry](done/boundary-target-registry.md) (tech-debt step 8): move assembly staging, tools and toolchain probing out of target-neutral `src/boundary/assemble` into backend-owned `AssemblyDriver`s.
-
 - [ ] [Borrowed iterators and mergesort](plans/borrowed-iterators-plan.md) — Proposed phases 0–4: restore a reliable benchmark baseline, loop throwing self calls, lower direct element access, remeasure, then decide whether borrowed cursors justify implementation. Existing hand-edited ablations are evidence, not implementation of these phases. **Dependency within the plan:** cursor work follows the earlier lowering/measurement phases; speed alone requires the stated measured-gain gate.
 
 - [ ] [C green threads](plans/c-green-threads-plan.md) — Proposed cooperative stackful runtime, typed channels/timers, fairness and host integration, followed by optional parallel execution. Effects-based runtime-mode inference is a follow-up in [effects tracking](done/effects-tracking-plan.md); the green-thread runtime can start without waiting for it.

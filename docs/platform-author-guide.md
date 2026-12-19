@@ -537,9 +537,11 @@ Two kinds of change always sit on the compiler side:
   policies (stage 4 added `repeatable` for embedded products and borrowed handles on wrappers; see
   below), host re-entry, new allocator or scheduler behavior, and new profiles. A platform
   declaration cannot change what a call means, only which calls exist. A new profile or backend means
-  implementing a `BoundaryTarget` in `src/backends/<target>/boundary.ts` and registering it in
-  `src/boundary-targets.ts`; the neutral `emitBoundary` driver and the boundary emitters hold no
-  per-profile switches. (The profile rules in `src/boundary/validate.ts` still live in `src/boundary/`.)
+  implementing a `BoundaryTarget` in `src/backends/<target>/boundary.ts` and an `AssemblyDriver` in
+  `src/backends/<target>/assembly.ts`, then registering both in `src/boundary-targets.ts`
+  (`defaultBoundaryTargets` and `defaultAssemblyDrivers`); the neutral `emitBoundary` driver, the
+  boundary emitters and the assembler hold no per-profile switches. (The profile rules in
+  `src/boundary/validate.ts` still live in `src/boundary/`.)
 
 ### Staying inside the subset
 

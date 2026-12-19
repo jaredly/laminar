@@ -1,6 +1,6 @@
 
 - retire c emscripten backend
-- docs/plans/boundary-assembly-drivers.md
+- docs/done/boundary-assembly-drivers.md
 - tech-dept step 9 (needs a plan)
 
 - aggressive caching?
