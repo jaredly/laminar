@@ -127,7 +127,7 @@ the explainer phase.
   `src/frontend/infer/` modules import only what the Target dependency direction allows
   (initially empty allow-lists; each phase adds its module). Keep it a plain import scan.
 
-### Phase 1: `InferContext` and shared state types (simple)
+### Phase 1: `InferContext` and shared state types (simple) (done)
 
 - Create `infer/context.ts`. Move the pure type declarations (`Borrow`, `OnceParameters`,
   `Root`, `PathState`, `BranchArm`, `Binding`, `Env`, `SpreadValue`, `View`, `LensArgument`,

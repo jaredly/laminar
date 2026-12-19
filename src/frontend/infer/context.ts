@@ -1,0 +1,210 @@
+import type { PlatformAuthority } from '../../check-options.ts';
+import type { Diagnostic } from '../../diagnostics.ts';
+import type { Step } from '../elaborated.ts';
+import type { Spot } from '../mismatch.ts';
+import type { Lens, Linear, Type } from '../ast.ts';
+import type { Scheme, Solver, Ty } from '../types.ts';
+import type { Pending } from '../../unwind.ts';
+import type { MethodTarget } from '../methods.ts';
+import type { AbstractNominalDefinition, NominalDefinition } from '../nominal.ts';
+
+/**
+ * Shared state types of the inferencer, moved out of `infer.ts` unchanged so that the concerns
+ * under `infer/` can name them without importing the `Inferencer` class.
+ */
+export type Borrow = {
+    path: Step[];
+    parent?: Borrow;
+    id: string;
+    at?: Spot;
+    /** The owner of a borrowed match: empty to the checker while it is open, though nothing moves. */
+    focus?: boolean;
+};
+export type OnceParameters = readonly number[] | undefined;
+export type Root = {
+    /** Evidence for the function value currently occupying this whole place. */
+    callsOnce?: OnceParameters;
+    /** Provenance retained while this computed focus owns deferred restoration. */
+    owners?: Binding[];
+    // Exclusive protection is independent of permission to retain owned backing.
+    protectedOwners?: Binding[];
+    place?: string;
+    type: Ty;
+    empty: Step[][];
+    /**
+     * The type each emptied path held when it was last moved out; a move leaves unit behind.
+     * Only read for a path that is empty now.
+     */
+    vacated?: Map<string, Ty>;
+    borrows: Set<Borrow>;
+    revisions: Map<string, number>;
+    /**
+     * Set when this place is an owned lens. `permit` is the one its own binding holds: a
+     * reborrow has a different one, so only the whole, original binding can move.
+     */
+    ownedLens?: { permit?: Borrow; effects: number };
+    /** The owned lens left for another holder, which also ends it. */
+    moved?: boolean;
+    /** Where each emptied path was last moved from, and the lens as a whole. */
+    vacatedAt?: Map<string, Spot>;
+    movedAt?: Spot;
+};
+/** What a path may change about a place that outlives it. */
+export type PathState = {
+    type: Ty;
+    empty: Step[][];
+    revisions: Map<string, number>;
+    moved?: boolean;
+    callsOnce?: OnceParameters;
+};
+/** One path through a branch. `run` may return the part whose effects are the path's own. */
+export type BranchArm = {
+    node: Linear;
+    start?: () => PathState[];
+    run: () => void | (() => void);
+};
+export type Binding = {
+    id?: string;
+    root: Root;
+    path: Step[];
+    scheme?: Scheme;
+    permit?: Borrow;
+    /** For a target of a lens-valued `case`: the loans its arms left open, which it may pass. */
+    through?: ReadonlySet<Borrow>;
+    /**
+     * Set on a user-written alias of a non-replaceable lens (`let r = ~find(...)`): the whole
+     * value has no storage, so it cannot be assigned, moved out or passed as a stored lens.
+     * Absent means replaceable. Only the whole binding (empty path) is affected; aliases copy
+     * it, except the owner alias that `normalizeBorrowed` generates for a match.
+     */
+    replaceable?: Ty;
+};
+export type Env = Map<string, Binding>;
+/** A spread's value: what it holds now, what it held before any moves, and the emptied fields. */
+export type SpreadValue = { current: Ty; original: Ty; holes: Set<string> };
+export type View = {
+    /** Stage final focus contents now; the returned action completes restoration. */
+    provenance?: Binding[];
+    empty?: Step[][];
+    read: Ty;
+    put: (type: Ty) => void;
+    targets: Binding[];
+    /**
+     * Whether the whole value can be replaced; absent means `REPLACEABLE`. Only a
+     * constructor of lenses over a multi-constructor type is `FIXED`.
+     */
+    replaceable?: Ty;
+    /** Whether this lens may move to another holder; absent means borrowed. */
+    owned?: Ty;
+    /** The binding that loses the lens if it moves; absent for a temporary. */
+    holder?: Binding;
+};
+/** One lens argument of a call, from its setup until the call returns it or takes it. */
+export type LensArgument = {
+    source: Lens;
+    view: View;
+    /** The targets' revisions just after setup. */
+    revisions: number[];
+    replacement: Ty;
+    /** Unknown until the callee is: its signature says whether this call borrows or moves. */
+    owned: Ty;
+    /** The effect variable of ending it, here or wherever it moves. */
+    effects: number;
+    end: Pending<Root>;
+};
+
+export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'> & {
+    /** Coordinator-certified task operations, independent of effect names. */
+    spawnOperations?: ReadonlySet<string>;
+    /** Linear types exist, so a closure may take an owned lens or become linear. */
+    linearTypes?: boolean;
+    /** Canonical defining-scope metadata used only while expanding a checked alias body. */
+    aliasDefinitions?: TypeDefinitions;
+    plainBinders?: ReadonlySet<number>;
+    /** Where the types of earlier items were declared. */
+    declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
+    /**
+     * Every type and member the source declares, whether or not it has been checked, for
+     * saying what an unbound name may have meant.
+     */
+    declaredNames?: DeclaredNames;
+    /**
+     * The member a dot call on nominal `owner` selects, from the checker's published
+     * environment. Inference checks its own group first, so a recursive method is found here
+     * only when it is visible already.
+     */
+    methodMember?: (owner: string, member: string, loc: number) => MethodTarget;
+    /**
+     * The stable identity of each visible name, for the call edges that throw provenance
+     * records. Inference itself never needs it; only a caller inspecting `throwSightings` does.
+     */
+    definitions?: ReadonlyMap<string, string>;
+    recovery?: ExpressionRecovery;
+    /**
+     * Defer mode: a top-level expression may throw beyond the entry's empty row. Its throws
+     * stay in the IR and are marked uncaught there. A named definition still reports.
+     */
+    allowEntryThrows?: boolean;
+};
+/** What expression recovery needs; absent, a body checks exactly as in strict mode. */
+export type ExpressionRecovery = {
+    /** Nodes to replace by a trap, with the diagnostic each reports. */
+    regions: ReadonlyMap<string, Diagnostic>;
+    /** Names that could not be defined, with why. */
+    poisoned: ReadonlyMap<string, Diagnostic>;
+};
+
+export type DeclaredNames = {
+    types: ReadonlySet<string>;
+    members: ReadonlySet<string>;
+    /** The identity of each declared type that a module graph names by one, by its spelling. */
+    spelled: ReadonlyMap<string, string>;
+};
+
+/** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
+export type TypeDefinition =
+    | NominalDefinition
+    | AbstractNominalDefinition
+    | {
+          kind: 'alias';
+          params: string[];
+          body: Type;
+          effectId?: string;
+          effectLocation?: { sourceId: string; loc: number };
+      };
+
+export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
+
+/**
+ * A type whose declaration has not resolved yet. Only its name, arity and flags are known,
+ * so that nothing can take it for a type with a backing or with cases.
+ */
+export type TypeHeader = {
+    kind: 'header';
+    params: string[];
+    linear?: boolean;
+    opaque?: boolean;
+    resource?: boolean;
+    deriveEq?: { loc: number };
+    deriveSchema?: { loc: number; wire?: true };
+};
+
+/**
+ * What every concern of the inferencer may use: the solver, the options it was given, and the
+ * diagnostic helpers. `Inferencer` implements it; concerns that split out of it take this instead.
+ */
+export interface InferContext {
+    readonly solver: Solver;
+    readonly options: InferOptions;
+    /** Throws a type diagnostic at `loc`, with the other places that explain it. */
+    error(
+        code: string,
+        loc: number,
+        message: string,
+        ...related: ({ at: Spot; label: string } | undefined)[]
+    ): never;
+    /** A label on `at`, if there is such a place. */
+    labelled(at: Spot | undefined, label: string): { at: Spot; label: string } | undefined;
+    /** "Did you mean ...?", when `name` looks like one of `known` written wrong. */
+    meant(name: string, known: Iterable<string>): string;
+}

@@ -8,7 +8,20 @@ import { dirname, join, posix, relative } from 'node:path';
 // checked. Phases add entries as modules land; `Inferencer` (`../infer`) is never allowed.
 const inferDirectory = join(import.meta.dir, '../src/frontend/infer');
 
-const allowedImports: Record<string, readonly string[]> = {};
+const allowedImports: Record<string, readonly string[]> = {
+    // Outside-directory targets are listed by their normalized path, as the scan sees them.
+    context: [
+        '../../check-options',
+        '../../diagnostics',
+        '../../unwind',
+        '../ast',
+        '../elaborated',
+        '../methods',
+        '../mismatch',
+        '../nominal',
+        '../types',
+    ],
+};
 
 function sourceFiles(directory: string): string[] {
     if (!existsSync(directory)) return [];
